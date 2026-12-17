@@ -1,5 +1,4 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -54,7 +53,6 @@ export type ServiceOp = "install" | "uninstall" | "start" | "stop" | "restart";
 const PORT_PROBE_MS = 1000;
 /** Lets the HTTP answer flush before a detached step stops this process. */
 const DETACH_DELAY_S = 1;
-const tccPath = () => join(appDir(), "run", "service.tcc.json");
 const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
 
 export const unsupportedMessage = (platform: string, systemd = true) =>
@@ -96,8 +94,6 @@ export function defaultDeps(dashboard = false): ServiceDeps {
 const platformOf = (d: ServiceDeps): ServicePlatform | null =>
   d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" && d.systemd !== false ? linuxPlatform() : d.platform === "win32" ? win32Platform(windowsUserId(d.user), d.supervised) : null;
 
-/** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
-
 /**
  * Keeps one older log: copies daemon.log over `daemon.log.1`, then truncates it. Copy-then-truncate, not rename, because
  * the supervisor already opened daemon.log (append mode) as this process's stdout. Returns true when it rotated; a
@@ -116,8 +112,6 @@ export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_
   }
 }
 
-/** How long a Documents probe may stay unanswered before it is recorded as "pending" (a macOS prompt nobody clicked). */
-export const TCC_PROBE_TIMEOUT_MS = 5000;
 export type TccState = "ok" | "blocked" | "pending";
 
 export const tccPendingMessage = () =>
@@ -126,55 +120,12 @@ export const tccPendingMessage = () =>
 export const tccUpdateNote = (platform: string = process.platform) =>
   platform === "darwin" ? `note: ${tccPendingMessage().replace("is asking for", "may ask again for")}` : null;
 
-function writeTcc(state: TccState, dir: string): void {
-  try {
-    mkdirSync(dirname(tccPath()), { recursive: true, mode: 0o700 });
-    writeFileSync(tccPath(), `${JSON.stringify({ state, blocked: state === "blocked", dir, at: new Date().toISOString() })}\n`);
-  } catch (err) {
-    console.error(`service: could not write ${tccPath()}: ${(err as Error).message}`);
-  }
-}
-
 /**
- * Lists `dir` off the main thread and records ok / blocked / pending in service.tcc.json. Never rejects and never
- * blocks the caller past `timeoutMs`: a prompt nobody answered is recorded as "pending", and the file is rewritten if
- * the probe settles later. Only an explicit owner request may probe a protected folder: nothing calls this at startup
- * (docs/signing.md, layer A), as listing one can raise a privacy prompt.
+ * Stub for `serviceStatus`: no service-side Documents probe is recorded any more (it listed a protected folder from the
+ * dashboard process). The host measures each area; `claude-manager doctor` reports them (src/commands/doctor.privacy.ts).
  */
-export async function recordTccProbe(
-  opts: { dir: string; timeoutMs?: number; probe?: (dir: string) => Promise<unknown> },
-): Promise<TccState> {
-  const { dir, timeoutMs = TCC_PROBE_TIMEOUT_MS, probe = readdir } = opts;
-  const settled = probe(dir).then(
-    (): TccState => "ok",
-    (err): TccState => {
-      const code = (err as NodeJS.ErrnoException).code;
-      return code === "EPERM" || code === "EACCES" ? "blocked" : "ok";
-    },
-  );
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<TccState>((resolve) => (timer = setTimeout(() => resolve("pending"), timeoutMs)));
-  const first = await Promise.race([settled, timeout]);
-  clearTimeout(timer);
-  const record = (state: TccState) => {
-    writeTcc(state, dir);
-    if (state === "blocked") console.error(`service: ${tccMessage()}`);
-    if (state === "pending") console.error(`service: ${tccPendingMessage()}`);
-  };
-  record(first);
-  if (first === "pending") void settled.then((state) => writeTcc(state, dir));
-  return first;
-}
-
-/** The last recorded probe state; null when none was recorded. */
 export function readTcc(): TccState | null {
-  if (!existsSync(tccPath())) return null;
-  try {
-    const f = JSON.parse(readFileSync(tccPath(), "utf8")) as { state?: TccState; blocked?: boolean };
-    return f.state ?? (f.blocked ? "blocked" : "ok");
-  } catch (err) {
-    throw new Error(`read ${tccPath()}: ${(err as Error).message}`, { cause: err });
-  }
+  return null;
 }
 
 export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {

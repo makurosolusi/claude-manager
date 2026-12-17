@@ -19,7 +19,8 @@ import { checkConnectionSessions } from "./doctor.connection.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkBrowser } from "./doctor.browser.ts";
 import { checkServer } from "./doctor.machine.ts";
-import { checkDocumentsAccess, checkHost } from "./doctor.host.ts";
+import { checkHost } from "./doctor.host.ts";
+import { checkPrivacy } from "./doctor.privacy.ts";
 import { checkFeedback } from "../feedback/feedback.doctor.ts";
 import { pathHint, sshPathCheck } from "./doctor.path.ts";
 import { checkSignature } from "./doctor.sign.ts";
@@ -124,8 +125,8 @@ const tag = (c: DoctorCheck) => (c.ok === true ? "ok  " : c.ok === "warn" ? "war
 export const doctorCommand: Command = {
   name: "doctor",
   summary: "Check Claude Code, installs, policy, host and settings",
-  usage: "Usage: claude-manager doctor\n\nRuns health checks and exits 1 if any check fails. Fixes what claude-manager owns itself (reported as fixed); every other warn or FAIL line ends with the command that fixes it.",
-  async run() {
+  usage: "Usage: claude-manager doctor [--privacy]\n\n--privacy (macOS) asks the host to list ~/Documents, ~/Desktop and ~/Downloads, which can raise the macOS permission prompt; without it doctor only reports what the host already knows.\n\nRuns health checks and exits 1 if any check fails. Fixes what claude-manager owns itself (reported as fixed); every other warn or FAIL line ends with the command that fixes it.",
+  async run(args) {
     const config = await loadConfig();
     const roles = resolveRoles(config);
     const manifest = await loadManifest();
@@ -135,7 +136,7 @@ export const doctorCommand: Command = {
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls(reinstall)), ...pathHint(), ...sshPathCheck(), ...(await checkSignature())]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name), process.env, process.cwd(), reinstall())],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion, fix: true })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
-      ["Manager host", [...(await checkHost(config, true)), ...checkDocumentsAccess(), ...(await checkFeedback())]],
+      ["Manager host", [...(await checkHost(config, true)), ...(await checkPrivacy({ probe: args.includes("--privacy") })),...(await checkFeedback())]],
       await secretsSection(),
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],

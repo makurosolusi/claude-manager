@@ -8,7 +8,6 @@ import { vaultSize } from "../host/vault.ts";
 import { bindAddresses, isLoopbackBind } from "../server/access.guard.ts";
 import { isPublicAddress } from "../server/dashboard.reach.ts";
 import { listDevices } from "../server/devices.store.ts";
-import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { checkHostClaude } from "./doctor.claude.host.ts";
 import { type DoctorCheck, fixRun, tryFix } from "./doctor.types.ts";
@@ -94,12 +93,4 @@ async function hostChecks(config: Config, fix: boolean): Promise<DoctorCheck[]> 
     out.push({ ok: true, label: `dashboard binds ${bind} but no phone is paired; to pair one, run "claude-manager devices pair"` });
   }
   return out;
-}
-
-/** The dashboard service's last Documents-folder probe (macOS only); silent when fine or never recorded. */
-export function checkDocumentsAccess(platform: string = process.platform): DoctorCheck[] {
-  const state = platform === "darwin" ? readTcc() : null;
-  if (state === "blocked") return [{ ok: false, label: `${tccMessage()} Fix: grant access, then run "claude-manager service restart"` }];
-  if (state === "pending") return [{ ok: "warn", label: tccPendingMessage() }];
-  return [];
 }

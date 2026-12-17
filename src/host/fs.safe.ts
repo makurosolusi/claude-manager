@@ -86,6 +86,16 @@ function dropHelper(): void {
   if (h && h.exitCode === null && h.signalCode === null) h.kill("SIGKILL");
 }
 
+/** A path whose call passed the timeout (not one refused up front or served from the cache). */
+export interface UnavailableEvent { path: string; at: number }
+const listeners = new Set<(e: UnavailableEvent) => void>();
+
+/** Calls `fn` each time a call times out (a macOS privacy prompt, a dead mount); returns the way to stop. */
+export function onUnavailable(fn: (e: UnavailableEvent) => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
 function onTimeout(): void {
   const head = queue.shift();
   const rest = queue;
@@ -94,6 +104,13 @@ function onTimeout(): void {
   if (head) {
     stuck.set(head.path, Date.now() + UNAVAILABLE_TTL_MS);
     console.warn(`fs.safe: ${head.op} took over ${timeoutMs} ms, path unavailable for ${UNAVAILABLE_TTL_MS / 1000} s: ${head.path}`);
+    for (const fn of listeners) {
+      try {
+        fn({ path: head.path, at: Date.now() });
+      } catch (err) {
+        console.error(`fs.safe: unavailable listener failed for ${head.path}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     head.done(UNAVAILABLE);
   }
   for (const r of rest) dispatch(r);

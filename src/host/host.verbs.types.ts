@@ -21,6 +21,17 @@ export interface SleepVerbs {
   "sleep.changed": { args: Record<string, never>; result: { sent: boolean } };
 }
 
+/** What the host knows of one macOS privacy area: `unchecked` before any probe or timeout. */
+export type AreaState = "granted" | "denied" | "undecided" | "unchecked";
+
+/** Privacy verbs (`host.fs.verbs.ts`). `HostVerbs` extends this, so the verbs are in `HOST_VERBS` like the rest. */
+export interface FsVerbs {
+  /** The remembered state of each area; probes nothing, so it can never raise a privacy prompt. */
+  "fs.areas": { args: Record<string, never>; result: { areas: Record<"documents" | "desktop" | "downloads", AreaState> } };
+  /** Lists each area (or the one `area`) from the host, with the 2 s fs.safe limit: this CAN raise the macOS prompt, so only an owner request calls it. 400 bad area. */
+  "fs.probe": { args: { area?: string }; result: { areas: Record<"documents" | "desktop" | "downloads", AreaState> } };
+}
+
 /** Browser verbs (`browser.attention.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
 export interface BrowserVerbs {
   /** An agent's browser needs the owner (`browser needs-you` or a detected challenge): told once per session and state. 400 bad id. */

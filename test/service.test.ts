@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
-import { readTcc, recordTccProbe, refreshStaleService, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
+import { readTcc, refreshStaleService, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
 import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
 import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitWithClaudeDirs } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
@@ -126,42 +126,13 @@ describe("status parsing", () => {
     expect((await serviceStatus(deps)).message).toContain("loginctl enable-linger tester");
   });
 
-  test("macOS TCC states are recorded by the async probe and read back by status", async () => {
+  test("status reports no Documents state of its own on macOS", async () => {
     const { deps } = fakeDeps({ status: ok(LAUNCHCTL_RUNNING) });
     mkdirSync(dirname(plistPath()), { recursive: true });
     writeFileSync(plistPath(), "x");
-    const err = spyOn(console, "error").mockImplementation(() => {});
-    const denied = () => Promise.reject(Object.assign(new Error("denied"), { code: "EPERM" }));
-    expect(await recordTccProbe({ dir: ctx.home, probe: denied })).toBe("blocked");
     const s = await serviceStatus(deps);
-    expect(s.tccBlocked).toBe(true);
-    expect(s.message).toContain("macOS blocked access to ~/Documents: grant Full Disk Access to");
-
-    const never = () => new Promise<never>(() => {});
-    const t0 = Date.now();
-    expect(await recordTccProbe({ dir: ctx.home, probe: never, timeoutMs: 50 })).toBe("pending");
-    expect(Date.now() - t0).toBeLessThan(2000);
-    const p = await serviceStatus(deps);
-    expect(p.tccPending).toBe(true);
-    expect(p.message).toContain("click Allow");
-    expect(err.mock.calls.flat().join("\n")).toContain("macOS is asking for access to your Documents folder");
-
-    expect(await recordTccProbe({ dir: ctx.home })).toBe("ok");
-    const fine = await serviceStatus(deps);
-    expect(fine.tccBlocked ?? fine.tccPending).toBeUndefined();
-    err.mockRestore();
-  });
-
-  test("a pending probe is rewritten when the prompt is answered later", async () => {
-    const err = spyOn(console, "error").mockImplementation(() => {});
-    let answer!: () => void;
-    const slow = () => new Promise<void>((r) => (answer = r));
-    expect(await recordTccProbe({ dir: ctx.home, probe: slow, timeoutMs: 20 })).toBe("pending");
-    expect(readTcc()).toBe("pending");
-    answer();
-    await Bun.sleep(20);
-    expect(readTcc()).toBe("ok");
-    err.mockRestore();
+    expect(s.tccBlocked ?? s.tccPending).toBeUndefined(); // the dashboard no longer probes ~/Documents; the host measures it
+    expect(readTcc()).toBeNull();
   });
 
   test("the update note names Documents access on darwin only", () => {
