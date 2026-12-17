@@ -8,7 +8,7 @@ import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
-import { call, h, req, TOKEN } from "./managers.api.fixture.ts";
+import { call, h, LAN, LAN_SESSION, PORT, req, TOKEN } from "./managers.api.fixture.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -63,6 +63,26 @@ describe("auth", () => {
     await linkedPair();
     const r = new Request(req("POST", "/api/peers/block").url, { method: "POST", headers: { host: req("GET", "/").headers.get("host")!, "content-type": "application/json" }, body: "{}" });
     expect((await call(r)).status).toBe(403);
+  });
+});
+
+describe("not the owner's computer", () => {
+  test("a LAN device, a proxied request and a foreign https origin are refused and change nothing", async () => {
+    const { otherId } = await linkedPair();
+    const session = LAN_SESSION;
+    // a device on the LAN holding the page token (a paired phone would also pass the access gate, but is not this computer)
+    const lanRead = await call(req("GET", "/api/peers", undefined, { ...T, host: `${LAN}:${PORT}` }), session, LAN);
+    expect(lanRead.status).toBeGreaterThanOrEqual(401);
+    const lanWrite = await call(req("POST", "/api/peers/block", { device: otherId }, { host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}` }), session, LAN);
+    expect(lanWrite.status).toBeGreaterThanOrEqual(401);
+    const proxied = { "x-forwarded-for": "10.0.0.2" };
+    expect((await call(req("GET", "/api/peers", undefined, { ...T, ...proxied }))).status).toBeGreaterThanOrEqual(401);
+    expect((await call(req("POST", "/api/peers/block", { device: otherId }, proxied))).status).toBeGreaterThanOrEqual(401);
+    const foreign = { origin: "https://evil.example", "sec-fetch-site": "cross-site" };
+    expect((await call(req("GET", "/api/peers", undefined, { ...T, ...foreign }))).status).toBe(403);
+    expect((await call(req("POST", "/api/peers/block", { device: otherId }, foreign))).status).toBe(403);
+    expect((await call(req("POST", "/api/peers/post", { thread: "X", text: "x" }, foreign))).status).toBe(403);
+    expect(getContact(mine.db, otherId)?.blocked).toBe(false);
   });
 });
 

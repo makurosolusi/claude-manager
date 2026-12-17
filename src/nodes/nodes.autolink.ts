@@ -1,6 +1,7 @@
-import { getContact } from "../peers/peers.contacts.ts";
+import { getContact, wasUnlinked } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
 import { joinLink } from "../peers/peers.invite.ts";
+import { parseLink } from "../peers/peers.invite.crypto.ts";
 import type { PeersCtx } from "../peers/peers.relay.ts";
 import { runSsh, type RunSsh } from "./nodes.ssh.ts";
 
@@ -11,8 +12,9 @@ import { runSsh, type RunSsh } from "./nodes.ssh.ts";
 const DEVICE_ID = /^[0-9A-HJKMNP-TV-Z]{16}$/;
 /** One ssh call of the link (whoami, invite). */
 export const LINK_CALL_MS = 20_000;
-/** After a failure a node is tried again no sooner than this. */
+/** After a failure a node is tried again no sooner than this; each further failure doubles it, up to RETRY_MAX_MS (each try leaves a 24 h invite on the node). */
 export const RETRY_MS = 10 * 60_000;
+export const RETRY_MAX_MS = 6 * 3_600_000;
 
 export interface AutoLinkDeps { ssh?: RunSsh; ctx?: PeersCtx; log: (line: string) => void; now?: () => number }
 export interface AutoLinker { link(nodes: { name: string; alias: string }[]): Promise<void> }
@@ -34,14 +36,17 @@ export function createAutoLinker(d: AutoLinkDeps): AutoLinker {
   const now = d.now ?? Date.now;
   const done = new Set<string>();
   const retryAt = new Map<string, number>();
+  const failures = new Map<string, number>();
   let running = false;
 
   async function linkOne(db: ReturnType<typeof openPeersDb>, ctx: PeersCtx, alias: string): Promise<void> {
     const id = (await remoteJson(ssh, alias, ["peers", "whoami", "--json"])).deviceId;
     if (typeof id !== "string" || !DEVICE_ID.test(id)) throw new Error("did not report a device id");
-    if (getContact(db, id)) return;
+    if (getContact(db, id) || wasUnlinked(db, id)) return; // linked already, or the owner unlinked it and wants it left alone
     const link = (await remoteJson(ssh, alias, ["peers", "invite", "--mine", "--json"])).link;
     if (typeof link !== "string") throw new Error("did not make an invite");
+    // The invite must come from the device that just named itself: a node must not slip in another device's code.
+    if (parseLink(link)?.inviter !== id) throw new Error("its invite is from another device than the node itself: not joined");
     await joinLink(ctx, db, link);
   }
 
@@ -59,7 +64,9 @@ export function createAutoLinker(d: AutoLinkDeps): AutoLinker {
               await linkOne(db, ctx, n.alias);
               done.add(n.name);
             } catch (err) {
-              retryAt.set(n.name, now() + RETRY_MS);
+              const tries = failures.get(n.name) ?? 0;
+              failures.set(n.name, tries + 1);
+              retryAt.set(n.name, now() + Math.min(RETRY_MS * 2 ** tries, RETRY_MAX_MS));
               d.log(`peers: could not link node ${n.name} as one of your devices (${(err as Error).message}); will try again later`);
             }
           }

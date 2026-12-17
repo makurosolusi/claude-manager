@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createAutoLinker, RETRY_MS } from "../src/nodes/nodes.autolink.ts";
+import { unlinkDevice } from "../src/peers/peers.link.ts";
+import { createAutoLinker, RETRY_MAX_MS, RETRY_MS } from "../src/nodes/nodes.autolink.ts";
 import { sshArgv, type RunSsh, type SshResult } from "../src/nodes/nodes.ssh.ts";
 import { getContact, listContacts } from "../src/peers/peers.contacts.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
@@ -72,6 +73,51 @@ describe("node auto-link", () => {
     now += RETRY_MS;
     await linker.link([{ name: "n1", alias: "node1" }]);
     expect(getContact(s.laptop.db, s.nodeId)?.trust).toBe("mine");
+  });
+
+  test("an invite from another device than the node's own is refused, and its code is not logged", async () => {
+    const s = await setup();
+    const stranger = await makeDevice("stranger", s.laptop.ctx.url!, dirs);
+    const strangerLink = (await createInvite(stranger.ctx, stranger.db, "mine")).link;
+    const log: string[] = [];
+    const ssh: RunSsh = async (_a, remote) => (remote[1] === "whoami" ? ok(JSON.stringify({ deviceId: s.nodeId })) : ok(JSON.stringify({ link: strangerLink })));
+    await createAutoLinker({ ssh, ctx: s.laptop.ctx, log: (l) => log.push(l) }).link([{ name: "n1", alias: "node1" }]);
+    expect(listContacts(s.laptop.db)).toEqual([]);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain("another device");
+    expect(log[0]).not.toContain(strangerLink.split(":")[1]!.split("-")[1]!);
+  });
+
+  test("a node the owner unlinked is not linked again by a fresh linker (a host restart)", async () => {
+    const s = await setup();
+    await createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {} }).link([{ name: "n1", alias: "node1" }]);
+    expect(getContact(s.laptop.db, s.nodeId)).not.toBeNull();
+    await unlinkDevice(s.laptop.ctx, s.laptop.db, s.nodeId);
+    expect(listContacts(s.laptop.db)).toEqual([]);
+    s.calls.length = 0;
+    await createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {} }).link([{ name: "n1", alias: "node1" }]);
+    expect(s.calls.map((c) => c[1])).toEqual(["whoami"]); // asked who it is, never for an invite
+    expect(listContacts(s.laptop.db)).toEqual([]);
+  });
+
+  test("the retry gap doubles after each failure and stops at the cap", async () => {
+    const s = await setup();
+    let now = 0;
+    s.setDown(true);
+    const linker = createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {}, now: () => now });
+    const nodes = [{ name: "n1", alias: "node1" }];
+    let gap = RETRY_MS;
+    for (let i = 0; i < 6; i++) {
+      s.calls.length = 0;
+      await linker.link(nodes);
+      expect(s.calls).toHaveLength(1);
+      now += gap - 1;
+      await linker.link(nodes);
+      expect(s.calls).toHaveLength(1); // still inside the gap
+      now += 1;
+      gap = Math.min(gap * 2, RETRY_MAX_MS);
+    }
+    expect(gap).toBe(RETRY_MAX_MS);
   });
 
   test("a node that answers something else than JSON is a warning, not a crash", async () => {
