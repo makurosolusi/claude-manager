@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { appsModule } from "./apps.api.ts";
 import { agentFileModule } from "./agentfile.api.ts";
 import { agentUseModule } from "./agent-use.api.ts";
 import { attachmentsModule } from "./attachments.api.ts";
@@ -137,6 +138,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isPolicyPath,isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
+  appsModule, // exact path /api/machine/apps; before the machine module, whose prefix would swallow it
   machineModule, // /api/machine/*
   privacyModule, // /api/privacy (exact path)
   statusLineModule, // /api/statusline (exact path)

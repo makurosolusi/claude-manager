@@ -8,7 +8,7 @@ import { displayPath, maskHome } from "./disk.walk.ts";
 import { parseDarwinPressure, parseDf, parseMeminfo, parsePressure, parseSwapUsage, parseVmStat } from "./system.parse.ts";
 
 /** Runs a command and returns stdout; rejects on a non-zero exit or timeout. Injectable for tests. */
-export type Runner = (argv: string[]) => Promise<string>;
+export type Runner = (argv: string[], timeoutMs?: number) => Promise<string>;
 type RootName = DiskFree["roots"][number];
 /** One measured root before grouping; `key` identifies the volume, `path` is shown. */
 export interface DiskSample { root: RootName; path: string; key: string; totalBytes: number; freeBytes: number; mount?: string }
@@ -26,11 +26,11 @@ export const SPAWN_TIMEOUT_MS = 2000;
 /** The view is reused for this long, so a polling page costs one sample per window. */
 export const SYSTEM_CACHE_MS = 2000;
 
-/** Default runner: minimal env (PATH, LC_ALL=C), 2 s timeout. */
-export const spawnRunner: Runner = async (argv) => {
-  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: SPAWN_TIMEOUT_MS, ...hidden() });
+/** Default runner: minimal env (PATH, LC_ALL=C), 2 s timeout unless the caller gives one. */
+export const spawnRunner: Runner = async (argv, timeoutMs = SPAWN_TIMEOUT_MS) => {
+  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: timeoutMs, ...hidden() });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (code !== 0) throw new Error(proc.signalCode ? `killed by ${proc.signalCode} (timeout ${SPAWN_TIMEOUT_MS}ms)` : `exit ${code}: ${err.trim().slice(0, 200)}`);
+  if (code !== 0) throw new Error(proc.signalCode ? `killed by ${proc.signalCode} (timeout ${timeoutMs}ms)` : `exit ${code}: ${err.trim().slice(0, 200)}`);
   return out;
 };
 
