@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { downloadUrlValue, FRESH_MS, HOVER_MS, makeDragOut, RETRY_MS } from "../src/web/lib/workspace.drag.out.ts";
-import { downloadFile, type DownloadLink } from "../src/web/lib/workspace.files.ts";
+import { downloadFile, fetchRaw, FilesError, whyFailed, type DownloadLink } from "../src/web/lib/workspace.files.ts";
 
 const link = (path: string, kind: "file" | "dir" = "file"): DownloadLink => ({ url: `/api/workspace/files/dl/${path}`, name: path, filename: kind === "dir" ? `${path}.zip` : path, kind, expiresInMs: 60_000 });
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -105,11 +105,78 @@ describe("downloadFile", () => {
       calls.push({ url, body: init.body as string | undefined });
       return Response.json(link("pkg", "dir"));
     }) as unknown as typeof fetch;
-    const clicked: { href: string; download: string }[] = [];
+    clicked.length = 0;
     const anchor = { click() { clicked.push({ href: this.href, download: this.download }); }, remove() {}, href: "", download: "", hidden: false };
     globalThis.document = { createElement: () => anchor, body: { append() {} } } as unknown as Document;
-    await downloadFile("proj", "pkg");
+    await downloadFile("proj", "pkg", answered(200));
     expect(calls).toEqual([{ url: "/api/workspace/files/dl?root=proj", body: JSON.stringify({ path: "pkg" }) }]);
-    expect(clicked).toEqual([{ href: "/api/workspace/files/dl/pkg", download: "pkg.zip" }]);
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0]!.href).toMatch(/^\/api\/workspace\/files\/dl\/pkg\?t=[0-9a-f]{32}$/);
+    expect(clicked[0]!.download).toBe("pkg.zip");
+  });
+
+  /** A page that has clicked the link `after` polls later sees the server's cookie for that link's ticket (`status`), or never does. */
+  function answered(status: number | null, after = 3) {
+    let polls = 0;
+    let now = 0;
+    const env = { now: () => now, wait: async (ms: number) => { now += ms; }, cookies: () => "" };
+    env.cookies = () => {
+      const ticket = /t=([0-9a-f]{32})/.exec(clicked.at(-1)?.href ?? "")?.[1];
+      return status !== null && ++polls > after ? `theme=dark; cm-dl-other=200; cm-dl-${ticket}=${status}` : "theme=dark";
+    };
+    return env;
+  }
+  const clicked: { href: string; download: string }[] = [];
+  const stubPage = () => {
+    clicked.length = 0;
+    globalThis.fetch = (async (url: string) => (url === "/api/session" ? Response.json({ write: true, token: "t" }) : Response.json(link("pkg")))) as unknown as typeof fetch;
+    const anchor = { click() { clicked.push({ href: this.href, download: this.download }); }, remove() {}, href: "", download: "", hidden: false };
+    globalThis.document = { createElement: () => anchor, body: { append() {} } } as unknown as Document;
+  };
+
+  test("stays pending from the click until the server answers the link, then resolves", async () => {
+    stubPage();
+    let settled = false;
+    let release = () => {};
+    const env = { ...answered(200, 1), wait: () => new Promise<void>((r) => { release = r; }) }; // the browser has not answered yet: every poll waits for the test
+    const done = downloadFile("proj", "pkg", env).then(() => { settled = true; });
+    await flush();
+    await flush();
+    expect(clicked).toHaveLength(1);
+    expect(settled).toBe(false); // clicked, no answer yet: the row keeps its spinner
+    release(); // the answer arrives after the first poll
+    await flush();
+    release();
+    await done;
+    expect(settled).toBe(true);
+  });
+
+  test("a link the dashboard refused rejects with a plain message instead of a silent failed download", async () => {
+    stubPage();
+    await expect(downloadFile("proj", "pkg", answered(404, 1))).rejects.toThrow("The dashboard refused this download (404)");
+  });
+
+  test("with no answer it stops waiting when the link has expired", async () => {
+    stubPage();
+    const env = answered(null);
+    await downloadFile("proj", "pkg", env); // link() lives 60 s; the fake clock jumps 100 ms per poll
+    expect(env.now()).toBeGreaterThanOrEqual(60_000);
+  });
+});
+
+describe("fetchRaw", () => {
+  const real = globalThis.fetch;
+  beforeEach(() => resetSession());
+  afterEach(() => { globalThis.fetch = real; });
+
+  test("a body that drops mid-transfer is a plain dashboard message, not the browser's bare \"Failed to fetch\"", async () => {
+    globalThis.fetch = (async (url: string) => {
+      if (url === "/api/session") return Response.json({ write: true, token: "t" });
+      const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(4)); c.error(new TypeError("Failed to fetch")); } });
+      return new Response(body);
+    }) as unknown as typeof fetch;
+    const err = await fetchRaw("proj", "a.png").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(FilesError);
+    expect(whyFailed(err)).toBe("The dashboard stopped sending the file");
   });
 });
