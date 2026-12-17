@@ -115,15 +115,26 @@ test("plain open opens the running dashboard and prints the address; --print ope
   expect(opened).toHaveLength(1);
 });
 
-test("nothing is started without --start: the address is printed with how to start it", async () => {
+test("--print never starts the dashboard: the address is printed with how to start it", async () => {
   const opened: string[] = [];
   let started = 0;
-  const r = await cli(["policy"], false, opened, async () => void started++);
+  const r = await cli(["policy", "--print"], false, opened, async () => void started++);
   expect([r.code, opened, started]).toEqual([0, [], 0]);
   expect(r.text).toContain("http://127.0.0.1:5757/#/settings/protection");
   expect(r.text).toContain("claude-manager dashboard");
+  await cli(["policy", "--print", "--start"], false, opened, async () => void started++); // the native app runs it so
+  expect(started).toBe(1);
+});
+
+test("a dashboard that is not running is started by plain open, with one line saying so; --start is the same", async () => {
+  const opened: string[] = [];
+  let started = 0;
+  const r = await cli(["policy"], false, opened, async () => void started++);
+  expect(r.text.split("\n")).toEqual(["The dashboard was not running; started it.", "http://127.0.0.1:5799/#/settings/protection"]);
   expect(await cli(["policy", "--start"], false, opened, async () => void started++)).toMatchObject({ code: 0 });
-  expect([opened, started]).toEqual([["http://127.0.0.1:5799/#/settings/protection"], 1]);
+  expect([opened, started]).toEqual([["http://127.0.0.1:5799/#/settings/protection", "http://127.0.0.1:5799/#/settings/protection"], 2]);
+  expect(await cli(["policy"], true, opened, async () => void started++)).toMatchObject({ text: "http://127.0.0.1:5799/#/settings/protection" });
+  expect(started).toBe(2);
 });
 
 test("--list and --json have a stable shape; wrong usage exits 2", async () => {

@@ -128,7 +128,7 @@ export async function runRemotes(args: string[], deps: RemotesDeps = {}): Promis
       case "edit": return await runEdit(c, rest, { ownerOnly: () => ownerOnly(c, "edit"), usage: (p) => usage("edit", p), afterChange: () => afterChange(c) });
       case "forward": return await runForward(c, rest, { ownerOnly: () => ownerOnly(c, "forward"), usage: (p) => usage("forward", p), afterChange: () => afterChange(c) });
       case "rm": return await rm(c, rest);
-      case "open": return await runOpen(c, rest, { ownerOnly: () => ownerOnly(c, "open"), usage: (p) => usage("open", p) });
+      case "open": return await runOpen(c, rest, { ownerOnly: () => ownerOnly(c, "open"), usage: (p) => usage("open", p), tunnelUp: async (name) => { const r = await setTunnel(c, name, true, { bindable: c.bindable }); await afterChange(c); return r; } });
       case "tunnel": return await tunnel(c, rest);
       default: throw new CliError(`unknown remotes subcommand "${verb}"\n${USAGE}`, 2);
     }
