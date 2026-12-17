@@ -37,9 +37,11 @@ export const hasOpenInvite = (db: Database): boolean =>
 
 /**
  * Accepts a link: asks the relay to link, checks the inviter's keys against the id in the link (the relay cannot swap them),
- * opens its card, remembers it, and sends back the sealed proof. The inviter becomes a contact here at once.
+ * opens its card, remembers it, and sends back the sealed proof. The inviter becomes a contact here at once. "mine" comes
+ * only from `opts.mine` (the owner's `--mine` on this join, or the node auto-link, which checked the inviter id): never
+ * from the card, which the inviter's side writes and a stranger's link could fill with anything.
  */
-export async function joinLink(ctx: PeersCtx, db: Database, text: string): Promise<Contact> {
+export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: { mine?: boolean } = {}): Promise<Contact> {
   const link = parseLink(text);
   if (!link) throw new CliError("not an invite link: expected cm-link:XXXXXXXXXXXXXXXX-XXXXXXXXXXXXXXXX");
   const me = await ensureIdentity(ctxDir(ctx));
@@ -54,7 +56,7 @@ export async function joinLink(ctx: PeersCtx, db: Database, text: string): Promi
   } catch (err) {
     throw new CliError(`the invite card could not be opened with this link's secret: ${(err as Error).message}`, 1, "conflict");
   }
-  const trust: Trust = card.trust === "mine" ? "mine" : "contact";
+  const trust: Trust = opts.mine === true ? "mine" : "contact";
   const inviteId = str(card.inviteId);
   saveContact(db, { deviceId: dev.id, name: str(card.name) || dev.name, signPub: dev.signPub, boxPub: dev.boxPub, trust });
   const answer = await sealCard(link.secret, link.inviter, `joined|${inviteId}|${link.inviter}|${me.deviceId}`, {

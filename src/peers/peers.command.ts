@@ -20,7 +20,7 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers name <name>                   (owner only) Rename this device.
   peers list [--json]                 Linked devices.
   peers invite [--mine] [--json]      (owner only) Make a link valid 24 h, single use; --mine says the other device is yours.
-  peers join <link>                   (owner only) Link with the device that made <link> (cm-link:...).
+  peers join <link> [--mine]          (owner only) Link with the device that made <link> (cm-link:...); --mine says it is yours.
   peers block <device>                (owner only) Stop messages from a linked device.
   peers unblock <device>              (owner only) Let it write again.
   peers unlink <device>               (owner only) Remove the link on both sides.
@@ -79,7 +79,7 @@ async function run(args: string[]): Promise<number> {
         return out(r, `Give this link to the other device (valid until ${new Date(r.expiresAt).toLocaleString()}, works once):\n${r.link}\nThere it runs: claude-manager peers join ${r.link}`), 0;
       }
       if (verb === "join") {
-        const c = await joinLink(ctx, db, one(positionals, verb, "<link>"));
+        const c = await joinLink(ctx, db, one(positionals, verb, "<link>"), { mine: values.mine });
         return out(c, `Linked with ${c.name} (${showId(c.deviceId)}).`), 0;
       }
       const act = verb === "block" ? blockDevice : verb === "unblock" ? unblockDevice : unlinkDevice;

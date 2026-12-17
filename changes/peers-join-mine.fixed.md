@@ -1,0 +1,1 @@
+**Joining a link no longer makes the other device "mine" by itself.** A device you join is stored as a contact unless you add `--mine` to `claude-manager peers join`; your own nodes still link as yours automatically.
