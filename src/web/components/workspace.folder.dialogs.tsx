@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
-import { createProject, MAX_PROJECT_NAME, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "@/lib/workspace.folders.ts";
+import { browseFolders, createProject, defaultParentFor, hasLastParent, MAX_PROJECT_NAME, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "@/lib/workspace.folders.ts";
 
 /** Which folder dialog is open on the Workspace page. */
 export type FolderDialogKind = "open" | "new";
@@ -82,7 +82,13 @@ export function OpenFolderDialog({ onClose }: { onClose: () => void }) {
 /** "New project…": a name, a location (changeable with the folder browser) and Initialize git; creates the folder and opens it. */
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
-  const [parent, setParent] = useState(readLastParent);
+  const [parent, setParent] = useState(() => readLastParent());
+  const edited = useRef(false);
+  // First use: ~/Documents only when the home has one (the listing's places say so); a server falls back to ~.
+  useEffect(() => {
+    if (hasLastParent()) return;
+    browseFolders("", false).then((l) => { if (!edited.current) setParent(defaultParentFor(l.places)); }, () => { /* the default stays; the folder browser and Create report the real problem */ });
+  }, []);
   const [git, setGit] = useState(true);
   const [picking, setPicking] = useState(false);
   const [state, setState] = useState<BrowserState | null>(null);
@@ -112,6 +118,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     }
   };
   const pick = () => {
+    edited.current = true;
     if (state) setParent(tildePath(state.selected?.path ?? state.dir, state.home));
     setPicking(false);
   };
@@ -145,7 +152,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor={`${id}-p`} className="font-medium">Location</label>
           <div className="flex gap-2">
-            <input id={`${id}-p`} value={parent} onChange={(e) => setParent(e.target.value)} spellCheck={false} autoCapitalize="off" autoComplete="off" className={`${FIELD} font-mono text-[13px]`} />
+            <input id={`${id}-p`} value={parent} onChange={(e) => { edited.current = true; setParent(e.target.value); }} spellCheck={false} autoCapitalize="off" autoComplete="off" className={`${FIELD} font-mono text-[13px]`} />
             <Button type="button" variant="outline" onClick={() => setPicking(true)}>Change…</Button>
           </div>
         </div>
