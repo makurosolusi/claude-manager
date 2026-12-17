@@ -163,6 +163,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   // Over the manager limits (--all, no end, > 24 h) is asked for whoever runs it, env cleared or not.
   if (cmd === "sleep") return ((args[0] === "on" || args[0] === "off") && worker) || (args[0] === "on" && sleepOverLimit(args.slice(1)));
   if (cmd === "nodes") return args[0] === "attended";
+  if (cmd === "peers") return ["name", "invite", "join", "block", "unblock", "unlink"].includes(args[0] ?? ""); // linking devices is the owner's; the command refuses an agent too
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
   if (cmd === "lessons") return worker && (args[0] === "add" || args[0] === "rm"); // a worker must not pin a lesson into every later worker; the manager records owner complaints
