@@ -29,7 +29,9 @@ export const hideProjects = (projects: string[]) => post<{ hidden: string[] }>("
 export const setBlocked = (device: string, blocked: boolean) => post<unknown>(blocked ? "block" : "unblock", { device });
 export const unlinkDevice = (device: string) => post<unknown>("unlink", { device });
 export const makeInvite = (mine: boolean) => post<{ link: string; expiresAt: number }>("invite", { mine });
-export const joinWithLink = (link: string) => post<{ contact: { name: string } }>("join", { link });
+/** The body of a join: `mine: true` only when the owner ticked it, never by default. */
+export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: true } : { link });
+export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine));
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 
 /** "online", "seen 5m ago" or "not seen yet". */
