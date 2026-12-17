@@ -42,7 +42,9 @@ export const FEATURES: Feature[] = [
         : `Telegram: ${s.telegram}; the owner links it in Settings › Telegram, then \`claude-manager telegram send --text "<text>"\`.` },
   { id: "nodes", words: ["remote", "remotes", "node", "nodes", "mesin lain", "mesin", "server", "laptop", "office", "noc-1", "ssh", "tunnel", "port forward", "forward port", "machine"], commands: ["nodes", "remotes"], pages: ["/remotes"],
     line: (s) => s.role === "node" ? MACHINES_NODE
-      : `Machines (remote, node, server): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes list\` (tunnels, port forwards). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
+      : `Own machines (nodes): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes forward add <remote> <local>:<remote-port>\` (+ list|edit|pause). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
+  { id: "peers", words: ["peer", "peers", "contact", "contacts", "kontak", "chat manager lain", "manager orang lain", "perangkat teman", "call", "hubungi", "invite", "undang", "link device"], commands: ["peers"], pages: ["/contacts"],
+    line: () => "Peers (linked devices, not nodes): `claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
   { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
   { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda"], commands: [], pages: ["/", "/workspace"],
@@ -66,7 +68,7 @@ export const FEATURES: Feature[] = [
   { id: "agents", words: ["agen", "agent", "role", "peran", "seo", "coder", "reviewer"], commands: ["agents", "roles", "hire", "fire"], pages: ["/agents", "/faces"],
     line: () => "Agents: `claude-manager agents list`; SEO is the Agent tool, subagent_type seo." },
   { id: "update", words: ["update", "perbarui", "versi", "version", "rilis", "release", "deploy", "doctor", "periksa", "service", "layanan", "apa yang baru", "whats new"], commands: ["doctor", "update", "service", "whatsnew"], pages: ["/whatsnew"],
-    line: () => "Health and version: `claude-manager doctor`. Update and release (the releaser agent) only on the owner's order." },
+    line: () => "Health, version: `claude-manager doctor`. Update, release (releaser agent) only on the owner's order." },
   { id: "memory", words: ["ram", "memori", "memory", "lemot", "lambat", "aplikasi boros", "tutup aplikasi", "slow", "close apps", "swap"], commands: ["machine"], pages: ["/machine"],
     line: () => "Slow Mac, RAM: `claude-manager machine apps` lists idle apps to close; it never closes them." },
   { id: "devices", words: ["hp", "phone", "ponsel", "pairing", "pasangkan", "device", "perangkat", "qr"], commands: ["devices"], pages: [],
@@ -81,7 +83,7 @@ const exempt = (why: string, keys: string[]): [string, string][] => keys.map((k)
 
 /** CLI commands and pages with no feature line, each with why; the coverage test fails on a name in neither table. */
 export const NOT_FEATURES: Record<string, string> = Object.fromEntries([
-  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "peers", "/contacts", "supervise", "host", "test", "verify", "export"]),
+  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export"]),
   ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs"]),
 ]);
 

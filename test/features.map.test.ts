@@ -18,7 +18,7 @@ import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const WORDS_MAX = 260; // the sleep line took it from 250; the 2,000-char cap is the hard limit
+const WORDS_MAX = 270; // the sleep line took it from 250, the peers line and remotes forward from 260; the 2,000-char cap is the hard limit
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 // test-only fixtures: a set-up laptop and a fresh device
 const LINKED: FeatureState = { role: "laptop", telegram: "linked", machines: ["noc-1", "office"], profiles: ["work"], sleep: "asleep until 07:00" };
@@ -44,7 +44,7 @@ describe("coverage: no CLI command or sidebar page without a feature or a stated
 });
 
 describe("the map", () => {
-  test("stays within 260 words and 2,000 chars, on a set-up laptop and a fresh device", () => {
+  test("stays within 270 words and 2,000 chars, on a set-up laptop and a fresh device", () => {
     for (const s of [LINKED, FRESH, { ...LINKED, role: "node" as const }]) {
       const map = plain(s);
       expect(words(map)).toBeLessThanOrEqual(WORDS_MAX);
