@@ -93,10 +93,11 @@ describe("continue here", () => {
 });
 
 describe("system rows", () => {
-  const rec = { restarts: ["a", "b"], exit: null };
-  test("crashMax adds N/M; a system event in the chat replaces the record rows", () => {
-    expect(systemRows(rec, 3).map((r) => r.text)).toEqual(["Restarted after crash · 1/3", "Restarted after crash · 2/3"]);
-    expect(systemRows(rec, 3, ["restarted"])).toEqual([]);
+  const now = Date.parse("2026-12-17T10:00:00Z");
+  const rec = { restarts: ["2026-12-17T09:00:00Z", "2026-12-17T09:30:00Z"], exit: null };
+  test("crashMax adds N/M on the one merged row; a system event in the chat replaces the record rows", () => {
+    expect(systemRows(rec, 3, [], now).map((r) => r.text)).toEqual(["Restarted after crash · 2/3"]);
+    expect(systemRows(rec, 3, ["restarted"], now)).toEqual([]);
   });
 
   test("a system event reduces to a notice row and renders as a slim notice card", () => {

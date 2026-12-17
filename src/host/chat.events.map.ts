@@ -68,6 +68,13 @@ export function mapStream(m: Json, st: MapState): UiEvent | null {
   return null; // input_json_delta etc.: the full tool_use arrives in the `assistant` line
 }
 
+/** The harness's resize hint for an image ("[Image: original 390x2976, displayed at 262x2000. Multiply coordinates by 1.49 ...]"): model-facing metadata, never a notice. */
+const IMAGE_HINT_RE = /^\[Image: original [^\]\n]*\]$/;
+export const isImageHint = (text: string): boolean => {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.length > 0 && lines.every((l) => IMAGE_HINT_RE.test(l));
+};
+
 export function mapUser(m: Json, st: MapState): UiEvent | null {
   const content = m.message?.content;
   const command = mapCommandUser(m, textOf(content), st);
@@ -88,5 +95,5 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
     return { type: "tool_result", toolUseId: str(tr.tool_use_id), isError: tr.is_error === true, preview: preview(textOf(tr.content)), ...(images.length ? { images } : {}) };
   }
   const text = textOf(content);
-  return text ? { type: "notice", text } : null; // e.g. "[Request interrupted by user]"
+  return text && !isImageHint(text) ? { type: "notice", text } : null; // e.g. "[Request interrupted by user]"
 }

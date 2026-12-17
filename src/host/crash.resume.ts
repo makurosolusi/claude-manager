@@ -207,7 +207,8 @@ export class CrashResumer {
         this.d.log(`manager ${id}: autopilot resume skipped, the crash-loop limit is reached`);
         return false;
       }
-      reg.recordExit(id, { exit: rec.exit, restarts: h.restarts });
+      // Autopilot's wake is only the boot resume after a host restart: counted toward the loop limit, but not a crash.
+      reg.recordExit(id, { exit: rec.exit, restarts: h.restarts, hostResume: h.restarts.at(-1) });
     }
     this.d.log(`manager ${id}: autopilot ${why}`);
     try {

@@ -79,9 +79,28 @@ describe("session view model", () => {
 
   test("resolved frames mark the approval; restarts become system rows", () => {
     expect(resolveApproval([approval()], { approvalId: "a1", decision: "allow", by: "dev1" }, "t")[0]).toMatchObject({ status: "allowed", by: "dev1", answeredAt: "t" });
-    expect(systemRows(rec({ restarts: ["a", "b"], exit: { code: null, signal: null, at: "t", reason: "host-restart" } })).map((r) => r.text)).toEqual([
-      "Restarted after crash · 1", "Restarted after crash · 2", "Host restarted while this manager was working",
-    ]);
+    const now = Date.parse("2026-12-17T10:00:00Z");
+    const cut = { code: null, signal: null, at: "2026-12-17T09:50:00Z", reason: "host-restart" as const };
+    expect(systemRows(rec({ restarts: [], exit: cut }), undefined, [], now).map((r) => r.text)).toEqual(["Host restarted while this manager was working"]);
+  });
+
+  test("restart markers: a crash keeps the crash label, a host resume gets the planned one, consecutive ones merge", () => {
+    const now = Date.parse("2026-12-17T10:00:00Z");
+    const a = "2026-12-17T09:00:00Z";
+    const b = "2026-12-17T09:30:00Z";
+    const text = (m: Parameters<typeof systemRows>[0], crashMax?: number, seen: string[] = []) => systemRows(m, crashMax, seen, now).map((r) => r.text);
+    expect(text({ restarts: [a], exit: null })).toEqual(["Restarted after crash · 1"]);
+    expect(text({ restarts: [a], hostResumes: [a], exit: null })).toEqual(["Restarted with the host"]);
+    expect(text({ restarts: [a, b], exit: null }, 3)).toEqual(["Restarted after crash · 2/3"]); // merged: one row, not two
+    expect(text({ restarts: [a, b], hostResumes: [a, b], exit: null })).toEqual(["Restarted with the host · 2×"]);
+    expect(text({ restarts: [a, b], hostResumes: [a], exit: null })).toEqual(["Restarted 2×"]);
+    expect(text({ restarts: [a], hostResumes: [a], exit: null }, undefined, ["host-restart"])).toEqual([]); // the chat's own event wins
+  });
+
+  test("restart markers older than the shown window are gone", () => {
+    const now = Date.parse("2026-12-17T10:00:00Z");
+    const old = "2026-12-16T05:01:47Z"; // yesterday's two stayed in the chat for good
+    expect(systemRows(rec({ restarts: [old, old.replace("47", "48")], exit: null }), undefined, [], now)).toEqual([]);
   });
 });
 

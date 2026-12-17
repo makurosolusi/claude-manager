@@ -117,14 +117,29 @@ export const crashMaxOf = (m: object): number | undefined => {
   return typeof v === "number" ? v : undefined;
 };
 
+/** How long a restart stays in the chat: after this it is history, not news, and the line goes. */
+export const RESTART_SHOWN_MS = 6 * 60 * 60 * 1000;
+
 /**
- * Automatic actions the record shows: crash restarts ("Restarted after crash · 2/3" when `crashMax` is known) and a host restart.
+ * The one line the record adds for recent automatic restarts, merged (never one row per restart):
+ * crashes read "Restarted after crash · 2/3" (the cap when `crashMax` is known), a resume after a host restart
+ * "Restarted with the host", and a mix "Restarted 3×". Restarts older than `RESTART_SHOWN_MS` are left out.
  * A kind the chat already holds as a `system` event (`seen`) is skipped, so the record is only the source when the events aren't.
  */
-export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit">, crashMax?: number, seen: readonly string[] = []): { key: string; text: string }[] {
-  const rows = seen.includes("restarted") ? [] : m.restarts.map((at, i) => ({ key: `restart:${at}`, text: `Restarted after crash · ${i + 1}${crashMax ? `/${crashMax}` : ""}` }));
-  if (m.exit?.reason === "host-restart" && !seen.includes("host-restart")) rows.push({ key: "host-restart", text: "Host restarted while this manager was working" });
-  return rows;
+export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostResumes?: string[] }, crashMax?: number, seen: readonly string[] = [], now = Date.now()): { key: string; text: string }[] {
+  const recent = (at: string) => Date.parse(at) > now - RESTART_SHOWN_MS;
+  const planned = new Set(m.hostResumes ?? []);
+  const crashes = seen.includes("restarted") ? [] : m.restarts.filter((at) => recent(at) && !planned.has(at));
+  const hosts = seen.includes("host-restart") ? [] : m.restarts.filter((at) => recent(at) && planned.has(at));
+  const all = [...crashes, ...hosts].sort();
+  if (all.length) {
+    const text = hosts.length === 0 ? `Restarted after crash · ${crashes.length}${crashMax ? `/${crashMax}` : ""}`
+      : crashes.length === 0 ? `Restarted with the host${hosts.length > 1 ? ` · ${hosts.length}×` : ""}`
+      : `Restarted ${all.length}×`;
+    return [{ key: `restart:${all.at(-1)}`, text }];
+  }
+  const cut = m.exit?.reason === "host-restart" && !seen.includes("host-restart") && recent(m.exit.at);
+  return cut ? [{ key: "host-restart", text: "Host restarted while this manager was working" }] : [];
 }
 
 /** The crash note the host sends as a user turn reads as a system row, not as the owner's words. */
