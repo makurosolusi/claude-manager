@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { join, relative } from "node:path";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { previewOf, type PreviewKind } from "./files.serve.mime.ts";
+import { openable, previewOf, type PreviewKind } from "./files.serve.mime.ts";
 import { absolutePath, allowedRoots, resolveAllowed, type Root } from "./files.serve.roots.ts";
 import { serveFile } from "./files.serve.ts";
 import { fail } from "./policy.api.ts";
@@ -27,12 +27,12 @@ const AGENT_REFUSED = "Only the owner's page reads files through the dashboard; 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 
 /** What the chat needs to know about one servable path. `project` is the project id (as /api/workspace/roots lists it) and `rel` the path inside it, both null outside a project. */
-export type FileInfo = { real: string; dir: boolean; size: number; preview: PreviewKind | null; project: string | null; rel: string | null };
+export type FileInfo = { real: string; dir: boolean; size: number; preview: PreviewKind | null; open: boolean; project: string | null; rel: string | null };
 
 function info(r: Extract<Awaited<ReturnType<typeof resolveAllowed>>, { ok: true }>): FileInfo {
   const inProject = r.root.project;
   return {
-    real: r.real, dir: r.dir, size: r.size, preview: r.dir ? null : previewOf(r.real),
+    real: r.real, dir: r.dir, size: r.size, preview: r.dir ? null : previewOf(r.real), open: !r.dir && openable(r.real),
     project: inProject ? privatePath(r.root.raw) : null, rel: inProject ? relative(r.root.real, r.real) : null,
   };
 }

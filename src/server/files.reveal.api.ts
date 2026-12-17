@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
-import { previewOf } from "./files.serve.mime.ts";
+import { openable } from "./files.serve.mime.ts";
 import { allowedRoots, resolveAllowed, type Root } from "./files.serve.roots.ts";
 import { fail } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
@@ -12,7 +12,7 @@ import { checkWrite } from "./write.guard.ts";
 // Shows a file in the computer's file manager, or opens it in its default app. Only for the owner's page on this very computer
 // (a tunnelled or paired device is refused: it would open things on a screen nobody is looking at), only inside the folders
 // the serve route allows, and the command is an argument list, never a shell string.
-// "open" runs the system opener, which would also run a script or an app bundle: it is for folders, documents, media and text only.
+// "open" runs the system opener, which would also run a script or an app bundle: it is for documents and media only (openable()), never a folder.
 
 const REVEAL = "/api/files/reveal";
 const FORBIDDEN = 403;
@@ -50,7 +50,7 @@ async function reveal(req: Request, db: Database, session: Parameters<ApiModule[
   const action = b.action as Action;
   const r = await resolveAllowed(b.path, await rootsOf(db), true);
   if (!r.ok) return fail(r.status, r.error);
-  if (action === "open" && !r.dir && previewOf(r.real) === null) return fail(BAD_REQUEST, "action: this type of file is shown in its folder, not opened (it could be a program); use reveal");
+  if (action === "open" && (r.dir || !openable(r.real))) return fail(BAD_REQUEST, "action: only documents and media are opened (a folder, app or script could run); use reveal");
   const argv = openCommand(action, r.real, r.dir, platform);
   if (!argv) return fail(UNSUPPORTED, `${action}: not supported on ${platform}`);
   try {

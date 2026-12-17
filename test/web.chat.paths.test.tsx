@@ -10,7 +10,7 @@ import { authedFetch, lookupPath, resetPathCache, type FileInfo } from "../src/w
 import { candidatePaths, MAX_PATH_PREVIEWS, previewFiles, splitPaths } from "../src/web/lib/chat.paths.ts";
 
 const pathsOf = (text: string) => splitPaths(text).flatMap((p) => (p.kind === "path" ? [p] : []));
-const info = (over: Partial<FileInfo> = {}): FileInfo => ({ real: "/p/proj/src/a.ts", dir: false, size: 120, preview: "text", project: "/p/proj", rel: "src/a.ts", ...over });
+const info = (over: Partial<FileInfo> = {}): FileInfo => ({ real: "/p/proj/src/a.ts", dir: false, size: 120, preview: "text", open: true, project: "/p/proj", rel: "src/a.ts", ...over });
 
 describe("path detection", () => {
   test("absolute, ~/ and project-relative paths, with :line and :line:col", () => {
@@ -107,8 +107,8 @@ describe("the menu", () => {
     expect(pathActions(info(), ctx, false)).toEqual({ panel: true, reveal: false, open: false });
     expect(pathActions(info(), { root: "/p/other", onOpenFile: ctx.onOpenFile }, true).panel).toBe(false);
     expect(pathActions(info(), { root: "/p/proj" }, true).panel).toBe(false);
-    expect(pathActions(info({ dir: true, preview: null }), ctx, true)).toMatchObject({ panel: false, open: true });
-    expect(pathActions(info({ preview: null }), ctx, true).open).toBe(false); // a file that could be a program is only revealed
+    expect(pathActions(info({ dir: true, preview: null }), ctx, true)).toMatchObject({ panel: false, open: false }); // a folder (or .app) is only revealed
+    expect(pathActions(info({ open: false }), ctx, true).open).toBe(false); // a script is only revealed, though its text previews
   });
 
   test("a path with nothing to offer is plain text; one with actions is a menu button", async () => {

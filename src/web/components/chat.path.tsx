@@ -15,7 +15,7 @@ export function pathActions(info: FileInfo, ctx: { root: string | undefined; onO
   return {
     panel: !!ctx.onOpenFile && !info.dir && info.project !== null && info.project === ctx.root && info.rel !== null,
     reveal: local,
-    open: local && (info.dir || info.preview !== null),
+    open: local && info.open && !info.dir,
   };
 }
 

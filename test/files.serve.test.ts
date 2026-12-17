@@ -142,6 +142,28 @@ describe("what is refused", () => {
     expect((await call(mod, join(outside, "missing.txt"))).status).toBe(403); // never says whether an outside file exists
   });
 
+  test(".git folders and .env files are 403 (.env.example is served), in serve and in exists", async () => {
+    const { proj, mod } = rig();
+    mkdirSync(join(proj, ".git"), { recursive: true });
+    mkdirSync(join(proj, "sub", ".GIT"), { recursive: true });
+    for (const f of [".git/config", "sub/.GIT/config", ".env", ".env.local", ".ENV"]) writeFileSync(join(proj, f), "TOKEN=x");
+    writeFileSync(join(proj, ".env.example"), "TOKEN=");
+    for (const f of [".git/config", "sub/.GIT/config", ".env", ".env.local", ".ENV"]) expect([f, (await call(mod, join(proj, f))).status]).toEqual([f, 403]);
+    expect((await call(mod, join(proj, ".env.example"))).status).toBe(200);
+    const paths = [join(proj, ".git/config"), join(proj, ".env"), join(proj, ".git"), join(proj, "a.txt")];
+    const url = new URL(`${BASE}/api/files/exists?${new URLSearchParams(paths.map((p) => ["path", p]))}`);
+    const files = ((await (await mod.read(undefined as never, url, new Request(url, { headers: HEADERS }), RW, PORT))!.json()) as { files: Record<string, unknown> }).files;
+    expect(paths.map((p) => files[p] === null)).toEqual([true, true, true, false]);
+  });
+
+  test("a symlink out answers 403 whether its target exists or not", async () => {
+    const { proj, outside, mod } = rig();
+    symlinkSync(join(outside, "gone.txt"), join(proj, "dangling.txt"));
+    expect((await call(mod, join(proj, "dangling.txt"))).status).toBe(403);
+    expect((await call(mod, join(proj, "file-link-out.txt"))).status).toBe(403); // target exists
+    expect((await call(mod, join(proj, "nothing.txt"))).status).toBe(404); // not a link: plainly missing
+  });
+
   test("a protected folder is 403, even inside an allowed one", async () => {
     const { proj, mod } = rig();
     expect((await call(mod, join(proj, "Library", "Containers", "app", "x.txt"))).status).toBe(403);

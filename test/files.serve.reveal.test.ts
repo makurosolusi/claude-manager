@@ -50,15 +50,25 @@ describe("POST /api/files/reveal", () => {
     const { proj, ran, mod } = rig();
     expect((await post(mod, { path: join(proj, "note.md"), action: "reveal" })).status).toBe(200);
     expect((await post(mod, { path: join(proj, "note.md"), action: "open" })).status).toBe(200);
-    expect((await post(mod, { path: join(proj, "sub"), action: "open" })).status).toBe(200);
-    expect(ran).toEqual([["open", "-R", join(proj, "note.md")], ["open", join(proj, "note.md")], ["open", join(proj, "sub")]]);
+    expect(ran).toEqual([["open", "-R", join(proj, "note.md")], ["open", join(proj, "note.md")]]);
   });
 
-  test("a file that could be a program is revealed, never opened", async () => {
+  test("a folder is revealed, never opened; an app bundle (a folder) the same", async () => {
     const { proj, ran, mod } = rig();
-    expect((await post(mod, { path: join(proj, "run.command"), action: "open" })).status).toBe(400);
-    expect((await post(mod, { path: join(proj, "run.command"), action: "reveal" })).status).toBe(200);
-    expect(ran).toEqual([["open", "-R", join(proj, "run.command")]]);
+    mkdirSync(join(proj, "Evil.app", "Contents"), { recursive: true });
+    for (const dir of ["sub", "Evil.app"]) expect((await post(mod, { path: join(proj, dir), action: "open" })).status).toBe(400);
+    expect((await post(mod, { path: join(proj, "Evil.app"), action: "reveal" })).status).toBe(200);
+    expect(ran).toEqual([["open", join(proj, "Evil.app")]]);
+  });
+
+  test("scripts and other programs are revealed, never opened (.command, .js, .py, .sh, .ts, .rb, .mjs, .pkg, .dmg)", async () => {
+    const { proj, ran, mod } = rig();
+    for (const name of ["run.command", "a.js", "b.py", "c.sh", "d.ts", "e.rb", "f.mjs", "g.pkg", "h.dmg"]) {
+      writeFileSync(join(proj, name), "x");
+      expect([name, (await post(mod, { path: join(proj, name), action: "open" })).status]).toEqual([name, 400]);
+    }
+    expect((await post(mod, { path: join(proj, "b.py"), action: "reveal" })).status).toBe(200);
+    expect(ran).toEqual([["open", "-R", join(proj, "b.py")]]);
   });
 
   test("outside the folders, through a link out, traversal, missing: nothing runs", async () => {
