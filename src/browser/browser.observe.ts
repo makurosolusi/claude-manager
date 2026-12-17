@@ -21,6 +21,15 @@ export function withObserve(rest: string[], verb: string, verbAt: number): strin
 /** How agent-browser's observation block says the page went: "full", "unchanged" or a delta; null when the output has none. */
 export const observationKind = (out: string): string | null => OBSERVATION_RE.exec(out)?.[1] ?? null;
 
+/**
+ * How many failed requests and uncaught page errors an observation lists. The lines, as agent-browser 0.45.1 prints them:
+ * `network: failed GET 127.0.0.1:1/x net::ERR_UNSAFE_PORT`, `network: failed GET /missing404 404`, `page error: Error: boom`.
+ * Only the counts are kept; the text can quote the page.
+ */
+export function observedSignals(out: string): { net: number; pageErr: number } {
+  return { net: out.match(/^network: failed /gm)?.length ?? 0, pageErr: out.match(/^page error: /gm)?.length ?? 0 };
+}
+
 /** The title from the "✓ <title>" line a launch `open` prints; undefined when there is none (the caller then asks `get title`). */
 export const openedTitle = (out: string): string | undefined => /^✓ (.+)$/m.exec(out)?.[1]?.trim();
 

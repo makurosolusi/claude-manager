@@ -72,6 +72,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     reapMs: opts.reapMs,
     scanMs: opts.scanMs,
     feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size })),
+    viewersOf: (id) => feeds.get(id)?.viewers.keys() ?? [],
     gone,
     present: (id) => drivers(id).length > 0,
     onControl,

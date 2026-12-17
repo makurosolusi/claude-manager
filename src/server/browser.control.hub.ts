@@ -4,7 +4,10 @@ import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { reap } from "../browser/browser.reap.ts";
 import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
+import { anomaliesOf, isBlankUrl } from "../browser/browser.signals.ts";
 import { sessionView } from "./browser.api.ts";
+import { sendFrame } from "./browser.frames.ts";
+import { createStepTail, type StepBatch } from "./browser.steps.ts";
 import { inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ServerFrame } from "./managers.types.ts";
 
@@ -30,6 +33,8 @@ export interface ControlHubOptions {
   scanMs?: number;
   /** Every session the broker has a feed for, and how many viewers it has now. */
   feeds(): Iterable<{ id: string; viewers: number }>;
+  /** The sockets watching this session now (they get its bstep frames). */
+  viewersOf(id: string): Iterable<TermWs>;
   /** A session's file is gone: end its views. */
   gone(id: string): void;
   /** Some socket with input rights watches this session now: the owner is still there. */
@@ -50,6 +55,11 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
   const handBacks = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
   /** Sessions last seen held by the owner, for onControl. */
   const held = new Set<string>();
+  const tail = createStepTail();
+  /** Since when each session's page is blank, for the "blank" badge. */
+  const blank = new Map<string, number>();
+  /** Sessions whose last bstep a socket could not take (backed up): its next one is a reset. */
+  const lost = new WeakMap<TermWs, Set<string>>();
   let lastList: string | null = null;
   let reaping = false;
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
@@ -92,6 +102,19 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
     push();
   }
 
+  /** Sends a session's new rows to the sockets watching it; one that could not take the last batch gets `reset` instead. */
+  function sendSteps(id: string, step: StepBatch) {
+    for (const ws of o.viewersOf(id)) {
+      const lostBefore = lost.get(ws)?.has(id) ?? false;
+      const frame: ServerFrame = lostBefore || step.reset ? { type: "bstep", id, from: step.from + step.rows.length, rows: [], reset: true } : { type: "bstep", id, from: step.from, rows: step.rows };
+      const sent = sendFrame(ws, JSON.stringify(frame));
+      const set = lost.get(ws) ?? new Set<string>();
+      if (sent) set.delete(id);
+      else set.add(id);
+      lost.set(ws, set);
+    }
+  }
+
   /** Reads the sessions, ends views of closed ones, starts orphaned countdowns, and sends bevent when the list changed. */
   function push() {
     const live = readSessions();
@@ -111,7 +134,18 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       o.onControl?.(s.id, owner ? "owner" : "agent");
     }
     for (const id of [...held]) if (!ids.has(id)) (held.delete(id), o.onControl?.(id, null));
-    const sessions = live.map((s) => sessionView(s, handBacks.get(s.id)?.at ?? null));
+    tail.keep(ids);
+    const now = o.deps().now();
+    for (const id of [...blank.keys()]) if (!ids.has(id)) blank.delete(id);
+    const sessions = live.map((s) => {
+      const polled = tail.poll(s.id);
+      if (polled.step) sendSteps(s.id, polled.step);
+      if (!isBlankUrl(s.url)) blank.delete(s.id);
+      else if (!blank.has(s.id)) blank.set(s.id, now);
+      const signals = { ...polled.signals, blankSince: blank.get(s.id) ?? null };
+      const anomalies = anomaliesOf(signals, { now, control: s.control, needsYou: !!(s.attention && s.needsYouAt), createdAt: s.createdAt });
+      return sessionView(s, handBacks.get(s.id)?.at ?? null, { signals, anomalies });
+    });
     const json = JSON.stringify(sessions);
     if (json === lastList) return;
     lastList = json;

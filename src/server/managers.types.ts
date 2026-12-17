@@ -5,6 +5,7 @@ import type { OutsideSession } from "../managers/outside.sessions.ts";
 import type { ShellInfo } from "./workspace.shells.ts";
 import type { ShellHint } from "./workspace.shells.hints.ts";
 import type { BrowserSessionView } from "./browser.api.ts";
+import type { LedgerRow } from "../browser/browser.ledger.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -176,6 +177,11 @@ export type ServerFrame =
   | { type: "bstate"; id: string; url: string; tabs: BrowserTab[]; stream: "connecting" | "live" | "ended"; loading: boolean }
   /** Every browser session on this machine, sent to each socket whenever the list changes. */
   | { type: "bevent"; sessions: BrowserSessionView[] }
+  /**
+   * New ledger rows of a watched session, at most once a second, to its viewers. `from` is the position (`n`) of the first
+   * row; a page that has rows up to some other `from`, or gets `reset`, loads the list again (a dropped or oversized batch).
+   */
+  | { type: "bstep"; id: string; from: number; rows: (LedgerRow & { n: number })[]; reset?: true }
   /** The outcome of a bnav; `error` is one short line. While it runs, bstate carries loading: true. */
   | { type: "bnavres"; id: string; ok: boolean; error?: string }
   /** The page's selected text (≤100k characters), only to the socket that sent bcopy. */

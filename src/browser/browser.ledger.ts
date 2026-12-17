@@ -23,7 +23,19 @@ export interface LedgerRow {
   reason?: string;
   /** File name of the page thumbnail taken after this action (a navigation), under history/<session>/thumbs/. */
   thumb?: string;
+  /** How long the verb took, in ms. */
+  ms?: number;
+  /** How the page went after the verb, from agent-browser's observation: "full", "unchanged" or a delta. */
+  change?: string;
+  /** Failed requests and uncaught page errors the verb's observation listed (counts only, never the text). */
+  net?: number;
+  pageErr?: number;
+  /** On a loop refusal: how many times the call had run. */
+  loop?: number;
 }
+
+/** The numbers and codes of one step that the row carries besides who, what and where. */
+export type LedgerStep = Pick<LedgerRow, "ms" | "change" | "net" | "pageErr" | "loop">;
 
 export interface LedgerFilter {
   agent?: string;
@@ -64,6 +76,11 @@ export async function readSessionRows(dirName: string): Promise<LedgerRow[]> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw new Error(`read browser ledger ${dirName}: ${(err as Error).message}`, { cause: err });
   }
+  return parseRows(text);
+}
+
+/** The valid rows in the text, in file order; a torn line is skipped. Row `n` elsewhere is the position in this list. */
+export function parseRows(text: string): LedgerRow[] {
   const rows: LedgerRow[] = [];
   for (const line of text.split("\n")) {
     if (!line) continue;

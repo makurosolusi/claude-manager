@@ -8,7 +8,7 @@ import { sendFrame, type FrameWs } from "./browser.frames.ts";
 export const STAGE_WINDOW = 2;
 /** With the window full and no ack for this long, the viewer's in-flight count resets. */
 export const ACK_TIMEOUT_MS = 5000;
-/** A loopback stage's frame rate cap, and the upstream rate while any stage watches. */
+/** A loopback stage's frame rate cap (and the most the upstream runs at). */
 export const STAGE_FPS = 30;
 /** A stage on a paired device or through a tunnel gets at most this many frames a second. */
 export const REMOTE_STAGE_FPS = 15;
@@ -107,5 +107,6 @@ export class Pacer {
   }
 }
 
-/** The upstream rate for a session's viewers: STAGE_FPS while any stage watches, else THUMB_UPSTREAM_FPS. */
-export const upstreamFps = (viewers: Iterable<Pacer>): number => ([...viewers].some((v) => v.mode === "stage") ? STAGE_FPS : THUMB_UPSTREAM_FPS);
+/** The upstream rate for a session's viewers: the most any stage asked for (capped as for that viewer), at least THUMB_UPSTREAM_FPS. */
+export const upstreamFps = (viewers: Iterable<Pacer>): number =>
+  Math.max(THUMB_UPSTREAM_FPS, ...[...viewers].filter((v) => v.mode === "stage").map((v) => v.fps()));
