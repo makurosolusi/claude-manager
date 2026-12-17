@@ -1,1 +1,0 @@
-**Browsing or opening a folder no longer freezes claude-manager.** A folder that hangs (a macOS privacy prompt nobody answered, a dead network drive) now shows as unavailable after about 2 seconds, and your managers and workers keep running.

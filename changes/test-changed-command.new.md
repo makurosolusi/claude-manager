@@ -1,1 +1,0 @@
-**Run only the tests for what you changed.** `claude-manager test --changed` finds the tests for your changes, runs just those one at a time per machine, and refuses the full suite unless CI or the owner allows it.

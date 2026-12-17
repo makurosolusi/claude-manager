@@ -1,1 +1,0 @@
-**Telegram replies are formatted.** Bold, italic, code, links, lists, quotes and tables show as Telegram formatting instead of literal `**` and backticks, and a long reply arrives as a short first part with `/more` for the rest.

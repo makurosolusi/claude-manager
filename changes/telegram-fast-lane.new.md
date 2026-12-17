@@ -1,1 +1,0 @@
-**Status questions on Telegram are answered at once.** Ask "berapa persen" or "status" and the host replies within seconds with tasks done, running workers, what the manager is doing and the last node report, even while the manager is busy.

@@ -1,1 +1,0 @@
-**Targeted tests catch more.** `claude-manager test --changed` now also runs tests two imports away and a small list tied to shared behaviour (identity line, handoff menu, approvals), and names any it leaves out at the 80-file cap.
