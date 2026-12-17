@@ -8,6 +8,7 @@ import { TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { findChrome } from "../src/browser/browser.chrome.ts";
 import { realDeps } from "../src/browser/browser.deps.ts";
 import { agentBrowserPath, binDir } from "../src/browser/browser.paths.ts";
+import { setHolderCheck } from "../src/browser/browser.profiles.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
 import { ensureAgentBrowser } from "../src/browser/browser.install.ts";
 import { closeById, execVerb, openSession } from "../src/browser/browser.session.ts";
@@ -43,6 +44,7 @@ afterAll(async () => {
   const deps = realDeps();
   for (const id of opened) await closeById(id, CALLER, deps).catch(() => false);
   await site.stop();
+  setHolderCheck(null); // realDeps() registered the registry-backed check; later files in this process expect the default
 });
 
 describe.skipIf(!chrome)("browser smoke (real Chrome)", () => {
