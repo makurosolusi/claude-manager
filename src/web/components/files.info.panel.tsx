@@ -100,7 +100,7 @@ export function InfoPanel({ root, path, onClose, onToast }: { root: string; path
           <dl>
             <Row label="Kind">{info.type === "dir" ? "Folder" : info.type === "symlink" ? "Link" : "File"} · {info.mime}</Row>
             <Row label="Size">
-              {info.type === "dir" ? <><span className="mr-2">{info.items} item{info.items === 1 ? "" : "s"}</span><FolderSize root={root} path={info.path} /></> : `${formatSize(info.size)} (${info.size.toLocaleString()} bytes)`}
+              {info.type === "dir" ? <><span className="mr-2">{info.items === null ? "cannot be listed" : `${info.items} item${info.items === 1 ? "" : "s"}`}</span><FolderSize root={root} path={info.path} /></> : `${formatSize(info.size)} (${info.size.toLocaleString()} bytes)`}
             </Row>
             <Row label="Permissions"><span className="font-mono">{info.rwx} · {info.octal}</span></Row>
             <Row label="Owner">{info.owner ?? info.uid ?? "unknown"} / {info.group ?? info.gid ?? "unknown"}</Row>

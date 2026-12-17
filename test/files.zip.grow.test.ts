@@ -36,6 +36,15 @@ describe("a file that changes while it is zipped", () => {
     expect(Bun.spawnSync(["unzip", "-p", join(dir, "shrink.zip")]).stdout.toString()).toBe("0123");
   });
 
+  test("truncation holds across many chunks: a big file that grew is cut exactly at the listed size", async () => {
+    const file = join(dir, "big.bin");
+    const listed = 300_000;
+    writeFileSync(file, Buffer.alloc(listed + 500_000, 7)); // already grown past what the listing saw
+    const zip = await bytes([{ name: "big.bin", abs: file, size: listed, mtime: new Date() }]);
+    expect(unzipTest(zip, "big.zip").exitCode).toBe(0);
+    expect(Bun.spawnSync(["unzip", "-p", join(dir, "big.zip")]).stdout.byteLength).toBe(listed);
+  });
+
   test("the estimate equals the real size when nothing changes", async () => {
     const a = join(dir, "a.txt");
     writeFileSync(a, "hello world");

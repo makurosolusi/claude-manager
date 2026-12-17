@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { markActor } from "../src/server/access.guard.ts";
 import { chmodPath, dirSize, fileInfo, parseMode, rwxOf } from "../src/server/files.info.ts";
 import { makeFilesModule } from "../src/server/workspace.files.api.ts";
 import { BASE, makeProject, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
@@ -47,6 +48,17 @@ describe("fileInfo", () => {
     Bun.spawnSync(["git", "init", "-q"], { cwd: root });
     expect((await fileInfo(root, "a.txt")).git).toBe("untracked");
   });
+  test.skipIf(!posix)("a link that points outside the project is still shown, with its target text only", async () => {
+    const root = project();
+    symlinkSync("/etc/hosts", join(root, "out"));
+    expect(await fileInfo(root, "out")).toMatchObject({ type: "symlink", target: "/etc/hosts", git: null, items: null });
+  });
+  test("a folder's git state leaves ignored entries out", async () => {
+    const root = project();
+    Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+    writeFileSync(join(root, ".gitignore"), "*.png\n.gitignore\na.txt\n");
+    expect((await fileInfo(root, "sub")).git).toBe("clean");
+  });
   test("rwxOf", () => {
     expect([rwxOf(0o755), rwxOf(0o000), rwxOf(0o4644)]).toEqual(["rwxr-xr-x", "---------", "rw-r--r--"]);
   });
@@ -89,6 +101,27 @@ describe("chmodPath", () => {
     await expect(chmodPath(root, ".git/x", 0o700)).rejects.toThrow();
     await expect(chmodPath(root, "../out", 0o700)).rejects.toThrow();
   });
+  test.skipIf(!posix)("a FIFO is refused without blocking", async () => {
+    const root = project();
+    Bun.spawnSync(["mkfifo", join(root, "pipe")]);
+    await expect(chmodPath(root, "pipe", 0o600)).rejects.toMatchObject({ code: "special" });
+  });
+  test.skipIf(!posix)("a folder set to 000 can still be inspected and restored", async () => {
+    const root = project();
+    expect((await chmodPath(root, "sub", 0o000)).items).toBeNull();
+    expect(await fileInfo(root, "sub")).toMatchObject({ octal: "000", items: null });
+    expect((await dirSize(root, "sub")).complete).toBe(false);
+    expect((await chmodPath(root, "sub", 0o755)).items).toBe(1);
+  });
+  test.skipIf(!posix)("an unreadable file (000) can be restored", async () => {
+    const root = project();
+    await chmodPath(root, "a.txt", 0o000);
+    expect((await chmodPath(root, "a.txt", 0o644)).octal).toBe("644");
+  });
+  test("Windows is refused with a clear message (platform mocked)", async () => {
+    const root = project();
+    await expect(chmodPath(root, "a.txt", 0o600, "win32")).rejects.toMatchObject({ code: "unsupported", message: expect.stringContaining("Windows") });
+  });
   test("parseMode takes three octal digits only", () => {
     expect(parseMode("644")).toBe(0o644);
     for (const bad of ["4755", "64", "888", 644, undefined, "rwx"]) expect(() => parseMode(bad)).toThrow();
@@ -122,5 +155,15 @@ describe("API routes", () => {
     expect((await post(db, root, { path: "a.txt", mode: "9999" })).status).toBe(400);
     expect((await post(db, root, { path: "../x", mode: "600" })).status).toBeGreaterThanOrEqual(400);
     if (posix) expect((await post(db, root, { path: "a.txt", mode: "600" })).status).toBe(200);
+  });
+
+  test("an agent is refused chmod, and nothing changes", async () => {
+    project();
+    const url = new URL(`${BASE}/api/workspace/files/chmod?${new URLSearchParams({ root: lastId })}`);
+    const req = new Request(url, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ path: "a.txt", mode: "777" }) });
+    markActor(req, "manager:test");
+    const before = lstatSync(join(realpathSync(lastId), "a.txt")).mode;
+    expect((await mod.write(req, lastDb as never, url.pathname, RW, PORT)).status).toBe(403);
+    expect(lstatSync(join(realpathSync(lastId), "a.txt")).mode).toBe(before);
   });
 });

@@ -6,6 +6,7 @@ import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./wo
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootById, rootParam } from "./workspace.api.ts";
 import { createAutosaveMarks } from "./workspace.autosave.marks.ts";
+import { refuseAgent } from "./terminal.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
@@ -70,10 +71,12 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
     if (kindOf(pathname) === "dl") {
       const path = isObject(checked.body) ? checked.body.path : undefined;
       if (typeof path !== "string") return fail(HTTP.badRequest, "files/dl: path: expected a string");
-      const { token, name, kind, filename } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
-      return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
+      const { token, name, kind, filename, estimate } = mintDownload(root, path, Date.now(), url.searchParams.get("root")!);
+      return Response.json({ url: `${DL_PATH}${token}`, name, kind, filename, estimate, expiresInMs: DOWNLOAD_TTL_MS }, { headers: { "Cache-Control": "no-store" } });
     }
     if (kindOf(pathname) === "chmod") {
+      const agent = refuseAgent(req); // permissions are the owner's: an agent has its own tools
+      if (agent) return agent;
       const path = isObject(checked.body) ? checked.body.path : undefined;
       if (typeof path !== "string") return fail(HTTP.badRequest, "files/chmod: path: expected a string");
       const mode = parseMode(isObject(checked.body) ? checked.body.mode : undefined);

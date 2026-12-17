@@ -84,7 +84,7 @@ export async function fetchRaw(root: string, path: string): Promise<Blob> {
 }
 
 /** A single-use link to a file, or to a folder as a zip, valid for `expiresInMs` (the server answers it as an attachment, with no token header needed). */
-export interface DownloadLink { url: string; name: string; filename: string; kind: "file" | "dir"; expiresInMs: number }
+export interface DownloadLink { url: string; name: string; filename: string; kind: "file" | "dir"; expiresInMs: number; /** A folder's zip size if nothing changes while it is sent. */ estimate?: number }
 export const mintDownload = (root: string, path: string) => apiJson<DownloadLink>("POST", `${BASE}/files/dl?${query(root)}`, { json: { path } });
 
 /** The server sets `cm-dl-<ticket>=<status>` when it answers a link that carries `?t=<ticket>` (workspace.files.api.ts). */
@@ -99,8 +99,10 @@ const browserEnv: DownloadEnv = { cookies: () => document.cookie, wait: (ms) => 
  *  (nothing is held in the page), so size does not matter, and the link is not revoked behind the browser's back.
  *  Resolves once the dashboard has answered the link, that is when the browser's download starts (or after the link's lifetime
  *  with no answer); rejects when the dashboard refused it, which the browser alone would only show as a failed download. */
-export async function downloadFile(root: string, path: string, env: DownloadEnv = browserEnv): Promise<void> {
-  const { url, filename, expiresInMs } = await mintDownload(root, path);
+export async function downloadFile(root: string, path: string, env: DownloadEnv = browserEnv, onLink?: (link: DownloadLink) => void): Promise<void> {
+  const link = await mintDownload(root, path);
+  onLink?.(link);
+  const { url, filename, expiresInMs } = link;
   const ticket = crypto.randomUUID().replaceAll("-", "");
   const a = Object.assign(document.createElement("a"), { href: `${url}?t=${ticket}`, download: filename, hidden: true });
   document.body.append(a);
