@@ -28,6 +28,7 @@ import { checkQaBrowsers, stopQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
 import { secretsSection } from "./doctor.secrets.ts";
+import { checkPs } from "./doctor.proc.ts";
 import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
@@ -142,6 +143,8 @@ export const doctorCommand: Command = {
     ];
     const server = checkServer();
     if (server.length) sections.push(["Server", server]); // Linux only
+    const noPs = checkPs();
+    if (noPs.length) sections.push(["System", noPs]);
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));

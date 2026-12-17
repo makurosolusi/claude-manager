@@ -1,4 +1,5 @@
 import { totalmem } from "node:os";
+import { processCommandOf } from "../system/proc.info.ts";
 import { findChrome } from "./browser.chrome.ts";
 import { runtimeDir } from "./browser.launch.ts";
 import { acquireProfile, setHolderCheck, sweepClones } from "./browser.profiles.ts";
@@ -34,10 +35,7 @@ export interface BrowserDeps {
 
 /** The command line of one pid via `ps`; "" when there is no such process. */
 async function psCommand(pid: number): Promise<string> {
-  const p = Bun.spawn(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-  const out = await new Response(p.stdout).text();
-  await p.exited;
-  return out.trim();
+  return processCommandOf(pid) ?? "";
 }
 
 const pidAlive = (pid: number): boolean => {

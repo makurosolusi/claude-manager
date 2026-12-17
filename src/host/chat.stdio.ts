@@ -2,6 +2,7 @@ import type { Subprocess } from "bun";
 import { appendFileSync, chmodSync, closeSync, constants, fstatSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ownGroup } from "../machine/process.group.ts";
+import { parseLstart, processCommandOf, processStartOf } from "../system/proc.info.ts";
 import { createLineSplitter, signalGroup, spawnFailure, within } from "./chat.lines.ts";
 import { DRAIN_AFTER_EXIT_MS, type ChatTimeouts } from "./chat.timeouts.ts";
 import type { ChildMeta, ChildPaths } from "./host.handoff.types.ts";
@@ -70,21 +71,11 @@ export function childPaths(id: string): ChildPaths {
   return { dir, inFifo: join(dir, "in.fifo"), out: join(dir, "out"), err: join(dir, "err"), inLog: join(dir, "in.ndjson"), meta: join(dir, "meta.json"), handoff: join(dir, "handoff.json") };
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** `ps` with a fixed locale and zone, so `lstart` reads the same on every host whatever the owner's settings. */
-const PS_ENV = { ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" };
+export { parseLstart };
 
-/** `ps -o lstart` text in the C locale and UTC ("Mon Dec 14 10:00:00 2026") as ms; null for anything else (another locale). */
-export function parseLstart(text: string): number | null {
-  const m = /^[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(text.trim());
-  const month = m ? MONTHS.indexOf(m[1]!) : -1;
-  return m && month >= 0 ? Date.UTC(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])) : null;
-}
-
-/** Start time of `pid` (ms, 1 s resolution) from `ps -o lstart`, or null when it is gone or the text can't be read. */
+/** Start time of `pid` (ms, 1 s resolution) from `ps -o lstart` (or /proc without `ps`), or null when it is gone or can't be read. */
 export function processStartMs(pid: number): number | null {
-  const r = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
-  return r.exitCode === 0 ? parseLstart(r.stdout.toString()) : null;
+  return processStartOf(pid);
 }
 
 /**
@@ -93,8 +84,7 @@ export function processStartMs(pid: number): number | null {
  * one in `meta`); "none" = gone, or someone else's process on a reused pid.
  */
 export function childIdentity(meta: ChildMeta, marker: string, startOf: (pid: number) => number | null = processStartMs): "same" | "marked" | "none" {
-  const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(meta.pid)], { stdout: "pipe", stderr: "ignore", env: PS_ENV });
-  if (r.exitCode !== 0 || !r.stdout.toString().includes(marker)) return "none";
+  if (!processCommandOf(meta.pid)?.includes(marker)) return "none";
   const now = startOf(meta.pid);
   return !meta.startMs || now === null || now === meta.startMs ? "same" : "marked";
 }
