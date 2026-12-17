@@ -21,7 +21,7 @@ export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELE
  */
 export const SECRET_CODE_NAMES: readonly string[] = [
   "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "defaultSignIo",
-  "pickBackend", "macStore", "headlessStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
+  "pickBackend", "macStore", "headlessStore", "desktopStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
 ];
 
 /** A secret's handle: lower-case letters, digits, `-`, `_`, `.`; 1 to 64 characters, starting with a letter or digit. */

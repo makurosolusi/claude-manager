@@ -72,6 +72,15 @@ describe("browser install --with-deps", () => {
     expect(ran).toBe(0);
   });
 
+  test("passing install through (--json install --with-deps) is refused for everyone and audited", async () => {
+    withFakeBin();
+    for (const who of [caller(), owner]) {
+      await expect(runBrowser(["--json", "install", "--with-deps"], ioFor(who))).rejects.toThrow("not passed on");
+    }
+    const denies = readFileSync(policyAuditFilePath(), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.decision === "deny");
+    expect(denies.map((l) => l.detail.command)).toEqual(["install blocked denied", "install blocked denied"]);
+  });
+
   test("the usage names the flag", async () => {
     await run(["--help"]);
     expect(said.join("\n")).toContain("browser install [--with-deps]");

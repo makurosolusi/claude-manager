@@ -158,28 +158,64 @@ export const macStore: Backend = {
   },
 };
 
+/** How long a keyring lookup may take on a headless machine, where a locked or absent keyring can hang waiting for a prompt. */
+export const KEYRING_LOOKUP_TIMEOUT_MS = 5_000;
+
+/** A keyring lookup that tells "no such item" (value null, no error) from "could not ask" (error text). */
+async function keyringLookup(name: string): Promise<{ value: string | null; error: string | null }> {
+  const r = await runTool(["secret-tool", "lookup", "service", SECRET_SERVICE, "account", name], "", KEYRING_LOOKUP_TIMEOUT_MS);
+  if (r.code === 0) return { value: r.out, error: null };
+  if (r.killed) return { value: null, error: `timed out after ${KEYRING_LOOKUP_TIMEOUT_MS} ms` };
+  return r.code === 1 && !r.err.trim() ? { value: null, error: null } : { value: null, error: r.err.trim() || `exit ${r.code}` };
+}
+
 /**
- * Headless Linux with secret-tool installed (a VPS: no desktop session, so the keyring is locked or absent). Writes go to
- * the file store. Reads look there first, then the keyring, so a secret saved earlier from a desktop session is still found.
- * Removing also clears a keyring copy (only when one exists), so a deleted value can never come back through the read order.
+ * Removes a secret from the keyring and the file store. The keyring goes first: when it cannot be asked (locked, no
+ * session bus, timed out) the rm fails and the file copy stays, so a copy there never silently outlives the rm.
+ */
+async function removeEverywhere(name: string): Promise<void> {
+  const found = await keyringLookup(name);
+  if (found.error !== null) throw new CliError(`secret rm ${name}: the keyring could not be checked (${found.error}), so nothing was removed. Fix: unlock or start the keyring, then run the command again.`, 1, "server");
+  if (found.value !== null) await libsecret.remove(name);
+  await plainFile.remove(name);
+}
+
+/**
+ * Linux with secret-tool, on a desktop: writes go to the keyring and clear the file copy. Reads look in the file store
+ * first (the daemon and ssh sessions have no DISPLAY and write there, see headlessStore), then the keyring, and rm clears
+ * both, so a value removed from one process never lives on in the other.
+ */
+export const desktopStore: Backend = {
+  label: libsecret.label,
+  async put(name, value) {
+    await libsecret.put(name, value);
+    await plainFile.remove(name);
+  },
+  async read(name) {
+    return (await plainFile.read(name)) ?? libsecret.read(name);
+  },
+  remove: removeEverywhere,
+};
+
+/**
+ * Headless Linux with secret-tool installed (a VPS or a service: no DISPLAY, so the keyring is locked or absent). Writes go
+ * to the file store. Reads look there first, then the keyring (with a timeout; any error reads as "not there"), so a
+ * secret saved earlier from a desktop session is still found. Removing clears both.
  */
 export const headlessStore: Backend = {
   label: plainFile.label,
   put: (name, value) => plainFile.put(name, value),
   async read(name) {
-    return (await plainFile.read(name)) ?? libsecret.read(name);
+    return (await plainFile.read(name)) ?? (await keyringLookup(name)).value;
   },
-  async remove(name) {
-    if ((await libsecret.read(name)) !== null) await libsecret.remove(name);
-    await plainFile.remove(name);
-  },
+  remove: removeEverywhere,
 };
 
 /** The store this process writes to now, and why; `platform`, `has` and `env` as for pickBackend. */
 export async function secretStoreStatus(platform: NodeJS.Platform = process.platform, has?: (bin: string) => boolean, env: Record<string, string | undefined> = process.env): Promise<SecretStoreStatus> {
   if (platform === "darwin") return macStatus();
   const b = pickBackend(platform, has, env);
-  return { store: b === libsecret ? "keyring" : "file", label: b.label, reason: null, fix: null };
+  return { store: b === desktopStore ? "keyring" : "file", label: b.label, reason: null, fix: null };
 }
 
 /** Test seam: forget the cached check, a refused write and the last store used. */
@@ -193,5 +229,5 @@ export function pickBackend(platform: NodeJS.Platform = process.platform, has: (
   if (platform === "darwin") return macStore;
   if (platform === "win32") throw new CliError("secret: not supported on Windows yet. Use macOS or Linux.");
   if (!has("secret-tool")) return plainFile;
-  return isHeadless(platform, env) ? headlessStore : libsecret;
+  return isHeadless(platform, env) ? headlessStore : desktopStore;
 }
