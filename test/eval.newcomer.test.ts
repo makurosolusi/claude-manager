@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { evalCommand } from "../src/commands/eval.command.ts";
+import { renderFeatureMap } from "../src/features/features.map.ts";
+import { UNKNOWN_STATE } from "../src/features/features.registry.ts";
 import { ESTIMATE_CONFIRM_USD, estimateRun } from "../src/eval/eval.estimate.ts";
 import { expectedCommand, NEWCOMER_CASES } from "../src/eval/eval.newcomer.cases.ts";
 import { commandSegments, judge, wordsOf } from "../src/eval/eval.newcomer.judge.ts";
@@ -83,6 +85,24 @@ test("the suite is only loaded on demand, as manager tasks with one quick task",
   expect(tasks).toHaveLength(NEWCOMER_CASES.length);
   expect(tasks.every((t) => t.role === "manager" && t.prompt.includes("Owner: "))).toBe(true);
   expect(selectTasks(tasks, { quick: true }).map((t) => t.id)).toEqual(["n02-telegram-send"]);
+});
+
+test("the prompt starts with the session-start features block, unless it is switched off", () => {
+  const header = renderFeatureMap(UNKNOWN_STATE).split("\n")[0]!;
+  const withBlock = loadSuite("./evals", "newcomer");
+  const without = loadSuite("./evals", "newcomer", false);
+  for (const t of withBlock) {
+    expect(t.prompt.startsWith(header)).toBe(true);
+    expect(t.prompt).toContain("- Browser: ");
+    expect(t.prompt).toContain("Owner: ");
+  }
+  for (const t of without) {
+    expect(t.prompt).not.toContain(header);
+    expect(t.prompt.startsWith("A new owner just wrote")).toBe(true);
+  }
+  const node = withBlock.find((t) => t.id === "n04-nodes-ask")!;
+  expect(node.prompt).toContain("nodes ask");
+  expect(without.find((t) => t.id === "n04-nodes-ask")!.prompt).not.toContain("nodes ask");
 });
 
 test("the cost estimate stays under the confirm line for a quick run and a one-trial run, over it for three trials", () => {

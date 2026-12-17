@@ -28,6 +28,8 @@ export interface EvalRunOptions {
   quick?: boolean;
   /** A named on-demand task set (`--suite newcomer`) instead of the task folders of `dir`. */
   suite?: string;
+  /** False (`--no-features-block`): the newcomer suite runs without the session-start features block, the prompt-only baseline. */
+  featuresBlock?: boolean;
   /** Test seams: the claude binary, the process runner and the child env. */
   claudeBin?: string;
   run?: OneshotRun;
@@ -112,7 +114,7 @@ export async function runTrial(o: EvalRunOptions, runId: string, task: EvalTask,
 
 /** Runs the selected tasks `trials` times each, `concurrency` at a time; saves trials.jsonl and summary.json. */
 export async function runEval(o: EvalRunOptions): Promise<RunSummary> {
-  const tasks = selectTasks(loadSuite(o.dir, o.suite), o);
+  const tasks = selectTasks(loadSuite(o.dir, o.suite, o.featuresBlock), o);
   const runId = newRunId(o.label);
   startRun(runId);
   const bin = o.claudeBin ?? resolveClaudeBin().path;

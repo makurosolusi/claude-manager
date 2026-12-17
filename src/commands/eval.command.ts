@@ -12,12 +12,13 @@ import { usageError } from "./command.usage.ts";
 
 const USAGE = `Usage: claude-manager eval <subcommand>
 
-  eval run [--suite <name>] [--quick] [--role <r>] [--task <id>] [--trials <n>] [--concurrency <n>] [--label <label>] [--model <m>] [--aa-of <id>] [--yes] [--estimate] [--dir ./evals]
+  eval run [--suite <name>] [--no-features-block] [--quick] [--role <r>] [--task <id>] [--trials <n>] [--concurrency <n>] [--label <label>] [--model <m>] [--aa-of <id>] [--yes] [--estimate] [--dir ./evals]
                                   Run the eval tasks (--task takes a comma list of ids) against this branch's role prompts and save the results
   eval list [--suite <name>] [--dir ./evals]
                                   The tasks, then the saved runs
                                   --suite <name> (only "newcomer"): on demand only; a manager that knows nothing of this machine gets the owner's
-                                  words and must name the right claude-manager command (checked in its final text, no tools run)
+                                  words and must name the right claude-manager command (checked in its final text, no tools run).
+                                  The prompt starts with the session-start features block; --no-features-block drops it (prompt-only baseline)
   eval compare <id> <id>          Median change of run b against run a, paired by task
 
 Each trial copies the sandbox to a temp folder, runs the role with claude, runs the task's checker and measures
@@ -42,7 +43,7 @@ Examples:
 const OPTIONS = {
   role: { type: "string" }, task: { type: "string" }, trials: { type: "string" }, concurrency: { type: "string", default: "4" },
   label: { type: "string", default: "" }, model: { type: "string", default: DEFAULT_MODEL }, "aa-of": { type: "string" }, dir: { type: "string", default: DEFAULT_EVALS_DIR },
-  suite: { type: "string" }, quick: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, estimate: { type: "boolean", default: false },
+  suite: { type: "string" }, "no-features-block": { type: "boolean", default: false }, quick: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, estimate: { type: "boolean", default: false },
 } as const;
 
 function count(name: string, v: string): number {
@@ -57,7 +58,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   if (values.quick && values.trials && values.trials !== "1") throw usageError("eval run", "--quick runs 1 trial per task", USAGE);
   const trials = values.quick ? 1 : count("trials", values.trials ?? "3");
   const concurrency = count("concurrency", values.concurrency);
-  const tasks = selectTasks(loadSuite(values.dir, values.suite), { role: values.role, task: values.task, quick: values.quick });
+  const tasks = selectTasks(loadSuite(values.dir, values.suite, !values["no-features-block"]), { role: values.role, task: values.task, quick: values.quick });
   const est = estimateRun(tasks, trials, concurrency);
   if (values.estimate || trials >= MIN_ESTIMATE_TRIALS) console.log(renderEstimate(est));
   if (values.estimate) return 0;
@@ -72,7 +73,7 @@ async function run(values: ReturnType<typeof parse>["values"]): Promise<number> 
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   const s = await runEval({
-    dir: values.dir, suite: values.suite, role: values.role, task: values.task, trials, concurrency, quick: values.quick, label: values.label, model: values.model, aaOf, signal: stop.signal,
+    dir: values.dir, suite: values.suite, featuresBlock: !values["no-features-block"], role: values.role, task: values.task, trials, concurrency, quick: values.quick, label: values.label, model: values.model, aaOf, signal: stop.signal,
     onTrial: (r) => console.log(`${r.task} #${r.trial} ${r.pass ? "pass" : "FAIL"} ${r.workTokens} tokens ${(r.wallMs / 1000).toFixed(0)}s ${r.reasons.join("; ").slice(0, 80)}`),
     onProgress: (p) => console.log(`[progress] ${p.done}/${p.total} eta ${p.etaS}s ${p.task}#${p.trial}`),
   }).finally(() => {
