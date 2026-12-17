@@ -3,7 +3,11 @@ import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select } from "@/components/ui/select.tsx";
+import { defaultProfile, readLastProfile, readRecentUrls, rememberStart } from "@/lib/browser.recent.ts";
 import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
+
+/** What starting does, in one line. */
+export const NEW_BROWSER_HINT = "Opens a browser on this machine that you drive from this page. The profile keeps its logins, and an agent can attach to it.";
 
 /** The select value for "type a new profile name". */
 export const NEW_PROFILE = "";
@@ -29,16 +33,23 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
   const [picked, setPicked] = useState(NEW_PROFILE);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
     if (!open) return;
-    setPicked(profiles[0]?.name ?? NEW_PROFILE);
+    setPicked(defaultProfile(profiles.map((p) => p.name), readLastProfile()));
     setName("");
     setUrl("");
+    setRecent(readRecentUrls());
   }, [open]);
   const profile = loginTo ?? (picked === NEW_PROFILE ? name.trim() : picked);
-  const start = () => { if (profile) onStart(openRequest(profile, url, loginTo !== null)); };
+  const start = () => {
+    if (!profile) return;
+    rememberStart(profile, url);
+    onStart(openRequest(profile, url, loginTo !== null));
+  };
   const body = (
     <form className="flex flex-col gap-3 text-foreground" onSubmit={(e) => { e.preventDefault(); start(); }}>
+      {loginTo === null && <p className="text-xs text-muted-foreground">{NEW_BROWSER_HINT}</p>}
       {loginTo === null
         ? (
           <label className="flex flex-col gap-1">
@@ -57,10 +68,19 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
           <span className="text-xs text-muted-foreground">Lowercase letters, digits, - and _.</span>
         </label>
       )}
-      <label className="flex flex-col gap-1">
-        <span>Start page (optional)</span>
-        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/login" inputMode="url" autoComplete="off" spellCheck={false} />
-      </label>
+      <div className="flex flex-col gap-1">
+        <label className="flex flex-col gap-1">
+          <span>Start page (optional)</span>
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/login" inputMode="url" autoComplete="off" spellCheck={false} />
+        </label>
+        {recent.length > 0 && (
+          <ul aria-label="Recent start pages" className="flex flex-wrap gap-1.5 pt-0.5">
+            {recent.map((r) => (
+              <li key={r} className="max-w-full"><button type="button" onClick={() => setUrl(r)} title={r} className="focus-ring block max-w-full truncate rounded-md border px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground max-sm:min-h-11">{r.replace(/^https?:\/\//, "")}</button></li>
+            ))}
+          </ul>
+        )}
+      </div>
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
       {!profile && <p role="status" className="text-xs text-muted-foreground">{startBlock(picked, name)}</p>}
       <button type="submit" hidden />

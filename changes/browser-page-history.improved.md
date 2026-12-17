@@ -1,0 +1,1 @@
+**Browser history says how each session went.** Each session shows how it ended, how long it ran, failed requests and loop stops, opens as its own screen on a phone, and you can end an agent's browser from the page. [Open Browser](#/browser)

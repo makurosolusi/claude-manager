@@ -42,6 +42,9 @@ export interface BrowserCanvasProps {
   onBlank?: (blank: boolean) => void;
 }
 
+/** The chip names a problem with the picture (connecting, reconnecting, ended). "Live" and "Idle" only said whether frames were arriving on a still page, which contradicted the status pill, so the pill alone says what the agent is doing. */
+export const showChip = (status: ViewStatus): boolean => status !== "live" && status !== "idle";
+
 /** Whether the view asks the page to fit its size: only on a stage that holds control and was told to (taking control alone keeps the page as the agent had it). */
 export const fitsPage = (variant: BrowserCanvasProps["variant"], input: boolean, resize: boolean): boolean => variant === "stage" && input && resize;
 
@@ -92,7 +95,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
       <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
-        {chip && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", CHIP[view.status])}>{VIEW_STATUS_LABEL[view.status]}</span>}
+        {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", CHIP[view.status])}>{VIEW_STATUS_LABEL[view.status]}</span>}
         {stage && (
           <button type="button" onClick={fullscreen} aria-label="Full screen" title="Full screen" className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
             <Maximize2 aria-hidden className="size-3.5" />
