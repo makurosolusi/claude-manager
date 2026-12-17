@@ -68,6 +68,77 @@ test("a client is piped to the socket and its connection and bytes are counted",
   expect(changes).toBeGreaterThan(0);
 });
 
+test("a slow reader on a large transfer still receives every byte (backpressure)", async () => {
+  const total = 8 * 1024 * 1024;
+  await listenOn(createServer((s) => { s.on("error", () => {}); s.end(Buffer.alloc(total, 1)); }), sock);
+  const port = await freePort();
+  proxies.sync(row(port));
+  await Bun.sleep(30);
+  const c = await open(port);
+  c.pause();
+  await Bun.sleep(150); // the client reads nothing while the upstream fills every buffer
+  let got = 0;
+  c.on("data", (d) => { got += d.length; });
+  c.resume();
+  await new Promise((r) => c.once("end", r));
+  expect(got).toBe(total);
+  await until(() => stats().active === 0, "the connection to end");
+  expect(stats()).toMatchObject({ bytesOut: total, errors: 0 });
+});
+
+test("a half-closed client still gets the answer; the end is passed on both ways", async () => {
+  await listenOn(createServer({ allowHalfOpen: true }, (s) => {
+    let got = "";
+    s.on("error", () => {});
+    s.on("data", (d) => { got += d; });
+    s.on("end", () => s.end(`got:${got}`));
+  }), sock);
+  const port = await freePort();
+  proxies.sync(row(port));
+  await Bun.sleep(30);
+  const c = connect({ host: "127.0.0.1", port, allowHalfOpen: true });
+  clients.push(c);
+  c.on("error", () => {});
+  let answer = "";
+  c.on("data", (d) => { answer += d; });
+  await new Promise((r) => c.once("connect", r));
+  c.end("ping");
+  await new Promise((r) => c.once("end", r));
+  expect(answer).toBe("got:ping");
+  await until(() => stats().active === 0, "the connection to end");
+  expect(stats().errors).toBe(0);
+});
+
+test("an upstream reset mid-stream is counted as an error and leaves no open connection", async () => {
+  await listenOn(createServer((s) => { s.on("error", () => {}); s.write("part"); s.once("data", () => s.destroy()); }), sock);
+  const port = await freePort();
+  proxies.sync(row(port));
+  await Bun.sleep(30);
+  const c = await open(port);
+  c.resume(); // without a reader the client never sees the end
+  c.write(Buffer.alloc(256 * 1024, 2));
+  await new Promise((r) => c.once("close", r));
+  await until(() => stats().active === 0, "the connection to end");
+  expect(stats().clients[0]!.endedAt).not.toBeNull();
+  expect(stats().connections).toBe(1);
+  expect(proxies.view(KEY)!.stats.active).toBe(0);
+  expect(stats().errors).toBe(1);
+});
+
+test("retryPort binds a blocked forward at once, without waiting for the timer", async () => {
+  const blocker = createServer();
+  const port = (await listenOn(blocker, 0, "127.0.0.1"))!;
+  proxies.sync(row(port));
+  await until(() => proxies.view(KEY)?.blocked === "port-in-use", "the busy verdict");
+  await new Promise((r) => blocker.close(r));
+  proxies.retryPort(port);
+  await until(() => proxies.view(KEY)?.blocked === null, "the immediate retry to bind");
+  await echo();
+  const c = await open(port);
+  c.write("ok");
+  expect(await read(c, 2)).toBe("ok");
+});
+
 test("with the socket missing a client is closed at once and counted as a tunnel-down error", async () => {
   const port = await freePort();
   proxies.sync(row(port));

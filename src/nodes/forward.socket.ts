@@ -13,6 +13,9 @@ export const forwardDir = (): string => join(nodesDir(), "fwd");
 /** The socket file of the forward on laptop port `localPort`. */
 export const forwardSocket = (localPort: number): string => join(forwardDir(), `${localPort}.sock`);
 
+/** Deletes the socket file of a forward that was removed or moved to another laptop port (nothing listens there any more). */
+export const removeForwardSocket = (localPort: number): void => rmSync(forwardSocket(localPort), { force: true });
+
 /**
  * Makes the socket directory (0700 even if it existed with other bits), removes a stale socket file left by a killed ssh and returns the
  * path ssh should listen on. Throws a plain-words Error when the path is too long for a unix socket or holds a `:` (ssh -L's separator).

@@ -10,7 +10,7 @@ import { forwardArgv, runSsh, type RunSsh } from "./nodes.ssh.ts";
 import { forwardRows, heldPorts, nextFreePort, setForwardPid } from "./remotes.forwards.ts";
 import { probeForward } from "./forward.probe.ts";
 import { startForwardProxies, type ForwardProxies, type ProxyView } from "./forward.proxy.ts";
-import { forwardSocket, prepareForwardSocket } from "./forward.socket.ts";
+import { forwardSocket, prepareForwardSocket, removeForwardSocket } from "./forward.socket.ts";
 import { killOrphanTunnel } from "./remotes.probe.ts";
 import { registerLabel } from "./remotes.register.ts";
 import { remoteRows, setRemotePid } from "./remotes.service.ts";
@@ -97,14 +97,18 @@ export function startRemotes(d: RemotesHostDeps): { dispose(): void; handlers: H
       });
       proxies = d.proxies ?? startForwardProxies({ suggest: (port) => nextFreePort(port, undefined, heldPorts(h)), onChange, log: d.log });
       const px = proxies;
+      let socketPorts = new Set<number>();
       fsup = startRemotesSupervisor({
         rows: () => {
           const rows = forwardRows(h);
+          const ports = new Set(rows.map((f) => f.localPort));
+          for (const gone of socketPorts) if (!ports.has(gone)) removeForwardSocket(gone); // removed or moved forward: its socket file is dead
+          socketPorts = ports;
           px.sync(rows.map((f) => ({ key: forwardKey(f.node, f.localPort), localPort: f.localPort, paused: f.paused })));
           return rows.map((f): SupervisedRow => ({ name: forwardKey(f.node, f.localPort), alias: f.alias, localPort: f.localPort, remotePort: f.remotePort, remoteHost: f.remoteHost, tunnelOn: !f.paused, pid: f.pid, localhostNames: false, label: null }));
         },
         argv: (alias, local, remotePort, remoteHost) => forwardArgv(alias, prepareForwardSocket(local), remotePort, remoteHost),
-        killOrphan: (pid, local) => killOrphanTunnel(pid, local, d.log, undefined, [` -L 127.0.0.1:${local}:`, ` -L ${forwardSocket(local)}:`]),
+        killOrphan: (pid, local) => { killOrphanTunnel(pid, local, d.log, undefined, [` -L 127.0.0.1:${local}:`, ` -L ${forwardSocket(local)}:`]); px.retryPort(local); }, // the sync in rows() ran before this kill, so the orphan's hold on the port showed as "in use"
         savePid: (key, pid) => { const cut = key.lastIndexOf(":"); setForwardPid(h, key.slice(0, cut), Number(key.slice(cut + 1)), pid); },
         onChange, notice: d.notice, withdraw: d.withdraw, log: d.log,
         probe: (port) => probeForward({ path: forwardSocket(port) }), noticeCode: FORWARDS_DOWN_NOTICE, what: "Port forward", wakeJitterMs: FORWARD_WAKE_JITTER_MS,

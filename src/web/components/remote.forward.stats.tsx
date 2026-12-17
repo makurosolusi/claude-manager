@@ -2,15 +2,17 @@ import { useState, type FormEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { fmtBytes, fmtAgo, parsePortText } from "@/lib/remotes.forwards.ts";
+import { fmtBytes } from "@/lib/machine.ts";
+import { fmtAgo, parsePortText } from "@/lib/remotes.forwards.ts";
 import type { ForwardView } from "@/lib/remotes.client.ts";
 import type { ForwardPatch, ForwardStats } from "../../nodes/nodes.view.types.ts";
 
 /** What an empty Remote host field means; the server applies the same default. */
 export const DEFAULT_REMOTE_HOST = "127.0.0.1";
+export const LABEL_MAX = 60;
 
 /** The fields of an edit that differ from the forward, or the first thing wrong with them (shown under the form). */
-export function buildForwardPatch(f: Pick<ForwardView, "localPort" | "remoteHost" | "remotePort">, local: string, host: string, remote: string): { patch: ForwardPatch } | { error: string } {
+export function buildForwardPatch(f: Pick<ForwardView, "localPort" | "remoteHost" | "remotePort" | "label">, local: string, host: string, remote: string, label = f.label ?? ""): { patch: ForwardPatch } | { error: string } {
   const lp = parsePortText(local), rp = parsePortText(remote);
   if (lp === null) return { error: "Local port: use a whole port from 1024 to 65535." };
   if (rp === null) return { error: "Remote port: use a whole port from 1024 to 65535." };
@@ -19,6 +21,8 @@ export function buildForwardPatch(f: Pick<ForwardView, "localPort" | "remoteHost
   if (lp !== f.localPort) patch.localPort = lp;
   if (rp !== f.remotePort) patch.remotePort = rp;
   if (h !== f.remoteHost) patch.remoteHost = h;
+  const tag = label.trim();
+  if (tag !== (f.label ?? "")) patch.label = tag || null;
   return Object.keys(patch).length ? { patch } : { error: "Nothing changed." };
 }
 
@@ -27,11 +31,12 @@ export function ForwardEditForm({ f, onSave, onCancel }: { f: ForwardView; onSav
   const [local, setLocal] = useState(String(f.localPort));
   const [host, setHost] = useState(f.remoteHost);
   const [remote, setRemote] = useState(String(f.remotePort));
+  const [label, setLabel] = useState(f.label ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const r = buildForwardPatch(f, local, host, remote);
+    const r = buildForwardPatch(f, local, host, remote, label);
     if ("error" in r) { setError(r.error); return; }
     setBusy(true); setError(null);
     try { await onSave(r.patch); } catch (err) { setError(err instanceof Error ? err.message : String(err)); setBusy(false); }
@@ -42,6 +47,7 @@ export function ForwardEditForm({ f, onSave, onCancel }: { f: ForwardView; onSav
         <label className="flex flex-col gap-1 text-xs">Local port<Input value={local} onChange={(e) => setLocal(e.target.value)} inputMode="numeric" autoComplete="off" className="w-24 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">Remote host<Input value={host} onChange={(e) => setHost(e.target.value)} autoComplete="off" spellCheck={false} placeholder={DEFAULT_REMOTE_HOST} className="w-36 font-mono max-sm:min-h-11" /></label>
         <label className="flex flex-col gap-1 text-xs">Remote port<Input value={remote} onChange={(e) => setRemote(e.target.value)} inputMode="numeric" autoComplete="off" className="w-24 font-mono max-sm:min-h-11" /></label>
+        <label className="flex flex-col gap-1 text-xs">Label<Input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" maxLength={LABEL_MAX} placeholder="web app" className="w-36 max-sm:min-h-11" /></label>
         <Button type="submit" size="sm" variant="outline" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>

@@ -22,7 +22,11 @@ const LOOPBACK6 = "::1";
 export interface ProxyRow { key: string; localPort: number; paused: boolean }
 /** What the proxy knows of one forward, merged into its view by the host. */
 export interface ProxyView { stats: ForwardStats; blocked: "port-in-use" | null; suggested: number | null; nextRetryAt: number | null }
-export interface ForwardProxies { sync(rows: ProxyRow[]): void; view(key: string): ProxyView | undefined; dispose(): void }
+export interface ForwardProxies {
+  sync(rows: ProxyRow[]): void;
+  /** Binds again at once a forward blocked on `port`, e.g. after the orphaned ssh that held it was killed. */
+  retryPort(port: number): void;
+  view(key: string): ProxyView | undefined; dispose(): void }
 export interface ProxyDeps {
   /** A free laptop port to offer while the forward's own is held by another program. */
   suggest: (port: number) => Promise<number | null>;
@@ -161,6 +165,17 @@ export function startForwardProxies(d: ProxyDeps): ForwardProxies {
         }
         if (r.paused && (running(s) || s.open.size)) { stop(s); d.onChange(); }
         else if (!r.paused && !running(s)) listen(s);
+      }
+    },
+    retryPort(port) {
+      if (disposed) return;
+      for (const s of slots.values()) {
+        if (s.port !== port || !s.blocked) continue;
+        s.gen++;
+        s.cancel?.();
+        s.cancel = undefined;
+        s.blocked = false;
+        listen(s);
       }
     },
     view(key) {

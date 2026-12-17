@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
@@ -23,7 +23,7 @@ class Fake implements TunnelChild {
 }
 
 /** No real listeners on the forwards' laptop ports: the proxy has its own test (forward.proxy.test.ts). */
-const noProxies = (): ForwardProxies => ({ sync: () => {}, view: () => undefined, dispose: () => {} });
+const noProxies = (): ForwardProxies => ({ sync: () => {}, retryPort: () => {}, view: () => undefined, dispose: () => {} });
 let db: Database | null, kids: Fake[], host: ReturnType<typeof startRemotes>;
 const pushed: HostEvent[] = [];
 const ctx = (): HandlerContext => ({ conn: {}, push: (e) => void pushed.push(e), onClose: () => {} });
@@ -116,6 +116,26 @@ test("a remote without a label registers it over ssh on connect, stores it and p
 const addForwardRow = (node: string, local: number, remote: number, host = "127.0.0.1") =>
   db!.run("INSERT INTO forwards (node, localPort, remoteHost, remotePort, addedAt) VALUES (?,?,?,?,1)", [node, local, host, remote]);
 
+test("the socket file of a removed forward is deleted, and a killed orphan makes the proxies retry its port", () => {
+  const retried: number[] = [];
+  db = openNodesDb();
+  host = startRemotes({
+    log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
+    proxies: { sync: () => {}, retryPort: (p) => void retried.push(p), view: () => undefined, dispose: () => {} },
+    supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
+  });
+  addRemote("a", 5858);
+  addForwardRow("a", 3000, 3001);
+  host.handlers["remotes.kick"]!({}, ctx());
+  writeFileSync(forwardSocket(3000), "");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(existsSync(forwardSocket(3000))).toBe(true); // still stored: kept
+  db.run("DELETE FROM forwards WHERE node='a'");
+  host.handlers["remotes.kick"]!({}, ctx());
+  expect(existsSync(forwardSocket(3000))).toBe(false);
+  expect(retried).toEqual([]); // no orphan pid was recorded, so nothing was killed
+});
+
 test("a forward runs as its own ssh -L and is pushed as a ForwardView; the dashboard tunnel keeps its own", () => {
   const argvs: string[][] = [];
   db = openNodesDb();
@@ -171,7 +191,7 @@ test("a paused forward runs no ssh, is told to the proxies as paused and is push
   db = openNodesDb();
   host = startRemotes({
     log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
-    proxies: { sync: (rows) => void synced.push(rows), view: () => ({ stats, blocked: null, suggested: null, nextRetryAt: null }), dispose: () => {} },
+    proxies: { sync: (rows) => void synced.push(rows), retryPort: () => {}, view: () => ({ stats, blocked: null, suggested: null, nextRetryAt: null }), dispose: () => {} },
     supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
   });
   addRemote("a", 5858);
@@ -192,7 +212,7 @@ test("a laptop port held by another program shows as blocked with the suggested 
   db = openNodesDb();
   host = startRemotes({
     log: () => {}, notice: () => {}, withdraw: () => {}, openDb: () => db,
-    proxies: { sync: () => {}, view: () => ({ stats, blocked: "port-in-use", suggested: 3001, nextRetryAt: 99 }), dispose: () => { disposed++; } },
+    proxies: { sync: () => {}, retryPort: () => {}, view: () => ({ stats, blocked: "port-in-use", suggested: 3001, nextRetryAt: 99 }), dispose: () => { disposed++; } },
     supervisor: { spawn: () => { const k = new Fake(); kids.push(k); return k; }, probe: async () => ({ ok: false, error: "refused" }), setTimer: () => () => {} },
   });
   addRemote("a", 5858);

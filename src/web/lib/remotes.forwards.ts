@@ -24,14 +24,6 @@ export const checkPort = (port: number) => apiJson<PortCheck>("GET", `/api/remot
 /** Edits a forward (ports, host, label) or pauses/resumes it; the server answers 400/409 with a message. */
 export const patchForward = (node: string, localPort: number, patch: ForwardPatch) => sendJson<{ forward: ForwardView }>("PATCH", `${base(node)}/${localPort}`, patch, ETAG);
 
-const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
-const BYTE_STEP = 1024;
-/** Bytes in plain units: 0 → "0 B", 1536 → "1.5 KB". */
-export function fmtBytes(n: number): string {
-  let v = Math.max(0, n), i = 0;
-  while (v >= BYTE_STEP && i < BYTE_UNITS.length - 1) { v /= BYTE_STEP; i++; }
-  return `${i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)} ${BYTE_UNITS[i]}`;
-}
 /** Time since `at` (ms epoch) as "just now" / "5m ago", "never" when null. */
 export const fmtAgo = (at: number | null, now: number): string => (at === null ? "never" : fmtRelative(new Date(at).toISOString(), now));
 

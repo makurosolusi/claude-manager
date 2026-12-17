@@ -11,7 +11,8 @@ import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { buildForwardPatch } from "../src/web/components/remote.forward.stats.tsx";
-import { addForward, checkPort, fmtAgo, fmtBytes, patchForward, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
+import { fmtBytes } from "../src/web/lib/machine.ts";
+import { addForward, checkPort, fmtAgo, patchForward, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
 import { withHome } from "../src/web/lib/remotes.address.ts";
 
 const node = (over: Partial<NodeSummary> = {}): NodeSummary => ({ name: "build-box", alias: "bb", state: "ok", online: true, version: "1.4.0", protocol: 1, mismatch: false, lastSeenAt: Date.now() - 120_000, lastError: null, unacked: 0, blockers: 0, asks: 0, remote: null, ...over });
@@ -94,7 +95,7 @@ describe("forward stats, edit and pause", () => {
     expect(forwardState(fwd({ paused: true, blocked: "port-in-use" })).text).toBe("Paused");
   });
   test("bytes and times read in plain units", () => {
-    expect([0, 1023, 1024, 10 * 1024, 3 * 1024 ** 3].map(fmtBytes)).toEqual(["0 B", "1023 B", "1.0 KB", "10 KB", "3.0 GB"]);
+    expect([0, 1023, 1024, 10 * 1024, 3 * 1024 ** 3].map(fmtBytes)).toEqual(["0 B", "1023 B", "1.0 KB", "10.0 KB", "3.0 GB"]);
     expect(fmtAgo(null, 1000)).toBe("never");
     expect(fmtAgo(1000, 1000)).toBe("just now");
   });
@@ -103,6 +104,8 @@ describe("forward stats, edit and pause", () => {
     expect(buildForwardPatch(f, "3001", "127.0.0.1", "3000")).toEqual({ patch: { localPort: 3001 } });
     expect(buildForwardPatch(f, "3000", "", "8080")).toEqual({ patch: { remotePort: 8080 } });
     expect(buildForwardPatch(f, "3000", "db", "3000")).toEqual({ patch: { remoteHost: "db" } });
+    expect(buildForwardPatch(f, "3000", "", "3000", " web ")).toEqual({ patch: { label: "web" } });
+    expect(buildForwardPatch({ ...f, label: "web" }, "3000", "", "3000", "")).toEqual({ patch: { label: null } });
     expect(buildForwardPatch(f, "80", "", "3000")).toHaveProperty("error");
     expect(buildForwardPatch(f, "3000", "", "x")).toHaveProperty("error");
     expect(buildForwardPatch(f, "3000", "", "3000")).toEqual({ error: "Nothing changed." });
@@ -116,8 +119,8 @@ describe("forward stats, edit and pause", () => {
       seen.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
       return Response.json({ forward: fwd() });
     }) as typeof fetch;
-    try { await patchForward("a b", 3000, { paused: true }); } finally { globalThis.fetch = real; resetSession(); }
-    expect(seen).toEqual([{ url: "/api/remotes/a%20b/forwards/3000", method: "PATCH", body: JSON.stringify({ paused: true }) }]);
+    try { await patchForward("a b", 3000, { paused: true }); await patchForward("a b", 3000, { localPort: 3002 }); } finally { globalThis.fetch = real; resetSession(); }
+    expect(seen).toEqual([{ url: "/api/remotes/a%20b/forwards/3000", method: "PATCH", body: JSON.stringify({ paused: true }) }, { url: "/api/remotes/a%20b/forwards/3000", method: "PATCH", body: JSON.stringify({ localPort: 3002 }) }]); // "use port N" is this one request, not a remove then an add
   });
 });
 
