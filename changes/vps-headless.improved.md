@@ -1,1 +1,0 @@
-**Servers work without a desktop.** On a headless Linux machine secrets use the file store (older keyring values are still read), `claude-manager doctor` has a Server section (RAM, swap, root, worker cap), and `claude-manager browser install --with-deps` installs Chrome's system libraries.

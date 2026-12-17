@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.25.0] - 2026-12-17
+
+### Changed
+- **Browser history says how each session went.** Each session shows how it ended, how long it ran, failed requests and loop stops, opens as its own screen on a phone, and you can end an agent's browser from the page. [Open Browser](#/browser)
+- On a server over ssh, the installer's next steps now include `claude-manager service install`, and every build is smoke-tested on bare Ubuntu and Debian servers.
+- **Servers work without a desktop.** On a headless Linux machine secrets use the file store (older keyring values are still read), `claude-manager doctor` has a Server section (RAM, swap, root, worker cap), and `claude-manager browser install --with-deps` installs Chrome's system libraries.
+- **Reach a server's dashboard from your laptop or phone.** On a machine with no desktop, `claude-manager open` and `dashboard` print the `ssh -L` line (or `remotes add`) instead of trying xdg-open; `allowedHosts` now works on a loopback bind, so Caddy gives you HTTPS with pairing; `doctor` warns about a public plain-http bind. Behaviour change: a request through a local proxy (it sends X-Forwarded-For, Forwarded or X-Real-IP) is no longer treated as your own browser on 127.0.0.1 and must pair; `ssh -L` is unaffected.
+- `claude-manager service install` now works on a headless Linux server: it keeps the service alive after logout, and says clearly what to do when systemd or the user session is missing.
+
 ## [3.24.2] - 2026-12-17
 
 ### Added
