@@ -146,7 +146,7 @@ export async function heldOutside(managers: readonly { id: string; sessionId?: s
   const out = new Map<string, NonNullable<ManagerRow["outside"]>>();
   const idle = managers.filter((m) => m.pid === null);
   if (idle.length === 0) return out;
-  const bySession = new Map((await scanCached(now) ?? []).flatMap((a) => (a.sessionId ? [[a.sessionId, a] as const] : [])));
+  const bySession = new Map((await scanCached(now) ?? []).flatMap((a) => (a.sessionId && !a.guessed ? [[a.sessionId, a] as const] : [])));
   for (const m of idle) {
     const sid = m.sessionId ?? m.id;
     const a = bySession.get(sid);

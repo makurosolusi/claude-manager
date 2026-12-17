@@ -109,5 +109,7 @@ describe("a host chat the owner resumed in a terminal", () => {
     expect(pausedNote(rec, false)).toBe("Running in a terminal. Watch it here; reply there.");
     expect(managerStatus(rec as never, Date.now())).toMatchObject({ label: "Running in a terminal" });
     expect(pausedNote({ ...rec, outside: undefined }, false)).toContain("Paused to free up room");
+    resetAgentsCache(async () => [{ sessionId: sid, pid: 436, cwd: "/repo", status: "idle", guessed: true }]);
+    expect([...await heldOutside([{ id: "m1", sessionId: sid, pid: null }])]).toEqual([]); // a guessed session proves nothing
   });
 });

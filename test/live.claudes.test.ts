@@ -28,8 +28,8 @@ describe("liveClaudes: one row per running claude process", () => {
 
   test("print mode, subcommands, zombies and non-claude processes are left out", () => {
     const rows = liveClaudes(inputs({
-      procs: [ps(1, "claude -p hi"), ps(2, "claude agents --json"), ps(3, "claude --agent manager", 60, { stat: "Z" }), ps(4, "bun claude.ts"), ps(5, "claude mcp serve")],
-      registry: [reg(1, 1), reg(2, 2), reg(3, 3), reg(4, 4), reg(5, 5)],
+      procs: [ps(1, "claude -p hi"), ps(2, "claude agents --json"), ps(3, "claude --agent manager", 60, { stat: "Z" }), ps(4, "bun claude.ts"), ps(5, "claude mcp serve"), ps(6, "claude auth login"), ps(7, "claude logs ab12")],
+      registry: [reg(1, 1), reg(2, 2), reg(3, 3), reg(4, 4), reg(5, 5), reg(6, 6), reg(7, 7)],
     }));
     expect(rows).toEqual([]);
   });
@@ -49,6 +49,13 @@ describe("liveClaudes: one row per running claude process", () => {
     }));
     expect(rows.map((r) => r.sessionId)).toEqual([S(12), S(11)]);
     expect(seen).toEqual([["/w/a", NOW - 600_000, [S(11)]]]);
+  });
+
+  test("a session guessed from the newest transcript is flagged; a registry or --resume one is not", () => {
+    const guessed = liveClaudes(inputs({ procs: [ps(10, "claude")], cwdOf: () => "/w/a", newestSession: () => S(9) }));
+    expect(guessed[0]).toMatchObject({ sessionId: S(9), guessed: true });
+    const named = liveClaudes(inputs({ procs: [ps(10, `claude --resume ${S(5)}`), ps(11, "claude")], registry: [reg(11, 11, { sessionId: S(6), cwd: "/w/a" })], cwdOf: () => "/w/a" }));
+    expect(named.map((r) => r.guessed)).toEqual([undefined, undefined]);
   });
 
   test("--resume <id> names the session when the registry has none", () => {

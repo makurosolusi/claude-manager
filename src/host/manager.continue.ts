@@ -71,7 +71,7 @@ export async function continueCwd(sessionId: string, mode: "resume" | "fork", cw
   if (!path) throw new CliError(`session ${sessionId} not found`, 1, "not_found");
   if (mode === "resume") {
     const agents = await d.agents();
-    const alive = agents?.find((a) => a?.sessionId === sessionId);
+    const alive = agents?.find((a) => a?.sessionId === sessionId && !a.guessed);
     if (alive) throw new CliError(`session ${sessionId} is ${alive.status ?? "running"} in another claude process (${alive.id ?? "?"}); use Fork`, 1, "conflict");
     // Without `claude agents` nothing proves the session is idle, so the server applies the same quiet rule as the list.
     if (!agents && Date.now() - lastWriteMs(path) < QUIET_RESUME_MS) {
