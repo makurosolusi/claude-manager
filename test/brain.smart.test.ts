@@ -15,6 +15,7 @@ import { parseBrain, renderBrain } from "../src/brain/brain.render.ts";
 import { scoreOf } from "../src/brain/brain.score.ts";
 import { defaultMeta, readBrain, readHistory, undo, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainView } from "../src/brain/brain.types.ts";
+import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -220,7 +221,9 @@ describe("relevance and injection size", () => {
     const ops = Array.from({ length: 14 }, (_, i) => ({ op: "add" as const, section: "conventions" as const, text: `convention ${i} ${"word ".repeat(12 + i)}distinct${i * 7}` }));
     const owned = applyOps(emptyBrain(), ops, owner).brain;
     const models = applyOps(emptyBrain(), ops, { source: "update", session: "abc12345", now: T0 }).brain;
-    const size = (b: typeof owned) => summaryFor(b, { source: "startup", path: "p", global: null, now: Date.parse(T0) }).length;
+    // The archive line names the CLI: `claude-manager` on PATH, else the binary's absolute path under the (temp) HOME,
+    // whose length depends on the machine (CI has no claude-manager on PATH). Measure it as the short name.
+    const size = (b: typeof owned) => summaryFor(b, { source: "startup", path: "p", global: null, now: Date.parse(T0) }).replaceAll(agentCli(), AGENT_CLI).length;
     expect(summaryFor(owned, { source: "startup", path: "p", global: null })).not.toMatch(/unverified|stale/);
     // Sizes of the same brain measured on the commit before this change (owner 1647, manager 1743): the longer tag is paid for inside the same budget.
     expect(size(owned)).toBeLessThanOrEqual(1647);
