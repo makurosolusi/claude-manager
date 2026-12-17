@@ -23,11 +23,19 @@ const INDIRECT = [bash("c=claude-manager; $c sleep on --reason x"), bash('echo "
   bash("echo 'claude-manager sleep on' | bash"), bash("printf 'claude-manager sleep off' | /bin/sh -s"), bash("echo 'claude-manager sleep on' | env zsh"),
   bash("bash <<< 'claude-manager sleep on'"), bash("bash <<EOF\nclaude-manager sleep on\nEOF"), bash(`sh -c "claude-manager sleep off"`),
   bash("bash -lc 'claude-manager sleep on'"), bash("eval 'claude-manager sleep on'"), bash("echo 'claude-manager sleep on' | xargs -I{} sh -c {}"),
-  { tool_name: "Monitor", tool_input: { command: "echo 'claude-manager sleep on' | bash" } }];
+  { tool_name: "Monitor", tool_input: { command: "echo 'claude-manager sleep on' | bash" } },
+  // Process substitution, command substitution, any interpreter's -c/-e string, a script written then run in the same line.
+  bash("source <(echo 'claude-manager sleep on')"), bash(". <(printf 'claude-manager sleep off')"), bash("$(echo 'claude-manager sleep on')"), bash("`echo 'claude-manager sleep on'`"),
+  bash(`python3 -c "import os; os.system('claude-manager sleep on')"`), bash(`node -e "require('child_process').execSync('claude-manager sleep on')"`),
+  bash(`bun -e "Bun.spawn(['claude-manager', 'sleep', 'on'])" # claude-manager sleep on`), bash(`perl -e 'system("claude-manager sleep off")'`), bash(`ruby -e 'system("claude-manager sleep on")'`),
+  bash("echo 'claude-manager sleep on' > /tmp/x.sh && bash /tmp/x.sh"), bash("printf 'claude-manager sleep off' | tee x.sh >/dev/null; sh x.sh"), bash("cat > s.sh <<'EOF'\nclaude-manager sleep on\nEOF\nsource s.sh")];
 // Everyday work that merely mentions the words: quoted text for grep, git or a test filter, never the CLI.
 const MENTIONS = [bash('grep -rn "sleep on" src'), bash('git commit -m "fix: sleep on wake"'), bash('bun test -t "sleep on"'), bash("rg 'sleep off' docs && echo done"),
   // A shell on a script file or on unrelated text is fine.
-  bash("bash script.sh"), bash("echo hi | bash"), bash("sh -c 'echo hi'"), bash("echo 'claude-manager sleep on' > notes.txt"), bash("claude-manager sleep status | sh")];
+  bash("bash script.sh"), bash("echo hi | bash"), bash("sh -c 'echo hi'"), bash("echo 'claude-manager sleep on' > notes.txt"), bash("claude-manager sleep status | sh"),
+  // A commit message is prose; so is a quoted argument to a program that runs nothing.
+  bash(`git commit -m "fix(policy): block claude-manager sleep on in \\$(...) and bash -c"`), bash(`git commit -m 'docs: claude-manager sleep off via | bash' -m "more"`),
+  bash("git commit -F msg.txt"), bash(`git commit -am "claude-manager sleep on" && git push`), bash(`grep -rn 'claude-manager sleep on' docs`), bash(`echo 'claude-manager sleep on' > notes.txt && cat notes.txt`)];
 const READS = [bash("sleep 5"), bash("sleep 30 && echo done"),bash("claude-manager sleep status"), bash("claude-manager sleep report --last"), { tool_name: SLEEP_TOOL, tool_input: { action: "status" } }];
 
 describe("who may toggle sleep", () => {
