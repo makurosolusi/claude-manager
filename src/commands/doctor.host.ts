@@ -42,7 +42,7 @@ export function checkPublicBind(config: Config): DoctorCheck[] {
   if (exposed.length === 0) return [];
   return [{
     ok: "warn",
-    label: `dashboard is bound to public address ${exposed[0]} over plain http. Fix: bind 127.0.0.1 (dashboardHost) and put Caddy in front with its name in allowedHosts, or reach it with ssh -L (claude-manager open prints the command)`,
+    label: `dashboard is bound to public address ${exposed[0]} over plain http. Fix: bind 127.0.0.1 (dashboardHost) and put Caddy in front with its name in allowedHosts, or reach it with ssh -L (the dashboard's open command prints it)`,
   }];
 }
 
