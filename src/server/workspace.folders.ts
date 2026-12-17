@@ -23,7 +23,10 @@ const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, un
 const ENTRY_BATCH = 200;
 /** Longest one listing looks at its entries; those not looked at by then come back with `unavailable: true`. */
 export const LISTING_DEADLINE_MS = 5_000;
-const UNAVAILABLE_TEXT = "folder did not answer (a disconnected drive, or on macOS a privacy prompt waiting in System Settings › Privacy & Security); try again in a minute";
+
+/** Why a folder may not answer, for this OS: only macOS has privacy prompts, so only macOS is told about one. */
+export const unavailableText = (platform: NodeJS.Platform = process.platform): string =>
+  `folder did not answer (${platform === "darwin" ? "a disconnected drive, or a privacy prompt waiting in System Settings › Privacy & Security" : "a disconnected drive or an unreachable network share"}); try again in a minute`;
 
 /** `unavailable`: not looked at before LISTING_DEADLINE_MS, so `path` is unresolved and `git` unknown. */
 export interface FolderEntry { name: string; path: string; hidden: boolean; git: boolean; unavailable?: boolean }
@@ -55,7 +58,7 @@ function folderError(p: string, r: { reason: FsReason; code?: string }, denied =
   if (r.reason === "missing") return new FileError(`${p}: folder not found`, HTTP.notFound, "not-found");
   if (r.reason === "denied") return new FileError(denied, HTTP.forbidden, "denied");
   if (r.code === "ENAMETOOLONG") return new FileError("path: too long", HTTP.badRequest, "bad-path");
-  return new FileError(`${p}: ${UNAVAILABLE_TEXT}`, HTTP.unavailable, "unavailable");
+  return new FileError(`${p}: ${unavailableText()}`, HTTP.unavailable, "unavailable");
 }
 
 /** Real path of an existing folder; 404 missing, 403 unreadable, 400 a file, 503 a folder that does not answer. */

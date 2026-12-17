@@ -25,14 +25,19 @@ export function trackRealPaths(file: string | null): void {
  */
 const PROTECTED = /\/Library\/(Containers|Group Containers|Mobile Documents)\//;
 
-/** autofs trigger points: even an lstat on them can start a mount that never returns (the suite hung on /home). */
+/**
+ * macOS autofs trigger points: even an lstat on them can start a mount that never returns (the suite hung on /home).
+ * macOS only: on Linux /home is an ordinary folder (the owner's own home on a VPS), so guarding it made every folder
+ * under /home answer "unavailable".
+ */
 const AUTOFS = /^(\/home|\/net|\/Network|\/System\/Volumes\/Data\/home)(\/|$)/;
 
 /** True when resolving `p` would touch a privacy-protected folder; such a path is used as given, never looked up. */
 export const isProtectedPath = (p: string): boolean => PROTECTED.test(`${p}/`);
 
-/** True for a path that is never looked up: privacy-protected folders and autofs trigger points. */
-export const neverLookUp = (p: string): boolean => isProtectedPath(p) || AUTOFS.test(p);
+/** True for a path that is never looked up: privacy-protected folders, and on macOS the autofs trigger points. */
+export const neverLookUp = (p: string, platform: NodeJS.Platform = process.platform): boolean =>
+  isProtectedPath(p) || (platform === "darwin" && AUTOFS.test(p));
 
 /** A path's parts after its root; Windows takes either slash. */
 const partsOf = (p: string): string[] => p.slice(parse(p).root.length).split(sep === "/" ? "/" : /[\\/]/).filter(Boolean);

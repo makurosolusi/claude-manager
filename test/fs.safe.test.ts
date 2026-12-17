@@ -100,10 +100,18 @@ test("real answers: folders, symlinks, missing paths and readdir kinds", async (
   expect(list).toEqual({ ok: true, value: [{ name: "f.txt", kind: "file" }] });
 });
 
-test("macOS privacy-protected folders and autofs points are never looked up", async () => {
-  const { value, ms } = await withLag(() => Promise.all([join(dir, "Library", "Containers", "com.example", "Data"), "/home", "/net/server"].map(safeReaddir)));
-  expect(value).toEqual(Array(3).fill({ ok: false, reason: "unavailable" }));
+test("privacy-protected folders are never looked up, and on macOS neither are autofs points", async () => {
+  const paths = [join(dir, "Library", "Containers", "com.example", "Data"), ...(process.platform === "darwin" ? ["/home", "/net/server"] : [])];
+  const { value, ms } = await withLag(() => Promise.all(paths.map(safeReaddir)));
+  expect(value).toEqual(paths.map(() => ({ ok: false, reason: "unavailable" })));
   expect(ms).toBeLessThan(TICK_MS * 5);
+});
+
+// Regression (VPS, home /home/indra): /home was treated as a macOS autofs point, so every folder below it answered
+// "unavailable" without the helper ever being asked. A real /home-like path is looked up on Linux.
+test.skipIf(process.platform === "darwin")("on Linux a folder under /home is looked up, not refused as autofs", async () => {
+  const r = await safeReaddir("/home");
+  expect(r.ok || r.reason !== "unavailable").toBe(true); // listed, or missing/denied on a bare box; never the autofs refusal
 });
 
 /** The real helper, except that it exits on any path containing "crash". */

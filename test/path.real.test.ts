@@ -3,7 +3,7 @@ import { Glob } from "bun";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { realPath, realPathOr, trackRealPaths } from "../src/storage/path.real.ts";
+import { neverLookUp, realPath, realPathOr, trackRealPaths } from "../src/storage/path.real.ts";
 
 let dir = "";
 beforeEach(() => {
@@ -95,14 +95,25 @@ test("a privacy-protected path is returned as given and never looked up", () => 
   expect(() => realPath("/Users/x/Library/Caches/none")).toThrow();
 });
 
-test("autofs trigger points are returned as given, never looked up", () => {
+const onMac = process.platform === "darwin";
+
+test.skipIf(!onMac)("on macOS autofs trigger points are returned as given, never looked up", () => {
   for (const p of ["/home", "/home/someone", "/net", "/net/host/share", "/Network", "/Network/Servers", "/System/Volumes/Data/home/x"]) {
     expect(realPath(p)).toBe(p);
   }
   expect(() => realPath("/homeless-no-such-dir")).toThrow(/ENOENT/); // only the exact segment is guarded
 });
 
-test("a link that leads into a never-look-up folder stops there with the rest unresolved", () => {
+test("autofs guarding is macOS only: /home/<user> on Linux (a VPS) is an ordinary folder that is looked up", () => {
+  for (const p of ["/home", "/home/indra", "/net/host/share", "/System/Volumes/Data/home/x"]) {
+    expect(neverLookUp(p, "darwin")).toBe(true);
+    expect(neverLookUp(p, "linux")).toBe(false);
+  }
+  expect(neverLookUp("/home/indra/Library/Containers/app/Data", "linux")).toBe(true); // privacy folders stay guarded everywhere
+  expect(neverLookUp("/homeless", "darwin")).toBe(false);
+});
+
+test.skipIf(!onMac)("a link that leads into a never-look-up folder stops there with the rest unresolved", () => {
   symlinkSync("/home", join(dir, "h"));
   expect(realPath(join(dir, "h", "u", "file"))).toBe("/home/u/file");
 });
