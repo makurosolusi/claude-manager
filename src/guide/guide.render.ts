@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
+import { type Feature, routeOf, UNKNOWN_STATE } from "../features/features.registry.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import type { GuideState, RowFacts } from "./guide.state.ts";
 import { ACT_RULE, INTENTS, MOST_USED, TOPICS, topicOf } from "./guide.topics.ts";
@@ -86,12 +87,21 @@ export function renderOverview(s: GuideState, commands: readonly Command[]): str
 
 export interface GuidePage { name: string; summary: string; text: string[]; examples: string[]; usage?: string }
 
+/** The page of a feature found by the owner's words (the registry's glossary): its static line, its words and its commands. */
+function featurePage(f: Feature, cli: string): GuidePage {
+  const line = f.line(UNKNOWN_STATE).replaceAll("claude-manager ", `${cli} `);
+  const commands = [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]!).filter((c) => c.startsWith(`${cli} `));
+  return { name: f.id, summary: `owner words: ${f.words.join(", ")}`, text: [line], examples: commands };
+}
+
 /** One topic or command page; a command wins for its usage, a topic of the same name adds its advice. */
 export function pageOf(words: readonly string[], cli: string, commands: readonly Command[]): GuidePage {
   const name = words.join(" ");
   const command = commands.find((c) => c.name === words[0]);
   const topicName = topicOf(name) ?? topicOf(words[0] ?? "");
   const topic = topicName ? TOPICS[topicName]! : undefined;
+  const feature = command || topic ? undefined : routeOf(name);
+  if (feature) return featurePage(feature, cli);
   if (!command && !topic) {
     throw new CliError(`no guide for "${name}". Topics: ${Object.keys(TOPICS).join(", ")}. Commands: ${commands.map((c) => c.name).join(", ")}\nTry: ${cli} guide`, 1, "not_found");
   }

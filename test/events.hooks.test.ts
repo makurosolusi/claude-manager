@@ -214,7 +214,7 @@ describe("SessionStart reminders block", () => {
     await addReminder({ text: "other project", due: future, scope: "project", project: "/elsewhere" }, "owner");
     await addReminder({ text: "everywhere", due: "next-session", scope: "global" }, "manager:m1");
     const out = JSON.parse(handleLifecycle("session-start", manager(cwd, { source: "startup" }), {}, {})).hookSpecificOutput.additionalContext as string;
-    const block = out.slice(out.indexOf("Reminders:"));
+    const block = out.slice(out.indexOf("Reminders:")).split("\n\n")[0]!; // the blocks after it (the feature map) are not the reminders
     expect(block).toMatch(/r1 \(due \w{3} \d\d:\d\d\) task number 0/);
     expect(block.split("\n").filter((l) => /^r\d+ /.test(l))).toHaveLength(5);
     expect(block).toContain("+3 more: claude-manager remind list");

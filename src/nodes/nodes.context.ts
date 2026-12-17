@@ -34,6 +34,9 @@ function withNodesDb<T>(fn: (db: Database) => T): T | null {
   }
 }
 
+/** Names of the nodes in this laptop's nodes.db (stored state, no ssh); [] when none was ever added. Throws on a broken store. */
+export const machineNames = (): string[] => withNodesDb((db) => db.query<{ name: string }, []>("SELECT name FROM nodes ORDER BY name").all().map((r) => cleanLine(r.name, 60))) ?? [];
+
 /** Unacked reports, newest first. */
 const unackedRows = (db: Database): Row[] => db.query<Row, []>("SELECT node, kind, title FROM inbox WHERE ackedAt IS NULL ORDER BY receivedAt DESC").all();
 

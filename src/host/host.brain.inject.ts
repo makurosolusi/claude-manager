@@ -11,6 +11,7 @@ import { identityLine } from "./manager.label.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 import { markNextSession } from "../reminders/reminder.store.ts";
+import { featureMapBlock } from "../features/features.map.ts";
 import { nodesBlock } from "../nodes/nodes.context.ts";
 import { remindersBlock } from "../commands/hook.reminders.ts";
 
@@ -67,11 +68,13 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const language = ownerLanguageLine();
   const nodes = nodesBlock();
   const who = identityLine(rec);
+  const features = featureMapBlock();
   const fit = (parts: string[]) => {
     const out = [...parts.filter(Boolean), text].join("\n\n");
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
-  const out = fit([who, language, summary, reminders, nodes]) ?? fit([who, language, summary, reminders]) ?? fit([who, language, summary]) ?? fit([who, summary]) ?? fit([who]);
+  // The feature map stays in every step: a manager must know its own features even when the notes don't fit.
+  const out = fit([who, features, language, summary, reminders, nodes]) ?? fit([who, features, language, summary, reminders]) ?? fit([who, features, language, summary]) ?? fit([who, features, summary]) ?? fit([who, features]) ?? fit([who]);
   return out ? { text: out, etag: view.etag } : null;
 }
 

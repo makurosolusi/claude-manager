@@ -10,6 +10,7 @@ import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { identityLine } from "../src/host/manager.label.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import { featureMapBlock } from "../src/features/features.map.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -81,7 +82,7 @@ describe("workspace verbs through the host socket", () => {
     await hostCall({ verb: "send", args: { managerId: m.id, text: "what is this?", uuid: crypto.randomUUID(), imageIds: [id] } });
     expect(JSON.parse(await reply(0))).toEqual([
       { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
-      { type: "text", text: `${identityLine(m)}\n\nwhat is this?` }, // the first turn starts with the manager's identity line
+      { type: "text", text: `${identityLine(m)}\n\n${featureMapBlock()}\n\nwhat is this?` }, // the first turn starts with the manager's identity line and the feature map
     ]);
   }, 20_000);
 

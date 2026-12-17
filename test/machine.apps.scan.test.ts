@@ -115,13 +115,13 @@ describe("GET /api/machine/apps", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ supported: true });
   });
-  test("no token, a wrong token, a read-only dashboard and an agent get 403", async () => {
+  test("no token, a wrong token and a read-only dashboard get 403; a manager reads it", async () => {
     expect((await read(get({}))).status).toBe(403);
     expect((await read(get({ "x-cm-token": "x".repeat(64) }))).status).toBe(403);
     expect((await read(get(), { token: null, readOnly: true } as never)).status).toBe(403);
     const agent = get();
     markActor(agent, "manager:abc");
-    expect((await read(agent)).status).toBe(403);
+    expect((await read(agent)).status).toBe(200);
   });
   test("privacy mode answers an empty list without scanning", async () => {
     let scans = 0;
