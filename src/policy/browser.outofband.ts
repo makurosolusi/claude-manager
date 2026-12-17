@@ -29,6 +29,7 @@ const VERB_RE = /^[a-z][a-z-]{1,20}$/;
 const MCP_EQUIVALENT: Record<string, string> = {
   browser_navigate: 'browser open <url> --task "what you do here"', browser_snapshot: "browser snapshot", browser_click: "browser click <ref>",
   browser_type: "browser fill <ref> <text>", browser_take_screenshot: "browser shot", browser_close: "browser close <id>",
+  browser_wait_for: "browser wait --text <text>",
 };
 const OPEN = 'browser open <url> --task "what you do here"';
 
@@ -118,7 +119,7 @@ function refusal(form: OutOfBandForm, input: HookInput, command: string): Policy
   return {
     decision: "deny", row: rowOf(input), cap: null, rule: `${OUT_OF_BAND_RULE}:${form}`,
     reason: `claude-manager: ${FORM_TEXT[form]} opens a browser the owner cannot see, pause or replay. Use \`${command}\` instead: ` +
-      `\`claude-manager browser\` keeps the owner's tile, the pause, the lock and the log. Open one with \`open\`, then \`snapshot\`, \`click <ref>\`, \`fill <ref> <text>\` and \`shot\`. This attempt was logged.`,
+      `\`claude-manager browser\` keeps the owner's tile, the pause, the lock and the log. Open one with \`open\`, then \`snapshot\`, \`click <ref>\`, \`fill <ref> <text>\`; each prints what changed, so use \`wait --text <text>\` rather than repeating, and \`shot\` only as evidence. This attempt was logged.`,
   };
 }
 

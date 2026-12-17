@@ -33,7 +33,7 @@ const MACHINES_NODE = "This machine is a node: `claude-manager nodes ask --title
 
 export const FEATURES: Feature[] = [
   { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website"], commands: ["browser"], pages: ["/browser"],
-    line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`. Profiles: ${list(s.profiles, "none yet")}.` },
+    line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\` instead of repeating. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "tes telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
       : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot."

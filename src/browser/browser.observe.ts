@@ -64,7 +64,8 @@ export function renderObserved(out: string, page: string, label: string): string
   if (!m) return [out.trimEnd(), page].filter(Boolean).join("\n");
   const head = out.slice(0, m.index).trimEnd();
   const body = out.slice(m.index + m[0].length).trim();
-  const same = m[1] === "unchanged";
-  const note = same ? `no change after ${label}. Next: claude-manager browser snapshot -i (refs may be stale)` : "";
+  // A wait that matched is a success: its own line says what matched, so "no change, refs may be stale" would mislead.
+  const same = m[1] === "unchanged" && !/^wait\b/.test(label);
+  const note = same ?`no change after ${label}. Next: claude-manager browser snapshot -i (refs may be stale)` : "";
   return [head, page, capped(body), note].filter(Boolean).join("\n");
 }

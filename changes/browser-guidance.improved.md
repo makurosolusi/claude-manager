@@ -1,0 +1,1 @@
+**Agents browse snapshot-first.** The browser guide, the tester prompt and the redirect message now tell agents to read what each action prints, use `browser wait --text` instead of repeating, and take `browser shot` only as evidence; a `wait` that matched no longer says "no change, refs may be stale", and browser tests no longer leave agent-browser daemons running.

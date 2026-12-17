@@ -2,8 +2,12 @@
 // same profile, still logged in. Skipped when Chrome is missing. Needs network once to install agent-browser unless a
 // binary already sits in the real home's browser/bin (`HOME=<home with a browser install> bun test ...`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runtimeDir } from "../src/browser/browser.launch.ts";
+import { readSessions } from "../src/browser/browser.registry.ts";
+import { failOnLeak, recordedPids } from "./browser/leak.guard";
 import { TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { findChrome } from "../src/browser/browser.chrome.ts";
 import { realDeps } from "../src/browser/browser.deps.ts";
@@ -33,8 +37,15 @@ async function prepareBinary(): Promise<void> {
   await ensureAgentBrowser();
 }
 
+// Its own app home: this file starts real daemons, and a home shared with other files in the process could be deleted
+// (or re-pointed) under them, leaving a daemon nobody can find or close.
+const savedHome = process.env.CLAUDE_MANAGER_HOME;
+let home = "";
+
 beforeAll(async () => {
   if (!chrome) return;
+  home = mkdtempSync(join(tmpdir(), "bsmoke-"));
+  process.env.CLAUDE_MANAGER_HOME = join(home, "app");
   site = await start();
   await prepareBinary();
 }, SMOKE_TIMEOUT_MS);
@@ -42,10 +53,19 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!chrome) return;
   const deps = realDeps();
-  for (const id of opened) await closeById(id, CALLER, deps).catch(() => false);
-  await site.stop();
-  setHolderCheck(null); // realDeps() registered the registry-backed check; later files in this process expect the default
-});
+  // Every session of this home, by exact id (also one whose openSession threw before its id was recorded).
+  const ids = [...new Set([...opened, ...readSessions().map((s) => s.id)])];
+  const pids = [...recordedPids(runtimeDir()), ...readSessions().flatMap((s) => (s.daemonPid ? [s.daemonPid] : []))];
+  try {
+    for (const id of ids) await closeById(id, CALLER, deps).catch((e: unknown) => console.error(`smoke cleanup: close ${id} failed: ${(e as Error).message}`));
+    await site.stop();
+    failOnLeak(home, pids);
+  } finally {
+    setHolderCheck(null); // realDeps() registered the registry-backed check; later files in this process expect the default
+    if (savedHome === undefined) delete process.env.CLAUDE_MANAGER_HOME; else process.env.CLAUDE_MANAGER_HOME = savedHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}, SMOKE_TIMEOUT_MS);
 
 describe.skipIf(!chrome)("browser smoke (real Chrome)", () => {
   test("log in, close, reopen the same profile: still logged in", async () => {
