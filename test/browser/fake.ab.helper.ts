@@ -12,7 +12,7 @@ export type FakeAb = {
   bin: string; // executable path, pass as the agent-browser binary
   dir: string; // state dir (also the temp root)
   env: Record<string, string>; // env to give the CLI (FAKE_AB_DIR)
-  run(args: string[], env?: Record<string, string>): Promise<{ code: number; out: string; err: string }>;
+  run(args: string[], env?: Record<string, string>, stdin?: string): Promise<{ code: number; out: string; err: string }>;
   calls(): { argv: string[]; pid: number }[];
   session(id: string): SessionState | null;
   inputs(id: string): Record<string, unknown>[];
@@ -59,8 +59,8 @@ export function writeFakeAb(root = mkdtempSync(join(tmpdir(), "fake-ab-"))): Fak
   const per = (id: string, kind: string) => lines(join(dir, "sessions", `${id}.${kind}.jsonl`));
   const fake: FakeAb = {
     bin, dir, env, install,
-    async run(args, extra = {}) {
-      const p = Bun.spawn([bin, ...args], { env: { ...process.env, ...env, ...extra }, stdout: "pipe", stderr: "pipe" });
+    async run(args, extra = {}, stdin) {
+      const p = Bun.spawn([bin, ...args], { env: { ...process.env, ...env, ...extra }, stdout: "pipe", stderr: "pipe", stdin: stdin === undefined ? "ignore" : new Blob([stdin]) });
       const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
       return { code, out, err };
     },

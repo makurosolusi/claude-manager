@@ -53,12 +53,16 @@ export async function runNeedsYou(args: string[], io: BrowserIo, usage: Usage): 
   return 0;
 }
 
-/** After a page load: one `get title`, and a page that looks like a human check marks the session and tells the owner. */
-export async function checkPage(id: string, io: BrowserIo): Promise<void> {
+/** After a page load: a page whose title looks like a human check marks the session and tells the owner. Uses the `title` it is given, else one `get title`. */
+export async function checkPage(id: string, io: BrowserIo, title?: string): Promise<void> {
   const rec = readSession(id);
   if (!rec || rec.attention) return;
-  const r = await io.deps.run(["--session", id, "get", "title"]);
-  const reason = autoReason(rec, r.code === 0 ? r.out.trim() : "");
+  let text = title;
+  if (text === undefined) {
+    const r = await io.deps.run(["--session", id, "get", "title"]);
+    text = r.code === 0 ? r.out.trim() : "";
+  }
+  const reason = autoReason(rec, text);
   if (!reason) return;
   const { rec: marked } = markNeedsYou(id, reason, io.deps.now());
   if (!marked) return;

@@ -63,7 +63,7 @@ async function open(args: string[], io: BrowserIo): Promise<number> {
   const rec = await openSession({ url: positionals[0], profile: values.profile as string | undefined, task: values.task as string | undefined, agent: values.agent as string | undefined, headed: values.headed as boolean | undefined }, io.caller, io.deps);
   io.out(`opened ${rec.id} on ${rec.url} (profile ${rec.profile}${rec.clone ? ", a copy" : ""})`);
   if (rec.warning) io.out(`note: ${rec.warning}`);
-  await checkPage(rec.id, io);
+  await checkPage(rec.id, io, rec.title);
   return 0;
 }
 
@@ -109,7 +109,7 @@ async function passthrough(all: string[], io: BrowserIo): Promise<number> {
   const id = sessionIdArg(parseVerb(args).sessions[0] ?? defaultSession(io.caller), io.caller, parseVerb(args).verb || "other");
   const r = await execVerb(id, args, io.caller, io.deps, secret);
   const code = fail(r, io);
-  if (r.code === 0 && !isReadOnly(parseVerb(args).verb)) await checkPage(id, io); // a click or goto may have loaded a check page
+  if (r.code === 0 && !isReadOnly(parseVerb(args).verb)) await checkPage(id, io, r.title); // a click or goto may have loaded a check page
   return code;
 }
 
@@ -121,7 +121,7 @@ export async function runBrowser(args: string[], io?: BrowserIo): Promise<number
     return 0;
   }
   const use = io ?? realIo();
-  await reap(use.deps);
+  await reap(use.deps, { throttleSweeps: true });
   switch (verb) {
     case "open": return open(rest, use);
     case "list": return list(use);

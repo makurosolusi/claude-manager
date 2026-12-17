@@ -1,4 +1,4 @@
-import { ensureAgentBrowser } from "./browser.install.ts";
+import { pinnedAgentBrowser } from "./browser.install.ts";
 import { launchEnv } from "./browser.launch.ts";
 
 /** Result of one agent-browser call. */
@@ -21,11 +21,11 @@ export const RUNNER_TIMEOUT_MS = 120_000;
 export const RUNNER_TIMEOUT_CODE = 124;
 
 /**
- * The real runner: the pinned binary (installed on first use), our env (own runtime dir, no owner AGENT_BROWSER_*).
+ * The real runner: the pinned binary (installed on first use, its version not re-run per call), our env (own runtime dir, no owner AGENT_BROWSER_*).
  * A failed install is not remembered: the next call tries again, so a long-running dashboard recovers.
  * A call that outlives `timeoutMs` has its own child killed (by handle, never by name) and ends with code 124.
  */
-export function realRunner(ensure: () => Promise<string> = ensureAgentBrowser, timeoutMs = RUNNER_TIMEOUT_MS): Runner {
+export function realRunner(ensure: () => Promise<string> = pinnedAgentBrowser, timeoutMs = RUNNER_TIMEOUT_MS): Runner {
   let bin: Promise<string> | undefined;
   return async (argv, stdin) => {
     if (!bin) {

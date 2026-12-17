@@ -1,0 +1,1 @@
+**Browser actions are faster and now show what they changed.** After a click, fill, key press or page load, `browser` prints the page address and title plus what changed on the page (cut at 2500 characters), or says nothing changed, so an agent no longer needs a separate snapshot. Each action starts fewer helper processes.
