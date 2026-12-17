@@ -1,0 +1,138 @@
+import pkg from "../../package.json" with { type: "json" };
+import { loadConfig } from "../config/config.store.ts";
+import { wrapHook } from "../install/hook.command.form.ts";
+import { liveBinPath } from "../install/live.binary.ts";
+import { assertAwake } from "../policy/policy.service.ts";
+import { listDashboards } from "../server/dashboard.registry.ts";
+import { assertUpdatableHere } from "../setup/setup.state.ts";
+import { realPath } from "../storage/path.real.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
+import { CliError } from "../cli.error.ts";
+import { fileProgress, type FileProgress, type UpdateRunState } from "./update.progress.ts";
+import { finishIn, restorePrevious } from "./update.rollback.ts";
+import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "./update.service.ts";
+
+// The detached helper the dashboard's Update button starts (`claude-manager update --progress-file …`): it outlives the
+// dashboard it restarts, so it is the one that knows whether the new version came up, and puts the old binary back if not.
+
+/** How long the new dashboard gets to answer before the old binary is put back. */
+export const ANSWER_WAIT_MS = 60_000;
+const POLL_MS = 1_000;
+const PROBE_TIMEOUT_MS = 2_000;
+
+/** What the helper needs of the system; tests pass fakes. */
+export interface HelperDeps {
+  current: string;
+  /** Throws (a CliError with the reason) when this copy must not be updated now: sleep mode, app-managed, run from source. */
+  assertReady: () => Promise<void>;
+  fetchTag: () => Promise<string>;
+  /** Downloads, verifies and swaps the binary, keeping the old one at `<target>.prev`; throws before any swap on a bad download. */
+  install: (tag: string, ui: FileProgress) => Promise<void>;
+  /** The new binary goes live without the dashboard; returns what it printed. */
+  finish: () => Promise<string>;
+  restore: () => Promise<void>;
+  /** True when a dashboard of `version` is running and answers. */
+  answers: (version: string) => Promise<boolean>;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The one-line report `update --finish` prints for the host restart ("… work lost 0"), when it printed it. */
+const hostLineOf = (out: string): string | undefined => out.split("\n").find((l) => l.includes("work lost"));
+
+async function waitAnswer(d: HelperDeps, version: string): Promise<boolean> {
+  for (const end = d.now() + ANSWER_WAIT_MS; d.now() < end; await d.sleep(POLL_MS)) {
+    if (await d.answers(version)) return true;
+  }
+  return false;
+}
+
+/**
+ * The whole run, written to `p` as it goes: check → download → swap → go live → (await-dashboard) wait for the new
+ * dashboard → done. A bad download aborts before the swap; anything wrong after it rolls back. Returns the exit code.
+ */
+export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: boolean }, d: HelperDeps): Promise<number> {
+  const rollBack = async (why: string): Promise<number> => {
+    p.set({ phase: "rolling-back", step: "Going back to the previous version…", error: why });
+    try {
+      await d.restore();
+    } catch (err) {
+      p.set({ phase: "failed", step: "Rolling back failed", error: `${why}; rolling back also failed: ${messageOf(err)}` });
+      return 1;
+    }
+    p.set({ phase: "rolled-back", step: `Back on ${d.current}`, error: why });
+    return 1;
+  };
+  let swapped = false;
+  try {
+    p.set({ phase: "checking", step: "Checking latest release…" });
+    await d.assertReady();
+    const tag = await d.fetchTag();
+    const latest = releaseVersion(tag);
+    if (!latest || compareVersions(latest, d.current) <= 0) {
+      p.set({ phase: "done", step: `Already up to date (${d.current})` });
+      return 0;
+    }
+    p.set({ phase: "downloading", step: `Downloading ${latest}`, to: latest });
+    await d.install(tag, p);
+    swapped = true;
+    p.set({ phase: "restarting", step: "Restarting the engine…", done: 0, total: null });
+    const hostLine = hostLineOf(await d.finish());
+    if (!opts.awaitDashboard) {
+      p.set({ phase: "done-by-hand", step: `Updated to ${latest}. This dashboard was started by hand: restart it yourself from its terminal`, ...(hostLine ? { hostLine } : {}) });
+      return 0;
+    }
+    p.set({ phase: "ready", step: "Restarting the dashboard…", ...(hostLine ? { hostLine } : {}) });
+    if (await waitAnswer(d, latest)) {
+      p.set({ phase: "done", step: `Updated to ${latest}` });
+      return 0;
+    }
+    return await rollBack(`${latest} did not answer within ${ANSWER_WAIT_MS / 1000} s`);
+  } catch (err) {
+    if (swapped) return await rollBack(messageOf(err));
+    p.set({ phase: "failed", step: "Update stopped; nothing was changed", error: messageOf(err) });
+    return 1;
+  }
+}
+
+/** A dashboard of `version` is registered and alive, and `probeUrl` (the address it is bound to) gets an HTTP answer, whatever the status. */
+async function dashboardAnswers(probeUrl: string, version: string): Promise<boolean> {
+  if (!listDashboards().some((e) => pidAlive(e.pid) && typeof e.version === "string" && compareVersions(e.version, version) === 0)) return false;
+  try {
+    await fetch(`${probeUrl}/api/session`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    return true;
+  } catch {
+    return false; // refused or timed out: not up yet, the caller asks again
+  }
+}
+
+/** Throws a CliError (with the reason in the owner's words) when this copy must not be updated now: app-managed, run from source, sleep mode. */
+export async function assertUpdatableNow(): Promise<void> {
+  await assertUpdatableHere(false);
+  if (!isCompiledBinary()) throw new CliError('running from source; update with "git pull" instead');
+  assertAwake(await loadConfig()); // a host restart mid-night would suspend the managers the owner left working
+}
+
+/** `update --progress-file <path> [--await-dashboard --probe-url <url>]`: the real helper. */
+export async function updateHelperMain(statePath: string, opts: { awaitDashboard: boolean; probeUrl: string | undefined }): Promise<number> {
+  if (opts.awaitDashboard && !opts.probeUrl) throw new CliError("--await-dashboard needs --probe-url");
+  const target = realPath(process.execPath);
+  const initial: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid: process.pid };
+  const deps: HelperDeps = {
+    current: pkg.version,
+    assertReady: async () => {
+      await assertUpdatableNow();
+      wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
+    },
+    fetchTag: () => fetchLatestTag(),
+    install: (tag, ui) => installRelease(tag, target, assetName(), undefined, ui, { keepPrevious: true }),
+    finish: () => finishIn(target, { dashboard: false }),
+    restore: () => restorePrevious(target),
+    answers: (version) => dashboardAnswers(opts.probeUrl ?? "", version),
+    sleep: (ms) => Bun.sleep(ms),
+    now: Date.now,
+  };
+  return await runUpdateHelper(fileProgress(statePath, initial), { awaitDashboard: opts.awaitDashboard }, deps);
+}

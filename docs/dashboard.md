@@ -173,7 +173,11 @@ Refusals: 403 for read-only, a forbidden origin, a bad token, a request not from
 { "current": "3.12.2", "latest": "3.13.0", "newer": true, "url": "https://github.com/<repo>/releases/tag/v3.13.0" }
 ```
 
-When the check fails, `latest` and `url` are null and `error` says why. Installing stays in the native app and `claude-manager update`.
+When the check fails, `latest` and `url` are null and `error` says why. The answer also carries `install: { ok, why? }`: whether Update may run here now (`why` says so for a source run, the app's own copy or sleep mode).
+
+**`/api/update/run`** is the Update button's server side. `GET` returns `{ run, supervised, openShells }`; `run` is the state of the last update (`phase`, `step`, `done`, `total`, `from`, `to`, `pid`, `error?`, `hostLine?`), read from `~/.claude-manager/run/update-run.json`, which a detached helper (`claude-manager update --progress-file …`, log in `logs/update.log`) writes about 4 times a second. Phases: `starting`, `checking`, `downloading`, `restarting` (the engine, with chats and workers kept), `ready`, then `done`; or `done-by-hand`, `rolled-back`, `failed`. `POST` starts it (202) and is accepted from this computer and from your own ssh tunnel to it, never from a paired device, a proxied request or an agent (403); 409 when an update is already running, or when this copy can't be updated here. `/api/session` reports `version`, so the page can wait for the new one.
+
+The helper downloads, checks the SHA256 and swaps the binary (the old one stays at `<binary>.prev`), makes it live without restarting the dashboard, and then, for a dashboard run by the service, the dashboard exits with 75 and the service starts the new one. If the new version does not answer within 60 s, the helper puts `.prev` back and restarts the service on it (rolled-back). A dashboard started by hand is not restarted: the binary and the engine update, and the state says to restart the dashboard yourself.
 
 ## The Machine page
 

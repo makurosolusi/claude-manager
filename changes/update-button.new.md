@@ -1,0 +1,1 @@
+**Update from the dashboard.** The server can now download, check and install the latest release by itself, keep your chats and workers running, restart the dashboard, and go back to the old version if the new one does not come up within a minute.

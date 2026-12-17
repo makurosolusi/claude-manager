@@ -77,6 +77,13 @@ the dashboard's own page, restart exits the process with 75, install registers
 the new task definition in place (it applies from the next start) and then
 restarts, and uninstall deletes the task and then stops it.
 
+The dashboard's Update button runs a detached helper that outlives the
+dashboard's exit with 75. On Windows this is not verified: the helper may be
+ended with the task, in which case a failed update is not rolled back by itself;
+run `claude-manager update` again from a terminal. On Linux, a rollback runs
+`systemctl --user reset-failed` first, so systemd's start limit does not
+refuse the restart.
+
 `service status` reads the state from Task Scheduler; it reports no pid, so
 `status` shows "running" without one. You can also use
 `schtasks /Query /TN claude-manager`.
