@@ -102,7 +102,7 @@ test("a node-side process cannot forge a principal's ack to hide undelivered rep
 
 test("two nodes report processes at once lose and duplicate nothing", async () => {
   await run(node, ["nodes", "join", "--name", "n1", "--principal", "real", "--principal-name", "lap"]);
-  const mk = (tag: string) => Array.from({ length: 12 }, (_, i) => res(cm(node, ["nodes", "report", "--kind", "progress", "--title", `${tag}${i}`])));
+  const mk = (tag: string) => Array.from({ length: 12 }, (_, i) => res(cm(node, ["nodes", "report", "--kind", "progress", "--title", `${tag}${i}`, "--milestone"])));
   const rs = await Promise.all([...mk("A"), ...mk("B")]);
   expect(rs.filter((r) => r.code !== 0).map((r) => r.stderr)).toEqual([]);
   const d = new Database(join(node, "nodes", "nodes.db"), { readonly: true });
@@ -118,7 +118,7 @@ test("kill -9 during appends leaves a consistent outbox: no torn rows, rowids ga
   writeFileSync(script, `import { openNodesDb } from ${JSON.stringify(resolve(import.meta.dir, "../src/nodes/nodes.db.ts"))};
 import { appendReport } from ${JSON.stringify(resolve(import.meta.dir, "../src/nodes/nodes.outbox.ts"))};
 const db = openNodesDb(); console.log("ready");
-for (let i = 0; ; i++) appendReport(db, { kind: "progress", title: "t" + i, body: "x".repeat(2000) });`);
+for (let i = 0; ; i++) appendReport(db, { kind: "progress", title: "t" + i, milestone: true, body: "x".repeat(2000) });`);
   const p = Bun.spawn([process.execPath, script], { env: envFor(node), stdout: "pipe", stderr: "ignore" });
   const reader = p.stdout.getReader();
   await reader.read(); // "ready": the child is appending now

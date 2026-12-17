@@ -21,7 +21,7 @@ test("join, then 24 concurrent reports: none fails, none is lost, nodes.db is WA
 await run(["nodes", "help"]); // loads the nodes command, so every racer reaches the db open at the same moment
 const at = Number(process.argv[2]);
 while (Date.now() < at) await Bun.sleep(1);
-process.exitCode = await run(["nodes", "report", "--kind", "progress", "--title", process.argv[3]]);`);
+process.exitCode = await run(["nodes", "report", "--kind", "progress", "--title", process.argv[3], "--milestone"]);`);
   const failures: string[] = [];
   for (let r = 0; r < ROUNDS; r++) {
     const app = join(home.home, `node${r}`);

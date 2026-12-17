@@ -5,7 +5,7 @@ import { immediate } from "./nodes.db.ts";
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import {
-  BODY_MAX, KINDS, OUTBOX_ROW_CAP, PROTOCOL, REFS_MAX, REF_MAX, RETENTION_DAYS, THREAD_ID_RE, TITLE_MAX,
+  KINDS, OUTBOX_ROW_CAP, PROGRESS_GAP_MS, PROTOCOL, REFS_MAX, REF_MAX, REPORT_BODY_MAX, REPORT_REPEAT_MS, RETENTION_DAYS, THREAD_ID_RE, TITLE_MAX,
   type Envelope, type Kind, type OutboxItem,
 } from "./nodes.types.ts";
 import { readRole } from "./nodes.role.ts";
@@ -63,16 +63,45 @@ function prune(db: Database, now: number): void {
   if (lost > 0) insert(db, "alert", `outbox full: ${lost} undelivered reports dropped`, "", [], undefined, undefined, now);
 }
 
-/** Validates, masks and caps one report, stores it and prunes the outbox; returns the stored item. */
+/** A note for the caller when a body is longer than a new report may be, else null. */
+export function bodyCutNote(body?: string): string | null {
+  return body !== undefined && body.length > REPORT_BODY_MAX ? `body cut to ${REPORT_BODY_MAX} characters` : null;
+}
+
+const hhmm = (ms: number): string => new Date(ms).toTimeString().slice(0, 5);
+
+/** The newest row of the same kind, title and sender (manager, else project) within the repeat window; its rowid or null. */
+function repeatOf(db: Database, kind: string, title: string, managerId: string | undefined, project: string | undefined, now: number): number | null {
+  const who = managerId !== undefined ? "managerId = ?" : "managerId IS NULL AND project IS ?";
+  const row = db.query<{ rowid: number }, [string, string, string | null, number]>(
+    `SELECT rowid FROM outbox WHERE kind = ? AND title = ? AND ${who} AND createdAt > ? ORDER BY rowid DESC LIMIT 1`,
+  ).get(kind, title, managerId ?? project ?? null, now - REPORT_REPEAT_MS);
+  return row?.rowid ?? null;
+}
+
+/** Refuses a progress report that is not a milestone when the same sender sent one within PROGRESS_GAP_MS. */
+function guardProgress(db: Database, managerId: string | undefined, project: string | undefined, now: number): void {
+  const who = managerId !== undefined ? "managerId = ?" : "managerId IS NULL AND project IS ?";
+  const last = db.query<{ createdAt: number }, [string | null]>(
+    `SELECT createdAt FROM outbox WHERE kind = 'progress' AND ${who} ORDER BY rowid DESC LIMIT 1`,
+  ).get(managerId ?? project ?? null);
+  if (!last || now - last.createdAt >= PROGRESS_GAP_MS) return;
+  throw new CliError(`progress was reported ${Math.max(1, Math.round((now - last.createdAt) / MIN_MS))} min ago; next at ${hhmm(last.createdAt + PROGRESS_GAP_MS)}, or use --milestone for a real milestone`);
+}
+
+/** Validates, masks and caps one report, stores it and prunes the outbox; returns the stored item. A repeat of a recent report returns that one; a hurried progress report throws. */
 export function appendReport(db: Database, input: ReportInput, now = Date.now()): OutboxItem {
   if (!(KINDS as readonly string[]).includes(input.kind)) throw new CliError(`unknown report kind "${String(input.kind).slice(0, 40)}"; expected one of ${KINDS.join(", ")}`);
   const title = maskText((input.title ?? "").trim(), { prose: true }).text.slice(0, TITLE_MAX);
   if (!title) throw new CliError("report title is required");
-  const body = maskText(input.body ?? "", { prose: true }).text.slice(0, BODY_MAX);
+  const body = maskText(input.body ?? "", { prose: true }).text.slice(0, REPORT_BODY_MAX);
   const refs = (input.refs ?? []).slice(0, REFS_MAX).map((r) => maskText(String(r), { prose: true }).text.slice(0, REF_MAX));
   const thread = input.thread?.trim() || undefined;
   if (thread !== undefined && !THREAD_ID_RE.test(thread)) throw new CliError("thread must be a report id (letters, digits . _ : -, at most 64)");
   const rowid = immediate(db, () => {
+    const repeat = repeatOf(db, input.kind, title, input.managerId, input.project, now);
+    if (repeat !== null) return repeat;
+    if (input.kind === "progress" && input.milestone !== true) guardProgress(db, input.managerId, input.project, now);
     const id = insert(db, input.kind as Kind, title, body, refs, input.managerId, input.project, now);
     const label = cleanLabel(input.label);
     if (label) db.run("UPDATE outbox SET label = ? WHERE rowid = ?", [label, id]);

@@ -10,8 +10,14 @@ export type Kind = (typeof KINDS)[number];
 
 /** Max characters in a report title. */
 export const TITLE_MAX = 120;
-/** Max characters in a report body. */
+/** Max characters in a report body on the wire and the receive path (older nodes send up to this). */
 export const BODY_MAX = 4000;
+/** Max characters in the body of a new report; a longer one is cut. */
+export const REPORT_BODY_MAX = 800;
+/** Shortest gap between two progress reports of one sender, unless the later one is a milestone. */
+export const PROGRESS_GAP_MS = 30 * 60_000;
+/** The same kind and title within this long is stored once. */
+export const REPORT_REPEAT_MS = 600_000;
 /** Max refs per report. */
 export const REFS_MAX = 10;
 /** Max characters per ref. */

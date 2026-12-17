@@ -9,7 +9,7 @@ import { callerIdentity } from "../host/manager.label.self.ts";
 import { follow } from "./nodes.follow.ts";
 import { LAPTOP_USAGE } from "./nodes.laptop.ts";
 import { openNodesDb } from "./nodes.db.ts";
-import { appendReport, readSince } from "./nodes.outbox.ts";
+import { appendReport, bodyCutNote, readSince } from "./nodes.outbox.ts";
 import { joinRole, leaveRole, readRole, setUnattended } from "./nodes.role.ts";
 import { BATCH_MAX, KINDS, PROTOCOL } from "./nodes.types.ts";
 import { PEER_USAGE, runRouted } from "./nodes.peer.route.ts";
@@ -25,6 +25,7 @@ const NODE_USAGE = `Usage: claude-manager nodes <subcommand>
 
 On a node:
   nodes report --kind <${KINDS.join("|")}> --title <t> [--body <text>] [--ref <r>]... [--thread <id>] [--milestone] [--telegram <2-4 lines for the owner>] [--json]
+      Milestones only: a short title, a body of at most 3 lines (800 characters), progress at most every 30 min unless --milestone.
 ${PEER_USAGE}
   nodes outbox [--since <n>] [--instance <id>] [--principal <id>] [--follow] [--json]
   nodes status [--json]
@@ -56,7 +57,8 @@ function report(v: Values): number {
     if (v.kind === "done") { const refusal = doneGate(caller.id, `${v.title ?? ""}\n${v.body ?? ""}`); if (refusal) throw new CliError(refusal, 1, "conflict"); }
     const { label } = callerIdentity(caller.id, process.cwd(), "nodes report");
     const item = appendReport(db, { kind: need(v.kind, "kind"), title: need(v.title, "title"), body: v.body, refs: v.ref, thread: v.thread, telegram: v.telegram, milestone: v.milestone, managerId: caller.id ?? undefined, project: projectRootOf(process.cwd()), label });
-    out(v, item, `Reported ${item.kind} ${item.id}`);
+    const note = bodyCutNote(v.body);
+    out(v, item, `Reported ${item.kind} ${item.id}${note ? ` (${note})` : ""}`);
   } finally {
     db.close();
   }
