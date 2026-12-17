@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, ListCollapse, LoaderCircle, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowUpDown, AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, Info, ListCollapse, LoaderCircle, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { InfoPanel } from "@/components/files.info.panel.tsx";
+import { formatSize, loadSort, pickSort, saveSort, sortItems, type Sort, type SortKey } from "@/lib/files.sort.ts";
 import { BadgeChip } from "@/components/workspace.tabs.tsx";
 import { useBadges, useClaudeFeed } from "@/lib/workspace.badges.ts";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
@@ -55,7 +57,14 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   useClaudeFeed(root);
   const tree = useTreeState(root);
   const ignored = useIgnored(root, tree.dirs[""]?.items.some((i) => i.name === ".gitignore" && i.kind === "file") ?? false);
-  const treeRows = useMemo(() => flatten(tree.dirs, tree.open, ignored), [tree.dirs, tree.open, ignored]);
+  const [sort, setSort] = useState<Sort>(() => loadSort());
+  const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(null);
+  const [infoPath, setInfoPath] = useState<string | null>(null);
+  // The server pages in name order; each loaded page is re-sorted here (a later page can still land out of order).
+  const dirs = useMemo(() => Object.fromEntries(Object.entries(tree.dirs).map(([k, d]) => [k, { ...d, items: sortItems(d.items, sort) }])), [tree.dirs, sort]);
+  const treeRows = useMemo(() => flatten(dirs, tree.open, ignored), [dirs, tree.open, ignored]);
+  const chooseSort = (key: SortKey) => setSort((cur) => { const next = pickSort(cur, key); saveSort(next); return next; });
+  const sortItem = (key: SortKey, label: string) => ({ id: `sort-${key}`, label, hint: sort.key === key ? (sort.dir === "asc" ? "↑" : "↓") : undefined, icon: <ArrowUpDown />, onSelect: () => chooseSort(key) });
   const uid = useId();
   const [focus, setFocus] = useState<string | null>(null);
   const [dropDir, setDropDir] = useState<string | null>(null);
@@ -67,7 +76,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const uploads = useUploads(root, (d, name) => { tree.load(d); onToast(`Uploaded ${name}`); });
 
   // While filtering, every folder loaded so far is searched, open or not.
-  const rows = useMemo(() => (query.trim() ? filterRows(flatten(tree.dirs, new Set(Object.keys(tree.dirs)), ignored), query) : treeRows), [query, tree.dirs, treeRows, ignored]);
+  const rows = useMemo(() => (query.trim() ? filterRows(flatten(dirs, new Set(Object.keys(dirs)), ignored), query) : treeRows), [query, dirs, treeRows, ignored]);
   const active = rows.find((r) => keyOf(r) === focus) ?? rows[0];
   const activeItem = active?.type === "item" ? active.item : undefined;
   const sel = useTreeSelection(rows);
@@ -91,9 +100,10 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
 
   const onKey = (e: KeyboardEvent) => {
     if (!active || sel.onKey(e)) return;
+    const item = active.type === "item" ? active : undefined;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "i" && item && item.item.kind !== "blocked") { e.preventDefault(); setInfoPath(item.item.path); return; }
     if (e.altKey || e.ctrlKey || (e.metaKey && e.key !== "Backspace")) return;
     const i = rows.indexOf(active);
-    const item = active.type === "item" ? active : undefined;
     const handled = (fn: () => void) => { e.preventDefault(); fn(); };
     /** Arrow: moves the focus; with Shift the selection runs from its anchor to the new row. */
     const step = (r: Row | undefined) => { move(r); if (e.shiftKey && r?.type === "item") sel.extend(keyOf(active), r.item.path); };
@@ -144,6 +154,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
       { id: "mention", label: "Mention in chat", icon: <AtSign />, onSelect: () => onMention(mentionPath) },
       { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => void copy() },
       { id: "download", label: item.kind === "dir" ? "Download as zip" : "Download", icon: <Download />, onSelect: () => downloads.start(item.path) },
+      { id: "info", label: "Info", hint: /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘I" : "Ctrl+I", icon: <Info />, onSelect: () => setInfoPath(item.path) },
       { id: "rename", label: "Rename", hint: "F2", icon: <Pencil />, onSelect: () => ops.ask({ kind: "rename", item }) },
       { id: "delete", label: "Delete", hint: "Del", icon: <Trash2 />, danger: true, onSelect: () => ops.ask({ kind: "delete", items: [item] }) },
     ];
@@ -177,6 +188,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
           <IconButton label="New folder" onClick={() => ops.ask({ kind: "folder", dir: targetDir })}><FolderPlus aria-hidden /></IconButton>
           <IconButton label="Upload" onClick={() => picker.current?.click()}><Upload aria-hidden /></IconButton>
           <IconButton label="Refresh" onClick={tree.refresh}><RefreshCw aria-hidden /></IconButton>
+          <IconButton label="Sort" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setSortMenu({ x: b.right - 208, y: b.bottom + 2 }); }}><ArrowUpDown aria-hidden /></IconButton>
           <IconButton label="Collapse all" onClick={tree.collapseAll}><ListCollapse aria-hidden /></IconButton>
         </div>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void uploads.add([...(e.target.files ?? [])], targetDir); e.target.value = ""; }} />
@@ -223,6 +235,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 <FileIcon name={item.name} kind={item.kind} open={r.expanded} muted={r.ignored} />
                 <Truncate className="min-w-0 flex-1">{item.name}</Truncate>
                 {item.kind === "file" && <BadgeChip badge={badgeOf(item.path)} />}
+                {item.kind === "file" && item.size !== null && <span className="flex-none text-right text-xs text-muted-foreground tabular-nums">{formatSize(item.size)}</span>}
                 {downloads.busy.has(item.path) && <span role="status" className="inline-flex flex-none items-center gap-1 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 motion-safe:animate-spin" />Downloading…</span>}
                 {usable && (
                   <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"
@@ -237,6 +250,8 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
         </div>
       )}
       <ContextMenu at={menu} label={menu ? `Actions for ${menu.item.name}` : "Actions"} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) focusRow(p); }} />
+      <ContextMenu at={sortMenu} label="Sort files" items={[sortItem("name", "Name"), sortItem("size", "Size"), sortItem("modified", "Date modified")]} onClose={() => setSortMenu(null)} />
+      <InfoPanel root={root} path={infoPath} onClose={() => setInfoPath(null)} onToast={onToast} />
       {dropDir !== null && (
         <div role="presentation" className="pointer-events-none absolute inset-x-0 bottom-0 top-10 flex items-end justify-center p-4">
           <p className="rounded-lg border border-dashed border-primary bg-card px-4 py-2 text-[13px] font-medium shadow-md">Drop to upload into {dropDir || "the project folder"}</p>

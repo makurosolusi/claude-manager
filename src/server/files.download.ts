@@ -3,7 +3,7 @@ import { basename, join, relative } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { realPath } from "../storage/path.real.ts";
 import { rfc5987 } from "./browser.downloads.api.ts";
-import { zipStream, type ZipEntry } from "./files.zip.ts";
+import { zipEstimate, zipStream, type ZipEntry } from "./files.zip.ts";
 import { FileError, fileAt } from "./workspace.files.ts";
 import { confine, inside, touchesGit } from "./workspace.path.ts";
 
@@ -117,5 +117,5 @@ export function redeemDownload(token: string, now: number = Date.now(), lookup: 
   const t = targetAt(root, grant.rel); // the path may have changed since it was minted
   if (t.kind === "file") return new Response(Bun.file(t.abs), { headers: { ...HEADERS, "Content-Type": "application/octet-stream", "Content-Length": String(t.size), "Content-Disposition": attachment(t.name) } });
   const entries = collect(root, grant.rel, t.abs, t.name);
-  return new Response(zipStream(entries, stillSafe(root)), { headers: { ...HEADERS, "Content-Type": "application/zip", "Content-Disposition": attachment(`${t.name}.zip`) } });
+  return new Response(zipStream(entries, stillSafe(root)), { headers: { ...HEADERS, "Content-Type": "application/zip", "X-Total-Estimate": String(zipEstimate(entries)), "Content-Disposition": attachment(`${t.name}.zip`) } });
 }

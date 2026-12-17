@@ -1,0 +1,1 @@
+Files tab: see sizes in the tree, sort by name, size or date, and open Info (right-click or Cmd/Ctrl+I) for permissions, owner, dates, git status and folder size; owners can change permissions there. [Open Workspace](#/workspace)
