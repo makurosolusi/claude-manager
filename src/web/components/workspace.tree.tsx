@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, ListCollapse, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, ListCollapse, LoaderCircle, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { BadgeChip } from "@/components/workspace.tabs.tsx";
@@ -9,7 +9,8 @@ import { UploadList, useTreeOps, useUploads } from "@/components/workspace.tree.
 import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.select.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { makeDragOut } from "@/lib/workspace.drag.out.ts";
-import { downloadFile, parentOf, readText, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
+import { useDownloading } from "@/lib/workspace.downloading.ts";
+import { parentOf, readText, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import type { Mention } from "@/lib/workspace.mention.ts";
 import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, useTreeState, type Row } from "@/lib/workspace.tree.ts";
 
@@ -72,6 +73,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const sel = useTreeSelection(rows);
   // A rename moves paths the selection holds: start over. A delete only drops what it removed.
   const ops = useTreeOps({ root, refresh: (d) => tree.load(d), expand: tree.expand, onOpenFile, onRenamed: (from, to) => { sel.clear(); onRenamed(from, to); }, onDeleted: (p) => { sel.prune(p); onDeleted(p); } });
+  const downloads = useDownloading(root, ops.say);
   /** Folder that new things go into: the focused folder, the focused file's folder, else the project root. */
   const targetDir = activeItem ? (activeItem.kind === "dir" ? activeItem.path : parentOf(activeItem.path)) : "";
   const focusRow = (key: string) => requestAnimationFrame(() => document.getElementById(`${uid}-${key}`)?.focus());
@@ -141,7 +143,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
         : { id: "open", label: tree.open.has(item.path) ? "Collapse" : "Expand", icon: <ChevronRight />, onSelect: () => tree.expand(item.path, !tree.open.has(item.path)) },
       { id: "mention", label: "Mention in chat", icon: <AtSign />, onSelect: () => onMention(mentionPath) },
       { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => void copy() },
-      { id: "download", label: item.kind === "dir" ? "Download as zip" : "Download", icon: <Download />, onSelect: () => void downloadFile(root, item.path).catch((e: unknown) => ops.say(whyFailed(e))) },
+      { id: "download", label: item.kind === "dir" ? "Download as zip" : "Download", icon: <Download />, onSelect: () => downloads.start(item.path) },
       { id: "rename", label: "Rename", hint: "F2", icon: <Pencil />, onSelect: () => ops.ask({ kind: "rename", item }) },
       { id: "delete", label: "Delete", hint: "Del", icon: <Trash2 />, danger: true, onSelect: () => ops.ask({ kind: "delete", items: [item] }) },
     ];
@@ -209,7 +211,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
             return (
               <div
                 key={key} id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1}
-                aria-expanded={item.kind === "dir" ? r.expanded : undefined} aria-selected={picked} aria-current={isCurrent || undefined} aria-disabled={!usable || undefined}
+                aria-expanded={item.kind === "dir" ? r.expanded : undefined} aria-selected={picked} aria-current={isCurrent || undefined} aria-disabled={!usable || undefined} aria-busy={downloads.busy.has(item.path) || undefined}
                 data-dir={item.kind === "dir" ? item.path : r.parent} tabIndex={selected ? 0 : -1}
                 title={usable ? item.path : "This item points outside the project, so it can't be opened."}
                 onFocus={() => setFocus(key)}
@@ -221,6 +223,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 <FileIcon name={item.name} kind={item.kind} open={r.expanded} muted={r.ignored} />
                 <Truncate className="min-w-0 flex-1">{item.name}</Truncate>
                 {item.kind === "file" && <BadgeChip badge={badgeOf(item.path)} />}
+                {downloads.busy.has(item.path) && <span role="status" className="inline-flex flex-none items-center gap-1 text-xs text-muted-foreground"><LoaderCircle aria-hidden className="size-3.5 motion-safe:animate-spin" />Downloading…</span>}
                 {usable && (
                   <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"
                     onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openMenu(item, b.right - 208, b.bottom + 2); }}

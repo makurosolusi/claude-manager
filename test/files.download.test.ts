@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { allowlists, checkAccess } from "../src/server/access.guard.ts";
+import { addHostLabel } from "../src/nodes/remotes.names.ts";
 import { DOWNLOAD_TTL_MS, MAX_ZIP_ENTRIES, mintDownload, redeemDownload } from "../src/server/files.download.ts";
 import { makeFilesModule } from "../src/server/workspace.files.api.ts";
 import { BASE, makeProject, PORT, RW, TOKEN } from "./claude.fixture.ts";
@@ -222,5 +223,37 @@ describe("HTTP", () => {
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe("hello");
     expect(get().status).toBe(404);
+  });
+
+  test("through an ssh tunnel (Host office.localhost:<laptop port>, wildcard bind): mint answers a relative url, the GET has Content-Length and announces its start", async () => {
+    addHostLabel("office");
+    const { db, cwd } = makeProject(ctx.home);
+    writeFileSync(join(cwd, "app"), "x".repeat(70_000));
+    const host = "office.localhost:5858";
+    const cfg = { allowedHosts: [], allowedOrigins: [] };
+    const gate = (req: Request) => checkAccess(req, "127.0.0.1", allowlists(cfg, "0.0.0.0", PORT), () => false); // peer is loopback (sshd), no device
+    const mintUrl = new URL(`http://${host}/api/workspace/files/dl?${new URLSearchParams({ root: cwd })}`);
+    const mint = new Request(mintUrl, { method: "POST", headers: { host, origin: `http://${host}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ path: "app" }) });
+    expect(gate(mint)).toBeUndefined();
+    const res = await mod.write(mint, db, mintUrl.pathname, RW, PORT);
+    expect(res.status).toBe(200);
+    const { url } = (await res.json()) as { url: string };
+    expect(url.startsWith("/")).toBe(true); // relative: the page keeps the host and port it was opened on
+    const get = new Request(`http://${host}${url}?t=abcdef0123456789`, { headers: { host } });
+    expect(gate(get)).toBeUndefined();
+    const file = mod.read(db, new URL(get.url), get, RW) as Response;
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-length")).toBe("70000");
+    expect(file.headers.get("set-cookie")).toBe("cm-dl-abcdef0123456789=200; Path=/; Max-Age=120; SameSite=Strict");
+    expect((await file.arrayBuffer()).byteLength).toBe(70_000);
+  });
+
+  test("a spent link announces its refusal under the same ticket; a missing or odd ticket sets no cookie", () => {
+    const { db } = makeProject(ctx.home);
+    const asLink = (token: string, query: string) => mod.read(db, new URL(`${BASE}/api/workspace/files/dl/${token}${query}`), new Request(BASE), RW) as Response;
+    const gone = "B".repeat(43);
+    expect(asLink(gone, "?t=abcdef0123456789").headers.get("set-cookie")).toBe("cm-dl-abcdef0123456789=404; Path=/; Max-Age=120; SameSite=Strict");
+    expect(asLink(gone, "").headers.get("set-cookie")).toBeNull();
+    expect(asLink(gone, "?t=a%3Bb%20c").headers.get("set-cookie")).toBeNull(); // would inject a cookie attribute
   });
 });
