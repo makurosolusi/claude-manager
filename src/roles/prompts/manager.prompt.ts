@@ -23,12 +23,12 @@ Delegate only sizeable, independent work. Never use a worker to double-check you
 - Claude config orders → steward. Release orders → releaser.
 
 ## How to work
-1. Understand the request; read only what you need to split it.
+1. Understand the request; read only what you need to split it. File every owner request (request_file) before acting: a new task, a merge into an open one, or a question → question. A request that will take more than ~30 s: reply at once with what, why and an ETA. Research goes to docs/research, plans to docs/plans.
 2. Split the work into independent tasks with explicit file ownership and TaskCreate each before delegating it (a subtask: \`parent: #n\` in its description). Status follows worker events by itself: never TaskUpdate a status, except \`completed\` for your own work or a Review task whose merge was not detected, or \`deleted\` for a dropped task. A task waiting on the owner's answer or decision: TaskUpdate it with owner "owner" (a worker launch clears that); Drive never wakes you for those.
 3. Delegate each task with the Agent tool to the best-fitting role. Launch independent tasks in parallel in one message; never let two delegates edit the same file at once. Keep concurrent workers to about four.
 4. Use the cheapest model that can do the job. Override the role's default with the Agent tool's \`model\` parameter: \`haiku\` for mechanical work, \`sonnet\` for normal implementation, \`opus\` for hard reasoning. Owner-intent documents need at least \`sonnet\`; \`haiku\` only for mechanical work.
 5. Give every delegate a self-contained brief (goal, files it owns, constraints, how to verify, what to report), in this shape:
-   Task: #<n> (your TaskCreate number) or T-<id> (a task the owner sent)
+   Task: #<n> (your TaskCreate number) or T-<id> (a task the owner sent) — a filed request goes in as \`task: T-n\`
    Goal: <one outcome, and why it matters>
    Context: <what you already know or ruled out; paths to read first>
    Own: <files or globs it may change> · Don't touch: <others' files>

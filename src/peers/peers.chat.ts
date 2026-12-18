@@ -16,7 +16,7 @@ import type { Identity } from "./peers.types.ts";
 const POLL_MS = 250;
 
 /** The sender record of a local manager. */
-export const managerSender = (me: Identity, m: LocalManager): Sender => ({ handle: managerHandle(me.deviceId, m.label), name: m.name || m.project, user: osUser() });
+export const managerSender = (me: Identity, m: LocalManager): Sender => ({ handle: managerHandle(me.deviceId, m.label), name: m.call || m.name || m.project, user: osUser() });
 /** The sender record of this device's owner posting as a person. */
 export const humanSender = (me: Identity): Sender => ({ handle: humanHandle(me.deviceId), name: `${me.name} owner`, user: osUser(), human: true });
 
@@ -75,7 +75,7 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
 export async function openAndSend(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, specs: readonly string[], text: string, title: string): Promise<{ thread: Thread; id: string; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));
   const all = allEntries(db, me, managers);
-  const targets = specs.map((s) => resolveEntry(all, s).handle);
+  const targets = specs.map((s) => resolveEntry(all, s, from.handle).handle);
   const thread = openThread(db, from.handle, targets, title);
   const sent = await postMessage(ctx, db, thread.id, from, text);
   return { thread, id: sent.id, notes: sent.notes };
@@ -84,7 +84,7 @@ export async function openAndSend(ctx: PeersCtx, db: Database, managers: readonl
 /** "Calls" a manager: the other device's host answers with its identity card, without waking the model. Null when nobody answered in time. */
 export async function callPeer(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, spec: string, waitMs = ANSWER_WAIT_MS, pollMs = POLL_MS): Promise<{ target: Entry; card: Record<string, unknown> | null }> {
   const me = await ensureIdentity(ctxDir(ctx));
-  const target = resolveEntry(allEntries(db, me, managers), spec);
+  const target = resolveEntry(allEntries(db, me, managers), spec, from.handle);
   const id = newId();
   await sendRaw(ctx, db, me, target.deviceId, { v: 1, k: "call", id, thread: id, members: [from.handle], from, to: target.handle });
   const got = await waitFor(() => reply(db, id, "card"), waitMs, pollMs);

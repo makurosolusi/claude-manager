@@ -5,7 +5,8 @@ import { CliError } from "../cli.error.ts";
 import { loadState } from "../host/host.state.ts";
 import { backfillLabels, machineName, projectPart } from "../host/manager.label.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
-import { formatAddress, labelTail, resolveAddress, uniqueAddress } from "./peers.handle.ts";
+import { CALL_NAME_RE } from "../host/manager.animals.ts";
+import { callPart, formatAddress, formatCallAddress, labelTail, parseCallAddress, resolveAddress, uniqueAddress } from "./peers.handle.ts";
 import { HUMAN_TAIL, type LocalManager } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
 import type { Candidate, Identity } from "./peers.types.ts";
@@ -16,11 +17,13 @@ import type { Candidate, Identity } from "./peers.types.ts";
 /** One manager anywhere: where it lives and how to reach it. */
 export interface Entry {
   deviceId: string; deviceName: string; local: boolean; project: string; label: string; handle: string;
-  name?: string; status: string; task?: string; address: string;
+  name?: string; call?: string; animal?: string; status: string; task?: string; address: string;
+  /** "kambing@project.device", present when the manager has a call name. */
+  callAddress?: string;
 }
 /** A device's directory as it travels: `projects` maps a project to its managers. */
 export interface DirData { device: { id: string; name: string; user: string }; projects: { project: string; managers: DirManager[] }[] }
-interface DirManager { handle: string; label: string; name?: string; status: string; task?: string }
+interface DirManager { handle: string; label: string; name?: string; call?: string; animal?: string; status: string; task?: string }
 
 export const osUser = (): string => {
   try { return userInfo().username; } catch { return process.env.USER ?? ""; } // no passwd entry in a container: only a hint in the card
@@ -33,7 +36,7 @@ export const deviceOfHandle = (handle: string): string => handle.slice(0, handle
 export function localManagers(records: readonly ManagerRecord[], machine = machineName()): LocalManager[] {
   const list = records.filter((m) => !!m && typeof m.cwd === "string");
   backfillLabels(list as ManagerRecord[], machine);
-  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}) }));
+  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}) }));
 }
 
 /** Managers read from the host's state file (for the CLI and the MCP server, which are not the host). */
@@ -44,7 +47,7 @@ export function buildDirectory(me: Identity, managers: readonly LocalManager[], 
   const by = new Map<string, DirManager[]>();
   for (const m of managers) {
     if (forRemote && me.hiddenProjects.includes(m.project)) continue;
-    const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
+    const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
     by.set(m.project, [...(by.get(m.project) ?? []), row]);
   }
   return { device: { id: me.deviceId, name: me.name, user: osUser() }, projects: [...by].map(([project, ms]) => ({ project, managers: ms })) };
@@ -73,7 +76,9 @@ export function parseDirectory(raw: unknown, fromDevice: string): DirData | null
       if (!handle || !label || !status) continue;
       const name = m.name === undefined ? null : txt(m.name, 60);
       const task = m.task === undefined ? null : txt(m.task, 120);
-      managers.push({ handle, label, status, ...(name ? { name } : {}), ...(task ? { task } : {}) });
+      const call = typeof m.call === "string" && CALL_NAME_RE.test(m.call) ? m.call : null; // a malformed call is dropped; the manager stays reachable by its address
+      const animal = typeof m.animal === "string" && CALL_NAME_RE.test(m.animal) ? m.animal : null;
+      managers.push({ handle, label, status, ...(name ? { name } : {}), ...(call ? { call } : {}), ...(animal ? { animal } : {}), ...(task ? { task } : {}) });
     }
     if (managers.length) projects.push({ project, managers });
   }
@@ -105,7 +110,7 @@ export const cacheDirectory =(db: Database, deviceId: string, dir: DirData): voi
 
 const flatten = (dir: DirData, local: boolean): Omit<Entry, "address">[] =>
   dir.projects.flatMap((p) => p.managers.map((m) => ({
-    deviceId: dir.device.id, deviceName: dir.device.name, local, project: p.project, label: m.label, handle: m.handle, ...(m.name ? { name: m.name } : {}), status: m.status, ...(m.task ? { task: m.task } : {}),
+    deviceId: dir.device.id, deviceName: dir.device.name, local, project: p.project, label: m.label, handle: m.handle, ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}),
   })));
 
 /** Every manager this device knows: its own and the last directory each linked device gave. Addresses are unique among them. */
@@ -123,7 +128,7 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
     }
   }
   const cands: Candidate[] = rows.map((r) => ({ deviceId: r.deviceId, deviceName: r.deviceName, label: r.label }));
-  return rows.map((r, i) => ({ ...r, address: uniqueAddress(cands[i]!, cands) }));
+  return rows.map((r, i) => ({ ...r, address: uniqueAddress(cands[i]!, cands), ...(r.call ? { callAddress: formatCallAddress(r.call, r.project, r.deviceName) } : {}) }));
 }
 
 const norm = (s: string): string => s.toLowerCase();
@@ -132,21 +137,41 @@ const norm = (s: string): string => s.toLowerCase();
 export function findEntries(all: readonly Entry[], query: string): Entry[] {
   const q = norm(query.trim());
   if (!q) return [...all];
-  return all.filter((e) => [e.deviceName, e.project, e.label, e.name ?? "", e.task ?? "", e.address, e.handle].some((s) => norm(s).includes(q)));
+  return all.filter((e) => [e.deviceName, e.project, e.label, e.name ?? "", e.call ?? "", e.task ?? "", e.address, e.callAddress ?? "", e.handle].some((s) => norm(s).includes(q)));
 }
 
-/** The one manager `spec` means: a handle, an address ("device:project"), or text that matches exactly one manager. */
-export function resolveEntry(all: readonly Entry[], spec: string): Entry {
+const fullName = (e: Entry): string => e.callAddress ?? e.address;
+
+/**
+ * The managers a call address means, narrowed to one by who asks: the same project first, then the same device.
+ * Throws when it is still several (listing their full addresses), returns null when no call name matches.
+ */
+function byCallAddress(all: readonly Entry[], text: string, fromHandle?: string): Entry | null {
+  const c = parseCallAddress(text);
+  if (!c) return null;
+  const hits = all.filter((e) => e.call === c.name && (!c.project || callPart(e.project) === c.project) && (!c.device || callPart(e.deviceName) === c.device));
+  if (hits.length <= 1) return hits[0] ?? null;
+  const me = fromHandle ? all.find((e) => e.handle === fromHandle) : undefined;
+  const sameDevice = fromHandle ? hits.filter((e) => e.deviceId === deviceOfHandle(fromHandle)) : [];
+  const sameProject = me ? sameDevice.filter((e) => e.project === me.project) : [];
+  for (const group of [sameProject, sameDevice]) if (group.length === 1) return group[0]!;
+  throw new CliError(`"${text}" matches ${hits.length} managers (${hits.slice(0, 5).map(fullName).join(", ")}): use the full address`, 1, "invalid");
+}
+
+/** The one manager `spec` means: a handle, a call address ("kambing", "kambing@project"), an old address ("device:project"), or text that matches exactly one manager. `fromHandle` is who asks. */
+export function resolveEntry(all: readonly Entry[], spec: string, fromHandle?: string): Entry {
   const text = spec.trim();
   const byHandle = all.find((e) => e.handle === text);
   if (byHandle) return byHandle;
+  const byCall = byCallAddress(all, text, fromHandle);
+  if (byCall) return byCall;
   const cands: Candidate[] = all.map((e) => ({ deviceId: e.deviceId, deviceName: e.deviceName, label: e.label }));
   const a = resolveAddress(text, cands);
   if (a.ok) return all.find((e) => e.deviceId === a.match.deviceId && e.label === a.match.label)!;
   const hits = a.candidates.length ? a.candidates.map((c) => all.find((e) => e.deviceId === c.deviceId && e.label === c.label)!) : findEntries(all, text);
   const [only] = hits;
   if (only && hits.length === 1) return only;
-  const list = hits.slice(0, 5).map((e) => e.address).join(", ");
+  const list = hits.slice(0, 5).map(fullName).join(", ");
   throw new CliError(hits.length ? `"${spec}" matches ${hits.length} managers (${list}): use the full address` : `no manager "${spec}" is known (try \`peers find\`)`, 1, hits.length ? "invalid" : "not_found");
 }
 

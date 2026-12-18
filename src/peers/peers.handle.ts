@@ -38,6 +38,31 @@ export function resolveAddress(addr: string, all: readonly Candidate[]): Resolve
   return { ok: false, reason: hits.length ? "ambiguous" : "none", candidates: hits };
 }
 
+/** A call address "name@project.device"; project and device are absent in the shorter forms. */
+export interface CallAddress { name: string; project?: string; device?: string }
+
+/** A project or device name as an address part: lowercase, anything but letters and digits (dots included) turned into "-". */
+export const callPart = (s: string): string => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+/** Splits "kambing", "kambing@project" or "kambing@project.device"; null for anything else (an old "device:project" address too). */
+export function parseCallAddress(text: string): CallAddress | null {
+  const m = /^\s*([A-Za-z][A-Za-z0-9-]*)(?:@([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_.-]+))?)?\s*$/.exec(text);
+  if (!m?.[1]) return null;
+  const project = m[2] ? callPart(m[2]) : "";
+  const device = m[3] ? callPart(m[3]) : "";
+  return { name: m[1].toLowerCase(), ...(project ? { project } : {}), ...(device ? { device } : {}) };
+}
+
+/** "kambing@nguirim.air-malik": the call name, the project and the device name. */
+export const formatCallAddress = (name: string, project: string, deviceName: string): string =>
+  `${callPart(name)}@${callPart(project) || "project"}.${callPart(deviceName) || "device"}`;
+
+/** `a` as short as the viewer allows: same project and device = "kambing", same device = "kambing@nguirim", else the full address. */
+export function shortAddress(a: Required<CallAddress>, here: { project?: string; device?: string } = {}): string {
+  if (!here.device || callPart(here.device) !== a.device) return `${a.name}@${a.project}.${a.device}`;
+  return here.project && callPart(here.project) === a.project ? a.name : `${a.name}@${a.project}`;
+}
+
 /** The address of `c` that is unique among `all`: plain, or with "#TAG" when another device has the same name and project. */
 export function uniqueAddress(c: Candidate, all: readonly Candidate[]): string {
   const plain = formatAddress(c.deviceName, c.label);
