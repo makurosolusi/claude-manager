@@ -12,6 +12,8 @@ import { rootProblem } from "../server/workspace.path.ts";
 import { cleanKnownProjects } from "../projects/projects.clean.run.ts";
 import { cleanSummary } from "../projects/projects.clean.ts";
 import { hiddenBuild } from "../projects/projects.hidden.ts";
+import { privateBuild } from "../projects/projects.private.ts";
+import { callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { resolve } from "node:path";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
@@ -53,12 +55,14 @@ async function add(raw: string | undefined, extra: number, json: boolean): Promi
   return 0;
 }
 
-const USAGE = `Usage: claude-manager projects <list|hide|unhide|add|clean> [options]
+const USAGE = `Usage: claude-manager projects <list|hide|unhide|private|public|add|clean> [options]
 
   projects list              Projects with recorded usage, hidden ones left out
   projects list --hidden     The hidden list (what the dashboard Projects page hides)
   projects hide <path...>    Hide a project and everything under it
   projects unhide <path...>  Show it again (a path under a hidden parent stays hidden)
+  projects private <path...>  Keep a project out of the global brain (device map, recall, summarizer); hidden ones count too
+  projects public <path...>   Undo that (the owner only; an agent is refused)
   projects add <dir> [--json]   Add a folder to the Workspace (not "/", not your home folder)
   projects clean [--dry-run]    Prune dead worktree records and remove worktrees that are clean, merged and idle for
                                 over 3 days (plain git, never forced; the merged branch goes too). Dirty or unmerged
@@ -87,6 +91,14 @@ export const projectsCommand: Command = {
       const { hiddenProjects = [] } = await loadConfig();
       if (values.hidden) printHidden(hiddenProjects);
       else listVisible(hiddenProjects);
+      return 0;
+    }
+    if (sub === "private" || sub === "public") {
+      if (!paths.length) throw usageError(`projects ${sub}`, "missing paths", USAGE);
+      const abs = paths.map(absolute);
+      const caller = callerOf(); // an agent may mark private; making public needs the owner (policy.owner.ts)
+      const { config } = await withOwnerYes(caller, undefined, () => applyConfig(sub === "private" ? privateBuild(abs) : privateBuild([], abs), { skipUnchanged: true, caller }));
+      console.log(config.privateProjects?.length ? config.privateProjects.join("\n") : "(no private projects)");
       return 0;
     }
     if (sub !== "hide" && sub !== "unhide") throw usageError("projects", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);

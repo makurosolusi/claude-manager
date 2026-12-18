@@ -1,0 +1,1 @@
+**Private projects.** Mark a project private with `claude-manager projects private <path>` to keep it out of the shared global memory; hidden projects count as private too. A manager may mark one, only you can undo it with `projects public`.

@@ -71,14 +71,17 @@ export const invalidHidden = (text: string | undefined): string[] =>
 export const isHidden = (cwd: string, hidden: readonly string[], platform: string = process.platform): boolean =>
   hidden.some((h) => cwd === h || cwd.startsWith(`${h}/`) || (platform === "win32" && cwd.startsWith(`${h}\\`))); // Windows folders nest with `\`
 
+/** Config keys that hold a list of project paths: hidden from the dashboard, or private to the brain. */
+export type PathListKey = "hiddenProjects" | "privateProjects";
+
 const sortedUnique = (list: Iterable<string>): string[] => [...new Set(list)].sort();
 
 /** Validates a stored list: array of normalized paths within the cap; throws CliError naming the bad entry. */
-export function assertHiddenList(list: unknown): asserts list is string[] {
-  if (!Array.isArray(list)) throw new CliError("hiddenProjects must be an array of paths");
-  if (list.length > MAX_HIDDEN_PROJECTS) throw new CliError(`hiddenProjects holds ${list.length} entries; the limit is ${MAX_HIDDEN_PROJECTS}`);
+export function assertHiddenList(list: unknown, key: PathListKey = "hiddenProjects"): asserts list is string[] {
+  if (!Array.isArray(list)) throw new CliError(`${key} must be an array of paths`);
+  if (list.length > MAX_HIDDEN_PROJECTS) throw new CliError(`${key} holds ${list.length} entries; the limit is ${MAX_HIDDEN_PROJECTS}`);
   list.forEach((entry, i) => {
-    if (normalizeHiddenPath(entry) !== entry) throw new CliError(`hiddenProjects[${i}] ${JSON.stringify(entry)} is not a normalized absolute path`);
+    if (normalizeHiddenPath(entry) !== entry) throw new CliError(`${key}[${i}] ${JSON.stringify(entry)} is not a normalized absolute path`);
   });
 }
 
@@ -95,14 +98,14 @@ export function removeHidden(list: readonly string[], paths: readonly string[]):
   return sortedUnique(list.filter((h) => !gone.has(h)));
 }
 
-/** Config transform shared by the CLI and PUT /api/projects/hidden: removes, then adds; empty list omits the key; unchanged returns the same object. */
-export function hiddenBuild(add: readonly string[] = [], remove: readonly string[] = []): ConfigBuild {
+/** Config transform shared by the CLI and PUT /api/projects/hidden: removes, then adds; empty list omits the key; unchanged returns the same object. `key` picks the list: hidden by default, private via projects.private.ts. */
+export function hiddenBuild(add: readonly string[] = [], remove: readonly string[] = [], key: PathListKey = "hiddenProjects"): ConfigBuild {
   return (config: Config) => {
-    const current = config.hiddenProjects ?? [];
-    assertHiddenList(current);
+    const current = config[key] ?? [];
+    assertHiddenList(current, key);
     const next = addHidden(removeHidden(current, remove), add);
     if (next.length === current.length && next.every((h, i) => h === current[i])) return config;
-    const { hiddenProjects: _old, ...rest } = config;
-    return next.length ? { ...rest, hiddenProjects: next } : rest;
+    const { [key]: _old, ...rest } = config;
+    return next.length ? { ...rest, [key]: next } : rest;
   };
 }
