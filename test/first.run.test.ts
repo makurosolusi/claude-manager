@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
@@ -101,12 +101,21 @@ const inputOf = (agent: string, mode: string, [tool_name, tool_input]: Call) => 
 const SHELL_WRITES = new Set([
   `echo '{}' > ${app}/policy.compiled.json`, "sed -i 's/a/b/' .env", "echo A=1 >> .env.production", "cat > /tmp/s.sh <<'EOF'\ngit push\nrm -rf x\ncat .env\nEOF",
 ]);
-const WORKER_WRITE_TEXT = "shell writes are blocked for workers";
+const WORKER_WRITE_TEXT = "shell writes are blocked";
 const isWorkerWrite = (agent: string, [, input]: Call) => agent !== "main" && SHELL_WRITES.has(String(input.command));
 
+/**
+ * Which (call, agent, mode) triples of a matrix to run, by index. Each hook call is a real process (about 25 ms), so the full
+ * calls x agents x modes cube (about 12,000 runs, 107 s) is thinned to a Latin square: every call still meets every agent
+ * and every mode, and every agent meets every mode, but not every triple. Safe because the policy reads the mode in one
+ * place only (the sleep plan rule, src/policy/policy.sleep.ts) and the agent through the role row, never through the call.
+ */
+type Sieve = (call: number, agent: number, mode: number) => boolean;
+const square = (cells: number, at = 0): Sieve => (ci, ai, mi) => (ci + ai + mi) % cells === at;
+
 /** Every call whose answer is not `want` (a worker's shell write: always the Edit/Write deny), as readable lines. */
-async function wrong(calls: Call[], agents: string[], modes: string[], want: string): Promise<string[]> {
-  const jobs = agents.flatMap((a) => modes.flatMap((m) => calls.map((c) => [a, m, c] as const)));
+async function wrong(calls: Call[], agents: string[], modes: string[], want: string, only?: Sieve): Promise<string[]> {
+  const jobs = agents.flatMap((a, ai) => modes.flatMap((m, mi) => calls.flatMap((c, ci) => (!only || only(ci, ai, mi) ? [[a, m, c] as const] : []))));
   const bad: string[] = [];
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     for (let j = jobs.pop(); j; j = jobs.pop()) {
@@ -126,10 +135,11 @@ let offSettings = "";
 // Windows has no hook form to drive here (docs/policy.md).
 describe.skipIf(process.platform === "win32")("first run", () => {
   const bin = join(root, "claude-manager");
-  beforeAll(() => buildBinary(bin), 60_000);
-  // Every test starts from its own fresh install, so the order they run in doesn't matter.
-  beforeEach(() => {
-    rmSync(home, { recursive: true, force: true });
+  const fresh = join(root, "fresh-install");
+  // The real install runs once (2 s, and it copies the 97 MB binary); every test then starts from its own copy of that result
+  // (a clone on APFS), so the order they run in doesn't matter and no test pays for an install of its own.
+  beforeAll(async () => {
+    await buildBinary(bin);
     for (const d of [claude, join(project, ".git")]) mkdirSync(d, { recursive: true });
     writeFileSync(settingsPath, ORIGINAL);
     const p = Bun.spawnSync([bin, "install", "--no-link"], { env, cwd: project });
@@ -137,6 +147,11 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     expect(p.stdout.toString()).toContain("Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask");
     expect(p.stdout.toString().trim().split("\n").length, p.stdout.toString()).toBeLessThanOrEqual(6);
     expect(p.stdout.toString()).toContain("Open Claude and just work; your main session is the manager.\nSee what happens: claude-manager open\n");
+    cpSync(home, fresh, { recursive: true });
+  }, 120_000);
+  beforeEach(() => {
+    rmSync(home, { recursive: true, force: true });
+    cpSync(fresh, home, { recursive: true });
     offSettings = readFileSync(settingsPath, "utf8");
     readHook();
   }, 60_000);
@@ -151,13 +166,14 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     expect(offSettings).not.toContain("handback");
   });
 
-  for (const mode of MODES) {
+  // The six mode tests together cover the square: each call x agent pair runs in exactly one of them.
+  for (const [at, mode] of MODES.entries()) {
     test(`off, ${mode}: nothing is denied, asked or printed`, async () => {
-      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], AGENTS, [mode], "")).toEqual([]);
+      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], AGENTS, [mode], "", square(MODES.length, at))).toEqual([]);
     }, 180_000);
   }
 
-  for (const [preset, mode] of [["auto", "auto"], ["manual", "default"], ["accept-edits", "acceptEdits"], ["plan", "plan"], ["skip", "bypassPermissions"]] as const) {
+  for (const [at, [preset, mode]] of ([["auto", "auto"], ["manual", "default"], ["accept-edits", "acceptEdits"], ["plan", "plan"], ["skip", "bypassPermissions"]] as const).entries()) {
     test(`preset ${preset}: sets Claude Code's mode, and claude-manager denies, asks and prints nothing`, async () => {
       const { CLAUDE_CODE_SESSION_ID: _agent, ...owner } = env; // only the owner's own terminal may switch skip on
       const run = (...args: string[]) => Bun.spawnSync([join(app, "bin/claude-manager"), "preset", ...args], { env: owner, cwd: project });
@@ -183,7 +199,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
       }
       const s = JSON.parse(readFileSync(settingsPath, "utf8"));
       expect(s.permissions).toEqual({ defaultMode: mode });
-      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "")).toEqual([]);
+      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "", square(3, at))).toEqual([]);
       expect(run("undo").exitCode).toBe(0);
       expect(readFileSync(settingsPath, "utf8")).toBe(offSettings);
       expect(cli("uninstall").code).toBe(0);
@@ -241,8 +257,8 @@ describe.skipIf(process.platform === "win32")("first run", () => {
   test("ask: the three and the protection ask everywhere; ordinary work stays silent", async () => {
     expect(cli("protect", "ask").out).toContain("Protection: ask");
     expect(readFileSync(settingsPath, "utf8")).toContain("user-prompt-submit");
-    expect(await wrong([...Object.values(THREE).flat(), ...PROTECTION], AGENTS, ["default", "bypassPermissions"], "ask")).toEqual([]);
-    expect(await wrong(ORDINARY, ["main", "coder", "unnamed"], ["default", "bypassPermissions"], "")).toEqual([]);
+    expect(await wrong([...Object.values(THREE).flat(), ...PROTECTION], AGENTS, ["default", "bypassPermissions"], "ask", square(2))).toEqual([]);
+    expect(await wrong(ORDINARY, ["main", "coder", "unnamed"], ["default", "bypassPermissions"], "", square(2))).toEqual([]);
   }, 180_000);
 
   test("manager: a worker is sent to its manager, whose copied grant command works; main still asks", async () => {

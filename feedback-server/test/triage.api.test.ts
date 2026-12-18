@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { SPAM_BURST_MAX } from "../src/config.ts";
 import { ADMIN, makeServer } from "./helpers.ts";
 import { seed } from "./items.helpers.ts";
 
-let s = makeServer();
-afterEach(() => { s.close(); s = makeServer(); });
+// One server per test, made before it and closed after it: the last test leaves no data dir behind.
+let s: ReturnType<typeof makeServer>;
+beforeEach(() => { s = makeServer(); });
+afterEach(() => s.close());
 
 let n = 0;
 /** Submits one report from a fresh address (the per-address limits stay out of the way unless `ip` is given). */

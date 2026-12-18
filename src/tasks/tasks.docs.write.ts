@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { projectKeyOf, projectRootOf } from "../host/pins.ts";
+import { realPath } from "../storage/path.real.ts";
 import { docDirOf, forgetDoc, guardDocPath, indexDocs, writeIfUnchanged } from "./tasks.docs.ts";
 import { docTemplate, setHeaderKey, slugOf, type DocKind } from "./tasks.docs.parse.ts";
 import { findByExt, getTask } from "./tasks.store.ts";
@@ -14,7 +15,7 @@ const conflict = (msg: string) => new CliError(msg, 1, "conflict");
 
 /** Makes `docs/<plans|research>` under `root` (no symlink on the way) and returns its absolute path. */
 function ensureDocDir(root: string, kind: DocKind): string {
-  const realRoot = realpathSync(root);
+  const realRoot = realPath(root);
   let cur = realRoot;
   for (const p of docDirOf(kind).split("/")) {
     cur = join(cur, p);
@@ -23,7 +24,7 @@ function ensureDocDir(root: string, kind: DocKind): string {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw new CliError(`cannot create ${p} in the project: ${(err as Error).message}`);
     }
-    if (lstatSync(cur).isSymbolicLink() || !realpathSync(cur).startsWith(realRoot + sep)) throw new CliError(`${docDirOf(kind)} is a symlink or leaves the project`);
+    if (lstatSync(cur).isSymbolicLink() || !realPath(cur).startsWith(realRoot + sep)) throw new CliError(`${docDirOf(kind)} is a symlink or leaves the project`);
   }
   return cur;
 }

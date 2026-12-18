@@ -6,6 +6,7 @@ import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { buildBinary } from "../scripts/build.ts";
 import type { Overview } from "../src/server/dashboard.types.ts";
+import { reapUnder } from "./test.leaks.ts";
 
 let dir: string;
 let bin: string;
@@ -84,6 +85,9 @@ describe.skipIf(process.platform === "win32")("compiled install, doctor, uninsta
       expect(removed.exitCode, removed.stderr.toString()).toBe(0);
       expect(readFileSync(settingsPath).equals(snapshot)).toBe(true);
     } finally {
+      // `install` starts the host and `uninstall` leaves it running (measured). Left alive it keeps writing under `home`, so
+      // the temp folder came back after its removal and every run left a host process plus its dirs in TMPDIR.
+      await reapUnder(home);
       rmSync(home, { recursive: true, force: true });
     }
   }, 60_000);
