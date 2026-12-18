@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { boardColumns, boardKey, columnOrder, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
-import { BOARD_COLUMNS, DONE_SHOWN, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
+import { BOARD_COLUMNS, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem, type TaskStatus } from "../../tasks/tasks.types.ts";
 
 /** The chips a task shows in a row and in the drawer: priority (when not normal), assignee, unverified, merge not detected. */
@@ -32,6 +32,9 @@ const fadeMask = (start: boolean, end: boolean) =>
 interface Props {
   items: TaskListItem[];
   counts?: Record<TaskStatus, number>;
+  /** Columns that have more cards on the host (cursor each), and the loader of one column's next page. */
+  nexts?: Partial<Record<TaskStatus, string>>;
+  onMore?: (status: TaskStatus) => void;
   href: (id: number) => string;
   now: number;
   /** A read-only dashboard: no drag, no Alt+arrow moves. */
@@ -45,7 +48,7 @@ interface Props {
  * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
  * or with Alt+arrows on a focused card; arrows move the focus.
  */
-export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved }: Props) {
+export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved }: Props) {
   const cols = useMemo(() => boardColumns(items, BOARD_COLUMNS), [items]);
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -137,7 +140,6 @@ export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved 
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
         {BOARD_COLUMNS.map((s, i) => {
           const all = cols[i]!;
-          const shown = s === "done" ? all.slice(0, DONE_SHOWN) : all;
           const n = counts?.[s] ?? all.length;
           return (
             <section key={s} role="listitem" aria-label={STATUS_LABEL[s]} {...dropOn(s)}
@@ -146,9 +148,9 @@ export function TasksBoard({ items, counts, href, now, readOnly = true, onMoved 
                 <ToneBadge tone={STATUS_TONE[s]}>{STATUS_LABEL[s]}</ToneBadge>
                 <span className="text-muted-foreground tabular-nums" aria-label={`${n} task${n === 1 ? "" : "s"}`}>{n}</span>
               </h3>
-              {shown.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p>
-                : shown.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
-              {s === "done" && all.length > shown.length && <p className="px-1 text-xs text-muted-foreground">Latest {DONE_SHOWN} of {counts?.done ?? all.length}. The list shows the rest.</p>}
+              {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p>
+                : all.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
+              {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">Show more ({Math.max(n - all.length, 0)} left)</button>}
             </section>
           );
         })}

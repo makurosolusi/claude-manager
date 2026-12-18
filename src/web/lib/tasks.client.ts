@@ -7,7 +7,8 @@ import { withQuery } from "./api.client.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { useDashboardPlace } from "./remote.only.ts";
-import { BOARD_LIMIT, filterKey, mergeFirstPage, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
+import { appendColumn, COLUMN_LIMIT, columnStatuses, mergeColumns, type ColumnNexts } from "./tasks.columns.ts";
+import { filterKey, mergeFirstPage, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
 export const TASKS_PATH = "/api/tasks";
@@ -33,11 +34,15 @@ export interface TasksState {
   counts: TaskPage["counts"] | undefined;
   /** Cursor of the next page; null at the end. */
   next: string | null;
+  /** Board mode: the cursor of each column that has more cards. */
+  columnNext: ColumnNexts;
   remotes: RemoteSource[];
   loading: boolean;
   error: string | null;
   reload: () => void;
   loadMore: () => void;
+  /** Board mode: the next page of one column. */
+  loadMoreColumn: (status: TaskStatus) => void;
 }
 
 /** One digest per machine from the node list plus each node's status; a node that cannot answer is skipped (its row would say "—"). */
@@ -50,12 +55,15 @@ async function loadRemotes(): Promise<RemoteSource[]> {
   }));
 }
 
+const columnState = ({ items, nexts }: { items: TaskListItem[]; nexts: ColumnNexts }) => ({ items, columnNext: nexts });
+
 /** Tasks for the filters, refreshed every 10 s while the tab is visible and on demand; list mode pages with `loadMore`. */
 export function useTasks(f: TaskFilters, project: string | undefined): TasksState {
   const { local } = useDashboardPlace(); // other machines are listed from the laptop only; a remote dashboard never asks
-  const limit = f.mode === "board" ? BOARD_LIMIT : TASKS_PAGE_DEFAULT;
-  const key = filterKey(f, project) + limit;
-  const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, remotes: [], loading: true, error: null });
+  const board = f.mode === "board";
+  const limit = board ? COLUMN_LIMIT : TASKS_PAGE_DEFAULT;
+  const key = filterKey(f, project) + limit + board;
+  const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "columnNext" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, columnNext: {}, remotes: [], loading: true, error: null });
   const [tick, setTick] = useState(0);
   const fRef = useRef(f);
   const shownKey = useRef(key);
@@ -65,11 +73,19 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
     const load = async () => {
       try {
         const cur = fRef.current;
-        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), cur.allMachines && local === true ? loadRemotes().catch(() => []) : Promise.resolve([])]);
+        const remotesP = cur.allMachines && local === true ? loadRemotes().catch(() => []) : Promise.resolve([]);
+        if (cur.mode === "board") {
+          // One page per column: a column's cards never depend on how busy the others are.
+          const pages = await Promise.all(columnStatuses(cur).map(async (status) => ({ status, page: await fetchTasks(queryOf({ ...cur, statuses: [status] }, project, COLUMN_LIMIT)) })));
+          const remotes = await remotesP;
+          if (alive) setState((s) => ({ ...columnState(mergeColumns(s.items, s.columnNext, pages)), next: null, counts: pages[0]?.page.counts, remotes, loading: false, error: null }));
+          return;
+        }
+        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), remotesP]);
         // A poll refreshes page 1 only: rows "Load more" added stay, and so does the cursor past them.
         if (alive) setState((s) => {
           const more = s.items.length > limit;
-          return { items: mergeFirstPage(s.items, page.items, limit), counts: page.counts, next: more ? s.next : page.next, remotes, loading: false, error: null };
+          return { items: mergeFirstPage(s.items, page.items, limit), counts: page.counts, next: more ? s.next : page.next, columnNext: {}, remotes, loading: false, error: null };
         });
       } catch (e) {
         if (alive) setState((s) => ({ ...s, loading: false, error: whyFailed(e) }));
@@ -77,7 +93,7 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
     };
     const fresh = shownKey.current !== key; // new filters: the old rows are not theirs; a reload keeps them
     shownKey.current = key;
-    setState((s) => (fresh ? { ...s, items: [], next: null, loading: true } : { ...s, loading: true }));
+    setState((s) => (fresh ? { ...s, items: [], next: null, columnNext: {}, loading: true } : { ...s, loading: true }));
     void load();
     const stop = startVisiblePoll(load, TASKS_TICK_MS);
     const onFocus = () => void load();
@@ -91,5 +107,13 @@ export function useTasks(f: TaskFilters, project: string | undefined): TasksStat
       (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) })),
     );
   }, [state.next, project, limit]);
-  return { ...state, reload: () => setTick((t) => t + 1), loadMore };
+  const loadMoreColumn = useCallback((status: TaskStatus) => {
+    const cursor = state.columnNext[status];
+    if (!cursor) return;
+    fetchTasks(queryOf({ ...fRef.current, statuses: [status] }, project, COLUMN_LIMIT, cursor)).then(
+      (p) => setState((s) => ({ ...s, ...columnState(appendColumn(s.items, s.columnNext, status, p)), counts: p.counts })),
+      (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) })),
+    );
+  }, [state.columnNext, project]);
+  return { ...state, reload: () => setTick((t) => t + 1), loadMore, loadMoreColumn };
 }

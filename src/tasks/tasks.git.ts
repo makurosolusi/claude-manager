@@ -33,6 +33,11 @@ export interface GitCheck {
   /** True when `sha` is in the repo's default branch (local or origin), by ancestry or by `git cherry` (a rebase). Cached when true. */
   merged(root: string, sha: string): Promise<boolean>;
   /**
+   * True when the work of `branch` is in the default branch. A branch that still exists: its tip is merged. A branch that is gone:
+   * its head commit `head` (the last commit a run reported) is merged, or a merge commit in the base names the branch.
+   */
+  branchMerged(root: string, branch: string, head: string | null): Promise<boolean>;
+  /**
    * True when `files` are clean in `root` and base commits made after the run ended (`endedMs`) changed at least half of them
    * (a squash merge, §18.2). Another commit that touches only some of the files does not count.
    */
@@ -68,22 +73,38 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
     bases.set(root, { base, at: Date.now() });
     return base;
   };
+  // Merges are local before any push: try the base without `origin/` too.
+  const candidates = (base: string) => new Set([base.replace(/^origin\//, ""), base]);
+  const merged = async (root: string, sha: string): Promise<boolean> => {
+    const key = `${root}\0${sha}`;
+    if (mergedCache.has(key)) return true;
+    const base = await baseOf(root);
+    if (!base) return false;
+    for (const cand of candidates(base)) {
+      const anc = await run(root, ["merge-base", "--is-ancestor", sha, cand]);
+      if (!anc) return false;
+      const cherry = anc.code === 0 ? null : await run(root, ["cherry", cand, sha]);
+      const lines = cherry?.code === 0 ? cherry.out.split("\n").filter(Boolean) : [];
+      if (anc.code === 0 || (lines.length > 0 && lines.every((l) => l.startsWith("-")))) {
+        mergedCache.add(key);
+        return true;
+      }
+    }
+    return false;
+  };
   return {
-    async merged(root, sha) {
-      const key = `${root}\0${sha}`;
-      if (mergedCache.has(key)) return true;
+    merged,
+    async branchMerged(root, branch, head) {
+      const ref = await run(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+      if (!ref) return false;
+      // A branch that still exists is merged only when its own tip is in the base; a merge commit naming it proves nothing about later commits.
+      if (ref.code === 0) return ref.out ? merged(root, ref.out) : false;
+      if (head && (await merged(root, head))) return true;
       const base = await baseOf(root);
       if (!base) return false;
-      // Merges are local before any push: try the base without `origin/` too.
-      for (const cand of new Set([base.replace(/^origin\//, ""), base])) {
-        const anc = await run(root, ["merge-base", "--is-ancestor", sha, cand]);
-        if (!anc) return false;
-        const cherry = anc.code === 0 ? null : await run(root, ["cherry", cand, sha]);
-        const lines = cherry?.code === 0 ? cherry.out.split("\n").filter(Boolean) : [];
-        if (anc.code === 0 || (lines.length > 0 && lines.every((l) => l.startsWith("-")))) {
-          mergedCache.add(key);
-          return true;
-        }
+      for (const cand of candidates(base)) {
+        const hit = await run(root, ["log", "--merges", "-n1", "--format=%H", "-F", `--grep='${branch}'`, `--grep=/${branch}`, cand]);
+        if (hit?.code === 0 && hit.out) return true;
       }
       return false;
     },

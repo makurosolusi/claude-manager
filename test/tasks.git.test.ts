@@ -63,6 +63,38 @@ describe("gitCheck.merged", () => {
   });
 });
 
+describe("gitCheck.branchMerged", () => {
+  test("a live branch is merged only when its tip is in main", async () => {
+    const d = repo();
+    const g = gitCheck(() => undefined);
+    git(d, "checkout", "-q", "-b", "feature");
+    const tip = commit(d, "b.txt", "b\n", "feature work");
+    git(d, "checkout", "-q", "main");
+    expect(await g.branchMerged(d, "feature", tip)).toBe(false);
+    git(d, "merge", "-q", "--no-ff", "-m", "merge", "feature");
+    expect(await g.branchMerged(d, "feature", tip)).toBe(true);
+  });
+
+  test("a deleted branch counts when its head is in main or a merge commit names it, not otherwise", async () => {
+    const d = repo();
+    const g = gitCheck(() => undefined);
+    git(d, "checkout", "-q", "-b", "kept-head");
+    const head = commit(d, "c.txt", "c\n", "work");
+    git(d, "checkout", "-q", "main");
+    git(d, "merge", "-q", "--no-ff", "-m", "merge", "kept-head");
+    git(d, "branch", "-q", "-D", "kept-head");
+    expect(await g.branchMerged(d, "kept-head", head)).toBe(true);
+    expect(await g.branchMerged(d, "kept-head", null)).toBe(false); // no head, and the merge message does not name it
+    git(d, "checkout", "-q", "-b", "named");
+    commit(d, "d.txt", "d\n", "more");
+    git(d, "checkout", "-q", "main");
+    git(d, "merge", "-q", "--no-ff", "-m", "Merge branch 'named'", "named");
+    git(d, "branch", "-q", "-D", "named");
+    expect(await g.branchMerged(d, "named", null)).toBe(true);
+    expect(await g.branchMerged(d, "never-was", "0123456789abcdef0123456789abcdef01234567")).toBe(false);
+  });
+});
+
 describe("gitCheck.cleanInBase and branch", () => {
   test("clean files the base changed since the run started pass; dirty files or an older change do not", async () => {
     const d = repo();
