@@ -73,6 +73,9 @@ export function writeIfUnchanged(abs: string, text: string, mtimeMs: number): bo
   return true;
 }
 
+/** Makes the next index pass treat the file as edited, whatever its mtime says (a rewrite within the same millisecond keeps it). */
+export const forgetDoc = (db: Database, project: string, rel: string): void => void db.run("DELETE FROM task_docs WHERE project = ? AND path = ?", [project, rel]);
+
 interface Ctx { db: Database; project: string; cwd: string; scope: string; now: number; by: string }
 
 /** Indexes one document: its card, its parent link and its steps; returns the writes to make back into the file. */

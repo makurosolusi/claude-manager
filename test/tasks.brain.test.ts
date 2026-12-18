@@ -14,6 +14,7 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 const KEY = "-tmp-g1brain"; // test-only
 const AT = "2026-12-18T10:00:00.000Z";
+const HEAD = `Queued (owner 2026-12-18): ${"the redirect for example.com gets https://. ".repeat(4)}Small;`; // a split note's first piece: long
 const item = (id: string, text: string, o: Partial<BrainItem> = {}): BrainItem => ({ id, text, src: "owner", at: AT, session: "s1", ...o });
 
 function setup(items: BrainItem[]) {
@@ -30,7 +31,7 @@ function setup(items: BrainItem[]) {
 }
 
 describe("isContinuation", () => {
-  const head = item("b701", "Queued (owner): example.com gets https://. Small;");
+  const head = item("b701", HEAD);
   test("the cont marker is enough", () => {
     expect(isContinuation(item("b702", "Do it after the release.", { cont: "b701" }), [head])).toBe(true);
   });
@@ -43,20 +44,22 @@ describe("isContinuation", () => {
     expect(isContinuation(item("b702", "do it", { session: "s2" }), all)).toBe(false);
     expect(isContinuation(item("b702", "do it", { at: "2026-12-18T10:00:01.000Z" }), all)).toBe(false);
     expect(isContinuation(item("b703", "do it"), all)).toBe(false);
+    // Two short items added in one put are two tasks, not a split note.
+    expect(isContinuation(item("b702", "rotate the signing key"), [item("b701", "ship the release notes")])).toBe(false);
     expect(isContinuation(head, all)).toBe(false);
   });
 });
 
 describe("syncBrain with split notes", () => {
   test("a b702-like continuation gets no card; the note's first piece and a plain item do", async () => {
-    const s = setup([item("b701", "Queued (owner): example.com gets https://. Small;"), item("b702", "do it after the release.", { cont: "b701" }),
+    const s = setup([item("b701", HEAD), item("b702", "do it after the release.", { cont: "b701" }),
       item("b710", "rotate the signing key", { at: "2026-12-18T11:00:00.000Z" })]);
     await s.tick();
     expect(listTasks(s.db, {}).items.map((t) => [t.extId, t.status]).sort()).toEqual([["b701", "backlog"], ["b710", "backlog"]]);
   });
 
   test("an old card made from a continuation (T-337-like, no cont marker) is cancelled, others stay open", async () => {
-    const s = setup([item("b701", "Queued (owner): example.com gets https://. Small;"), item("b702", "do it after the release."),
+    const s = setup([item("b701", HEAD), item("b702", "do it after the release."),
       item("b710", "rotate the signing key", { at: "2026-12-18T11:00:00.000Z" })]);
     for (const ext of ["b702", "b710"]) upsertTask(s.db, { project: KEY, cwd: "/tmp/g1brain", scope: KEY, title: ext, source: "brain", extId: ext, status: "backlog" }, "brain", 1);
     await s.tick();

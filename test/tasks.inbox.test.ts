@@ -13,6 +13,7 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 const NOW = 1_000_000_000;
 const BY = "manager:11111111";
+const LIVE: ReadonlySet<string> = new Set([MID]);
 function db() {
   const d = mkdtempSync(join(tmpdir(), "tasks-inbox-"));
   dirs.push(d);
@@ -122,10 +123,10 @@ describe("nudge and prune", () => {
     cap(d, "u1", "add dark mode to the settings page", NOW);
     cap(d, "u2", "rename the export button to Download", NOW);
     fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS - 1, () => undefined);
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS - 1, () => undefined);
     expect(reg.notes).toHaveLength(0);
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS * 3, () => undefined);
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, () => undefined);
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS * 3, () => undefined);
     expect(reg.notes).toHaveLength(1);
     expect(reg.notes[0]!.text).toContain("#1: add dark mode");
     expect(reg.notes[0]!.text).not.toContain("rename the export");
@@ -138,14 +139,13 @@ describe("nudge and prune", () => {
     const logs: string[] = [];
     const ok = reg.workerControl;
     reg.workerControl = () => ({ workers: { brief: () => null }, note: async () => { throw new Error("busy"); } });
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, (l) => logs.push(l));
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, (l) => logs.push(l));
     expect(logs[0]).toContain("busy");
     reg.workerControl = ok;
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, () => undefined);
     expect(reg.notes).toHaveLength(1);
-    reg.managers = [];
     cap(d, "u2", "another request for the gone manager", NOW);
-    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
+    await nudgeInbox(d, reg, new Set(), NOW + REQUEST_NUDGE_MS, () => undefined);
     expect(reg.notes).toHaveLength(1);
   });
 

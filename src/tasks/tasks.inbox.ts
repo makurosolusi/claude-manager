@@ -139,9 +139,8 @@ export const nudgeNote = (rows: readonly InboxItem[]): string =>
   rows.map((r) => `#${r.id}: ${r.text.replace(/\s+/g, " ").slice(0, 160)}`).join("\n");
 
 /** One nudge per row, at most NUDGE_ROWS_MAX per manager per call, for rows unfiled for REQUEST_NUDGE_MS; a failed note is retried next tick. */
-export async function nudgeInbox(db: Database, host: Pick<TasksHost, "list" | "workerControl">, now: number, log: (l: string) => void): Promise<void> {
+export async function nudgeInbox(db: Database, host: Pick<TasksHost, "workerControl">, live: ReadonlySet<string>, now: number, log: (l: string) => void): Promise<void> {
   const due = db.query<{ managerId: string }, [number]>("SELECT DISTINCT manager_id AS managerId FROM task_inbox WHERE state = 'open' AND nudged_at IS NULL AND at <= ?").all(now - REQUEST_NUDGE_MS);
-  const live = new Set(host.list().map((m) => m.id));
   for (const { managerId } of due) {
     if (!live.has(managerId)) continue;
     const rows = db.query<InboxItem, [string, number]>(`SELECT ${COLS} FROM task_inbox WHERE manager_id = ? AND state = 'open' AND nudged_at IS NULL AND at <= ? ORDER BY at, id LIMIT ${NUDGE_ROWS_MAX}`).all(managerId, now - REQUEST_NUDGE_MS);

@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSy
 import { basename, join, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { projectKeyOf, projectRootOf } from "../host/pins.ts";
-import { docDirOf, guardDocPath, indexDocs, writeIfUnchanged } from "./tasks.docs.ts";
+import { docDirOf, forgetDoc, guardDocPath, indexDocs, writeIfUnchanged } from "./tasks.docs.ts";
 import { docTemplate, setHeaderKey, slugOf, type DocKind } from "./tasks.docs.parse.ts";
 import { findByExt, getTask } from "./tasks.store.ts";
 import { TASK_TITLE_MAX, taskRef, type Task } from "./tasks.types.ts";
@@ -67,8 +67,9 @@ function researchOf(db: Database, id: unknown): { task: Task; root: string; abs:
   return { task, root, abs, text: readFileSync(abs, "utf8"), mtime: Math.floor(statSync(abs).mtimeMs) };
 }
 
-function rewrite(r: ReturnType<typeof researchOf>, edit: (t: string) => string): void {
+function rewrite(db: Database, r: ReturnType<typeof researchOf>, edit: (t: string) => string): void {
   if (!writeIfUnchanged(r.abs, edit(r.text), r.mtime)) throw conflict(`${r.task.doc} changed meanwhile; try again`);
+  forgetDoc(db, r.task.project, r.task.doc!);
 }
 
 /** `tasks.doc.promote`: a plan file (same name) is created from the research, which becomes `promoted` and points at it. */
@@ -76,7 +77,7 @@ export function docPromote(db: Database, a: { id: number }, now: number, log: (l
   const r = researchOf(db, a.id);
   const title = r.task.title;
   const plan = createFile(r.root, "plan", basename(r.task.doc!), docTemplate("plan", title, r.task.doc!));
-  rewrite(r, (t) => setHeaderKey(setHeaderKey(t, "status", "promoted"), "plan", plan));
+  rewrite(db, r, (t) => setHeaderKey(setHeaderKey(t, "status", "promoted"), "plan", plan));
   indexDocs(db, r.task.project, r.task.cwd, now, log);
   const task = findByExt(db, "auto", r.task.scope, plan);
   if (!task) throw new CliError(`${plan} was created but not indexed; see the host log`, 1, "server");
@@ -88,7 +89,7 @@ export function docClose(db: Database, a: { id: number; reason: string }, now: n
   const reason = typeof a.reason === "string" ? a.reason.replace(/\s+/g, " ").trim() : "";
   if (!reason) throw new CliError("reason must not be empty");
   const r = researchOf(db, a.id);
-  rewrite(r, (t) => setHeaderKey(setHeaderKey(t, "status", "closed"), "reason", reason));
+  rewrite(db, r, (t) => setHeaderKey(setHeaderKey(t, "status", "closed"), "reason", reason));
   indexDocs(db, r.task.project, r.task.cwd, now, log);
   return { task: getTask(db, r.task.id)! };
 }

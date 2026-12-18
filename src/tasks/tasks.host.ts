@@ -123,7 +123,7 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
   await step("inbox nudges", async () => {
-    await nudgeInbox(s.db, s.host, s.now(), s.log);
+    await nudgeInbox(s.db, s.host, new Set(managers.map((m) => m.id)), s.now(), s.log);
     pruneInbox(s.db, s.now());
   });
   const n = (ticks.get(s.db) ?? 0) + 1;

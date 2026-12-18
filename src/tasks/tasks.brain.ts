@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import type { BrainItem } from "../brain/brain.types.ts";
+import { BRAIN_CAPS, type BrainItem } from "../brain/brain.types.ts";
 import { brainFile } from "../brain/brain.paths.ts";
 import { readBrain, readHistory } from "../brain/brain.store.ts";
 import { brainHandlers } from "../host/host.brain.verbs.ts";
@@ -43,12 +43,13 @@ const idNum = (id: string) => Number(id.slice(1));
 
 /**
  * True for the tail of a split note: it carries `cont`, or (a note split before the marker existed) it follows the item with the
- * previous id, written in the same moment and session, and starts in lowercase.
+ * previous id, written in the same moment and session, starts in lowercase, and the item before it is long: a note is only split
+ * when it overflows, so its first piece fills most of the cap, while two short items added in one put are separate tasks.
  */
 export function isContinuation(it: BrainItem, items: readonly BrainItem[]): boolean {
   if (it.cont) return true;
   const prev = items.find((p) => idNum(p.id) === idNum(it.id) - 1);
-  return !!prev && prev.at === it.at && prev.session === it.session && /^\p{Ll}/u.test(it.text);
+  return !!prev && prev.at === it.at && prev.session === it.session && /^\p{Ll}/u.test(it.text) && prev.text.length > BRAIN_CAPS.itemChars / 2;
 }
 
 /** Folds the brain of project `key` (cwd = a manager's) when brain.md changed since the last fold. */
