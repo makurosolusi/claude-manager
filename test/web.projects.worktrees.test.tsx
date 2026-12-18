@@ -93,3 +93,13 @@ test("a chat line puts its title on its own row below the icons and the age, cla
   expect(title).toBeGreaterThan(row.indexOf("</div>", icons)); // after the icon row closes
   expect(row.slice(title, title + 200)).toContain("line-clamp-2");
 });
+
+test("a chat line writes the manager's call name as text right after its animal avatar", () => {
+  const out = html(model({ managers: [{ id: "c1", cwd: "/p/api", status: "working", createdAt: ago(0), lastEventAt: ago(0), callName: "kambing", animal: "kambing" } as never] }), false);
+  const row = out.slice(out.indexOf('data-tree-id="chat:c1"'));
+  const face = row.indexOf('data-animal="kambing"');
+  const name = row.indexOf(">kambing</span>");
+  expect(face).toBeGreaterThan(-1);
+  expect(name).toBeGreaterThan(face);
+  expect(row.slice(name - 80, name)).toContain("truncate");
+});
