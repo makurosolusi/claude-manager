@@ -146,7 +146,9 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
-        {shownChats.map((c) => (
+        {shownChats.map((c) => {
+          const callText = c.call || managerMarkOf(c.agent, h.teams)?.label; // the manager's name beside its face, readable without hovering
+          return (
             <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.call ? `, ${c.call}` : ""}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-auto min-h-7 flex-col items-stretch justify-center gap-0.5 py-1 pl-6 max-sm:h-auto max-sm:min-h-11", c.id === chatId ? "bg-accent/60" : activityFill(c))}>
               {cd && <><DropLine edge={cd.edgeOf(c.id)} /><DragHandle /></>}
               {/* Row 1: the icons and the age; row 2: the title at full width, two lines at most. */}
@@ -157,13 +159,14 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
                 {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
                 {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
                 {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
-                <span className="flex-1" />
+                {callText ? <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{callText}</span> : <span className="flex-1" />}
                 <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(c.at, now)}</span>
                 {!c.terminal && <button type="button" tabIndex={-1} aria-label={`More for ${c.title}`} onClick={(e) => { e.stopPropagation(); h.onChatMenu(menuAt(e), c); }} className="hidden size-6 flex-none items-center justify-center rounded hover:bg-accent group-hover/row:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>}
               </div>
               <span title={c.title} className={cn("line-clamp-2 min-w-0 break-words text-[13px] leading-snug", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
             </Item>
-        ))}
+          );
+        })}
         {extraChats > 0 && (
           <Item id={`more:${id}`} level={level + 1} label={allChats ? `Show fewer chats in ${root.name}` : `${extraChats} more chats in ${root.name}`} expanded={allChats} h={h} onActivate={() => setAllChats(!allChats)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">{allChats ? "Show less" : `+${extraChats} more`}</Item>
         )}
