@@ -52,6 +52,7 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/server/files.download.ts": [8, "the folder zip walks a folder inside a project root already resolved by resolveRoot/confine"],
   "src/server/files.info.ts": [2, "chmod opens one file inside a resolved project root (O_NOFOLLOW|O_NONBLOCK, never waits on a FIFO)"],
   "src/server/workspace.files.ts": [9,"files and folders inside a project root already resolved by resolveRoot/confine"],
+  "src/server/workspace.files.copy.ts": [3, "copy/duplicate inside a project root resolved by confine; links skipped, never followed"],
   "src/server/workspace.git.ts": [1, "the .git folder of a resolved project root"],
   "src/server/workspace.preview.ts": [1, "a file inside a resolved project root"],
   "src/server/workspace.shells.hints.ts": [1, "a file inside a resolved project root (confine)"],
