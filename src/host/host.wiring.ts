@@ -1,5 +1,6 @@
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
+import { persistMigrations } from "../config/config.migrate.run.ts";
 import { loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { modSpawnExtras } from "../mod/mod.install.ts";
 import { writeModState, type ModState } from "../mod/mod.state.ts";
@@ -130,6 +131,8 @@ function loadSettings(): ManagersSettings {
 export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<DaemonOptions> {
   const settings = o.settings ?? loadSettings();
   const log = hostLog;
+  // An old default that changed reads as unset (config.migrate.ts); record that once so a later deliberate choice of it sticks.
+  if (!o.settings) await persistMigrations().catch((err: unknown) => log(`config: default migration not recorded: ${err instanceof Error ? err.message : String(err)}`));
   const approvals = new Approvals({ timeoutMin: settings.approvalTimeoutMin });
   approvals.onAuditError = log;
   const subscribers = new Subscribers();

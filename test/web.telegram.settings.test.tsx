@@ -16,11 +16,11 @@ const base: TelegramStatus = { tokenState: "ok", bot: { id: 1, username: "b", na
 const noop = () => {};
 
 describe("screenshots", () => {
-  test("the default mode is Ask me first, with no folders yet", () => {
+  test("the default mode is Send, with no folders yet", () => {
     const html = renderToStaticMarkup(createElement(TelegramScreenshots, { settings: TELEGRAM_DEFAULTS, disabled: false, onChange: noop }));
     const checked = [...html.matchAll(/<input type="radio"[^>]*>/g)].filter((m) => m[0].includes('checked=""')).map((m) => /value="(\w+)"/.exec(m[0])![1]);
-    expect(checked).toEqual(["ask"]);
-    expect(html).toContain("nothing is sent until you tap Send");
+    expect(checked).toEqual(["send"]);
+    expect(html).toContain("no button to tap");
     expect(html).toContain("None needed");
     expect(/<input type="checkbox"[^>]*checked/.test(html)).toBe(true);
   });
@@ -30,7 +30,7 @@ describe("screenshots", () => {
     const html = renderToStaticMarkup(createElement(TelegramScreenshots, { settings, disabled: true, onChange: noop }));
     expect(html).toContain('aria-label="Remove /shots/a"');
     expect(html).toContain('aria-label="Remove /shots/b"');
-    expect(html).toContain("An image cannot be redacted");
+    expect(html).toContain("no secret files");
     expect((html.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(7); // 3 radios, 2 Remove, the field and Add folder
   });
 });

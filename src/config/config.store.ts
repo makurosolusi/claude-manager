@@ -9,6 +9,7 @@ import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
 import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
+import { migrateDefaults } from "./config.migrate.ts";
 import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
 import type { MarketEntry } from "../market/market.types.ts";
 import type { NodesSettings } from "../nodes/nodes.config.ts";
@@ -81,6 +82,8 @@ export interface Config extends Partial<ManagersSettings> {
   feedbackUrl?: string;
   /** Telegram owner channel (src/telegram/telegram.config.ts), kept raw; `telegramSettings` validates. Owner-only. Absent = defaults. */
   telegram?: Partial<TelegramSettings>;
+  /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
+  migrations?: string[];
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
@@ -97,7 +100,8 @@ export const agentMayPublish = (config: Config): boolean => config.marketAgentPu
 
 export const configPath = () => join(appDir(), "config.json");
 
-function withDefaults(saved: Partial<Config>): Config {
+function withDefaults(stored: Partial<Config>): Config {
+  const saved = migrateDefaults(stored); // a stored old default reads as unset, once (config.migrate.ts)
   const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
   const divisions = pickDivisions(saved.divisions); // hand-edited values that are malformed throw a "server" CliError
   return {
@@ -122,6 +126,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.feedbackUrl === "string" && saved.feedbackUrl ? { feedbackUrl: saved.feedbackUrl } : {}),
     ...(saved.telegram !== undefined ? { telegram: saved.telegram } : {}), // raw; `telegramSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
+    ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
   };
 }
 
