@@ -32,7 +32,7 @@ function read(url: URL): Response {
   const { brain, etag } = readGlobal(new Date());
   const key = url.searchParams.get("key");
   if (key !== null && !keyOk(key)) return bad("key: expected a project brain key");
-  return Response.json({ items: brain.items, candidates: candidatesView(brain), expired: brain.expired ?? [], etag, ...(key ? { budget: budgetUse(readBrain(key)) } : {}) });
+  return Response.json({ items: brain.items, candidates: candidatesView(brain), expired: brain.expired ?? [], etag, ...(key ? { budget: budgetUse(readBrain(key), undefined, brain) } : {}) });
 }
 
 /** One validated write; a 400 Response for bad input. */

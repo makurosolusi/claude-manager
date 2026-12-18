@@ -3,10 +3,10 @@
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { agentCli } from "../policy/policy.cli.command.ts";
-import { readGlobal, readUsage } from "./brain.global.store.ts";
+import { globalOrNull, readUsage } from "./brain.global.read.ts";
 import { annotate, type NoteScope } from "./brain.context.ts";
 import { contradictions } from "./brain.contradict.ts";
-import { projectNotes } from "./brain.memory.ts";
+import { projectNotes } from "./brain.notes.project.ts";
 import { approvalOf } from "./brain.profile.ts";
 import { BRAIN_BUDGET, type BudgetUse, type GlobalBrain, type MemoryItem, type UsageMap } from "./brain.memory.types.ts";
 import { healthOf } from "./brain.health.ts";
@@ -24,7 +24,7 @@ export interface SummaryOptions {
   lastInjectedEtag?: string;
   /** Path of brain.md, named in the footer. */
   path: string;
-  /** The global brain; omitted = read `_global.json`, null = no global layer. */
+  /** The global brain; omitted = read `_global.json` as stored (a hook loads no owner-words lookup; the host passes `upgradedGlobal()`), null = no global layer. */
   global?: GlobalBrain | null;
   /** Usage of the project notes; omitted = read the project's usage.json when the brain has a key. */
   usage?: UsageMap;
@@ -51,15 +51,7 @@ export const archiveLine = (n: number) => `${n} more notes in the archive: \`${a
 export const contradictionLine = (pairs: [string, string][]) =>
   `Notes ${pairs[0]![0]} and ${pairs[0]![1]} may contradict each other${pairs.length > 1 ? ` (+${pairs.length - 1} more pairs)` : ""}; ask the owner which holds.`;
 
-function globalOrNull(opt: GlobalBrain | null | undefined): GlobalBrain | null {
-  if (opt !== undefined) return opt;
-  try {
-    return readGlobal().brain;
-  } catch (err) {
-    process.stderr.write(`claude-manager brain: global notes skipped (${(err as Error).message})\n`);
-    return null;
-  }
-}
+const globalOr = (opt: GlobalBrain | null | undefined): GlobalBrain | null => (opt !== undefined ? opt : globalOrNull());
 
 /** The project dir and key of a brain read from disk (`readBrain`); null for a bare Brain. */
 const scopeOf = (brain: Brain): NoteScope | null => {
@@ -104,7 +96,7 @@ export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: 
  */
 export function summaryFor(brain: Brain & { etag?: string }, opts: SummaryOptions): string {
   if (opts.source === "resume" && opts.lastInjectedEtag && brain.etag === opts.lastInjectedEtag) return "";
-  const l = layersFor(brain, globalOrNull(opts.global), usageOf(brain, opts.usage), opts.now ?? Date.now(), scopeOf(brain));
+  const l = layersFor(brain, globalOr(opts.global), usageOf(brain, opts.usage), opts.now ?? Date.now(), scopeOf(brain));
   if (!l.global.length && !l.project.length) return "";
   const lines = ["# Project brain (claude-manager)", BRAIN_NOTICE];
   if (l.global.length) lines.push(GLOBAL_TITLE, ...l.global.map(bullet));
@@ -119,8 +111,8 @@ export function summaryFor(brain: Brain & { etag?: string }, opts: SummaryOption
 }
 
 /** Budget use of project `key` now (dashboard line), with its stale and contradicting note counts. */
-export function budgetUse(view: BrainView, now = Date.now()): BudgetUse {
-  const use = layersFor(view, globalOrNull(undefined), readUsage(view.key), now).use;
+export function budgetUse(view: BrainView, now = Date.now(), global?: GlobalBrain | null): BudgetUse {
+  const use = layersFor(view, globalOr(global),readUsage(view.key), now).use;
   const h = healthOf(view);
   return { ...use, stale: h.stale.length, contradictions: h.contradictions.length };
 }

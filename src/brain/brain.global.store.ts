@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
@@ -7,6 +7,7 @@ import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot }
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { approvalOf, conflictsOf, expireCandidates, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
+import { globalFile, globalOrNull, globalUsageFile, msg, readGlobalUsage, readRaw, readUsage, usageFile, withUsage } from "./brain.global.read.ts";
 import { cachedLookup, type OwnerWordsLookup } from "./brain.provenance.ts";
 import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
@@ -15,22 +16,9 @@ import { emptyGlobal, GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, t
 // The global brain (`brain/_global.json`) and per-project note usage (`brain/<key>/usage.json`). Reads are one sync file
 // read each (the SessionStart hook uses them); every write runs under one cross-process lock, `brain/_global.lock`.
 
-export const globalFile = () => join(brainRoot(), "_global.json");
+// The plain reads (paths, raw read, usage) live in brain.global.read.ts, which the hooks use without the owner-words lookup.
+export { globalFile, globalUsageFile, readGlobalUsage, readUsage, usageFile };
 export const memoryLockFile = () => join(brainRoot(), "_global.lock");
-export const usageFile = (key: string) => join(brainDir(key), "usage.json");
-// Global use counts live apart from `_global.json`, so a search never changes the global etag.
-export const globalUsageFile = () => join(brainRoot(), "_global.usage.json");
-
-const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-function readOrNull(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return null;
-    throw new Error(`read ${path}: ${msg(err)}`, { cause: err });
-  }
-}
 
 function writeAtomic(path: string, value: unknown): void {
   const tmp = `${path}.${process.pid}.tmp`;
@@ -43,30 +31,6 @@ function writeAtomic(path: string, value: unknown): void {
   }
 }
 
-const parse = <T>(path: string, text: string): T => {
-  try {
-    return JSON.parse(text) as T;
-  } catch (err) {
-    throw new Error(`invalid JSON in ${path}: ${msg(err)}`, { cause: err });
-  }
-};
-
-/** The global brain as stored (no usage overlay) and the etag of its file; a missing file is empty. */
-function readRaw(): { brain: GlobalBrain; etag: string } {
-  const text = readOrNull(globalFile());
-  if (text === null) return { brain: emptyGlobal(), etag: brainEtag("") };
-  const v = parse<Partial<GlobalBrain>>(globalFile(), text);
-  if (v?.version !== 1) throw new Error(`unsupported global brain version in ${globalFile()}: ${JSON.stringify(v?.version)}`);
-  const list = (x: unknown): MemoryItem[] => (Array.isArray(x) ? x : []);
-  return { brain: { version: 1, seq: Number(v.seq) || 0, items: list(v.items), candidates: list(v.candidates), archived: list(v.archived), expired: list(v.expired) }, etag: brainEtag(text) };
-}
-
-/** Global usage; missing = none. */
-export const readGlobalUsage = (): UsageMap => {
-  const text = readOrNull(globalUsageFile());
-  return text === null ? {} : parse<UsageMap>(globalUsageFile(), text);
-};
-
 /**
  * The global brain with each note's use count overlaid, and the etag of `_global.json` (usage never changes it). Legacy
  * notes found in the owner's words read as owner-approved; with `now`, candidates past their TTL read as expired. Both
@@ -78,16 +42,11 @@ export function readGlobal(now?: Date): { brain: GlobalBrain; etag: string } {
   upgradeLegacy(r.brain, cachedLookup, at);
   upgradeCandidates(r.brain, cachedLookup, at);
   if (now) expireCandidates(r.brain, now);
-  const usage = readGlobalUsage();
-  for (const i of r.brain.items) Object.assign(i, { approval: approvalOf(i), uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
-  return r;
+  return withUsage(r);
 }
 
-/** Usage of one project's notes; missing = none. */
-export const readUsage = (key: string): UsageMap => {
-  const text = readOrNull(usageFile(key));
-  return text === null ? {} : parse<UsageMap>(usageFile(key), text);
-};
+/** The global brain for a summary with legacy notes and candidates upgraded (`readGlobal`), or null when unreadable; for the host and CLI. */
+export const upgradedGlobal = (): GlobalBrain | null => globalOrNull(readGlobal);
 
 /** Runs `fn` under the memory lock. */
 export const withMemoryLock = <T>(fn: () => Promise<T> | T): Promise<T> => {

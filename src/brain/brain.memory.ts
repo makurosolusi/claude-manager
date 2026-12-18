@@ -5,6 +5,7 @@ import { applyOps, archivedIn } from "./brain.ops.ts";
 import { findRecord } from "../verify/verify.store.ts";
 import { approve, checkProposal, confirm, conflictsOf, expireCandidates, ownerWordsApproval, propose, type ApprovalVia, type ProposeOpts } from "./brain.profile.ts";
 import { freshLookup } from "./brain.provenance.ts";
+import { projectNotes, toNote } from "./brain.notes.project.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
@@ -21,21 +22,7 @@ export const DEFAULT_SECTION: BrainSectionId = "conventions";
 /** The writer: the owner (dashboard) or a manager (`manager:<id>`). */
 export type Actor = "owner" | `manager:${string}`;
 
-const BY: Record<BrainItemSrc, (i: BrainItem) => MemorySource["by"]> = {
-  owner: () => "owner",
-  model: () => "summarizer",
-  update: (i) => `manager:${i.session ?? "unknown"}`,
-};
-
-/** A project brain item as a note, with its usage. */
-export const toNote = (key: string, section: BrainSectionId, i: BrainItem, usage: UsageMap): MemoryItem => ({
-  id: i.id, text: i.text, scope: "project", pinned: !!i.pinned, createdAt: i.at, source: { project: key, by: BY[i.src](i) },
-  uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}), section,
-  ...(i.ver ? { ver: true as const } : {}), ...(i.refs?.length ? { refs: i.refs } : {}),
-});
-
-export const projectNotes = (view: BrainView, usage: UsageMap): MemoryItem[] =>
-  BRAIN_SECTIONS.flatMap((s) => view.sections[s].map((i) => toNote(view.key, s, i, usage)));
+export { projectNotes, toNote }; // kept in brain.notes.project.ts so the hooks need not load this module
 
 /** Global notes, project notes (when `key`), or both. */
 export function listNotes(o: { scope?: MemoryScope; key?: string }): MemoryItem[] {

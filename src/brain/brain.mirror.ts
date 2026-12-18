@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
+import { upgradedGlobal } from "./brain.global.store.ts";
 import { summaryFor } from "./brain.inject.ts";
 import { BRAIN_FILE_MODE, brainFile } from "./brain.paths.ts";
 import type { Brain } from "./brain.types.ts";
@@ -48,7 +49,7 @@ export function writeMirror(memoryDir: string, key: string, brain: Brain, opts: 
   if (opts.autoMemoryEnabled === false) return false;
   if (!(opts.settings ?? MANAGERS_DEFAULTS).brainMirrorToAutoMemory) return false;
   const path = brainFile(key);
-  const summary = summaryFor(brain, { source: "startup", path });
+  const summary = summaryFor(brain, { source: "startup", path, global: upgradedGlobal() });
   if (!summary) return false;
   mkdirSync(memoryDir, { recursive: true });
   const head = ["---", "name: Project brain (claude-manager)", "description: Goal, state and decisions of this project, kept by claude-manager", "type: reference", "---", ""];
