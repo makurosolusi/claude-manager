@@ -89,6 +89,7 @@ export const SETTINGS: readonly Setting[] = [
 export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   hiddenProjects: "projects hide", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
   disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
+  migrations: "none: kept by claude-manager so an old default is unset once",
 };
 
 export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

@@ -27,7 +27,9 @@ describe("telegram settings", () => {
   test("screenshots default to send (an unset or an explicitly chosen ask is kept as saved) with no folders; a known mode and up to 10 absolute folders are kept, ~ is the home folder", () => {
     expect([TELEGRAM_DEFAULTS.screenshots, TELEGRAM_DEFAULTS.screenshotDirs, TELEGRAM_DEFAULTS.screenshotDefaults]).toEqual(["send", [], true]);
     expect(telegramSettings(withTelegram({})).screenshots).toBe("send");
-    expect(telegramSettings(withTelegram({ screenshots: "ask" })).screenshots).toBe("ask");
+    expect(telegramSettings(withTelegram({ screenshots: "ask" })).screenshots).toBe("send"); // the old default, unset once (config.migrate.ts)
+    const chosen = parseConfig(JSON.stringify({ telegram: { screenshots: "ask" }, migrations: ["telegram.screenshots@3.26.0"] }), "config.json");
+    expect(telegramSettings(chosen).screenshots).toBe("ask");
     expect(telegramSettings(withTelegram({ screenshotDefaults: false })).screenshotDefaults).toBe(false);
     expect(telegramSettings(withTelegram({ screenshotDefaults: "no" })).screenshotDefaults).toBe(true);
     const dirs = ["/a", "rel/b", 3, "~/shots", ...Array.from({ length: 12 }, (_, i) => `/d${i}`)];
