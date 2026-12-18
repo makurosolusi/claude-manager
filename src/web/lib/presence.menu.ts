@@ -1,6 +1,6 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { presenceOf } from "./bot.persona.ts";
+import { presenceOf, type Presence } from "./bot.persona.ts";
 import { fmtDuration } from "./format.ts";
 import { hashHref } from "./hash.route.ts";
 import { callNameOf } from "./manager.callname.ts";
@@ -17,9 +17,14 @@ export interface MenuProject { key: string; name: string; /** Opens the project'
 
 const chatHref = (root: string, chat: string) => hashHref("/workspace", { root, chat });
 
-/** Whether the menu lists this manager: its turn is running or it has running workers. */
-export const isRunning = (m: ManagerRow, now: number): boolean =>
-  presenceOf(managerStatus(m, now, m.workers ?? 0).key) === "working" || (m.workers ?? 0) > 0;
+/** A manager's presence where its workers count: an idle turn with workers still running is working, not idle. */
+export const livePresence = (m: ManagerRow, now: number): Presence => {
+  const p = presenceOf(managerStatus(m, now, m.workers ?? 0).key);
+  return p === "idle" && (m.workers ?? 0) > 0 ? "working" : p;
+};
+
+/** Whether this manager counts as working (the menu, the pill and the sidebar counts): its turn is running or it has running workers. */
+export const isRunning = (m: ManagerRow, now: number): boolean => livePresence(m, now) === "working" || (m.workers ?? 0) > 0;
 
 /** Managers that have a worker running (the menu fetches only these managers' worker lists). */
 export const withWorkers = (managers: readonly ManagerRow[]): ManagerRow[] => managers.filter((m) => (m.workers ?? 0) > 0);
@@ -53,3 +58,13 @@ export const isWorkingShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaK
   e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === "KeyW" || (!e.code && e.key.toLowerCase() === "w"));
 
 export const workingShortcutLabel = (mac: boolean): string => (mac ? "⌥⇧W" : "Alt+Shift+W");
+
+/** Marks a button that opens the working menu (the top-bar pill, the Workspace header's compact one). */
+export const WORKING_TRIGGER_ATTR = "data-working-trigger";
+
+/** What ⌥⇧W does: clicks the first shown working-menu trigger, so one app-wide listener opens it once on any page. False when none is shown. */
+export function openWorkingMenu(doc: Pick<Document, "querySelectorAll">): boolean {
+  const shown = [...doc.querySelectorAll<HTMLElement>(`[${WORKING_TRIGGER_ATTR}]`)].find((el) => el.offsetParent !== null);
+  shown?.click();
+  return !!shown;
+}

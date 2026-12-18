@@ -47,7 +47,7 @@ import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
-import { speakerOf } from "@/lib/workspace.persona.ts";
+import { speakerName, speakerOf } from "@/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
 import { liveShells, reconcileShells } from "@/lib/workspace.background.ts";
 import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
@@ -185,10 +185,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   return (
     <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
+      <LiveAnnouncer name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <ActiveHeaderActions dock={dock} live={live} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
-      {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speaker.nickname} />}
+      {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />}
       {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
@@ -219,7 +219,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             attach={attach}
             fill={fill}
             insert={insert}
-            placeholder={`Reply to ${speaker.nickname}…`}
+            placeholder={`Reply to ${speakerName(speaker)}…`}
             sendLabel={team ? SEND_TO_TEAM : undefined}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}

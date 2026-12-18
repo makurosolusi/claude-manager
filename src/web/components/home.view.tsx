@@ -79,8 +79,10 @@ export function HomeView(p: HomeProps) {
   for (const r of all.running) {
     const t = teamOf(r.agent, teams);
     if (!t) continue;
-    const l = (teamLive[t.id] ??= { running: 0, working: new Set<string>() });
+    const l = (teamLive[t.id] ??= { running: 0, working: new Set<string>(), calls: [] });
     l.running++;
+    const call = rows.find((m) => m.id === r.key)?.callName?.trim();
+    if (call) (l.calls as string[]).push(call);
     for (const { m, w } of working) if (m.id === r.key) (l.working as Set<string>).add(w.type);
   }
   const waiting = needsYou(p.approvals, p.requests, rows).length;

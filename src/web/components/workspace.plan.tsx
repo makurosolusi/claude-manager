@@ -3,7 +3,7 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import { Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { cn } from "@/lib/cn.ts";
-import { personaFor, type Speaker } from "@/lib/workspace.persona.ts";
+import { personaFor, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planProgress, type PlanItem, type PlanStatus } from "@/lib/workspace.plan.ts";
 
 const STATUS: Record<PlanStatus, { word: string; icon: typeof Circle; tone: string }> = {
@@ -28,7 +28,7 @@ export function PlanCard({ items, speaker, working, pool }: { items: PlanItem[];
       <ol className="flex flex-col divide-y">
         {items.map((it) => {
           const s = STATUS[it.status];
-          const owner = it.owner ? personaFor(it.owner, pool).nickname : speaker.nickname;
+          const owner = it.owner ? personaFor(it.owner, pool).nickname : speakerName(speaker);
           return (
             <li key={it.id} className="flex min-w-0 items-start gap-2.5 px-3 py-2 text-sm">
               <s.icon aria-label={s.word} className={cn("mt-0.5 size-4 shrink-0", s.tone)} />

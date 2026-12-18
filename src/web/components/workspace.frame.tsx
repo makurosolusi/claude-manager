@@ -4,6 +4,7 @@ import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { NotesFloat } from "@/components/notes.float.tsx";
+import { PresencePill } from "@/components/presence.pill.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
@@ -113,6 +114,8 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           <div className="flex items-center gap-2">
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
+              {/* The app hides its top bar here, so the working menu (and ⌥⇧W) lives in this header. */}
+              <PresencePill compact />
               <SleepToggle />
               <NotesFloat />
               {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}

@@ -4,7 +4,7 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import { fmtUsd, plural } from "./format.ts";
 import type { ChatState, ToolCall } from "./managers.model.ts";
 import { stripTaskId } from "./task.title.ts";
-import { andList, botLabel, personaFor, type Speaker } from "./workspace.persona.ts";
+import { andList, botLabel, personaFor, speakerName, type Speaker } from "./workspace.persona.ts";
 import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
 
 // Who did what in one reply, and what the team is doing right now: pure, from the chat state the page already holds
@@ -36,8 +36,8 @@ export const botNamesOf = (calls: readonly ToolCall[]): string[] => [...new Set(
 
 /** "Max delegated to Cody (coder) and Tess (tester)"; a team manager alone "answered directly"; plain Claude says nothing. */
 export function attributionOf(speaker: Speaker, bots: readonly string[], pool: readonly PoolAgent[] = []): string | null {
-  if (bots.length) return `${speaker.nickname} delegated to ${andList(bots.map((b) => botLabel(b, pool)))}`;
-  return speaker.manager ? `${speaker.nickname} answered directly` : null;
+  if (bots.length) return `${speakerName(speaker)} delegated to ${andList(bots.map((b) => botLabel(b, pool)))}`;
+  return speaker.manager ? `${speakerName(speaker)} answered directly` : null;
 }
 
 /** The workers the calls started, matched by the Agent call id. */

@@ -10,6 +10,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
@@ -33,8 +34,9 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
   const live = liveWorkers(workers as WorkerView[] | undefined);
   const roster = f.team?.roster ?? [];
   const busy = new Set(live.filter((w) => w.status === "running").map((w) => w.type));
+  const who = r.m ? callNameOf(r.m, f.nickname) : f.nickname;
   return (
-    <SidePanel open title={f.nickname} description={f.line} onClose={onClose}>
+    <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
           <BotIdentity name={f.role} manager size="lg" line={r.status.reason} presence={presenceOf(r.status.key)} />
@@ -43,7 +45,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
         <section aria-labelledby="peek-now" className="flex flex-col gap-2">
           <h3 id="peek-now" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Working now</h3>
           {live.length === 0
-            ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : `No workers right now. ${f.nickname} hands work out when you ask for something.`}</p>
+            ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : `No workers right now. ${who} hands work out when you ask for something.`}</p>
             : <ul className="flex flex-col gap-3">
                 {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} /></li>)}
               </ul>}
@@ -65,7 +67,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
       </div>
       <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">
         {r.m && r.m.mode !== "terminal" && <a href={openHref(r.m)} className={cn(buttonVariants({ variant: "outline" }), "max-sm:min-h-11")}>Open in Workspace</a>}
-        <a href={hashHref(r.href)} className={cn(buttonVariants(), "max-sm:min-h-11")}>Open {f.nickname}</a>
+        <a href={hashHref(r.href)} className={cn(buttonVariants(), "max-sm:min-h-11")}>Open {who}</a>
       </footer>
     </SidePanel>
   );

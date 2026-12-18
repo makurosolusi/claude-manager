@@ -15,7 +15,7 @@ import { leftTone } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtModel, fmtUsd } from "@/lib/format.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
-import type { Speaker } from "@/lib/workspace.persona.ts";
+import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
 import { contextLeft } from "@/lib/workspace.team.ts";
 import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
@@ -97,7 +97,7 @@ export function RunningBody({ run: r }: { run: RunData }) {
       {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
       <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
         <SpeakerFace speaker={r.speaker} size={22} mood={r.live ? r.mood : undefined} />
-        <span className="shrink-0 font-medium">{r.speaker.nickname}</span>
+        <span className="shrink-0 font-medium">{speakerName(r.speaker)}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.live ? r.label : "Idle"}</span>
       </p>
       {r.shells.length > 0 && (

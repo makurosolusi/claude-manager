@@ -13,7 +13,7 @@ import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { presenceOf } from "@/lib/bot.persona.ts";
+import { presenceOf, speakerName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
@@ -85,7 +85,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
       <FaceRing role={f.role} presence={presenceOf(status.key)} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <h1 className="flex min-w-0 items-center gap-1.5 text-base font-semibold">
-          <span className="truncate">{f.nickname}</span>
+          <span className="truncate">{speakerName({ nickname: f.nickname, call: m.callName?.trim() || undefined })}</span>
           {!readOnly && <Button size="icon-xs" variant="ghost" aria-label="Rename manager" className="max-sm:size-11" onClick={() => setRenaming(true)}><Pencil aria-hidden /></Button>}
           {m.pinned && <span className="max-sm:hidden"><ToneBadge icon={Star}>Default for this project</ToneBadge></span>}
         </h1>
