@@ -4,8 +4,11 @@ import { baseName, type Call } from "./policy.shell.ts";
 
 // The secret vault (`claude-manager secret`): an agent uses a secret by name, so a call that reads the store directly
 // counts as touching a secret. Hook fast path: light imports only.
-// Limits: a path is read as written (`.`, `..`, `//`, `~`, `$HOME`, globs), and the Read tool's is resolved through links;
-// a shell command through a link the agent made first (`ln -s` is itself caught) or an address built at run time is not seen.
+// Limits: a shell path is read as written (`.`, `..`, `//`, `~`, `$HOME`, globs); the Read tool's is resolved through links
+// (a Grep from the state folder or above is the connection guard's, policy.connection.ts). Making a link to the state folder or a folder above it (home, `/`) with `ln`, `mklink` or `New-Item
+// -ItemType SymbolicLink|Junction` is itself caught, and so is a `cd` into the state folder followed by a relative
+// `secrets/…`. Not seen: a link made another way (`os.symlink` in an inline script, `mount --bind`), a shell path through
+// a link that already existed, or an address built at run time.
 
 const VAULT_SERVICE = "claude-manager";
 const VAULT_DIR = "secrets";
@@ -23,10 +26,17 @@ const WRAPPED_KEYCHAIN_RE = /find-(?:generic|internet)-password|dump-keychain|se
 const WALKERS = new Set(["rg", "ag", "find", "tar", "rsync", "zip", "ditto", "cpio", "scp", "7z", "7za", "du", "ls"]);
 const GREPS = new Set(["grep", "egrep", "fgrep"]);
 const COPIERS = new Set(["cp", "mv"]);
+/** Programs that make a link; `New-Item` only with a link `-ItemType`. */
+const LINKERS = new Set(["ln", "mklink"]);
+const LINK_TYPES = new Set(["symboliclink", "junction", "hardlink"]);
+/** Programs that change the shell's folder. */
+const CHDIRS = new Set(["cd", "pushd", "set-location", "sl", "chdir"]);
+/** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
+const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$\{?env:USERPROFILE\}?)(?=$|[\\/])/i;
 
 /** A path as written, as lower-case segments: `~` and `$HOME` spelled out, `.`, `..` and `//` resolved. */
 function segments(word: string, home: string): string[] {
-  const raw = word.replace(/^[\w-]+=(?=.)/, "").replace(/^(?:~|\$HOME|\$\{HOME\})(?=$|[\\/])/, home);
+  const raw = word.replace(/^[\w-]+=(?=.)/, "").replace(HOME_RE, home);
   const out: string[] = [];
   for (const s of raw.toLowerCase().split(/[\\/]+/)) {
     if (s === "..") out.pop();
@@ -46,19 +56,22 @@ function globMatches(pattern: string, target: string): boolean {
   }
 }
 
+/** The state folder's name, or a glob that expands to it (`.claude-m*`; a glob reaches a dot name only from a leading `.`). */
+const isStateName = (s: string | undefined): boolean => !!s?.startsWith(".") && globMatches(s, STATE_DIR);
+
 /** True for a path inside the file store, `~/.claude-manager/secrets/…`, or a glob that can expand to it. */
 export function isVaultPath(path: string, home = process.env.HOME || homedir()): boolean {
   const parts = segments(path, home);
-  if (parts.some((s, i) => s === STATE_DIR && parts[i + 1] !== undefined && globMatches(parts[i + 1]!, VAULT_DIR))) return true;
+  if (parts.some((s, i) => isStateName(s) && parts[i + 1] !== undefined && globMatches(parts[i + 1]!, VAULT_DIR))) return true;
   const store = [...segments(appDir(), home), VAULT_DIR];
   return store.every((s, i) => parts[i] === s);
 }
 
 /** True when `word` is the state folder or a folder above it (home, `/`): a walker started there reaches the vault. */
-export function holdsVault(word: string, home = process.env.HOME || homedir()): boolean {
+function holdsVault(word: string, home: string): boolean {
   const parts = segments(word, home);
-  if (parts.at(-1) === STATE_DIR) return true;
-  if (!/^(?:~|\$HOME|\$\{HOME\}|\/)/.test(word) && !word.startsWith("..")) return false;
+  if (isStateName(parts.at(-1))) return true;
+  if (!HOME_RE.test(word) && !word.startsWith("/") && !word.startsWith("..")) return false;
   const app = segments(appDir(), home);
   return parts.length <= app.length && parts.every((s, i) => s === app[i]);
 }
@@ -80,7 +93,22 @@ export function readsVault(call: Call, home = process.env.HOME || homedir()): bo
   if (name === "secret-tool" && args.some((w) => TOOL_READS.has(w) || w === VAULT_SERVICE)) return true;
   if (args.some((w) => WRAPPED_KEYCHAIN_RE.test(w)) && call.argv.some((w) => w.includes(VAULT_SERVICE))) return true;
   const words = [...args, ...call.ins, ...call.outs];
-  // a link to the state folder hides the `.claude-manager/secrets` pair from every later path through it
-  const links = name === "ln" && words.some((w) => segments(w, home).at(-1) === STATE_DIR);
-  return links || words.some((w) => isVaultPath(w, home)) || (walks(call) && words.some((w) => holdsVault(w, home)));
+  // a link to the state folder, or to a folder above it, hides the `.claude-manager/secrets` pair from every later path through it
+  const links = LINKERS.has(name) || (name === "new-item" && args.some((w) => LINK_TYPES.has(w.toLowerCase())));
+  return words.some((w) => isVaultPath(w, home)) || ((links || walks(call)) && words.some((w) => holdsVault(w, home)));
+}
+
+/**
+ * A `cd` (`pushd`, `Set-Location`) into the state folder or a folder under it, then a relative path that starts at
+ * `secrets` (`cd ~/.claude-manager && cat secrets/x`), or a walker started there (`grep -r .`). A later `cd` elsewhere ends it.
+ */
+export function readsVaultAfterCd(calls: Call[], home = process.env.HOME || homedir()): boolean {
+  let inState = false;
+  for (const call of calls) {
+    const [head = "", ...args] = call.argv;
+    const plain = args.filter((w) => !w.startsWith("-"));
+    if (CHDIRS.has(baseName(head))) inState = plain.length > 0 && segments(plain.at(-1)!, home).some(isStateName);
+    else if (inState && (walks(call) || [...plain, ...call.ins, ...call.outs].some((w) => !HOME_RE.test(w) && !w.startsWith("/") && globMatches(segments(w, home)[0] ?? "", VAULT_DIR)))) return true;
+  }
+  return false;
 }
