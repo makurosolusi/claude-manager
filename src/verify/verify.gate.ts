@@ -4,9 +4,10 @@ import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { readTrace, type TraceEvent } from "../supervise/worker.trace.ts";
 import { uncheckedLabel } from "./verify.label.ts";
 import { type CheckClass, evidenceOf, failed, inClass, passed } from "./verify.match.ts";
+import { releaseClears } from "./verify.release.ts";
 import { noteOutcome } from "./verify.track.ts";
 import { listRecords, readManagerTranscript, verifyDir, writeRecord } from "./verify.store.ts";
-import { ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
+import { GATE_FEEDBACK_PREFIX, ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
 
 // The gate (plan §4 "Resolution", critic items 3, 4, 17, 21): which worker reports still need the manager's own check,
 // read from the manager transcript after each record's `mgrOffset`. Used by the Stop hook and the node_report done gate.
@@ -77,8 +78,9 @@ export function resolutionOf(r: ReportRecord, events: TraceEvent[], reply: strin
     const text = results.get(e.toolUseId) ?? "";
     if (e.exit === 0 && DIFF_CMD.test(e.cmd) && text.includes("@@") && mentions(e.cmd, text)) return { how: "diff", ref: e.toolUseId };
     if (!passed(e)) continue;
+    if (releaseClears(r, e)) return { how: "check", ref: e.toolUseId }; // the manager's own preflight / gh run view / gh release view, scoped to this report
     const cls = (["tests", "build", "typecheck", "lint"] as const).filter((c) => inClass(e, c));
-    if (cls.some((c) => classes.has(c)) || (cls.length && (anyCheck || mentions(e.cmd, "")))) return { how: "check", ref: e.toolUseId };
+    if (cls.some((c) => classes.has(c)) || (cls.length && (anyCheck || mentions(e.cmd, text)))) return { how: "check", ref: e.toolUseId };
   }
   return null;
 }
@@ -201,9 +203,9 @@ const brief = (r: ReportRecord) => `${r.rid}${r.risk.level === "high" ? ` (risk 
 export function gateReason(open: ReportRecord[]): string {
   const tail = ". Before reporting done: read its diff, run its check, get a review by another model (rid in the brief), or write [unverified <rid>].";
   let list = open.map(brief).join(", ");
-  const room = GATE_REASON_MAX - tail.length - "Unverified worker reports: ".length;
+  const room = GATE_REASON_MAX - tail.length - GATE_FEEDBACK_PREFIX.length;
   if (list.length > room) list = `${list.slice(0, room - 1)}…`;
-  return `Unverified worker reports: ${list}${tail}`;
+  return `${GATE_FEEDBACK_PREFIX}${list}${tail}`;
 }
 
 export type GateResult = { block: string; notify: ReportRecord[] } | { block: null; notify: ReportRecord[] };

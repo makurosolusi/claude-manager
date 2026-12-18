@@ -56,7 +56,10 @@ export interface Card {
   at: string;
   state: "done" | "done-debt" | "open";
   done: string[];
+  /** Only debt the owner must clear (questions); shown in his chat. */
   debt: Debt[];
+  /** The rest of the turn's debt (unverified, skipped...): never in the owner's chat, carried on the board until the next card. */
+  internalDebt?: Debt[];
   next: string[];
   /** Live next tasks beyond the CARD_NEXT_MAX shown in `next` ("Show more (N)"); absent when none. */
   nextMore?: number;

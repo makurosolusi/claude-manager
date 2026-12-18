@@ -75,8 +75,11 @@ function nextOf(i: BoardInput): string[] {
   return groups.flatMap((g) => todo.filter((t) => owner(t) === g)).map((t) => clip(owner(t) ? `${t.title} (${owner(t)})` : t.title));
 }
 
+/** Debt only the owner can clear (an approval, decision or ask waiting for him). Unverified reports, unpushed or unreleased work stay on the board's Debt list, not in his chat. */
+const ownerDebt = (d: Debt): boolean => d.kind === "question";
+
 /**
- * The closing card for board `b`: any debt → done-debt; else running work or unfinished steps → open; else done.
+ * The closing card for board `b`: debt the owner must act on → done-debt (other debt stays on the board); else running work or unfinished steps → open; else done.
  * Human text only: Done = titles of tasks done since the last card plus report lines; Next = live todo tasks (never the brain backlog).
  */
 export function buildCard(i: BoardInput, b: Board): Card {
@@ -86,10 +89,11 @@ export function buildCard(i: BoardInput, b: Board): Card {
   // A worker running a task is that task's step: count the step once. Only runs with no open step add to the count.
   const running = b.now.filter((r) => r.kind !== "manager" && !stepIds.has(r.task.match(/^T-\d+/)?.[0] ?? "")).length;
   const unfinished = open.length;
-  const state: Card["state"] = b.debt.length > 0 ? "done-debt" : running > 0 || unfinished > 0 ? "open" : "done";
+  const owed = b.debt.filter(ownerDebt);
+  const state: Card["state"] = owed.length > 0 ? "done-debt" : running > 0 || unfinished > 0 ? "open" : "done";
   const next = nextOf(i);
   const more = next.length - CARD_NEXT_MAX;
-  return { at: b.at, state, done, debt: b.debt, next: next.slice(0, CARD_NEXT_MAX), ...(more > 0 ? { nextMore: more } : {}), open: running + unfinished };
+  return { at: b.at, state, done, debt: owed, ...(owed.length < b.debt.length ? { internalDebt: b.debt.filter((d) => !ownerDebt(d)) } : {}), next: next.slice(0, CARD_NEXT_MAX), ...(more > 0 ? { nextMore: more } : {}), open: running + unfinished };
 }
 
 const minutes = (r: NowRow): string => (r.elapsedMin === undefined ? "" : r.expectedMin === undefined ? `${r.elapsedMin}m` : `${r.elapsedMin}/${r.expectedMin}m`);

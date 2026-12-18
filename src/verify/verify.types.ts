@@ -29,7 +29,7 @@ export interface ClaimCheck {
 
 export type ReportStatus = "DONE" | "PARTIAL" | "BLOCKED" | "FAILED";
 export type RiskLevel = "high" | "low";
-export type ResolveHow = "diff" | "check" | "review" | "labelled-unverified" | "owner-notified";
+export type ResolveHow = "diff" | "check" | "review" | "labelled-unverified" | "owner-notified" | "manager-ok";
 
 /** The record of one worker report (`verify/<key>/<rid>.json`). `mgrOffset` = size of the manager transcript when the worker stopped; the gate reads only from there. */
 export interface ReportRecord {
@@ -127,6 +127,8 @@ export const WATCH_LABEL_PREFIX = "[watch ";
 export const UNVERIFIED_PREFIX = "[unverified ";
 /** Matches the `[unverified r-…]` token and captures the rid. */
 export const UNVERIFIED_RE = /\[unverified (r-[0-9a-z]{4,40})\]/gi;
+/** Opens the Stop gate's block reason; the manager reads it, the owner's chat hides it (chat.events.map.ts). */
+export const GATE_FEEDBACK_PREFIX = "Unverified worker reports: ";
 /** Report ids look like `r-1a2b3c4d`. */
 export const RID_RE = /\br-[0-9a-z]{8}\b/gi;
 export const RID_PREFIX = "r-";
