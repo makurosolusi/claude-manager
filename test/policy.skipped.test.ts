@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { checkPolicy } from "../src/commands/doctor.policy.ts";
@@ -17,7 +18,8 @@ import { previewRequest, staleChanges } from "../src/policy/policy.request.revie
 import { assertCell, cellValue, setCell, setOverrides, setProtect } from "../src/policy/policy.service.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { PolicyResponse } from "../src/server/policy.types.ts";
-import { useTempHome } from "./test.home.ts";
+import { installFakes } from "./secrets.fake.ts";
+import { removeTempDir, useTempHome } from "./test.home.ts";
 
 // The owner has an agent file called releaser.md, so install skips the preset and it has no policy row.
 const ctx = useTempHome();
@@ -54,8 +56,20 @@ describe("no drift for an owner with their own releaser.md", () => {
   });
 
   test("doctor command: prints no stale snapshot", async () => {
+    // `doctor` runs every section against the machine: `claude auth status` and the secret-store probe both call the real
+    // `security` on a login keychain that does not exist in the temp HOME, a wait the 5 s test limit does not allow for.
+    // The fake `security` stands in for it, as the secrets tests do; this test is about the policy line, not the keychain.
+    const fakeDir = mkdtempSync(join(tmpdir(), "cm-fakes-"));
+    const fakes = installFakes(fakeDir);
     const log = spyOn(console, "log").mockImplementation((s: string) => void (out += `${s}\n`));
-    try { await run(["doctor"]); } finally { log.mockRestore(); }
+    try {
+      await run(["doctor"]);
+      if (process.platform === "darwin") expect(readFileSync(fakes.log, "utf8")).toContain("security show-keychain-info"); // the fake ran, not the real tool
+    } finally {
+      log.mockRestore();
+      fakes.restore();
+      removeTempDir(fakeDir);
+    }
     expect(out).toContain("policy snapshot is current");
     expect(out).not.toContain("snapshot is stale");
   });
