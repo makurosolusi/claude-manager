@@ -23,6 +23,14 @@ const WRITES = [
   `python3 -c "open('f','w').write('x')"`, `python -c 'open("f", "a").write("x")'`, `python3 -c "from pathlib import Path; Path('f').write_text('x')"`,
   `node -e "require('fs').writeFileSync('f','x')"`, `node -e "fs.appendFileSync('f', 'x')"`, `bun -e "await Bun.write('f','x')"`, `bun -e "Bun.write('f', 'x')"`,
   `ruby -e "File.write('f','x')"`, `ruby -e 'File.open("f","w"){|f| f.puts 1}'`, `perl -e 'open(F, ">f"); print F 1'`,
+  "python3 - <<'EOF'\nwith open(p, 'w') as f:\n    f.write('x')\nEOF", "python3 <<EOF\nPath('f').write_text('x')\nEOF", "python3 - <<'EOF'\nimport os\nos.rename('a', 'b')\nEOF",
+  "echo \"open('f','w').write('x')\" | python3 -", "node - <<'EOF'\nrequire('fs').writeFileSync('f', 'x')\nEOF", "bun - <<'EOF'\nawait Bun.write('f', 'x')\nEOF",
+  "ruby <<'EOF'\nFile.write('f', 'x')\nEOF", "perl <<'EOF'\nunlink('f');\nEOF", "sudo python3 - <<'EOF'\nopen('f','wb').write(b'x')\nEOF",
+  `python3 -c "import os; os.remove('f')"`, `python3 -c "import shutil; shutil.copy('a','b')"`, `python3 -c "import pathlib; pathlib.Path('f').unlink()"`,
+  `node -e "fs.renameSync('a','b')"`, `node -e "fs.rmSync('d',{recursive:true})"`, `node -e "require('fs').promises.writeFile('f','x')"`, `node --eval "fs.unlinkSync('f')"`,
+  `bun -e "await Bun.file('f').writer().end()"`, `deno eval "Deno.writeTextFileSync('f','x')"`, `ruby -e "FileUtils.rm('f')"`, `ruby -e "File.delete('f')"`, `perl -e "unlink('f')"`,
+  `php -r "file_put_contents('f','x');"`, `php -r "fopen('f','w');"`, `python3 -c "import os; os.system('sed -i s/a/b/ f')"`, `python3 -c "open('f', mode='w')"`,
+  "env PYTHONPATH=. python3 -c \"open('f','w')\"", "timeout 5 python3 -c \"open('f','w')\"", "bash -c \"python3 -c 'open(1,\\\"w\\\")'\"", "sh -c 'python3 - <<EOF\nopen(\"f\",\"w\")\nEOF'",
   "bash -c 'echo x > f'", "sudo sh -c \"sed -i 's/a/b/' f\"", "echo $(echo x > f)", "(echo x > f)", "env FOO=1 tee f",
 ];
 const OK = [
@@ -33,6 +41,11 @@ const OK = [
   "grep '>' f", "grep -rn \"a > b\" src", "echo 'x > f'", "echo \"x >> f\"", "rg '=> {' src", "sed 's/a/b/' f", "sed -n '1,5p' f", "sed -e 's/a/b/' f > /dev/null",
   "awk '{print $1}' f", "perl -e 'print 1'", "perl -MFile::Spec -e 'print 1'", "python3 -c 'print(1)'", "python3 -c \"open('f').read()\"", "python3 -c \"open('f','r')\"",
   "node -e 'console.log(1)'", "node -e \"fs.readFileSync('f')\"", "bun -e 'console.log(1)'", "ruby -e 'puts 1'", "python3 script.py", "node build.js",
+  `python3 -c "import json,sys; print(json.load(open('f'))['a'])"`, `python3 -c "import sys; sys.stdout.write('x')"`, `python3 -c "import os; print(os.path.exists('f'))"`,
+  `python3 -c "print(open('f','rb').read())"`, `node -e "console.log(JSON.parse(fs.readFileSync('f')).a)"`, `node -p "require('./package.json').version"`, `bun -e "console.log(await Bun.file('f').text())"`,
+  `perl -ne 'print if /x/' f`, `ruby -e "puts File.read('f')"`, `php -r "echo 1;"`, "python3 --version", "python3 -m pytest -q", "python3 -u script.py < in.txt",
+  "python3 - <<'EOF'\nimport json\nprint(json.load(open('f')))\nEOF", "python3 <<EOF\nprint(1)\nEOF", "cat f | python3 -c 'import sys; print(len(sys.stdin.read()))'",
+  "echo '{}' | python3 -m json.tool", "echo x | python3 -", "node - <<'EOF'\nconsole.log(fs.readFileSync('f', 'utf8'))\nEOF", "git commit -F - <<'EOF'\nfix: open(f, 'w') is blocked\nEOF",
   "bun test test/x.test.ts", "bun scripts/build.ts", "bunx tsc --noEmit", "bun run build", "mkdir -p a/b", "rm -rf a", "rm f", "mv a b", "cp a b", "cp -r a b",
   "tee", "dd if=a", "install -m 755 a b", "cat f", "cat f | grep x", "ls > /dev/null; echo ok", "diff <(ls a) <(ls b)", "[ 2 -gt 1 ] && echo yes", "echo $((2>1))",
   "# echo x > f", "x=1", "git diff > /dev/null", "ssh host 'echo x' ", "echo 'a' ; echo 'b'",
@@ -51,6 +64,7 @@ describe("policy.worker.writes", () => {
       expect(r.decision).toBe("deny");
       expect(r.rule).toBe("worker:shell-write");
       expect(r.reason).toContain("Edit/Write tools");
+      expect(r.reason).toContain("Edit/Write only; shell writes are blocked (python/node/heredoc too)");
     }
   });
 
