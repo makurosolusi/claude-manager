@@ -24,8 +24,11 @@ export function isSecretPath(p: string): boolean {
   return SECRET_RE.test(base) || (parts.some((s) => SECRET_DIRS.includes(s)) && !DIR_HARMLESS_RE.test(base)) || parts.some((s) => SHORT_NAME_RE.test(s));
 }
 
-/** ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. */
-const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR", "ENAMETOOLONG"]);
+/**
+ * ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. EBADF is one too: macOS cannot
+ * resolve `/dev/stdin` when fd 0 is a pipe (the hook's own case, its input arrives on a pipe), so there is no real path to give.
+ */
+const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR", "ENAMETOOLONG", "EBADF"]);
 function orNull<T>(op: string, path: string, fn: () => T): T | null {
   try {
     return fn();
