@@ -131,7 +131,7 @@ describe("stage", () => {
 
 describe("profiles panel", () => {
   const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null };
-  const render = (sessions = [] as ReturnType<typeof session>[]) => renderToStaticMarkup(<BrowserProfiles profiles={[p]} sessions={sessions} now={0} busy={false} onLogin={noop} onDelete={noop} />);
+  const render = (sessions = [] as ReturnType<typeof session>[]) => renderToStaticMarkup(<BrowserProfiles profiles={[p]} sessions={sessions} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
   test("lists the profile with Log in and Delete", () => {
     const html = render();
     expect(html).toContain("admin");
@@ -141,11 +141,11 @@ describe("profiles panel", () => {
   });
   test("delete is disabled and the reason shown while a session uses it", () => {
     const html = render([session()]);
-    expect(html).toContain("In use by coder");
+    expect(html).toContain("In use by Otto");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Delete admin"/);
   });
   test("no profiles: says how to make one, with no command line", () => {
-    const html = renderToStaticMarkup(<BrowserProfiles profiles={[]} sessions={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
+    const html = renderToStaticMarkup(<BrowserProfiles profiles={[]} sessions={[]} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
     expect(html).toContain("No profiles yet");
     expect(html).not.toContain("claude-manager");
     expect(html).not.toContain("`");

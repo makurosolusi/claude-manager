@@ -5,6 +5,7 @@ import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { activityStatus } from "./browser.activity.ts";
 import { fmtRelative } from "./format.ts";
+import { liveCallName, type ManagerFields } from "./browser.who.ts";
 
 // Pure view logic of the Browser page: what a tile says, how a stage click becomes a page coordinate, what the owner's input looks like on the wire.
 
@@ -149,9 +150,9 @@ export function handBackText(at: number | null | undefined, now: number): string
 }
 
 /** Why a profile cannot be deleted right now, or null when it can. */
-export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[]): string | null {
+export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[], managers: readonly ManagerFields[] = []): string | null {
   const live = sessions.find((s) => s.profile === p.name);
-  if (live) return `In use by ${live.startedBy === "owner" ? "you" : live.owner.agent}. End that session on the Live tab first.`;
+  if (live) return `In use by ${liveCallName(live, managers) ?? "you"}. End that session on the Live tab first.`;
   return p.heldBy ? `In use by ${p.heldBy}. End that session first.` : null;
 }
 

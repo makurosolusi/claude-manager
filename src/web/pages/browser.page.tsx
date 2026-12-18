@@ -140,7 +140,7 @@ export function BrowserPage() {
       {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
       {profiles.error && profiles.data === undefined
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
-        : <BrowserProfiles profiles={profileList} sessions={sessions} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
+        : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
       {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} managers={managers} />}
       <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd, liveCallName(askEnd, managers))}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
       <NewBrowserDialog open={newForm !== null && staged === null} profiles={profileList} loginTo={newForm?.loginTo ?? null} busy={busy} error={startError} onStart={(req) => void start(req)} onCancel={() => setNewForm(null)} />
