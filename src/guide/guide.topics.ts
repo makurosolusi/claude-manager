@@ -145,6 +145,15 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["lessons add", "lessons list", "lessons rm"],
     aliases: ["lesson", "pelajaran"],
   },
+  tasks: {
+    summary: "Close your project's finished board tasks",
+    text: [
+      "Merged work should not wait in Review. Close open tasks of your own project as done (with the merge commit or the check as evidence) or cancelled, with a reason; up to 50 at once, all or nothing.",
+      "Each close shows on the card with you as the actor; the owner can reopen any task from the board. Host managers can call the tasks_close tool instead.",
+    ],
+    commands: ["tasks close"],
+    aliases: ["task", "board", "close", "tugas", "papan", "tutup"],
+  },
   remind: {
     summary: "Reminders to raise later",
     text: [

@@ -24,12 +24,12 @@ const FILL: Record<string, string> = {
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
   "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "agents edit name": "ui-ux", "claude new name": "deploy",
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
-  url: "http://127.0.0.1:8080/", ref: "@e1", profile: "coder", version: "3.20.0", remote: "noc-1", node: "noc-1", local: "3000", "remote-port": "3000", h: "localhost",
+  "tasks close T-n,...": "T-12,T-13", "commit or check": "a1b2c3d", url: "http://127.0.0.1:8080/", ref: "@e1", profile: "coder", version: "3.20.0", remote: "noc-1", node: "noc-1", local: "3000", "remote-port": "3000", h: "localhost",
   "0-1": "0.5", file: "./ding.mp3", "event|sound": "confirm", "sound|off": "system:Glass", "sounds set event": "confirm", "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
 const ESSENTIAL: Record<string, string[]> = {
-  "budget set": ["--daily"], "roles edit": ["--tier"], "agents create": ["--description"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "market fire": ["--yes"], "brain search": [],
+  "budget set": ["--daily"], "roles edit": ["--tier"], "agents create": ["--description"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "market fire": ["--yes"], "brain search": [], "tasks close": ["--evidence"],
 };
 /** Yes/no flags where an example says no: copied as it is, it must not claim a riskier action than it is. */
 const CAREFUL_NO = ["--outside-project", "--secrets"];

@@ -1,0 +1,54 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import { cleanText } from "./tasks.owner.ts";
+import { applyStep, getTask } from "./tasks.store.ts";
+import type { TasksHost } from "./tasks.sync.ts";
+import { OPEN_STATUSES, taskRef, type Task } from "./tasks.types.ts";
+import type { TasksVerbs } from "./tasks.verbs.types.ts";
+
+// `tasks.close`: a manager closes open tasks of its own project as done or cancelled, so merged work does not pile up in
+// Review. Audited, not forbidden: every close is a status row by `manager:<id>` with the reason and evidence on the card;
+// the owner can move any task back from the board. Workers are refused by the policy hook (policy.three.ts), not here.
+
+export const CLOSE_AS = ["done", "cancelled"] as const;
+export const CLOSE_IDS_MAX = 50;
+export const CLOSE_REASON_MAX = 500;
+export const CLOSE_EVIDENCE_MAX = 300;
+
+type Args = TasksVerbs["tasks.close"]["args"];
+
+/** The history `why` of one close: the reason, and the evidence when given. */
+export const closeWhy = (reason: string, evidence: string | null): string => (evidence ? `${reason} (evidence: ${evidence})` : reason);
+
+/** All or nothing: every id is checked first, and one error names each task that can't be closed. */
+export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now: () => number }, a: Args): { tasks: Task[] } {
+  const m = d.host.list().find((x) => x.id === a?.managerId);
+  if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}; only a manager the host runs closes tasks`, 1, "not_found");
+  if (!CLOSE_AS.includes(a.as)) throw new CliError(`as must be ${CLOSE_AS.join(" or ")}`);
+  if (!Array.isArray(a.ids) || a.ids.length < 1 || a.ids.length > CLOSE_IDS_MAX || !a.ids.every((n) => Number.isSafeInteger(n) && n > 0)) {
+    throw new CliError(`ids must be 1 to ${CLOSE_IDS_MAX} task numbers`);
+  }
+  const reason = cleanText(a.reason, "reason", CLOSE_REASON_MAX, true);
+  const evidence = a.evidence === undefined || a.evidence === null || a.evidence === "" ? null : cleanText(a.evidence, "evidence", CLOSE_EVIDENCE_MAX, true);
+  if (a.as === "done" && !evidence) throw new CliError("evidence is required to close as done: the merge commit or the check that passed");
+  const tasks: Task[] = [];
+  const problems: string[] = [];
+  for (const id of [...new Set(a.ids)]) {
+    const t = getTask(d.db, id);
+    if (!t) problems.push(`${taskRef(id)} does not exist`);
+    else if (t.project !== m.projectKey) problems.push(`${taskRef(id)} belongs to another project`);
+    else if (!OPEN_STATUSES.includes(t.status)) problems.push(`${taskRef(id)} is ${t.status} already`);
+    else tasks.push(t);
+  }
+  if (problems.length) throw new CliError(`nothing closed: ${problems.join("; ")}. A manager closes only open tasks of its own project.`, 1, "conflict");
+  const by = `manager:${m.id}`;
+  const at = d.now();
+  const why = closeWhy(reason, evidence);
+  d.db.transaction(() => {
+    for (const t of tasks) {
+      const step = { status: a.as, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: a.as, why, ref: evidence }] };
+      if (!applyStep(d.db, t, step, by, at)) throw new CliError(`nothing closed: ${taskRef(t.id)} changed meanwhile; try again`, 1, "conflict");
+    }
+  }).immediate();
+  return { tasks: tasks.map((t) => getTask(d.db, t.id)!) };
+}
