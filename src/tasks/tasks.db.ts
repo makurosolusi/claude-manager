@@ -82,6 +82,24 @@ function addOriginColumn(db: Database): void {
   if (!cols.some((c) => c.name === "origin")) db.run("ALTER TABLE tasks ADD COLUMN origin TEXT");
 }
 
+/**
+ * Owner requests and research/plan docs on the board: `kind` and `doc` columns on tasks, the owner-message inbox and the doc index.
+ * Added on every open like addOriginColumn, without a version bump, so an older binary still opens the db and ignores them (the
+ * `source` CHECK cannot be widened without rebuilding the table, so requests and docs reuse the existing source values).
+ */
+function addRequestsAndDocs(db: Database): void {
+  const cols = new Set(db.query<{ name: string }, []>("PRAGMA table_info(tasks)").all().map((c) => c.name));
+  for (const c of ["kind", "doc"]) if (!cols.has(c)) db.run(`ALTER TABLE tasks ADD COLUMN ${c} TEXT`);
+  db.run("CREATE INDEX IF NOT EXISTS tasks_doc ON tasks(doc) WHERE doc IS NOT NULL");
+  db.run(`CREATE TABLE IF NOT EXISTS task_inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, manager_id TEXT NOT NULL, project TEXT NOT NULL, cwd TEXT NOT NULL,
+    channel TEXT NOT NULL, msg_uuid TEXT NOT NULL UNIQUE, text TEXT NOT NULL, at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open', task_id INTEGER REFERENCES tasks(id), nudged_at INTEGER, filed_at INTEGER, filed_by TEXT
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS task_inbox_open ON task_inbox(manager_id, state, at)");
+  db.run("CREATE TABLE IF NOT EXISTS task_docs (project TEXT NOT NULL, path TEXT NOT NULL, mtime_ms INTEGER NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL DEFAULT 0, task_id INTEGER, PRIMARY KEY (project, path))");
+}
+
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
@@ -109,6 +127,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       }
       db.run(WORKER_INDEX);
       addOriginColumn(db);
+      addRequestsAndDocs(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

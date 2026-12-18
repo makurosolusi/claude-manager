@@ -51,6 +51,34 @@ export interface Task {
   doneAt: number | null;
   /** The Telegram chat it was promised in (made during a Telegram-followed turn); its completion is sent there. */
   origin?: ChannelOrigin | null;
+  /** Request, research, plan or step; null for a plain task. */
+  kind?: TaskKind | null;
+  /** The repo-relative doc path a research/plan/step row is indexed from (a step adds `#<key>`). */
+  doc?: string | null;
+}
+
+/** What a task is: null = a plain task, else an owner request, a research or plan document, or a plan step. */
+export type TaskKind = "request" | "research" | "plan" | "step";
+
+/** Where an owner request stands: `open` until the manager files it. */
+export type InboxState = "open" | "filed" | "merged" | "question" | "dropped";
+export type InboxChannel = "web" | "telegram" | "backfill";
+
+/** One owner message waiting to be filed (task_inbox). Not a board card. */
+export interface InboxItem {
+  id: number;
+  managerId: string;
+  project: string;
+  cwd: string;
+  channel: InboxChannel;
+  msgUuid: string;
+  text: string;
+  at: number;
+  state: InboxState;
+  taskId: number | null;
+  nudgedAt: number | null;
+  filedAt: number | null;
+  filedBy: string | null;
 }
 
 /** A run's verification snapshot (task_runs.evidence), refreshed while the run is open and frozen at done: verify records are swept after 7 days. */
@@ -103,6 +131,8 @@ export interface TaskListItem extends Task {
   runs: number;
   tokens: number | null;
   subtasks: number;
+  /** Of the subtasks, how many are done (plan progress). */
+  subtasksDone: number;
   /** The runs' worker agent ids (host side); empty when one of them also ran another task. The dashboard API swaps them for `costUsd`. */
   agentIds?: string[];
   /** USD of every request of the task's runs, from the usage pricing; null when a run is unpriced or not ingested yet. */
@@ -195,6 +225,20 @@ export const LINK_BRIEF_CHARS = 300;
 /** A Review task older than this shows "merge not detected". */
 export const REVIEW_STALE_MS = 24 * 60 * 60 * 1000;
 export const TASKS_TICK_MS = 10_000;
+/** A request title must be a standalone line of this many characters. */
+export const REQUEST_TITLE_MIN = 12;
+export const REQUEST_TITLE_MAX = 120;
+/** An inbox row still unfiled after this gets one nudge to its manager. */
+export const REQUEST_NUDGE_MS = 10 * 60_000;
+/** Filed inbox rows older than this are pruned. */
+export const INBOX_KEEP_MS = 30 * 24 * 60 * 60_000;
+/** Longest owner message kept in the inbox. */
+export const INBOX_TEXT_MAX = 2000;
+/** The docs index reads at most this many files per project, each up to DOC_BYTES_MAX. */
+export const DOC_FILES_MAX = 200;
+export const DOC_BYTES_MAX = 256 * 1024;
+/** The docs index runs on every this-many-th tick. */
+export const DOC_INDEX_EVERY = 3;
 
 /** `T-<id>`, the id people see. */
 export const taskRef = (id: number): string => `T-${id}`;

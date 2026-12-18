@@ -13,6 +13,7 @@ function meta(item: BrainItem): string {
   if (item.pinned) parts.push("pin");
   if (item.by) parts.push(`by:${item.by}`);
   if (item.ver) parts.push("ver:y");
+  if (item.cont) parts.push(`cont:${item.cont}`);
   for (const r of item.refs ?? []) parts.push(`ref:${r.p}@${r.h}`);
   return parts.join(" ");
 }
@@ -38,6 +39,7 @@ function parseMeta(raw: string | undefined): Partial<BrainItem> {
     else if (tok.startsWith("ses:")) m.session = tok.slice(4);
     else if (tok.startsWith("by:")) m.by = tok.slice(3);
     else if (tok === "ver:y") m.ver = true;
+    else if (/^cont:b\d+$/.test(tok)) m.cont = tok.slice(5);
     else if (tok.startsWith("ref:") && tok.lastIndexOf("@") > 4) m.refs = [...(m.refs ?? []), { p: tok.slice(4, tok.lastIndexOf("@")), h: tok.slice(tok.lastIndexOf("@") + 1) }];
   }
   return m;
@@ -73,6 +75,7 @@ export function parseBrain(text: string): Brain {
     if (m.pinned) item.pinned = true;
     if (m.by) item.by = m.by;
     if (m.ver) item.ver = true;
+    if (m.cont) item.cont = m.cont;
     if (m.refs) item.refs = m.refs;
     if (item.id) seen.add(item.id);
     else pending.push(item);

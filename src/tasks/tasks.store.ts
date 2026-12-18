@@ -14,7 +14,7 @@ type Row = Record<string, any>; // sqlite rows, mapped by rowTask/rowRun below
 const TASK_COLS = `t.id, t.parent_id AS parentId, t.project, t.cwd, t.manager_id AS managerId, t.scope, t.title, t.body, t.status, t.why,
   t.priority, t.source, t.ext_id AS extId, t.assignee_name AS assigneeName, t.assignee_role AS assigneeRole, t.assignee_model AS assigneeModel,
   t.est_min AS estMin, t.est_tokens AS estTokens, t.branch, t.unverified, t.created_at AS createdAt, t.updated_at AS updatedAt,
-  t.started_at AS startedAt, t.done_at AS doneAt, t.origin`;
+  t.started_at AS startedAt, t.done_at AS doneAt, t.origin, t.kind, t.doc`;
 const RUN_COLS = `manager_id AS managerId, run_key AS runKey, task_id AS taskId, agent_id AS agentId, name, role, model, wstatus, link, rid,
   outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens`;
 const HIST_COLS = "id, task_id AS taskId, at, by, kind, field, old, new, why, ref";
@@ -24,7 +24,7 @@ const rowRun = (r: Row): TaskRun => ({ ...r, commits: JSON.parse(r.commits), evi
 
 /** Fields a new task needs; the rest default (status todo, priority 2). */
 export type NewTask = Pick<Task, "project" | "cwd" | "title" | "source"> & Partial<Pick<Task,
-  "parentId" | "managerId" | "scope" | "body" | "status" | "why" | "priority" | "extId" | "assigneeName" | "assigneeRole" | "assigneeModel" | "estMin" | "branch">>;
+  "parentId" | "managerId" | "scope" | "body" | "status" | "why" | "priority" | "extId" | "assigneeName" | "assigneeRole" | "assigneeModel" | "estMin" | "branch" | "kind" | "doc">>;
 /** Fields `updateFields` may change, each with its own history row. */
 export type TaskPatch = Partial<Pick<Task, "parentId" | "title" | "body" | "priority" | "extId" | "assigneeName" | "assigneeRole" | "assigneeModel" | "estMin" | "branch">>;
 const PATCH_COLS: Record<keyof TaskPatch, string> = {
@@ -60,11 +60,11 @@ export function upsertTask(db: Database, t: NewTask, by: string, at: number): { 
     const had = t.extId == null ? null : findByExt(db, t.source, t.scope ?? t.project, t.extId);
     if (had) return { task: had, created: false };
     const ins = db.query<{ id: number }, SQLQueryBindings[]>(`INSERT INTO tasks (parent_id, project, cwd, manager_id, scope, title, body, status, why, priority,
-      source, ext_id, assignee_name, assignee_role, assignee_model, est_min, branch, created_at, updated_at, started_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source, scope, ext_id) WHERE ext_id IS NOT NULL DO NOTHING RETURNING id`)
+      source, ext_id, assignee_name, assignee_role, assignee_model, est_min, branch, created_at, updated_at, started_at, kind, doc)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source, scope, ext_id) WHERE ext_id IS NOT NULL DO NOTHING RETURNING id`)
       .get(t.parentId ?? null, t.project, t.cwd, t.managerId ?? null, t.scope ?? t.project, t.title, t.body ?? "", status, t.why ?? null, t.priority ?? 2,
         t.source, t.extId ?? null, t.assigneeName ?? null, t.assigneeRole ?? null, t.assigneeModel ?? null, t.estMin ?? null, t.branch ?? null,
-        at, at, status === "in_progress" ? at : null);
+        at, at, status === "in_progress" ? at : null, t.kind ?? null, t.doc ?? null);
     if (!ins) return { task: findByExt(db, t.source, t.scope ?? t.project, t.extId!)!, created: false };
     addHistory(db, ins.id, { kind: "created", new: status, why: t.why ?? null }, by, at);
     return { task: getTask(db, ins.id)!, created: true };
@@ -148,9 +148,9 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);
   const keyset = cur ? " AND (t.updated_at < ? OR (t.updated_at = ? AND t.id < ?))" : "";
   const rows = db.query<Row, SQLQueryBindings[]>(`WITH page AS (SELECT ${TASK_COLS} FROM tasks t WHERE ${f.sql}${keyset} ORDER BY t.updated_at DESC, t.id DESC LIMIT ?)
-    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, r.agents, COALESCE(s.n, 0) AS subtasks FROM page p
+    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, r.agents, COALESCE(s.n, 0) AS subtasks, COALESCE(s.done, 0) AS subtasksDone FROM page p
     LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens, group_concat(agent_id) AS agents FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
-    LEFT JOIN (SELECT parent_id, COUNT(*) AS n FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
+    LEFT JOIN (SELECT parent_id, COUNT(*) AS n, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
     ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
   const shared = sharedAgents(db, rows.slice(0, limit).flatMap((r) => (r.agents ? String(r.agents).split(",") : [])));
   // A worker that ran on several tasks: its requests cannot be split between them, so none of them gets its agent ids (no $).

@@ -12,7 +12,7 @@ const NOW = 100 * REVIEW_STALE_MS;
 const item = (id: number, over: Partial<TaskListItem> = {}): TaskListItem => ({
   id, parentId: null, project: "/p", cwd: "/p", managerId: "m1", scope: "m1:0", title: `Task ${id}`, body: "", status: "todo", why: null, priority: 2, source: "manager", extId: null,
   assigneeName: null, assigneeRole: null, assigneeModel: null, estMin: null, estTokens: null, branch: null, unverified: false, createdAt: 0, updatedAt: NOW - 60_000, startedAt: null, doneAt: null,
-  runs: 0, tokens: null, subtasks: 0, ...over,
+  runs: 0, tokens: null, subtasks: 0, subtasksDone: 0, ...over,
 });
 const href = (id: number) => `#/workspace?view=tasks&task=T-${id}`;
 const render = (el: React.ReactElement) => renderToStaticMarkup(el);

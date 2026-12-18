@@ -25,7 +25,7 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(TASKS_SCHEMA_VERSION);
     const tables = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task%' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(["task_brain", "task_cursors", "task_history", "task_runs", "tasks"]);
+    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_inbox", "task_runs", "tasks"]);
     expect(b.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 });
     const runCols = b.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all().map((c) => c.name);
     expect(runCols).toContain("evidence");
@@ -49,6 +49,32 @@ describe("openTasksDb", () => {
     expect(indexes(c).filter((n) => n === "task_runs_agent")).toHaveLength(1);
     const plan = c.query<{ detail: string }, []>("EXPLAIN QUERY PLAN SELECT agent_id FROM task_runs WHERE agent_id IN ('a','b') GROUP BY agent_id HAVING COUNT(DISTINCT task_id) > 1").all();
     expect(plan.map((p) => p.detail).join(" | ")).toContain("task_runs_agent");
+    c.close();
+  });
+
+  test("an old db gains the kind/doc columns and the inbox and doc tables; opening again changes nothing", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    const id = insertTask(a);
+    // What a db from before the request/doc support looks like: no kind/doc columns, no inbox tables.
+    a.run("DROP INDEX tasks_doc");
+    a.run("ALTER TABLE tasks DROP COLUMN kind");
+    a.run("ALTER TABLE tasks DROP COLUMN doc");
+    a.run("DROP TABLE task_inbox");
+    a.run("DROP TABLE task_docs");
+    a.close();
+    const schema = (db: Database) => db.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE name IN ('tasks','task_inbox','task_docs','tasks_doc','task_inbox_open') ORDER BY name").all().map((r) => r.sql);
+    const b = openTasksDb(path);
+    expect(b.query<{ name: string }, []>("PRAGMA table_info(tasks)").all().map((c) => c.name)).toEqual(expect.arrayContaining(["kind", "doc"]));
+    expect(b.query("SELECT kind, doc FROM tasks WHERE id = ?").get(id)).toEqual({ kind: null, doc: null });
+    expect(b.query("SELECT COUNT(*) AS n FROM task_inbox").get()).toEqual({ n: 0 });
+    expect(b.query("SELECT COUNT(*) AS n FROM task_docs").get()).toEqual({ n: 0 });
+    const first = schema(b);
+    expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    b.close();
+    const c = openTasksDb(path);
+    expect(schema(c)).toEqual(first);
+    expect(c.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
     c.close();
   });
 

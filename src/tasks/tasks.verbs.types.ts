@@ -1,4 +1,4 @@
-import type { Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
+import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 
 /** Filters and keyset cursor of `tasks.list`; `agent` matches the assignee name or role, `q` the title. */
 export interface TasksListArgs {
@@ -28,4 +28,14 @@ export interface TasksVerbs {
   /** `since` in epoch ms. */
   "tasks.analytics": { args: { since: number; project?: string }; result: TaskAnalytics };
   "tasks.digest": { args: Record<string, never>; result: TaskDigest };
+  /** An owner message becomes an inbox row, unless it is a question, an acknowledgement or a slash command, or its `uuid` is known. */
+  "tasks.capture": { args: { managerId: string; uuid: string; text: string; channel: InboxChannel; question?: boolean }; result: { captured: boolean; id?: number } };
+  "tasks.inbox": { args: { managerId?: string; project?: string; limit?: number }; result: { items: InboxItem[] } };
+  /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
+  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
+  /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */
+  "tasks.doc.new": { args: { cwd: string; kind: "research" | "plan"; title: string }; result: { path: string; task: Task } };
+  /** Creates the plan file of a research card and marks the research promoted. */
+  "tasks.doc.promote": { args: { id: number }; result: { task: Task } };
+  "tasks.doc.close": { args: { id: number; reason: string }; result: { task: Task } };
 }

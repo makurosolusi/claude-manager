@@ -15,7 +15,10 @@ import { writeOpenSnapshot } from "./tasks.open.ts";
 import { sweepMergedReview } from "./tasks.sweep.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
 import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
-import { DIGEST_OPEN_MAX, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
+import { indexDocs } from "./tasks.docs.ts";
+import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
+import { capture, fileRows, listInbox, nudgeInbox, pruneInbox } from "./tasks.inbox.ts";
+import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The task system inside the host (plan §1, §9): one ticker every TASKS_TICK_MS folds the managers' TaskCreate/TaskUpdate calls,
@@ -100,6 +103,8 @@ export async function sumTokens(path: string): Promise<number | null> {
 
 /** What the open-tasks snapshot last said, per database, so an unchanged snapshot is not rewritten. */
 const openWritten = new WeakMap<Database, string>();
+/** Ticks run per database, so the docs index runs on every DOC_INDEX_EVERY-th one. */
+const ticks = new WeakMap<Database, number>();
 
 /** One tick: each manager's mirror and runs, removed managers, Review completion, brains, then at most one token sum. */
 export async function tasksTick(s: SyncCtx): Promise<void> {
@@ -117,6 +122,15 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   await step("review check", () => syncReview(s));
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
+  await step("inbox nudges", async () => {
+    await nudgeInbox(s.db, s.host, new Set(managers.map((m) => m.id)), s.now(), s.log);
+    pruneInbox(s.db, s.now(), s.log);
+  });
+  const n = (ticks.get(s.db) ?? 0) + 1;
+  ticks.set(s.db, n);
+  if (n % DOC_INDEX_EVERY === 1) {
+    for (const m of new Map(managers.map((x) => [x.projectKey, x.cwd]))) await step(`docs of ${m[0]}`, async () => void indexDocs(s.db, m[0], m[1], s.now(), s.log));
+  }
   await step("open tasks snapshot", async () => void openWritten.set(s.db, writeOpenSnapshot(s.db, openWritten.get(s.db) ?? null)));
   const job = s.db.query<{ managerId: string; runKey: string; path: string }, []>(`SELECT manager_id AS managerId, run_key AS runKey, transcript AS path
     FROM task_runs WHERE tokens IS NULL AND transcript IS NOT NULL AND ended_at IS NOT NULL ORDER BY ended_at LIMIT 1`).get();
@@ -134,7 +148,8 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
   return a;
 };
 
-const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest"] as const satisfies readonly (keyof TasksVerbs)[];
+const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
+  "tasks.capture", "tasks.inbox", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close"] as const satisfies readonly (keyof TasksVerbs)[];
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
 const UNAVAILABLE = 503;
 
@@ -197,6 +212,18 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       return { at: now(), counts: page.counts, open: page.items.map(({ id, title, status, priority, project, managerId, assigneeName, why, updatedAt }) =>
         ({ id, title, status, priority, project, managerId, assigneeName, why, updatedAt })) };
     },
+    "tasks.capture": (a) => {
+      const m = d.reg.list().find((x) => x.id === a?.managerId);
+      if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}`, 1, "not_found");
+      if (typeof a.uuid !== "string" || !a.uuid || typeof a.text !== "string") throw new CliError("uuid and text must be strings");
+      if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
+      return capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid: a.uuid, text: a.text, channel: a.channel, question: a.question === true }, now());
+    },
+    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}) }) }),
+    "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}) }, a),
+    "tasks.doc.new": (a) => docNew(db, a, now(), d.log),
+    "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
+    "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
   return { handlers: verbs as HostHandlers, dispose: () => clearInterval(timer), db, tick };

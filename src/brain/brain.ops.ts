@@ -29,6 +29,7 @@ const badMeta = (i: BrainItem): string | null =>
   : i.session !== undefined && !/^[A-Za-z0-9_-]{1,8}$/.test(i.session) ? "bad session"
   : i.by !== undefined && !BY_RE.test(i.by) ? "bad by"
   : badRefs(i.refs) ? "bad refs"
+  : i.cont !== undefined && !/^b\d+$/.test(String(i.cont)) ? "bad cont"
   : null;
 /** Role/model tags and ref paths must survive the one-line comment: no spaces, `@` or comment markers. */
 export const BY_RE = /^[A-Za-z0-9:_.-]{1,40}$/;
@@ -73,10 +74,13 @@ function roll(b: Brain, section: BrainSectionId, index: number, run: Run): Brain
 }
 
 /** Adds note pieces to a section (a repeat of a note there is merged into it); returns the inverse ops. */
-function addPieces(b: Brain, section: BrainSectionId, texts: string[], base: Omit<BrainItem, "id" | "text">, run: Run): BrainOp[] {
+function addPieces(b: Brain, section: BrainSectionId, texts: string[], base: Omit<BrainItem, "id" | "text">, run: Run, firstId?: string): BrainOp[] {
   const list = b.sections[section];
+  let first = firstId; // an update passes the id of the item that keeps the note's first piece
   return texts.reduce<BrainOp[]>((inverse, text, i) => {
-    const item: BrainItem = { id: `b${++b.seq}`, text, ...base };
+    // Pieces after the first are continuations of one note: the marker keeps them from becoming task cards of their own.
+    const item: BrainItem = { id: `b${++b.seq}`, text, ...base, ...(first ? { cont: first } : {}) };
+    first ??= item.id;
     run.fresh.add(item.id);
     list.push(item);
     const back = i < LIVE_PIECES_MAX ? [] : [roll(b, section, list.length - 1, run)];
@@ -138,7 +142,7 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if (!owner) delete hit.item.ver; // new text, not the checked one
     Object.assign(hit.item, { text: first, ...stamp });
     run.fresh.add(op.id);
-    return [...addPieces(b, hit.section, more, stamp, run), before];
+    return [...addPieces(b, hit.section, more, stamp, run, hit.item.id), before];
   }
   if (op.op === "done" && hit.section !== "tasks") return "done applies to tasks only";
   if (op.op !== "done" && op.op !== "remove") return "unknown op";
