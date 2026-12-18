@@ -52,11 +52,12 @@ export function createAutoLinker(d: AutoLinkDeps): AutoLinker {
   const failures = new Map<string, number>();
   let running = false;
 
-  /** Links one node; returns why it is left alone (null: linked, now or before). */
+  /** Links one node; returns why it is left alone (null: linked as the owner's device, now or before). */
   async function linkOne(db: ReturnType<typeof openPeersDb>, ctx: PeersCtx, alias: string): Promise<string | null> {
     const id = (await remoteJson(ssh, alias, ["peers", "whoami", "--json"])).deviceId;
     if (typeof id !== "string" || !DEVICE_ID.test(id)) throw new Error("did not report a device id");
-    if (getContact(db, id)) return null;
+    const known = getContact(db, id);
+    if (known) return known.trust === "mine" ? null : "already linked as a friend, not as your device";
     if (wasUnlinked(db, id)) return "you unlinked it"; // the owner wants it left alone
     const link = (await remoteJson(ssh, alias, ["peers", "invite", "--mine", "--json"])).link;
     if (typeof link !== "string") throw new Error("did not make an invite");

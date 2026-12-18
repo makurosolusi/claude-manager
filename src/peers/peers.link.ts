@@ -75,14 +75,19 @@ export function cancelInvite(db: Database, inviteId: string): void {
 /** True (after removing the relay link the join created) when `inviteId` was cancelled here. */
 export async function refuseCancelledJoin(ctx: PeersCtx, db: Database, from: string, inviteId: unknown): Promise<boolean> {
   if (typeof inviteId !== "string" || db.query("SELECT 1 FROM meta WHERE key = ?").get(cancelledKey(inviteId)) === null) return false;
+  await dropRelayLink(ctx, from, "a cancelled invite");
+  markUnlinked(db, from);
+  return true;
+}
+
+/** Removes the relay link a refused join made (`why` names the refusal in the log). Never throws. */
+export async function dropRelayLink(ctx: PeersCtx, from: string, why: string): Promise<void> {
   try {
     await tellRelay(ctx, "DELETE", `/links/${from}`, [200, 404]);
   } catch (err) {
-    // The friend is refused here either way (no contact, no invite); a refusing relay must not leave the batch unacknowledged.
-    ctx.log?.(`peers: could not remove the relay link of ${from} after a cancelled invite: ${(err as Error).message}`);
+    // The device is refused here either way (no contact); a refusing relay must not leave the batch unacknowledged.
+    ctx.log?.(`peers: could not remove the relay link of ${from} after ${why}: ${(err as Error).message}`);
   }
-  markUnlinked(db, from);
-  return true;
 }
 
 /**

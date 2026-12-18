@@ -19,6 +19,8 @@ import type { Identity } from "./peers.types.ts";
 export const ROSTER_MAX = 64;
 /** A device asked to join by an intro tries that inviter again no sooner than this (a forwarder cannot make it spin). */
 export const JOIN_GAP_MS = 10 * 60_000;
+/** A roster is read only when its time is this close to ours (clocks drift; an old roster replayed by the relay is refused). */
+export const ROSTER_SKEW_MS = 15 * 60_000;
 const DEVICE_ID = /^[0-9A-HJKMNP-TV-Z]{16}$/;
 
 /** Inviter side, one per target X: the open mesh invite bound to X and the device it was sent through. */
@@ -27,13 +29,16 @@ const inviteKey = (x: string): string => `mesh:${x}`;
 const forwardKey = (from: string, x: string): string => `mesh-fwd:${from}:${x}`;
 /** Target side, one per inviter: when an intro from it may be tried again. */
 const joinKey = (inviter: string): string => `mesh-join:${inviter}`;
+/** Receiver side, one per own device: the time of the last roster read from it. */
+const rosterKey = (from: string): string => `mesh-roster:${from}`;
 
 interface MeshInvite { invite: string; for: string; via: string; until: number }
 
 const isOwn = (c: Contact | null): c is Contact => c !== null && c.trust === "mine" && c.state === "active" && !c.blocked;
 const rosterText = (from: string, to: string, at: number, ids: string[]): string => `v1|roster|${from}|${to}|${at}|${ids.join(",")}`;
 const setMeta = (db: Database, key: string, value: string): void => void db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, value);
-const metaUntil = (db: Database, key: string): number => Number((db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? 0);
+const hasMeta = (db: Database, key: string): boolean => db.query("SELECT 1 FROM meta WHERE key = ?").get(key) !== null;
+const metaUntil =(db: Database, key: string): number => Number((db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? 0);
 
 function meshInvites(db: Database): MeshInvite[] {
   const rows = db.query("SELECT value FROM meta WHERE key LIKE 'mesh:%'").all() as { value: string }[];
@@ -74,15 +79,23 @@ export async function sendRosters(ctx: PeersCtx, db: Database): Promise<number> 
 async function onRoster(ctx: PeersCtx, db: Database, me: Identity, from: Contact, msg: Record<string, unknown>): Promise<void> {
   const ids = msg.ids;
   if (!Array.isArray(ids) || ids.length > ROSTER_MAX || !ids.every((x) => typeof x === "string" && DEVICE_ID.test(x))) return;
-  if (typeof msg.sig !== "string" || !(await verify(from.signPub, rosterText(from.deviceId, me.deviceId, Number(msg.at), ids as string[]), msg.sig))) return;
+  const at = Number(msg.at);
+  if (!Number.isSafeInteger(at) || typeof msg.sig !== "string" || !(await verify(from.signPub, rosterText(from.deviceId, me.deviceId, at, ids as string[]), msg.sig))) return;
+  // A replayed roster (an old one, or one already read) is not read again: fresh within ROSTER_SKEW_MS, and newer than the last.
+  if (Math.abs(Date.now() - at) > ROSTER_SKEW_MS || at <= metaUntil(db, rosterKey(from.deviceId))) return;
+  setMeta(db, rosterKey(from.deviceId), String(at));
   expireMesh(db);
   for (const x of ids as string[]) {
     if (x === me.deviceId || x === from.deviceId || me.deviceId > x) continue; // the larger id of a pair waits for the smaller one's invite
-    if (getContact(db, x) || wasUnlinked(db, x) || metaUntil(db, inviteKey(x)) !== 0) continue; // linked (any trust), unlinked by the owner, or invited already
-    const { link, expiresAt } = await createInvite(ctx, db, "mine");
-    const invite = (db.query("SELECT id FROM invites WHERE secret = ?").get(parseLink(link)!.secret) as { id: string }).id;
-    setMeta(db, inviteKey(x), JSON.stringify({ invite, for: x, via: from.deviceId, until: expiresAt } satisfies MeshInvite));
-    await sendTo(ctx, db, from.deviceId, JSON.stringify({ v: 1, k: "intro", for: x, link }));
+    if (getContact(db, x) || wasUnlinked(db, x) || hasMeta(db, inviteKey(x))) continue; // linked (any trust), unlinked by the owner, or invited already
+    try {
+      const { link, expiresAt } = await createInvite(ctx, db, "mine");
+      const invite = (db.query("SELECT id FROM invites WHERE secret = ?").get(parseLink(link)!.secret) as { id: string }).id;
+      setMeta(db, inviteKey(x), JSON.stringify({ invite, for: x, via: from.deviceId, until: expiresAt } satisfies MeshInvite));
+      await sendTo(ctx, db, from.deviceId, JSON.stringify({ v: 1, k: "intro", for: x, link }));
+    } catch (err) {
+      ctx.log?.(`peers: could not invite your device ${x} through ${from.name}: ${(err as Error).message}`); // the next id is still tried
+    }
   }
 }
 

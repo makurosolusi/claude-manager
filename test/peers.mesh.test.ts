@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { getContact, listContacts } from "../src/peers/peers.contacts.ts";
+import { getContact, listContacts, saveContact, setBlocked } from "../src/peers/peers.contacts.ts";
 import { sign } from "../src/peers/peers.crypto.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
-import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
+import { createInvite, INVITE_TTL_MS, joinLink } from "../src/peers/peers.invite.ts";
 import { acceptDevice, unlinkDevice } from "../src/peers/peers.link.ts";
-import { sendRosters } from "../src/peers/peers.mesh.ts";
+import { expireMesh, ROSTER_SKEW_MS, sendRosters } from "../src/peers/peers.mesh.ts";
 import { sendTo } from "../src/peers/peers.send.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
 
@@ -81,6 +81,104 @@ describe("own devices link through a device they share", () => {
     await pollOnce({ ...lo.ctx, log: (l) => logs.push(l) }, lo.db);
     expect(getContact(lo.db, stranger.id)).toBeNull();
     expect(logs.join("\n")).toContain("made for another of your devices");
+    const links = relay.server.db.query("SELECT a, b FROM peer_link").all() as { a: string; b: string }[];
+    expect(links.filter((l) => l.a === stranger.id || l.b === stranger.id)).toEqual([]); // the relay link the stranger's accept made is removed
+  });
+
+  test("an expired mesh invite is dropped, and the pair may be invited afresh", async () => {
+    const { b, lo, hi } = await chain();
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now()));
+    await pollOnce(lo.ctx, lo.db);
+    const old = lo.db.query("SELECT id, secret FROM invites WHERE used_at IS NULL").get() as { id: string; secret: string };
+    expireMesh(lo.db, Date.now() + INVITE_TTL_MS + 1);
+    expect(lo.db.query("SELECT 1 FROM invites WHERE id = ?").get(old.id)).toBeNull();
+    await joinLink(hi.ctx, hi.db, `cm-link:${lo.id}-${old.secret}`, { mine: true }); // the relay still holds it; this device no longer does
+    await pollOnce(lo.ctx, lo.db);
+    expect(getContact(lo.db, hi.id)).toBeNull();
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now() + 1));
+    await pollOnce(lo.ctx, lo.db);
+    expect(count(lo, "SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL")).toBe(1);
+  });
+});
+
+/** A roster `from` sends `to`, signed over `signedTo` (the real receiver unless a forgery is wanted). */
+async function roster(from: Dev, to: Dev, ids: string[], at: number, signedTo = to.id): Promise<string> {
+  const sig = await sign(await ensureIdentity(from.dir), `v1|roster|${from.id}|${signedTo}|${at}|${ids.join(",")}`);
+  return JSON.stringify({ v: 1, k: "roster", at, ids, sig });
+}
+
+describe("rosters are refused when forged or replayed", () => {
+  test("a roster whose signature does not hold makes no invite", async () => {
+    const { b, lo, hi } = await chain();
+    const before = invites(lo);
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now(), b.id)); // signed for another receiver
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before);
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now() + 1)); // the same, signed right
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before + 1);
+  });
+
+  test("a replayed or stale roster makes no new invite", async () => {
+    const { b, lo, hi } = await chain();
+    const before = invites(lo);
+    const at = Date.now();
+    const text = await roster(b, lo, [hi.id], at);
+    await sendTo(b.ctx, b.db, lo.id, text);
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before + 1);
+    expireMesh(lo.db, Date.now() + INVITE_TTL_MS + 1); // the invite is gone: only the replay check stands in the way now
+    expect(invites(lo)).toBe(before);
+    await sendTo(b.ctx, b.db, lo.id, text); // the same roster again
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before);
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now() - ROSTER_SKEW_MS - 60_000)); // old, but never read
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now() + ROSTER_SKEW_MS + 60_000)); // from the future
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before);
+    await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], at + 1)); // a fresh one is read
+    await pollOnce(lo.ctx, lo.db);
+    expect(invites(lo)).toBe(before + 1);
+  });
+});
+
+/** Stores `other` on `d` as a friend in `kind`: active, pending, or blocked. */
+async function knownAs(d: Dev, other: Dev, kind: "friend" | "pending" | "blocked"): Promise<void> {
+  const me = await ensureIdentity(other.dir);
+  saveContact(d.db, { deviceId: other.id, name: other.name, signPub: me.signPub, boxPub: me.boxPub, trust: "contact", state: kind === "pending" ? "pending" : "active" });
+  if (kind === "blocked") setBlocked(d.db, other.id, true);
+}
+
+describe("a device known in another trust is never made one of yours", () => {
+  for (const kind of ["friend", "pending", "blocked"] as const) {
+    test(`a ${kind} named in a roster is not invited`, async () => {
+      const { b, lo, hi } = await chain();
+      await knownAs(lo, hi, kind);
+      const before = invites(lo);
+      await sendTo(b.ctx, b.db, lo.id, await roster(b, lo, [hi.id], Date.now()));
+      await pollOnce(lo.ctx, lo.db);
+      expect(invites(lo)).toBe(before);
+    });
+
+    test(`a ${kind} named as the inviter of an intro is not joined`, async () => {
+      const { a, b, c } = await chain();
+      await knownAs(c, a, kind);
+      const link = (await createInvite(a.ctx, a.db, "mine")).link;
+      await sendTo(b.ctx, b.db, c.id, JSON.stringify({ v: 1, k: "intro", for: c.id, inviter: a.id, link }));
+      await pollOnce(c.ctx, c.db);
+      expect(getContact(c.db, a.id)).toMatchObject({ trust: "contact", state: kind === "pending" ? "pending" : "active", blocked: kind === "blocked" });
+      expect((await pollOnce(a.ctx, a.db)).received).toBe(0); // no join answer reached the inviter
+    });
+  }
+
+  test("an intro is never forwarded to a friend", async () => {
+    const { relay, a, b } = await chain();
+    const f = await device("friend", relay.url);
+    await befriend(b, f);
+    const link = (await createInvite(a.ctx, a.db, "mine")).link;
+    await sendTo(a.ctx, a.db, b.id, JSON.stringify({ v: 1, k: "intro", for: f.id, link }));
+    await pollOnce(b.ctx, b.db);
+    expect((await pollOnce(f.ctx, f.db)).received).toBe(0);
   });
 });
 
