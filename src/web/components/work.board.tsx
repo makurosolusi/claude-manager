@@ -8,7 +8,7 @@ import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
 import { WORK_BOARD_ID } from "@/lib/workspace.layout.ts";
 import { shellOfRow } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
@@ -23,8 +23,11 @@ export const DEBT_LABEL: Record<Debt["kind"], string> = {
   unverified: "Unverified", unpushed: "Not pushed", unreleased: "Not released", skipped: "Skipped checks", todo: "TODO left", question: "Waits on you",
 };
 
-/** The Tasks tab, opened on one task (`?view=tasks&task=T-n`). */
-export const taskHref = (stepId: string) => hashHref("/workspace", { view: "tasks", task: stepId });
+/** The Tasks tab, opened on one task (`?view=tasks&task=T-n`), keeping the open project and chat so Back returns to that chat. */
+export const useTaskHref = (): ((stepId: string) => string) => {
+  const link = useTasksLink();
+  return (stepId) => link({ task: stepId });
+};
 
 const Section = ({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-1.5">
@@ -61,14 +64,17 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
 const taskMeta = (s: Step) => [s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ");
 
 /** One task as a link to the Tasks tab: state badge, id, text, owner and why it is blocked. */
-export const StepItem = ({ step: s }: { step: Step }) => (
-  <li className="min-w-0">
-    <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
-      <span className="flex min-w-0 items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone} className="shrink-0">{STATE_LABEL[s.state].label}</ToneBadge><span title={stripTaskId(s.text)} className={`min-w-0 truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
-      {(s.owner || (s.state === "blocked" && s.why)) && <span title={taskMeta(s)} className="truncate pl-1 text-xs text-muted-foreground">{taskMeta(s)}</span>}
-    </a>
-  </li>
-);
+export function StepItem({ step: s }: { step: Step }) {
+  const taskHref = useTaskHref();
+  return (
+    <li className="min-w-0">
+      <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
+        <span className="flex min-w-0 items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone} className="shrink-0">{STATE_LABEL[s.state].label}</ToneBadge><span title={stripTaskId(s.text)} className={`min-w-0 truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
+        {(s.owner || (s.state === "blocked" && s.why)) && <span title={taskMeta(s)} className="truncate pl-1 text-xs text-muted-foreground">{taskMeta(s)}</span>}
+      </a>
+    </li>
+  );
+}
 
 interface Props {
   board: Board | null; loading: boolean; error: string | null; onClose: () => void;
