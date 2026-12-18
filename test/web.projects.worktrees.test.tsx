@@ -82,3 +82,14 @@ test("a worktree whose repo is not listed gets a made-up parent row, never a top
   expect(out).toContain("not opened");
   expect(out).toContain('aria-label="2 worktrees in api, shown"');
 });
+
+test("a chat line puts its title on its own row below the icons and the age, clamped to two lines", () => {
+  const out = html(model({ managers: [{ id: "c1", cwd: "/p/api", status: "working", createdAt: ago(0), lastEventAt: ago(0) } as never], titleOf: () => "Relayed by the manager to the whole team" }), false);
+  const row = out.slice(out.indexOf('data-tree-id="chat:c1"'));
+  expect(row).toContain("flex-col");
+  const icons = row.indexOf('<div class="flex min-w-0 items-center gap-2">');
+  const title = row.indexOf('title="Relayed by the manager to the whole team"');
+  expect(icons).toBeGreaterThan(-1);
+  expect(title).toBeGreaterThan(row.indexOf("</div>", icons)); // after the icon row closes
+  expect(row.slice(title, title + 200)).toContain("line-clamp-2");
+});
