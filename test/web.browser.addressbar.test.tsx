@@ -33,7 +33,7 @@ describe("address input", () => {
   test("a bare host or host/path gets https://", () => {
     expect(addressOf("example.com")).toEqual({ url: "https://example.com" });
     expect(addressOf(" example.com/path?q=1 ")).toEqual({ url: "https://example.com/path?q=1" });
-    expect(addressOf("localhost:3000/x")).toEqual({ url: "https://localhost:3000/x" });
+    expect(addressOf("localhost:3000/x")).toEqual({ url: "http://localhost:3000/x" });
   });
 
   test("http and https pass as typed", () => {

@@ -4,6 +4,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { defaultProfile, readLastProfile, readRecentUrls, rememberStart } from "@/lib/browser.recent.ts";
+import { GOOGLE_HOME, startPageOf } from "@/lib/browser.address.ts";
 import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
 
 /** What starting does, in one line. */
@@ -32,20 +33,21 @@ export interface NewBrowserProps {
 export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart, onCancel }: NewBrowserProps) {
   const [picked, setPicked] = useState(NEW_PROFILE);
   const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(GOOGLE_HOME);
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
     if (!open) return;
     setPicked(defaultProfile(profiles.map((p) => p.name), readLastProfile()));
     setName("");
-    setUrl("");
+    setUrl(GOOGLE_HOME);
     setRecent(readRecentUrls());
   }, [open]);
   const profile = loginTo ?? (picked === NEW_PROFILE ? name.trim() : picked);
   const start = () => {
     if (!profile) return;
-    rememberStart(profile, url);
-    onStart(openRequest(profile, url, loginTo !== null));
+    const page = startPageOf(url);
+    rememberStart(profile, page);
+    onStart(openRequest(profile, page, loginTo !== null));
   };
   const body = (
     <form className="flex flex-col gap-3 text-foreground" onSubmit={(e) => { e.preventDefault(); start(); }}>
@@ -71,7 +73,7 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
       <div className="flex flex-col gap-1">
         <label className="flex flex-col gap-1">
           <span>Start page (optional)</span>
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/login" inputMode="url" autoComplete="off" spellCheck={false} />
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Search Google or type an address" inputMode="url" autoComplete="off" spellCheck={false} />
         </label>
         {recent.length > 0 && (
           <ul aria-label="Recent start pages" className="flex flex-wrap gap-1.5 pt-0.5">
