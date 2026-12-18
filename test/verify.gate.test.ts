@@ -83,6 +83,20 @@ describe("resolutions", () => {
     expect(open(mgr([{ bash: "bun test", out: bunOut(2) }], true))).toEqual([]); // unchecked: nothing to match, any passing check counts
   });
 
+  test("the manager's own check counts: tests over the worker's files, or its preflight / gh run / gh release view", () => {
+    rec({ checks: [{ claim: { kind: "build", text: "build ok" }, verdict: "untraced" }] });
+    expect(open(mgr([{ bash: "bun test", out: bunOut(3) }]))).toEqual(["r-aaaa1111"]); // a test run that says nothing of the worker's work
+    expect(open(mgr([{ bash: "bun test", out: `${bunOut(3)}\nsrc/a.ts` }], true))).toEqual([]);
+    expect(readRecord(KEY, "r-aaaa1111")?.resolved?.how).toBe("check");
+    for (const [i, cmd] of ["bun scripts/preflight.ts", "gh run view 123 --exit-status", "gh release view v3.26.1"].entries()) {
+      rec({ rid: `r-cccc000${i}`, agentId: `cccc000${i}x`, checks: [{ claim: { kind: "build", text: "build ok" }, verdict: "untraced" }] });
+      expect(open(mgr([{ bash: cmd, out: "ok" }]))).toEqual([]);
+      expect(readRecord(KEY, `r-cccc000${i}`)?.resolved?.how).toBe("check");
+    }
+    rec({ rid: "r-dddd0000", agentId: "dddd0000x" });
+    expect(open(mgr([{ bash: "gh run view 9", out: "failed", exit: 1 }]))).toEqual(["r-dddd0000"]); // a failing check clears nothing
+  });
+
   test("regression r-a27a4dc5: a stop beat with no worker transcript (an internal agent typed as the main agent) is never unchecked", () => {
     rec({ need: "none" });
     writeBeat(KEY, "a27a4dc5301e62afe", { v: 1, ts: T0 + 1000, ev: "stop", type: "manager" });

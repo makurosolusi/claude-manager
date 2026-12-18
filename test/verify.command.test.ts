@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { verifyCommand } from "../src/commands/verify.command.ts";
-import { writeRecord } from "../src/verify/verify.store.ts";
+import { openRecords } from "../src/verify/verify.gate.ts";
+import { readRecord, writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -38,6 +39,19 @@ test("list: a manager sees its own reports, the owner's terminal sees every mana
   out = [];
   await verifyCommand.run(["list", "--json"]);
   expect((JSON.parse(out[0]!) as ReportRecord[]).map((r) => r.rid)).toEqual(["r-aaaa1111", "r-bbbb2222"]);
+});
+
+test("ok: clears an open report with the evidence; needs --by me and --evidence; a manager may clear only its own; twice is a conflict", async () => {
+  rec("m1", "r-aaaa1111");
+  rec("m2", "r-bbbb2222");
+  expect(() => verifyCommand.run(["ok", "r-aaaa1111", "--evidence", "bun test: 3 pass"])).toThrow("--by me is required");
+  expect(() => verifyCommand.run(["ok", "r-aaaa1111", "--by", "me"])).toThrow("--evidence");
+  process.env.CLAUDE_MANAGER_HOST_SESSION = "m1";
+  expect(() => verifyCommand.run(["ok", "r-bbbb2222", "--by", "me", "--evidence", "x"])).toThrow(expect.objectContaining({ reason: "not_found" }));
+  await verifyCommand.run(["ok", "r-aaaa1111", "--by", "me", "--evidence", "bun test test/a.test.ts: 3 pass"]);
+  expect(readRecord("m1", "r-aaaa1111")?.resolved).toMatchObject({ how: "manager-ok", ref: "bun test test/a.test.ts: 3 pass" });
+  expect(openRecords("m1", { transcript: null, reply: "" })).toEqual([]);
+  expect(() => verifyCommand.run(["ok", "r-aaaa1111", "--by", "me", "--evidence", "x"])).toThrow("already cleared");
 });
 
 test("show prints the label, each claim with why, the risk and the saved report; an unknown id is not_found", async () => {

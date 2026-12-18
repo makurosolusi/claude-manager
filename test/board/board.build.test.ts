@@ -69,8 +69,10 @@ describe("debt", () => {
 describe("card state", () => {
   const debtGit = { unpushed: 1, noUpstream: false, unreleased: 0, todo: 0 };
   test.each<[string, Partial<BoardInput>, "done" | "done-debt" | "open"]>([
-    ["debt only", { git: debtGit }, "done-debt"],
-    ["debt beats running work", { git: debtGit, workers: [row()] }, "done-debt"],
+    ["internal debt only (unpushed, unreleased, skipped, unverified)", { git: { ...debtGit, unreleased: 4 }, skipped: 2, unverified: [{ rid: "r", text: "t" }] }, "done"],
+    ["internal debt does not hide running work", { git: debtGit, workers: [row()] }, "open"],
+    ["a pending owner approval", { questions: ["waits on you: Bash"] }, "done-debt"],
+    ["an owner ask beats running work", { questions: ["waits on you: Bash"], workers: [row()] }, "done-debt"],
     ["running worker", { workers: [row()] }, "open"],
     ["running shell", { shells: [row({ kind: "shell" })] }, "open"],
     ["unfinished step", { tasks: [task(1, "todo")] }, "open"],
@@ -137,10 +139,16 @@ describe("boardSummary", () => {
   test("a pending question wins", () => {
     expect(boardSummary(buildBoard(input({ questions: ["waits on you: Bash"], workers: [row()] })), false).line).toBe("Waiting on you: Bash");
   });
-  test("done card with debt", () => {
+  test("done card with internal debt stays a plain Done; the board still counts the debt", () => {
     const i = input({ skipped: 1 });
     const b = buildBoard(i);
-    expect(boardSummary({ ...b, card: buildCard(i, b) }, false)).toMatchObject({ line: "Done · 1 debt", card: "done-debt" });
+    const card = buildCard(i, b);
+    expect(card.debt).toEqual([]);
+    expect(boardSummary({ ...b, card }, false)).toMatchObject({ line: "Done · 1 debt", debt: 1, card: "done" });
+  });
+  test("the card carries only the owner's questions", () => {
+    const i = input({ questions: ["waits on you: Bash"], skipped: 1 });
+    expect(buildCard(i, buildBoard(i)).debt).toEqual([{ kind: "question", text: "waits on you: Bash" }]);
   });
   test("stalled from the argument or a row", () => {
     expect(boardSummary(buildBoard(input()), true).stalled).toBe(true);

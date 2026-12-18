@@ -32,19 +32,17 @@ function setup() {
 beforeEach(() => clearGitDebtCache());
 
 describe("Work board: unverified claims stay debt until verified", () => {
-  test("the closing card lists a task closed on an unverified report", async () => {
+  test("a task closed on an unverified report is not on the owner's closing card", async () => {
     const s = setup();
     const { card } = await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never);
-    expect(card.debt.map((d) => d.kind)).toEqual(["unverified"]);
-    expect(card.state).toBe("done-debt");
+    expect(card.debt).toEqual([]);
+    expect(card.state).toBe("done");
   });
 
-  test("after that card, the board's Debt still lists it (and the card still says 1 debt)", async () => {
+  test("after that card, the board's Debt (work overview) still lists it", async () => {
     const s = setup();
-    const { card } = await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never);
+    await s.board.handlers["board.close"]!({ managerId: MID }, undefined as never);
     const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
-    expect(b.card?.debt.length).toBe(card.debt.length);
-    // Fails today: the done task is only read "since the previous card", so Debt shows 0 while the card shows 1.
     expect(b.debt.map((d) => d.kind)).toEqual(["unverified"]);
   });
 });

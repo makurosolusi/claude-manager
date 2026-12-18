@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { modelFamily } from "../verify/verify.risk.ts";
+import { markVerified } from "../verify/verify.ok.ts";
 import { findRecord, listRecords, verifyDir, verifyKeys } from "../verify/verify.store.ts";
 import type { ReportRecord } from "../verify/verify.types.ts";
 import type { Command } from "./command.types.ts";
@@ -12,6 +13,8 @@ const USAGE = `Usage: claude-manager verify <subcommand>
 
   verify list [--open] [--json]   worker reports checked for this manager (every manager from your own terminal), newest first
   verify show <id> [--json]       one report: its label, each claim with its evidence, the risk, and the full report file
+  verify ok <id> --by me --evidence <text>
+                                  record that you checked the report yourself (the command and its result); clears it from the gate
 
 A hook checks each worker's claims (tests, build, fixed, commit) against the worker's own transcript. A report that
 needs the manager's own check stays open until the manager reads the diff, runs the check, gets a review by another
@@ -19,11 +22,12 @@ model, or writes [unverified <id>].
 
 Examples:
   claude-manager verify list --open
-  claude-manager verify list --json`;
+  claude-manager verify list --json
+  claude-manager verify ok r-1a2b3c4d --by me --evidence "bun test test/auth.test.ts: 12 pass"`;
 
 /** Most reports `verify list` prints. */
 export const VERIFY_LIST_MAX = 50;
-const OPTIONS = { open: { type: "boolean", default: false }, json: { type: "boolean", default: false } } as const;
+const OPTIONS = { open: { type: "boolean", default: false }, json: { type: "boolean", default: false }, by: { type: "string" }, evidence: { type: "string" } } as const;
 
 const isOpen = (r: ReportRecord) => r.need === "verify" && !r.resolved;
 const state = (r: ReportRecord) => (r.resolved ? `cleared: ${r.resolved.how}` : isOpen(r) ? "open" : "ok");
@@ -70,6 +74,14 @@ export const verifyCommand: Command = {
     if (sub === "show") {
       if (positionals.length !== 1) throw usageError("verify show", "expected one report id", USAGE);
       return show(positionals[0]!, values.json);
+    }
+    if (sub === "ok") {
+      if (positionals.length !== 1) throw usageError("verify ok", "expected one report id", USAGE);
+      if (values.by !== "me") throw usageError("verify ok", "--by me is required (you vouch for the check)", USAGE);
+      if (!values.evidence?.trim()) throw usageError("verify ok", '--evidence "<command and result>" is required', USAGE);
+      const caller = callerOf();
+      const r = markVerified(positionals[0]!, values.evidence, caller.agent ? (caller.id ?? "") : null);
+      return console.log(`${r.rid} cleared: checked by you (${r.resolved!.ref})`), 0;
     }
     throw usageError("verify", `unknown subcommand "${sub}"`, USAGE);
   },

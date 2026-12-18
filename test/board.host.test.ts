@@ -87,13 +87,14 @@ describe("board.close", () => {
     expect(b.steps[0]?.id).toBe(`T-${t.id}`);
   });
 
-  test("a card with no debt and nothing open is done; an open verify record makes it done-debt", async () => {
+  test("a card with no debt and nothing open is done; an open verify record is board debt, not a card", async () => {
     const s = setup({ working: true });
     s.state.workers = [];
     const noShell = startBoard({ reg: { list: () => [REC(s.cwd)], workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: true, last: "thinking", shells: [] }) }, db: s.db, log: () => {} });
     expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card.state).toBe("done");
     writeRecord(REPORT);
-    expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card).toMatchObject({ state: "done-debt", debt: [{ kind: "unverified", ref: "r-aaaa1111" }] });
+    expect((await noShell.handlers["board.close"]!({ managerId: MID }, undefined as never)).card).toMatchObject({ state: "done", debt: [] });
+    expect((await noShell.handlers.board!({ managerId: MID }, undefined as never)).debt).toMatchObject([{ kind: "unverified", ref: "r-aaaa1111" }]);
   });
 });
 
@@ -172,9 +173,10 @@ describe("turn debt carried over", () => {
     const board = async () => quiet.handlers.board!({ managerId: MID }, undefined as never);
     const first = await close();
     expect(first.done).toEqual(["Ship it"]);
-    expect(first.debt[0]?.text).toBe("Ship it was closed on an unverified report");
-    expect(first.debt.map((d) => d.ref)).toEqual([`T-${t.id}`]);
-    expect((await board()).debt.map((d) => d.ref)).toEqual([`T-${t.id}`]); // carried: the board agrees with the card
+    expect(first.debt).toEqual([]); // internal: not on the owner's card
+    expect(first.internalDebt?.[0]?.text).toBe("Ship it was closed on an unverified report");
+    expect(first.internalDebt?.map((d) => d.ref)).toEqual([`T-${t.id}`]);
+    expect((await board()).debt.map((d) => d.ref)).toEqual([`T-${t.id}`]); // carried: the board keeps it for the work overview
     s.tick(MIN);
     const second = await close();
     expect(second).toMatchObject({ state: "done", done: [], debt: [] }); // not re-listed, a clean close

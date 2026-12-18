@@ -97,7 +97,7 @@ function recordFacts(records: ReportRecord[], linked: Map<string, number>, since
  */
 export function withCarriedDebt(b: Board): Board {
   const seen = new Set(b.debt.map((x) => `${x.kind}:${x.ref ?? ""}`));
-  const carried = (b.card?.debt ?? []).filter((x) => (x.kind === "skipped" || (x.kind === "unverified" && x.ref?.startsWith("T-"))) && !seen.has(`${x.kind}:${x.ref ?? ""}`));
+  const carried = [...(b.card?.debt ?? []), ...(b.card?.internalDebt ?? [])].filter((x) => (x.kind === "skipped" || (x.kind === "unverified" && x.ref?.startsWith("T-"))) && !seen.has(`${x.kind}:${x.ref ?? ""}`));
   return carried.length ? { ...b, debt: [...b.debt, ...carried] } : b;
 }
 

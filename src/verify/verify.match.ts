@@ -18,6 +18,11 @@ export function inClass(e: Evidence, c: CheckClass): boolean {
   return CLASS_RE[c].test(normalizeCommand(e.cmd));
 }
 
+const RELEASE_CHECK_RE = /\b(?:preflight|gh\s+run\s+(?:view|watch|list)|gh\s+release\s+view)\b/;
+
+/** True for a command that checks the release itself: preflight, `gh run view|watch|list`, `gh release view`. */
+export const isReleaseCheck = (e: Evidence): boolean => RELEASE_CHECK_RE.test(normalizeCommand(e.cmd));
+
 /** A pipe, `||` or `;` in the command: its exit code may be another command's (`bun test | tail`, `tsc || true`). */
 export const masksExit = (cmd: string): boolean => /\||;/.test(normalizeCommand(cmd));
 
