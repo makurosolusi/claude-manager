@@ -50,7 +50,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   return (
-    <ScrollFade axis="y" className="min-h-0 flex-1 overscroll-contain">
+    <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
     <nav aria-label="Main" className="py-2">
       {NAV_GROUPS.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
