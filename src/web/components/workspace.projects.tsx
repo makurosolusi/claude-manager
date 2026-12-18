@@ -233,7 +233,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         </div>
       </section>
       {board && <WorkspaceBoard tags={doc.groups} projects={model.flat} now={now} selected={root?.id} editable={editable} onClose={() => setBoard(false)}
-        onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)} />}
+        onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)}
+        onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
       <div id={CHATS_PANEL_ID} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
