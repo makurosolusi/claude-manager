@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BRAIN_BUDGET } from "../src/brain/brain.memory.types.ts";
+import { brainFile } from "../src/brain/brain.paths.ts";
 import { ago, DEVICE_MAP_HEADER, deviceMapBlock, NO_GOAL } from "../src/brain/brain.devicemap.ts";
 import { readBrain, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainSectionId } from "../src/brain/brain.types.ts";
@@ -49,8 +50,11 @@ describe("deviceMapBlock", () => {
     const me = project();
     const old = project();
     const fresh = project();
-    seed(old, {}, "2026-01-01T00:00:00.000Z");
+    const oldKey = seed(old, {}, "2026-01-01T00:00:00.000Z");
     seed(fresh, { goal: ["fresh goal"] });
+    // The map orders by the brain file's mtime, not the `at` above; seeding both in one millisecond ties them, so age `old` explicitly.
+    const past = new Date("2026-01-01T00:00:00.000Z");
+    utimesSync(brainFile(oldKey), past, past);
     const block = deviceMapBlock(me, Date.now());
     expect(block).toContain(`${basename(old)}`);
     expect(block).toContain(`no manager · ${NO_GOAL}`);
