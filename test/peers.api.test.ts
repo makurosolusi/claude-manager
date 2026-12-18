@@ -54,7 +54,7 @@ describe("auth", () => {
     await linkedPair();
     expect((await call(req("GET", "/api/peers"))).status).toBe(403);
     expect((await call(agent("GET", "/api/peers", undefined, T))).status).toBe(403);
-    for (const verb of ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh"]) {
+    for (const verb of ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel"]) {
       expect((await call(agent("POST", `/api/peers/${verb}`, { device: "x", text: "x", name: "x", link: "x", thread: "x", handle: "x", projects: [] }))).status).toBe(403);
     }
     expect(getContact(mine.db, (await ensureIdentity(other.dir)).deviceId)?.blocked).toBe(false);
@@ -111,8 +111,8 @@ describe("the owner away from this computer", () => {
     expect((await lan("GET", "/api/peers")).status).toBe(200);
     expect((await lan("GET", "/api/peers/threads")).status).toBe(200);
     expect((await lan("POST", "/api/peers/refresh")).status).not.toBe(403);
-    for (const verb of ["invite", "join", "block", "unblock", "unlink", "hide"]) {
-      const r = await lan("POST", `/api/peers/${verb}`, { device: otherId, link: "x", projects: [] });
+    for (const verb of ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel"]) {
+      const r = await lan("POST", `/api/peers/${verb}`, { device: otherId, link: "x", projects: [], invite: "x", call: true });
       expect(r).toMatchObject({ status: 403, body: { code: "phone_not_allowed", error: "Inviting and unlinking work on your computer for now." } });
     }
     expect(getContact(mine.db, otherId)).toMatchObject({ blocked: false });
@@ -147,6 +147,39 @@ describe("contacts", () => {
     const c = (r.body.contacts as Record<string, unknown>[])[0]!;
     expect(c).toMatchObject({ deviceId: otherId, tag: otherId.slice(0, 4), name: "phone", trust: "contact", blocked: false, online: true }); // the cached directory just stamped lastSeen
     expect(c.projects).toMatchObject([{ project: "site", managers: [{ status: "working", task: "<b>hi</b>" }] }]);
+  });
+
+  test("a friend request lists as pending with its invite; accept, perms and cancel act on it", async () => {
+    const relay = startRelay();
+    closers.push(relay.close);
+    mine = await makeDevice("laptop", relay.url, dirs);
+    other = await makeDevice("phone", relay.url, dirs);
+    peersApiDeps.ctx = () => mine.ctx;
+    peersApiDeps.managers = () => managers;
+    const open = (await call(req("POST", "/api/peers/invite", {}))).body as { expiresAt: number };
+    const listed = (await call(req("GET", "/api/peers", undefined, T))).body as { invites: { id: string; trust: string; expiresAt: number }[] };
+    expect(listed.invites).toMatchObject([{ trust: "contact", expiresAt: open.expiresAt }]);
+    expect(JSON.stringify(listed.invites)).not.toContain("secret");
+    expect((await call(req("POST", "/api/peers/cancel", {}))).status).toBe(400);
+    expect((await call(req("POST", "/api/peers/cancel", { invite: listed.invites[0]!.id }))).body).toEqual({ cancelled: listed.invites[0]!.id });
+    expect((await call(req("POST", "/api/peers/cancel", { invite: listed.invites[0]!.id }))).status).toBe(404);
+    expect(((await call(req("GET", "/api/peers", undefined, T))).body as { invites: unknown[] }).invites).toEqual([]);
+
+    await joinLink(other.ctx, other.db, (await createInvite(mine.ctx, mine.db)).link);
+    // the friend side is `other`; mine plays the inviter here, so it learns of the join by polling
+    const otherId = (await ensureIdentity(other.dir)).deviceId;
+    await pollOnce(mine.ctx, mine.db);
+    const c = ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as Record<string, unknown>[])[0]!;
+    expect(c).toMatchObject({ deviceId: otherId, state: "pending", via: null, online: false, perms: { directory: false, call: false, projects: [] } });
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId }))).status).toBe(400); // nothing to change
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId, call: "yes" }))).status).toBe(400);
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId, projects: [1] }))).status).toBe(400);
+    const set = await call(req("POST", "/api/peers/perms", { device: otherId, directory: true, projects: ["app"] }));
+    expect(set.body).toMatchObject({ contact: { deviceId: otherId, perms: { directory: true, call: false, projects: ["app"] } } });
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId, call: true }))).body).toMatchObject({ contact: { perms: { directory: true, call: true, projects: ["app"] } } });
+    expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).body).toMatchObject({ contact: { deviceId: otherId, state: "active" } });
+    expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).status).toBe(409);
+    expect(getContact(mine.db, otherId)).toMatchObject({ state: "active", perms: { directory: true, call: true, projects: ["app"] } });
   });
 
   test("block, unblock and unlink change the contact; a missing device is 400", async () => {

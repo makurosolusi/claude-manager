@@ -5,6 +5,8 @@ import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
 import { allEntries, deviceOfHandle, senderLabel, stateManagers } from "../peers/peers.directory.ts";
 import { ensureIdentity } from "../peers/peers.identity.ts";
+import { listOpenInvites } from "../peers/peers.invite.ts";
+import { effectivePerms } from "../peers/peers.perms.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { getThread, listThreads, readThread } from "../peers/peers.thread.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -17,16 +19,17 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // /api/peers: the owner's Contacts page (linked devices, their projects and managers, threads). Every route is the owner's
 // dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
-// unlink or hide while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
+// unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, untrusted }        GET /api/peers/threads         { threads }
 //   GET  /api/peers/threads/:id      { thread, messages, untrusted }
-//   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh}
+//   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
+// Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones.
 
 const PEERS_ROOT = "/api/peers";
-const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh))?$/;
+const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh|accept|perms|cancel))?$/;
 /** The owner verbs, one POST route each (kept in step with ROUTE; control.parity.test.ts reads the words from here). */
-export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh"] as const;
+export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel"] as const;
 /** A device counts as online when the relay saw it this recently. */
 export const ONLINE_MS = 3 * 60_000;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, badGateway: 502, conflict: 409 } as const;
@@ -40,7 +43,7 @@ const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b ===
 /** Whether a paired phone may also invite, join, block, unblock, unlink and hide. The owner has not decided yet: flip this one line to allow it. */
 export const PHONE_MAY_MANAGE = false;
 /** The verbs that change who is linked or what is shared: this computer and the owner's ssh tunnel only, unless PHONE_MAY_MANAGE. */
-const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide"];
+const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel"];
 
 /**
  * Refuses a request that is not the owner's: this computer, a registered ssh tunnel, or a paired device (its cm_device cookie), and never an agent.
@@ -66,11 +69,12 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   };
   const now = Date.now();
   const contacts = listContacts(db).map((c) => ({
-    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen,
-    online: c.lastSeen !== null && now - c.lastSeen < ONLINE_MS && !c.blocked, projects: group(c.deviceId),
+    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: effectivePerms(c), via: c.via,
+    online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < ONLINE_MS && !c.blocked, projects: group(c.deviceId),
   }));
   return Response.json({
     untrusted: true,
+    invites: listOpenInvites(db),
     me: { deviceId: me.deviceId, tag: me.deviceId.slice(0, 4), name: me.name, hidden: me.hiddenProjects, projects: group(me.deviceId) },
     contacts,
   });

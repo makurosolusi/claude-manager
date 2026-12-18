@@ -3,7 +3,9 @@ import { humanSender, openAndSend, postMessage, refreshDirectories, terminalSend
 import type { LocalManager } from "../peers/peers.chat.types.ts";
 import { ensureIdentity, renameDevice, setHiddenProjects } from "../peers/peers.identity.ts";
 import { createInvite, joinLink } from "../peers/peers.invite.ts";
-import { blockDevice, unblockDevice, unlinkDevice } from "../peers/peers.link.ts";
+import type { Contact } from "../peers/peers.contacts.ts";
+import { effectivePerms, type Perms } from "../peers/peers.perms.ts";
+import { acceptDevice, allowDevice, blockDevice, cancelInvite, unblockDevice, unlinkDevice } from "../peers/peers.link.ts";
 import { ctxDir, registerDevice, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { fail } from "./policy.api.ts";
 
@@ -13,6 +15,7 @@ const BAD_REQUEST = 400;
 const CREATED = 201;
 const MAX_HIDDEN = 100;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const summary = (c: Contact) => ({ deviceId: c.deviceId, name: c.name, state: c.state });
 
 /** Rename tells the relay too; a relay that is down only means it learns the name at the next register. */
 async function rename(ctx: PeersCtx, name: string): Promise<Response> {
@@ -26,8 +29,17 @@ async function rename(ctx: PeersCtx, name: string): Promise<Response> {
 }
 
 /** The body fields each verb needs, and the one that carries its main text (default: the device a block, unblock or unlink names). */
-const REQUIRED: Record<string, string[]> = { join: ["link"], name: ["name"], post: ["thread", "text"], open: ["handle", "text"], block: ["device"], unblock: ["device"], unlink: ["device"] };
-const MAIN_FIELD: Record<string, string> = { join: "link", name: "name", post: "text", open: "text" };
+const REQUIRED: Record<string, string[]> = { join: ["link"], name: ["name"], post: ["thread", "text"], open: ["handle", "text"], block: ["device"], unblock: ["device"], unlink: ["device"], accept: ["device"], perms: ["device"], cancel: ["invite"] };
+const MAIN_FIELD: Record<string, string> = { join: "link", name: "name", post: "text", open: "text", cancel: "invite" };
+
+/** The grants a perms body names; null when a field has the wrong type or none is given. */
+function grantsOf(body: Record<string, unknown>): Perms | null {
+  const { directory, call, projects } = body;
+  if ((directory !== undefined && typeof directory !== "boolean") || (call !== undefined && typeof call !== "boolean")) return null;
+  if (projects !== undefined && !(Array.isArray(projects) && projects.every((p) => typeof p === "string"))) return null;
+  const grant: Perms = { ...(directory !== undefined && { directory }), ...(call !== undefined && { call }), ...(projects !== undefined && { projects: (projects as string[]).slice(0, MAX_HIDDEN) }) };
+  return Object.keys(grant).length ? grant : null;
+}
 
 /** Runs one owner verb; `managers` are this device's own (for Call). */
 export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body: Record<string, unknown>, managers: LocalManager[]): Promise<Response> {
@@ -37,6 +49,14 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   if (verb === "invite") return Response.json(await createInvite(ctx, db, body.mine === true ? "mine" : "contact"));
   if (verb === "join") return Response.json({ contact: await joinLink(ctx, db, text, { mine: body.mine === true }) });
   if (verb === "name") return rename(ctx, text);
+  if (verb === "accept") return Response.json({ contact: summary(acceptDevice(db, text)) });
+  if (verb === "cancel") return cancelInvite(db, text), Response.json({ cancelled: text });
+  if (verb === "perms") {
+    const grant = grantsOf(body);
+    if (!grant) return fail(BAD_REQUEST, "give directory (true/false), call (true/false) and/or projects (a list of names)");
+    const c = allowDevice(db, text, grant);
+    return Response.json({ contact: { ...summary(c), perms: effectivePerms(c) } });
+  }
   if (verb === "hide") {
     const list = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === "string").slice(0, MAX_HIDDEN) : null;
     if (!list) return fail(BAD_REQUEST, "projects must be a list of names");
@@ -54,5 +74,5 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   }
   const act = verb === "block" ? blockDevice : verb === "unblock" ? unblockDevice : unlinkDevice;
   const r = await act(ctx, db, text);
-  return Response.json({ contact: { deviceId: r.contact.deviceId, name: r.contact.name }, relay: r.relay });
+  return Response.json({ contact: summary(r.contact), relay: r.relay });
 }

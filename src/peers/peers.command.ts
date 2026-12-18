@@ -8,7 +8,8 @@ import { showId } from "./peers.crypto.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity, renameDevice, setHiddenProjects } from "./peers.identity.ts";
 import { createInvite, joinLink } from "./peers.invite.ts";
-import { blockDevice, unblockDevice, unlinkDevice } from "./peers.link.ts";
+import { acceptDevice, allowDevice, blockDevice, cancelInvite, unblockDevice, unlinkDevice } from "./peers.link.ts";
+import { effectivePerms, type Perms } from "./peers.perms.ts";
 import { registerDevice, RelayError, type PeersCtx } from "./peers.relay.ts";
 
 // `claude-manager peers …`: link this device with another one through the feedback server's relay (nothing to set up).
@@ -23,14 +24,18 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers join <link> [--mine]          (owner only) Link with the device that made <link> (cm-link:...); --mine says it is yours.
   peers block <device>                (owner only) Stop messages from a linked device.
   peers unblock <device>              (owner only) Let it write again.
-  peers unlink <device>               (owner only) Remove the link on both sides.
+  peers unlink <device>               (owner only) Remove the link on both sides (also declines a friend request).
+  peers accept <device>               (owner only) Accept a friend who joined with your invite; until then their messages are dropped.
+  peers allow <device> [--directory] [--call] [--projects a,b]
+                                      (owner only) Let a friend see your managers (--directory), call them (--call), only for these projects.
+  peers cancel <id>                   (owner only) Cancel an open invite by its id (shown on the Contacts page).
   peers hide [project...]             (owner only) Linked devices cannot see, call or message these projects (none = show all).
   <device> is its id, the start of its id, or its name.
 ${CHAT_USAGE}
 Needs the feedback server at version 0.6.0 or newer; the address is the one feedback already uses.`;
 
-const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false } } as const;
-const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink", "post", "hide"]);
+const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false }, directory: { type: "boolean", default: false }, call: { type: "boolean", default: false }, projects: { type: "string" } } as const;
+const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink", "post", "hide", "accept", "allow", "cancel"]);
 const VERBS = new Set(["whoami", "list", ...OWNER_VERBS, ...CHAT_VERBS]);
 
 const ownerOnly = (verb: string) => { if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict"); };
@@ -71,7 +76,7 @@ async function run(args: string[]): Promise<number> {
   try {
     if (verb === "list") {
       const rows = listContacts(db);
-      return out(rows, rows.length ? rows.map((c) => `${c.name}  ${showId(c.deviceId)}  ${c.trust}${c.blocked ? "  blocked" : ""}`).join("\n") : "No linked devices. `peers invite` makes a link for another device."), 0;
+      return out(rows, rows.length ? rows.map((c) => `${c.name}  ${showId(c.deviceId)}  ${c.trust}${c.blocked ? "  blocked" : ""}${c.state === "pending" ? "  pending (peers accept)" : ""}`).join("\n") : "No linked devices. `peers invite` makes a link for another device."), 0;
     }
     try {
       if (verb === "invite") {
@@ -81,6 +86,21 @@ async function run(args: string[]): Promise<number> {
       if (verb === "join") {
         const c = await joinLink(ctx, db, one(positionals, verb, "<link>"), { mine: values.mine });
         return out(c, `Linked with ${c.name} (${showId(c.deviceId)}).`), 0;
+      }
+      if (verb === "accept") {
+        const c = acceptDevice(db, one(positionals, verb, "<device>"));
+        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: their messages now arrive. \`peers allow ${showId(c.deviceId)}\` lets them see or call your managers.`), 0;
+      }
+      if (verb === "cancel") {
+        cancelInvite(db, one(positionals, verb, "<invite>"));
+        return out({ cancelled: positionals[0] }, "Invite cancelled: anyone who joins with it is unlinked."), 0;
+      }
+      if (verb === "allow") {
+        const grant: Perms = { ...(values.directory && { directory: true }), ...(values.call && { call: true }), ...(values.projects !== undefined && { projects: values.projects.split(",").map((p) => p.trim()).filter(Boolean) }) };
+        if (!Object.keys(grant).length) throw new CliError(`peers allow: give --directory, --call and/or --projects a,b\n${USAGE}`);
+        const c = allowDevice(db, one(positionals, verb, "<device>"), grant);
+        const e = effectivePerms(c);
+        return out({ contact: { deviceId: c.deviceId, name: c.name, perms: e } }, `${c.name} may now: directory ${e.directory ? "yes" : "no"}, call ${e.call ? "yes" : "no"}, projects ${e.projects ? e.projects.join(", ") || "none" : "all"}.`), 0;
       }
       const act = verb === "block" ? blockDevice : verb === "unblock" ? unblockDevice : unlinkDevice;
       const r = await act(ctx, db, one(positionals, verb, "<device>"));

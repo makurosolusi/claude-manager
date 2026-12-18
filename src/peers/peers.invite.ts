@@ -13,7 +13,7 @@ import type { Trust } from "./peers.types.ts";
 // Linking two devices. The relay can forge an "accept", so the inviter trusts a device only after the joiner proved, inside a
 // card sealed with the invite secret (which the relay never sees), that it knows that secret and owns the keys it announced.
 
-const INVITE_TTL_MS = 24 * 3600 * 1000;
+export const INVITE_TTL_MS = 24 * 3600 * 1000;
 const osUser = (): string => {
   try { return userInfo().username; } catch { return process.env.USER ?? ""; } // no passwd entry in a container: the name is only a hint in the card
 };
@@ -30,6 +30,11 @@ export async function createInvite(ctx: PeersCtx, db: Database, trust: Trust = "
   db.query("INSERT INTO invites (id, secret, trust, expires_at) VALUES (?, ?, ?, ?)").run(id, secret, trust, expiresAt);
   return { link: `${LINK_PREFIX}${me.deviceId}-${secret}`, expiresAt };
 }
+
+/** The invites still open here (unused, not expired), newest first. The secret stays in the db. */
+export const listOpenInvites = (db: Database): { id: string; trust: Trust; expiresAt: number }[] =>
+  (db.query("SELECT id, trust, expires_at FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC").all(Date.now()) as { id: string; trust: Trust; expires_at: number }[])
+    .map((r) => ({ id: r.id, trust: r.trust, expiresAt: r.expires_at }));
 
 /** True while this device has an unused, unexpired invite out (the host then polls for the joiner's answer). */
 export const hasOpenInvite = (db: Database): boolean =>

@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { KEEP_MS, RATE_WINDOW_MS } from "./peers.chat.types.ts";
+import { INVITE_TTL_MS } from "./peers.invite.ts";
+import { CANCELLED_PREFIX } from "./peers.link.ts";
 
 // Keeps the chat database small: old bodies and finished work go, threads left with nothing go. A message row stays (body
 // emptied) so its id still marks an old envelope as a replay.
@@ -11,6 +13,7 @@ const EMPTY = "{}";
 export function pruneChat(db: Database, now = Date.now()): void {
   const cutoff = now - KEEP_MS;
   db.query("DELETE FROM work WHERE done = 1 AND at < ?").run(cutoff);
+  db.query("DELETE FROM meta WHERE key LIKE ? AND CAST(value AS INTEGER) < ?").run(`${CANCELLED_PREFIX}%`, now - INVITE_TTL_MS);
   db.query("DELETE FROM rate WHERE at < ?").run(now - RATE_WINDOW_MS);
   db.query("UPDATE messages SET body = ? WHERE at < ? AND body != ?").run(EMPTY, cutoff, EMPTY);
   const dead = "created_at < ? AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id AND m.body != '{}')";
