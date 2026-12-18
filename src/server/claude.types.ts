@@ -16,6 +16,10 @@ export interface EffectiveKey { key: string /* dot path */; value: unknown /* ma
   overridden: { scope: ClaudeScope; value: unknown }[]; editable: EditableKind | null; lockedBy: "managed" | "claude-manager" | null }
 /** How an allowlisted key is edited in the UI and validated on the server. */
 export type EditableKind = { type: "bool" } | { type: "enum"; values: string[] } | { type: "string"; max: number } | { type: "int"; min: number; max: number }
+  /** A list of strings (rules, directories, model names). */
+  | { type: "list" }
+  /** Any other JSON value, edited as validated JSON text. */
+  | { type: "json" }
   /** Write-only env value: set or removed from the UI, and its value is never returned. */
   | { type: "env" };
 /** GET/PATCH /api/claude/settings answer. */

@@ -1,0 +1,1 @@
+**Every Claude Code setting is editable.** Switches for on/off settings, radios and selects for fixed choices, suggestions for model and theme, lists as chips, and a "Default" line with "Reset to default" on each row. [Open Claude](#/claude)

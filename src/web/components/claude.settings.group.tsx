@@ -3,11 +3,12 @@ import type { EffectiveKey, SettingsView, WritableScope } from "../../server/cla
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
 import { isConnectionVar, MoveEnvRow, NOT_USED_NOTE } from "@/components/claude.env.tsx";
-import { EnvRemove, LockReason, SettingEdit } from "@/components/claude.settings.edit.tsx";
+import { EnvRemove, InlineSwitch, LockReason, ResetDefault, SettingEdit } from "@/components/claude.settings.edit.tsx";
+import { specFor } from "@/lib/claude.setting.control.ts";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { catalogEntry, groupSettings } from "@/lib/claude.settings.catalog.ts";
+import { catalogEntry, defaultLine, groupSettings } from "@/lib/claude.settings.catalog.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 /** Value cell of an allowlisted key no file sets. */
@@ -40,14 +41,20 @@ function Overrides({ k }: { k: EffectiveKey }) {
 /** One effective key as a list row; controls only when the viewer may write. */
 function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn, onChanged?: () => void): ClaudeListItem {
   const entry = catalogEntry(k.key);
+  const spec = specFor(k.key);
   const env = k.key.startsWith(ENV_PREFIX);
   const name = env ? k.key.slice(ENV_PREFIX.length) : entry?.exact ? entry.label : k.key;
   let actions: ReactNode = null;
   if (!readOnly && k.lockedBy) actions = <LockReason by={k.lockedBy} />;
+  else if (!readOnly && !k.editable && entry?.readOnly) actions = <span className="text-xs text-muted-foreground">Read-only: {entry.readOnly}</span>;
   else if (!readOnly && k.editable) {
+    const hasProject = view.project !== null;
     actions = (
       <>
-        <SettingEdit k={k} kind={k.editable} hasProject={view.project !== null} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />
+        {k.editable.type === "bool"
+          ? <InlineSwitch k={k} hasProject={hasProject} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />
+          : <SettingEdit k={k} kind={k.editable} hasProject={hasProject} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />}
+        {!env && <ResetDefault k={k} busy={busy} onReset={(s) => onSave(k.key, null, s)} />}
         {env && isConnectionVar(name) && (k.source === "user" || k.source === "project" || k.source === "local") && <MoveEnvRow scope={k.source} busy={busy} onMoved={onChanged} />}
         {env && isConnectionVar(name) && <span className="text-xs text-muted-foreground">{NOT_USED_NOTE}</span>}
         {env && <EnvRemove k={k} view={view} busy={busy} onRemove={(s) => onSave(k.key, null, s)} />}
@@ -56,7 +63,7 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
   }
   return {
     id: k.key, name,
-    meta: <><code className="font-mono">{k.key}</code><span className="ml-2"><SettingValue k={k} /></span></>,
+    meta: <><code className="font-mono">{k.key}</code><span className="ml-2"><SettingValue k={k} /></span>{spec && <span className="ml-2 text-xs text-muted-foreground">{defaultLine(spec)}</span>}</>,
     description: entry?.exact ? entry.description : null,
     status: <>{k.source !== null && <SourceBadge scope={k.source} />}<Overrides k={k} /></>,
     actions,

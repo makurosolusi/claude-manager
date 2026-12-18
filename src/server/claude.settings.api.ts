@@ -4,7 +4,8 @@ import { writablePath } from "../claude/claude.paths.ts";
 import { applyEnv, parseEnvPatch } from "../claude/env.write.ts";
 import { knownProjects, projectParam } from "../claude/claude.projects.ts";
 import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
-import { assertWritableKey, ownedKeys, validateKeyValue } from "../claude/settings.keys.ts";
+import { assertWritableKey, ownedKeys, settingPath, validateKeyValue } from "../claude/settings.keys.ts";
+import { deleteAt, setAt } from "../claude/settings.path.ts";
 import { managedKeysOf, type ReadOpts, readSettingsView, readSources, writableEtags } from "../claude/settings.read.ts";
 import { patchSettingsFile } from "../claude/settings.write.ts";
 import { loadManifest } from "../install/install.manifest.ts";
@@ -55,8 +56,8 @@ async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProj
   const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
   assertWritableKey(scope, key, managedKeysOf(sources), ownedKeys(manifest, path));
   await patchSettingsFile(path, ifMatch, (obj) => {
-    if (body.value === null) delete obj[key];
-    else obj[key] = body.value;
+    if (body.value === null) deleteAt(obj, settingPath(key));
+    else setAt(obj, settingPath(key), body.value);
   }, { scope });
   return Response.json(await readSettingsView(project, opts));
 }

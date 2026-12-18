@@ -55,7 +55,7 @@ describe("GET /api/claude/settings", () => {
     put(join(ctx.claude, "settings.json"), { permissions: { allow: ["A", "B"] } });
     put(join(cwd, ".claude", "settings.local.json"), { permissions: { allow: ["B", "C"] } });
     expect(key(await view(cwd, db), "permissions.allow")).toMatchObject({
-      source: "local", editable: null,
+      source: "local", editable: { type: "list" },
       value: [{ value: "A", source: "user" }, { value: "B", source: "user" }, { value: "C", source: "local" }],
     });
   });
