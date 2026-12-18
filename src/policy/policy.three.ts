@@ -165,7 +165,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (cmd === "nodes") return args[0] === "attended";
   // `mcp serve --manager <id>` names which manager the server speaks for (peer chat sends as it): only the host starts it, never a manager's shell
   if (cmd === "mcp") return args[0] === "serve";
-  if (cmd === "peers") return ["name", "invite", "join", "block", "unblock", "unlink", "post", "hide"].includes(args[0] ?? ""); // linking devices is the owner's; the command refuses an agent too
+  if (cmd === "peers") return ["name", "invite", "join", "block", "unblock", "unlink", "post", "hide", "accept", "allow", "cancel"].includes(args[0] ?? ""); // linking devices is the owner's; the command refuses an agent too
   if (cmd === "uninstall") return !args.includes("--dry-run");
   if (cmd === "secret") return args[0] === "set" || args[0] === "rm"; // owner-only; env can be cleared, so the hook asks too
   if (cmd === "lessons") return worker && (args[0] === "add" || args[0] === "rm"); // a worker must not pin a lesson into every later worker; the manager records owner complaints
