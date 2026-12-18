@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ApiModule } from "./api.routes.ts";
 import { announceStart, DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
 import { chmodPath, dirSize, fileInfo, parseMode } from "./files.info.ts";
+import { copyItem, type CopyOp } from "./workspace.files.copy.ts";
 import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootById, rootParam } from "./workspace.api.ts";
@@ -47,7 +48,7 @@ function redeemSafely(db: Database, token: string, headers?: Headers): Response 
   }
 }
 
-function parseOp(body: unknown): FileOp {
+function parseOp(body: unknown): FileOp | CopyOp {
   if (!isObject(body)) throw new TypeError("expected a JSON object");
   const need = (k: string) => {
     if (typeof body[k] !== "string") throw new TypeError(`${k}: expected a string`);
@@ -56,9 +57,10 @@ function parseOp(body: unknown): FileOp {
   switch (body.op) {
     case "mkdir": return { op: "mkdir", path: need("path") };
     case "create": return { op: "create", path: need("path"), ...(body.text === undefined ? {} : { text: need("text") }) };
+    case "copy": return { op: "copy", from: need("from"), dir: need("dir") };
     case "rename": return { op: "rename", from: need("from"), to: need("to") };
     case "delete": return { op: "delete", path: need("path"), confirm: body.confirm === true };
-    default: throw new TypeError("op: use mkdir, create, rename or delete");
+    default: throw new TypeError("op: use mkdir, create, copy, rename or delete");
   }
 }
 
@@ -90,13 +92,13 @@ async function write(req: Request, db: Database, pathname: string, session: Writ
       const { value, tracked } = await autosave.run(root, `Edit ${path}`, req.headers.get("x-cm-autosave"), () => writeText(root, path, text, match));
       return Response.json({ ...value, tracked }, { headers: { ETag: `"${value.etag}"` } });
     }
-    let op: FileOp;
+    let op: FileOp | CopyOp;
     try {
       op = parseOp(checked.body);
     } catch (err) {
       return fail(HTTP.badRequest, `files/ops: ${(err as Error).message}`);
     }
-    const { value, tracked } = await withMarks(call, root, `${op.op} ${"path" in op ? op.path : op.from}`, () => applyOp(root, op));
+    const { value, tracked } = await withMarks(call, root, `${op.op} ${"path" in op ? op.path : op.from}`, () => (op.op === "copy" ? copyItem(root, op) : applyOp(root, op)));
     return Response.json({ path: value.path, tracked }, { status: value.created ? HTTP.created : HTTP.ok });
   } catch (err) {
     return errorResponse(err, `${req.method} ${pathname}`);

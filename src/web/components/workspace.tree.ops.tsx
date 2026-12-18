@@ -81,7 +81,7 @@ function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit
   );
 }
 
-const reasonOf = (e: unknown, name: string): string =>
+export const reasonOf = (e: unknown, name: string): string =>
   e instanceof FilesError && e.code === "exists" ? `"${name}" already exists here. Pick another name.` : e instanceof FilesError && e.status === 400 ? "That name can't be used. Try letters, numbers, dashes and dots." : whyFailed(e);
 
 interface OpsProps {
