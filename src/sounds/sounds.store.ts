@@ -13,7 +13,8 @@ function withSoundKeys(changes: Record<string, unknown>) {
   return (c: Config): Config => {
     const next = { ...c } as unknown as Record<string, unknown>;
     for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === MANAGERS_DEFAULTS[key as keyof typeof MANAGERS_DEFAULTS]) delete next[key];
+      // null stays written when the default is a sound: an explicit off must beat the desktop default.
+      if (value === MANAGERS_DEFAULTS[key as keyof typeof MANAGERS_DEFAULTS]) delete next[key];
       else next[key] = value;
     }
     const problem = managersSettings(next).warnings.find((w) => Object.keys(changes).some((k) => w.startsWith(`${k}:`)));

@@ -1,3 +1,4 @@
+import { defaultConfirmSound } from "../sounds/sounds.default.ts";
 import { DEFAULT_SOUND_VOLUME } from "../sounds/sounds.types.ts";
 import { APPROVAL_TIMEOUT_MIN, autoMaxManagers, BRAIN_CHECKPOINT_MIN_INTERVAL_MIN, CRASH_MAX_RESUMES, CRASH_WINDOW_MIN, HOST_IDLE_SUSPEND_MIN, WORKSPACE_IDLE_STOP_MIN } from "./config.managers.limits.ts";
 import type { Config } from "./config.store.ts";
@@ -62,7 +63,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   terminalInput: "loopback",
   autopilot: true,
   drive: true,
-  soundConfirm: null,
+  soundConfirm: defaultConfirmSound(),
   soundTurnEnd: null,
   soundAllDone: null,
   soundVolume: DEFAULT_SOUND_VOLUME,
