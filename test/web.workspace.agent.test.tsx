@@ -5,7 +5,7 @@ import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { NewChat } from "../src/web/components/workspace.new.tsx";
 import { AGENTS_MIGRATED_KEY, migrateSavedAgents, newChatAgent, resolveAgent, type TeamChoices } from "../src/web/lib/workspace.agent.ts";
 import { DraftCarry } from "../src/web/lib/workspace.draft.ts";
-import { failureActions, startFirstChat, type StartDeps } from "../src/web/lib/workspace.new.start.ts";
+import { failureActions, startFirstChat, TITLE_MAX, type StartDeps } from "../src/web/lib/workspace.new.start.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { heroOf, PLAIN } from "../src/web/lib/workspace.hero.ts";
 import { agentKeyOf, readLastAgent, rememberAgent, startFields } from "../src/web/lib/workspace.model.ts";
@@ -153,6 +153,30 @@ describe("a failed first message", () => {
     if (!r.ok) expect(failureActions(r.failure, () => {}).plain).toBeUndefined();
     expect(failureActions({ detail: "x", key: "claude", started: false }, () => {}).plain).toBeUndefined();
     expect(await startFirstChat("/p", "division:web", msg, deps(null, []))).toEqual({ ok: true, id: "m1" });
+  });
+});
+
+describe("the first message as the chat's name", () => {
+  const named = async (text: string) => {
+    const renames: [string, string | null][] = [];
+    const d: StartDeps = {
+      startChat: async () => ({ id: "m1" }) as never, setManagerModel: async () => ({}) as never, setPermissionMode: async () => ({}) as never,
+      send: async () => ({ uuid: "u" }), rename: async (id, name) => { renames.push([id, name]); return {} as never; },
+    };
+    expect(await startFirstChat("/p", "claude", { text, images: [], mode: null }, d)).toEqual({ ok: true, id: "m1" });
+    return renames;
+  };
+
+  test("a message within 60 characters is saved as the name, whitespace folded", async () => {
+    expect(await named("  fix the\n login   bug ")).toEqual([["m1", "fix the login bug"]]);
+    const sixty = "a".repeat(TITLE_MAX);
+    expect(await named(sixty)).toEqual([["m1", sixty]]);
+  });
+
+  test("a longer message sends no rename, so the host's own title is used instead of a cut-off one", async () => {
+    expect(await named("a".repeat(TITLE_MAX + 1))).toEqual([]);
+    expect(await named("please refactor the authentication module so that sessions expire correctly")).toEqual([]);
+    expect(await named("   ")).toEqual([]);
   });
 });
 
