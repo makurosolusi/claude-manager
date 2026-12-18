@@ -1,7 +1,8 @@
 import { hostPath } from "../browser/browser.audit.ts";
 import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
-import { readSession } from "../browser/browser.registry.ts";
+import { readSession, updateSession } from "../browser/browser.registry.ts";
+import { BLANK_URL } from "../browser/browser.session.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { upstreamFps, type Latest, type Pacer } from "./browser.pacing.ts";
 import type { TermWs } from "./managers.term.ts";
@@ -33,6 +34,31 @@ export interface Feed {
   /** Upstream opens and stops of this session, one at a time. */
   chain: Promise<void>;
   dropped: number;
+  /** The pending write of the stream's URL and title to the saved session (debounced). */
+  saveTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** How long the stream's page must hold before it is written to the session file. */
+export const PAGE_SAVE_MS = 300;
+
+const activeTitle = (s: PageState): string | undefined => s.tabs.find((t) => t.active)?.title;
+
+/** The saved form of a stream URL: host+path for web pages, about:blank as is, nothing for other schemes or none. */
+function savedUrl(url: string): string | null {
+  if (url === BLANK_URL) return BLANK_URL;
+  return /^https?:\/\//i.test(url) ? hostPath(url) : null;
+}
+
+/** Writes the stream's URL and active-tab title into the session file when they differ from what it holds. */
+export function savePage(id: string, s: PageState): void {
+  const url = savedUrl(s.url);
+  const title = activeTitle(s);
+  const rec = readSession(id);
+  if (!rec || ((!url || url === rec.url) && (title === undefined || title === rec.title))) return;
+  updateSession(id, (r) => {
+    if (url) r.url = url;
+    if (title !== undefined) r.title = title;
+  });
 }
 
 /** How often a viewer of a session still being opened checks whether the open is done. */
@@ -64,7 +90,7 @@ export function createUpstreams(h: UpstreamHooks) {
   function feedOf(id: string, url: string): Feed {
     let f = feeds.get(id);
     const state: PageState = { url, tabs: [], stream: "connecting", loading: false };
-    if (!f) feeds.set(id, (f = { viewers: new Map(), upstream: null, last: null, seq: 0, fps: 0, state, chain: Promise.resolve(), dropped: 0 }));
+    if (!f) feeds.set(id, (f = { viewers: new Map(), upstream: null, last: null, seq: 0, fps: 0, state, chain: Promise.resolve(), dropped: 0, saveTimer: null }));
     return f;
   }
 
@@ -78,8 +104,23 @@ export function createUpstreams(h: UpstreamHooks) {
   function setState(id: string, feed: Feed, patch: Partial<PageState>) {
     const next = { ...feed.state, ...patch };
     if (JSON.stringify(next) === JSON.stringify(feed.state)) return;
+    const moved = next.url !== feed.state.url || activeTitle(next) !== activeTitle(feed.state);
     feed.state = next;
     for (const ws of feed.viewers.keys()) sendState(ws, id, next);
+    if (moved) saveSoon(id, feed);
+  }
+
+  /** Writes the stream's page to the saved session once it settles (redirects come in bursts). */
+  function saveSoon(id: string, feed: Feed) {
+    if (feed.saveTimer) clearTimeout(feed.saveTimer);
+    feed.saveTimer = setTimeout(() => {
+      feed.saveTimer = null;
+      try {
+        savePage(id, feed.state);
+      } catch (err) {
+        console.warn(`dashboard: saving the live page of browser session ${id} failed: ${(err as Error).message}`);
+      }
+    }, PAGE_SAVE_MS);
   }
 
   function onFrame(id: string, feed: Feed, f: UpstreamFrame) {

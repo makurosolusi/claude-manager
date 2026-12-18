@@ -32,10 +32,18 @@ export interface LedgerRow {
   pageErr?: number;
   /** On a loop refusal: how many times the call had run. */
   loop?: number;
+  /** The manager (caller session id) that drove the step; absent on rows written before it was recorded. */
+  by?: string;
+  /** host+path of the page after the step, when it was read. */
+  to?: string;
+  /** A short, masked argument of wait, click, press or find (browser.audit.ts stepArg); never typed text. */
+  arg?: string;
+  /** On a timeout: the limit agent-browser reported, in ms. */
+  timeoutMs?: number;
 }
 
 /** The numbers and codes of one step that the row carries besides who, what and where. */
-export type LedgerStep = Pick<LedgerRow, "ms" | "change" | "net" | "pageErr" | "loop">;
+export type LedgerStep = Pick<LedgerRow, "ms" | "change" | "net" | "pageErr" | "loop" | "to" | "arg" | "timeoutMs">;
 
 export interface LedgerFilter {
   agent?: string;

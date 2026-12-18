@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { auditBrowser, hostPath } from "./browser.audit.ts";
+import { auditBrowser, driverOf, hostPath } from "./browser.audit.ts";
 import { captureThumb } from "./browser.history.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
@@ -65,7 +65,7 @@ async function makeRoom(callerId: string | null, cap: number, deps: BrowserDeps)
     .sort((a, b) => a.lastBeat - b.lastBeat)[0];
   if (!idle) throw new CliError(`At most ${cap} browsers at once and none of yours is idle: ${live.map((s) => s.id).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
   await closeSession(idle, deps);
-  auditBrowser({ verb: "close", decision: "allow", session: idle.id, profile: idle.profile, agent: idle.owner.agent, target: idle.url, callerId, note: "cap" });
+  auditBrowser({ verb: "close", decision: "allow", session: idle.id, profile: idle.profile, agent: idle.owner.agent, target: idle.url, callerId, by: driverOf(idle), note: "cap" });
 }
 
 /** The daemon pid agent-browser wrote for this session, null when there is no pid file. */
@@ -130,9 +130,10 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     r.warning = held.warning ?? null;
     r.daemonPid = readDaemonPid(sid, deps);
     r.acting = null;
+    if (title) r.title = title;
   });
   const thumb = await captureThumb(sid, deps.now(), deps);
-  auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, thumb });
+  auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, by: driverOf(rec), thumb });
   return { ...(done ?? rec), ...(title && { title }) };
 }
 
@@ -155,7 +156,7 @@ export async function closeById(id: string, caller: Caller, deps: BrowserDeps): 
   const rec = readSession(id);
   if (!rec) return false;
   await closeSession(rec, deps);
-  auditBrowser({ verb: "close", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id });
+  auditBrowser({ verb: "close", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: driverOf(rec) });
   return true;
 }
 
