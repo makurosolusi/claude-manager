@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { unlinkDevice } from "../src/peers/peers.link.ts";
-import { createAutoLinker, RETRY_MAX_MS, RETRY_MS } from "../src/nodes/nodes.autolink.ts";
+import { autolinkStatus, createAutoLinker, RETRY_MAX_MS, RETRY_MS } from "../src/nodes/nodes.autolink.ts";
 import { sshArgv, type RunSsh, type SshResult } from "../src/nodes/nodes.ssh.ts";
 import { getContact, listContacts } from "../src/peers/peers.contacts.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
@@ -118,6 +118,28 @@ describe("node auto-link", () => {
       gap = Math.min(gap * 2, RETRY_MAX_MS);
     }
     expect(gap).toBe(RETRY_MAX_MS);
+  });
+
+  test("every attempt writes the autolink:<node> meta row: the failure with its retry time, then the success", async () => {
+    const s = await setup();
+    let now = 5_000;
+    const linker = createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {}, now: () => now });
+    s.setDown(true);
+    await linker.link([{ name: "n1", alias: "node1" }]);
+    expect(autolinkStatus(s.laptop.db, "n1")).toEqual({ at: 5_000, ok: false, reason: "ssh: connect to host node1 port 22: Connection refused", retryAt: 5_000 + RETRY_MS });
+    s.setDown(false);
+    now += RETRY_MS;
+    await linker.link([{ name: "n1", alias: "node1" }]);
+    expect(autolinkStatus(s.laptop.db, "n1")).toEqual({ at: 5_000 + RETRY_MS, ok: true, reason: null, retryAt: null });
+    expect(autolinkStatus(s.laptop.db, "other")).toBeNull();
+  });
+
+  test("an unlinked node is recorded as left alone, not as linked", async () => {
+    const s = await setup();
+    await createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {} }).link([{ name: "n1", alias: "node1" }]);
+    await unlinkDevice(s.laptop.ctx, s.laptop.db, s.nodeId);
+    await createAutoLinker({ ssh: s.ssh, ctx: s.laptop.ctx, log: () => {} }).link([{ name: "n1", alias: "node1" }]);
+    expect(autolinkStatus(s.laptop.db, "n1")).toMatchObject({ ok: false, reason: "you unlinked it", retryAt: null });
   });
 
   test("a node that answers something else than JSON is a warning, not a crash", async () => {
