@@ -97,12 +97,37 @@ describe("hook pre-tool-use: failures are silence", () => {
     }
   });
 
-  test("off, no snapshot, a broken one or an older version's: nothing at all", async () => {
+  test("off, no snapshot, a broken one or an older version's: nothing printed; a push is still an audit notice", async () => {
     for (const snapshot of [{ protect: "off" as const }, null, "{", '{"version":2,"matrix":{"coder":{"shell":"deny"}}}']) {
       e = hookEnv(snapshot !== null && typeof snapshot !== "string", typeof snapshot === "object" && snapshot ? snapshot : {});
       if (typeof snapshot === "string") writeFileSync(join(e.app, "policy.compiled.json"), snapshot);
       for (const s of bad()) expect(await call(s)).toEqual(SILENT);
-      if (typeof snapshot !== "object" || !snapshot) expect(await call(worker("Bash", { command: "git push" }))).toEqual(SILENT);
+      if (typeof snapshot !== "object" || !snapshot) {
+        expect(await call(worker("Bash", { command: "git push" }))).toEqual(SILENT);
+        expect(e.auditLines().map((l) => JSON.parse(l))).toEqual([expect.objectContaining({ decision: "notice", rule: "notice:push", role: "coder" })]);
+      }
+      e.cleanup();
+    }
+    e = hookEnv();
+  });
+
+  test("no snapshot, a broken one or an older version's: the built-in baseline keeps the always-on checks", async () => {
+    const decision = (r: { stdout: string }) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : "none");
+    const main = (tool_name: string, tool_input: unknown) => JSON.stringify({ session_id: "s-1", tool_name, tool_input, cwd: e.project, permission_mode: "default" });
+    for (const snapshot of [null, "{", '{"version":2,"matrix":{},"protect":"off"}']) {
+      e = hookEnv(false);
+      if (snapshot !== null) writeFileSync(join(e.app, "policy.compiled.json"), snapshot);
+      const connection = join(e.app, "claude-connection.json");
+      for (const [tool, input] of [["Read", { file_path: connection }], ["Bash", { command: "cat > src/f.ts <<'EOF'\nhello\nEOF" }], ["Bash", { command: "claude-manager telegram status" }]] as const) {
+        const r = await call(worker(tool, input));
+        expect([decision(r), r.code, r.stderr]).toEqual(["deny", 0, ""]);
+      }
+      expect(e.auditLines().map((l) => [JSON.parse(l).decision, JSON.parse(l).rule])).toEqual([["deny", "owner:connection"], ["deny", "worker:shell-write"], ["deny", "agent:owner-channel"]]);
+      expect(await call(worker("Edit", { file_path: join(e.project, "src/f.ts") }))).toEqual(SILENT);
+      for (const r of [await call(main("Read", { file_path: connection })), await call(main("Edit", { file_path: join(e.project, "src/f.ts") })), await call(main("Bash", { command: "git push" }))]) {
+        expect(r.code).toBe(0);
+        expect(decision(r)).not.toBe("deny");
+      }
       e.cleanup();
     }
     e = hookEnv();
