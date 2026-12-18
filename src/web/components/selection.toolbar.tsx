@@ -1,0 +1,116 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { FilePlus2, ListPlus, MessageCircleQuestion, Quote } from "lucide-react";
+import { Toast } from "@/components/toaster.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { whyOf } from "@/lib/managers.client.ts";
+import { createNote, getNote, listNotes, saveNote } from "@/lib/notes.client.ts";
+import { askMessage, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
+import { SELECT_TOOLBAR_ATTR, useSelection, type PageSelection } from "@/lib/selection.use.ts";
+import { createTask, whyFailed } from "@/lib/tasks.client.ts";
+import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
+import { Z } from "@/lib/layers.ts";
+import { DEFAULT_PRIORITY, TASK_TITLE_MAX } from "../../tasks/tasks.types.ts";
+
+const GLOBAL_PROJECT = "_global";
+const TOAST_MS = 1800;
+const GAP_PX = 8;
+const BAR_MIN_TOP_PX = 56;
+const BTN = "h-8 gap-1 px-2 text-xs max-sm:min-h-11";
+const FIELD = "h-8 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 max-sm:min-h-11";
+type Mode = "ask" | "task" | null;
+type Say = { tone: "success" | "danger" | "info"; text: string };
+
+interface Props {
+  /** The open chat (a manager id) and project folder, from the page's route; Ask needs a chat, Make task a project. */
+  chat?: string;
+  root?: string;
+}
+
+/** Asks the open chat's composer to take the quote (Workspace page); true when a composer is there to take it. */
+const toComposer = (text: string): boolean => {
+  const has = !!document.getElementById("workspace-composer");
+  if (has) window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: quoteInsert(text) }));
+  return has;
+};
+
+/** Appends the quote to the project's Clippings note, creating it first. */
+async function saveClipping(text: string, project: string): Promise<void> {
+  const page = await listNotes({ project, q: CLIPPINGS_TITLE, limit: 20 });
+  const found = page.items.find((n) => n.title === CLIPPINGS_TITLE);
+  if (!found) { await createNote({ project, title: CLIPPINGS_TITLE, body: clippingBody(text) }); return; }
+  const cur = await getNote(found.id);
+  await saveNote(found.id, { body: clippingBody(text, cur.note.body) }, cur.etag);
+}
+
+/** Floating actions over a text selection in a chat or a document: copy at once, then Quote, Ask manager, Make task, Save to Notes. */
+export function SelectionToolbar({ chat, root }: Props) {
+  const [mode, setMode] = useState<Mode>(null);
+  const { selection, hide } = useSelection(mode !== null);
+  const [say, setSay] = useState<Say | null>(null);
+  const closeSay = useCallback(() => setSay(null), []);
+  const last = useRef("");
+  const text = selection?.text ?? "";
+  useEffect(() => { if (!selection) setMode(null); }, [selection]);
+  useEffect(() => {
+    if (!text || text === last.current || !readCopyOnSelect()) return;
+    last.current = text;
+    void copySelection(text, navigator.clipboard).then((r) => setSay(r.ok ? { tone: "success", text: "Copied" } : { tone: "info", text: r.note }));
+  }, [text]);
+  const done = (s: Say) => { setSay(s); hide(); getSelection()?.removeAllRanges(); };
+  const fail = (what: string) => (e: unknown) => setSay({ tone: "danger", text: `${what}: ${whyOf(e)}` });
+  const quote = () => { if (toComposer(text)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
+  const project = root ?? GLOBAL_PROJECT;
+  const note = () => { saveClipping(text, project).then(() => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}` }), fail("Could not save to Notes")); };
+  return (
+    <>
+      {selection && <Bar selection={selection}>
+        {mode === null && <>
+          {document.getElementById("workspace-composer") && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={quote}><Quote aria-hidden className="size-3.5" />Quote</Button>}
+          {chat && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("ask")}><MessageCircleQuestion aria-hidden className="size-3.5" />Ask manager</Button>}
+          {root && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("task")}><ListPlus aria-hidden className="size-3.5" />Make task</Button>}
+          <Button type="button" size="sm" variant="ghost" className={BTN} onClick={note}><FilePlus2 aria-hidden className="size-3.5" />Save to Notes</Button>
+        </>}
+        {mode === "ask" && chat && <AskForm text={text} onSend={(p) => sendWorkspaceMessage(chat, askMessage(text, p)).then(() => done({ tone: "success", text: "Sent to the manager" }), fail("Could not send"))} />}
+        {mode === "task" && root && <TaskForm text={text} onCreate={(title, body) => createTask({ title, body, priority: DEFAULT_PRIORITY, cwd: root }).then((r) => done({ tone: "success", text: `Task #${r.task.id} created` }), (e: unknown) => { setSay({ tone: "danger", text: whyFailed(e) }); })} />}
+      </Bar>}
+      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+    </>
+  );
+}
+
+/** The bar itself: fixed just above the selection (below it when there is no room), centred and kept on screen. */
+function Bar({ selection, children }: { selection: PageSelection; children: ReactNode }) {
+  const above = selection.rect.top > BAR_MIN_TOP_PX;
+  const left = Math.min(Math.max(selection.rect.left + selection.rect.width / 2, 160), Math.max(160, innerWidth - 160));
+  return (
+    <div {...{ [SELECT_TOOLBAR_ATTR]: "" }} role="toolbar" aria-label="Selection actions" style={{ top: above ? selection.rect.top - GAP_PX : selection.rect.bottom + GAP_PX, left }}
+      className={`fixed ${Z.overlay} flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg ${above ? "-translate-y-full" : ""}`}>
+      {children}
+    </div>
+  );
+}
+
+/** Short prompt under the quote; Enter sends. */
+function AskForm({ text, onSend }: { text: string; onSend: (prompt: string) => void }) {
+  const [prompt, setPrompt] = useState("");
+  const submit = (e: FormEvent) => { e.preventDefault(); onSend(prompt); };
+  return (
+    <form onSubmit={submit} className="flex w-72 max-w-full items-center gap-1" aria-label={`Ask about ${text.length} selected characters`}>
+      <input autoFocus value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Ask about this (optional)" aria-label="Question" className={FIELD} />
+      <Button type="submit" size="sm" className={BTN}>Send</Button>
+    </form>
+  );
+}
+
+/** The task the selection would become, prefilled; nothing is created until Create. */
+function TaskForm({ text, onCreate }: { text: string; onCreate: (title: string, body: string) => void }) {
+  const draft = taskDraft(text);
+  const [title, setTitle] = useState(draft.title);
+  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim()) onCreate(title.trim(), draft.body); };
+  return (
+    <form onSubmit={submit} className="flex w-80 max-w-full items-center gap-1" aria-label="New task from the selection">
+      <input autoFocus value={title} maxLength={TASK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} aria-label="Task title" className={FIELD} />
+      <Button type="submit" size="sm" className={BTN} disabled={!title.trim()}>Create</Button>
+    </form>
+  );
+}

@@ -149,7 +149,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       )}
       <div ref={host} hidden={state !== "ready" || preview !== null} className="min-h-0 flex-1" />
       {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{EDITOR_HINT}</p>}
-      {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
+      {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} data-select-source="" className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
     </div>
   );
 }

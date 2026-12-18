@@ -23,6 +23,7 @@ import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
+import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem } from "@/lib/workspace.model.ts";
@@ -69,6 +70,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);
   const [mention, setMention] = useState<ComposerInsert>();
+  // Quote from the selection toolbar lands in the open composer like a mention does.
+  useEffect(() => {
+    const on = (e: Event) => setMention((m) => ({ text: (e as CustomEvent<string>).detail, n: (m?.n ?? 0) + 1 }));
+    window.addEventListener(QUOTE_EVENT, on);
+    return () => window.removeEventListener(QUOTE_EVENT, on);
+  }, []);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
   const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
   const auth = useAuth();

@@ -1,0 +1,1 @@
+**Select to act.** Selecting text in a manager chat or a rendered plan or research document copies it at once and shows quick actions above it: Quote into the message box, Ask manager, Make task, Save to Notes. Turn the copy off in [Settings](#/settings).

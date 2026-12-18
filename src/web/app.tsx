@@ -7,6 +7,7 @@ import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
+import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
 import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -18,6 +19,7 @@ import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
+import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
@@ -78,6 +80,7 @@ export function App() {
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
       <WhatsnewToast dataVersion={dataVersion} />
+      <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
     </div>
   );

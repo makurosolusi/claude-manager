@@ -126,7 +126,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   return (
-    <ol className="flex flex-col gap-6" aria-label="Conversation">
+    <ol className="flex flex-col gap-6" aria-label="Conversation" data-select-source="">
       {hasTranscript && earlier.before !== null && (
         <li className="flex flex-col items-center gap-1">
           <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
