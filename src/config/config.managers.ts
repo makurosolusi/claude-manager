@@ -1,6 +1,7 @@
 import { defaultConfirmSound } from "../sounds/sounds.default.ts";
 import { DEFAULT_SOUND_VOLUME } from "../sounds/sounds.types.ts";
 import { APPROVAL_TIMEOUT_MIN, autoMaxManagers, BRAIN_CHECKPOINT_MIN_INTERVAL_MIN, CRASH_MAX_RESUMES, CRASH_WINDOW_MIN, HOST_IDLE_SUSPEND_MIN, WORKSPACE_IDLE_STOP_MIN } from "./config.managers.limits.ts";
+import type { NameStyle } from "./config.namestyle.ts";
 import type { Config } from "./config.store.ts";
 
 /**
@@ -43,6 +44,8 @@ export interface ManagersSettings {
   managerApprovalGraceMin: number;
   /** Days a closed browser session's log and page thumbnails are kept (src/browser/browser.history.ts). */
   browserHistoryDays: number;
+  /** Which pool new generated names come from: English (default) or Indonesian. Existing names stay. */
+  nameStyle: NameStyle;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -71,6 +74,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   managerApprovals: true,
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
+  nameStyle: "en",
 };
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */

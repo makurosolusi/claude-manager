@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
-import { ANIMALS, assignCallName, backfillCallNames, CALL_NAME_RE, pickAnimal, setCallName, slugCall, uniqueCall } from "../src/host/manager.animals.ts";
+import { ALL_ANIMALS, ANIMALS, ANIMALS_EN, assignCallName, backfillCallNames, CALL_NAME_RE, pickAnimal, setCallName, slugCall, uniqueCall } from "../src/host/manager.animals.ts";
 import { backfillLabels, identityLine } from "../src/host/manager.label.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { termSetup } from "./manager.terminal.fixture.ts";
@@ -22,7 +22,7 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => rec(`m${String(i
 describe("the animal pool", () => {
   test("about 100 distinct animals, each a valid call name with an emoji and a hue", () => {
     expect(ANIMALS.length).toBeGreaterThanOrEqual(100);
-    expect(new Set(ANIMALS.map((a) => a.id)).size).toBe(ANIMALS.length);
+    expect(new Set(ANIMALS.map((a) => a.id)).size).toBe(ANIMALS_EN.length);
     for (const a of ANIMALS) {
       expect(CALL_NAME_RE.test(a.id)).toBe(true);
       expect(a.emoji.length).toBeGreaterThan(0);
@@ -59,13 +59,13 @@ describe("assigning call names", () => {
     backfillCallNames(b);
     expect(new Set(a.map((m) => m.callName)).size).toBe(40);
     expect(a.map((m) => m.callName)).toEqual(b.map((m) => m.callName));
-    expect(a.every((m) => ANIMALS.some((x) => x.id === m.animal))).toBe(true);
+    expect(a.every((m) => ALL_ANIMALS.some((x) => x.id === m.animal))).toBe(true);
   });
 
   test("once the pool is used up the next manager repeats an animal with the -2 suffix", () => {
-    const ms = many(ANIMALS.length);
+    const ms = many(ANIMALS_EN.length);
     backfillCallNames(ms);
-    expect(new Set(ms.map((m) => m.callName)).size).toBe(ANIMALS.length);
+    expect(new Set(ms.map((m) => m.callName)).size).toBe(ANIMALS_EN.length);
     const extra = rec("zzz", "2027-01-01T00:00:00Z");
     assignCallName(extra, [...ms, extra]);
     expect(extra.callName).toMatch(/-2$/);

@@ -39,7 +39,7 @@ export interface ChatMsg {
 }
 
 /** A manager running on this device, as the directory needs it. */
-export interface LocalManager { id: string; label: string; name?: string; call?: string; animal?: string; project: string; status: string; task?: string }
+export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string }
 
 /** What the host adds: which managers exist, and how to put text in front of one (a turn, a note, or held). */
 export interface ChatCtx extends PeersCtx {

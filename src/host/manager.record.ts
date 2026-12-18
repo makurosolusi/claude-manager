@@ -77,8 +77,12 @@ export interface ManagerRecord {
   name?: string;
   /** Permanent identity "<machine> · <project folder>" (manager.label.ts), unique on this machine; set at creation or first load, never renamed. */
   label?: string;
-  /** Short call name, unique on this device (manager.animals.ts): an Indonesian animal at first, the owner may rename it. Addressed as <callName>@<project>. */
+  /** Short call name, unique on this device (manager.animals.ts): an animal at first (English by default), the owner may rename it. Addressed as <callName>@<project>. */
   callName?: string;
+  /** Who chose `callName`: the host (a pool animal) or the owner (`callname` verb); unset on records from before this field. */
+  callNameSource?: "auto" | "owner";
+  /** Earlier auto call names (the Indonesian one before the English default); a call address with one still finds this manager. */
+  aliases?: string[];
   /** Animal id of the avatar (emoji and colour come from the pool); kept when the owner renames the call name. */
   animal?: string;
   /** The Claude session name claude-manager generated for it (session.name.ts); the dashboard ignores a custom title equal to it. */

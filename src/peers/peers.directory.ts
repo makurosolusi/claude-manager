@@ -17,13 +17,13 @@ import type { Candidate, Identity } from "./peers.types.ts";
 /** One manager anywhere: where it lives and how to reach it. */
 export interface Entry {
   deviceId: string; deviceName: string; local: boolean; project: string; label: string; handle: string;
-  name?: string; call?: string; animal?: string; status: string; task?: string; address: string;
+  name?: string; call?: string; aliases?: string[]; animal?: string; status: string; task?: string; address: string;
   /** "kambing@project.device", present when the manager has a call name. */
   callAddress?: string;
 }
 /** A device's directory as it travels: `projects` maps a project to its managers. */
 export interface DirData { device: { id: string; name: string; user: string }; projects: { project: string; managers: DirManager[] }[] }
-interface DirManager { handle: string; label: string; name?: string; call?: string; animal?: string; status: string; task?: string }
+interface DirManager { handle: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; status: string; task?: string }
 
 export const osUser = (): string => {
   try { return userInfo().username; } catch { return process.env.USER ?? ""; } // no passwd entry in a container: only a hint in the card
@@ -36,7 +36,7 @@ export const deviceOfHandle = (handle: string): string => handle.slice(0, handle
 export function localManagers(records: readonly ManagerRecord[], machine = machineName()): LocalManager[] {
   const list = records.filter((m) => !!m && typeof m.cwd === "string");
   backfillLabels(list as ManagerRecord[], machine);
-  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}) }));
+  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}) }));
 }
 
 /** Managers read from the host's state file (for the CLI and the MCP server, which are not the host). */
@@ -47,7 +47,7 @@ export function buildDirectory(me: Identity, managers: readonly LocalManager[], 
   const by = new Map<string, DirManager[]>();
   for (const m of managers) {
     if (forRemote && me.hiddenProjects.includes(m.project)) continue;
-    const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
+    const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
     by.set(m.project, [...(by.get(m.project) ?? []), row]);
   }
   return { device: { id: me.deviceId, name: me.name, user: osUser() }, projects: [...by].map(([project, ms]) => ({ project, managers: ms })) };
@@ -55,6 +55,7 @@ export function buildDirectory(me: Identity, managers: readonly LocalManager[], 
 
 const MAX_PROJECTS = 50;
 const MAX_MANAGERS = 50;
+const MAX_ALIASES = 5;
 const txt = (v: unknown, max: number): string | null => (typeof v === "string" ? cleanLine(v, max) : null);
 
 /**
@@ -78,7 +79,8 @@ export function parseDirectory(raw: unknown, fromDevice: string): DirData | null
       const task = m.task === undefined ? null : txt(m.task, 120);
       const call = typeof m.call === "string" && CALL_NAME_RE.test(m.call) ? m.call : null; // a malformed call is dropped; the manager stays reachable by its address
       const animal = typeof m.animal === "string" && CALL_NAME_RE.test(m.animal) ? m.animal : null;
-      managers.push({ handle, label, status, ...(name ? { name } : {}), ...(call ? { call } : {}), ...(animal ? { animal } : {}), ...(task ? { task } : {}) });
+      const aliases = Array.isArray(m.aliases) ? m.aliases.slice(0, MAX_ALIASES).filter((a): a is string => typeof a === "string" && CALL_NAME_RE.test(a)) : [];
+      managers.push({ handle, label, status, ...(name ? { name } : {}), ...(call ? { call } : {}), ...(aliases.length ? { aliases } : {}), ...(animal ? { animal } : {}), ...(task ? { task } : {}) });
     }
     if (managers.length) projects.push({ project, managers });
   }
@@ -110,7 +112,7 @@ export const cacheDirectory =(db: Database, deviceId: string, dir: DirData): voi
 
 const flatten = (dir: DirData, local: boolean): Omit<Entry, "address">[] =>
   dir.projects.flatMap((p) => p.managers.map((m) => ({
-    deviceId: dir.device.id, deviceName: dir.device.name, local, project: p.project, label: m.label, handle: m.handle, ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}),
+    deviceId: dir.device.id, deviceName: dir.device.name, local, project: p.project, label: m.label, handle: m.handle, ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}),
   })));
 
 /** Every manager this device knows: its own and the last directory each linked device gave. Addresses are unique among them. */
@@ -149,7 +151,10 @@ const fullName = (e: Entry): string => e.callAddress ?? e.address;
 function byCallAddress(all: readonly Entry[], text: string, fromHandle?: string): Entry | null {
   const c = parseCallAddress(text);
   if (!c) return null;
-  const hits = all.filter((e) => e.call === c.name && (!c.project || callPart(e.project) === c.project) && (!c.device || callPart(e.deviceName) === c.device));
+  const where = (e: Entry) => (!c.project || callPart(e.project) === c.project) && (!c.device || callPart(e.deviceName) === c.device);
+  // A current call name wins; an alias (the name before it changed) only answers when no manager has that call name now.
+  const current = all.filter((e) => e.call === c.name && where(e));
+  const hits = current.length ? current : all.filter((e) => e.aliases?.includes(c.name) && where(e));
   if (hits.length <= 1) return hits[0] ?? null;
   const me = fromHandle ? all.find((e) => e.handle === fromHandle) : undefined;
   const sameDevice = fromHandle ? hits.filter((e) => e.deviceId === deviceOfHandle(fromHandle)) : [];

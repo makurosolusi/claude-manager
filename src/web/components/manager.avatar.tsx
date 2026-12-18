@@ -1,7 +1,7 @@
-import { ANIMALS, type Animal } from "../../host/manager.animals.ts";
+import { ALL_ANIMALS, type Animal } from "../../host/manager.animals.ts";
 import { cn } from "@/lib/cn.ts";
 
-const BY_ID = new Map<string, Animal>(ANIMALS.map((a) => [a.id, a]));
+const BY_ID = new Map<string, Animal>(ALL_ANIMALS.map((a) => [a.id, a]));
 const SATURATION = 65;
 const FILL_LIGHT = 88;
 const RING_LIGHT = 62;

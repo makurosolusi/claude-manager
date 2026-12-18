@@ -1,6 +1,14 @@
-// Terminal names: Indonesian fruit names as defaults, and the rules for a name the owner types. Pure (the server imports it too).
+// Terminal names: fruit names as defaults (English; Indonesian with nameStyle "id"), and the rules for a name the owner types. Pure (the server imports it too).
 
-/** Default names, handed out in this order. */
+/** Default English names, handed out in this order. */
+export const FRUIT_NAMES_EN = [
+  "mango", "rambutan", "durian", "mangosteen", "papaya", "lychee", "banana", "orange", "jackfruit", "soursop",
+  "longan", "starfruit", "guava", "pineapple", "passionfruit", "avocado", "watermelon", "melon", "coconut", "apple",
+  "pear", "peach", "plum", "cherry", "grape", "kiwi", "lemon", "lime", "pomegranate", "fig",
+  "apricot", "nectarine", "persimmon", "tamarind", "dragonfruit", "blueberry",
+] as const;
+
+/** Default Indonesian names, handed out in this order. */
 export const FRUIT_NAMES = [
   "mangga", "rambutan", "salak", "durian", "manggis", "jeruk", "pisang", "nangka", "pepaya", "sirsak",
   "duku", "langsat", "kelengkeng", "belimbing", "jambu", "sawo", "markisa", "alpukat", "semangka", "melon",
@@ -12,11 +20,12 @@ export const NAME_MAX = 40;
 
 const key = (name: string) => name.toLocaleLowerCase();
 
-/** The first fruit no terminal uses; once all are used, "<fruit>-2", then "-3" and so on. */
-export function pickName(used: Iterable<string>): string {
+/** The first fruit of the `style` list no terminal uses; once all are used, "<fruit>-2", then "-3" and so on. */
+export function pickName(used: Iterable<string>, style: "en" | "id" = "en"): string {
   const taken = new Set([...used].map(key));
+  const fruits: readonly string[] = style === "id" ? FRUIT_NAMES : FRUIT_NAMES_EN;
   for (let round = 1; ; round++) {
-    for (const fruit of FRUIT_NAMES) {
+    for (const fruit of fruits) {
       const name = round === 1 ? fruit : `${fruit}-${round}`;
       if (!taken.has(key(name))) return name;
     }

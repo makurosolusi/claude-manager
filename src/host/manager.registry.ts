@@ -206,7 +206,7 @@ export class ManagerRegistry extends RegistrySwitch {
     const donor = from ? this.get(from) : undefined;
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
-      setCallName(r, this.state.managers, name, donor);
+      setCallName(r, this.state.managers, name, donor, this.d.settings.nameStyle);
       for (const x of donor ? [r, donor] : [r]) this.setStatus(x, x.status, true);
       this.log(`manager ${id}: call name ${r.callName} (by ${by})`);
       return { ...r };

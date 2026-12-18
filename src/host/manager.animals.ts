@@ -1,7 +1,9 @@
 import { CliError } from "../cli.error.ts";
+import type { NameStyle } from "../config/config.namestyle.ts";
+import { RAW_EN } from "./manager.animals.en.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
-// A manager's call name: an Indonesian animal ("kambing"), unique on this device, with an emoji and a colour for its avatar.
+// A manager's call name: an English animal ("goat"; Indonesian "kambing" with nameStyle "id"), unique on this device, with an emoji and a colour for its avatar.
 // The name addresses it as <call>@<project> (the label stays the permanent identity); the owner may rename it.
 
 export interface Animal { id: string; emoji: string; hue: number }
@@ -18,11 +20,19 @@ const RAW = `kambing 🐐|kucing 🐈|anjing 🐕|sapi 🐄|kerbau 🐃|kuda �
 |kakatua 🦜|nuri 🦜|beo 🦜|merak 🦚|kalkun 🦃|pinguin 🐧|camar 🐦|pipit 🐦|gagak 🐦|kutilang 🐦|jalak 🐦|murai 🐦|cendrawasih 🐦|rajawali 🦅|garuda 🦅|kasuari 🐦|maleo 🐣|kupu 🦋|lebah 🐝|semut 🐜
 |kumbang 🪲|kecoa 🪳|nyamuk 🦟|lalat 🪰|jangkrik 🦗|belalang 🦗|capung 🦗|laba 🕷️|kalajengking 🦂|siput 🐌|cacing 🪱|ulat 🐛|kunang 🪲|tapir 🦫|trenggiling 🦔|bekantan 🐒|owa 🐒|lutung 🐒|babirusa 🐗|celeng 🐗`;
 
-/** The pool, in a fixed order: every entry has an id (the call name it starts as), an emoji and a hue. */
-export const ANIMALS: readonly Animal[] = RAW.split("|").map((s, i) => {
+const parsePool = (raw: string): readonly Animal[] => raw.split("|").map((s, i) => {
   const [id, emoji] = s.trim().split(" ");
   return { id: id!, emoji: emoji!, hue: (i * HUE_STEP) % HUE_MAX };
 });
+
+/** The Indonesian pool, in a fixed order: every entry has an id (the call name it starts as), an emoji and a hue. */
+export const ANIMALS: readonly Animal[] = parsePool(RAW);
+/** The English pool (the default). */
+export const ANIMALS_EN: readonly Animal[] = parsePool(RAW_EN);
+/** Both pools, to look an avatar up by animal id (a record may carry either). English first: it wins an id both pools share. */
+export const ALL_ANIMALS: readonly Animal[] = [...ANIMALS_EN, ...ANIMALS];
+/** The pool new call names come from. */
+export const poolFor = (style: NameStyle): readonly Animal[] => (style === "id" ? ANIMALS : ANIMALS_EN);
 
 /** A stable 32-bit hash of `s` (FNV-1a), so the same manager id always starts at the same animal. */
 function hash(s: string): number {
@@ -32,13 +42,13 @@ function hash(s: string): number {
 }
 
 /** The first animal from a seed-chosen start whose id is not in `taken`; the seed's own animal when the whole pool is taken (the call name then gets a suffix). */
-export function pickAnimal(seed: string, taken: ReadonlySet<string> = new Set()): Animal {
-  const start = hash(seed) % ANIMALS.length;
-  for (let k = 0; k < ANIMALS.length; k++) {
-    const a = ANIMALS[(start + k) % ANIMALS.length]!;
+export function pickAnimal(seed: string, taken: ReadonlySet<string> = new Set(), pool: readonly Animal[] = ANIMALS_EN): Animal {
+  const start = hash(seed) % pool.length;
+  for (let k = 0; k < pool.length; k++) {
+    const a = pool[(start + k) % pool.length]!;
     if (!taken.has(a.id)) return a;
   }
-  return ANIMALS[start]!;
+  return pool[start]!;
 }
 
 /** `raw` as a call name (lowercased, other characters turned into "-"), or null when it cannot be one. */
@@ -55,22 +65,23 @@ export function uniqueCall(base: string, taken: ReadonlySet<string>): string {
 
 const callsOf = (managers: readonly Pick<ManagerRecord, "callName">[]): Set<string> => new Set(managers.map((m) => m.callName).filter((c): c is string => !!c));
 
-/** Gives `rec` an animal and a device-unique call name among `managers` (a record already in the list is ignored by id). */
-export function assignCallName(rec: Pick<ManagerRecord, "id" | "callName" | "animal">, managers: readonly ManagerRecord[]): void {
+/** Gives `rec` an animal of the `style` pool and a device-unique call name among `managers` (a record already in the list is ignored by id); the name is auto-assigned. */
+export function assignCallName(rec: Pick<ManagerRecord, "id" | "callName" | "animal" | "callNameSource">, managers: readonly ManagerRecord[], style: NameStyle = "en"): void {
   const others = managers.filter((m) => m.id !== rec.id);
   const taken = callsOf(others);
-  const animal = pickAnimal(rec.id, taken);
+  const animal = pickAnimal(rec.id, taken, poolFor(style));
   rec.animal = animal.id;
   rec.callName = uniqueCall(animal.id, taken);
+  rec.callNameSource = "auto";
 }
 
 /** Gives every record without a call name one, oldest first so the same records always get the same animals. Idempotent; returns how many it set. */
-export function backfillCallNames(managers: ManagerRecord[]): number {
+export function backfillCallNames(managers: ManagerRecord[], style: NameStyle = "en"): number {
   let n = 0;
   for (const m of [...managers].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")))) {
     if (m.callName && m.animal) continue;
-    if (m.callName) m.animal = ANIMALS.find((a) => a.id === m.callName!.replace(/-\d+$/, ""))?.id ?? pickAnimal(m.id).id;
-    else assignCallName(m, managers);
+    if (m.callName) m.animal = ALL_ANIMALS.find((a) => a.id === m.callName!.replace(/-\d+$/, ""))?.id ?? pickAnimal(m.id).id;
+    else assignCallName(m, managers, style);
     n++;
   }
   return n;
@@ -80,15 +91,16 @@ export function backfillCallNames(managers: ManagerRecord[]): number {
  * The owner's rename: `name` (validated, device-unique, else 409) or null for a new animal. With `donor` (the record a
  * fresh session replaces) `rec` takes the donor's name and animal, and the donor gets a new one.
  */
-export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord): void {
-  if (name === null) return assignCallName(rec, managers);
+export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord, style: NameStyle = "en"): void {
+  if (name === null) return assignCallName(rec, managers, style);
   const call = name.trim().toLowerCase();
   if (!CALL_NAME_RE.test(call)) throw new CliError("callName: use 2-24 characters: lowercase letters, digits and \"-\", starting with a letter");
   if (managers.some((m) => m.id !== rec.id && m.id !== donor?.id && m.callName === call)) throw new CliError(`callName: "${call}" is taken by another manager on this device`, 1, "conflict");
   rec.callName = call;
+  rec.callNameSource = donor?.callNameSource ?? "owner";
   rec.animal = donor?.animal ?? rec.animal ?? pickAnimal(rec.id).id;
   if (donor) {
     delete donor.callName;
-    assignCallName(donor, managers);
+    assignCallName(donor, managers, style);
   }
 }
