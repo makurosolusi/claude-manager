@@ -20,7 +20,8 @@ export const DOWNLOAD_TTL_MS = 60_000;
 /** After a request, how long the link answers again (a retry, a resume, a second connection of the same download). */
 export const DOWNLOAD_REUSE_MS = 30 * 60_000;
 /** A link never lives longer than this from its mint, however often it is used. */
-export const DOWNLOAD_MAX_MS = 6 * 60 * 60_000;/** A folder bigger than this is refused instead of zipped (a store-only zip is as big as its files). */
+export const DOWNLOAD_MAX_MS = 6 * 60 * 60_000;
+/** A folder bigger than this is refused instead of zipped (a store-only zip is as big as its files). */
 export const MAX_ZIP_BYTES = 2 * 1024 ** 3;
 /** The zip writer has no zip64, so 65535 is the most entries one archive holds. */
 export const MAX_ZIP_ENTRIES = 65_535;
@@ -41,8 +42,7 @@ function targetAt(root: string, rel: string): { kind: "file"; abs: string; name:
     if (touchesGit(rel) || touchesGit(relative(root, realPath(abs)))) throw new FileError(`${rel}: .git is not readable here`, STATUS.badRequest); // its config can hold a remote token
     return { kind: "dir", abs, name: basename(abs) };
   }
-  const { target } = fileAt(root, rel); // 404 when absent, 400 for .git or a special file
-  const { size, mtimeMs } = statSync(target); // one stat for both, so the length and the validators describe the same file
+  const { target, size, mtimeMs } = fileAt(root, rel); // 404 when absent, 400 for .git or a special file; one stat gives length and validators, so they describe the same file
   return { kind: "file", abs: target, name: basename(target), size, mtimeMs };
 }
 
