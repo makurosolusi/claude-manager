@@ -3,7 +3,7 @@ import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { clock, joinHref, joinWithLink, makeInvite } from "@/lib/peers.client.ts";
+import { clock, joinHref, JoinRefused, joinUrl, joinWithLink, makeInvite } from "@/lib/peers.client.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -11,6 +11,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function InviteQr({ link }: { link: string }) {
   const qr = useMemo(() => qrPath(link), [link]);
   const href = joinHref(link);
+  const fullHref = joinUrl(link, location);
   const copy = (text: string) => void navigator.clipboard?.writeText(text);
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
@@ -22,7 +23,7 @@ export function InviteQr({ link }: { link: string }) {
         <Input readOnly aria-label="Join link" value={href} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => copy(link)}>Copy code</Button>
-          <Button variant="outline" size="sm" onClick={() => copy(href)}>Copy join link</Button>
+          <Button variant="outline" size="sm" onClick={() => copy(fullHref)}>Copy join link</Button>
         </div>
         <p className="text-xs text-muted-foreground">On the other device, open Contacts and choose Add device › Join, or add the join link to its dashboard address.</p>
       </div>
@@ -79,7 +80,7 @@ export function JoinPanel({ onJoined, onClose, initial = "" }: { onJoined: (name
     try {
       onJoined((await joinWithLink(link.trim(), mine)).contact.name);
     } catch (err) {
-      setError(couldnt("join with this code", msg(err)));
+      setError(err instanceof JoinRefused ? err.message : couldnt("join with this code", msg(err)));
     } finally {
       setBusy(false);
     }

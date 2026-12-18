@@ -1,4 +1,5 @@
-import { sendJson } from "./api.write.ts";
+import { ApiWriteError, sendJson } from "./api.write.ts";
+import { couldnt } from "./error.copy.ts";
 import { apiJson } from "./workspace.files.ts";
 
 // The Contacts page's calls. Everything a linked device wrote arrives as plain strings (the server marks it `untrusted`):
@@ -51,7 +52,25 @@ export const unlinkDevice = (device: string) => post<unknown>("unlink", { device
 export const makeInvite = (mine: boolean) => post<{ link: string; expiresAt: number }>("invite", { mine });
 /** The body of a join: `mine: true` only when the owner ticked it, never by default. */
 export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: true } : { link });
-export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine));
+/** A refused join, worded for the Join field (the server's refusal is in `cause`). */
+export class JoinRefused extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = "JoinRefused";
+  }
+}
+/** The plain-English sentence for a known join refusal (peers.invite.ts), or null for any other. */
+export function joinRefusal(code: string | undefined, serverMessage: string): string | null {
+  if (code === "not_found") return "This code was already used or has expired. Ask for a new one.";
+  if (/^not an invite link/.test(serverMessage)) return "This is not a valid code. It looks like cm-link:… Check it and try again.";
+  if (/made on this device/.test(serverMessage)) return "This code was made on this device. Enter it on the other device.";
+  if (/too many wrong attempts/.test(serverMessage)) return "Too many wrong tries. Wait a few minutes, then try again.";
+  return null;
+}
+export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine)).catch((e: unknown) => {
+  if (!(e instanceof ApiWriteError)) throw e;
+  throw new JoinRefused(joinRefusal(e.code, e.serverMessage) ?? couldnt("join with this code", e.serverMessage), e);
+});
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 export const acceptDevice = (device: string) => post<unknown>("accept", { device });
 export const cancelInvite = (invite: string) => post<{ cancelled: string }>("cancel", { invite });
@@ -67,6 +86,8 @@ export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { 
 
 /** The page link that opens Contacts with Join filled in. */
 export const joinHref = (link: string): string => `#/contacts?join=${encodeURIComponent(link)}`;
+/** The full address that opens Contacts with Join filled in (what "Copy join link" copies); `loc` is `location` in the app. */
+export const joinUrl = (link: string, loc: Pick<Location, "origin" | "pathname">): string => `${loc.origin}${loc.pathname}${joinHref(link)}`;
 /** The code a `#/contacts?join=` link carries, or "" without one. */
 export const joinFromHash = (hash: string): string => new URLSearchParams(hash.split("?")[1] ?? "").get("join")?.trim() ?? "";
 
