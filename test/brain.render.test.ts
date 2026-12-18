@@ -28,6 +28,23 @@ describe("render / parse", () => {
     expect(renderBrain(parseBrain(md))).toBe(md);
   });
 
+  test("the pieces of a split note after the first carry cont:<firstId> and it round-trips", () => {
+    const long = `${"Queued request that is long. ".repeat(12)}Small; do it after the release.`;
+    const b = applyOps(emptyBrain(), [{ op: "add", section: "tasks", text: long }], model).brain;
+    const items = b.sections.tasks;
+    expect(items.length).toBeGreaterThan(1);
+    expect(items[0]!.cont).toBeUndefined();
+    for (const it of items.slice(1)) expect(it.cont).toBe(items[0]!.id);
+    const md = renderBrain(b);
+    expect(md).toContain(`cont:${items[0]!.id}`);
+    expect(parseBrain(md)).toEqual(b);
+  });
+
+  test("a malformed cont token is ignored by the parser", () => {
+    const md = renderBrain(sample()).replace("id:b3 ", "id:b3 cont:oops ");
+    expect(parseBrain(md).sections.tasks[0]!.cont).toBeUndefined();
+  });
+
   test("empty brain round trips", () => {
     expect(parseBrain(renderBrain(emptyBrain()))).toEqual(emptyBrain());
   });

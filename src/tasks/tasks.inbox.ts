@@ -1,0 +1,160 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import type { ChannelOrigin } from "../telegram/telegram.types.ts";
+import { bestContained } from "./tasks.link.ts";
+import { addHistory, getTask, listTasks, setOrigin, upsertTask } from "./tasks.store.ts";
+import type { TasksHost } from "./tasks.sync.ts";
+import {
+  INBOX_KEEP_MS, INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, taskRef,
+  type InboxChannel, type InboxItem, type InboxState, type Task, type TaskPriority,
+} from "./tasks.types.ts";
+
+// Owner messages as requests (plan A): the host captures every web and Telegram message into task_inbox; the manager files each
+// one as a new task, a merge into an open task, or a question. Inbox rows are not board cards.
+
+const ACKS = new Set(["ok", "oke", "okay", "ya", "yes", "y", "lanjut", "sip", "siap", "thanks", "thx", "makasih", "terima", "kasih"]);
+const ACK_WORDS_MAX = 3;
+const MIN_TITLE_WORDS = 3;
+const NUDGE_ROWS_MAX = 5;
+/** A title that points back at an earlier sentence (the tail of a split note) is not standalone. */
+const FRAGMENT_RE = /^(it|this|that|them|those|these|also|and|but|then|so|do (it|that|this)|and then)\b/i;
+const COLS = `id, manager_id AS managerId, project, cwd, channel, msg_uuid AS msgUuid, text, at, state, task_id AS taskId,
+  nudged_at AS nudgedAt, filed_at AS filedAt, filed_by AS filedBy`;
+
+const conflict = (msg: string) => new CliError(msg, 1, "conflict");
+
+/** A 409 that carries the open task the request seems to repeat. */
+export class DuplicateRequest extends CliError {
+  constructor(readonly existing: Task) {
+    super(`this looks like ${taskRef(existing.id)} "${existing.title}"; merge into it, or pass force to file a new task`, 1, "conflict");
+  }
+}
+
+/** True for a message that is not a request: a flagged question, `?...`, a slash command, or a short acknowledgement. */
+export function skipsInbox(text: string, question?: boolean): boolean {
+  const t = text.trim();
+  if (!t || question || t.startsWith("?") || t.startsWith("/")) return true;
+  const words = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  return words.length <= ACK_WORDS_MAX && words.every((w) => ACKS.has(w));
+}
+
+export interface CaptureArgs { managerId: string; project: string; cwd: string; uuid: string; text: string; channel: InboxChannel; question?: boolean }
+
+/** `tasks.capture`: stores an owner message unless a skip rule or the message uuid (already captured) says no. */
+export function capture(db: Database, a: CaptureArgs, now: number): { captured: boolean; id?: number } {
+  if (skipsInbox(a.text, a.question)) return { captured: false };
+  const row = db.query<{ id: number }, [string, string, string, string, string, string, number]>(`INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(msg_uuid) DO NOTHING RETURNING id`)
+    .get(a.managerId, a.project, a.cwd, a.channel, a.uuid, a.text.trim().slice(0, INBOX_TEXT_MAX), now);
+  return row ? { captured: true, id: row.id } : { captured: false };
+}
+
+/** Inbox rows, oldest first; `state` defaults to open. */
+export function listInbox(db: Database, a: { managerId?: string; project?: string; state?: InboxState; limit?: number }): InboxItem[] {
+  const w = ["state = ?"];
+  const binds: (string | number)[] = [a.state ?? "open"];
+  if (a.managerId) { w.push("manager_id = ?"); binds.push(a.managerId); }
+  if (a.project) { w.push("project = ?"); binds.push(a.project); }
+  const limit = Math.min(50, Math.max(1, a.limit ?? 50));
+  return db.query<InboxItem, (string | number)[]>(`SELECT ${COLS} FROM task_inbox WHERE ${w.join(" AND ")} ORDER BY at, id LIMIT ?`).all(...binds, limit);
+}
+
+/** The one-line title of a new request, or a 400 saying what is wrong with it. */
+export function checkTitle(raw: unknown): string {
+  const t = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (t.length < REQUEST_TITLE_MIN || t.length > REQUEST_TITLE_MAX) throw new CliError(`title must be ${REQUEST_TITLE_MIN}-${REQUEST_TITLE_MAX} characters on one line`);
+  if (t.split(" ").length < MIN_TITLE_WORDS) throw new CliError(`title must have at least ${MIN_TITLE_WORDS} words`);
+  if (FRAGMENT_RE.test(t)) throw new CliError("title must stand alone: name the thing, not \"it\" or \"that\"");
+  return t;
+}
+
+export interface FileArgs {
+  ids: number[];
+  action: "task" | "merge" | "question" | "drop";
+  title?: string;
+  body?: string;
+  into?: number;
+  priority?: TaskPriority;
+  force?: boolean;
+  by: string;
+}
+export interface FileDeps { db: Database; now: () => number; originOf?: (managerId: string, at: number) => ChannelOrigin | null }
+
+/** The open rows `ids`, all of one manager; 404 when one is missing or filed already. */
+function openRows(db: Database, ids: unknown): InboxItem[] {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 10 || ids.some((i) => !Number.isInteger(i))) throw new CliError("ids must be 1-10 inbox numbers");
+  const rows = db.query<InboxItem, number[]>(`SELECT ${COLS} FROM task_inbox WHERE id IN (${ids.map(() => "?").join(",")})`).all(...(ids as number[]));
+  if (rows.length !== new Set(ids).size) throw new CliError("no such inbox row", 1, "not_found");
+  const shut = rows.find((r) => r.state !== "open");
+  if (shut) throw conflict(`inbox row ${shut.id} is ${shut.state} already`);
+  if (new Set(rows.map((r) => r.managerId)).size > 1) throw new CliError("ids must belong to one manager");
+  return rows.sort((a, b) => a.id - b.id);
+}
+
+/** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
+export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null } {
+  if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
+  const rows = openRows(d.db, a.ids);
+  const first = rows[0]!;
+  const now = d.now();
+  const close = (state: InboxState, taskId: number | null) => {
+    for (const r of rows) d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [state, taskId, now, a.by, r.id]);
+  };
+  if (a.action === "question" || a.action === "drop") {
+    close(a.action === "drop" ? "dropped" : "question", null);
+    return { state: a.action === "drop" ? "dropped" : "question", task: null };
+  }
+  const text = rows.map((r) => r.text).join("\n\n");
+  if (a.action === "merge") {
+    const into = typeof a.into === "number" ? getTask(d.db, a.into) : null;
+    if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
+    if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`);
+    d.db.transaction(() => {
+      addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, 2000), why: "owner request merged" }, a.by, now);
+      close("merged", into.id);
+    }).immediate();
+    return { state: "merged", task: into };
+  }
+  if (a.action !== "task") throw new CliError('action must be "task", "merge", "question" or "drop"');
+  const title = checkTitle(a.title);
+  const body = typeof a.body === "string" ? a.body.trim().slice(0, TASK_BODY_MAX) : "";
+  if (!a.force) {
+    const open = listTasks(d.db, { project: first.project, status: [...OPEN_STATUSES], limit: 200 }).items;
+    const dup = bestContained(open, `${title} ${body}`);
+    if (dup) throw new DuplicateRequest(dup);
+  }
+  return d.db.transaction(() => {
+    const { task } = upsertTask(d.db, { project: first.project, cwd: first.cwd, managerId: first.managerId, scope: first.project, title, body, source: "owner",
+      extId: `req:${first.id}`, kind: "request", status: "todo", ...(a.priority === undefined ? {} : { priority: a.priority }) }, a.by, now);
+    const origin = first.channel === "telegram" ? d.originOf?.(first.managerId, first.at) : null;
+    if (origin) setOrigin(d.db, task.id, origin);
+    close("filed", task.id);
+    return { state: "filed" as const, task };
+  }).immediate();
+}
+
+/** The note a manager gets about its unfiled requests. */
+export const nudgeNote = (rows: readonly InboxItem[]): string =>
+  `[claude-manager] ${rows.length} owner request(s) are not filed yet. File each one (new task, merge into an open task, or question):\n` +
+  rows.map((r) => `#${r.id}: ${r.text.replace(/\s+/g, " ").slice(0, 160)}`).join("\n");
+
+/** One nudge per row, at most NUDGE_ROWS_MAX per manager per call, for rows unfiled for REQUEST_NUDGE_MS; a failed note is retried next tick. */
+export async function nudgeInbox(db: Database, host: Pick<TasksHost, "list" | "workerControl">, now: number, log: (l: string) => void): Promise<void> {
+  const due = db.query<{ managerId: string }, [number]>("SELECT DISTINCT manager_id AS managerId FROM task_inbox WHERE state = 'open' AND nudged_at IS NULL AND at <= ?").all(now - REQUEST_NUDGE_MS);
+  const live = new Set(host.list().map((m) => m.id));
+  for (const { managerId } of due) {
+    if (!live.has(managerId)) continue;
+    const rows = db.query<InboxItem, [string, number]>(`SELECT ${COLS} FROM task_inbox WHERE manager_id = ? AND state = 'open' AND nudged_at IS NULL AND at <= ? ORDER BY at, id LIMIT ${NUDGE_ROWS_MAX}`).all(managerId, now - REQUEST_NUDGE_MS);
+    try {
+      await host.workerControl(managerId).note(nudgeNote(rows));
+      for (const r of rows) db.run("UPDATE task_inbox SET nudged_at = ? WHERE id = ?", [now, r.id]);
+    } catch (err) {
+      log(`tasks: inbox nudge to manager ${managerId} failed: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** Deletes filed rows older than INBOX_KEEP_MS (an open row is never pruned). */
+export function pruneInbox(db: Database, now: number): number {
+  return db.run("DELETE FROM task_inbox WHERE state <> 'open' AND at < ?", [now - INBOX_KEEP_MS]).changes;
+}

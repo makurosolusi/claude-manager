@@ -1,0 +1,181 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { guardDocPath, indexDocs, writeIfUnchanged } from "../src/tasks/tasks.docs.ts";
+import { docStatus, parseDoc, patchChecklist, setHeaderKey } from "../src/tasks/tasks.docs.parse.ts";
+import { docClose, docNew, docPromote } from "../src/tasks/tasks.docs.write.ts";
+import { getTask, listTasks, updateFields } from "../src/tasks/tasks.store.ts";
+import type { Task } from "../src/tasks/tasks.types.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const PLAN = `---
+kind: plan
+status: active
+research: docs/research/login-flow.md
+---
+# Rework the login flow
+
+## Steps
+- [ ] Add the session table
+- [x] Write the migration
+- [ ] Add the session table
+
+## Notes
+- [ ] not a step
+`;
+const RESEARCH = "---\nkind: research\nstatus: open\n---\n# How should login work?\n\n## Question\n";
+
+function setup() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "tasks-docs-")));
+  dirs.push(root);
+  mkdirSync(join(root, "docs/plans"), { recursive: true });
+  mkdirSync(join(root, "docs/research"), { recursive: true });
+  const db = openTasksDb(join(root, "state", "tasks.db"));
+  const project = projectKeyOf(root);
+  const index = (now = 1000) => indexDocs(db, project, root, now);
+  const byDoc = (doc: string) => listTasks(db, {}).items.find((t) => t.doc === doc) as Task;
+  return { root, db, project, index, byDoc, file: (rel: string) => join(root, rel) };
+}
+
+describe("parse", () => {
+  test("header, title and the steps of the Steps section only, with unique keys and T-n", () => {
+    const d = parseDoc(PLAN.replace("- [x] Write the migration", "- [x] Write the migration (T-7)"));
+    expect(d.header).toEqual({ kind: "plan", status: "active", research: "docs/research/login-flow.md" });
+    expect(d.title).toBe("Rework the login flow");
+    expect(d.steps.map((s) => [s.text, s.checked, s.taskNo, s.key])).toEqual([
+      ["Add the session table", false, null, "add-the-session-table"],
+      ["Write the migration", true, 7, "write-the-migration"],
+      ["Add the session table", false, null, "add-the-session-table-2"],
+    ]);
+  });
+  test("patch writes (T-n) and the box; setHeaderKey replaces or adds; status words map", () => {
+    const d = parseDoc(PLAN);
+    const out = patchChecklist(PLAN, [{ line: d.steps[0]!.line, taskNo: 12 }, { line: d.steps[0]!.line, checked: true }]);
+    expect(out).toContain("- [x] Add the session table (T-12)");
+    expect(setHeaderKey(PLAN, "status", "done")).toContain("status: done\nresearch:");
+    expect(parseDoc(setHeaderKey(RESEARCH, "plan", "docs/plans/x.md")).header.plan).toBe("docs/plans/x.md");
+    expect(parseDoc(setHeaderKey("# T\n", "status", "open")).header.status).toBe("open");
+    expect([docStatus("research", "open"), docStatus("research", "promoted"), docStatus("research", "closed"), docStatus("plan", "draft"), docStatus("plan", "active"), docStatus("plan", "dropped"), docStatus("plan", "wat")])
+      .toEqual(["todo", "done", "cancelled", "backlog", "todo", "cancelled", null]);
+  });
+});
+
+describe("path guard", () => {
+  test("allows only docs/plans and docs/research markdown; refuses ../, other dirs, symlinks", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/plans/a.md"), PLAN);
+    writeFileSync(s.file("docs/other.md"), "x");
+    writeFileSync(join(s.root, "secret.md"), "x");
+    symlinkSync(join(s.root, "secret.md"), s.file("docs/plans/link.md"));
+    mkdirSync(join(s.root, "outside"));
+    writeFileSync(join(s.root, "outside/b.md"), "x");
+    symlinkSync(join(s.root, "outside"), s.file("docs/research/dir"));
+    expect(guardDocPath(s.root, "docs/plans/a.md")).toBe(s.file("docs/plans/a.md"));
+    for (const bad of ["docs/plans/../../secret.md", "../x.md", "docs/other.md", "docs/plans/link.md", "docs/plans/a.txt", "docs/research/dir/b.md", "docs/plans/missing.md", "/etc/passwd", "docs/plans/.hidden.md"]) {
+      expect(guardDocPath(s.root, bad)).toBeNull();
+    }
+  });
+  test("a symlinked doc file is not indexed", () => {
+    const s = setup();
+    writeFileSync(join(s.root, "secret.md"), RESEARCH);
+    symlinkSync(join(s.root, "secret.md"), s.file("docs/research/link.md"));
+    s.index();
+    expect(listTasks(s.db, {}).items).toHaveLength(0);
+  });
+});
+
+describe("index", () => {
+  test("research and plan cards, the plan's steps as children, (T-n) written back, the plan linked under its research", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/research/login-flow.md"), RESEARCH);
+    writeFileSync(s.file("docs/plans/rework.md"), PLAN);
+    expect(s.index()).toBe(2);
+    const research = s.byDoc("docs/research/login-flow.md");
+    const plan = s.byDoc("docs/plans/rework.md");
+    expect(research).toMatchObject({ kind: "research", status: "todo", title: "How should login work?", source: "auto" });
+    expect(plan).toMatchObject({ kind: "plan", status: "todo", parentId: research.id });
+    const steps = listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id);
+    expect(steps.map((t) => [t.title, t.status, t.parentId])).toEqual([["Add the session table", "todo", plan.id], ["Write the migration", "done", plan.id], ["Add the session table", "todo", plan.id]]);
+    const text = readFileSync(s.file("docs/plans/rework.md"), "utf8");
+    expect(parseDoc(text).steps.map((x) => x.taskNo)).toEqual(steps.map((t) => t.id));
+    expect(listTasks(s.db, { limit: 50 }).items.find((t) => t.id === plan.id)).toMatchObject({ subtasks: 3, subtasksDone: 1 });
+    // A second pass changes nothing: same rows, same file.
+    s.index(2000);
+    expect(listTasks(s.db, {}).items).toHaveLength(5);
+    expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toBe(text);
+  });
+
+  test("a step done on the board is ticked [x] in the file; a ticked box in the file completes its task", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/plans/rework.md"), PLAN);
+    s.index();
+    const [first] = listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id);
+    s.db.run("UPDATE tasks SET status = 'done', done_at = 5 WHERE id = ?", [first!.id]);
+    s.index(2000);
+    expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toContain(`- [x] Add the session table (T-${first!.id})`);
+    const other = listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id)[2]!;
+    const edited = readFileSync(s.file("docs/plans/rework.md"), "utf8").replace(`- [ ] Add the session table (T-${other.id})`, `- [x] Add the session table (T-${other.id})`);
+    writeFileSync(s.file("docs/plans/rework.md"), edited);
+    utimesSync(s.file("docs/plans/rework.md"), 9999, 9999);
+    s.index(3000);
+    expect(getTask(s.db, other.id)!.status).toBe("done");
+  });
+
+  test("the file's status moves the card; an unchanged file does not undo a board move", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/research/q.md"), RESEARCH);
+    s.index();
+    updateFields(s.db, s.byDoc("docs/research/q.md").id, { title: "renamed" }, "owner", 1);
+    s.db.run("UPDATE tasks SET status = 'in_progress' WHERE doc = 'docs/research/q.md'");
+    s.index(2000);
+    expect(s.byDoc("docs/research/q.md").status).toBe("in_progress");
+    expect(s.byDoc("docs/research/q.md").title).toBe("How should login work?");
+    writeFileSync(s.file("docs/research/q.md"), RESEARCH.replace("open", "closed"));
+    utimesSync(s.file("docs/research/q.md"), 9999, 9999);
+    s.index(3000);
+    expect(s.byDoc("docs/research/q.md").status).toBe("cancelled");
+  });
+
+  test("write-back is skipped when the file changed since it was read", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/plans/rework.md"), PLAN);
+    const mtime = Math.floor(Bun.file(s.file("docs/plans/rework.md")).lastModified);
+    utimesSync(s.file("docs/plans/rework.md"), 5000, 5000); // someone saved meanwhile
+    expect(writeIfUnchanged(s.file("docs/plans/rework.md"), "overwritten", mtime)).toBe(false);
+    expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toBe(PLAN);
+    const cur = Math.floor(5000 * 1000);
+    expect(writeIfUnchanged(s.file("docs/plans/rework.md"), "now", cur)).toBe(true);
+    expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toBe("now");
+  });
+});
+
+describe("doc verbs", () => {
+  test("new creates the file from the template and its card; an existing file is a 409; bad titles are 400", () => {
+    const s = setup();
+    const r = docNew(s.db, { cwd: s.root, kind: "research", title: "Should we use Redis?" }, 1000, () => undefined);
+    expect(r.path).toBe("docs/research/should-we-use-redis.md");
+    expect(r.task).toMatchObject({ kind: "research", status: "todo", title: "Should we use Redis?" });
+    expect(() => docNew(s.db, { cwd: s.root, kind: "research", title: "Should we use Redis?" }, 1000, () => undefined)).toThrow(/exists already/);
+    expect(() => docNew(s.db, { cwd: s.root, kind: "plan", title: "!!!" }, 1000, () => undefined)).toThrow(/letters or digits/);
+    expect(() => docNew(s.db, { cwd: s.root, kind: "memo" as "plan", title: "x y" }, 1000, () => undefined)).toThrow(/kind/);
+  });
+
+  test("promote makes the plan file and marks the research promoted; close records the reason", () => {
+    const s = setup();
+    const { task } = docNew(s.db, { cwd: s.root, kind: "research", title: "Pick a queue" }, 1000, () => undefined);
+    const { task: plan } = docPromote(s.db, { id: task.id }, 2000, () => undefined);
+    expect(plan).toMatchObject({ kind: "plan", doc: "docs/plans/pick-a-queue.md", status: "backlog", parentId: task.id });
+    expect(readFileSync(s.file("docs/research/pick-a-queue.md"), "utf8")).toContain("status: promoted\nplan: docs/plans/pick-a-queue.md");
+    expect(getTask(s.db, task.id)!.status).toBe("done");
+    const other = docNew(s.db, { cwd: s.root, kind: "research", title: "Dead end" }, 3000, () => undefined).task;
+    expect(docClose(s.db, { id: other.id, reason: "not worth it" }, 4000, () => undefined).task.status).toBe("cancelled");
+    expect(parseDoc(readFileSync(s.file("docs/research/dead-end.md"), "utf8")).header).toMatchObject({ status: "closed", reason: "not worth it" });
+    expect(() => docClose(s.db, { id: plan.id, reason: "x" }, 5000, () => undefined)).toThrow(/not a research/);
+    expect(() => docClose(s.db, { id: other.id, reason: " " }, 5000, () => undefined)).toThrow(/reason/);
+  });
+});

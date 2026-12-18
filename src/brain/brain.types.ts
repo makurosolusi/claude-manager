@@ -38,6 +38,8 @@ export interface BrainItem {
   /** Checked: written by the owner or from a resolved record. A note without it is injected as unverified. */
   ver?: boolean;
   refs?: BrainRef[];
+  /** Id of the first piece of the note this item was split from: a continuation, never a task card on its own. */
+  cont?: string;
 }
 
 /** A note rolled out of `section`. */

@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import type { BrainItem } from "../brain/brain.types.ts";
 import { brainFile } from "../brain/brain.paths.ts";
 import { readBrain, readHistory } from "../brain/brain.store.ts";
 import { brainHandlers } from "../host/host.brain.verbs.ts";
@@ -38,6 +39,18 @@ export function brainItemDone(key: string, id: string): void {
   item({ key, id, action: "done", by: TASKS_BRAIN_BY }, NO_CTX);
 }
 
+const idNum = (id: string) => Number(id.slice(1));
+
+/**
+ * True for the tail of a split note: it carries `cont`, or (a note split before the marker existed) it follows the item with the
+ * previous id, written in the same moment and session, and starts in lowercase.
+ */
+export function isContinuation(it: BrainItem, items: readonly BrainItem[]): boolean {
+  if (it.cont) return true;
+  const prev = items.find((p) => idNum(p.id) === idNum(it.id) - 1);
+  return !!prev && prev.at === it.at && prev.session === it.session && /^\p{Ll}/u.test(it.text);
+}
+
 /** Folds the brain of project `key` (cwd = a manager's) when brain.md changed since the last fold. */
 export async function syncBrain(s: SyncCtx, key: string, cwd: string): Promise<void> {
   const mtime = mtimeOf(key);
@@ -51,6 +64,11 @@ export async function syncBrain(s: SyncCtx, key: string, cwd: string): Promise<v
   for (const it of items) {
     const title = it.text.slice(0, TASK_TITLE_MAX);
     const id = byExt.get(it.id);
+    if (isContinuation(it, items)) {
+      // A fragment of a longer note is no task: cancel a card an earlier version made of it.
+      if (id !== undefined && isOpen(getTask(s.db, id)!.status)) await fire(s, id, { kind: "deleted" }, "brain");
+      continue;
+    }
     if (id !== undefined) {
       updateFields(s.db, id, { title }, "brain", now);
       continue;

@@ -1,0 +1,162 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, nudgeInbox, pruneInbox, skipsInbox } from "../src/tasks/tasks.inbox.ts";
+import { getTask, listHistory, listTasks, upsertTask } from "../src/tasks/tasks.store.ts";
+import { INBOX_KEEP_MS, REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
+import { fakeReg, MID } from "./tasks.fixture.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const NOW = 1_000_000_000;
+const BY = "manager:11111111";
+function db() {
+  const d = mkdtempSync(join(tmpdir(), "tasks-inbox-"));
+  dirs.push(d);
+  return openTasksDb(join(d, "tasks.db"));
+}
+const cap = (d: ReturnType<typeof db>, uuid: string, text: string, at = NOW) =>
+  capture(d, { managerId: MID, project: "-p", cwd: "/p", uuid, text, channel: "web" }, at);
+const fileTask = (d: ReturnType<typeof db>, ids: number[], title: string, force = false) => fileRows({ db: d, now: () => NOW }, { ids, action: "task", title, force, by: BY });
+
+describe("capture", () => {
+  test("skip rules: question flag, leading ?, slash command, short acknowledgement, empty", () => {
+    expect(skipsInbox("fix the login page", true)).toBe(true);
+    expect(skipsInbox("? why is the build red")).toBe(true);
+    expect(skipsInbox("/model opus")).toBe(true);
+    expect(skipsInbox("ok")).toBe(true);
+    expect(skipsInbox("Oke, lanjut!")).toBe(true);
+    expect(skipsInbox("thanks makasih")).toBe(true);
+    expect(skipsInbox("   ")).toBe(true);
+    expect(skipsInbox("ok please add dark mode to the settings page")).toBe(false);
+    expect(skipsInbox("tambah halaman login")).toBe(false);
+  });
+
+  test("a message is stored once per uuid; a skipped one is not stored", () => {
+    const d = db();
+    const a = cap(d, "u1", "add dark mode to the settings page");
+    expect(a).toEqual({ captured: true, id: 1 });
+    expect(cap(d, "u1", "add dark mode to the settings page")).toEqual({ captured: false });
+    expect(cap(d, "u2", "ok")).toEqual({ captured: false });
+    expect(listInbox(d, {})).toHaveLength(1);
+    expect(listInbox(d, { managerId: "other" })).toHaveLength(0);
+  });
+});
+
+describe("file", () => {
+  test("a new task: request kind, linked to the row, idempotent id, row closed", () => {
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page please");
+    const r = fileTask(d, [1], "Add dark mode to the settings page");
+    expect(r.state).toBe("filed");
+    expect(r.task).toMatchObject({ kind: "request", source: "owner", extId: "req:1", status: "todo", managerId: MID, project: "-p" });
+    expect(listInbox(d, {})).toHaveLength(0);
+    expect(listInbox(d, { state: "filed" })[0]).toMatchObject({ taskId: r.task!.id, filedBy: BY });
+    expect(() => fileTask(d, [1], "Add dark mode to the settings page")).toThrow(/filed already/);
+  });
+
+  test("a duplicate of an open task is a 409 carrying that task; force files it anyway", () => {
+    const d = db();
+    const { task } = upsertTask(d, { project: "-p", cwd: "/p", title: "Add dark mode to settings", source: "manager" }, BY, NOW);
+    cap(d, "u1", "add dark mode to settings now");
+    let err: unknown;
+    try { fileTask(d, [1], "Add dark mode to settings"); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(DuplicateRequest);
+    expect((err as DuplicateRequest).existing.id).toBe(task.id);
+    expect((err as DuplicateRequest).reason).toBe("conflict");
+    expect((err as DuplicateRequest).message).toContain(`T-${task.id}`);
+    expect(listInbox(d, {})).toHaveLength(1);
+    expect(fileTask(d, [1], "Add dark mode to settings", true).task!.id).not.toBe(task.id);
+  });
+
+  test("fragment and too-short titles are rejected", () => {
+    expect(() => checkTitle("do it after the release.")).toThrow(/stand alone/);
+    expect(() => checkTitle("fix it")).toThrow(/characters/);
+    expect(() => checkTitle("Ship the release soonish ok now".repeat(5))).toThrow(/characters/);
+    expect(() => checkTitle("Rotatethesigningkeynow")).toThrow(/words/);
+    expect(checkTitle("  Rotate the\nsigning key ")).toBe("Rotate the signing key");
+    const d = db();
+    cap(d, "u1", "do it after the release.");
+    expect(() => fileTask(d, [1], "do it after the release.")).toThrow(/stand alone/);
+    expect(listInbox(d, {})).toHaveLength(1);
+  });
+
+  test("merge adds the text as a comment of an open task; a done task refuses", () => {
+    const d = db();
+    const { task } = upsertTask(d, { project: "-p", cwd: "/p", title: "Ship the release notes", source: "manager" }, BY, NOW);
+    cap(d, "u1", "also mention the new login in the notes");
+    const r = fileRows({ db: d, now: () => NOW }, { ids: [1], action: "merge", into: task.id, by: BY });
+    expect(r.state).toBe("merged");
+    expect(listHistory(d, task.id).items[0]).toMatchObject({ kind: "comment", new: "also mention the new login in the notes" });
+    expect(listInbox(d, { state: "merged" })[0]!.taskId).toBe(task.id);
+    d.run("UPDATE tasks SET status = 'done' WHERE id = ?", [task.id]);
+    cap(d, "u2", "and one more note for the release");
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [2], action: "merge", into: task.id, by: BY })).toThrow(/is done/);
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [2], action: "merge", into: 999, by: BY })).toThrow(/no task T-999/);
+  });
+
+  test("question and drop close the row without a task", () => {
+    const d = db();
+    cap(d, "u1", "what is the status of the deploy");
+    cap(d, "u2", "never mind that older request");
+    expect(fileRows({ db: d, now: () => NOW }, { ids: [1], action: "question", by: BY })).toEqual({ state: "question", task: null });
+    expect(fileRows({ db: d, now: () => NOW }, { ids: [2], action: "drop", by: BY }).state).toBe("dropped");
+    expect(listTasks(d, {}).items).toHaveLength(0);
+    expect(listInbox(d, {})).toHaveLength(0);
+  });
+
+  test("bad ids are 400/404", () => {
+    const d = db();
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [], action: "drop", by: BY })).toThrow(/1-10/);
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [5], action: "drop", by: BY })).toThrow(/no such inbox row/);
+  });
+});
+
+describe("nudge and prune", () => {
+  test("an unfiled row is nudged once, after REQUEST_NUDGE_MS; a filed row never", async () => {
+    const d = db();
+    const reg = fakeReg([{ id: MID, cwd: "/p", projectKey: "-p", brainKey: "-p", transcriptPath: null }]);
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    cap(d, "u2", "rename the export button to Download", NOW);
+    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS - 1, () => undefined);
+    expect(reg.notes).toHaveLength(0);
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS * 3, () => undefined);
+    expect(reg.notes).toHaveLength(1);
+    expect(reg.notes[0]!.text).toContain("#1: add dark mode");
+    expect(reg.notes[0]!.text).not.toContain("rename the export");
+  });
+
+  test("a failed note is logged and retried; a removed manager is skipped", async () => {
+    const d = db();
+    const reg = fakeReg([{ id: MID, cwd: "/p", projectKey: "-p", brainKey: "-p", transcriptPath: null }]);
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    const logs: string[] = [];
+    const ok = reg.workerControl;
+    reg.workerControl = () => ({ workers: { brief: () => null }, note: async () => { throw new Error("busy"); } });
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, (l) => logs.push(l));
+    expect(logs[0]).toContain("busy");
+    reg.workerControl = ok;
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
+    expect(reg.notes).toHaveLength(1);
+    reg.managers = [];
+    cap(d, "u2", "another request for the gone manager", NOW);
+    await nudgeInbox(d, reg, NOW + REQUEST_NUDGE_MS, () => undefined);
+    expect(reg.notes).toHaveLength(1);
+  });
+
+  test("prune removes closed rows older than INBOX_KEEP_MS, never an open one", () => {
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    cap(d, "u2", "rename the export button to Download", NOW);
+    fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
+    expect(pruneInbox(d, NOW + INBOX_KEEP_MS - 1)).toBe(0);
+    expect(pruneInbox(d, NOW + INBOX_KEEP_MS + 1)).toBe(1);
+    expect(listInbox(d, {})).toHaveLength(1);
+    expect(getTask(d, 1)).toBeNull();
+  });
+});

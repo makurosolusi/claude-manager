@@ -14,7 +14,7 @@ import { emptyCounts, type TaskListItem, type TaskPage, type TaskStatus } from "
 const item = (id: number, status: TaskStatus): TaskListItem => ({
   id, parentId: null, project: "/p", cwd: "/p", managerId: "m1", scope: "m1:0", title: `Task ${id}`, body: "", status, why: null, priority: 2, source: "manager", extId: null,
   assigneeName: null, assigneeRole: null, assigneeModel: null, estMin: null, estTokens: null, branch: null, unverified: false, createdAt: 0, updatedAt: 1, startedAt: null, doneAt: null,
-  runs: 0, tokens: null, subtasks: 0,
+  runs: 0, tokens: null, subtasks: 0, subtasksDone: 0,
 });
 
 /** The host's answer for one status filter, as the board asks it: `limit` newest first, with the status-blind counts. */
