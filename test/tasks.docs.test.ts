@@ -176,6 +176,19 @@ describe("index", () => {
     expect(s.byDoc("docs/research/q.md").status).toBe("cancelled");
   });
 
+  test("a same-size edit within the same mtime tick of a just-indexed file is still read", () => {
+    const s = setup();
+    const path = s.file("docs/research/q.md");
+    const tick = Math.floor(Date.now() / 1000) - 0.5; // recent, so the stat alone cannot tell an edit from no edit
+    writeFileSync(path, RESEARCH);
+    utimesSync(path, tick, tick);
+    s.index();
+    writeFileSync(path, RESEARCH.replace("How should", "Howw should").replace("login work", "login wor")); // same size
+    utimesSync(path, tick, tick); // same mtime
+    s.index(2000);
+    expect(s.byDoc("docs/research/q.md").title).toBe("Howw should login wor?");
+  });
+
   test("the file's status moves the card; an unchanged file does not undo a board move", () => {
     const s = setup();
     writeFileSync(s.file("docs/research/q.md"), RESEARCH);

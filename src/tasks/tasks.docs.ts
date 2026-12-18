@@ -96,6 +96,11 @@ function dropTemp(tmp: string): void {
 /** Makes the next index pass treat the file as edited, whatever its mtime says (a rewrite within the same millisecond keeps it). */
 export const forgetDoc = (db: Database, project: string, rel: string): void => void db.run("DELETE FROM task_docs WHERE project = ? AND path = ?", [project, rel]);
 
+/** How long after its mtime a file may still be rewritten in the same mtime tick (coarse filesystem clocks). */
+const RACY_WINDOW_MS = 2000;
+const isRacy = (mtimeMs: number): boolean => Date.now() - mtimeMs < RACY_WINDOW_MS;
+const hashOf = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
 interface Ctx { db: Database; project: string; cwd: string; scope: string; now: number; by: string }
 
 /** Indexes one document: its card, its parent link and its steps; returns the writes to make back into the file. */
@@ -144,20 +149,28 @@ export function indexDocs(db: Database, project: string, cwd: string, now: numbe
       const st = statSync(abs);
       const mtime = Math.floor(st.mtimeMs);
       if (st.size > DOC_BYTES_MAX) continue;
-      const prev = db.query<{ mtime: number; size: number; at: number }, [string, string]>("SELECT mtime_ms AS mtime, size_bytes AS size, indexed_at AS at FROM task_docs WHERE project = ? AND path = ?").get(project, rel);
+      const prev = db.query<{ mtime: number; size: number; at: number; hash: string | null }, [string, string]>("SELECT mtime_ms AS mtime, size_bytes AS size, indexed_at AS at, hash FROM task_docs WHERE project = ? AND path = ?").get(project, rel);
       const stepMoved = prev && db.query("SELECT 1 FROM tasks WHERE kind = 'step' AND substr(doc, 1, ?) = ? AND updated_at > ? LIMIT 1").get(rel.length + 1, `${rel}#`, prev.at);
-      if (prev && prev.mtime === mtime && prev.size === st.size && !stepMoved) continue;
-      const text = readFileSync(abs, "utf8");
-      const patches = indexOne(c, rel, text, !prev || prev.mtime !== mtime || prev.size !== st.size, mtime);
-      let [seen, size] = [mtime, st.size];
+      const sameStat = !!prev && prev.mtime === mtime && prev.size === st.size;
+      // A file indexed while its mtime was still recent may be edited again within the same mtime tick and size (a "[x]" to "[ ]"),
+      // so its stat looks untouched; for such a file the stored content hash decides (like git's "racy" index entries).
+      const text = sameStat && !stepMoved && prev.hash === null ? "" : readFileSync(abs, "utf8");
+      const edited = !sameStat || (prev.hash !== null && prev.hash !== hashOf(text));
+      if (sameStat && !stepMoved && !edited) {
+        if (prev.hash !== null && !isRacy(mtime)) db.run("UPDATE task_docs SET hash = NULL WHERE project = ? AND path = ?", [project, rel]); // the window has passed
+        continue;
+      }
+      const patches = indexOne(c, rel, text, !prev || edited, mtime);
+      let [seen, size, final] = [mtime, st.size, text];
       if (patches.length) {
         const next = patchChecklist(text, patches);
-        if (next !== text && writeIfUnchanged(abs, next, mtime)) [seen, size] = [Math.floor(statSync(abs).mtimeMs), statSync(abs).size];
+        if (next !== text && writeIfUnchanged(abs, next, mtime)) [seen, size, final] = [Math.floor(statSync(abs).mtimeMs), statSync(abs).size, next];
         else if (next !== text) seen = -1; // the file moved under us: forget this pass, the next one retries
       }
       const id = findByExt(db, "auto", c.scope, rel)?.id ?? null;
-      db.run(`INSERT INTO task_docs (project, path, mtime_ms, size_bytes, indexed_at, task_id) VALUES (?,?,?,?,?,?) ON CONFLICT(project, path)
-        DO UPDATE SET mtime_ms = excluded.mtime_ms, size_bytes = excluded.size_bytes, indexed_at = excluded.indexed_at, task_id = excluded.task_id`, [project, rel, seen, size, now, id]);
+      db.run(`INSERT INTO task_docs (project, path, mtime_ms, size_bytes, indexed_at, task_id, hash) VALUES (?,?,?,?,?,?,?) ON CONFLICT(project, path)
+        DO UPDATE SET mtime_ms = excluded.mtime_ms, size_bytes = excluded.size_bytes, indexed_at = excluded.indexed_at, task_id = excluded.task_id, hash = excluded.hash`,
+      [project, rel, seen, size, now, id, isRacy(seen) ? hashOf(final) : null]);
       n++;
     } catch (err) {
       log(`tasks: doc ${rel} of ${project} not indexed: ${(err as Error).message}`);
