@@ -15,7 +15,7 @@ export interface ToastSpec { text: ReactNode; tone?: "success" | "danger" | "war
 export function PanelToast({ text, tone = "success", action, also, onClose }: Partial<ToastSpec> & { onClose: () => void }) {
   if (!text) return null;
   return (
-    <Toast tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
+    <Toast placement="panel" tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
       {text}
       <div className="flex gap-3">
         {[action, also].map((a) => a && <button key={a.label} type="button" onClick={() => { a.onClick(); onClose(); }} className="mt-1 rounded font-medium underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{a.label}</button>)}

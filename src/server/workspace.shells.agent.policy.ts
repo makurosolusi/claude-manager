@@ -19,7 +19,7 @@ export interface AgentIdentity { cwd: string; callName?: string }
 export interface AgentDeps {
   /** The manager's record, or null when the host does not know it; throws when the host can't be asked. */
   lookup: (managerId: string) => Promise<AgentIdentity | null>;
-  /** The policy snapshot (null = protection off). */
+  /** The policy snapshot (null = none loaded: terminal runs are refused; "protection off" is a snapshot with protect off). */
   snapshot: () => PolicySnapshot | null;
   /** How long a run call waits for its command before answering "still running" (default `RUN_WAIT_MS`; tests shorten it). */
   waitMs?: number;
@@ -54,7 +54,9 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export function policyRefusal(command: string, root: string, managerId: string, snap: PolicySnapshot | null): string | null {
   const input: HookInput = { tool_name: "Bash", tool_input: { command }, cwd: root, session_id: managerId };
   const flagged = outOfBandResult(input);
-  const r = flagged && !flagged.notice ? flagged : snap ? decideInProcess(input, snap) : null;
+  // Fail closed: the hook has no cold-start fallback (no snapshot = silence), but a terminal run is not Claude Code's own flow, so nothing else would gate it.
+  if (!snap) return "policy not loaded; nothing was run";
+  const r = flagged && !flagged.notice ? flagged : decideInProcess(input, snap);
   if (r?.decision === "deny") return r.reason;
   if (r?.decision === "ask") return `${r.reason}. This needs the owner's yes, which a terminal tool does not ask for: leave it to the owner, or say so in your report.`;
   return null;

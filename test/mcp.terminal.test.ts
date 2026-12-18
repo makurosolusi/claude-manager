@@ -221,8 +221,14 @@ describe("agent terminals", () => {
   });
 
   test("with protection off nothing is refused", async () => {
-    const s = setup(null);
+    const s = setup(snapshotFor("off"));
     expect((await s.json("terminal_run", { command: "echo free-$((1+1))" })).output).toContain("free-2");
+  });
+
+  test("with no policy snapshot loaded nothing runs", async () => {
+    const s = setup(null);
+    expect((await s.tool("terminal_run", { command: "git push" })).text).toContain("policy not loaded; nothing was run");
+    expect((await s.tool("terminal_run", { command: "echo free-$((1+1))" })).text).toContain("policy not loaded");
   });
 });
 

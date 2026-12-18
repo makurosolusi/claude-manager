@@ -70,6 +70,8 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
       const retheme = () => (t.options.theme = themeFromTokens());
       const mo = new MutationObserver(retheme);
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+      const mq = matchMedia("(prefers-color-scheme: dark)"); // theme "System" sets no class on <html>
+      mq.addEventListener("change", retheme);
       offs.push(
         socket.on("sh.data", (f: { id: string; data: string }) => f.id === id && t.write(b64ToBytes(f.data))),
         socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => {
@@ -79,7 +81,7 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
           t.write(b64ToBytes(f.data));
           fit.current(); // the snapshot is at the PTY's size; this box wins
         }),
-        () => { el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); input.forEach((d) => d.dispose()); },
+        () => { el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },
       );
       socket.shSubscribe(id, true); // listeners first, so the snapshot is not missed
       if (shownNow.current) t.focus(); // a shell just made with "+ New" finishes loading after the tab was shown
@@ -166,7 +168,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
       <SuggestionChips items={chips} onRun={runSuggestion} onCopy={(s) => void navigator.clipboard.writeText(s.command).then(() => setSay({ tone: "success", text: "Copied" }), () => setSay({ tone: "info", text: "Couldn't copy; select the command and copy it." }))} onDismiss={(s) => activeShell && void dismissSuggestion(activeShell.id, s.id)} />
       {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} onMenu={(at, term) => setMenu({ at, id: s.id, term })} onSelected={copied} />)}
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
-      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast placement="panel" tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }
