@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../src/app.paths.ts";
-import { globalFile, mutateGlobal, readGlobal } from "../src/brain/brain.global.store.ts";
+import { globalFile, mutateGlobal, readGlobal, upgradedGlobal } from "../src/brain/brain.global.store.ts";
 import { summaryFor } from "../src/brain/brain.inject.ts";
 import { addNote, editNote } from "../src/brain/brain.memory.ts";
 import { PROFILE_CANDIDATE_TTL_MS, type GlobalBrain } from "../src/brain/brain.memory.types.ts";
@@ -17,7 +17,9 @@ useTempHome();
 const MGR = "manager:11111111-2222-4333-8444-555555555555"; // test-only
 const NOW = "2026-12-01T00:00:00.000Z";
 const OWNER_SAID = "Jangan buat system yang nantinya bisa menyalahkanku karena aku lalai";
+/** The summary as a hook builds it (global notes as stored) and as the host builds it (legacy notes upgraded on read). */
 const inject = () => summaryFor(emptyBrain(), { source: "startup", path: "/b.md", now: Date.parse(NOW) });
+const injectUpgraded = () => summaryFor(emptyBrain(), { source: "startup", path: "/b.md", now: Date.parse(NOW), global: upgradedGlobal() });
 const manager = (text: string, evidence?: string, now = NOW) => addNote({ scope: "global", text, actor: MGR, now: new Date(now), ...(evidence ? { evidence } : {}) });
 
 /** Files owner messages in the task inbox as the host does; returns their inbox ids. */
@@ -147,11 +149,14 @@ describe("provenance: legacy notes", () => {
     expect(items.map((i) => [i.id, i.approval?.by, i.approval?.via, i.approval?.source])).toEqual([
       ["g1", "owner", "owner-words", "CLAUDE.md"], ["g2", "owner", "owner-words", "CLAUDE.md"], ["g3", "legacy", "migration", undefined],
     ]);
-    expect(inject()).toContain("- Prefer dark mode (unverified)");
-    expect(inject()).toContain("- Balas owner dalam bahasa owner\n");
+    expect(injectUpgraded()).toContain("- Prefer dark mode (unverified)");
+    expect(injectUpgraded()).toContain("- Balas owner dalam bahasa owner\n");
+    // A hook reads the global notes as stored (it must not load the owner-words lookup, which opens sqlite): not yet upgraded.
+    expect(inject()).toContain("- Balas owner dalam bahasa owner (unverified)");
     expect(rawFile().items[0]!.approval).toBeUndefined();
     await mutateGlobal(() => undefined);
     expect(rawFile().items.map((i) => i.approval?.via ?? null)).toEqual(["owner-words", "owner-words", null]);
+    expect(inject()).toContain("- Balas owner dalam bahasa owner\n"); // once stored, the hook sees it as approved
   });
 });
 
