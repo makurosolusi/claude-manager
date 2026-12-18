@@ -3,7 +3,7 @@ import { Copy, Square } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { taskHref } from "@/components/work.board.tsx";
+import { useTaskHref } from "@/components/work.board.tsx";
 import { fmtTime } from "@/lib/format.ts";
 import { stopShell, useShellTail } from "@/lib/shells.client.ts";
 import { chipTone, expectedText, jumpToTool } from "@/lib/shells.view.ts";
@@ -68,6 +68,7 @@ interface Props {
 
 /** The drawer of one background command: full command, where and why, expected time, progress, a live output tail and Stop (owner). */
 export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Props) {
+  const taskHref = useTaskHref();
   const live = shells.find((s) => s.taskId === taskId);
   const last = useRef<ShellInfo | null>(null);
   if (live) last.current = live;

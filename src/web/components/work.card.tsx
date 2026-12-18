@@ -4,7 +4,7 @@ import { DebtBlock, humanLine } from "@/components/work.card.debt.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
 
 /** Headline and tone of a card state: green "Done", amber "Done, with N debt", neutral "Still open: N" (N = what is left to do; 0 says just "Still open"). */
 export function cardLabel(state: Card["state"], debt: number, open: number): { title: string; tone: ToneKey } {
@@ -14,20 +14,20 @@ export function cardLabel(state: Card["state"], debt: number, open: number): { t
 }
 
 const ICON = { done: CircleCheck, "done-debt": CircleAlert, open: CircleDashed } as const;
-/** The Tasks tab, where "Show more" leads. */
-const TASKS_HREF = hashHref("/workspace", { view: "tasks" });
-
 const lines = (items: readonly string[]) => items.map(humanLine).filter((t): t is string => !!t);
 
-const List = ({ label, items, more }: { label: string; items: readonly string[]; more?: number }) => items.length > 0 && (
-  <div className="flex flex-col gap-1">
-    <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd className="flex flex-col gap-1">
-      <ul className="list-disc pl-4 text-sm">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
-      {!!more && <a href={TASKS_HREF} className={cn("w-fit rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline motion-safe:transition-colors", FOCUS)}>Show more ({more})</a>}
-    </dd>
-  </div>
-);
+function List({ label, items, more }: { label: string; items: readonly string[]; more?: number }) {
+  const tasksLink = useTasksLink(); // the Tasks tab where "Show more" leads, keeping the open chat so Back returns to it
+  return items.length > 0 && (
+    <div className="flex flex-col gap-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="flex flex-col gap-1">
+        <ul className="list-disc pl-4 text-sm">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        {!!more && <a href={tasksLink()} className={cn("w-fit rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline motion-safe:transition-colors", FOCUS)}>Show more ({more})</a>}
+      </dd>
+    </div>
+  );
+}
 
 interface Props {
   card: Card;
