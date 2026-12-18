@@ -8,6 +8,7 @@ import { WorkersList } from "@/components/manager.session.workers.tsx";
 import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { botName, presenceOf } from "@/lib/bot.persona.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
@@ -76,7 +77,7 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
         <BotIdentity name={f.role} manager size="lg" line={f.line} presence={presenceOf(status.key)} />
         <StatusPill status={status} />
       </div>
-      <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={f.nickname} />
+      <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={callNameOf(m, f.nickname)} />
       <section aria-label="Workers" className="flex flex-col">
         {workerViews
           ? <LiveWorkers managerId={m.id} workers={workerViews} readOnly={readOnly} onWorkers={onWorkers} onMessage={onPrefill && ((w) => onPrefill(viaManagerText(w)))} />

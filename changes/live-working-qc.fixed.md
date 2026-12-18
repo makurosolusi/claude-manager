@@ -1,0 +1,1 @@
+A manager waiting on its running workers now counts as working in the sidebar and the presence pill, the working menu and Alt+Shift+W (⌥⇧W on Mac) also work in [Workspace](#/workspace), and Home, Workspace and the command palette call managers by their call name instead of a persona name.

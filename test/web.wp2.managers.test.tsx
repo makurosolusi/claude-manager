@@ -113,8 +113,11 @@ describe("home", () => {
     expect(lines[0]!.text).toStartWith(managerPersona("frontend").nickname);
   });
   test("teams show their lead, roster faces and a link into the division", () => {
-    const h = renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set(["coder"]) } }} />);
-    for (const s of ["Your teams", "Default", "Frontend", `${managerPersona("frontend").nickname} is running`, "Max leads · not running", 'href="#/divisions/frontend"', "Frontend team: Cody and Tess"]) expect(h).toContain(s);
+    const h = renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set(["coder"]), calls: ["parrot"] } }} />);
+    for (const s of ["Your teams", "Default", "Frontend", "parrot is running", "Not running", 'href="#/divisions/frontend"', "Frontend team: Cody and Tess"]) expect(h).toContain(s);
+    // The call name, never the role's persona ("Max", the division manager's nickname).
+    for (const s of ["Max", managerPersona("frontend").nickname]) expect(h).not.toContain(s);
+    expect(renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set() } }} />)).toContain("Frontend manager is running");
   });
 });
 

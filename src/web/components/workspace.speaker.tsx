@@ -3,7 +3,7 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
-import type { Speaker } from "@/lib/workspace.persona.ts";
+import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { attributionOf, type Mood } from "@/lib/workspace.turn.ts";
 
 /** Ring around the speaker's face per mood. Still under reduced motion: the ring colour and the check carry the state. */
@@ -52,7 +52,7 @@ export function SpeakerLine({ speaker, bots, pool, mood }: { speaker: Speaker; b
       <SpeakerFace speaker={speaker} size={28} mood={mood} />
       <div className="flex min-w-0 flex-col leading-tight">
         <p className="truncate text-[13px]">
-          <span className="font-semibold">{speaker.nickname}</span>
+          <span className="font-semibold">{speakerName(speaker)}</span>
           {speaker.manager && <span className="text-muted-foreground"> · {speaker.title}{speaker.team && speaker.title === "Manager" ? ` · ${speaker.team}` : ""}</span>}
         </p>
         {said && (

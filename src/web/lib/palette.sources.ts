@@ -5,6 +5,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { LucideIcon } from "lucide-react";
 import { getJson } from "./api.client.ts";
 import { managerPersona, personaFor } from "./bot.persona.ts";
+import { callNameOf } from "./manager.callname.ts";
 import { listManagers } from "./managers.client.ts";
 import { fuzzyScore } from "./palette.match.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
@@ -52,14 +53,14 @@ const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.map((i): PaletteItem => ({ id: `p:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: g.label }))),
   ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: p.keywords })),
 ];
-/** A manager by its persona ("Max · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
+/** A manager by its call name ("parrot · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>
   ms.map((m) => {
     const who = managerPersona(m.agent ?? "manager");
     const project = base(m.cwd);
     return {
-      id: `m:${m.id}`, group: "Managers", label: m.name ?? `${who.nickname} · ${project}`, hint: `${m.division ? `${m.division} manager` : who.title} · ${project}`,
-      href: `#/managers/${encodeURIComponent(m.id)}`, keywords: [who.nickname, project, m.division, m.agent].filter(Boolean).join(" "), face: { name: m.agent ?? "manager", manager: true, icon: who.icon },
+      id: `m:${m.id}`, group: "Managers", label: m.name ?? `${callNameOf(m, who.nickname)} · ${project}`, hint: `${m.division ? `${m.division} manager` : who.title} · ${project}`,
+      href: `#/managers/${encodeURIComponent(m.id)}`, keywords: [m.callName, who.nickname, project, m.division, m.agent].filter(Boolean).join(" "), face: { name: m.agent ?? "manager", manager: true, icon: who.icon },
     };
   });
 /** Agents by nickname (Cody), found by their role id too; Claude Code's own built-ins are left out. */

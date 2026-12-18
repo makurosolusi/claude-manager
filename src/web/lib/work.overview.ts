@@ -2,7 +2,7 @@
 import type { BoardSummary } from "../../board/board.types.ts";
 import { nameUrl } from "../../nodes/remotes.label.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { managerPersona } from "./bot.persona.ts";
+import { callNameOf } from "./manager.callname.ts";
 import { hashHref } from "./hash.route.ts";
 import { ownerOf } from "./workspace.sidebar.model.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
@@ -26,8 +26,8 @@ export interface OverviewRow {
 
 export const LOCAL_MACHINE = "This machine";
 
-/** The owner's name for the manager, else its persona and project ("Max · shop-web", as the palette says it), never a bare id. */
-const nameOf = (m: Pick<ManagerRow, "id" | "name" | "agent" | "cwd">) => m.name?.trim() || `${managerPersona(m.agent ?? "manager").nickname} · ${m.cwd.split(/[\\/]/).filter(Boolean).pop() ?? m.id.slice(0, 8)}`;
+/** The owner's name for the manager, else its call name and project ("parrot · shop-web", as the palette says it), never a bare id. */
+const nameOf = (m: Pick<ManagerRow, "id" | "name" | "agent" | "cwd" | "callName">) => m.name?.trim() || `${callNameOf(m)} ·${m.cwd.split(/[\\/]/).filter(Boolean).pop() ?? m.id.slice(0, 8)}`;
 /** The chat with its board open; `root` is the project folder the workspace opens it in (omitted: the last-used one). */
 const chatHash = (id: string, root?: string) => hashHref("/workspace", { root, chat: id, board: "1" });
 

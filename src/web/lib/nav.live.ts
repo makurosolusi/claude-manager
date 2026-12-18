@@ -1,6 +1,5 @@
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { presenceOf } from "./bot.persona.ts";
-import { managerStatus } from "./managers.status.ts";
+import { isRunning, livePresence } from "./presence.menu.ts";
 
 /** What a sidebar item shows beside its label: how many, in which words, and whether work is running now (the dot pulses). */
 export interface NavLive { count: number; word: string; pulse: boolean }
@@ -16,9 +15,8 @@ export interface NavLiveInput {
 
 /** Live count per nav path, left out at zero. Workspace = managers working now; Managers = working or waiting; Browser = live sessions; Jobs = active. */
 export function navLive(i: NavLiveInput): Record<string, NavLive> {
-  const presence = i.managers.map((m) => presenceOf(managerStatus(m, i.now, m.workers ?? 0).key));
-  const working = presence.filter((p) => p === "working").length;
-  const on = working + presence.filter((p) => p === "waiting").length;
+  const working = i.managers.filter((m) => isRunning(m, i.now)).length;
+  const on = working + i.managers.filter((m) => !isRunning(m, i.now) && livePresence(m, i.now) === "waiting").length;
   const all: Record<string, NavLive> = {
     "/workspace": { count: working, word: "working", pulse: true },
     "/managers": { count: on, word: "running", pulse: working > 0 },

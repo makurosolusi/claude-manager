@@ -20,7 +20,7 @@ import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
-import { CLAUDE_SPEAKER, type Speaker } from "@/lib/workspace.persona.ts";
+import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
 import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
@@ -102,7 +102,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
   const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
-  const ctx = { ...crew, notes: notes.byCard, manager: crew.speaker.nickname };
+  const ctx = { ...crew, notes: notes.byCard, manager: speakerName(crew.speaker) };
   /** A machine-written user turn: its loose event line, or nothing. */
   const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : null; };
   const streaming = Object.entries(chat.streaming);
@@ -218,7 +218,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           <UserBubble images={p.images}><MentionText text={p.text} known={crew.known} /></UserBubble>
           {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error}{p.imageCount ? ` ${unsentImages(p.imageCount)}` : ""} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, crew.speaker.nickname)}
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error}{p.imageCount ? ` ${unsentImages(p.imageCount)}` : ""} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
           </p>
         </li>
       ))}

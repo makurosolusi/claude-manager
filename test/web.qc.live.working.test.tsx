@@ -8,8 +8,10 @@ import type { DivisionView } from "../src/server/divisions.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { HomeTeams } from "../src/web/components/home.teams.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
+import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
+import { subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { navLive } from "../src/web/lib/nav.live.ts";
-import { workingTree } from "../src/web/lib/presence.menu.ts";
+import { openWorkingMenu, WORKING_TRIGGER_ATTR, workingTree } from "../src/web/lib/presence.menu.ts";
 
 // test-only fixtures
 const NOW = Date.parse("2026-12-18T10:10:00.000Z");
@@ -37,6 +39,13 @@ describe("QC T-408: a manager that waits on its running workers", () => {
 
   test("the pill does not call it idle while its workers run", () => {
     expect(presenceSummary([parrot], NOW).text).not.toContain("idle");
+    expect(presenceSummary([parrot], NOW)).toMatchObject({ text: "1 working · 2 workers", live: true });
+  });
+
+  test("the Managers item counts it once, and a manager without workers still reads idle", () => {
+    const quiet = rec("quiet", { status: "waiting" });
+    expect(navLive({ managers: [parrot, quiet], now: NOW, browser: 0, jobs: 0 })["/managers"]?.count).toBe(1);
+    expect(presenceSummary([quiet], NOW).text).toBe("1 manager idle");
   });
 });
 
@@ -48,12 +57,34 @@ describe("QC T-408: Home shows call names, never persona names", () => {
 });
 
 describe("QC T-408: the working menu is reachable on every page", () => {
-  test("Workspace (and its Tasks view) has the pill or the Alt+Shift+W shortcut", () => {
-    // app.tsx hides the Topbar (the only place PresencePill mounts) when path === "/workspace", so ⌥⇧W does nothing there.
+  // app.tsx hides the Topbar on /workspace, so the Workspace header (every Workspace view, Tasks included) carries its own compact pill.
+  test("the Workspace header shows the compact working pill, a ⌥⇧W target", async () => {
+    const socket = { on: () => () => undefined } as never;
+    const off = subscribeManagerRows(socket, () => undefined, { fetchRows: async () => [rec("parrot", { callName: "parrot", status: "waiting", workers: 2 })], doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => undefined } });
+    try {
+      await new Promise((r) => setTimeout(r, 0));
+      const html = renderToStaticMarkup(<WorkspaceFrame rail={() => null} title="Tasks" newChatHref="#/workspace" open={false} setOpen={() => undefined}>board</WorkspaceFrame>);
+      expect(html).toContain(WORKING_TRIGGER_ATTR);
+      expect(html).toContain('aria-label="Working now: 1 working · 2 workers"');
+      expect(html).toContain('aria-keyshortcuts="Alt+Shift+W"');
+    } finally {
+      off();
+    }
+  });
+
+  test("⌥⇧W clicks exactly one shown trigger, skipping hidden ones", () => {
+    const clicks: string[] = [];
+    const el = (id: string, shown: boolean) => ({ offsetParent: shown ? {} : null, click: () => clicks.push(id) });
+    const doc = (els: object[]) => ({ querySelectorAll: () => els }) as unknown as Pick<Document, "querySelectorAll">;
+    expect(openWorkingMenu(doc([el("phone", false), el("header", true), el("topbar", true)]))).toBe(true);
+    expect(clicks).toEqual(["header"]);
+    expect(openWorkingMenu(doc([el("phone", false)]))).toBe(false);
+    expect(clicks).toEqual(["header"]);
+  });
+
+  test("only the app listens for ⌥⇧W, so two pills never toggle the menu twice", () => {
     const web = join(import.meta.dir, "..", "src", "web");
-    const app = readFileSync(join(web, "app.tsx"), "utf8");
-    const topbarOnlyOffWorkspace = /\{!full && <Topbar/.test(app);
-    const pillElsewhere = /<PresencePill|isWorkingShortcut/.test(app) || /<PresencePill|<WorkingMenu/.test(readFileSync(join(web, "components", "workspace.active.tsx"), "utf8"));
-    expect(!topbarOnlyOffWorkspace || pillElsewhere).toBe(true);
+    const listeners = ["app.tsx", "components/presence.pill.tsx", "components/workspace.frame.tsx"].filter((f) => /isWorkingShortcut\(/.test(readFileSync(join(web, f), "utf8")));
+    expect(listeners).toEqual(["app.tsx"]);
   });
 });

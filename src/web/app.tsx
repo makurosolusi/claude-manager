@@ -20,6 +20,7 @@ import { settingsHref } from "@/lib/settings.routes.ts";
 import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
+import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
@@ -54,6 +55,8 @@ export function App() {
       const hit = shellShortcut(e, e.target as HTMLElement | null);
       if (hit === "settings") { e.preventDefault(); location.hash = settingsHref(); }
       else if (hit === "sidebar" && canToggle) { e.preventDefault(); sidebar.toggle(); }
+      // The one ⌥⇧W listener: it opens whichever working menu the page shows (top bar, or the Workspace header).
+      else if (isWorkingShortcut(e) && openWorkingMenu(document)) e.preventDefault();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
