@@ -56,7 +56,7 @@ export function pendingPrompts(ndjson: string, name = OUR_NAME): number {
 
 /** Runs `log show` asynchronously and kills it after LOG_SHOW_TIMEOUT_MS; null on a timeout or a failure. */
 export async function runLogShow(): Promise<string | null> {
-  const p = Bun.spawn(["log", "show", "--last", "30m", "--style", "ndjson", "--predicate", LOG_PREDICATE], { stdout: "pipe", stderr: "ignore" });
+  const p = Bun.spawn(["log", "show", "--last", "30m", "--style", "ndjson", "--predicate", LOG_PREDICATE], { stdout: "pipe", stderr: "ignore", env: process.env }); // env is explicit: Bun looks the program up on the PATH given here (a test's fake `log` is found)
   const timer = setTimeout(() => p.kill(), LOG_SHOW_TIMEOUT_MS);
   try {
     const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);

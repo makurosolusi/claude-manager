@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
@@ -61,10 +61,18 @@ describe("no drift for an owner with their own releaser.md", () => {
     // The fake `security` stands in for it, as the secrets tests do; this test is about the policy line, not the keychain.
     const fakeDir = mkdtempSync(join(tmpdir(), "cm-fakes-"));
     const fakes = installFakes(fakeDir);
+    // Doctor's macOS privacy check also runs the real `log show --last 30m` over the system log (doctor.privacy.ts runLogShow,
+    // up to 8 s): about 1 s on a quiet Mac, past the 5 s limit on a cold or busy one. A fake `log` with no events stands in for it.
+    const fakeLog = join(fakeDir, "bin", "log");
+    writeFileSync(fakeLog, '#!/bin/sh\necho "log $*" >> "$FAKE_LOG"\n');
+    chmodSync(fakeLog, 0o755);
     const log = spyOn(console, "log").mockImplementation((s: string) => void (out += `${s}\n`));
     try {
       await run(["doctor"]);
-      if (process.platform === "darwin") expect(readFileSync(fakes.log, "utf8")).toContain("security show-keychain-info"); // the fake ran, not the real tool
+      if (process.platform === "darwin") { // the fakes ran, not the real tools
+        expect(readFileSync(fakes.log, "utf8")).toContain("security show-keychain-info");
+        expect(readFileSync(fakes.log, "utf8")).toContain("log show --last 30m");
+      }
     } finally {
       log.mockRestore();
       fakes.restore();
