@@ -20,7 +20,7 @@ export function telegramTools(d: ToolDeps): McpTool[] {
     name: PHOTO_TOOL_NAME,
     description:
       "Send the owner a screenshot on Telegram (png, jpg or webp, saved in ~/.claude-manager/screenshots, the browser's shots folder or a project folder; no setup needed). " +
-      "Only the main manager session may use it; workers may not. The owner may have to tap Send first; the caption is masked for secrets.",
+      "Only the main manager session may use it; workers may not. It arrives as the picture itself (up to 10 MB, else as a file; 30 an hour), unless the owner chose to confirm each one; the caption is masked for secrets.",
     inputSchema: {
       type: "object",
       properties: {

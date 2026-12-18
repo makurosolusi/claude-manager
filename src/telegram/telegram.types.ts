@@ -20,7 +20,7 @@ export const TELEGRAM_TOKEN_RE = /(?<![A-Za-z0-9_-])\d{6,12}:[A-Za-z0-9_-]{35}(?
 export const TG_KINDS = ["approvals", "questions", "done", "failed", "connection", "summary", "other"] as const;
 export type TgKind = (typeof TG_KINDS)[number];
 
-/** Screenshots to the owner: off, ask (the owner taps Send first; the default, an image cannot be redacted), send. */
+/** Screenshots to the owner: off, ask (the owner taps Send first), send (the default: the picture arrives at once). */
 export const SCREENSHOT_MODES = ["off", "ask", "send"] as const;
 export type ScreenshotMode = (typeof SCREENSHOT_MODES)[number];
 

@@ -113,6 +113,23 @@ describe("telegram.photo, refusals", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
+  test("the default mode sends the picture itself with no buttons", async () => {
+    settings = { ...TELEGRAM_DEFAULTS, screenshotDirs: [shots] };
+    photos = createPhotos(deps());
+    expect(await photo({ path: shot() })).toMatchObject({ status: "sent", as: "photo" });
+    expect([fake.callsTo("sendPhoto").length, pushed.length, issued.length]).toEqual([1, 0, 0]);
+  });
+
+  test("a secret path is refused in send and in ask mode, nothing sent or asked", async () => {
+    mkdirSync(join(shots, ".git"));
+    writeFileSync(join(shots, ".git", "x.png"), PNG);
+    for (const mode of ["send", "ask"] as const) {
+      settings.screenshots = mode;
+      expect((await refusal(photo({ path: join(shots, ".git", "x.png") }))).reason).toBe("invalid");
+    }
+    expect([fake.calls.length, pushed.length]).toEqual([0, 0]);
+  });
+
   test("a file outside the folders is refused (400) before anything is sent", async () => {
     writeFileSync(join(root, "x.png"), PNG);
     expect((await refusal(photo({ path: join(root, "x.png") }))).reason).toBe("invalid");

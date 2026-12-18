@@ -9,11 +9,12 @@ import { TgApiError } from "./telegram.types.ts";
 import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
 
 // Screenshots to the owner (`telegram.photo`). The main manager names a file; it is checked (telegram.photo.file.ts) and,
-// in `ask` mode (the default: an image cannot be redacted), the owner first gets Send / Discard buttons. Only the file's
-// name and size are shown or logged and its bytes are never stored: a Send reads the file again and sends only when it is
-// still the same file (device, inode, size and mtime). The policy hook denies workers the command and the tool
-// (`worker:owner-channel`), but not a script file that wraps it, and this host cannot tell a worker from its main session
-// (they share the session id): the allowed folders and ask mode are the guard (docs/policy.md).
+// by default (`send`) the picture goes out at once, no button: safety comes from limits (allowed folders, secret paths
+// refused, PHOTOS_PER_HOUR, PHOTO_MAX_BYTES then a document, the masked caption). In `ask` mode, an opt-in, the owner first
+// gets Send / Discard buttons. Only the file's name and size are shown or logged and its bytes are never stored: a Send
+// reads the file again and sends only when it is still the same file (device, inode, size and mtime). The policy hook
+// denies workers the command and the tool (`worker:owner-channel`), but not a script file that wraps it, and this host
+// cannot tell a worker from its main session (they share the session id): the limits above are the guard (docs/policy.md).
 
 /** Telegram's sendPhoto limit; a larger file goes as a document. */
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
