@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerPersona, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -100,7 +101,7 @@ function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort |
           <tr key={`h-${id ?? "none"}`} className="border-t">
             <td colSpan={5} className="py-2">
               {id
-                ? <BotIdentity name={m?.agent ?? "manager"} manager size="md" presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
+                ? <BotIdentity name={m?.agent ?? "manager"} manager size="md" label={m ? callNameOf(m, who.nickname) : undefined} presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
                     line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />
                 : <span className="text-xs text-muted-foreground">Not tied to one manager</span>}
             </td>

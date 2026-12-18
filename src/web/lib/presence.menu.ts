@@ -23,8 +23,11 @@ export const livePresence = (m: ManagerRow, now: number): Presence => {
   return p === "idle" && (m.workers ?? 0) > 0 ? "working" : p;
 };
 
-/** Whether this manager counts as working (the menu, the pill and the sidebar counts): its turn is running or it has running workers. */
-export const isRunning = (m: ManagerRow, now: number): boolean => livePresence(m, now) === "working" || (m.workers ?? 0) > 0;
+/** Whether this manager counts as working (the menu, the pill and the sidebar counts): its turn is running, or it is on and has running workers. A stopped, ended or crashed manager never counts, even while stale worker heartbeats linger. */
+export const isRunning = (m: ManagerRow, now: number): boolean => {
+  const p = livePresence(m, now);
+  return p === "working" || (p !== "offline" && (m.workers ?? 0) > 0);
+};
 
 /** Managers that have a worker running (the menu fetches only these managers' worker lists). */
 export const withWorkers = (managers: readonly ManagerRow[]): ManagerRow[] => managers.filter((m) => (m.workers ?? 0) > 0);

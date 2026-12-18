@@ -13,6 +13,7 @@ import { botIcon, presenceOf, type Presence } from "@/lib/bot.persona.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 import { resumeCommand, SOURCE_LABEL, type Source, type UnifiedRow } from "@/lib/managers.unified.ts";
@@ -28,7 +29,7 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
   const f = managerFace(r.agent, r.name, teams, r.division);
   return (
     <span className="flex min-w-0" title={r.path || undefined}>
-      <BotIdentity name={f.role} manager line={f.line} size={size} presence={presenceOf(r.status.key)} />
+      <BotIdentity name={f.role} manager label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} />
     </span>
   );
 }
