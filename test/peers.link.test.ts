@@ -5,7 +5,7 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { parseLink, sealCard } from "../src/peers/peers.invite.crypto.ts";
-import { blockDevice, syncLinks, unlinkDevice } from "../src/peers/peers.link.ts";
+import { acceptDevice, blockDevice, syncLinks, unlinkDevice } from "../src/peers/peers.link.ts";
 import { peersTick } from "../src/peers/peers.host.ts";
 import { registerDevice, relayCall, RelayError } from "../src/peers/peers.relay.ts";
 import { sendTo, flushOutbox } from "../src/peers/peers.send.ts";
@@ -31,6 +31,8 @@ async function linked(url: string) {
   const polled = await pollOnce(a.ctx, a.db);
   const idA = (await ensureIdentity(a.dir)).deviceId;
   const idB = (await ensureIdentity(b.dir)).deviceId;
+  acceptDevice(a.db, idB); // a friend joins as pending; these tests are about linked devices
+
   return { a, b, idA, idB, link, polled };
 }
 

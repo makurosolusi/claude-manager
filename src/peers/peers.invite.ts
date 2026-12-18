@@ -85,7 +85,7 @@ export async function acceptJoined(db: Database, myId: string, from: string, fro
   if (c.inviteId !== inv.id || c.inviter !== myId || dev.id !== from || dev.boxPub !== fromBoxPub) return { ok: false, reason: "the answer names other devices than the message came from" };
   if ((await deviceIdOf(dev.signPub)) !== dev.id || !(await verify(dev.signPub, joinedText(inv.id, myId, dev.id), str(c.sig)))) return { ok: false, reason: "the joiner's signature does not verify" };
   if (!(await deviceKeysValid(dev))) return { ok: false, reason: "the joiner's keys do not verify" };
-  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
+  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: inv.trust === "mine" ? "active" : "pending", perms: null, via: null };
   saveContact(db, contact);
   db.query("UPDATE invites SET used_at = ? WHERE id = ?").run(Date.now(), inv.id);
   return { ok: true, contact };
