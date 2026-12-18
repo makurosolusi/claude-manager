@@ -188,6 +188,7 @@ describe("agent terminals", () => {
     const slow = await s.json("terminal_run", { command: "sleep 30 & sleep 30", timeoutSec: 1 });
     expect(slow).toMatchObject({ timedOut: true, running: false });
     expect(Date.now() - t0).toBeLessThan(8000);
+    expect((await s.json("terminal_read", { terminal: slow.id, lines: 50 })).text).toContain("timed out"); // read now: the 400 KB run below pushes it out of the scrollback
     const bytes = await s.json("terminal_run", { command: "printf '\\xff\\xfe\\x80ok\\n\\033]52;c;AAAA\\007x\\033[2J\\n'" });
     expect(bytes.exitCode).toBe(0);
     expect(bytes.output).toContain("ok");
@@ -197,7 +198,6 @@ describe("agent terminals", () => {
     const big = await s.json("terminal_run", { command: "head -c 400000 /dev/zero | tr '\\0' 'x'; echo END" });
     expect(big).toMatchObject({ truncated: true });
     expect(big.output).toContain("END");
-    expect((await s.json("terminal_read", { terminal: slow.id, lines: 400 })).text).toContain("timed out");
     expect((await s.tool("terminal_run", { command: "echo a", timeoutSec: 601 })).error).toBe(true);
   });
 

@@ -51,10 +51,14 @@ export function startRun(o: { command: string; cwd: string; timeoutMs: number; o
     const clean = viewText(raw);
     if (!clean) return;
     tail = (tail + clean).slice(-RUN_TAIL_CHARS);
-    if (sent >= RUN_VIEW_MAX) return;
+    if (sent >= RUN_VIEW_MAX) {
+      truncated = true; // a chunk that ended exactly at the cap leaves the next one here: it is dropped, so say so
+      return;
+    }
     sent += clean.length;
-    if (sent > RUN_VIEW_MAX) truncated = true;
-    if (!o.onText((truncated ? `${clean.slice(0, clean.length - (sent - RUN_VIEW_MAX))}\n[output truncated]\n` : clean).replaceAll("\n", "\r\n"))) abort();
+    const over = sent > RUN_VIEW_MAX;
+    if (over) truncated = true;
+    if (!o.onText((over ? `${clean.slice(0, clean.length - (sent - RUN_VIEW_MAX))}\n[output truncated]\n` : clean).replaceAll("\n", "\r\n"))) abort();
   };
   const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
   const pump = async (stream: ReadableStream<Uint8Array>) => {
