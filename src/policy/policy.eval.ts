@@ -95,7 +95,7 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
     return caps;
   }
   if (tool.startsWith("mcp__")) {
-    const changes = (worker && tool === "mcp__cm__grant_worker") || (tool === "mcp__cm__app_change" && PROTECTION_OPS.includes(ti.op) && ti.dryRun !== true);
+    const changes = (worker && (tool === "mcp__cm__grant_worker" || tool === "mcp__cm__tasks_close")) || (tool === "mcp__cm__app_change" && PROTECTION_OPS.includes(ti.op) && ti.dryRun !== true);
     return guard && changes ? ["mcp", "control"] : ["mcp"];
   }
   if (!Object.hasOwn(TOOL_CAP, tool)) return [];

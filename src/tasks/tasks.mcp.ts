@@ -1,10 +1,12 @@
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
+import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX } from "./tasks.close.ts";
 import type { InboxItem } from "./tasks.types.ts";
 
 // request_file and requests_pending: how a manager turns the owner's messages (the task inbox the host fills) into board tasks.
 // Both go through the host's tasks.file / tasks.inbox verbs, which hold the rules (title shape, duplicate check, one project).
+// tasks_close: the manager closes its own project's finished tasks through the host's tasks.close verb.
 
 const ACTIONS = ["task", "merge", "question"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -77,6 +79,37 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
           return toolOk(r.task ? `Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief.` : `Marked ${r.state}.`);
         } catch (err) {
           return failure(err);
+        }
+      },
+    },
+    {
+      name: "tasks_close",
+      description:
+        `Close open board tasks of your own project (backlog, todo, in progress, blocked, review) once their work is merged (done) or no longer wanted (cancelled). ` +
+        `Up to ${CLOSE_IDS_MAX} at once, all or nothing. Each close shows on the card with you as the actor, the reason and the evidence; the owner can reopen any task. ` +
+        "done needs evidence: the merge commit or the check that passed.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ids: { type: "array", items: { type: "integer" }, minItems: 1, maxItems: CLOSE_IDS_MAX, description: "Task numbers (the n of T-n)." },
+          as: { enum: [...CLOSE_AS] },
+          reason: { type: "string", maxLength: CLOSE_REASON_MAX },
+          evidence: { type: "string", maxLength: CLOSE_EVIDENCE_MAX, description: "Required for done: a commit or a check." },
+        },
+        required: ["ids", "as", "reason"],
+      },
+      async handler(a) {
+        if (!Array.isArray(a.ids) || a.ids.length < 1 || a.ids.length > CLOSE_IDS_MAX || !a.ids.every((n) => Number.isInteger(n) && n > 0)) return toolError(`ids must be 1-${CLOSE_IDS_MAX} task numbers. Nothing was closed.`);
+        if (!CLOSE_AS.includes(a.as as never)) return toolError(`as must be one of: ${CLOSE_AS.join(", ")}. Nothing was closed.`);
+        if (!str(a.reason)) return toolError("reason is required. Nothing was closed.");
+        if (a.as === "done" && !str(a.evidence)) return toolError("evidence is required to close as done: the merge commit or the check that passed. Nothing was closed.");
+        const args = { managerId: d.managerId, ids: a.ids as number[], as: a.as as (typeof CLOSE_AS)[number], reason: str(a.reason)!, ...(str(a.evidence) ? { evidence: str(a.evidence)! } : {}) };
+        try {
+          const r = (await d.call({ verb: "tasks.close", args })) as { tasks: { id: number }[] };
+          return toolOk(`Closed as ${args.as}: ${r.tasks.map((t) => `T-${t.id}`).join(", ")}.`);
+        } catch (err) {
+          if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was closed.`);
+          return toolError(`tasks_close failed: ${err.message}`);
         }
       },
     },

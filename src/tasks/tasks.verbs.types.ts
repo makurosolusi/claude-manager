@@ -38,4 +38,6 @@ export interface TasksVerbs {
   /** Creates the plan file of a research card and marks the research promoted. */
   "tasks.doc.promote": { args: { id: number }; result: { task: Task } };
   "tasks.doc.close": { args: { id: number; reason: string }; result: { task: Task } };
+  /** A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused. */
+  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string }; result: { tasks: Task[] } };
 }

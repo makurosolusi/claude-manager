@@ -6,6 +6,7 @@ import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trac
 import { readRecord } from "../verify/verify.store.ts";
 import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
+import { closeTasks } from "./tasks.close.ts";
 import { openTasksDb } from "./tasks.db.ts";
 import { gitCheck } from "./tasks.git.ts";
 import { autoTaskFor } from "./tasks.link.ts";
@@ -149,7 +150,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close"] as const satisfies readonly (keyof TasksVerbs)[];
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
 const UNAVAILABLE = 503;
 
@@ -224,6 +225,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.doc.new": (a) => docNew(db, a, now(), d.log),
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
+    "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
   return { handlers: verbs as HostHandlers, dispose: () => clearInterval(timer), db, tick };
