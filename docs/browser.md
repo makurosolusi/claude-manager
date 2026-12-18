@@ -26,6 +26,15 @@ claude-manager browser close
 
 The Workspace has a **Browser** tab too, with a switch between **My app** and **Agent session**. Agent session shows the live view of an agent's browser beside the chat, with a session menu, take control and the steps.
 
+## Live and History
+
+The Browser page has two tabs.
+
+- **Live**: one card per open browser. A card shows the live picture, the page title and where the page is (this machine reads "local app :5895/login" instead of `127.0.0.1`), the manager driving it (its animal, call name and project, or "You" for your own browser), the task, the state and how long it has been open (a ticking clock). Below that: the agent's last step, the profile, and **Take over** when the agent asks for you, plus the end button. Click the picture for the big view.
+- **History**: every session, closed ones too, grouped by day (Today, Yesterday, then the date). Each row has an outcome pill (**Completed**, **Failed**, **Stopped** for one closed by the idle timer or the browser cap, or **Open now**), the driver, the first page, the number of steps and how long it ran. Filter by **Manager**, **Project** (every manager of that project), **Outcome** and dates. Click a row to see its steps as sentences ("Clicked 'Sign in'", "Waited for text 'Login' — timed out after 25 s") with a picture of each page where one was saved; click a picture to see it large. A failed session opens with a red note on why and on which page.
+- On a phone the cards stack in one column, the filters fold behind **Filters (n)**, and a picked session opens full screen with **Back to sessions**.
+- Sessions saved before this version have no driver recorded: they show the agent's persona name and the generic step wording, and a Manager or Project filter does not match them.
+
 ## The big view
 
 The enlarged view has a normal browser toolbar: **Back**, **Forward**, **Reload** (a spinner shows while the page loads) and an address bar with the current address. Type an address and press Enter; a bare host such as `example.com` gets `https://`, and anything other than http or https is refused. Escape puts the current address back. The toolbar works only while you hold the browser (**Take over** first); otherwise it is read-only and shows host and path. A refused navigation shows its reason under the bar for a few seconds. Right click reaches the page (no menu of ours). With the picture focused: Alt+Left is back, Alt+Right forward, Cmd/Ctrl+R reload and Cmd/Ctrl+L the address bar (Cmd on a Mac, Ctrl elsewhere); they do not reach the dashboard.

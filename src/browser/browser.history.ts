@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, managersSettings } from "../config/config.managers.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
-import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerResult, type LedgerRow } from "./browser.ledger.ts";
+import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerRow } from "./browser.ledger.ts";
 import { historyDir, historySessionDir, NO_SESSION_DIR } from "./browser.paths.ts";
 
 // Per-session history beside the ledger: a small JPEG for each navigation (the page as the agent saw it), the summary
@@ -80,11 +80,6 @@ export interface HistorySession {
   failure: HistoryFailure | null;
   /** Why the reaper or the cap closed the session ("idle", "unreachable", "cap"); absent for a close by its driver, or none. */
   closeReason?: string;
-  /**
-   * How the last action ended, not counting closing the session.
-   * @deprecated The History list still badges it until T4 moves the UI to `outcome`; remove it then.
-   */
-  result: LedgerResult;
   /** From the first action to the last, in ms. */
   durationMs: number;
 }
@@ -121,7 +116,7 @@ export function summarize(id: string, rows: readonly LedgerRow[], live = false):
     firstTarget: byTime.find((r) => r.target)?.target ?? "", lastTarget: newest.map(pageOf).find(Boolean) ?? "",
     net: sum(rows, (r) => r.net), pageErr: sum(rows, (r) => r.pageErr), loops: rows.filter((r) => r.loop).length,
     outcome, failure: failed ? failureOf(lastWork) : null, ...(!live && close?.reason ? { closeReason: close.reason } : {}),
-    result: (lastWork ?? last).result, durationMs: last.ts - firstTs,
+    durationMs: last.ts - firstTs,
   };
 }
 

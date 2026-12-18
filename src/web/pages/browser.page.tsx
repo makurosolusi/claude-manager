@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import type { ManagersList } from "../../server/managers.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { browserName, browserSummary, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
@@ -20,6 +21,9 @@ import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
 
 const SESSIONS = "/api/browser/sessions";
 const PROFILES = "/api/browser/profiles";
+/** Who drives each session: call names, animals and projects for the cards, the History rows and its filters. */
+const MANAGERS = "/api/managers";
+const NO_MANAGERS: ManagersList["managers"] = [];
 /** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
 const SESSION_PARAM = "session";
 const POP_PARAM = "pop";
@@ -51,6 +55,7 @@ export function BrowserPage() {
   useEffect(() => { if (connected) reload(); }, [connected, reload]);
   const fetched = useApi<unknown>(SESSIONS, {}, tick);
   const profiles = useApi<unknown>(PROFILES, {}, tick);
+  const managers = useApi<ManagersList>(MANAGERS, {}, tick).data?.managers ?? NO_MANAGERS;
   const sessions: BrowserSession[] = pushed ?? sessionsOf(fetched.data);
   const known = pushed !== null || fetched.data !== undefined;
   useEffect(() => { if (known) forgetDecoders(sessions.map((s) => s.id)); }, [known, sessions]);
@@ -121,12 +126,12 @@ export function BrowserPage() {
     <div className="flex flex-col gap-4">
       <PageHeader title="Browser" icon={Globe} description={browserSummary(sessions, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
       <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label="Browser views" idBase="browser" />
-      {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory /></div>}
+      {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory managers={managers} now={now} /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       {error && !staged && error.id !== endedId && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}
-      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} />}
+      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
       {profiles.error && profiles.data === undefined
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
         : <BrowserProfiles profiles={profileList} sessions={sessions} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}

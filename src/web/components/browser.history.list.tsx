@@ -1,48 +1,76 @@
-import type { LedgerResult } from "../../browser/browser.ledger.ts";
-import type { HistorySession } from "../../browser/browser.history.ts";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Truncate } from "@/components/ui/truncate.tsx";
+import type { HistoryOutcome, HistorySession } from "../../browser/browser.history.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { outcomeLabel, placeLabel } from "@/lib/browser.labels.ts";
+import { dayGroups, OUTCOME_TONE } from "@/lib/browser.history.view.ts";
+import { driverOf, type BrowserDriver } from "@/lib/browser.who.ts";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtDuration, fmtTime, plural } from "@/lib/format.ts";
+import { clock } from "@/components/browser.history.timeline.tsx";
 
 /** A listed session: the saved summary plus whether it is open now. */
 export type Listed = HistorySession & { live: boolean };
-
-const RESULT_TEXT: Record<LedgerResult, string> = { ok: "ok", error: "error", denied: "refused" };
-const RESULT_VARIANT: Record<LedgerResult, "secondary" | "destructive" | "outline"> = { ok: "secondary", error: "destructive", denied: "outline" };
-
-/** "5 actions, 2 pictures". */
-export const counts = (s: Pick<HistorySession, "actions" | "thumbs">) => `${plural(s.actions, "action")}, ${plural(s.thumbs, "picture")}`;
+/** The manager fields the History tab reads. */
+export type HistoryManager = Pick<ManagerRow, "id" | "callName" | "agent" | "animal" | "cwd">;
 
 /** What went wrong in a session, in a few words: "2 failed requests", "1 page error", "loop stopped 3×"; empty when nothing did. */
 export const problems = (s: Pick<HistorySession, "net" | "pageErr" | "loops">): string[] =>
   [s.net > 0 && plural(s.net, "failed request"), s.pageErr > 0 && plural(s.pageErr, "page error"), s.loops > 0 && `loop stopped ${s.loops}×`].filter((v): v is string => !!v);
 
-/** The date-time of a session's last action in the dashboard's one date format. */
+/** The date-time of a moment in the dashboard's one date format. */
 export const whenText = (ts: number): string => fmtTime(new Date(ts).toISOString());
 
-/** The list of sessions, one button each: who, how it ended, the last page, when, what it cost and what went wrong; the open one is marked. */
-export function HistoryList({ sessions, openId, onOpen }: { sessions: readonly Listed[]; openId: string | null; onOpen: (id: string) => void }) {
+/** How a session ended, as a tinted pill; the word carries the meaning, the colour repeats it. */
+export function OutcomePill({ outcome }: { outcome: HistoryOutcome }) {
+  const tone = TONE_CLASSES[OUTCOME_TONE[outcome]];
   return (
-    <ul aria-label="Browser sessions" className="flex flex-col divide-y rounded-lg border">
-      {sessions.map((s) => {
-        const bad = problems(s);
-        return (
-          <li key={s.id}>
-            <button type="button" aria-pressed={openId === s.id} onClick={() => onOpen(s.id)} className="flex w-full min-w-0 flex-col gap-1 px-3 py-2 text-left hover:bg-accent aria-pressed:bg-accent focus-ring-inset max-sm:min-h-11">
-              <span className="flex items-center gap-2 text-sm font-medium">
-                <span className="truncate">{s.agent}</span>
-                <span className="text-xs font-normal text-muted-foreground">{s.profile}</span>
-                <span className="flex-1" />
-                {s.live && <Badge variant="outline">open now</Badge>}
-                <Badge variant={RESULT_VARIANT[s.result]} aria-label={`Last action: ${RESULT_TEXT[s.result]}`}>{RESULT_TEXT[s.result]}</Badge>
-              </span>
-              {s.lastTarget && <Truncate className="text-xs text-muted-foreground">{s.lastTarget}</Truncate>}
-              <span className="text-xs text-muted-foreground">{whenText(s.lastTs)} · {fmtDuration(s.durationMs)} · {counts(s)}</span>
-              {bad.length > 0 && <span className="text-xs font-medium text-tone-danger-fg">{bad.join(" · ")}</span>}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <span data-outcome={outcome} className={cn("inline-flex h-5 flex-none items-center gap-1 rounded-full border px-2 text-[11px] font-semibold tracking-wide uppercase", tone.badge)}>
+      <span aria-hidden className={cn("size-1.5 rounded-full", tone.dot, outcome === "open" && "motion-safe:animate-pulse")} />{outcomeLabel(outcome)}
+    </span>
+  );
+}
+
+/** The driver's animal and call name, with its project when known. */
+export function DriverName({ driver, className }: { driver: BrowserDriver; className?: string }) {
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+      {driver.animal ? <ManagerAvatar animal={driver.animal} call={driver.call} name size={18} /> : <span className="truncate font-medium">{driver.call}</span>}
+      {driver.project && <span className="truncate font-normal text-muted-foreground">· {driver.project}</span>}
+    </span>
+  );
+}
+
+interface ListProps { sessions: readonly Listed[]; managers: readonly HistoryManager[]; openId: string | null; onOpen: (id: string) => void; now: number }
+
+/** The sessions by day, one button each: outcome, driver, first place, start time, length and step count, and what went wrong. */
+export function HistoryList({ sessions, managers, openId, onOpen, now }: ListProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      {dayGroups(sessions, now).map((g) => (
+        <section key={g.key} aria-label={g.label} className="flex flex-col gap-1">
+          <h3 className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.label}</h3>
+          <ul className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
+            {g.sessions.map((s) => {
+              const bad = problems(s);
+              const driver = driverOf(s.by, managers, s.agent);
+              const place = placeLabel(s.firstTarget || s.lastTarget) || "No page";
+              return (
+                <li key={s.id}>
+                  <button type="button" aria-pressed={openId === s.id} onClick={() => onOpen(s.id)}
+                    aria-label={`${driver.call}, ${outcomeLabel(s.outcome)}, ${place}, ${plural(s.actions, "step")}, ${fmtDuration(s.durationMs)}`}
+                    className="flex min-h-11 w-full min-w-0 flex-col gap-1 px-3 py-2.5 text-left hover:bg-accent/60 aria-pressed:bg-accent focus-ring-inset">
+                    <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums">{clock(s.firstTs)}</span></span>
+                    <span className="flex min-w-0 items-center gap-2"><OutcomePill outcome={s.outcome} /><span className="truncate text-xs text-foreground">{place}</span></span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{plural(s.actions, "step")} · {fmtDuration(s.durationMs)}{s.thumbs > 0 && ` · ${plural(s.thumbs, "picture")}`}</span>
+                    {bad.length > 0 && <span className="text-xs font-medium text-tone-danger-fg">{bad.join(" · ")}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
