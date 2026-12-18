@@ -60,14 +60,16 @@ describe("floating notes panel memory", () => {
 });
 
 describe("floating notes panel helpers", () => {
-  test("shortcut is Cmd or Ctrl plus Shift plus N only", () => {
-    const k = (o: object) => isNotesShortcut({ key: "N", metaKey: false, ctrlKey: false, shiftKey: true, altKey: false, ...o });
-    expect(k({ metaKey: true })).toBe(true);
-    expect(k({ ctrlKey: true })).toBe(true);
-    expect(k({})).toBe(false);
-    expect(k({ ctrlKey: true, shiftKey: false })).toBe(false);
-    expect(k({ ctrlKey: true, altKey: true })).toBe(false);
-    expect(k({ ctrlKey: true, key: "O" })).toBe(false);
+  test("shortcut is Alt plus Shift plus N only (Cmd/Ctrl+Shift+N is the browsers' Incognito)", () => {
+    const k = (o: object) => isNotesShortcut({ key: "N", code: "KeyN", metaKey: false, ctrlKey: false, shiftKey: true, altKey: true, ...o });
+    expect(k({})).toBe(true);
+    expect(k({ key: "˜" })).toBe(true); // Mac Option+Shift+N types another character; the physical key counts
+    expect(k({ code: "", key: "n" })).toBe(true);
+    expect(k({ altKey: false, metaKey: true })).toBe(false);
+    expect(k({ altKey: false, ctrlKey: true })).toBe(false);
+    expect(k({ shiftKey: false })).toBe(false);
+    expect(k({ ctrlKey: true })).toBe(false);
+    expect(k({ code: "KeyO", key: "O" })).toBe(false);
   });
   test("keys inside Monaco or xterm are left alone", () => {
     const el = (hit: boolean) => ({ closest: (sel: string) => (hit && sel.includes(".xterm") ? {} : null) });

@@ -38,10 +38,19 @@ const firstLine = (text: string): string => cut(text.split(/\r?\n/).find((l) => 
 export const taskDraft = (text: string): { title: string; body: string } => ({ title: firstLine(text), body: cut(text, TASK_BODY_MAX) });
 
 /** The note a selection becomes (or is appended to): a new "Clippings" note body, or the existing body with the quote added after it. */
-export const clippingBody = (text: string, existing?: string): string => {
-  const quote = `${quoteMarkdown(text)}\n`;
+export const clippingBody = (text: string, existing?: string, sourceLine?: string): string => {
+  const quote = `${sourceLine ? `${sourceLine}\n\n` : ""}${quoteMarkdown(text)}\n`;
   return existing?.trim() ? `${existing.replace(/\s+$/, "")}\n\n${quote}` : quote;
 };
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** The small line above a clip: where it came from (chat, preview), the project's folder name and the local time, in italics. */
+export function clipSourceLine(source: string, project: string, at: Date, globalProject = "_global"): string {
+  const name = project === globalProject ? "global" : project.split(/[\\/]/).filter(Boolean).pop() ?? project;
+  const when = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return `_${[source || "page", name, when].join(" · ")}_`;
+}
 
 /** What copying a selection ended in: `ok`, or a quiet note for the owner (never thrown). */
 export type CopyResult = { ok: true } | { ok: false; note: string };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { acceptSelection, type Closest } from "@/lib/selection.filter.ts";
+import { acceptSelection, SELECT_SOURCE_ATTR, type Closest } from "@/lib/selection.filter.ts";
 
 /** Marks the toolbar itself: a press inside it is not "outside". */
 export const SELECT_TOOLBAR_ATTR = "data-select-toolbar";
@@ -7,7 +7,7 @@ export const SELECT_TOOLBAR_ATTR = "data-select-toolbar";
 const TOUCH_SETTLE_MS = 250;
 
 /** A readable selection: its text and where it is on screen (viewport pixels). */
-export interface PageSelection { text: string; rect: { top: number; bottom: number; left: number; width: number } }
+export interface PageSelection { text: string; rect: { top: number; bottom: number; left: number; width: number }; /** Where it came from: the `data-select-source` value of its region (chat, preview), "" when unnamed. */ source: string }
 
 const elementOf = (n: Node | null): Closest | null => (n ? (n.nodeType === Node.ELEMENT_NODE ? (n as Element) : n.parentElement) : null);
 
@@ -15,10 +15,12 @@ const elementOf = (n: Node | null): Closest | null => (n ? (n.nodeType === Node.
 export function readSelection(): PageSelection | null {
   const s = getSelection();
   if (!s || s.isCollapsed || s.rangeCount === 0) return null;
-  const text = acceptSelection(s.toString(), [elementOf(s.anchorNode), elementOf(s.focusNode)]);
+  const anchor = elementOf(s.anchorNode);
+  const text = acceptSelection(s.toString(), [anchor, elementOf(s.focusNode)]);
   if (!text) return null;
   const r = s.getRangeAt(0).getBoundingClientRect();
-  return { text, rect: { top: r.top, bottom: r.bottom, left: r.left, width: r.width } };
+  const source = (anchor as Element | null)?.closest(`[${SELECT_SOURCE_ATTR}]`)?.getAttribute(SELECT_SOURCE_ATTR) ?? "";
+  return { text, source, rect: { top: r.top, bottom: r.bottom, left: r.left, width: r.width } };
 }
 
 /**

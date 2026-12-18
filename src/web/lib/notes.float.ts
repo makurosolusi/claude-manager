@@ -63,9 +63,53 @@ export function writePref(pref: PanelPref, store?: Pick<Storage, "setItem">): vo
   try { (store ?? localStorage).setItem(PREF_KEY, JSON.stringify(pref)); } catch { /* storage blocked: the choice holds for this page view only */ }
 }
 
-/** ⌘⇧N / Ctrl+Shift+N. */
-export const isNotesShortcut = (e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean =>
-  (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n";
+/**
+ * Alt+Shift+N (⌥⇧N on a Mac). Cmd/Ctrl+Shift+N is Incognito in Chrome and is swallowed before the page sees it; Alt+Shift+N is not a
+ * built-in browser shortcut in Chrome, Firefox or Safari (Alt+Shift+letter is only a page access key). On a Mac Option changes the
+ * typed character, so the physical key (`code`) is what counts; `key` covers synthetic events that have no code.
+ */
+export const isNotesShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean =>
+  e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === "KeyN" || (!e.code && e.key.toLowerCase() === "n"));
+
+/** The shortcut as shown in the tooltip. */
+export const notesShortcutLabel = (mac: boolean): string => (mac ? "⌥⇧N" : "Alt+Shift+N");
+
+/** Gap kept between the panel and the composer it steps away from. */
+const DODGE_GAP_PX = 8;
+
+const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/**
+ * Moves a floating panel off `avoid` (the composer, where Send is) when they overlap: up above it, else shorter above it, else left
+ * of it; unchanged when there is no room anywhere.
+ */
+export function dodgeRect(r: Rect, avoid: Rect | null, vw: number, vh: number): Rect {
+  if (!avoid || !overlaps(r, avoid)) return r;
+  const room = avoid.y - DODGE_GAP_PX;
+  if (room - r.h >= TOP_PX) return clampRect({ ...r, y: room - r.h }, vw, vh);
+  if (room - TOP_PX >= MIN_H) return clampRect({ ...r, y: TOP_PX, h: room - TOP_PX }, vw, vh);
+  const left = avoid.x - DODGE_GAP_PX - r.w;
+  return left >= 0 ? clampRect({ ...r, x: left }, vw, vh) : r;
+}
+
+/** The least width of the chat column that a docked panel leaves. */
+const DOCK_CHAT_MIN_PX = 360;
+
+/** Width of the docked panel: as chosen, but never so wide that the chat column falls below its minimum. */
+export const dockWidth = (w: number, vw: number): number => within(w, MIN_W, Math.min(w, vw - DOCK_CHAT_MIN_PX));
+
+/** The panel's header title: "Note" until the note has loaded, then its title or "Untitled". */
+export const noteHeading = (title: string | null): string => (title === null ? "Note" : title.trim() || "Untitled");
+
+/** Most characters of a note that Send to chat puts in the composer. */
+export const SEND_MAX_CHARS = 4000;
+
+/** The note as composer text, cut to SEND_MAX_CHARS with a closing line that names the note; `truncated` says it was cut. */
+export function quoteForChat(title: string, body: string): { text: string; truncated: boolean } {
+  const full = noteQuoteText(title, body);
+  if (full.length <= SEND_MAX_CHARS) return { text: full, truncated: false };
+  return { text: `${full.slice(0, SEND_MAX_CHARS).trimEnd()}…(truncated, full note: ${title.trim() || "Untitled"})`, truncated: true };
+}
 
 /** Monaco and xterm own their keys: the shortcut stays out of them. */
 export const OWN_KEYS_SELECTOR = ".monaco-editor, .xterm";
