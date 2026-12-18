@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { inputChunks } from "../src/web/lib/managers.term.ts";
-import { readNames, withName } from "../src/web/lib/terminal.tabs.ts";
 import { isMacPlatform, SWALLOW, terminalKeyBytes, type KeyLike } from "../src/web/lib/terminal.keys.ts";
 
 const key = (k: string, mods: Partial<KeyLike> = {}): KeyLike => ({ type: "keydown", key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods });
@@ -59,14 +58,6 @@ test("on the alternate screen (vim, tmux, less) every chord is left to xterm", (
     expect(terminalKeyBytes(key(k, m), true, true)).toBeNull();
     expect(terminalKeyBytes(key(k, m), true, false)).not.toBeNull(); // the normal buffer still maps it
   }
-});
-
-test("tab names: kept trimmed, an empty name restores the default", () => {
-  const a = withName({}, "s1", "  build  ");
-  expect(a).toEqual({ s1: "build" });
-  expect(withName(a, "s1", "   ")).toEqual({});
-  expect(readNames({ getItem: () => "{bad", setItem: () => {} })).toEqual({});
-  expect(readNames({ getItem: () => JSON.stringify(a), setItem: () => {} })).toEqual(a);
 });
 
 test("platform detection", () => {

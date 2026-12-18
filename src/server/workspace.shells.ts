@@ -1,5 +1,6 @@
 import { signalGroup } from "../host/chat.lines.ts";
 import { PtyProcess, type Exit } from "../host/pty.process.ts";
+import { checkName, pickName } from "../web/lib/terminal.names.ts";
 import { createHintScanner, type ShellHint } from "./workspace.shells.hints.ts";
 
 // Web shells (phase 4 decision 4): login shells on a PTY in the dashboard process, keyed `sh-<id>`. They die with the dashboard.
@@ -58,7 +59,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       cols: opts.cols ?? DEFAULT_COLS,
       rows: opts.rows ?? DEFAULT_ROWS,
     });
-    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || "Shell").slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [] };
+    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [] };
     const s: Shell = { info, pty, sinks: new Set() };
     const scanner = createHintScanner(root);
     shells.set(id, s);
@@ -81,6 +82,21 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     changed(root);
     return info;
   }
+
+  /** Renames a shell: 1-40 characters, not used by another shell of its project. Null for an unknown id. */
+  function rename(id: string, raw: string): { ok: true; info: ShellInfo } | { ok: false; error: string } | null {
+    const s = shells.get(id);
+    if (!s) return null;
+    const checked = checkName(raw, list(s.info.root).filter((i) => i.id !== id).map((i) => i.title));
+    if (!checked.ok) return checked;
+    s.info.title = checked.name;
+    changed(s.info.root);
+    return { ok: true, info: s.info };
+  }
+
+  /** A shell of `root` by id, or else by name (any letter case); how a terminal is addressed by id or name. */
+  const find = (root: string, idOrName: string): ShellInfo | undefined =>
+    list(root).find((i) => i.id === idOrName) ?? list(root).find((i) => i.title.toLocaleLowerCase() === idOrName.trim().toLocaleLowerCase());
 
   /** Sends the snapshot (and the exit when it already ended) to `sink`, then the live events; returns the unsubscribe, or null for an unknown id. */
   function subscribe(id: string, sink: (ev: ShellEvent) => void): (() => void) | null {
@@ -112,6 +128,8 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     list,
     subscribe,
     close,
+    rename,
+    find,
     has: (id: string) => shells.has(id),
     rootOf: (id: string) => shells.get(id)?.info.root,
     write: (id: string, data: Uint8Array) => shells.get(id)?.pty.write(data) ?? false,

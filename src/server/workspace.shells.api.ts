@@ -13,7 +13,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 // Loopback only while phone development is on hold; a read-only dashboard is refused (403); Windows has no PTY (501).
 
 export const SHELLS_PATH = "/api/workspace/shells";
-const HTTP = { created: 201, badRequest: 400, forbidden: 403, notFound: 404, unsupported: 501 } as const;
+const HTTP = { created: 201, badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, unsupported: 501 } as const;
 const LOOPBACK = "loopback";
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -29,7 +29,7 @@ const optStr = (v: unknown, name: string) => {
 export function makeShellsModule(registry: ShellRegistry = shells): ApiModule {
   return {
     matches: (p) => clean(p) === SHELLS_PATH,
-    isWrite: (method, p) => (method === "POST" || method === "DELETE") && clean(p) === SHELLS_PATH,
+    isWrite: (method, p) => (method === "POST" || method === "PATCH" || method === "DELETE") && clean(p) === SHELLS_PATH,
     read: (db, url, req, session) => {
       const refused = checkRead(req, session) ?? notLoopback(req!) ?? unsupported();
       if (refused) return refused;
@@ -55,6 +55,13 @@ export function makeShellsModule(registry: ShellRegistry = shells): ApiModule {
           return Response.json({ closed: true });
         }
         const body = (checked.body ?? {}) as Record<string, unknown>;
+        if (req.method === "PATCH") {
+          const id = url.searchParams.get("id") ?? "";
+          if (!registry.list(root).some((i) => i.id === id)) return fail(HTTP.notFound, `shell ${id || "(none)"}: not found in this project`);
+          const renamed = registry.rename(id, optStr(body.title, "title") ?? "");
+          if (!renamed) return fail(HTTP.notFound, `shell ${id}: not found in this project`);
+          return renamed.ok ? Response.json(renamed.info) : fail(HTTP.conflict, renamed.error);
+        }
         const [command, title] = [optStr(body.command, "command"), optStr(body.title, "title")];
         const [cols, rows] = [body.cols, body.rows];
         if ((cols !== undefined && !isSize(cols, MAX_COLS)) || (rows !== undefined && !isSize(rows, MAX_ROWS))) return fail(HTTP.badRequest, `cols must be 1-${MAX_COLS} and rows 1-${MAX_ROWS}`);

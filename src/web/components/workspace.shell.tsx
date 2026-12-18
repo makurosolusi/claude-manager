@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
@@ -8,15 +8,21 @@ import { b64ToBytes, bytesToB64, inputChunks } from "@/lib/managers.term.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { fitGrid, measureCell } from "@/lib/terminal.fit.ts";
 import { isMacPlatform, terminalKeyBytes } from "@/lib/terminal.keys.ts";
-import { useTabNames } from "@/lib/terminal.tabs.ts";
+import { copySelection, readCopyOnSelect } from "@/lib/selection.actions.ts";
+import { checkName, NAME_MAX } from "@/lib/terminal.names.ts";
+import { TerminalMenu, type Say } from "@/components/terminal.menu.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { shellStatus, type ShellInfo, type useShells } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 
 const FOCUS = "focus-ring-inset";
+const TOAST_MS = 1800;
 
 /** One shell's xterm. It stays mounted while another tab is shown, so scrollback survives; `shsub` again gives a fresh snapshot. */
-function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: ShellInfo; shown: boolean }) {
+function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: ManagersSocket; shell: ShellInfo; shown: boolean; onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
+  const cb = useRef({ onMenu, onSelected });
+  cb.current = { onMenu, onSelected };
   const term = useRef<Terminal | null>(null);
   const fit = useRef<() => void>(() => {});
   const { id } = shell;
@@ -42,6 +48,11 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
         if (bytes) send(bytes);
         return false;
       });
+      const menu = (e: MouseEvent) => { e.preventDefault(); cb.current.onMenu({ x: e.clientX, y: e.clientY }, t); };
+      let lastCopied = "";
+      const released = () => { const s = t.getSelection(); if (s && s !== lastCopied) cb.current.onSelected(s); lastCopied = s; }; // copy once per new selection, when the mouse is let go
+      el.addEventListener("contextmenu", menu);
+      el.addEventListener("mouseup", released);
       const input = [t.onData(send), t.onBinary((s) => send(Uint8Array.from(s, (c) => c.charCodeAt(0))))];
       fit.current = () => {
         const g = el.clientWidth > 0 ? fitGrid(el.getBoundingClientRect(), measureCell(el, TERM_FONT)) : null; // hidden: no box to measure
@@ -64,7 +75,7 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
           t.write(b64ToBytes(f.data));
           fit.current(); // the snapshot is at the PTY's size; this box wins
         }),
-        () => { clearTimeout(timer); ro.disconnect(); mo.disconnect(); input.forEach((d) => d.dispose()); },
+        () => { el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); input.forEach((d) => d.dispose()); },
       );
       socket.shSubscribe(id, true); // listeners first, so the snapshot is not missed
       if (shownNow.current) t.focus(); // a shell just made with "+ New" finishes loading after the tab was shown
@@ -79,17 +90,17 @@ function ShellView({ socket, shell, shown }: { socket: ManagersSocket; shell: Sh
 }
 
 /** A tab's dot: green running is the default and shows nothing; new output or an exit shows one. */
-function Tab({ shell, name, active, unseen, onSelect, onClose, onRename }: { shell: ShellInfo; name: string; active: boolean; unseen: boolean; onSelect: () => void; onClose: () => void; onRename: (name: string) => void }) {
-  const [editing, setEditing] = useState(false);
+function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, onRename }: { shell: ShellInfo; name: string; active: boolean; unseen: boolean; editing: boolean; onEdit: (on: boolean) => void; onSelect: () => void; onClose: () => void; onRename: (name: string) => void }) {
   const settled = useRef(false);
   const exited = shell.state === "exited";
   const port = shell.ports[0];
   const status = shellStatus(shell, unseen);
-  const finish = (save: string | null) => { if (settled.current) return; settled.current = true; setEditing(false); if (save !== null) onRename(save); };
+  const finish = (save: string | null) => { if (settled.current) return; settled.current = true; onEdit(false); if (save !== null && save.trim() !== name) onRename(save); };
   if (editing) {
+    settled.current = false;
     return (
       <div role="presentation" className="flex h-7 flex-none items-center rounded-md bg-background px-1 shadow-xs">
-        <input autoFocus aria-label={`Rename ${name}`} defaultValue={name} maxLength={60} onFocus={(e) => e.currentTarget.select()}
+        <input autoFocus aria-label={`Rename ${name}`} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") finish(null); }}
           onBlur={(e) => finish(e.currentTarget.value)} className={`h-6 w-36 rounded bg-transparent px-1 text-[13px] ${FOCUS}`} />
       </div>
@@ -98,7 +109,7 @@ function Tab({ shell, name, active, unseen, onSelect, onClose, onRename }: { she
   return (
     <div role="presentation" className={`flex h-7 flex-none items-center rounded-md ${active ? "bg-background shadow-xs" : "hover:bg-background/60"}`}>
       <button type="button" role="tab" id={`shell-tab-${shell.id}`} aria-selected={active} title={`${name}: ${status}. Double-click to rename.`} onClick={onSelect}
-        onDoubleClick={() => { settled.current = false; setEditing(true); }}
+        onDoubleClick={() => onEdit(true)}
         className={`inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11 ${FOCUS} ${exited ? "text-muted-foreground line-through" : active ? "font-medium" : "text-muted-foreground"}`}>
         {unseen && <span aria-hidden data-marker="activity" className="size-1.5 flex-none rounded-full bg-primary" />}
         <span className="truncate">{name}</span>
@@ -112,14 +123,26 @@ function Tab({ shell, name, active, unseen, onSelect, onClose, onRename }: { she
 }
 
 /** The Terminal tab: a strip of shells, "+ New", and one xterm per shell. */
-export function ShellTab({ socket, shells, max = false, onMax, canMax = false, onMin }: { socket: ManagersSocket; shells: ReturnType<typeof useShells>; max?: boolean; onMax?: () => void; canMax?: boolean; onMin?: () => void }) {
-  const { state, error, create, close, select } = shells;
-  const { names, rename } = useTabNames();
+export function ShellTab({ socket, shells, chatId = null, max = false, onMax, canMax = false, onMin }: { socket: ManagersSocket; shells: ReturnType<typeof useShells>; chatId?: string | null; max?: boolean; onMax?: () => void; canMax?: boolean; onMin?: () => void }) {
+  const { state, error, create, close, select, rename } = shells;
+  const [editing, setEditing] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; id: string; term: Terminal } | null>(null);
+  const [say, setSay] = useState<Say | null>(null);
+  const closeSay = useCallback(() => setSay(null), []);
+  const renameTo = async (id: string, raw: string) => {
+    const checked = checkName(raw, state.items.filter((i) => i.id !== id).map((i) => i.title));
+    const why = checked.ok ? await rename(id, checked.name) : checked.error;
+    if (why) setSay({ tone: "danger", text: why });
+  };
+  const copied = (text: string) => {
+    if (!readCopyOnSelect()) return;
+    void copySelection(text, navigator.clipboard).then((r) => setSay(r.ok ? { tone: "success", text: "Copied" } : { tone: "info", text: r.note }));
+  };
   return (
     <>
       <div className="flex flex-none items-center gap-1 border-b px-2 py-1">
         <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-          {state.items.map((s) => <Tab key={s.id} shell={s} name={names[s.id] ?? s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} onSelect={() => select(s.id)} onClose={() => void close(s.id)} onRename={(n) => rename(s.id, n)} />)}
+          {state.items.map((s) => <Tab key={s.id} shell={s} name={s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)} onClose={() => void close(s.id)} onRename={(n) => void renameTo(s.id, n)} />)}
         </div>
         <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />New</button>
         {onMin && <IconButton label="Minimize terminal" onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
@@ -127,7 +150,9 @@ export function ShellTab({ socket, shells, max = false, onMax, canMax = false, o
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
       {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title="No terminal yet" line="Open a shell in this project." action={{ label: "New shell", onClick: () => void create() }} />}
-      {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} />)}
+      {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} onMenu={(at, term) => setMenu({ at, id: s.id, term })} onSelected={copied} />)}
+      <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
+      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }

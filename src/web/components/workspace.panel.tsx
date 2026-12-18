@@ -169,7 +169,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
               ))}
             </>
           )}
-          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
+          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
           {t.id === "preview" && <WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
             preview={{ pv, entry: pv.detect?.staticEntry ?? null, onError: (m, f) => onPreviewError(m, f, m.source?.line), onOpenFile: showLine, onAsk: ask }} />}
           {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}

@@ -27,7 +27,7 @@ interface Props {
 }
 
 /** Asks the open chat's composer to take the quote (Workspace page); true when a composer is there to take it. */
-const toComposer = (text: string): boolean => {
+export const toComposer =(text: string): boolean => {
   const has = !!document.getElementById("workspace-composer");
   if (has) window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: quoteInsert(text) }));
   return has;
