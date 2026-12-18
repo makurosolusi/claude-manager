@@ -13,7 +13,7 @@ const FILL: Record<string, string> = {
   row: "coder", "cap,...": "git", capability: "shell", role: "coder", "role|name": "coder", name: "coder", id: "11111111-2222-4333-8444-555555555555",
   "report-id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", managerId: "11111111-2222-4333-8444-555555555555", taskId: "task-1", "id...": "1111-2222", "path...": "~/old-work", dir: ".", usd: "30",
   text: "Run bun test before every commit", "why, 10+ chars": "the brief needs it to commit its own work", "what it runs": "git commit",
-  min: "30", duration: "30m", d: "granted", "policy d": "allow", r: "coder", s: "decisions", why: "the owner asked for it", "brain id": "b1", "remind id": "r1", "jobs id": "j1", when: "tomorrow 9am", "words...": "deploy", "cmd...": "true", cmd: "true", "glob,...": '"~/notes/**"', t: "work",
+  ts: "1766050200000", min: "30", duration: "30m", d: "granted", "policy d": "allow", r: "coder", s: "decisions", why: "the owner asked for it", "brain id": "b1", "remind id": "r1", "jobs id": "j1", when: "tomorrow 9am", "words...": "deploy", "cmd...": "true", cmd: "true", "glob,...": '"~/notes/**"', t: "work",
   link: "cm-link:7K3QABCDEFGH0000-ABCDEFGH23456789", device: "air-malik",
   "model-id": "claude-opus-5-5", label: "noc-1", addr: "127.0.0.1", n: "50", "dashboard n": "5757", "agent|family|stop": "agent", lines: "50", "roles add name": "ui-ux", "roles rm name": "ui-ux", "divisions add name": "frontend", "divisions edit name": "frontend", "divisions rm name": "frontend",
   "divisions assign name": "frontend", "divisions unassign name": "frontend", "divisions default name": "frontend", "roles enable name": "writer",
