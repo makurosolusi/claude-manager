@@ -5,7 +5,7 @@ import { bestContained } from "./tasks.link.ts";
 import { addHistory, getTask, listTasks, setOrigin, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import {
-  INBOX_KEEP_MS, INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, taskRef,
+  INBOX_KEEP_MS, INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, TASK_COMMENT_MAX, taskRef,
   type InboxChannel, type InboxItem, type InboxState, type Task, type TaskPriority,
 } from "./tasks.types.ts";
 
@@ -108,9 +108,10 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
   if (a.action === "merge") {
     const into = typeof a.into === "number" ? getTask(d.db, a.into) : null;
     if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
+    if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
     if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`);
     d.db.transaction(() => {
-      addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, 2000), why: "owner request merged" }, a.by, now);
+      addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
       close("merged", into.id);
     }).immediate();
     return { state: "merged", task: into };
@@ -124,8 +125,10 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (dup) throw new DuplicateRequest(dup);
   }
   return d.db.transaction(() => {
-    const { task } = upsertTask(d.db, { project: first.project, cwd: first.cwd, managerId: first.managerId, scope: first.project, title, body, source: "owner",
+    const { task, created } = upsertTask(d.db, { project: first.project, cwd: first.cwd, managerId: first.managerId, scope: first.project, title, body, source: "owner",
       extId: `req:${first.id}`, kind: "request", status: "todo", ...(a.priority === undefined ? {} : { priority: a.priority }) }, a.by, now);
+    // The owner's own words stay on the card, whatever title the manager wrote.
+    if (created) addHistory(d.db, task.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request" }, a.by, now);
     const origin = first.channel === "telegram" ? d.originOf?.(first.managerId, first.at) : null;
     if (origin) setOrigin(d.db, task.id, origin);
     close("filed", task.id);
@@ -138,22 +141,37 @@ export const nudgeNote = (rows: readonly InboxItem[]): string =>
   `[claude-manager] ${rows.length} owner request(s) are not filed yet. File each one (new task, merge into an open task, or question):\n` +
   rows.map((r) => `#${r.id}: ${r.text.replace(/\s+/g, " ").slice(0, 160)}`).join("\n");
 
-/** One nudge per row, at most NUDGE_ROWS_MAX per manager per call, for rows unfiled for REQUEST_NUDGE_MS; a failed note is retried next tick. */
+/** After a failed note to a manager, wait this long before the next try; the last step repeats. */
+export const NUDGE_BACKOFF_MS: readonly number[] = [10_000, 60_000, 5 * 60_000];
+/** Per database: manager id to the failures so far and the earliest next try. */
+const backoff = new WeakMap<Database, Map<string, { fails: number; next: number }>>();
+
+/**
+ * One nudge per row, at most NUDGE_ROWS_MAX per manager per call, for rows unfiled for REQUEST_NUDGE_MS. A failed note is logged
+ * and retried after NUDGE_BACKOFF_MS (10 s, 1 min, then every 5 min) instead of on every tick.
+ */
 export async function nudgeInbox(db: Database, host: Pick<TasksHost, "workerControl">, live: ReadonlySet<string>, now: number, log: (l: string) => void): Promise<void> {
   const due = db.query<{ managerId: string }, [number]>("SELECT DISTINCT manager_id AS managerId FROM task_inbox WHERE state = 'open' AND nudged_at IS NULL AND at <= ?").all(now - REQUEST_NUDGE_MS);
+  const waits = backoff.get(db) ?? backoff.set(db, new Map()).get(db)!;
   for (const { managerId } of due) {
-    if (!live.has(managerId)) continue;
+    if (!live.has(managerId) || now < (waits.get(managerId)?.next ?? 0)) continue;
     const rows = db.query<InboxItem, [string, number]>(`SELECT ${COLS} FROM task_inbox WHERE manager_id = ? AND state = 'open' AND nudged_at IS NULL AND at <= ? ORDER BY at, id LIMIT ${NUDGE_ROWS_MAX}`).all(managerId, now - REQUEST_NUDGE_MS);
     try {
       await host.workerControl(managerId).note(nudgeNote(rows));
       for (const r of rows) db.run("UPDATE task_inbox SET nudged_at = ? WHERE id = ?", [now, r.id]);
+      waits.delete(managerId);
     } catch (err) {
-      log(`tasks: inbox nudge to manager ${managerId} failed: ${(err as Error).message}`);
+      const fails = (waits.get(managerId)?.fails ?? 0) + 1;
+      waits.set(managerId, { fails, next: now + NUDGE_BACKOFF_MS[Math.min(fails, NUDGE_BACKOFF_MS.length) - 1]! });
+      log(`tasks: inbox nudge to manager ${managerId} failed (try ${fails}): ${(err as Error).message}`);
     }
   }
 }
 
-/** Deletes filed rows older than INBOX_KEEP_MS (an open row is never pruned). */
-export function pruneInbox(db: Database, now: number): number {
-  return db.run("DELETE FROM task_inbox WHERE state <> 'open' AND at < ?", [now - INBOX_KEEP_MS]).changes;
+/** Deletes inbox rows older than INBOX_KEEP_MS; an unfiled one is logged first, since it is a request nobody answered. */
+export function pruneInbox(db: Database, now: number, log: (l: string) => void = () => undefined): number {
+  const cutoff = now - INBOX_KEEP_MS;
+  const open = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM task_inbox WHERE state = 'open' AND at < ?").get(cutoff)!.n;
+  if (open) log(`tasks: pruned ${open} unfiled inbox row(s) older than ${INBOX_KEEP_MS / 86_400_000} days`);
+  return db.run("DELETE FROM task_inbox WHERE at < ?", [cutoff]).changes;
 }

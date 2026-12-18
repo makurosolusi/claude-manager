@@ -39,15 +39,21 @@ export function brainItemDone(key: string, id: string): void {
   item({ key, id, action: "done", by: TASKS_BRAIN_BY }, NO_CTX);
 }
 
-const idNum = (id: string) => Number(id.slice(1));
+/** Items stamped (ISO `at`) at or after this are from a build that writes the `cont` marker; the day this change ships. */
+export const CONT_MARKER_SINCE = "2026-12-19T00:00:00.000Z";
+/** A card of a continuation is cancelled only while nobody has started it. */
+const UNSTARTED = new Set(["backlog", "todo"]);
+const idNum =(id: string) => Number(id.slice(1));
 
 /**
  * True for the tail of a split note: it carries `cont`, or (a note split before the marker existed) it follows the item with the
  * previous id, written in the same moment and session, starts in lowercase, and the item before it is long: a note is only split
- * when it overflows, so its first piece fills most of the cap, while two short items added in one put are separate tasks.
+ * when it overflows, so its first piece fills most of the cap, while two short items added in one put are separate tasks. The legacy
+ * check only looks at items written before CONT_MARKER_SINCE: from then on a split always writes `cont`, so its absence means "not a tail".
  */
 export function isContinuation(it: BrainItem, items: readonly BrainItem[]): boolean {
   if (it.cont) return true;
+  if (it.at >= CONT_MARKER_SINCE) return false;
   const prev = items.find((p) => idNum(p.id) === idNum(it.id) - 1);
   return !!prev && prev.at === it.at && prev.session === it.session && /^\p{Ll}/u.test(it.text) && prev.text.length > BRAIN_CAPS.itemChars / 2;
 }
@@ -67,7 +73,7 @@ export async function syncBrain(s: SyncCtx, key: string, cwd: string): Promise<v
     const id = byExt.get(it.id);
     if (isContinuation(it, items)) {
       // A fragment of a longer note is no task: cancel a card an earlier version made of it.
-      if (id !== undefined && isOpen(getTask(s.db, id)!.status)) await fire(s, id, { kind: "deleted" }, "brain");
+      if (id !== undefined && UNSTARTED.has(getTask(s.db, id)!.status)) await fire(s, id, { kind: "deleted" }, "brain");
       continue;
     }
     if (id !== undefined) {

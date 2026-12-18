@@ -74,9 +74,9 @@ function roll(b: Brain, section: BrainSectionId, index: number, run: Run): Brain
 }
 
 /** Adds note pieces to a section (a repeat of a note there is merged into it); returns the inverse ops. */
-function addPieces(b: Brain, section: BrainSectionId, texts: string[], base: Omit<BrainItem, "id" | "text">, run: Run): BrainOp[] {
+function addPieces(b: Brain, section: BrainSectionId, texts: string[], base: Omit<BrainItem, "id" | "text">, run: Run, firstId?: string): BrainOp[] {
   const list = b.sections[section];
-  let first: string | undefined;
+  let first = firstId; // an update passes the id of the item that keeps the note's first piece
   return texts.reduce<BrainOp[]>((inverse, text, i) => {
     // Pieces after the first are continuations of one note: the marker keeps them from becoming task cards of their own.
     const item: BrainItem = { id: `b${++b.seq}`, text, ...base, ...(first ? { cont: first } : {}) };
@@ -142,7 +142,7 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if (!owner) delete hit.item.ver; // new text, not the checked one
     Object.assign(hit.item, { text: first, ...stamp });
     run.fresh.add(op.id);
-    return [...addPieces(b, hit.section, more, stamp, run), before];
+    return [...addPieces(b, hit.section, more, stamp, run, hit.item.id), before];
   }
   if (op.op === "done" && hit.section !== "tasks") return "done applies to tasks only";
   if (op.op !== "done" && op.op !== "remove") return "unknown op";

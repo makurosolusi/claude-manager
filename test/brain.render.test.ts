@@ -40,6 +40,15 @@ describe("render / parse", () => {
     expect(parseBrain(md)).toEqual(b);
   });
 
+  test("an update that splits a note marks every extra piece as a continuation of the updated item", () => {
+    const b = applyOps(emptyBrain(), [{ op: "add", section: "tasks", text: "short" }], model).brain;
+    const long = `${"Queued request that is long. ".repeat(12)}Small; do it after the release.`;
+    const items = applyOps(b, [{ op: "update", id: "b1", text: long }], model).brain.sections.tasks;
+    expect(items.length).toBeGreaterThan(1);
+    expect(items[0]!.cont).toBeUndefined();
+    for (const it of items.slice(1)) expect(it.cont).toBe("b1");
+  });
+
   test("a malformed cont token is ignored by the parser", () => {
     const md = renderBrain(sample()).replace("id:b3 ", "id:b3 cont:oops ");
     expect(parseBrain(md).sections.tasks[0]!.cont).toBeUndefined();

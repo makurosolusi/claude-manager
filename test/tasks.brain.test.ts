@@ -38,6 +38,11 @@ describe("isContinuation", () => {
   test("legacy: next id, same time and session, lowercase start", () => {
     expect(isContinuation(item("b702", "do it after the release."), [head, item("b702", "do it after the release.")])).toBe(true);
   });
+  test("legacy check applies only to items written before the marker existed", () => {
+    const late = "2026-12-20T10:00:00.000Z";
+    expect(isContinuation(item("b702", "do it after the release.", { at: late }), [item("b701", HEAD, { at: late })])).toBe(false);
+    expect(isContinuation(item("b702", "do it after the release.", { at: late, cont: "b701" }), [])).toBe(true);
+  });
   test("legacy checks that say no: capital start, other session, other time, a gap in ids", () => {
     const all = [head];
     expect(isContinuation(item("b702", "Do it after the release."), all)).toBe(false);
@@ -67,5 +72,15 @@ describe("syncBrain with split notes", () => {
     expect(byExt.get("b702")).toBe("cancelled");
     expect(byExt.get("b710")).toBe("backlog");
     expect(byExt.get("b701")).toBe("backlog");
+  });
+
+  test("a continuation's card that someone started is never cancelled", async () => {
+    const s = setup([item("b701", HEAD), item("b702", "do it after the release.", { cont: "b701" }), item("b703", "ship the notes", { cont: "b701" })]);
+    for (const [ext, status] of [["b702", "in_progress"], ["b703", "review"]] as const) {
+      upsertTask(s.db, { project: KEY, cwd: "/tmp/g1brain", scope: KEY, title: ext, source: "brain", extId: ext, status }, "brain", 1);
+    }
+    await s.tick();
+    const byExt = new Map(listTasks(s.db, {}).items.map((t) => [t.extId, t.status]));
+    expect([byExt.get("b702"), byExt.get("b703")]).toEqual(["in_progress", "review"]);
   });
 });

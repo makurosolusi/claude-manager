@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectKeyOf } from "../src/host/pins.ts";
@@ -115,7 +115,7 @@ describe("index", () => {
     writeFileSync(s.file("docs/plans/rework.md"), PLAN);
     s.index();
     const [first] = listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id);
-    s.db.run("UPDATE tasks SET status = 'done', done_at = 5 WHERE id = ?", [first!.id]);
+    s.db.run("UPDATE tasks SET status = 'done', done_at = 5, updated_at = 1500 WHERE id = ?", [first!.id]);
     s.index(2000);
     expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toContain(`- [x] Add the session table (T-${first!.id})`);
     const other = listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id)[2]!;
@@ -126,6 +126,56 @@ describe("index", () => {
     expect(getTask(s.db, other.id)!.status).toBe("done");
   });
 
+  const steps = (s: ReturnType<typeof setup>) => listTasks(s.db, {}).items.filter((t) => t.kind === "step").sort((a, b) => a.id - b.id);
+
+  test("a step the board finished is not reopened by a file edit made before the [x] write-back; its [x] is written", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/plans/rework.md"), PLAN);
+    s.index();
+    const first = steps(s)[0]!;
+    s.db.run("UPDATE tasks SET status = 'done', done_at = 5, updated_at = 1500 WHERE id = ?", [first.id]);
+    const path = s.file("docs/plans/rework.md");
+    writeFileSync(path, `${readFileSync(path, "utf8")}\nA note added by hand.\n`); // saved after the board finished it
+    s.index(2000);
+    expect(getTask(s.db, first.id)!.status).toBe("done");
+    expect(readFileSync(path, "utf8")).toContain(`- [x] Add the session table (T-${first.id})`);
+  });
+
+  test("a [x] removed from the file after the file made the step done reopens it, unless it was saved before done_at", () => {
+    const s = setup();
+    writeFileSync(s.file("docs/plans/rework.md"), PLAN);
+    s.index();
+    const done = steps(s)[1]!; // "[x] Write the migration": done by the file
+    const path = s.file("docs/plans/rework.md");
+    const unticked = readFileSync(path, "utf8").replace(`- [x] Write the migration (T-${done.id})`, `- [ ] Write the migration (T-${done.id})`);
+    writeFileSync(path, unticked);
+    s.db.run("UPDATE tasks SET done_at = ? WHERE id = ?", [Date.now() + 60_000, done.id]); // finished after the file was saved
+    s.index(2000);
+    expect(getTask(s.db, done.id)!.status).toBe("done");
+    expect(readFileSync(path, "utf8")).toContain(`- [x] Write the migration (T-${done.id})`);
+    writeFileSync(path, unticked);
+    utimesSync(path, 20_000, 20_000);
+    s.db.run("UPDATE tasks SET done_at = 5 WHERE id = ?", [done.id]);
+    s.index(3000);
+    expect(getTask(s.db, done.id)!.status).toBe("todo");
+  });
+
+  test("a file whose mtime and size are unchanged is not read again", () => {
+    const s = setup();
+    const path = s.file("docs/research/q.md");
+    writeFileSync(path, RESEARCH);
+    utimesSync(path, 7000, 7000);
+    s.index();
+    writeFileSync(path, RESEARCH.replace("How should", "Howw should").replace("login work", "login wor")); // same size
+    utimesSync(path, 7000, 7000);
+    s.index(2000);
+    expect(s.byDoc("docs/research/q.md").title).toBe("How should login work?");
+    writeFileSync(path, RESEARCH.replace("open", "closed")); // another size: read again even with the same mtime
+    utimesSync(path, 7000, 7000);
+    s.index(3000);
+    expect(s.byDoc("docs/research/q.md").status).toBe("cancelled");
+  });
+
   test("the file's status moves the card; an unchanged file does not undo a board move", () => {
     const s = setup();
     writeFileSync(s.file("docs/research/q.md"), RESEARCH);
@@ -134,7 +184,7 @@ describe("index", () => {
     s.db.run("UPDATE tasks SET status = 'in_progress' WHERE doc = 'docs/research/q.md'");
     s.index(2000);
     expect(s.byDoc("docs/research/q.md").status).toBe("in_progress");
-    expect(s.byDoc("docs/research/q.md").title).toBe("How should login work?");
+    expect(s.byDoc("docs/research/q.md").title).toBe("renamed"); // the pass was skipped: nothing changed in the file
     writeFileSync(s.file("docs/research/q.md"), RESEARCH.replace("open", "closed"));
     utimesSync(s.file("docs/research/q.md"), 9999, 9999);
     s.index(3000);
@@ -151,6 +201,7 @@ describe("index", () => {
     const cur = Math.floor(5000 * 1000);
     expect(writeIfUnchanged(s.file("docs/plans/rework.md"), "now", cur)).toBe(true);
     expect(readFileSync(s.file("docs/plans/rework.md"), "utf8")).toBe("now");
+    expect(readdirSync(s.file("docs/plans"))).toEqual(["rework.md"]); // no temp file left behind
   });
 });
 

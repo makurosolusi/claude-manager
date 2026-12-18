@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, nudgeInbox, pruneInbox, skipsInbox } from "../src/tasks/tasks.inbox.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, skipsInbox } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertTask } from "../src/tasks/tasks.store.ts";
 import { INBOX_KEEP_MS, REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
@@ -57,6 +57,21 @@ describe("file", () => {
     expect(listInbox(d, {})).toHaveLength(0);
     expect(listInbox(d, { state: "filed" })[0]).toMatchObject({ taskId: r.task!.id, filedBy: BY });
     expect(() => fileTask(d, [1], "Add dark mode to the settings page")).toThrow(/filed already/);
+  });
+
+  test("a new task keeps the owner's own words as its first comment", () => {
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page please");
+    const { task } = fileTask(d, [1], "Settings dark mode");
+    expect(listHistory(d, task!.id).items.map((h) => [h.kind, h.new])).toEqual([["comment", "add dark mode to the settings page please"], ["created", "todo"]]);
+  });
+
+  test("merge refuses a task of another project", () => {
+    const d = db();
+    const { task } = upsertTask(d, { project: "-other", cwd: "/o", title: "Ship the release notes", source: "manager" }, BY, NOW);
+    cap(d, "u1", "also mention the login in the notes");
+    expect(() => fileRows({ db: d, now: () => NOW }, { ids: [1], action: "merge", into: task.id, by: BY })).toThrow(/another project/);
+    expect(listInbox(d, {})).toHaveLength(1);
   });
 
   test("a duplicate of an open task is a 409 carrying that task; force files it anyway", () => {
@@ -142,21 +157,41 @@ describe("nudge and prune", () => {
     await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, (l) => logs.push(l));
     expect(logs[0]).toContain("busy");
     reg.workerControl = ok;
-    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS, () => undefined);
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS + NUDGE_BACKOFF_MS[0]! - 1, () => undefined);
+    expect(reg.notes).toHaveLength(0); // still backing off
+    await nudgeInbox(d, reg, LIVE, NOW + REQUEST_NUDGE_MS + NUDGE_BACKOFF_MS[0]!, () => undefined);
     expect(reg.notes).toHaveLength(1);
     cap(d, "u2", "another request for the gone manager", NOW);
     await nudgeInbox(d, reg, new Set(), NOW + REQUEST_NUDGE_MS, () => undefined);
     expect(reg.notes).toHaveLength(1);
   });
 
-  test("prune removes closed rows older than INBOX_KEEP_MS, never an open one", () => {
+  test("a failing manager is retried after 10 s, then 1 min, then 5 min, not every tick", async () => {
+    const d = db();
+    const reg = fakeReg([{ id: MID, cwd: "/p", projectKey: "-p", brainKey: "-p", transcriptPath: null }]);
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    let tries = 0;
+    reg.workerControl = () => ({ workers: { brief: () => null }, note: async () => { tries++; throw new Error("busy"); } });
+    let t = NOW + REQUEST_NUDGE_MS;
+    for (const wait of [...NUDGE_BACKOFF_MS, NUDGE_BACKOFF_MS[2]!]) {
+      const before = tries;
+      await nudgeInbox(d, reg, LIVE, t, () => undefined);
+      expect(tries).toBe(before + 1);
+      await nudgeInbox(d, reg, LIVE, t + wait - 1, () => undefined);
+      expect(tries).toBe(before + 1);
+      t += wait;
+    }
+  });
+
+  test("prune removes inbox rows older than INBOX_KEEP_MS, logging an unfiled one", () => {
     const d = db();
     cap(d, "u1", "add dark mode to the settings page", NOW);
     cap(d, "u2", "rename the export button to Download", NOW);
     fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
-    expect(pruneInbox(d, NOW + INBOX_KEEP_MS - 1)).toBe(0);
-    expect(pruneInbox(d, NOW + INBOX_KEEP_MS + 1)).toBe(1);
-    expect(listInbox(d, {})).toHaveLength(1);
-    expect(getTask(d, 1)).toBeNull();
+    const logs: string[] = [];
+    expect(pruneInbox(d, NOW + INBOX_KEEP_MS - 1, (l) => logs.push(l))).toBe(0);
+    expect(pruneInbox(d, NOW + INBOX_KEEP_MS + 1, (l) => logs.push(l))).toBe(2);
+    expect(listInbox(d, {})).toHaveLength(0);
+    expect(logs).toEqual(["tasks: pruned 1 unfiled inbox row(s) older than 30 days"]);
   });
 });
