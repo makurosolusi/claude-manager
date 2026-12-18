@@ -84,6 +84,17 @@ test("a brain list --json array imports without folding the why twice", async ()
   expect(listNotes({ scope: "project", key: B }).map((n) => n.text)).toEqual(["Use bun: why one toolchain"]);
 });
 
+test("an import keeps the owner's notes his and leaves a model's notes a manager's", async () => {
+  const notes = parseExport(JSON.stringify([
+    { text: "owner wrote this", section: "goal", source: { by: "owner" } },
+    { text: "a manager wrote this", section: "state", source: { by: "manager:s1" } },
+    { text: "no source", section: "risks" },
+  ]), "f.json");
+  await importNotes(notes, { key: B, actor: "owner" });
+  const by = Object.fromEntries(listNotes({ scope: "project", key: B }).map((n) => [n.text, n.source.by]));
+  expect(by).toEqual({ "owner wrote this": "owner", "a manager wrote this": "manager:import", "no source": "manager:import" });
+});
+
 test("a pinned note imported by a manager rejects the whole file before any write", async () => {
   const notes = parseExport(JSON.stringify([{ text: "plain", section: "goal" }, { text: "pinned", scope: "global", pinned: true }]), "f.json");
   await expect(importNotes(notes, { key: B, actor: "manager:abc" })).rejects.toThrow("only the owner can pin");
