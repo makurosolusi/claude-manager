@@ -1,6 +1,6 @@
 // Fake agent-browser CLI for tests. Run via the wrapper that fake.ab.helper.ts writes; state lives in $FAKE_AB_DIR.
 // Each session has a detached daemon (this script with --daemon, fake.ab.daemon.ts) that hosts a control HTTP server and the stream WebSocket.
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tabVerb } from "./fake.ab.tabs";
 import { batchSteps, fieldValue, observation, tree, waitVerb } from "./fake.ab.verbs";
@@ -10,6 +10,9 @@ export { homeDir, type Knobs, type SessionState, TINY_JPEG, writeJsonAtomic } fr
 export const FAKE_VERSION = "0.45.1";
 // 8x8 PNG, so screenshots decode as real images.
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAD0lEQVR4nGNowAEYhpYEAILzYAGc7g8kAAAAAElFTkSuQmCC", "base64");
+
+/** The EBML header every webm starts with, then filler: a recording as far as the checks look. */
+const TINY_WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(2048, 7)]);
 
 export const FAKE_CDP_URL = "ws://127.0.0.1:9/devtools/browser/FAKE"; // what `get cdp-url` says unless <id>.cdpurl.json (a JSON string) holds another
 
@@ -156,6 +159,18 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, TINY_PNG);
     console.log(out);
+  } else if (verb === "record") {
+    // The frame source of `browser record` tests: `start <path>` remembers the file, `stop` writes a tiny webm there.
+    state();
+    const pending = join(sdir(), `${p.session}.record.txt`);
+    if (args[0] === "start") { writeFileSync(pending, args[1] ?? ""); console.log("✓ Recording started"); }
+    else if (args[0] === "stop") {
+      const out = existsSync(pending) ? readFileSync(pending, "utf8") : fail("no recording in progress");
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, TINY_WEBM);
+      rmSync(pending);
+      console.log(`✓ Recording saved to ${out}`);
+    } else fail(`Unknown record subcommand: ${args[0]}`);
   } else if (verb === "close") {
     const s = loadSession(p.session);
     if (s) await ctl(p.session, "/close");

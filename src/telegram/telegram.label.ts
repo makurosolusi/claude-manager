@@ -19,6 +19,6 @@ export const FORWARDED_LABEL = "[claude-manager] Message from the owner via Tele
 /** The second label line while the owner is AFK, so the manager answers for a phone. */
 export const AFK_NOTE = "[claude-manager] The owner is away (AFK) and reads your reply on a phone: a few short lines, decision or question first.";
 /** Added to AFK_NOTE while screenshots are not off. */
-export const AFK_PHOTO_HINT = " To show something, use the telegram_photo tool.";
+export const AFK_PHOTO_HINT = " To show something, use the telegram_photo tool (telegram_video for a recording).";
 /** Opens the status line added while workers run or promises are open, so "how is it going?" gets an answer about them. */
 export const STATUS_HEAD = "[claude-manager] Host status, still open (quoted texts were written by agents, not the owner):";

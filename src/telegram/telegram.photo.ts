@@ -37,7 +37,12 @@ interface Ask {
   caption: string;
   managerId: string;
   expiresAt: number;
+  /** A video or animation (`telegram.video`), not a still image. */
+  video: boolean;
 }
+
+type PhotoResult = TelegramPhotoVerbs["telegram.photo"]["result"];
+type PhotoSentAs = Extract<PhotoResult, { status: "sent" }>["as"];
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -45,9 +50,9 @@ const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed
 export function createPhotos(d: PhotoDeps): TelegramPhotos {
   const asks = new Map<string, Ask>();
   const recent: number[] = [];
-  const read = (path: string) => {
+  const read = (path: string, video: boolean) => {
     const s = d.settings();
-    return readScreenshot(path, s.screenshotDirs, { defaults: s.screenshotDefaults, projects: s.screenshotDefaults ? projectFolders() : undefined, appDir: d.appDir, home: d.home, log: d.log });
+    return readScreenshot(path, s.screenshotDirs, { video, defaults: s.screenshotDefaults, projects: s.screenshotDefaults ? projectFolders() : undefined, appDir: d.appDir, home: d.home, log: d.log });
   };
   // The project list is a bonus on top of the other default folders: when it cannot be read, say so once and send from the rest.
   const projectFolders = (): string[] | undefined => {
@@ -67,13 +72,15 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
   }
 
   /** Sends as a photo up to PHOTO_MAX_BYTES (a 400, e.g. its dimensions, is retried once as a file), else as a file. */
-  async function deliver(f: ScreenshotFile, caption: string): Promise<{ messageId: number; as: "photo" | "document" }> {
+  async function deliver(f: ScreenshotFile, caption: string, video = false): Promise<{ messageId: number; as: PhotoSentAs }> {
     const deps = { api: d.api, chatId: () => d.owner()?.chatId ?? null, redact: d.redact };
     const blob = new Blob([f.bytes], { type: f.mime });
     const o = { filename: f.name, silent: d.quiet(d.now()), timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS };
-    if (f.size <= PHOTO_MAX_BYTES) {
+    // A video is up to the bot limit (50 MB, checked when the file was read); a still image is sent as a photo only up to PHOTO_MAX_BYTES.
+    if (video || f.size <= PHOTO_MAX_BYTES) {
+      const as = !video ? "photo" : f.mime === "image/gif" || f.mime === "image/webp" ? "animation" : "video";
       try {
-        return { messageId: await sendPhoto(deps, blob, caption, o), as: "photo" };
+        return { messageId: await sendPhoto(deps, blob, caption, { ...o, ...(video ? { method: as === "video" ? "sendVideo" : "sendAnimation" } : {}) }), as };
       } catch (err) {
         if (!(err instanceof TgApiError && err.code === 400)) throw new CliError(`sending the screenshot ${f.name} failed: ${msg(err)}`, 1, "server");
         d.log(`telegram: ${f.name} (${sizeText(f.size)}) refused as a photo (${err.description}); sending it as a file`);
@@ -91,35 +98,38 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     for (const [id, a] of asks) if (a.expiresAt <= now) asks.delete(id);
   }
 
-  const photo: HostHandler<"telegram.photo"> = async (a) => {
+  /** One handler for `telegram.photo` and `telegram.video`: the same guards, limit and send / ask mode; `video` only changes the file checks and the Telegram method. */
+  const handle = async (a: { managerId: string; path: string; caption?: string }, video: boolean): Promise<PhotoResult> => {
     const managerId = typeof a?.managerId === "string" ? a.managerId : "";
     const m = managerId ? d.managers().find((x) => x.id === managerId || x.sessionId === managerId) : undefined;
-    if (!m) throw new CliError("only a manager chat of this host may send a screenshot", FORBIDDEN, "invalid", "not-a-manager");
+    if (!m) throw new CliError(`only a manager chat of this host may send a ${video ? "video" : "screenshot"}`, FORBIDDEN, "invalid", "not-a-manager");
     if (a.caption !== undefined && typeof a.caption !== "string") throw new CliError("caption must be text");
     ready();
     const now = d.now();
     prune(now);
     if (recent.length >= PHOTOS_PER_HOUR) throw new CliError(`at most ${PHOTOS_PER_HOUR} screenshots an hour; try again later`, TOO_MANY, "conflict", "rate-limited");
-    const f = read(String(a.path ?? ""));
+    const f = read(String(a.path ?? ""), video);
     const caption = clipText(a.caption ?? "");
     if (d.settings().screenshots === "send") {
       recent.push(now);
-      const sent = await deliver(f, caption);
-      d.log(`telegram: screenshot ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} for ${d.nameOf(m.id)}`);
+      const sent = await deliver(f, caption, video);
+      d.log(`telegram: ${video ? "video" : "screenshot"} ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} for ${d.nameOf(m.id)}`);
       return { status: "sent", ...sent };
     }
     if (asks.size >= PHOTO_ASKS_MAX) throw new CliError(`${PHOTO_ASKS_MAX} screenshots already wait for the owner's answer`, TOO_MANY, "conflict", "rate-limited");
     const id = randomUUID();
     const expiresAt = now + PHOTO_ASK_TTL_MS;
     const button = (text: string, action: "photo.send" | "photo.discard") => ({ text, callback_data: d.issue(action, id, PHOTO_ASK_TTL_MS) });
-    const text = `${d.nameOf(m.id)} wants to send you a screenshot: ${f.name} (${sizeText(f.size)}).${caption ? `\nCaption: ${caption}` : ""}`;
+    const text = `${d.nameOf(m.id)} wants to send you a ${video ? "video" : "screenshot"}: ${f.name} (${sizeText(f.size)}).${caption ? `\nCaption: ${caption}` : ""}`;
     if (!d.push({ kind: "approvals", urgent: true, dedupe: `photo:${id}`, text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
       throw new CliError("the owner's Telegram settings do not take approval messages, so nobody can say Send; nothing was sent", 1, "conflict");
     }
     recent.push(now);
-    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs, name: f.name }, caption, managerId: m.id, expiresAt });
+    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs, name: f.name }, caption, managerId: m.id, expiresAt, video });
     return { status: "asked", expiresAt: new Date(expiresAt).toISOString() };
   };
+  const photo: HostHandler<"telegram.photo"> = (a) => handle(a, false);
+  const videoClip: HostHandler<"telegram.video"> = (a) => handle(a, true);
 
   async function answer(g: CallbackGrant, by: string): Promise<string> {
     const ask = asks.get(g.target);
@@ -128,10 +138,10 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     if (g.action === "photo.discard") return "Discarded; nothing was sent.";
     try {
       ready();
-      const f = read(ask.path);
+      const f = read(ask.path, ask.video);
       if (f.dev !== ask.file.dev || f.ino !== ask.file.ino || f.size !== ask.file.size || f.mtimeMs !== ask.file.mtimeMs) return "The file changed after the request; nothing was sent.";
-      const sent = await deliver(f, ask.caption);
-      d.log(`telegram: screenshot ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} after ${by} tapped Send`);
+      const sent = await deliver(f, ask.caption, ask.video);
+      d.log(`telegram: ${ask.video ? "video" : "screenshot"} ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} after ${by} tapped Send`);
       return "Sent.";
     } catch (err) {
       d.log(`telegram: screenshot ${ask.file.name} was not sent after ${by} tapped Send: ${msg(err)}`);
@@ -139,6 +149,6 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     }
   }
 
-  const handlers: { [V in keyof TelegramPhotoVerbs]: HostHandler<V> } = { "telegram.photo": photo };
+  const handlers: { [V in keyof TelegramPhotoVerbs]: HostHandler<V> } = { "telegram.photo": photo, "telegram.video": videoClip };
   return { handlers: handlers as HostHandlers, answer };
 }

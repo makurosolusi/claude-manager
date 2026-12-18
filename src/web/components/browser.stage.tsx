@@ -5,6 +5,7 @@ import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { FileChooser } from "@/components/browser.chooser.tsx";
 import { DownloadsButton } from "@/components/browser.downloads.tsx";
+import { RecordButton } from "@/components/browser.record.tsx";
 import { DialogPrompt } from "@/components/browser.dialog.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -70,6 +71,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
         <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s)}</span>
         <span className="min-w-0 flex-1" />
+        {mode !== "login" && <RecordButton id={s.id} />}
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />
         {countdown &&<span role="status" className="text-xs text-muted-foreground">Hands back to the agent in {countdown}</span>}
         {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Done</Button>}

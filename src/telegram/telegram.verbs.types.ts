@@ -59,8 +59,10 @@ export interface TelegramOwnerVerbs {
 export interface TelegramPhotoVerbs {
   "telegram.photo": {
     args: { managerId: string; path: string; caption?: string };
-    result: { status: "sent"; messageId: number; as: "photo" | "document" } | { status: "asked"; expiresAt: string };
+    result: { status: "sent"; messageId: number; as: "photo" | "document" | "video" | "animation" } | { status: "asked"; expiresAt: string };
   };
+  /** A screen recording or animation (mp4, webm, gif, webp; 50 MB at most, the bot limit): same rules, folders and screenshots setting as the photo. */
+  "telegram.video": TelegramPhotoVerbs["telegram.photo"];
 }
 
 /**
@@ -89,5 +91,5 @@ export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, T
 /** Every Telegram verb, for `HOST_VERBS`. */
 export const TELEGRAM_VERBS = [
   "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk",
-  "telegram.photo", "telegram.send", "telegram.nodes.link", "telegram.nodes.unlink",
+  "telegram.photo", "telegram.video", "telegram.send", "telegram.nodes.link", "telegram.nodes.unlink",
 ] as const satisfies readonly (keyof TelegramVerbs)[];

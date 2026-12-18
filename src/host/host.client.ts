@@ -34,7 +34,7 @@ const APPROVAL_REQUEST_TIMEOUT_MS = (APPROVAL_TIMEOUT_MIN + 1) * 60_000;
 /** `model`: the host waits up to `SET_MODEL_ACK_MS` for the child's set_model ack, so its own 503 must beat our timeout. */
 const MODEL_TIMEOUT_MS = SET_MODEL_ACK_MS + 5_000;
 
-/** `telegram.photo` uploads up to 50 MB (sendPhoto, then a sendDocument retry) before it answers. */
+/** `telegram.photo` and `telegram.video` upload up to 50 MB (sendPhoto, then a sendDocument retry) before it answers. */
 const TELEGRAM_PHOTO_TIMEOUT_MS = 100_000;
 /** `telegram.nodes.link|unlink`: one ssh call per remote, in parallel, each up to 30 s, plus a margin. */
 const TELEGRAM_NODES_TIMEOUT_MS = 60_000;
@@ -56,6 +56,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "claude.update": CLAUDE_UPDATE_CALL_MS,
   "claude.recheck": CLAUDE_RECHECK_TIMEOUT_MS,
   "telegram.photo": TELEGRAM_PHOTO_TIMEOUT_MS,
+  "telegram.video": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.nodes.link": TELEGRAM_NODES_TIMEOUT_MS,
   "telegram.nodes.unlink": TELEGRAM_NODES_TIMEOUT_MS,
   // grants.* stay on the plain default: config read + DB write, no child round trip.

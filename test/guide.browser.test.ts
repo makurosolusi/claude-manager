@@ -39,6 +39,16 @@ describe("browser guide", () => {
     expect(text).toContain("never in ~/Downloads");
   });
 
+  test("the rules cover recording: the default, the order above 30 s and the Telegram video", () => {
+    const text = BROWSER_RULES.join("\n");
+    expect(text).toContain("claude-manager browser record");
+    expect(text).toContain("10 s by default");
+    expect(text).toContain("--owner-ordered");
+    expect(text).toContain("up to 120 s");
+    expect(text).toContain("telegram_video");
+    expect(commands.find((c) => c.name === "telegram")!.usage).toContain("telegram video <path>");
+  });
+
   test("the skill carries the browser section and stays one skill within its line limit", () => {
     const skill = renderSkill(commands, "/opt/claude-manager");
     expect(skill).toContain("# Browse the web");

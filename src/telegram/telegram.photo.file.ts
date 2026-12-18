@@ -15,6 +15,9 @@ export const SCREENSHOT_MAX_BYTES = 50 * 1024 * 1024;
 const PATH_MAX = 4096;
 
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+/** What `telegram video` sends: a clip (mp4, webm) or an animation (gif, animated webp). */
+const VIDEO_MIME: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm", ".gif": "image/gif", ".webp": "image/webp" };
+const WEBM = [0x1a, 0x45, 0xdf, 0xa3];
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff];
 
@@ -36,6 +39,8 @@ export interface ScreenshotOptions {
   appDir?: string;
   /** test-only: the home folder (default `$HOME`). */
   home?: string;
+  /** Check a video or animation (mp4, webm, gif, webp) instead of a still image; the same folders and limits apply. */
+  video?: boolean;
   /** The default folders (shots folder, browser shots, `projects`) are allowed too; false = only the owner's folders (default true). */
   defaults?: boolean;
   /** Registered project folders, allowed with the defaults. */
@@ -72,6 +77,10 @@ function realOr(p: string): string {
 /** True when the bytes start like the image type the extension names. */
 function magicMatches(ext: string, b: Uint8Array): boolean {
   const starts = (sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v);
+  const text = (from: number, to: number) => new TextDecoder().decode(b.subarray(from, to));
+  if (ext === ".mp4") return text(4, 8) === "ftyp";
+  if (ext === ".webm") return starts(WEBM);
+  if (ext === ".gif") return text(0, 4) === "GIF8";
   if (ext === ".png") return starts(PNG);
   if (ext === ".jpg" || ext === ".jpeg") return starts(JPEG);
   return new TextDecoder().decode(b.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(b.subarray(8, 12)) === "WEBP";
@@ -151,8 +160,8 @@ export function readScreenshot(path: string, dirs: readonly string[], o: Screens
     throw bad(`the file cannot be read (${errText(err)})`);
   }
   const ext = extname(real).toLowerCase();
-  const mime = MIME[ext];
-  if (!mime) throw bad("only .png, .jpg, .jpeg and .webp files are sent");
+  const mime = (o.video ? VIDEO_MIME : MIME)[ext];
+  if (!mime) throw bad(o.video ? "only .mp4, .webm, .gif and .webp files are sent as a video" : "only .png, .jpg, .jpeg and .webp files are sent");
   if (!roots.length) throw bad("no folder is allowed: the default folders are off and the owner added none in Settings › Telegram");
   const root = roots.find((r) => within(r.dir, real));
   if (!root) throw bad(`the file is not inside an allowed folder; allowed: ${roots.map((r) => r.dir).join(", ")}${o.defaults === false ? "" : `; save shots in ${screenshotsDir(app)}`}`);
@@ -185,6 +194,6 @@ export function readScreenshot(path: string, dirs: readonly string[], o: Screens
     throw bad(`the file changed while it was read (${errText(err)})`);
   }
   if (after.dev !== st.dev || after.ino !== st.ino || bytes.length !== st.size) throw bad("the file changed while it was read");
-  if (!magicMatches(ext, bytes)) throw bad(`the content is not a ${ext.slice(1)} image`);
+  if (!magicMatches(ext, bytes)) throw bad(`the content is not a ${ext.slice(1)} ${o.video ? "file" : "image"}`);
   return { real, name: real.split(sep).pop()!, mime, size: st.size, dev: st.dev, ino: st.ino, mtimeMs: st.mtimeMs, bytes };
 }

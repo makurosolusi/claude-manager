@@ -10,6 +10,7 @@ import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { defaultSession, printFail, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
 import { runShot } from "./browser.command.shot.ts";
+import { runRecord } from "./browser.command.record.ts";
 import { guardVerb } from "./browser.command.guard.ts";
 import { checkPage, runNeedsYou, runWait } from "./browser.command.attention.ts";
 import { runDownloads } from "./browser.command.downloads.ts";
@@ -33,6 +34,9 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
   browser close [id|--mine]      Close one session (default: your newest), or all of yours
   browser shot [--session id]    Save a screenshot under browser/shots/; prints its path and size, open it with Read
                                  (evidence only: to see what a click changed, read what the click printed)
+  browser record [--seconds 20] [--session id]
+                                 Record the page as a .webm under browser/shots/; prints its path, size and length. 10 s by
+                                 default, 120 at most; over 30 s the owner must order it: --owner-ordered "<their words>"
   browser downloads [--session id] [--json]
                                  What the page downloaded (never into ~/Downloads): size, time and a path you can read
   browser upload <ref> <file>    Put a file (or several) into a file input; the page's own chooser does nothing for you
@@ -125,6 +129,7 @@ async function dispatch(verb: string, rest: string[], args: string[], use: Brows
     case "list": return list(use);
     case "close": return close(rest, use);
     case "shot": return runShot(rest, use, usage);
+    case "record": return runRecord(rest, use, usage);
     case "downloads": return runDownloads(rest, use, usage);
     case "wait": return runWait(rest, use, usage);
     case "needs-you": return runNeedsYou(rest, use, usage);
