@@ -25,8 +25,10 @@ export { CHAT_COLUMN } from "@/components/manager.session.chat.tsx";
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
  * main padding (3rem) and footer (~3.5rem) still fit: the page itself never scrolls, so the session header can't slide under the shell's.
+ * `lg:relative`, not static: an `sr-only` (absolute) label in the scrolled panel is clipped by this overflow only when the frame is its
+ * containing block; otherwise it sits below the fold and stretches the window into an empty band under the shell (T-407).
  */
-export const SESSION_FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-[calc(100dvh-9.5rem)] lg:min-h-96 lg:overflow-hidden lg:rounded-lg lg:border`;
+export const SESSION_FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:relative lg:z-auto lg:h-[calc(100dvh-9.5rem)] lg:min-h-96 lg:overflow-hidden lg:rounded-lg lg:border`;
 const SIDE = "lg:w-[420px] lg:flex-none";
 const MAIN = "lg:flex-1";
 
