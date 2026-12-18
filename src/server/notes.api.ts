@@ -5,7 +5,8 @@ import { assetPath, stageNoteImage } from "../notes/notes.assets.ts";
 import { NOTE_TEMPLATES, NOTE_IMAGE_MAX_BYTES, NOTES_PAGE_MAX, type NoteTemplate } from "../notes/notes.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
-import { checkRead, checkWrite } from "./write.guard.ts";
+import { checkAsset, maskNotes, PRIVACY_WRITE_REFUSED, refusesMaskedWrite } from "./notes.privacy.ts";
+import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 import { cwdOf, fail, isObject, str } from "./tasks.api.write.ts";
 import { hostFailure, projectParam } from "./tasks.api.ts";
 
@@ -100,14 +101,16 @@ function writePlan(path: string, b: Record<string, unknown>, etag: string | unde
 /** What the page and the commands read: the note with its etag (also the ETag header). */
 function shape(verb: string, r: unknown, status?: number): Response {
   const note = (r as { note?: { etag?: string } } | null)?.note;
-  if (!note?.etag) return Response.json(r, status ? { status } : undefined);
-  return Response.json({ ...(r as object), etag: note.etag }, { status: status ?? 200, headers: { ETag: `"${note.etag}"`, "Cache-Control": "no-store" } });
+  if (!note?.etag) return Response.json(maskNotes(r), status ? { status } : undefined);
+  return Response.json(maskNotes({ ...(r as object), etag: note.etag }), { status: status ?? 200, headers: { ETag: `"${note.etag}"`, "Cache-Control": "no-store" } });
 }
 
 const send = (call: NotesHostCaller, p: Plan) => call({ verb: p.verb, args: p.args }).then((r) => shape(p.verb, r, p.status), hostFailure);
 
-/** GET /api/notes/assets/:sha: the stored image. No token: it is the file's own sha256, and an <img> cannot send one. */
-function asset(sha: string, project: string | null): Response {
+/** GET /api/notes/assets/:sha: the stored image, for the owner's page only (notes.privacy.ts: same-origin or token; an <img> cannot send the token). */
+function asset(req: Request | undefined, session: WriteSession | undefined, sha: string, project: string | null): Response {
+  const denied = checkAsset(req, session);
+  if (denied) return denied;
   try {
     const found = assetPath(projectParam(project) ?? "_global", sha);
     if (!found) return Response.json({ error: "not found" }, { status: NOT_FOUND });
@@ -137,7 +140,7 @@ export function makeNotesModule(call: NotesHostCaller): ApiModule {
     read(_db, url, req, session) {
       const path = clean(url.pathname);
       const a = ASSET.exec(path);
-      if (a) return asset(a[1]!, url.searchParams.get("project"));
+      if (a) return asset(req, session, a[1]!, url.searchParams.get("project"));
       const denied = checkRead(req, session);
       if (denied) return denied;
       const plan = readPlan(path, url.searchParams);
@@ -156,6 +159,7 @@ export function makeNotesModule(call: NotesHostCaller): ApiModule {
         const etag = etagOf(req);
         if (req.method === "PUT" && req.headers.get("if-match") === null) return Response.json({ error: "If-Match: send the etag you read, or * to overwrite" }, { status: NO_ETAG });
         const plan = writePlan(path, isObject(checked.body) ? checked.body : {}, etag, `owner:${actedBy(req)}`);
+        if (!(plan instanceof Response) && refusesMaskedWrite(plan.verb, plan.args)) return Response.json({ error: PRIVACY_WRITE_REFUSED }, { status: 403 });
         return plan instanceof Response ? plan : send(call, plan);
       } catch (err) {
         if (err instanceof CliError) return Response.json({ error: err.message }, { status: REASON_STATUS[err.reason] });

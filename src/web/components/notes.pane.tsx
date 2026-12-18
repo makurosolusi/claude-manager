@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
@@ -14,6 +14,7 @@ import type { SaveState } from "@/lib/notes.autosave.ts";
 import type { useNoteActions } from "@/lib/notes.actions.use.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
 import { actionItems, parseTags, stamp } from "@/lib/notes.view.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
 
 /** The words next to the title for where the text stands. */
 export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", conflict: "Not saved: the note changed", error: "Not saved" };
@@ -31,6 +32,11 @@ export function NotesPane({ open, actions, taskHref, onBack }: Props) {
   const [history, setHistory] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [tagText, setTagText] = useState("");
+  // Privacy mode serves the note masked: read-only while it is on (unknown counts as on), and read again when it flips so a masked text is never what gets saved.
+  const privacy = usePrivacy();
+  const readOnly = privacy !== false;
+  const seen = useRef(privacy);
+  useEffect(() => { if (seen.current !== undefined && privacy !== undefined && seen.current !== privacy) void open.reload().catch((e) => setProblem(`Could not read the note again: ${e instanceof Error ? e.message : String(e)}`)); seen.current = privacy; }, [privacy]);
   useEffect(() => { setTagText(note?.tags.map((t) => `#${t}`).join(" ") ?? ""); setHistory(false); setProblem(null); }, [note?.id]);
   if (open.loadError) return <p role="alert" className="text-sm text-tone-danger-fg">{open.loadError}</p>;
   if (!note) return open.loading ? <div className="flex flex-col gap-3"><Skeleton label="Loading the note" className="h-9" /><Skeleton label="Loading the note" className="h-64" /></div> : null;
@@ -42,19 +48,19 @@ export function NotesPane({ open, actions, taskHref, onBack }: Props) {
         <Button size="sm" variant="ghost" className="md:hidden" onClick={onBack}><ArrowLeft aria-hidden />All notes</Button>
         <p role="status" aria-live="polite" className={`ml-auto text-meta ${open.save === "saved" ? "text-muted-foreground" : open.save === "dirty" || open.save === "saving" ? "text-fg-subtle" : "text-tone-danger-fg"}`}>{SAVE_TEXT[open.save]}{open.saveError ? `: ${open.saveError}` : ""}</p>
       </div>
-      <Input value={open.title} onChange={(e) => open.edit({ title: e.target.value })} aria-label="Title" placeholder="Untitled note" maxLength={200}
+      <Input value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value })} aria-label="Title" placeholder="Untitled note" maxLength={200}
         className="h-auto border-0 bg-transparent px-0 text-title font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent md:text-title" />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted-foreground">
         <span title={stamp(note.created)}>Created {new Date(note.created).toLocaleDateString()}</span>
         <span title={stamp(note.updated)}>Updated {new Date(note.updated).toLocaleString()}</span>
-        <Input value={tagText} onChange={(e) => setTagText(e.target.value)} onBlur={commitTags} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur())} placeholder="#tags, separated by spaces" aria-label="Tags" className="h-7 max-w-64 flex-1 text-meta md:text-meta" />
+        <Input value={tagText} readOnly={readOnly} onChange={(e) => setTagText(e.target.value)} onBlur={commitTags} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur())} placeholder="#tags, separated by spaces" aria-label="Tags" className="h-7 max-w-64 flex-1 text-meta md:text-meta" />
       </div>
       <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
         onSummarise={() => void actions.summarise()} onPromote={(k) => void actions.promote(k)} onTrash={() => void actions.trash()} />
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {open.save === "conflict" && <NoteConflictBanner busy={actions.busy} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       {history && <NoteHistory noteId={note.id} refresh={note.etag} onRestore={actions.restoreVersion} onClose={() => setHistory(false)} />}
-      <NotesEditor key={`${note.id}:${open.rev}`} markdown={open.body} editable project={note.project} onChange={(body) => open.edit({ body })} onProblem={setProblem} />
+      <NotesEditor key={`${note.id}:${open.rev}`} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={setProblem} />
       <NoteItems items={actionItems(open.body)} canMake={canAct} onMake={actions.makeTask} taskHref={taskHref} />
       <NoteDecisions items={decisionsOf(open.body)} canSave={canAct} onSave={actions.saveDecision} />
     </article>
