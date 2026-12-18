@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { liveBinPath } from "../install/live.binary.ts";
-import { isCompiledBinary } from "../update/update.service.ts";
+import { isCompiledBinary } from "../update/compiled.binary.ts";
 
 /** `p` as one POSIX shell word. */
 export const quote = (p: string) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replaceAll("'", `'\\''`)}'`);

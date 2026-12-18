@@ -62,7 +62,7 @@ export function fileAt(root: string, rel: string) {
   const st = stat(target) && statSync(target, { throwIfNoEntry: false });
   if (!st) throw new FileError(`${rel}: not found`, STATUS.notFound);
   if (!st.isFile()) throw new FileError(`${rel}: not a regular file`, STATUS.badRequest);
-  return { target, size: st.size };
+  return { target, size: st.size, mtimeMs: st.mtimeMs };
 }
 
 /** One page of a folder: folders first, then names in numeric order; `.git` left out; `cursor` is the offset of the next page. */

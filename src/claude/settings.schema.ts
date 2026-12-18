@@ -33,7 +33,7 @@ const flag = (def: boolean | null, defaultNote?: string): SettingSpec => ({ type
 const list = (): SettingSpec => ({ type: "string-list", default: null });
 const str = (suggestions: readonly string[] = [], max = MAX_STRING): SettingSpec => ({ type: "string", default: null, suggestions, max });
 const COMMAND_NOTE = "runs a command, so it is edited in the JSON file, not here";
-const MANAGER_NOTE = "claude-manager writes this; change it on the Agents or Protection page";
+const MANAGER_NOTE = "Set by claude-manager; change it on the Agents or Protection page";
 const MODEL_ALIASES = ["default", "sonnet", "opus", "haiku", "opusplan", "sonnet[1m]", "opus[1m]"] as const;
 const THEMES = ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"] as const;
 

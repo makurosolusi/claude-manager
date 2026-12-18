@@ -13,7 +13,8 @@ import { managedKeysOf, type ReadOpts, readSettingsView, readSources, writableEt
 import { patchSettingsFile } from "../claude/settings.write.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import type { ApiModule } from "./api.routes.ts";
-import type { ClaudeProject, HookRow, WritableScope } from "./claude.types.ts";
+import type { ClaudeProject, HookRow, SettingsView, WritableScope } from "./claude.types.ts";
+import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { checkWrite, MAX_BODY_BYTES, readCapped } from "./write.guard.ts";
@@ -45,6 +46,16 @@ function scopePath(scope: unknown, project: ClaudeProject | null): { scope: Writ
   return { scope: scope as WritableScope, path };
 }
 
+/**
+ * The settings answer. A value of an editable key keeps HOME spelled out (the edit dialog prefills it and a save writes back what
+ * was read), so in privacy mode its paths are masked here: the API must not carry them (what the dialog prefills is then the masked form).
+ */
+async function settingsView(project: ClaudeProject | null, opts: ReadOpts): Promise<SettingsView> {
+  const view = await readSettingsView(project, opts);
+  if (!isPrivacy()) return view;
+  return { ...view, effective: view.effective.map((k) => ({ ...k, value: maskDeep(k.value), overridden: k.overridden.map((o) => ({ ...o, value: maskDeep(o.value) })) })) };
+}
+
 async function hooksView(project: ClaudeProject | null, opts: ReadOpts): Promise<HooksView> {
   const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
   return { hooks: listHooks(sources, manifest), etags: writableEtags(sources, project?.root ?? null) };
@@ -63,7 +74,7 @@ async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProj
     if (body.value === null) deleteAt(obj, settingPath(key));
     else setAt(obj, settingPath(key), body.value);
   }, { scope });
-  return Response.json(await readSettingsView(project, opts));
+  return Response.json(await settingsView(project, opts));
 }
 
 /** PATCH /settings/env: write-only, so the answer says what changed and never carries the value (the page reloads the view). */
@@ -106,7 +117,7 @@ async function read(db: Database, url: URL, opts: ReadOpts): Promise<Response> {
   try {
     if (path === PROJECTS_PATH) return Response.json(knownProjects(db));
     const project = projectParam(db, url);
-    if (path === SETTINGS_PATH) return Response.json(await readSettingsView(project, opts));
+    if (path === SETTINGS_PATH) return Response.json(await settingsView(project, opts));
     return Response.json(await hooksView(project, opts));
   } catch (err) {
     return errorResponse(err, `GET ${path}`);
