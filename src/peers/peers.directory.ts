@@ -139,7 +139,7 @@ const norm = (s: string): string => s.toLowerCase();
 export function findEntries(all: readonly Entry[], query: string): Entry[] {
   const q = norm(query.trim());
   if (!q) return [...all];
-  return all.filter((e) => [e.deviceName, e.project, e.label, e.name ?? "", e.call ?? "", e.task ?? "", e.address, e.callAddress ?? "", e.handle].some((s) => norm(s).includes(q)));
+  return all.filter((e) => [e.deviceName, e.project, e.label, e.name ?? "", e.call ?? "", e.task ?? "", e.address, e.callAddress ?? "", e.handle, ...(e.aliases ?? [])].some((s) => norm(s).includes(q)));
 }
 
 const fullName = (e: Entry): string => e.callAddress ?? e.address;

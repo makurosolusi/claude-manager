@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FilePlus2, ListPlus, MessageCircleQuestion, Quote } from "lucide-react";
-import { Toast } from "@/components/toaster.tsx";
+import { Toast, type ToastAction } from "@/components/toaster.tsx";
+import { openNotesPanel } from "@/lib/notes.float.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { whyOf } from "@/lib/managers.client.ts";
 import { createNote, getNote, listNotes, saveNote } from "@/lib/notes.client.ts";
@@ -18,7 +19,7 @@ const BAR_MIN_TOP_PX = 56;
 const BTN = "h-8 gap-1 px-2 text-xs max-sm:min-h-11";
 const FIELD = "h-8 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 max-sm:min-h-11";
 type Mode = "ask" | "task" | null;
-type Say = { tone: "success" | "danger" | "info"; text: string };
+type Say = { tone: "success" | "danger" | "info"; text: string; action?: ToastAction };
 
 interface Props {
   /** The open chat (a manager id) and project folder, from the page's route; Ask needs a chat, Make task a project. */
@@ -33,13 +34,14 @@ export const toComposer =(text: string): boolean => {
   return has;
 };
 
-/** Appends the quote to the project's Clippings note, creating it first. */
-async function saveClipping(text: string, project: string): Promise<void> {
+/** Appends the quote to the project's Clippings note, creating it first; resolves with that note's id. */
+async function saveClipping(text: string, project: string): Promise<string> {
   const page = await listNotes({ project, q: CLIPPINGS_TITLE, limit: 20 });
   const found = page.items.find((n) => n.title === CLIPPINGS_TITLE);
-  if (!found) { await createNote({ project, title: CLIPPINGS_TITLE, body: clippingBody(text) }); return; }
+  if (!found) return (await createNote({ project, title: CLIPPINGS_TITLE, body: clippingBody(text) })).note.id;
   const cur = await getNote(found.id);
   await saveNote(found.id, { body: clippingBody(text, cur.note.body) }, cur.etag);
+  return found.id;
 }
 
 /** Floating actions over a text selection in a chat or a document: copy at once, then Quote, Ask manager, Make task, Save to Notes. */
@@ -60,7 +62,7 @@ export function SelectionToolbar({ chat, root }: Props) {
   const fail = (what: string) => (e: unknown) => setSay({ tone: "danger", text: `${what}: ${whyOf(e)}` });
   const quote = () => { if (toComposer(text)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
   const project = root ?? GLOBAL_PROJECT;
-  const note = () => { saveClipping(text, project).then(() => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}` }), fail("Could not save to Notes")); };
+  const note = () => { saveClipping(text, project).then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
   return (
     <>
       {selection && <Bar selection={selection}>
@@ -73,7 +75,7 @@ export function SelectionToolbar({ chat, root }: Props) {
         {mode === "ask" && chat && <AskForm text={text} onSend={(p) => sendWorkspaceMessage(chat, askMessage(text, p)).then(() => done({ tone: "success", text: "Sent to the manager" }), fail("Could not send"))} />}
         {mode === "task" && root && <TaskForm text={text} onCreate={(title, body) => createTask({ title, body, priority: DEFAULT_PRIORITY, cwd: root }).then((r) => done({ tone: "success", text: `Task #${r.task.id} created` }), (e: unknown) => { setSay({ tone: "danger", text: whyFailed(e) }); })} />}
       </Bar>}
-      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast tone={say.tone} autoDismissMs={say.action ? undefined : TOAST_MS} action={say.action} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }

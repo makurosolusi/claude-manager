@@ -1,0 +1,1 @@
+Settings, Name style now reads "English (default)" and "Indonesian"; `peers find` also finds a manager by its former call name; the suggested global notes keep their text readable on a phone. [Open Settings](#/settings)

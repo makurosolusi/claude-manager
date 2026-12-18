@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
 import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type SettingChange } from "@/lib/settings.client.ts";
 import { exposureWarning } from "@/lib/settings.exposure.ts";
-import { visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
+import { valueLabel, visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
 
 export const REMOTE_NOTE = "Change this on the computer running claude-manager";
@@ -96,7 +96,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
   } else if (row.values) {
     control = (
       <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
-        {visibleValues(row.key, row.values, row.value).map((v) => <option key={v} value={v}>{v}</option>)}
+        {visibleValues(row.key, row.values, row.value).map((v) => <option key={v} value={v}>{valueLabel(row.key, v)}</option>)}
       </select>
     );
   } else {

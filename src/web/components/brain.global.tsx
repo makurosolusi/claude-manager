@@ -67,7 +67,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
           <ul className="mt-1 flex flex-col divide-y">
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
-                <span className="min-w-0 flex-1 text-sm break-words">{c.text}</span>
+                <span className="min-w-0 basis-full text-sm break-words sm:basis-0 sm:flex-1">{c.text}</span>
                 <span className="text-xs text-muted-foreground">{sourceText(c)} · <RelativeTime iso={c.createdAt} /></span>
                 {[c.evidence ? `Evidence: ${c.evidence}` : null, replacesText(c, v.items), conflictsText(c, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
                   <p key={line} className="basis-full text-xs break-words text-muted-foreground">{line}</p>

@@ -11,6 +11,9 @@ export const PHONE_UI_ENABLED = false;
 export const visibleValues = (key: string, values: readonly string[], current: unknown): readonly string[] =>
   !PHONE_UI_ENABLED && key === "terminalInput" ? values.filter((v) => v !== "paired" || v === current) : values;
 
+/** The words shown for a config choice whose stored value is a code ("en"); other choices show as stored. */
+export const valueLabel = (key: string, value: string): string => (key === "nameStyle" ? ({ en: "English (default)", id: "Indonesian" }[value] ?? value) : value);
+
 export const SECTIONS = [
   { id: "general", label: "General", description: "Appearance, privacy, stored data and updates." },
   { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },

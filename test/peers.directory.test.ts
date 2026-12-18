@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { entryLine } from "../src/peers/peers.chat.actions.ts";
-import { parseDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
+import { findEntries, parseDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
 import { formatCallAddress } from "../src/peers/peers.handle.ts";
 
 const entry = (deviceId: string, deviceName: string, project: string, call: string | undefined, local: boolean): Entry => ({
@@ -60,6 +60,13 @@ describe("parseDirectory call names", () => {
       expect(m).not.toHaveProperty("animal");
     }
   });
+});
+
+test("find matches a former call name (alias) as well as the current one", () => {
+  const renamed = { ...cat, aliases: ["kucing-lama"] };
+  expect(findEntries([here, renamed], "lama")).toEqual([renamed]);
+  expect(findEntries([here, renamed], "kucing")).toEqual([renamed]);
+  expect(findEntries([here, cat], "lama")).toEqual([]);
 });
 
 test("a listed manager shows its call address as short as the viewer's device allows", () => {
