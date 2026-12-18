@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Plus } from "lucide-react";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { NoteRow } from "@/components/brain.note.row.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { GlobalBrainApi } from "@/lib/brain.global.client.ts";
-import { budgetLine, GLOBAL_EMPTY_TEXT, SUGGESTED_TITLE, sourceText } from "@/lib/brain.global.model.ts";
+import { approverText, budgetLine, conflictsText, GLOBAL_EMPTY_TEXT, isUnverified, replacesText, SUGGESTED_TITLE, sourceText } from "@/lib/brain.global.model.ts";
+import { cn } from "@/lib/cn.ts";
 import { useGlobalNotes, type GlobalNotesState } from "@/lib/brain.global.use.ts";
 
 interface ViewProps {
@@ -42,8 +44,14 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         {v && v.items.length > 0 && (
           <ul className="mt-1 flex flex-col divide-y">
             <PaginatedList items={v.items} noun="notes" inList render={(item) => (
-              <NoteRow key={item.id} item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
-                {...(brainKey ? { onMove: () => s.move(item) } : {})} />
+              <Fragment key={item.id}>
+                <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
+                  {...(brainKey ? { onMove: () => s.move(item) } : {})} />
+                <li className={cn("-mt-1 flex flex-wrap items-center gap-2 pb-1.5 pl-2 text-xs", isUnverified(item) ? "text-tone-warning-fg" : "text-muted-foreground")}>
+                  <span>{approverText(item)}</span>
+                  {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => s.confirm(item)}>Confirm</Button>}
+                </li>
+              </Fragment>
             )} />
           </ul>
         )}
@@ -60,7 +68,10 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
                 <span className="min-w-0 flex-1 text-sm break-words">{c.text}</span>
-                <span className="text-xs text-muted-foreground">{sourceText(c)}</span>
+                <span className="text-xs text-muted-foreground">{sourceText(c)} · <RelativeTime iso={c.createdAt} /></span>
+                {[c.evidence ? `Evidence: ${c.evidence}` : null, replacesText(c, v.items), conflictsText(c, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
+                  <p key={line} className="basis-full text-xs break-words text-muted-foreground">{line}</p>
+                ))}
                 {!readOnly && (
                   <span className="flex gap-2">
                     <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => s.decide(c, true)}>Promote</Button>

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { MemoryItem } from "../src/brain/brain.memory.types.ts";
 import { GlobalNotesView } from "../src/web/components/brain.global.tsx";
 import { BrainTabs } from "../src/web/components/brain.tabs.tsx";
-import { budgetLine, GLOBAL_EMPTY_TEXT, sourceText } from "../src/web/lib/brain.global.model.ts";
+import { approverText, budgetLine, conflictsText, GLOBAL_EMPTY_TEXT, isUnverified, sourceText } from "../src/web/lib/brain.global.model.ts";
 import type { GlobalNotesState } from "../src/web/lib/brain.global.use.ts";
 
 // test-only fixtures
@@ -15,7 +15,7 @@ const noop = () => {};
 const BUDGET = { global: { used: 620, max: 1000, archived: 0 }, project: { used: 1400, max: 1600, archived: 2 } };
 const state = (over: Partial<GlobalNotesState> = {}): GlobalNotesState => ({
   view: { items: [], candidates: [], etag: "e" }, error: null, notice: null, closeNotice: noop,
-  add: async () => null, edit: async () => null, remove: noop, pin: noop, move: noop, decide: noop, undo: noop, ...over,
+  add: async () => null, edit: async () => null, remove: noop, pin: noop, move: noop, decide: noop, confirm: noop, undo: noop, ...over,
 });
 const render = (s: GlobalNotesState, readOnly = false, brainKey: string | null = "proj-a") => renderToStaticMarkup(createElement(GlobalNotesView, { s, readOnly, brainKey }));
 
@@ -58,5 +58,31 @@ describe("Global tab", () => {
     expect(html).toContain("Promote");
     expect(html).toContain("Dismiss");
     expect(render(state({ view: { items: [], candidates, etag: "e" } }), true)).not.toContain("Promote");
+  });
+
+  test("every note shows its approver; a legacy note says unverified and offers Confirm (not when read-only)", () => {
+    const items = [
+      note("g1", "Reply in plain words", { approval: { by: "owner", at: "2026-11-30T09:00:00.000Z", via: "telegram" } }),
+      note("g2", "Old rule", { source: { by: "manager:abcdef1234567" }, approval: { by: "legacy", at: "2026-01-01T00:00:00.000Z", via: "migration" } }),
+    ];
+    const html = render(state({ view: { items, candidates: [], etag: "e" } }));
+    expect(html).toContain("Approved by you on 2026-11-30 via Telegram");
+    expect(html).toContain("Unverified: not confirmed by you");
+    expect(html.match(/>Confirm</g)).toHaveLength(1);
+    expect(render(state({ view: { items, candidates: [], etag: "e" } }), true)).not.toContain(">Confirm<");
+    expect(approverText(items[0]!)).toBe("Approved by you on 2026-11-30 via Telegram");
+    expect(isUnverified(items[1]!)).toBe(true);
+  });
+
+  test("a candidate shows its evidence, what it replaces and what it may conflict with", () => {
+    const old = note("g1", "Run the dev server on port 3000", { approval: { by: "owner", at: "2026-11-30T09:00:00.000Z", via: "dashboard" } });
+    const rival = note("g2", "Run the dev server on port 4000", { approval: { by: "owner", at: "2026-11-30T09:00:00.000Z", via: "cli" } });
+    const c = note("g7", "Run the dev server on port 5000", { source: { by: "manager:abcdef1234567" }, evidence: "owner asked on 2026-12-01", replaces: "g1", conflicts: ["g2"] });
+    const html = render(state({ view: { items: [old, rival], candidates: [c], etag: "e" } }));
+    expect(html).toContain("Evidence: owner asked on 2026-12-01");
+    expect(html).toContain("Would replace g1 &quot;Run the dev server on port 3000&quot;");
+    expect(html).toContain("May conflict with g2 &quot;Run the dev server on port 4000&quot;");
+    expect(html).toContain("Promote");
+    expect(conflictsText(note("g8", "x"), [])).toBeNull();
   });
 });

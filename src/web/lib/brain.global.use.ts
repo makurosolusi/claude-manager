@@ -19,6 +19,8 @@ export interface GlobalNotesState {
   pin: (item: MemoryItem, pinned: boolean) => void;
   move: (item: MemoryItem) => void;
   decide: (item: MemoryItem, promote: boolean) => void;
+  /** The owner vouches for a legacy note. */
+  confirm: (item: MemoryItem) => void;
   undo: () => void;
 }
 
@@ -68,6 +70,7 @@ export function useGlobalNotes(brainKey: string | null, api: GlobalBrainApi = gl
       const made = res<{ item: MemoryItem | null }>(out).item;
       return made ? api.item(made.id, "remove") : Promise.resolve();
     } : undefined),
+    confirm: (item) => void run(() => api.item(item.id, "confirm"), "Confirmed"), // no undo: a confirmation only adds the owner's approval
     undo: () => {
       const u = notice?.undo;
       setNotice(null);

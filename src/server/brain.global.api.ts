@@ -1,6 +1,7 @@
 import { budgetUse } from "../brain/brain.inject.ts";
 import { readGlobal } from "../brain/brain.global.store.ts";
 import { type Actor, actorOfBy, addNote, confirmNote, decideCandidate, editNote, moveNote, pinNote, removeNote } from "../brain/brain.memory.ts";
+import { candidatesView } from "../brain/brain.profile.ts";
 import { BRAIN_KEY_RE } from "../brain/brain.paths.ts";
 import { BRAIN_STALE_CODE, readBrain } from "../brain/brain.store.ts";
 import { toSectionId } from "../brain/brain.update.ts";
@@ -31,7 +32,7 @@ function read(url: URL): Response {
   const { brain, etag } = readGlobal();
   const key = url.searchParams.get("key");
   if (key !== null && !keyOk(key)) return bad("key: expected a project brain key");
-  return Response.json({ items: brain.items, candidates: brain.candidates, etag, ...(key ? { budget: budgetUse(readBrain(key)) } : {}) });
+  return Response.json({ items: brain.items, candidates: candidatesView(brain), etag, ...(key ? { budget: budgetUse(readBrain(key)) } : {}) });
 }
 
 /** One validated write; a 400 Response for bad input. */

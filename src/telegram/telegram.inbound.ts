@@ -4,6 +4,7 @@ import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
 import type { OrderCap } from "../policy/policy.orders.ts";
 import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "./telegram.contracts.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
+import type { ProfileScreens } from "./telegram.profile.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage, TgUpdate } from "./telegram.types.ts";
 export { AFK_NOTE, AFK_PHOTO_HINT, FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 
@@ -34,7 +35,7 @@ export const HELP_TEXT = [
   "Messages you send here go to the manager chat. Commands:",
   "/status  short summary", "/tasks  open tasks", "/stop  interrupt the manager (asks first)",
   "/pause  pause its workers", "/continue  resume its workers", "/afk on|off  send everything here while away",
-  "/more  the rest of a long reply",
+  "/more  the rest of a long reply", "/memory  your notes for every project (forget, edit, confirm)",
 ].join("\n");
 
 export interface InboundDeps {
@@ -69,6 +70,8 @@ export interface InboundDeps {
   onCandidate: (c: PairCandidate) => void;
   /** A screenshot's Send or Discard button (TelegramPhotos.answer); absent until the host wires screenshots. */
   photoAnswer?: (g: CallbackGrant, by: string) => Promise<string>;
+  /** The owner's global notes (`/memory`, Approve / Reject of a proposal); absent until the host wires them. */
+  profile?: Pick<ProfileScreens, "command" | "answer">;
   /** The AFK line added under the label (AFK_NOTE, plus AFK_PHOTO_HINT when screenshots are on); null when not AFK. */
   afkNote?: () => string | null;
   now: () => number;
@@ -172,9 +175,11 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       case "more":
         return d.more?.() ? undefined : say("Nothing more to show.");
       case "afk":
-        if (arg !== "on" && arg !== "off") return say("Use /afk on or /afk off.");
-        d.setAfk(arg === "on");
-        return say(arg === "on" ? "AFK on: updates come here even while the dashboard is open." : "AFK off.");
+        if (!["on", "off"].includes(arg.toLowerCase())) return say("Use /afk on or /afk off.");
+        d.setAfk(arg.toLowerCase() === "on");
+        return say(arg.toLowerCase() === "on" ? "AFK on: updates come here even while the dashboard is open." : "AFK off.");
+      case "memory":
+        return say(d.profile ? await d.profile.command(arg) : "Owner notes are not available on this host.");
       default:
         return say(HELP_TEXT);
     }
@@ -194,7 +199,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     const by = `telegram:${m.from!.id}`;
     const forwarded = m.forward_origin !== undefined;
     const cmd = !forwarded && /^\/([a-z_]{1,32})(?:@\w+)?(?:\s+(.*))?$/s.exec(text);
-    if (cmd) return command(cmd[1]!, (cmd[2] ?? "").trim().toLowerCase(), by);
+    if (cmd) return command(cmd[1]!, (cmd[2] ?? "").trim(), by); // the arg keeps its case: `/memory edit` carries the owner's text
     return onText(text, forwarded, by);
   }
 
@@ -229,6 +234,9 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         return `Interrupted ${d.nameOf(g.target)}.`;
       case "stop.cancel":
         return "Kept going.";
+      case "profile.approve":
+      case "profile.reject":
+        return d.profile ? d.profile.answer(g) : "Owner notes are not available on this host.";
       case "photo.send":
       case "photo.discard":
         return d.photoAnswer ? d.photoAnswer(g, by) : "Screenshots are not available on this host.";

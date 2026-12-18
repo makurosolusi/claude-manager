@@ -1,0 +1,1 @@
+**Approve your notes from the dashboard or Telegram.** A proposed note for every project now reaches you in Telegram with Approve and Reject buttons, shows its evidence and any note it may contradict, and `/memory` lists, edits, confirms and forgets your notes; the Brain page shows who approved each note and lets you Confirm older ones. [Open Brain](#/brain)

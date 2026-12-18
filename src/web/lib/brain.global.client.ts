@@ -13,7 +13,7 @@ export interface GlobalView {
   budget?: BudgetUse;
 }
 
-export type GlobalItemAction = "edit" | "pin" | "unpin" | "remove";
+export type GlobalItemAction = "edit" | "pin" | "unpin" | "remove" | "confirm";
 
 /** Global note calls; tests pass a fake. */
 export interface GlobalBrainApi {
