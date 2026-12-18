@@ -3,6 +3,7 @@ import { ChevronRight, Menu, Minimize2, PanelLeft, PanelRight, X } from "lucide-
 import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
+import { NotesFloat } from "@/components/notes.float.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
@@ -112,6 +113,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             <div className="flex flex-none items-center gap-1">
               <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
               <SleepToggle />
+              <NotesFloat />
               {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
               {panel && (
                 <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
