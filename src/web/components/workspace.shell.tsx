@@ -113,6 +113,7 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
         className={`inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11 ${FOCUS} ${exited ? "text-muted-foreground line-through" : active ? "font-medium" : "text-muted-foreground"}`}>
         {unseen && <span aria-hidden data-marker="activity" className="size-1.5 flex-none rounded-full bg-primary" />}
         <span className="truncate">{name}</span>
+        {shell.owner && <span data-marker="owner" title={`Opened by ${shell.owner.name}`} className="rounded bg-primary/15 px-1 text-[11px]">{shell.owner.name}</span>}
         {exited && <span data-marker="exited" className="text-xs">(exited)</span>}
         {port !== undefined && <span data-marker="port" className="rounded bg-primary/15 px-1 text-[11px] tabular-nums">:{port}</span>}
         <span className="sr-only">{status}</span>

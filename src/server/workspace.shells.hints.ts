@@ -9,8 +9,8 @@ export type ShellHint =
   | { kind: "port"; port: number; url: string }
   | { kind: "error"; text: string; file: string; line: number; col?: number }
   | { kind: "test-fail"; text: string }
-  /** An agent (`by`, e.g. "manager:ab12") typed `text` (cut for display) into the shell through the MCP terminal tools. */
-  | { kind: "agent-input"; by: string; text: string };
+  /** An agent (`by`, its call name) ran `text` (cut for display) in its own shell, prefilled it as a suggestion, or pressed ctrl-c, through the MCP terminal tools. */
+  | { kind: "agent-input"; by: string; text: string; verb?: "ran" | "suggests" | "interrupted" };
 
 /** The same hint text inside this window is reported once. */
 export const HINT_DEDUP_MS = 30_000;

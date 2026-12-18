@@ -14,6 +14,8 @@ export interface ShellInfo {
   state: "running" | "exited";
   exit?: { code: number | null; signal: string | null };
   ports: number[];
+  /** Set for a terminal an agent opened (MCP `terminal_open`): only that manager may run commands in it; the owner's own terminals have none. */
+  owner?: { managerId: string; name: string };
 }
 
 /** What a viewer receives; the hub maps these to the `sh.*` frames. */
@@ -40,7 +42,7 @@ interface Shell {
   lastOutputAt: number | null;
 }
 
-export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number }
+export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number; owner?: ShellInfo["owner"] }
 
 /** Shell registry; `spawn` is injectable for tests. A shell stays listed after it exits until `close`. */
 export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.spawn(cmd, o)) {
@@ -61,7 +63,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       cols: opts.cols ?? DEFAULT_COLS,
       rows: opts.rows ?? DEFAULT_ROWS,
     });
-    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [] };
+    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [], ...(opts.owner ? { owner: opts.owner } : {}) };
     const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null };
     const scanner = createHintScanner(root);
     shells.set(id, s);

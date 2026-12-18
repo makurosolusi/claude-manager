@@ -1,1 +1,1 @@
-Your manager can now list, read, type into, open and rename the terminals on a project's Terminal tab, and you see a short "typed: ..." note when it does.
+Your manager can open its own terminal tab on a project's Terminal tab and run checked commands there, and it can only suggest a command (for you to send) in your own terminals.
