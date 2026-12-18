@@ -23,12 +23,18 @@ const procs: Bun.Subprocess[] = [];
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
   for (const p of procs.splice(0)) p.kill("SIGKILL");
-  for (const pid of pids.splice(0)) {
+  const killed = pids.splice(0);
+  for (const pid of killed) {
     try {
       process.kill(pid, "SIGKILL");
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
     }
+  }
+  // SIGKILL is delivered asynchronously: the process still shows in /proc (Linux, under load) when the next test's leak
+  // guard scans the HOME, which then fails it. Wait until each is really gone.
+  for (const pid of killed) {
+    for (const end = Date.now() + 5000; alive(pid); await Bun.sleep(5)) if (Date.now() > end) throw new Error(`pid ${pid} still running 5 s after SIGKILL`);
   }
 });
 
