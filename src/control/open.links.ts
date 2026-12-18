@@ -25,7 +25,8 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/jobs": { what: "Jobs: agents on a schedule or in a loop, caps, run history, pause and resume", command: "jobs list" },
   "/jobs/:id": { page: "job", what: "One job: when it runs, what it spent, every run", command: "jobs show", needs: "job id" },
   "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },
-  "/memory/:key": { page: "notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
+  "/notes": { what: "Notes: write and find markdown notes with templates, tags, pins, history and a trash", command: "app read notes.list" },
+  "/memory/:key": { page: "memory-notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/analytics": { page: "overview", what: "Totals, cost and activity", command: "usage" },
   "/projects": { what: "Usage per project, hide and show", command: "app read projects.list" },
   "/sessions": { what: "Sessions with filters and archive", command: "app read sessions.list" },
@@ -98,7 +99,7 @@ function managerId(given: string): string {
 async function segment(db: Database, page: string, id: string): Promise<string> {
   if (page === "session") return sessionId(db, id);
   if (page === "manager") return managerId(id);
-  if (page === "brain" || page === "notes") return projectKeyOf(resolve(id));
+  if (page === "brain" || page === "memory-notes") return projectKeyOf(resolve(id));
   const r = await localApi(db, "cli")("GET", `/api/agents/${encodeURIComponent(id)}`);
   if (r.status !== 200) throw unknown(`no agent "${id}"`, "agents list");
   return id;
@@ -107,7 +108,7 @@ async function segment(db: Database, page: string, id: string): Promise<string> 
 /** The hash link of a page, its record, tab and filters, each checked to exist. */
 export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const rows = await linkMap();
-  const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "notes" };
+  const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "memory-notes" };
   // `activity` is the old name of Logs, `policy` of Protection.
   const name = ((q.page ?? "home").replace(/^#?\//, "") || "home").replace(/^activity$/, "logs").replace(/^policy$/, "protection");
   // `open agents coder` reads as `open agent coder`.
