@@ -5,13 +5,13 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { putTelegramSetting, recoveryText } from "@/lib/telegram.client.ts";
 
-// Settings › Telegram › Screenshots: whether a manager may send the owner a screenshot (off, ask first, send) and the only
+// Settings › Telegram › Screenshots: whether a manager may send the owner a screenshot (send at once, the default; ask first; off) and the only
 // folders one may come from. The server checks every folder (it must exist, and not be / or home or the app's own folder).
 
 export const MODE_LABELS: Record<ScreenshotMode, { label: string; help: string }> = {
   off: { label: "Off", help: "Managers cannot send screenshots." },
   ask: { label: "Ask me first", help: "You get the file name with Send and Discard buttons; nothing is sent until you tap Send." },
-  send: { label: "Send", help: "Screenshots arrive at once. An image cannot be redacted: anything on screen is sent." },
+  send: { label: "Send", help: "Screenshots arrive as the picture itself, no button to tap. Limits: the folders below, no secret files, 30 an hour, 10 MB (larger goes as a file)." },
 };
 
 interface Props { settings: TelegramSettings; disabled: boolean; onChange: () => void }

@@ -18,7 +18,7 @@ send: a short text to the owner's linked Telegram, e.g. a test or a result. It g
 secrets in it are masked; at most 20 an hour, the same text once per 10 minutes. When Telegram is not linked it says
 what the owner does next (Settings › Telegram) and sends nothing.
 photo: a screenshot (png, jpg or webp) saved in ~/.claude-manager/screenshots (made on demand), the browser's shots
-folder or a project folder; no setup needed. In ask mode the owner taps Send first. The caption is masked for secrets before it leaves.
+folder or a project folder; no setup needed. It arrives as the picture itself; only if the owner chose Ask me first does the owner tap Send first. The caption is masked for secrets before it leaves.
 Run these from the main manager chat; workers may not.
 
 Examples:
