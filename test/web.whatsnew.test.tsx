@@ -227,8 +227,9 @@ describe("whatsnew unread dot and toast", () => {
   });
 
   test("the toast stack is top-right below the header and the page's action row, never at the bottom over the composer", () => {
-    expect(TOASTER_REGION).toContain("top-28");
-    expect(TOASTER_REGION).not.toContain("top-14");
+    // Header 48 px + page padding 24 px + PageHeader title and description (~52 px): the action buttons end near 124 px.
+    expect(TOASTER_REGION).toContain("top-36"); // 144 px, clear of them
+    expect(TOASTER_REGION).not.toMatch(/(^|\s)top-(14|28)(\s|$)/);
     expect(TOASTER_REGION).toContain("bottom-auto");
     expect(TOASTER_REGION).not.toMatch(/(^|\s)bottom-4/);
   });

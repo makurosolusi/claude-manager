@@ -9,7 +9,10 @@ const TOOL_UI: { tool: Tool; label: string; Icon: typeof Square }[] = [
   { tool: "box", label: "Box", Icon: Square }, { tool: "arrow", label: "Arrow", Icon: ArrowUpRight }, { tool: "pen", label: "Pen", Icon: Pencil },
   { tool: "text", label: "Text", Icon: Type }, { tool: "crop", label: "Crop", Icon: Crop }, { tool: "blur", label: "Blur (hide secrets)", Icon: EyeOff },
 ];
-const BTN = "inline-flex size-9 items-center justify-center rounded-md outline-hidden hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-40 max-sm:size-11";
+const BTN = "inline-flex size-9 items-center justify-center rounded-md outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-40 max-sm:size-11";
+/** The toolbar: an opaque card surface with theme text (a translucent bar over the dark backdrop was hard to read). */
+export const TOOLBAR = "flex flex-wrap items-center gap-1 border-b border-border bg-card px-3 py-2 text-card-foreground";
+const PRESSED = "bg-primary text-primary-foreground hover:bg-primary";
 
 /** Preview-only marks: the dashed crop frame and the blur outline (never exported). */
 function overlay(ctx: CanvasRenderingContext2D, shapes: readonly Shape[], live: Shape | null) {
@@ -91,21 +94,21 @@ export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white`}>
-      <div className="flex flex-wrap items-center gap-1 border-b border-white/15 px-3 py-2">
+      <div data-screenshot-toolbar="" className={TOOLBAR}>
         {TOOL_UI.map(({ tool: t, label, Icon }) => (
-          <button key={t} type="button" aria-label={label} title={label} aria-pressed={tool === t} onClick={() => setTool(t)} className={`${BTN} ${tool === t ? "bg-white/25" : ""}`}><Icon aria-hidden className="size-4" /></button>
+          <button key={t} type="button" aria-label={label} title={label} aria-pressed={tool === t} onClick={() => setTool(t)} className={`${BTN} ${tool === t ? PRESSED : ""}`}><Icon aria-hidden className="size-4" /></button>
         ))}
-        <span className="mx-2 h-5 w-px bg-white/20" aria-hidden />
+        <span className="mx-2 h-5 w-px bg-border" aria-hidden />
         {COLORS.map((c) => (
-          <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`${BTN} ${color === c ? "bg-white/25" : ""}`}><span className="size-4 rounded-full border border-white/60" style={{ background: c }} /></button>
+          <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`${BTN} ${color === c ? PRESSED : ""}`}><span className="size-4 rounded-full border border-border" style={{ background: c }} /></button>
         ))}
-        <span className="mx-2 h-5 w-px bg-white/20" aria-hidden />
+        <span className="mx-2 h-5 w-px bg-border" aria-hidden />
         <button type="button" aria-label="Undo" title="Undo" disabled={hist.past.length === 0} onClick={() => setHist(undo)} className={BTN}><Undo2 aria-hidden className="size-4" /></button>
         <button type="button" aria-label="Redo" title="Redo" disabled={hist.future.length === 0} onClick={() => setHist(redo)} className={BTN}><Redo2 aria-hidden className="size-4" /></button>
         <span className="ml-auto flex items-center gap-2">
-          {error && <span role="alert" className="text-xs text-red-300">{error}</span>}
-          <button type="button" onClick={onCancel} className="min-h-9 rounded-md px-3 text-sm hover:bg-white/15 max-sm:min-h-11">Cancel</button>
-          <button type="button" disabled={busy} onClick={() => void send()} className="min-h-9 rounded-md bg-white px-3 text-sm font-medium text-black hover:bg-white/90 disabled:opacity-50 max-sm:min-h-11">{busy ? "Preparing…" : "Send to chat"}</button>
+          {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
+          <button type="button" onClick={onCancel} className="min-h-9 rounded-md px-3 text-sm hover:bg-surface-hover max-sm:min-h-11">Cancel</button>
+          <button type="button" disabled={busy} onClick={() => void send()} className="min-h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{busy ? "Preparing…" : "Send to chat"}</button>
         </span>
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">

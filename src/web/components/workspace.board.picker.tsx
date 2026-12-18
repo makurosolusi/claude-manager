@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Folder, Search } from "lucide-react";
 import { pickerCandidates } from "@/lib/workspace.board.ts";
 import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
@@ -6,12 +6,15 @@ import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 /** The small list a tag column's "+" opens: projects not yet in the tag, with a search; choosing one adds the tag. */
 export function BoardPicker({ tag, projects, onPick, onClose }: { tag: string; projects: readonly ProjectNode[]; onPick: (project: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // Not autoFocus: that scrolls the board sideways to the input and clips the column at narrow widths.
+  useEffect(() => input.current?.focus({ preventScroll: true }), []);
   const list = pickerCandidates(projects, tag, q);
   return (
     <div role="group" aria-label="Add a project" data-board-picker="" className="mx-2 mb-2 flex max-h-56 flex-none flex-col gap-1 rounded-lg border bg-popover p-1.5 shadow-sm">
       <label className="relative flex items-center">
         <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
-        <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects" aria-label="Search projects to add"
+        <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects" aria-label="Search projects to add"
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
           className="h-7 w-full rounded-md border bg-background pl-7 pr-2 text-xs max-sm:h-11" />
       </label>

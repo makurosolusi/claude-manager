@@ -1,3 +1,4 @@
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { shortAgo, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import type { Edit, SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 
@@ -12,10 +13,10 @@ export interface Board { pinned: ProjectNode[]; columns: BoardColumn[]; /** Proj
 
 const UNTAGGED = "Untagged";
 
-/** What a card shows besides the name: the latest chat, led by its manager when one runs it. */
+/** What a card shows besides the name: the latest chat, led by its manager's call name (as in the sidebar) when one runs it. */
 export function sessionLine(p: ProjectNode): string {
   const c = p.chats[0];
-  return c ? (c.agent ? `${c.agent} · ${c.title}` : c.title) : "";
+  return c ? (c.agent ? `${callNameOf({ callName: c.call, agent: c.agent })} · ${c.title}` : c.title) : "";
 }
 
 /** True when the project's name, path or latest chat contains the query (case-insensitive); an empty query matches all. */

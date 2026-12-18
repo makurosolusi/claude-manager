@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ageOf, buildBoard, matchesBoard, pinProject, sessionLine } from "../src/web/lib/workspace.board.ts";
+import { callNameOf } from "../src/web/lib/manager.callname.ts";
 import { dropOnPinned, dropOnTag } from "../src/web/components/workspace.projects.tagdrop.tsx";
 import { emptySidebar, setGroup, type Edit, type SidebarGroup } from "../src/web/lib/workspace.sidebar.ops.ts";
 import type { ProjectNode } from "../src/web/lib/workspace.sidebar.model.ts";
@@ -35,10 +36,14 @@ describe("buildBoard", () => {
 });
 
 describe("card text", () => {
-  test("session line leads with the manager and is empty without chats", () => {
+  test("session line leads with the manager's call name and is empty without chats", () => {
     expect(sessionLine(node("x"))).toBe("");
     expect(sessionLine(node("x", { chats: [{ title: "t" } as ProjectNode["chats"][number]] }))).toBe("t");
-    expect(sessionLine(node("x", { chats: [{ title: "t", agent: "manager" } as ProjectNode["chats"][number]] }))).toBe("manager · t");
+    expect(sessionLine(node("x", { chats: [{ title: "t", agent: "manager", call: "Rex" } as ProjectNode["chats"][number]] }))).toBe("Rex · t");
+    // Without a call name it is the persona's nickname, as in the sidebar; never the raw agent id.
+    const line = sessionLine(node("x", { chats: [{ title: "t", agent: "manager" } as ProjectNode["chats"][number]] }));
+    expect(line).toBe(`${callNameOf({ agent: "manager" })} · t`);
+    expect(line).not.toBe("manager · t");
   });
   test("age is short and empty without activity", () => {
     expect(ageOf(node("x", { at: "2026-06-01T00:00:00Z" }), NOW)).toBe("9d");
