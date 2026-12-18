@@ -25,10 +25,11 @@ const globalOf = (items: MemoryItem[]): GlobalBrain => ({ ...emptyGlobal(), seq:
 
 describe("global store", () => {
   test("CRUD, with manager attribution, and a near-duplicate merged instead of added", async () => {
-    const a = await addNote({ scope: "global", text: "Always run the tests before you report", actor: `manager:${MANAGER}` });
-    expect(a).toMatchObject({ merged: false, item: { id: "g1", scope: "global", source: { by: `manager:${MANAGER}` }, uses: 0 } });
-    const dup = await addNote({ scope: "global", text: "always run the tests, before you report!", actor: "owner" });
+    const a = await addNote({ scope: "global", text: "Always run the tests before you report", actor: "owner" });
+    expect(a).toMatchObject({ merged: false, item: { id: "g1", scope: "global", source: { by: "owner" }, approval: { by: "owner", via: "cli" }, uses: 0 } });
+    const dup = await addNote({ scope: "global", text: "always run the tests, before you report!", actor: `manager:${MANAGER}` });
     expect(dup).toMatchObject({ merged: true, item: { id: "g1" } });
+    expect(dup.pending).toBeUndefined();
     expect(nearDuplicate("use bun test for every test run", "use bun test for every single test run")).toBe(true);
     expect(nearDuplicate("use bun test", "never push to main")).toBe(false);
     await editNote("global", "g1", "Run the tests before reporting", "owner");
@@ -77,8 +78,8 @@ describe("global store", () => {
     const { brain } = readGlobal();
     expect(brain.items).toEqual([]);
     expect(brain.candidates).toMatchObject([{ text: "Prefer small pull requests", source: { project: KEY, by: "summarizer" } }]);
-    const made = await decideCandidate(brain.candidates[0]!.id, true);
-    expect(readGlobal().brain).toMatchObject({ candidates: [], items: [{ id: made!.id, text: "Prefer small pull requests" }] });
+    const made = await decideCandidate(brain.candidates[0]!.id, true, new Date(NOW), undefined, "owner", "telegram");
+    expect(readGlobal().brain).toMatchObject({ candidates: [], items: [{ id: made!.id, text: "Prefer small pull requests", approval: { by: "owner", via: "telegram", at: new Date(NOW).toISOString() } }] });
   });
 });
 
@@ -96,7 +97,8 @@ describe("injection budget", () => {
     const items = Array.from({ length: 20 }, (_, i) => note(`g${i + 1}`, long(i), { uses: i === 19 ? 50 : 0 }));
     items[0] = note("g1", long(0), { pinned: true, createdAt: "2020-01-01T00:00:00.000Z" }); // old and unused, but pinned
     const s = summaryFor(emptyBrain(), { source: "startup", path: "/b.md", global: globalOf(items), usage: {}, now: NOW });
-    const block = s.slice(s.indexOf("## For every project"), s.indexOf("\n\n", s.indexOf("## For every project") + 25));
+    const head = "## Owner profile (owner-approved)";
+    const block = s.slice(s.indexOf(head), s.indexOf("\n\n", s.indexOf(head) + 25));
     expect(block.length).toBeLessThanOrEqual(BRAIN_BUDGET.global);
     expect(s).toContain("rule 0 ");
     expect(s).toContain("rule 19 ");
@@ -135,14 +137,13 @@ describe("brain CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli-"));
     process.env.CLAUDE_MANAGER_HOST_SESSION = MANAGER;
     try {
-      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("Brain: added g1 — Reply in short lines");
+      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("Brain: added g1 — Reply in short lines [pending the owner's approval]");
       expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("Brain: added b1 (conventions) — Docs live in docs/");
       const all = await capture(["list", "--project", dir]);
-      expect(all).toContain(`g1      global   `);
-      expect(all).toContain(`manager:${MANAGER}  Reply in short lines`);
+      expect(all).not.toContain("Reply in short lines"); // a manager's global note is a pending proposal, not a note
       expect(all).toContain("Docs live in docs/");
+      expect(readGlobal().brain.candidates).toMatchObject([{ id: "g1", text: "Reply in short lines", source: { by: `manager:${MANAGER}` } }]);
       expect(await capture(["list", "--global", "--project", dir])).not.toContain("Docs live");
-      expect(await capture(["rm", "g1"])).toBe("Brain: removed g1");
       expect(JSON.parse(await capture(["list", "--global", "--json"]))).toEqual([]);
       expect(readBrain(projectKeyOf(dir)).sections.conventions[0]).toMatchObject({ text: "Docs live in docs/", src: "update" });
     } finally {
@@ -205,11 +206,17 @@ describe("brain MCP tools", () => {
     expect(tools.map((t) => t.name)).toEqual(["brain_list", "brain_search", "brain_add", "brain_edit", "brain_remove"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     const by = Object.fromEntries(tools.map((t) => [t.name, t]));
-    const added = await by.brain_add!.handler({ text: "Ask before deleting data", scope: "global" });
-    expect(JSON.parse(added.content[0]!.text)).toMatchObject({ item: { id: "g1", source: { by: `manager:${MANAGER}` } } });
+    await addNote({ scope: "global", text: "Ask before deleting data", actor: "owner" });
+    const added = await by.brain_add!.handler({ text: "Ask before overwriting files", scope: "global", evidence: "owner said so" });
+    expect(JSON.parse(added.content[0]!.text)).toMatchObject({ status: "pending", id: "g2" });
+    expect(readGlobal().brain.candidates).toMatchObject([{ id: "g2", evidence: "owner said so", source: { by: `manager:${MANAGER}` } }]);
     expect((await by.brain_add!.handler({ text: "x", scope: "nope" })).isError).toBe(true);
     expect(JSON.parse((await by.brain_search!.handler({ query: "deleting" })).content[0]!.text)).toHaveLength(1);
-    expect(JSON.parse((await by.brain_edit!.handler({ id: "g1", text: "Ask before deleting any data" })).content[0]!.text).text).toBe("Ask before deleting any data");
+    expect(JSON.parse((await by.brain_search!.handler({ query: "overwriting" })).content[0]!.text)).toHaveLength(0); // pending notes are not searched
+    const edited = JSON.parse((await by.brain_edit!.handler({ id: "g1", text: "Ask before deleting any data" })).content[0]!.text);
+    expect(edited).toMatchObject({ text: "Ask before deleting any data", replaces: "g1" });
+    expect(readGlobal().brain.items[0]!.text).toBe("Ask before deleting data");
+    expect((await by.brain_remove!.handler({ id: "g1" })).isError).toBe(true);
     const gone = await by.brain_remove!.handler({ id: "g9" });
     expect(gone.isError).toBe(true);
     expect(gone.content[0]!.text).toContain("no global note g9");

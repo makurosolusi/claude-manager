@@ -1,0 +1,69 @@
+import { CliError } from "../cli.error.ts";
+import { maskText } from "../claude/secret.mask.ts";
+import { fitNote } from "./brain.fit.ts";
+import { checkText } from "./brain.text.ts";
+import { PROFILE_EVIDENCE_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type ProfileApproval } from "./brain.memory.types.ts";
+
+// The owner profile: global notes are active only once the owner approved them. Anyone else (manager, worker, peer,
+// summarizer) can only file a pending candidate, which is never injected. Old notes without `approval` stay active as legacy.
+
+export type ApprovalVia = ProfileApproval["via"];
+
+const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+const LONG_NUMBER = /\+?\d(?:[\s().-]?\d){8,}/; // a phone number or a card-like number
+const STREET = /\b\d{1,5}\s+(?:[\p{L}.]+\s+){0,3}(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|jalan|jl)\b|\b(?:jalan|jl\.?)\s+\p{L}+/iu;
+const PERSONAL: readonly [RegExp, string][] = [[EMAIL, "an email address"], [LONG_NUMBER, "a phone or card-like number"], [STREET, "a street address"]];
+
+/** Why `text` may not go in the profile (a secret, an email, a phone or card-like number, a street address), or null. The owner's first name is fine. */
+export function profileRefusal(text: string): string | null {
+  const c = checkText(text);
+  if ("reason" in c) return c.reason;
+  if (maskText(c.text, { prose: true }).masked) return "text looks like a secret";
+  const hit = PERSONAL.find(([re]) => re.test(c.text));
+  return hit ? `text holds ${hit[1]}; the profile keeps no personal data` : null;
+}
+
+/** The approval of a note; a note without one is the owner's own, or legacy (written before approval existed). */
+export const approvalOf = (i: MemoryItem): ProfileApproval => i.approval ?? { by: i.source.by === "owner" ? "owner" : "legacy", at: i.createdAt, via: "migration" };
+
+export const ownerApproval = (via: ApprovalVia, now: string): ProfileApproval => ({ by: "owner", at: now, via });
+
+/** Stamps the owner's approval on the notes `ids` of the active list. */
+export function approve(b: GlobalBrain, ids: readonly string[], via: ApprovalVia, now: string): void {
+  for (const i of b.items) if (ids.includes(i.id)) i.approval = ownerApproval(via, now);
+}
+
+export interface ProposeOpts {
+  evidence?: string;
+  /** The active note this proposal would replace. */
+  replaces?: string;
+}
+
+/**
+ * Files `text` as a pending candidate (never active). A repeat of a note or candidate is returned as is. Refuses
+ * personal data, secrets, and a full queue (PROFILE_PENDING_MAX).
+ */
+export function propose(b: GlobalBrain, text: string, source: MemorySource, now: string, o: ProposeOpts = {}): { item: MemoryItem; merged: boolean } {
+  const evidence = o.evidence?.trim().slice(0, PROFILE_EVIDENCE_MAX);
+  const bad = profileRefusal(text) ?? (evidence ? profileRefusal(evidence) : null);
+  if (bad) throw new CliError(`global note refused: ${bad}`);
+  const c = fitNote(text, [...b.items.filter((i) => i.id !== o.replaces), ...b.candidates]); // a reworded edit is not a duplicate of the note it replaces
+  if ("reason" in c) throw new CliError(`note ${c.reason}`);
+  const fresh = c.pieces.filter((p) => !p.dup);
+  if (!fresh.length) return { item: c.pieces[0]!.dup!, merged: true };
+  if (b.candidates.length + fresh.length > PROFILE_PENDING_MAX) throw new CliError(`${b.candidates.length} proposals are waiting for the owner (limit ${PROFILE_PENDING_MAX}); ask the owner to review them first`);
+  const made = fresh.map((p): MemoryItem => ({
+    id: `g${++b.seq}`, text: p.text, scope: "global", pinned: false, createdAt: now, source, uses: 0,
+    ...(evidence ? { evidence } : {}), ...(o.replaces ? { replaces: o.replaces } : {}),
+  }));
+  b.candidates.push(...made);
+  return { item: made[0]!, merged: false };
+}
+
+/** Owner confirms a legacy note: it keeps its text and gains the owner's approval. */
+export function confirm(b: GlobalBrain, id: string, via: ApprovalVia, now: string): MemoryItem {
+  const n = b.items.find((i) => i.id === id);
+  if (!n) throw new CliError(`no global note ${id}`, 1, "not_found");
+  n.approval = ownerApproval(via, now);
+  return n;
+}

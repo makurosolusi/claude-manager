@@ -3,6 +3,7 @@ import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
 import { findRecord } from "../verify/verify.store.ts";
+import { approve, confirm, propose, type ApprovalVia } from "./brain.profile.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
@@ -107,20 +108,22 @@ export interface AddInput {
   rid?: string;
   /** Global only: the etag the caller read; a stale one is a 412, checked under the lock. */
   etag?: string;
+  /** Global only: the owner's words behind a manager's proposal, and the channel of an owner's add (default "cli"). */
+  evidence?: string;
+  via?: ApprovalVia;
 }
 
 /** True when verify record `rid` exists under any manager session (records are keyed by session, not by project) and has been resolved. */
 const resolvedRecord = (rid: string) => !!findRecord(rid)?.resolved;
 
 const ownerOnly = (what: string) => new CliError(`only the owner can ${what}`);
-/** A manager may change only global notes it wrote itself; the owner may change any. */
-const mayChange = (n: MemoryItem, actor: Actor) => actor === "owner" || n.source.by === actor;
 
-/** A stored note and the one-line result to show; `merged` = it repeats `item`, which was already there. */
+/** A stored note and the one-line result to show; `merged` = it repeats `item`, which was already there. `pending` = a global proposal waiting for the owner. */
 export interface AddResult {
   item: MemoryItem;
   merged: boolean;
   saved: string;
+  pending?: true;
 }
 
 const result = (item: MemoryItem, merged: boolean, rolled: { id: string }[], fresh: (id: string) => boolean): AddResult =>
@@ -132,7 +135,16 @@ async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<u
   const now = (inp.now ?? new Date()).toISOString();
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
-    const p = (await mutateGlobal((b) => addTo(b, inp.text, { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) }, now, inp.pinned), inp.etag)).result;
+    const source = { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) };
+    if (inp.actor !== "owner") { // never active: the owner approves it first
+      const r = (await mutateGlobal((b) => propose(b, inp.text, source, now, { evidence: inp.evidence }), inp.etag)).result;
+      return { item: r.item, merged: r.merged, saved: "pending the owner's approval", ...(r.merged ? {} : { pending: true as const }), undo: async () => undefined };
+    }
+    const p = (await mutateGlobal((b) => {
+      const placed = addTo(b, inp.text, source, now, inp.pinned);
+      approve(b, placed.made, inp.via ?? "cli", now);
+      return placed;
+    }, inp.etag)).result;
     return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), undo: () => mutateGlobal((b) => undoAdd(b, p)) };
   }
   const key = needKey(inp.key);
@@ -166,7 +178,8 @@ export async function editNote(scope: MemoryScope, id: string, text: string, act
   if (scope === "global") {
     return (await mutateGlobal((b) => {
       const n = b.items[findIn(b.items, id)]!;
-      if (!mayChange(n, actor)) throw ownerOnly(`change a note written by ${n.source.by}`);
+      // A manager's edit is a proposal that replaces the note once the owner approves it.
+      if (actor !== "owner") return propose(b, text, { by: actor }, now.toISOString(), { replaces: id }).item;
       const pieces = piecesOf(text, b.items.filter((i) => i.id !== id));
       if (pieces.length === 1 && pieces[0]!.dup && !n.pinned) {
         archiveGlobal(b, [id]);
@@ -195,8 +208,7 @@ export async function removeNote(scope: MemoryScope, id: string, actor: Actor, k
     return (await mutateGlobal((b) => {
       const at = findIn(b.items, id);
       const n = b.items[at]!;
-      if (n.pinned && actor !== "owner") throw ownerOnly("remove a pinned global note");
-      if (!mayChange(n, actor)) throw ownerOnly(`remove a note written by ${n.source.by}`);
+      if (actor !== "owner") throw ownerOnly(`remove a global note (${n.id}); propose a replacement with an edit instead`);
       return b.items.splice(at, 1)[0]!;
     }, etag)).result;
   }
@@ -241,6 +253,7 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
   const gl = readGlobal().brain.items;
   const note = from === "global" ? gl[findIn(gl, id)]! : findProject(k, id).item;
   const to: MemoryScope = from === "global" ? "project" : "global";
+  if (to === "global" && actor !== "owner") throw ownerOnly("move a note into the global profile");
   const pinned = to === "global" && actor === "owner" && !!note.pinned;
   const added = await place({ scope: to, text: note.text, actor, key: k, pinned, ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
   try {
@@ -252,10 +265,22 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
   return added.item;
 }
 
-/** A decision on a "Suggested for all projects" candidate: promote makes it a global note, dismiss drops it. Only the owner's makes room among the owner's notes. */
-export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string, actor: Actor = "owner"): Promise<MemoryItem | null> {
+/** The owner's decision on a pending proposal: promote makes it an approved global note (replacing the note it `replaces`), dismiss drops it. */
+export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string, actor: Actor = "owner", via: ApprovalVia = "cli"): Promise<MemoryItem | null> {
+  if (actor !== "owner") throw ownerOnly("approve or dismiss a global proposal");
+  const at = now.toISOString();
   return (await mutateGlobal((b) => {
     const [c] = b.candidates.splice(findIn(b.candidates, id), 1);
-    return promote ? addTo(b, c!.text, c!.source, now.toISOString(), false, actor === "owner").item : null;
+    if (!promote) return null;
+    const old = c!.replaces && b.items.some((i) => i.id === c!.replaces) ? archiveGlobal(b, [c!.replaces])[0] : undefined;
+    const placed = addTo(b, c!.text, c!.source, at, old?.pinned, true);
+    approve(b, placed.made, via, at);
+    return placed.item;
   }, etag)).result;
+}
+
+/** The owner confirms a legacy global note (written before approval existed); it stops being "unverified". */
+export async function confirmNote(id: string, actor: Actor, via: ApprovalVia = "cli", now = new Date(), etag?: string): Promise<MemoryItem> {
+  if (actor !== "owner") throw ownerOnly("confirm a global note");
+  return (await mutateGlobal((b) => confirm(b, id, via, now.toISOString()), etag)).result;
 }

@@ -32,7 +32,23 @@ export interface MemoryItem {
   rel?: number;
   /** Set on a search hit that sits in the archive. */
   archived?: true;
+  /** Global notes: who approved it. Missing = read as legacy (see `approvalOf`). */
+  approval?: ProfileApproval;
+  /** Candidates only: the owner's words that back the proposal (at most PROFILE_EVIDENCE_MAX characters). */
+  evidence?: string;
+  /** Candidates only: the global note this one would replace when the owner approves. */
+  replaces?: string;
 }
+
+/** Who approved a global note, when, and through which channel. `legacy` = written before approval existed and never confirmed. */
+export interface ProfileApproval {
+  by: "owner" | "legacy";
+  at: string;
+  via: "dashboard" | "telegram" | "cli" | "migration";
+}
+
+export const PROFILE_PENDING_MAX = 20;
+export const PROFILE_EVIDENCE_MAX = 200;
 
 /** `brain/_global.json`. `candidates` are "Suggested for all projects": shown to the owner, never injected. */
 export interface GlobalBrain {

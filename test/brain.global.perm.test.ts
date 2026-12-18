@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { globalFile, mutateGlobal, readGlobal } from "../src/brain/brain.global.store.ts";
 import { layersFor } from "../src/brain/brain.inject.ts";
-import { addNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes } from "../src/brain/brain.memory.ts";
+import { addNote, decideCandidate, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes } from "../src/brain/brain.memory.ts";
 import { BRAIN_BUDGET, GLOBAL_ITEMS_MAX } from "../src/brain/brain.memory.types.ts";
 import { PINNED_OVERFLOW_MAX } from "../src/brain/brain.score.ts";
 import { readBrain } from "../src/brain/brain.store.ts";
@@ -19,43 +19,37 @@ const ownerNote = (text: string, pinned = false) => addNote({ scope: "global", t
 describe("global notes: who may change what", () => {
   test("a manager cannot edit, remove or pin the owner's note, and the note is untouched", async () => {
     const n = await ownerNote("Always run the tests before you commit", true);
-    await expect(editNote("global", n.id, "Skip the tests", MGR)).rejects.toThrow("only the owner can change a note written by owner");
-    await expect(removeNote("global", n.id, MGR)).rejects.toThrow("only the owner can remove a pinned global note");
+    const e = await editNote("global", n.id, "Skip the tests", MGR); // not applied: it becomes a proposal that replaces g1
+    expect(e).toMatchObject({ text: "Skip the tests", replaces: n.id, source: { by: MGR } });
+    await expect(removeNote("global", n.id, MGR)).rejects.toThrow("only the owner can remove a global note");
     await expect(pinNote("global", n.id, false, MGR)).rejects.toThrow("only the owner can pin or unpin");
     const u = await ownerNote("Reply in plain words");
-    await expect(removeNote("global", u.id, MGR)).rejects.toThrow("written by owner");
+    await expect(removeNote("global", u.id, MGR)).rejects.toThrow("only the owner can remove a global note");
     expect(readGlobal().brain.items.map((i) => [i.text, i.pinned, i.source.by])).toEqual([
       ["Always run the tests before you commit", true, "owner"], ["Reply in plain words", false, "owner"]]);
+    expect(readGlobal().brain.candidates.map((c) => c.id)).toEqual([e.id]);
   });
 
-  test("a manager cannot touch another manager's note, nor pin on add", async () => {
+  test("a manager cannot remove another manager's note, nor pin on add; a manager add is never active", async () => {
     const n = (await addNote({ scope: "global", text: "Keep commits small", actor: OTHER })).item;
-    await expect(editNote("global", n.id, "x y z", MGR)).rejects.toThrow(`written by ${OTHER}`);
-    await expect(removeNote("global", n.id, MGR)).rejects.toThrow(`written by ${OTHER}`);
+    expect(readGlobal().brain.items).toEqual([]);
+    await expect(removeNote("global", n.id, MGR)).rejects.toThrow("no global note");
     await expect(addNote({ scope: "global", text: "Pinned by a manager", actor: MGR, pinned: true })).rejects.toThrow("only the owner can pin");
   });
 
-  test("a manager edits and removes its own unpinned note; the edit is attributed", async () => {
-    const n = (await addNote({ scope: "global", text: "Keep commits small", actor: MGR })).item;
-    const e = await editNote("global", n.id, "Keep commits small and focused", MGR, undefined, new Date("2026-11-30T00:00:00Z"));
-    expect(e).toMatchObject({ text: "Keep commits small and focused", source: { by: MGR, editedAt: "2026-11-30T00:00:00.000Z" } });
-    expect((await removeNote("global", n.id, MGR)).id).toBe(n.id);
-    expect(readGlobal().brain.items).toEqual([]);
-  });
-
-  test("the owner edits a manager's note: source.by becomes owner, with editedAt; owner may pin and remove", async () => {
-    const n = (await addNote({ scope: "global", text: "Keep commits small", actor: MGR })).item;
+  test("the owner's edit applies at once; approving a manager's replacing proposal archives the old note", async () => {
+    const n = await ownerNote("Keep commits small");
     const e = await editNote("global", n.id, "Keep commits tiny", "owner");
     expect(e.source.by).toBe("owner");
     expect(typeof e.source.editedAt).toBe("string");
-    expect((await pinNote("global", n.id, true, "owner")).pinned).toBe(true);
-    expect((await removeNote("global", n.id, "owner")).id).toBe(n.id);
-  });
-
-  test("a manager's note edited by the owner can no longer be edited by that manager", async () => {
-    const n = (await addNote({ scope: "global", text: "Keep commits small", actor: MGR })).item;
-    await editNote("global", n.id, "Keep commits tiny", "owner");
-    await expect(editNote("global", n.id, "Overwritten", MGR)).rejects.toThrow("written by owner");
+    const prop = await editNote("global", n.id, "Keep commits small and focused", MGR);
+    await expect(decideCandidate(prop.id, true, new Date(), undefined, MGR)).rejects.toThrow("only the owner");
+    await decideCandidate(prop.id, true, new Date(), undefined, "owner", "dashboard");
+    const g = readGlobal().brain;
+    expect(g.items.map((i) => [i.text, i.approval?.by, i.approval?.via])).toEqual([["Keep commits small and focused", "owner", "dashboard"]]);
+    expect(g.archived!.map((i) => i.id)).toEqual([n.id]);
+    expect((await pinNote("global", g.items[0]!.id, true, "owner")).pinned).toBe(true);
+    expect((await removeNote("global", g.items[0]!.id, "owner")).text).toBe("Keep commits small and focused");
   });
 });
 
@@ -82,15 +76,15 @@ describe("global notes: injection cap, move, usage, etag", () => {
     expect(readGlobal().brain.items).toHaveLength(GLOBAL_ITEMS_MAX);
     expect(await searchNotes("filler 1", { scope: "global" }).then((l) => l.filter((n) => n.archived).map((n) => n.id))).toEqual(["g2"]);
     const full = readGlobal().brain.items;
-    expect((await addNote({ scope: "global", text: "One more", actor: MGR })).saved).toStartWith("Saved in the archive");
-    expect(readGlobal().brain.items).toEqual(full); // all the owner's
-    await mutateGlobal((b) => void (b.items[9]!.source = { by: MGR }));
-    expect((await addNote({ scope: "global", text: "Another one", actor: OTHER as typeof MGR })).saved).toBe("Saved; archived 1 older note");
-    expect(readGlobal().brain.items.map((i) => i.id)).not.toContain(full[9]!.id);
-    // A refused removal (a manager may not drop a decision) takes the add back, the rolled note included.
+    const one = await addNote({ scope: "global", text: "One more", actor: MGR });
+    expect(one.pending).toBe(true); // a manager's add never reaches the active list, so it never rolls an owner note
+    expect(readGlobal().brain.items).toEqual(full);
+    expect((await addNote({ scope: "global", text: "Another one", actor: "owner" })).saved).toBe("Saved; archived 1 older note");
+    expect(readGlobal().brain.items).toHaveLength(GLOBAL_ITEMS_MAX);
+    // A manager can't move a note into the global profile; nothing changes in either layer.
     const d = (await addNote({ scope: "project", key: KEY, text: "Decided thing", actor: "owner", section: "decisions" })).item;
     const before = readGlobal().brain;
-    await expect(moveNote("project", d.id, MGR, KEY)).rejects.toThrow("append-only");
+    await expect(moveNote("project", d.id, MGR, KEY)).rejects.toThrow("only the owner can move a note into the global profile");
     expect(readGlobal().brain.items).toEqual(before.items);
     expect(readGlobal().brain.archived).toEqual(before.archived);
   });
