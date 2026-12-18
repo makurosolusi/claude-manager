@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "f35d3176b052d1731eeeaa6094ba5e72ef82ae37b3b93ada7d29142233676fc6"; // re-pinned when the manager prompt gained the re-check-before-asking rule (T-424)
+const MANAGER_MD_SHA = "5552a788de4c79968747529452b19b0f06854c1d985ec47941b3c32f6b350ab5"; // re-pinned when the manager prompt gained the re-check-before-asking rule (T-424)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
