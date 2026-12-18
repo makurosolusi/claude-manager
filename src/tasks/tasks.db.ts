@@ -98,6 +98,9 @@ function addRequestsAndDocs(db: Database): void {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS task_inbox_open ON task_inbox(manager_id, state, at)");
   db.run("CREATE TABLE IF NOT EXISTS task_docs (project TEXT NOT NULL, path TEXT NOT NULL, mtime_ms INTEGER NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL DEFAULT 0, task_id INTEGER, PRIMARY KEY (project, path))");
+  // `hash`: content hash kept only for a file indexed within the racy window of its mtime (see tasks.docs.ts); older binaries ignore it.
+  const docCols = db.query<{ name: string }, []>("PRAGMA table_info(task_docs)").all();
+  if (!docCols.some((c) => c.name === "hash")) db.run("ALTER TABLE task_docs ADD COLUMN hash TEXT");
 }
 
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
