@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
-import { allChips, chipState, inlineChips, outcomeLine, splitChips, toggleLabel, turnEntries } from "../src/web/lib/activity.strip.ts";
+import { allChips, chipCapacity, chipState, gridColumns, inlineChips, outcomeLine, splitChips, toggleLabel, turnEntries } from "../src/web/lib/activity.strip.ts";
 
 const w = (o: Partial<WorkerView> & { taskId: string }): WorkerView => ({
   agentId: null, type: "coder", description: "Fix the login", status: "running", by: null, startedAt: "2026-01-01T10:00:00Z",
@@ -54,6 +54,22 @@ describe("splitChips", () => {
   });
   test("nothing hidden at or under the limit", () => {
     expect(splitChips(chips.slice(0, 4)).hidden).toEqual([]);
+  });
+});
+
+describe("gridColumns and chipCapacity", () => {
+  test("columns follow the 220 px minimum cell with 8 px gaps, at least one", () => {
+    expect(gridColumns(340)).toBe(1); // a 390 px phone
+    expect(gridColumns(448)).toBe(2);
+    expect(gridColumns(900)).toBe(3);
+    expect(gridColumns(0)).toBe(1);
+  });
+  test("everything shows within two rows; past that one cell goes to +N more", () => {
+    expect(chipCapacity(6, 3)).toBe(6);
+    expect(chipCapacity(7, 3)).toBe(5);
+    expect(chipCapacity(10, 1)).toBe(1);
+    expect(chipCapacity(2, 1)).toBe(2);
+    expect(chipCapacity(3, 1)).toBe(1);
   });
 });
 

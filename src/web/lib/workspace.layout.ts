@@ -5,8 +5,13 @@ import { parseHash } from "@/lib/hash.route.ts";
 export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
 /** Width of the gutter dock, in px (the class `w-70` in workspace.dock.tsx). */
 export const DOCK_PX = 280;
-/** Chat area width from which the dock sits beside the chat: a 760 px column plus the 280 px dock. */
-export const DOCK_MIN_AREA = 1040;
+/** Narrowest the chat may get beside a docked dock, in px; the dock shrinks (down to its 240 px minimum) before the chat goes below this. */
+export const CHAT_MIN_PX = 500;
+/**
+ * Chat area width from which the dock sits beside the chat: the narrowest chat plus the narrowest dock (240 px). It was 1040
+ * (a 760 px column plus the 280 px dock), so a laptop at 100% zoom (1280-1512 px minus the sidebar and chats pane) got the drawer.
+ */
+export const DOCK_MIN_AREA = CHAT_MIN_PX + 240;
 /** localStorage key of the docked dock's open/closed choice. */
 export const DOCK_KEY = "cm-workspace-work-dock";
 /** localStorage key of the collapsed dock cards (comma list of card ids). */

@@ -10,7 +10,7 @@ import { ViewToggle } from "@/components/files.toolbar.tsx";
 import type { TeamProps } from "@/components/workspace.team.tsx";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { useFilesPrefs } from "@/lib/files.view.ts";
-import { DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
+import { CHAT_MIN_PX, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
 export interface DockData {
@@ -90,7 +90,7 @@ export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockF
   const cards = <DockCards {...data} docked={docked} focus={focus} onFocused={onFocused} />;
   if (!docked) return <div id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
   return (
-    <div style={{ width: size.width }} className="relative flex min-h-0 flex-none">
+    <div style={{ width: size.width, maxWidth: `calc(100% - ${CHAT_MIN_PX}px)` }} className="relative flex min-h-0 flex-none">
       <aside id={DOCK_ID} aria-label="Team and status" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
       <DockResizeHandle width={size.width} onChange={size.set} onReset={size.reset} />
     </div>
