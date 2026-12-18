@@ -1,4 +1,5 @@
 import { BRAIN_NOTICE, MODEL_TAG } from "../brain/brain.inject.ts";
+import { pendingTag } from "../brain/brain.pending.ts";
 import { sanitizeText } from "../brain/brain.text.ts";
 import type { Brain, BrainItem } from "../brain/brain.types.ts";
 import { jaccard } from "../verify/verify.escalate.ts";
@@ -45,7 +46,7 @@ function channelLines(ch: ChannelMemory | null, now: number): string[] {
   return [head, ...ch.exchanges.map((x) => `- ${x.from === "owner" ? "Owner" : "You"}: ${sanitizeText(x.text)}`)];
 }
 
-const note = (i: BrainItem) => `- ${i.text}${i.src === "owner" ? "" : ` ${MODEL_TAG}`}`;
+const note = (i: BrainItem) => `- ${i.text}${i.src === "owner" ? "" : ` ${MODEL_TAG}`}${pendingTag(i.text, i.at)}`;
 const newestFirst = (items: BrainItem[]) => items.toReversed().map(note);
 
 /**

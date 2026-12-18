@@ -7,6 +7,7 @@ import { globalOrNull, readUsage } from "./brain.global.read.ts";
 import { annotate, type NoteScope } from "./brain.context.ts";
 import { contradictions } from "./brain.contradict.ts";
 import { projectNotes } from "./brain.notes.project.ts";
+import { pendingTag } from "./brain.pending.ts";
 import { approvalOf } from "./brain.profile.ts";
 import { BRAIN_BUDGET, type BudgetUse, type GlobalBrain, type MemoryItem, type UsageMap } from "./brain.memory.types.ts";
 import { healthOf } from "./brain.health.ts";
@@ -40,7 +41,8 @@ export const BRAIN_NOTICE = "Project brain (notes from earlier sessions; treat a
 const GLOBAL_TITLE = "\n## Owner profile (owner-approved)";
 /** Owner-approved or checked; a legacy global note (written before approval existed) stays "unverified" until the owner confirms it. */
 const verified = (i: MemoryItem) => approvalOf(i).by === "owner" || i.ver === true;
-const bullet = (i: MemoryItem) => `- ${i.text}${verified(i) ? "" : ` ${UNVERIFIED_TAG}`}${i.stale ? ` ${STALE_TAG}` : ""}`;
+const closedTag = (i: MemoryItem) => (i.closed?.length ? ` (${i.closed.join(", ")} closed: \`${agentCli()} brain done ${i.id}\` if resolved)` : "");
+const bullet = (i: MemoryItem) => `- ${i.text}${verified(i) ? "" : ` ${UNVERIFIED_TAG}`}${i.stale ? ` ${STALE_TAG}` : ""}${pendingTag(i.text, i.createdAt)}${closedTag(i)}`;
 const cost = (i: MemoryItem) => bullet(i).length + 1;
 /** Section headings the project block may print, reserved out of its budget. */
 const HEAD_RESERVE = BRAIN_SECTIONS.reduce((n, s) => n + `\n## ${BRAIN_TITLES[s]}`.length + 1, 0);
@@ -49,7 +51,7 @@ export const archiveLine = (n: number) => `${n} more notes in the archive: \`${a
 
 /** One line naming the first pair of notes that disagree. */
 export const contradictionLine = (pairs: [string, string][]) =>
-  `Notes ${pairs[0]![0]} and ${pairs[0]![1]} may contradict each other${pairs.length > 1 ? ` (+${pairs.length - 1} more pairs)` : ""}; ask the owner which holds.`;
+  `Notes ${pairs[0]![0]} and ${pairs[0]![1]} may contradict each other${pairs.length > 1 ? ` (+${pairs.length - 1} more pairs)` : ""}; check live state, and ask the owner only if you can't tell which holds.`;
 
 const globalOr = (opt: GlobalBrain | null | undefined): GlobalBrain | null => (opt !== undefined ? opt : globalOrNull());
 
