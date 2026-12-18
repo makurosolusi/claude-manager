@@ -10,6 +10,12 @@ describe("join with a code", () => {
     expect(html).toMatch(/<input type="checkbox"(?![^>]*checked)/);
   });
 
+  test("a #/contacts?join= link fills in the code, still not as one of my devices", () => {
+    const html = renderToStaticMarkup(<JoinPanel initial="cm-link:abc" onJoined={() => {}} onClose={() => {}} />);
+    expect(html).toContain('value="cm-link:abc"');
+    expect(html).toMatch(/<input type="checkbox"(?![^>]*checked)/);
+  });
+
   test("mine is sent only when ticked", () => {
     expect(joinBody("cm-link:x", false)).toEqual({ link: "cm-link:x" });
     expect(joinBody("cm-link:x", true)).toEqual({ link: "cm-link:x", mine: true });

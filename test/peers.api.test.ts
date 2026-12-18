@@ -222,7 +222,7 @@ describe("threads", () => {
     expect(opened.status).toBe(201);
     const id = opened.body.thread as string;
     const list = await call(req("GET", "/api/peers/threads", undefined, T));
-    expect(list.body.threads).toEqual([{ id, title: "Q", members: 2, paused: false }]);
+    expect(list.body.threads).toEqual([{ id, title: "Q", members: 2, paused: false, unread: 0 }]);
     const view = await call(req("GET", `/api/peers/threads/${id}`, undefined, T));
     expect(view.body).toMatchObject({ untrusted: true, thread: { id, title: "Q" }, messages: [{ mine: true, label: "this device's owner", text: "<img src=x onerror=alert(1)> hello" }] });
     expect((await call(req("GET", "/api/peers/threads/NOPE", undefined, T))).status).toBe(404);

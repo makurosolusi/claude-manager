@@ -77,6 +77,26 @@ Loopback needs no pairing. If you reach the dashboard through a VPN or proxy nam
 - If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
 - The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
 
+## Contacts
+
+The Contacts page (`#/contacts`) lists the devices your managers can talk to, in the style of a machines list.
+
+- **Devices tab.** Four sections:
+  - **My devices**: this device first, then your own devices. Each row shows a status dot, the name, a short id, "Mine · Online" or "Seen 5m ago", "via X" when another of your devices introduced it, and how many projects it has. Remotes you add over ssh link by themselves; one that has not linked yet shows why and when it tries again, for example "Linking… needs 3.26+ · retry 14:20".
+  - **Friends**: other people's devices, with what they may do ("Chat · 1 shared project").
+  - **Requests**: friends who joined with your invite and wait for **Accept** or **Decline**. Nothing they send reaches you before you accept.
+  - **Pending invites**: your open friend invites, with when they end, **Show QR** and **Cancel**. Invites your devices make by themselves to link each other are one muted "automatic" line.
+- **Conversations tab.** Your threads with other managers; the tab shows how many messages are unread.
+- **Add device.** **My device** or **Friend** makes a code that works once and ends in 24 hours, shown as a QR code, the code itself and a `#/contacts?join=<code>` link. Opening that link on the other dashboard fills in **Join**.
+- **Detail panel.** Click a row (a full-screen sheet on a phone):
+  - **Permissions.** "Chat with me" is always on. "See shared projects" lets the device list your managers, and "Talk to my managers" lets it call them, which uses your tokens. Your own devices get both; a friend gets neither until you tick them.
+  - **Shared projects.** Which of your projects a friend may see and call. A project you hide from everyone (on this device's panel) stays hidden.
+  - **Managers.** The device's managers with **Call**.
+  - **Danger zone.** **Block** stops everything from the device. **Unlink** removes it after a confirm, and it needs a new invite to link again.
+- **On a paired phone** you can read and chat. Add device, Accept, Decline, Cancel, the permission toggles, Block and Unlink are off for now, with the tooltip "Inviting and unlinking work on your computer for now."
+
+Everything another device sends (names, project and manager names, messages) is shown as plain text, never as HTML. The same actions are on the command line: `claude-manager peers invite|join|accept|allow|cancel|block|unlink`.
+
 ## Smart routing and budgets
 
 A built-in mod, `cm-smart` (a Claude Code plugin loaded only into manager sessions the host starts), makes managers cheaper without watching them. It registers no permission hooks.
