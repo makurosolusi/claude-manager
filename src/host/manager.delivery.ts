@@ -11,6 +11,7 @@ import { dropOrder } from "../policy/policy.orders.ts";
 import { forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
 import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive, UnansweredTurn } from "./manager.types.ts";
+import { assignCallName } from "./manager.animals.ts";
 import { labelFor } from "./manager.label.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
@@ -237,6 +238,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     }
     const rec = newRecord(o, this.now());
     rec.label = labelFor(rec.cwd, this.state.managers);
+    assignCallName(rec, this.state.managers);
     try {
       if (!rec.unattended && !pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
       this.state.managers.push(rec);

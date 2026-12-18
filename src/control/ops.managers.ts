@@ -29,6 +29,7 @@ export const MANAGER_OPS: readonly Op[] = [
     fields: [text("how", { values: ["resume", "vault", "new", "brain"] }), { name: "note", type: "bool" }], body: (v) => ({ how: "resume", ...v }) },
   { id: "managers.forget", method: "DELETE", path: `${M}/:id`, summary: "Drop a manager and its pin (the transcript stays)", destructive: true, before: one },
   { id: "managers.rename", method: "POST", path: `${M}/:id/rename`, summary: "Name a manager (none clears it)", fields: [text("name", { required: true, nullable: true, hint: "text|none" })] },
+  { id: "managers.callname", method: "POST", path: `${M}/:id/callname`, summary: "Set a manager's call name, unique on this device (none picks a new animal)", fields: [text("name", { required: true, nullable: true, hint: "text|none" })] },
   { id: "managers.default", method: "POST", path: `${M}/:id/pin`, summary: "Make a manager its project's default, or not", fields: [{ name: "on", type: "bool", required: true }] },
   { id: "managers.mode", method: "POST", path: `${M}/:id/mode`, summary: "Switch between chat and terminal", before: one, fields: [text("mode", { required: true, values: ["chat", "terminal"] }), { name: "force", type: "bool" }] },
   { id: "managers.division", method: "POST", path: `${M}/:id/division`, summary: "Switch a manager to another division's manager after its current turn", fields: [text("division", { required: true, hint: "division" })] },

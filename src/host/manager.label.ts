@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 import { basename } from "node:path";
 import { cleanPart, type PeerIdentity } from "../control/peer.identity.ts";
 import { readRole } from "../nodes/nodes.role.ts";
+import { backfillCallNames } from "./manager.animals.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 import { projectRootOf } from "./pins.ts";
 
@@ -21,8 +22,11 @@ export function machineName(role = readRole(), host = hostname()): string {
 export const projectPart = (cwd: string): string => cleanPart(basename(projectRootOf(cwd))) || "project";
 
 /** "You are <name>, machine <machine>, project <project>.": a manager's own name and place, so its owner-facing texts need not repeat them. */
-export const identityLine = (who: { name?: string; cwd: string }, machine = machineName()): string =>
-  `You are ${who.name?.trim() || projectPart(who.cwd)}, machine ${machine}, project ${projectPart(who.cwd)}.`;
+export const identityLine = (who: { name?: string; callName?: string; cwd: string }, machine = machineName()): string => {
+  const project = projectPart(who.cwd);
+  const me = who.callName ? `${who.callName} (${who.callName}@${project})` : who.name?.trim() || project;
+  return `You are ${me}, machine ${machine}, project ${project}.`;
+};
 
 /** "<machine> · <folder>", then " 2", " 3"... until no label in `taken` has it. */
 export function uniqueLabel(base: string, taken: ReadonlySet<string>): string {
@@ -34,7 +38,7 @@ export function uniqueLabel(base: string, taken: ReadonlySet<string>): string {
 export const labelFor = (cwd: string, managers: readonly Pick<ManagerRecord, "label">[], machine = machineName()): string =>
   uniqueLabel(`${machine}${SEP}${projectPart(cwd)}`, new Set(managers.map((m) => m.label).filter((l): l is string => !!l)));
 
-/** Gives every record without a label one, oldest first so the first of a project keeps the plain label. Idempotent; returns how many it set. */
+/** Gives every record without a label (and without a call name) one, oldest first so the first of a project keeps the plain label. Idempotent; returns how many labels it set. */
 export function backfillLabels(managers: ManagerRecord[], machine = machineName()): number {
   let n = 0;
   for (const m of [...managers].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")))) {
@@ -42,6 +46,7 @@ export function backfillLabels(managers: ManagerRecord[], machine = machineName(
     m.label = labelFor(m.cwd, managers, machine);
     n++;
   }
+  backfillCallNames(managers); // the same load gives records made before call names one
   return n;
 }
 

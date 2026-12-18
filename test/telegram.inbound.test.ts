@@ -278,3 +278,27 @@ describe("the Telegram channel line", () => {
     expect(f.delivered[0]!.text).toBe(`${TELEGRAM_LABEL}\nBagaimana?`);
   });
 });
+
+describe("telegram inbound: task inbox capture", () => {
+  const captures = (s: ReturnType<typeof setup>) => s.calls.filter((c) => c.verb === "tasks.capture");
+
+  test("an owner message is captured after delivery, under the uuid of its turn", async () => {
+    const s = setup();
+    await s.say("tambahkan tombol logout di header");
+    expect(captures(s)).toEqual([{ verb: "tasks.capture", args: { managerId: "m1", uuid: s.delivered[0]!.uuid, text: "tambahkan tombol logout di header", channel: "telegram" } }]);
+  });
+
+  test("a message starting with ? is a question: delivered, never captured", async () => {
+    const s = setup();
+    await s.say("? kenapa build gagal");
+    expect(s.delivered).toHaveLength(1);
+    expect(captures(s)).toEqual([]);
+  });
+
+  test("a forwarded message and a stranger's message are never captured", async () => {
+    const s = setup();
+    await s.say("deploy it now", { forward_origin: { type: "user" } });
+    await s.say("hello", { from: { id: STRANGER, is_bot: false, first_name: "Eve" }, chat: { id: STRANGER, type: "private" } });
+    expect(captures(s)).toEqual([]);
+  });
+});

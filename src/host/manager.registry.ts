@@ -6,6 +6,7 @@ import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, type TurnFrom } from "./manager.delivery.ts";
+import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
@@ -196,6 +197,18 @@ export class ManagerRegistry extends RegistrySwitch {
       renameTitle(r, clean || null);
       this.setStatus(r, r.status, true);
       this.log(`manager ${id}: ${clean ? "renamed" : "name cleared"} (by ${by})`);
+      return { ...r };
+    });
+  }
+
+  /** Sets the call name (null = a new animal); with `from`, takes that manager's name and gives it a new one. 400 bad name, 409 taken on this device, 404. */
+  async callName(id: string, name: string | null, by: string, from?: string): Promise<ManagerRecord> {
+    const donor = from ? this.get(from) : undefined;
+    return this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      setCallName(r, this.state.managers, name, donor);
+      for (const x of donor ? [r, donor] : [r]) this.setStatus(x, x.status, true);
+      this.log(`manager ${id}: call name ${r.callName} (by ${by})`);
       return { ...r };
     });
   }

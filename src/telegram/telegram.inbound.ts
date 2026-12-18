@@ -101,6 +101,11 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     return false;
   }
 
+  /** Files the owner's own message in the task inbox; a failure is logged, the message is already delivered. A forwarded message is someone else's words and `?` marks a question: neither is captured. */
+  async function capture(managerId: string, uuid: string, text: string): Promise<void> {
+    await d.call("tasks.capture", { managerId, uuid, text, channel: "telegram" }).catch((err: unknown) => d.log(`telegram: capturing the owner message ${uuid} for ${managerId} failed: ${msg(err)}`));
+  }
+
   async function deliver(managerId: string, text: string, forwarded: boolean): Promise<void> {
     const uuid = crypto.randomUUID();
     try {
@@ -108,6 +113,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       const status = await (d.statusNote?.(managerId) ?? Promise.resolve(null)).catch((err: unknown) => (d.log(`telegram: status line for ${managerId} left out: ${msg(err)}`), null));
       await d.deliver(managerId, [forwarded ? FORWARDED_LABEL : TELEGRAM_LABEL, note, status, text].filter(Boolean).join("\n"), uuid);
       d.track(managerId, uuid, text);
+      if (!forwarded && !text.trimStart().startsWith("?")) await capture(managerId, uuid, text);
     } catch (err) {
       d.log(`telegram: delivering an owner message to ${managerId} failed: ${msg(err)}`);
       say(`Could not deliver to ${d.nameOf(managerId)}: ${msg(err)}`);

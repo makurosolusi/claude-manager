@@ -30,6 +30,10 @@ const launch = (extra: Partial<Parameters<typeof childLaunch>[0]> = {}) =>
 const after = (cmd: string[], flag: string) => cmd[cmd.indexOf(flag) + 1];
 
 describe("childLaunch", () => {
+  test("TaskCreate is switched on for a manager's child unless the owner set the variable himself", () => {
+    expect(launch().env).toMatchObject({ A: "1", CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
+    expect(launch({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "0" } }).env.CLAUDE_CODE_ENABLE_TODO_TOOLS).toBe("0");
+  });
   test("a preset's mode is passed as the flag; without one Claude Code decides", () => {
     expect(launch().cmd).not.toContain("--permission-mode");
     const { cmd } = launch({ permissionMode: "plan" });
