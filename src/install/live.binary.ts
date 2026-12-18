@@ -8,7 +8,7 @@ import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
 import type { InstallPaths } from "../policy/policy.hook.env.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 import { sameFile } from "../update/update.local.ts";
-import { isCompiledBinary } from "../update/update.service.ts";
+import { isCompiledBinary } from "../update/compiled.binary.ts";
 
 /**
  * The live binary: a private copy under the app dir that every hook, the host and the MCP server run.

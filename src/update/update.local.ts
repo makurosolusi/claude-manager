@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { realPath } from "../storage/path.real.ts";
-import { compareVersions } from "./update.service.ts";
+import { compareVersions } from "./version.compare.ts";
 
 /** What reading the live binary's version found. */
 export type LiveState = { kind: "missing" } | { kind: "broken"; reason: string } | { kind: "ok"; version: string };
