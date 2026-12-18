@@ -112,6 +112,10 @@ A main manager may also turn sleep on, extend it and wake it (CLI `sleep on|off 
 
 Longer, endless or machine-wide sleep stays yours. A **node** machine (see [nodes](nodes.md)) is unattended by default: its managers' prompts are denied at once as if you slept, and `sleep off` does not change that; `sleep status` says "node is unattended; prompts are decided by managers".
 
+## Workers write files with Edit and Write only
+
+A worker's shell command that writes a file is denied at every protection level (`worker:shell-write`), so each change is tracked and diffed: `sed -i`, `perl -i`, `ruby -i`, `awk -i inplace`, a redirect `>` or `>>` to a path (also `cat > f <<EOF`), `tee`, `dd of=`, `cp` or `install` from `/dev/stdin`, and `python -c`, `node -e`, `bun -e`, `ruby -e` or `perl -e` code that opens a file for writing. Allowed: `/dev/null`, `/dev/stderr`, `/dev/stdout`, `2>&1`, scratch under `/tmp/claude`, `/private/tmp/claude` and `$TMPDIR/`, `git commit -F -`, `gh … --body-file -`, `mkdir`, `rm`, `mv`, `cp`, and test or build commands. Quoted text is never a redirect. Your main session is not checked. Known limits: a script file a worker wrote and runs, or a heredoc fed to an interpreter, is not read; inline code is matched by pattern, so one that writes only scratch files is also denied.
+
 ## What is written
 
 `install` adds one PreToolUse hook and the session hooks to `settings.json`, never a permission rule. `protect ask` and `protect manager` add one more hook (owner orders), and `protect off` removes it again, byte for byte. `uninstall` restores the file you had. A hook that fails says nothing and Claude Code goes on; with protection on it also leaves one stderr line.

@@ -11,6 +11,7 @@ import { applyUnattended } from "./policy.unattended.ts";
 import { ownerChannelDeny, usesOwnerChannel } from "./policy.telegram.ts";
 import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
 import { togglesSleep } from "./policy.sleep.worker.ts";
+import { WORKER_WRITE_REASON, WORKER_WRITE_RULE, writesByShell } from "./policy.worker.writes.ts";
 import { connectionGuard } from "./policy.connection.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath } from "./policy.vault.ts";
@@ -152,6 +153,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (usesOwnerChannel(input, { photo: main })) return ownerChannelDeny(row); // agents and workers alike, every protection level (H2, H3)
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
+  if (!main && writesByShell(input)) return { decision: "deny", row, cap: null, rule: WORKER_WRITE_RULE, reason: WORKER_WRITE_REASON }; // after the specific guards, so their rule names win
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);

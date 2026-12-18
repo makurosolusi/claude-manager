@@ -1,0 +1,71 @@
+import { describe, expect, test } from "bun:test";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import type { HookInput } from "../src/policy/policy.types.ts";
+import { writesByShell } from "../src/policy/policy.worker.writes.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// A worker's shell command that writes a file is denied (`worker:shell-write`); the main session and plain commands are not.
+
+const home = useTempHome();
+const hook = (over: HookInput, protect: "off" | "ask" | "manager" = "off") => decide({ cwd: home.home, ...over }, snapshotFor(protect), nodePolicyFs, {}, new Date());
+const WORKER: HookInput = { agent_id: "ag1", agent_type: "coder" };
+const bash = (command: string): HookInput => ({ tool_name: "Bash", tool_input: { command } });
+const denied = (command: string, tool = "Bash") => hook({ ...WORKER, tool_name: tool, tool_input: { command } }).rule === "worker:shell-write";
+
+const WRITES = [
+  "sed -i 's/a/b/' src/x.ts", "sed -i.bak 's/a/b/' x", "sed --in-place 's/a/b/' x", "sed -ni 's/a/b/p' x", "sed -E -i 's/a/b/' x", "sed -i '' 's/a/b/' x",
+  "perl -pi -e 's/a/b/' x", "perl -i.bak -pe 's/a/b/' x", "perl -i -ne 'print' x", "ruby -i -pe 'x' f",
+  "awk -i inplace '{print}' f", "gawk -i inplace '{print}' f",
+  "echo x > f", "echo x >> f", "printf 'x' > src/f.ts", "cat > f <<EOF\nhello\nEOF", "cat >> f <<'EOF'\nx\nEOF", "echo x >f", "echo x 2> err.log", "cmd &> out.log", "echo x >| f",
+  "ls && echo x > f", "echo x | tee f", "echo x | tee -a f", "tee f < in", "echo x > /tmp/other/f", "echo x > /tmp/claude/../f", "echo x > $TMPDIR/../f",
+  "dd if=/dev/zero of=f", "dd of=f", "cat | install -m 644 /dev/stdin f", "cp /dev/stdin f",
+  `python3 -c "open('f','w').write('x')"`, `python -c 'open("f", "a").write("x")'`, `python3 -c "from pathlib import Path; Path('f').write_text('x')"`,
+  `node -e "require('fs').writeFileSync('f','x')"`, `node -e "fs.appendFileSync('f', 'x')"`, `bun -e "await Bun.write('f','x')"`, `bun -e "Bun.write('f', 'x')"`,
+  `ruby -e "File.write('f','x')"`, `ruby -e 'File.open("f","w"){|f| f.puts 1}'`, `perl -e 'open(F, ">f"); print F 1'`,
+  "bash -c 'echo x > f'", "sudo sh -c \"sed -i 's/a/b/' f\"", "echo $(echo x > f)", "(echo x > f)", "env FOO=1 tee f",
+];
+const OK = [
+  "echo x > /dev/null", "ls 2>/dev/null", "cmd > /dev/null 2>&1", "echo err >&2", "echo x 1>&2", "cmd 2>&1 | tee",
+  "echo x > /tmp/claude/f", "cat > /tmp/claude-501/proj/s/f <<EOF\nx\nEOF", "echo x > /private/tmp/claude/a/b", "echo x > $TMPDIR/f", "echo x > ${TMPDIR}/f",
+  "echo x | tee /tmp/claude/f", "sed -i 's/a/b/' /tmp/claude/f", "dd if=a of=/tmp/claude/o",
+  "git commit -F - <<'EOF'\nfeat(x): y > z\nEOF", "git commit -m 'a > b'", "gh pr create --body-file - <<'EOF'\nx > y\nEOF", "gh issue comment 1 --body-file -",
+  "grep '>' f", "grep -rn \"a > b\" src", "echo 'x > f'", "echo \"x >> f\"", "rg '=> {' src", "sed 's/a/b/' f", "sed -n '1,5p' f", "sed -e 's/a/b/' f > /dev/null",
+  "awk '{print $1}' f", "perl -e 'print 1'", "perl -MFile::Spec -e 'print 1'", "python3 -c 'print(1)'", "python3 -c \"open('f').read()\"", "python3 -c \"open('f','r')\"",
+  "node -e 'console.log(1)'", "node -e \"fs.readFileSync('f')\"", "bun -e 'console.log(1)'", "ruby -e 'puts 1'", "python3 script.py", "node build.js",
+  "bun test test/x.test.ts", "bun scripts/build.ts", "bunx tsc --noEmit", "bun run build", "mkdir -p a/b", "rm -rf a", "rm f", "mv a b", "cp a b", "cp -r a b",
+  "tee", "dd if=a", "install -m 755 a b", "cat f", "cat f | grep x", "ls > /dev/null; echo ok", "diff <(ls a) <(ls b)", "[ 2 -gt 1 ] && echo yes", "echo $((2>1))",
+  "# echo x > f", "x=1", "git diff > /dev/null", "ssh host 'echo x' ", "echo 'a' ; echo 'b'",
+];
+
+describe("policy.worker.writes", () => {
+  test.each(WRITES)("denies a worker: %s", (cmd) => expect(denied(cmd)).toBe(true));
+  test.each(OK)("allows a worker: %s", (cmd) => expect(denied(cmd)).toBe(false));
+
+  // The connection guard realpaths /dev/std* (EACCES under some sandboxes), so these two are read by the rule itself.
+  test.each(["echo x > /dev/stderr", "echo x > /dev/stdout"])("allows stream %s", (cmd) => expect(writesByShell(bash(cmd))).toBe(false));
+
+  test("every protection level denies, with the Edit/Write message", () => {
+    for (const protect of ["off", "ask", "manager"] as const) {
+      const r = hook({ ...WORKER, ...bash("sed -i s/a/b/ f") }, protect);
+      expect(r.decision).toBe("deny");
+      expect(r.rule).toBe("worker:shell-write");
+      expect(r.reason).toContain("Edit/Write tools");
+    }
+  });
+
+  test("the main session is never blocked", () => {
+    for (const cmd of WRITES) expect(hook(bash(cmd)).rule).not.toBe("worker:shell-write");
+  });
+
+  test("Monitor and PowerShell calls are read too", () => {
+    expect(denied("echo x > f", "Monitor")).toBe(true);
+    expect(denied("'x' > f.txt", "PowerShell")).toBe(true);
+    expect(denied("Get-Content f", "PowerShell")).toBe(false);
+  });
+
+  test("non-shell tools and a missing command are ignored", () => {
+    expect(hook({ ...WORKER, tool_name: "Edit", tool_input: { file_path: "f", old_string: "a", new_string: "b" } }).rule).not.toBe("worker:shell-write");
+    expect(hook({ ...WORKER, tool_name: "Bash", tool_input: {} }).rule).not.toBe("worker:shell-write");
+  });
+});
