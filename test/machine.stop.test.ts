@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
@@ -198,22 +198,24 @@ describe("a real child", () => {
   const dir = mkdtempSync(join(tmpdir(), "stop-process-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  posixOnly("copies the sleep binary and reads ps").test("a `claude` this test spawned is stopped by pid, nothing else is signalled", async () => {
+  posixOnly("links bun as `claude` and reads ps").test("a `claude` this test spawned is stopped by pid, nothing else is signalled", async () => {
+    // Not a copy of `sleep`: on newer Linux it is a multi-call coreutils that refuses to run under the name `claude`.
     const bin = join(dir, "claude");
-    copyFileSync(Bun.which("sleep")!, bin);
-    chmodSync(bin, 0o755);
-    const child = Bun.spawn([bin, "60"], { stdio: ["ignore", "ignore", "ignore"] });
+    const idle = join(dir, "idle.js");
+    symlinkSync(process.execPath, bin);
+    writeFileSync(idle, "setTimeout(() => {}, 60_000);\n");
+    const child = Bun.spawn([bin, idle], { stdio: ["ignore", "ignore", "ignore"] });
     try {
       const snapshot = await readProcesses();
       const ps0 = snapshot.ps.get(child.pid)!;
       const row = snapshot.procs.get(child.pid)!;
-      expect(ps0.command).toContain(`${bin} 60`);
+      expect(ps0.command).toContain(`${bin} ${idle}`);
       const audits: string[] = [];
       const t: StopTarget = { pid: child.pid, startedAt: row.startedAt, commandId: commandId(ps0.command) };
       const res = await stopProcess(t, WHO, { sleep: async () => void (await child.exited), audit: (_w, pid, cmd, out) => { audits.push(`${pid}|${cmd}|${out}`); return null; } });
       expect(["stopped", "killed"]).toContain(res.outcome);
       expect(child.signalCode).not.toBeNull();
-      expect(audits[0]).toStartWith(`${child.pid}|${bin} 60|`);
+      expect(audits[0]).toStartWith(`${child.pid}|${bin} ${idle}|`);
     } finally {
       child.kill();
     }

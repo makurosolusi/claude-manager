@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { isUnpaired, loadSession, resetSession, SessionError } from "../src/web/lib/api.write.ts";
+import { isUnpaired, loadSession, resetSession, PairingError } from "../src/web/lib/api.write.ts";
 import { fetchPeers, joinUrl, JoinRefused, joinWithLink } from "../src/web/lib/peers.client.ts";
 
 // T-395 visual QC: the Contacts page prints `couldnt(what, error.message)` in red, so an error message must be sentence-like,
@@ -34,9 +34,9 @@ describe("Contacts page error text (QC)", () => {
   test("an unpaired browser's refusal is typed, so the page shows the friendly panel", async () => {
     globalThis.fetch = (async () => json(401, { error: "Unauthorized" })) as unknown as typeof fetch;
     const err = await loadSession().then(() => null, (e: unknown) => e);
-    expect(err).toBeInstanceOf(SessionError);
+    expect(err).toBeInstanceOf(PairingError);
     expect(isUnpaired(err)).toBe(true);
-    expect(isUnpaired(new SessionError(500))).toBe(false);
+    expect(isUnpaired(new PairingError(500))).toBe(false);
     expect(isUnpaired(new Error("x"))).toBe(false);
   });
 
