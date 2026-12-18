@@ -38,6 +38,8 @@ import "monaco-editor/languages/definitions/java/register.js";
 import "monaco-editor/languages/definitions/ini/register.js";
 import "monaco-editor/languages/definitions/dockerfile/register.js";
 
+import { MENU_COLORS, menuCssVars, menuThemeColors } from "../lib/workspace.monaco.menu.ts";
+
 /** Built next to this module by src/server/monaco.assets.ts (MONACO_PREFIX + the worker's entry name). */
 const EDITOR_WORKER_URL = "/assets/monaco/editor.worker.js";
 
@@ -58,11 +60,19 @@ monaco.languages.setMonarchTokensProvider("json", {
 });
 
 const siteDark = () => (document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-const themeName = () => (siteDark() ? "vs-dark" : "vs");
+const themeName = () => (siteDark() ? "cm-dark" : "cm-light");
+monaco.editor.defineTheme("cm-dark", { base: "vs-dark", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.dark) });
+monaco.editor.defineTheme("cm-light", { base: "vs", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.light) });
+
+/** Puts the menu colours on `<html>`: the context menu lives outside `.monaco-editor`, where Monaco's own variables do not reach. */
+function applyMenuVars(): void {
+  for (const [name, value] of Object.entries(menuCssVars(MENU_COLORS[siteDark() ? "dark" : "light"]))) document.documentElement.style.setProperty(name, value);
+}
 
 /** Keeps every editor's theme in step with the site (OS setting or `<html data-theme>`); returns the stop function. */
 function followTheme(): () => void {
-  const apply = () => monaco.editor.setTheme(themeName());
+  const apply = () => { monaco.editor.setTheme(themeName()); applyMenuVars(); };
+  applyMenuVars();
   const obs = new MutationObserver(apply);
   obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const os = matchMedia("(prefers-color-scheme: dark)");
