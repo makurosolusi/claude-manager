@@ -46,14 +46,14 @@ export interface PtySpawnOptions {
 /** The text the exit markers are looked for in: the early output plus the last non-blank line of the tail. Pure. */
 export const markerText = (early: string, tail: string) => `${early}\n${tail.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? ""}`;
 
-/** Strips CSI, OSC, DCS and two-byte ESC sequences plus control characters (keeps newlines). Pure. */
+/** Strips CSI, OSC, DCS and two-byte ESC sequences plus control characters, C0 and C1 (U+0080-U+009F) (keeps newlines). Pure. */
 export const stripAnsi = (s: string) =>
   s
     .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "")
     .replace(/\x1bP[^\x1b]*\x1b\\/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, " ")
     .replace(/\x1b[@-_]/g, "")
-    .replace(/[\x00-\x08\x0b-\x1f]/g, "");
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 
 /** Byte ring of raw output; keeps exactly the newest `max` bytes. */
 class ByteRing {

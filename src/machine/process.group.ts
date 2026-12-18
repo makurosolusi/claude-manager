@@ -25,10 +25,10 @@ const runSync: SyncRun = (argv) => {
 };
 
 /**
- * Sends `sig` to the process group `pid` leads, falling back to `pid` alone (Unix); on Windows ends the tree with
- * taskkill whatever the signal. False when the process is gone; other failures are logged.
+ * Sends `sig` to the process group `pid` leads and to nothing else (Unix); on Windows ends the tree with taskkill whatever
+ * the signal. For a leader that may be gone already: its pid could belong to another process by now. False when no such group.
  */
-export function signalGroup(pid: number, sig: NodeJS.Signals, platform: string = process.platform, run: SyncRun = runSync): boolean {
+export function signalGroupOnly(pid: number, sig: NodeJS.Signals, platform: string = process.platform, run: SyncRun = runSync): boolean {
   if (platform === "win32") {
     try {
       const r = run(taskkillArgv(pid));
@@ -45,6 +45,15 @@ export function signalGroup(pid: number, sig: NodeJS.Signals, platform: string =
       if (errCode(err) !== "ESRCH" && errCode(err) !== "EPERM") console.error(`process: ${sig} to process group ${pid} failed: ${msg(err)}`);
     }
   }
+  return false;
+}
+
+/**
+ * Sends `sig` to the process group `pid` leads, falling back to `pid` alone (Unix); on Windows ends the tree with
+ * taskkill whatever the signal. False when the process is gone; other failures are logged.
+ */
+export function signalGroup(pid: number, sig: NodeJS.Signals, platform: string = process.platform, run: SyncRun = runSync): boolean {
+  if (signalGroupOnly(pid, sig, platform, run)) return true;
   try {
     process.kill(pid, sig);
     return true;

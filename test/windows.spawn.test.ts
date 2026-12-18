@@ -5,7 +5,7 @@ import { join, resolve, win32 } from "node:path";
 import { claudeKnownDirs, claudeNames, findClaudeBin } from "../src/claude/claude.bin.ts";
 import { CHECK_TIMEOUT_EXIT, checkSpawn, runCheck } from "../src/host/job.runner.ts";
 import { LAUNCH_SCRIPT, launchSpec } from "../src/machine/launch.win.ts";
-import { hidden, ownGroup, signalGroup, taskkillArgv } from "../src/machine/process.group.ts";
+import { hidden, ownGroup, signalGroup, signalGroupOnly, taskkillArgv } from "../src/machine/process.group.ts";
 import { isWin, posixOnly } from "./test.platform.ts";
 
 // Windows spawning, run on any OS by injecting `platform` and fakes: the Claude resolver, group kill, shell checks and
@@ -100,6 +100,15 @@ describe("process groups", () => {
     expect(signalGroup(child.pid, "SIGKILL", "darwin", () => ((ran = true), { exitCode: 0, stderr: "" }))).toBe(true);
     await child.exited;
     expect(ran).toBe(false);
+    expect(child.signalCode).toBe("SIGKILL");
+  });
+
+  posixOnly("process groups and signals").test("signalGroupOnly never falls back to the pid: no group, no signal", async () => {
+    const child = Bun.spawn(["sleep", "30"]); // not detached: it leads no group of its own
+    expect(signalGroupOnly(child.pid, "SIGKILL", "darwin")).toBe(false);
+    expect(child.killed).toBe(false);
+    expect(signalGroup(child.pid, "SIGKILL", "darwin")).toBe(true); // the plain variant still reaches the pid
+    await child.exited;
     expect(child.signalCode).toBe("SIGKILL");
   });
 

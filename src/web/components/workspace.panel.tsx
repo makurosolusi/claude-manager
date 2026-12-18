@@ -13,7 +13,7 @@ import { SuggestStrip, useSuggestions } from "@/components/workspace.suggest.tsx
 import { onDiskChange } from "@/lib/workspace.badges.ts";
 import { usePreviews } from "@/lib/workspace.preview.ts";
 import type { SuggestAct } from "@/lib/workspace.suggest.ts";
-import { useShellCrashToast } from "@/lib/workspace.panel.notices.ts";
+import { useAgentInputToast, useShellCrashToast } from "@/lib/workspace.panel.notices.ts";
 import { useWorkspaceBrowser } from "@/lib/use.workspace.browser.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
@@ -64,6 +64,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
 
   usePanelShortcuts(ctl, () => void shells.create());
   useEffect(() => { if (open) setBuilt(true); }, [open]);
+  useAgentInputToast(socket, built, setToast);
   useShellCrashToast(shells.state.items, setToast, { restart: (c) => { void shells.create(c); setTab("terminal"); }, show: (id) => { shells.select(id); setTab("terminal"); } });
   // Notice: an open file that changed on disk (or met unsaved edits).
   useEffect(() => onDiskChange((path, conflict) => setToast({
