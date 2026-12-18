@@ -84,8 +84,22 @@ export function ruleOf(rule: string): { chip: string; by: string } {
   if (head === "sleep" || head === "asleep") return { chip: "Sleep mode", by: "Autopilot (sleep mode)" };
   if (head === "main" && rest === "cm-tools") return { chip: "Manager tools", by: "Built in: a manager may use its own tools" };
   if (head === "manager-change") return { chip: "Manager change", by: "A manager, through claude-manager" };
-  return { chip: rule, by: "Policy" };
+  return OTHER_RULES[head] ?? { chip: "Built-in rule", by: "claude-manager" }; // never the raw rule id
 }
+
+/** Rules recorded outside the protection matrix (tools, guards, errors), by their head. */
+const OTHER_RULES: Record<string, { chip: string; by: string }> = {
+  "secret-exec": { chip: "Secret used", by: "You: a stored secret, through secret exec" },
+  "telegram-send": { chip: "Telegram", by: "Your Telegram link" },
+  browser: { chip: "Browser", by: "The browser tool" },
+  "process-stop": { chip: "Process stop", by: "The Machine page" },
+  "app-quit": { chip: "App quit", by: "The Machine page" },
+  "hook-error": { chip: "Hook error", by: "claude-manager's hook failed; nothing was decided" },
+  worker: { chip: "Built-in guard", by: "Built in: only the manager's own session may do this" },
+  agent: { chip: "Built-in guard", by: "Built in: only you may use this channel" },
+  owner: { chip: "Built-in guard", by: "Built in: only you may do this" },
+  "unknown-tool": { chip: "Unknown tool", by: "No rule names this tool" },
+};
 
 /** Where "Open chat" goes: the manager when the call ran under one, else the session. */
 export function chatHref(r: Pick<AuditRow, "session_id" | "detail">): string | null {

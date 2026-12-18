@@ -1,0 +1,1 @@
+**Uninstall stops the host.** Removing the last install now also stops the background host, and the "What happened" rows in Logs name every rule in plain words instead of a raw id. [Open Logs](#/logs)
