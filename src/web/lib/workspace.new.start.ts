@@ -8,7 +8,7 @@ import type { AgentKey } from "./workspace.model.ts";
 // The first message of a new Workspace chat: start the chat as the resolved agent, then model, mode, message and title.
 // Apart from the screen so the failure rules (keep the agent, retry with it, plain Claude only on a click) are tested.
 
-/** Longest chat title taken from the first message (the host accepts 60). */
+/** Longest first message saved as the chat's name (the host accepts 60); a longer one is never cut. */
 export const TITLE_MAX = 60;
 
 /** `confirmNew`: the owner chose "Start another manager anyway" next to the project's live manager. */
@@ -28,8 +28,9 @@ export async function startFirstChat(rootId: string, key: AgentKey, msg: FirstMe
     if (msg.model) await d.setManagerModel(m.id, msg.model);
     if (msg.mode) await d.setPermissionMode(m.id, msg.mode);
     await d.send(m.id, msg.text, msg.images);
-    const title = msg.text.trim().replace(/\s+/g, " ").slice(0, TITLE_MAX);
-    if (title) await d.rename(m.id, title).catch((e: unknown) => console.warn(`chat title not set: ${whyOf(e)}`));
+    // Only a message that fits whole becomes the name; a longer one is left to the host's own title (prompt text with "…", or folder · day).
+    const title = msg.text.trim().replace(/\s+/g, " ");
+    if (title && title.length <= TITLE_MAX) await d.rename(m.id, title).catch((e: unknown) => console.warn(`chat title not set: ${whyOf(e)}`));
     return { ok: true, id: m.id };
   } catch (e) {
     const down = e instanceof ManagersApiError && e.startHost ? { stoppedByOwner: e.stoppedByOwner } : undefined;
