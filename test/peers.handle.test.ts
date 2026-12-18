@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { formatAddress, labelTail, parseAddress, resolveAddress, stableId, uniqueAddress } from "../src/peers/peers.handle.ts";
+import { formatAddress, formatCallAddress, labelTail, parseAddress, parseCallAddress, resolveAddress, shortAddress, stableId, uniqueAddress } from "../src/peers/peers.handle.ts";
 import type { Candidate } from "../src/peers/peers.types.ts";
 
 const c = (deviceId: string, deviceName: string, label: string): Candidate => ({ deviceId, deviceName, label });
@@ -41,4 +41,28 @@ test("uniqueAddress adds the tag only on a clash, and it resolves back", () => {
   const ua = uniqueAddress(a, [a, b, d]);
   expect(ua).toBe("air-malik:claude-smart-model#7K3Q");
   expect(resolveAddress(ua, [a, b, d])).toEqual({ ok: true, match: a });
+});
+
+test("call addresses: all three forms parse, parts are lowercased and dots become dashes", () => {
+  expect(parseCallAddress("kambing")).toEqual({ name: "kambing" });
+  expect(parseCallAddress("Kambing@Nguirim")).toEqual({ name: "kambing", project: "nguirim" });
+  expect(parseCallAddress("kambing@nguirim.air-malik")).toEqual({ name: "kambing", project: "nguirim", device: "air-malik" });
+  expect(parseCallAddress("kambing@my.proj.Air.Malik")).toEqual({ name: "kambing", project: "my", device: "proj-air-malik" });
+  expect(formatCallAddress("Kambing", "claude.manager", "Air.Malik")).toBe("kambing@claude-manager.air-malik");
+});
+
+test("call addresses: the old device:project form and junk are not call addresses", () => {
+  expect(parseCallAddress("air-malik:claude-smart-model")).toBeNull();
+  expect(parseCallAddress("a b")).toBeNull();
+  expect(parseCallAddress("@x")).toBeNull();
+  expect(parseAddress("air-malik:claude-smart-model")).not.toBeNull();
+});
+
+test("shortAddress shrinks with distance: same project, same device, another device", () => {
+  const full = { name: "kambing", project: "nguirim", device: "air-malik" };
+  expect(shortAddress(full, { project: "nguirim", device: "Air Malik" })).toBe("kambing");
+  expect(shortAddress(full, { project: "other", device: "air-malik" })).toBe("kambing@nguirim");
+  expect(shortAddress(full, { device: "air-malik" })).toBe("kambing@nguirim");
+  expect(shortAddress(full, { project: "nguirim", device: "office" })).toBe("kambing@nguirim.air-malik");
+  expect(shortAddress(full)).toBe("kambing@nguirim.air-malik");
 });

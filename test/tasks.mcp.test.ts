@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+import { HostCallError } from "../src/host/host.client.ts";
+import type { HostCall } from "../src/host/host.types.ts";
+import { requestTools } from "../src/tasks/tasks.mcp.ts";
+
+type Handler = (req: HostCall) => unknown;
+function setup(handle: Handler) {
+  const calls: HostCall[] = [];
+  const tools = requestTools({ managerId: "m1", call: async (req) => { calls.push(req); return handle(req); } });
+  const run = async (name: string, args: Record<string, unknown>) => {
+    const r = await tools.find((t) => t.name === name)!.handler(args);
+    return { error: r.isError === true, text: r.content[0]!.text };
+  };
+  return { calls, run };
+}
+const task = { id: 7, title: "Add https to example.com links" };
+
+describe("request_file", () => {
+  test("files a new task and says which T-n to put in briefs", async () => {
+    const { calls, run } = setup(() => ({ state: "filed", task }));
+    const r = await run("request_file", { ids: [3], action: "task", title: task.title, priority: 1 });
+    expect(r).toEqual({ error: false, text: expect.stringContaining("T-7") });
+    expect(r.text).toContain("task: T-7");
+    expect(calls[0]).toEqual({ verb: "tasks.file", args: { ids: [3], action: "task", by: "manager:m1", title: task.title, priority: 1 } });
+  });
+
+  test("a question or a merge passes its fields and reports the state", async () => {
+    const { calls, run } = setup((req) => (req.verb === "tasks.file" && req.args.action === "question" ? { state: "question", task: null } : { state: "merged", task }));
+    expect((await run("request_file", { ids: [1, 2], action: "question" })).text).toBe("Marked question.");
+    expect((await run("request_file", { ids: [4], action: "merge", into: 7 })).text).toContain("merged: T-7");
+    expect((calls[1] as { args: { into: number } }).args.into).toBe(7);
+  });
+
+  test("a 409 duplicate names the existing T-n and how to go on", async () => {
+    const { run } = setup(() => { throw new HostCallError('this looks like T-12 "Add https to links"; merge into it, or pass force to file a new task', 409, "conflict"); });
+    const r = await run("request_file", { ids: [3], action: "task", title: "Make https the default for links" });
+    expect(r.error).toBe(true);
+    expect(r.text).toContain("Already on the board as T-12");
+    expect(r.text).toContain('action "merge" and into: 12');
+  });
+
+  test("other host errors and a down host are tool errors saying nothing was filed", async () => {
+    expect((await setup(() => { throw new HostCallError("title must be 12-120 characters on one line", 400); }).run("request_file", { ids: [1], action: "task", title: "x" })).text)
+      .toMatch(/title must be 12-120.*Nothing was filed/);
+    const down = await setup(() => { throw new Error("ECONNREFUSED"); }).run("request_file", { ids: [1], action: "question" });
+    expect(down).toMatchObject({ error: true });
+    expect(down.text).toMatch(/not reachable.*Nothing was filed/);
+  });
+
+  test("bad arguments never reach the host", async () => {
+    const { calls, run } = setup(() => ({}));
+    expect((await run("request_file", { ids: [], action: "task" })).text).toMatch(/ids must be 1-10/);
+    expect((await run("request_file", { ids: [1.5], action: "task" })).error).toBe(true);
+    expect((await run("request_file", { ids: [1], action: "drop" })).text).toMatch(/action must be one of: task, merge, question/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("requests_pending", () => {
+  test("lists this manager's open rows with channel and age", async () => {
+    const at = Date.now() - 5 * 60_000;
+    const { calls, run } = setup(() => ({ items: [{ id: 3, channel: "telegram", text: "add https\nto links", at }] }));
+    const r = await run("requests_pending", {});
+    expect(r.text).toMatch(/^#3 \[telegram, [45] min ago\] add https to links$/);
+    expect(calls[0]).toEqual({ verb: "tasks.inbox", args: { managerId: "m1", limit: 50 } });
+  });
+
+  test("an empty inbox and a failing host are told plainly", async () => {
+    expect((await setup(() => ({ items: [] })).run("requests_pending", {})).text).toBe("No unfiled owner requests.");
+    expect((await setup(() => { throw new Error("down"); }).run("requests_pending", {})).error).toBe(true);
+  });
+});

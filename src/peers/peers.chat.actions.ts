@@ -6,6 +6,7 @@ import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./p
 import { listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
 import { allEntries, findEntries, quoted, senderLabel, type Entry } from "./peers.directory.ts";
+import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { getThread, listThreads, readThread } from "./peers.thread.ts";
@@ -15,9 +16,15 @@ import { getThread, listThreads, readThread } from "./peers.thread.ts";
 
 const show = (s: unknown, max = 100): string => cleanLine(String(s ?? ""), max);
 
+/** The address a manager is listed under: its call address as short as `deviceName` (the viewer's device) allows, else the old "device:project". */
+const listedAddress = (e: Entry, deviceName?: string): string => {
+  const c = e.callAddress ? parseCallAddress(e.callAddress) : null;
+  return c?.project && c.device ? shortAddress({ name: c.name, project: c.project, device: c.device }, deviceName ? { device: deviceName } : {}) : e.address;
+};
+
 /** One manager as a line: address, name, status, what it is on. */
-export const entryLine = (e: Entry): string =>
-  `${e.address}  ${e.name ? `"${show(e.name, 60)}"  ` : ""}${show(e.status, 20)}${e.task ? `  on: ${show(e.task)}` : ""}  [${e.handle.split("/")[0]!.slice(0, 4)}…${e.local ? " this device" : ""}]`;
+export const entryLine = (e: Entry, deviceName?: string): string =>
+  `${listedAddress(e, deviceName)}  ${e.name ? `"${show(e.name, 60)}"  ` : ""}${show(e.status, 20)}${e.task ? `  on: ${show(e.task)}` : ""}  [${e.handle.split("/")[0]!.slice(0, 4)}…${e.local ? " this device" : ""}]`;
 
 /** Devices -> projects -> managers, as last known. */
 export async function contactsText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[]): Promise<string> {
@@ -27,7 +34,7 @@ export async function contactsText(ctx: PeersCtx, db: Database, managers: readon
   return devices.map((d) => {
     const rows = all.filter((e) => e.deviceId === d.id);
     const projects = [...new Set(rows.map((e) => e.project))];
-    const body = projects.map((p) => `  ${show(p)}\n${rows.filter((e) => e.project === p).map((e) => `    ${entryLine(e)}`).join("\n")}`).join("\n");
+    const body = projects.map((p) => `  ${show(p)}\n${rows.filter((e) => e.project === p).map((e) => `    ${entryLine(e, me.name)}`).join("\n")}`).join("\n");
     return `${show(d.name, 60)} ${showId(d.id)} (${d.note})${body ? `\n${body}` : rows.length ? "" : "\n  (no directory yet: `peers find` asks for it)"}`;
   }).join("\n");
 }
@@ -38,7 +45,7 @@ export async function findText(ctx: PeersCtx, db: Database, managers: readonly L
   const me = await ensureIdentity(ctxDir(ctx));
   const hits = findEntries(allEntries(db, me, managers), query);
   const note = stale.length ? `\n(${stale.length} device(s) did not answer in time: their entries may be old)` : "";
-  return (hits.length ? hits.map(entryLine).join("\n") : `No manager matches "${show(query)}".`) + note;
+  return (hits.length ? hits.map((e) => entryLine(e, me.name)).join("\n") : `No manager matches "${show(query)}".`) + note;
 }
 
 export async function callText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, spec: string, waitMs?: number): Promise<string> {
