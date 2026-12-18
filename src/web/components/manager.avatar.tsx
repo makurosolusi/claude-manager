@@ -17,18 +17,20 @@ interface Props {
   /** Its call name: shown after the face with `name`, and the face's accessible name. */
   call?: string | null;
   size?: number;
+  /** Hover text when it says more than the call name (e.g. who runs it); the accessible name stays the call name. */
+  hint?: string;
   /** Writes the call name next to the face. */
   name?: boolean;
   className?: string;
 }
 
 /** A manager's animal on a circle of its own hue, with its call name ("kambing") when `name` is set. Plain text only: the call name may come from another device. */
-export function ManagerAvatar({ animal, call, size = 20, name = false, className }: Props) {
+export function ManagerAvatar({ animal, call, size = 20, name = false, hint, className }: Props) {
   const a = animalOf(animal);
   if (!a) return name && call ? <span className={className}>{call}</span> : null;
   const label = call ?? a.id;
   const face = (
-    <span role={name ? undefined : "img"} aria-hidden={name ? true : undefined} aria-label={name ? undefined : label} title={label} data-animal={a.id}
+    <span role={name ? undefined : "img"} aria-hidden={name ? true : undefined} aria-label={name ? undefined : label} title={hint ?? label} data-animal={a.id}
       style={{ width: size, height: size, fontSize: size * EMOJI_SCALE, backgroundColor: `hsl(${a.hue} ${SATURATION}% ${FILL_LIGHT}%)`, borderColor: `hsl(${a.hue} ${SATURATION}% ${RING_LIGHT}%)` }}
       className={cn("inline-flex flex-none items-center justify-center rounded-full border leading-none select-none", !name && className)}>{a.emoji}</span>
   );
