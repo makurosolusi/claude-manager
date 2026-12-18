@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { realPath } from "../storage/path.real.ts";
 import { GLOBAL_PROJECT } from "./notes.types.ts";
 
 // Where notes live and the one place a note path is checked: appDir()/notes/<project or _global>/..., folders 0700, files 0600.
@@ -49,7 +50,7 @@ export function confine(project: string, parts: readonly string[], opts: { creat
   if (opts.create) mkdirSync(root, { recursive: true, mode: NOTES_DIR_MODE });
   let realRoot = root;
   try {
-    realRoot = realpathSync(root);
+    realRoot = realPath(root);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`resolve ${root}: ${(err as Error).message}`, { cause: err });
   }
@@ -63,7 +64,7 @@ export function confine(project: string, parts: readonly string[], opts: { creat
   }
   let real: string;
   try {
-    real = realpathSync(cur);
+    real = realPath(cur);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return cur; // not there yet; its folders were checked above
     throw new Error(`resolve ${cur}: ${(err as Error).message}`, { cause: err });

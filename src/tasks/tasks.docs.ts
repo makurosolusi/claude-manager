@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { projectRootOf } from "../host/pins.ts";
+import { realPath } from "../storage/path.real.ts";
 import { docStatus, parseDoc, patchChecklist, type DocKind, type LinePatch } from "./tasks.docs.parse.ts";
 import { applyStep, findByExt, getTask, updateFields, upsertTask } from "./tasks.store.ts";
 import { DOC_BYTES_MAX, DOC_FILES_MAX, TASK_TITLE_MAX, type Task, type TaskStatus } from "./tasks.types.ts";
@@ -22,14 +23,14 @@ const BY = "docs";
 export function guardDocPath(root: string, rel: string): string | null {
   if (!PATH_RE.test(rel) || rel.includes("..")) return null;
   try {
-    const realRoot = realpathSync(root);
+    const realRoot = realPath(root);
     const parts = rel.split("/");
     let cur = realRoot;
     for (const p of parts) {
       cur = join(cur, p);
       if (lstatSync(cur).isSymbolicLink()) return null;
     }
-    const real = realpathSync(cur);
+    const real = realPath(cur);
     return real.startsWith(realRoot + sep) && lstatSync(real).isFile() ? real : null;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR") return null;
