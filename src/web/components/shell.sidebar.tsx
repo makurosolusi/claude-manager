@@ -2,6 +2,7 @@ import { useId } from "react";
 import { isMac } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
+import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
 import { NoticesBadge } from "@/components/notices.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -12,13 +13,15 @@ import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
+import type { NavLive } from "@/lib/nav.live.ts";
+import { useNavLive } from "@/lib/use.nav.live.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 
 const FOCUS = "focus-ring-inset";
 
-function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number }) {
+function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
@@ -33,13 +36,14 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0 }: { i
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
       {hint && !rail && <kbd aria-hidden className="ml-auto max-lg:hidden font-sans text-[11px] text-fg-subtle">{hint}</kbd>}
-      {item.badge === "needs" && <NeedsBadge className={badge} />}
+      {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
+      {item.badge === "needs" &&<NeedsBadge className={badge} />}
       {item.badge === "notices" && <NoticesBadge tick={tick} className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
     </a>
   );
   // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.
-  return rail ? <Tooltip side="right" className="w-full" content={hint ? `${item.label} (${hint})` : item.label}>{link}</Tooltip> : link;
+  return rail ? <Tooltip side="right" className="w-full" content={`${item.label}${live ? `, ${navLiveText(live)}` : ""}${hint ? ` (${hint})` : ""}`}>{link}</Tooltip> : link;
 }
 
 /** Refresh tick of the nav counts: changes when the server saw new data. */
@@ -49,6 +53,7 @@ export const navTick = (meta: SyncMeta | undefined): number => Date.parse(meta?.
 export function NavGroups({ path, range, rail, tall, tick }: { path: string; range: Range; rail?: boolean; tall?: boolean; tick?: number }) {
   const id = useId();
   const active = activeNav(path);
+  const live = useNavLive(tick ?? 0);
   return (
     <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
     <nav aria-label="Main" className="py-2">
@@ -57,7 +62,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
           <ul aria-labelledby={`${id}-${g.id}`} className="flex flex-col">
             {g.items.map((item) => (
-              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} /></li>
+              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} live={live[item.path]} /></li>
             ))}
           </ul>
         </div>

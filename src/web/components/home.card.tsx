@@ -15,6 +15,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { managerHash } from "@/lib/continue.session.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { HomeDetail } from "@/lib/home.workers.ts";
 import { ACTION_LABEL, actionsFor, stopNeedsConfirm } from "@/lib/managers.actions.ts";
@@ -59,18 +60,19 @@ export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite
   const last = activity?.last ?? detail?.last;
   const busyTypes = new Set(workers.filter((w) => w.status === "running").map((w) => w.type));
   const roster = f.team?.roster ?? [];
-  const label = hidden ? f.nickname : `${f.nickname} (${name})`;
+  const who = callNameOf(m, f.nickname); // the call name the sidebar shows, not the persona
+  const label = hidden ? who : `${who} (${name})`;
   return (
     <li className={cn("relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card p-4 text-card-foreground", workers.length > 0 && "border-tone-info-border")}>
       {workers.length > 0 && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-tone-info-fg/60 motion-safe:animate-pulse" />}
-      <BotIdentity name={f.role} manager size="lg" line={f.line} presence={presenceOf(status.key)} href={managerHash(m.id)} />
+      <BotIdentity name={f.role} manager size="lg" label={who} line={f.line} presence={presenceOf(status.key)} href={managerHash(m.id)} />
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <StatusPill status={status} pending={ctl.pending[m.id]} className="shrink-0" />
         {doing && <p className="min-w-0 text-sm">{doing}</p>}
         <ReasonLine r={reasonOf(status, health)} canWrite={canWrite} busy={busy} onAction={(x) => ctl.health(m, x)} />
       </div>
       {workers.length > 0 && (
-        <ul aria-label={`Working for ${f.nickname}`} className="flex flex-col gap-2 rounded-lg bg-muted/40 p-2">
+        <ul aria-label={`Working for ${who}`} className="flex flex-col gap-2 rounded-lg bg-muted/40 p-2">
           {workers.map((w) => (
             <li key={w.taskId} className="flex min-w-0 items-center gap-2 text-xs">
               <BotIdentity name={w.type} size="sm" presence={w.stalled ? "waiting" : w.status === "running" ? "working" : "waiting"} className="shrink-0" />
