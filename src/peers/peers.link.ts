@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
 import { deleteContact, findContact, getContact, markUnlinked, saveContact, setBlocked, type Contact } from "./peers.contacts.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
@@ -41,6 +42,31 @@ export async function unlinkDevice(ctx: PeersCtx, db: Database, text: string): P
   deleteContact(db, c.deviceId);
   markUnlinked(db, c.deviceId);
   return { contact: c, relay };
+}
+
+const cancelledKey = (inviteId: string): string => `cancelled-invite:${inviteId}`;
+
+/** Accepts a pending friend: from now on their messages are stored and their grants apply. Declining is `unlinkDevice`. */
+export function acceptDevice(db: Database, text: string): Contact {
+  const c = findContact(db, text);
+  if (c.state !== "pending") throw new CliError(`${c.name} is not waiting for an answer`, 1, "conflict");
+  saveContact(db, { ...c, state: "active" });
+  return { ...c, state: "active" };
+}
+
+/** Deletes an unused invite here. It is remembered by id so a friend who joins with it later is unlinked, not made a pending contact. */
+export function cancelInvite(db: Database, inviteId: string): void {
+  const r = db.query("DELETE FROM invites WHERE id = ? AND used_at IS NULL").run(inviteId);
+  if (r.changes === 0) throw new CliError("no open invite with this id", 1, "not_found");
+  db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, '1')").run(cancelledKey(inviteId));
+}
+
+/** True (after removing the relay link the join created) when `inviteId` was cancelled here. */
+export async function refuseCancelledJoin(ctx: PeersCtx, db: Database, from: string, inviteId: unknown): Promise<boolean> {
+  if (typeof inviteId !== "string" || db.query("SELECT 1 FROM meta WHERE key = ?").get(cancelledKey(inviteId)) === null) return false;
+  await tellRelay(ctx, "DELETE", `/links/${from}`, [200, 404]);
+  markUnlinked(db, from);
+  return true;
 }
 
 /**

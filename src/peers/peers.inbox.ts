@@ -7,6 +7,7 @@ import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { recordMessage } from "./peers.db.ts";
 import { routeMessage } from "./peers.thread.ts";
 import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
+import { refuseCancelledJoin } from "./peers.link.ts";
 import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
 import type { Envelope, Identity } from "./peers.types.ts";
 
@@ -38,7 +39,7 @@ const parse = (text: string): Record<string, unknown> | null => {
 async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
   if (envelopeTooLarge(m.ct)) return void out.dropped++; // never decrypted or stored
   const c = getContact(db, m.from);
-  if (c?.blocked) return void out.dropped++;
+  if (c?.blocked || c?.state === "pending") return void out.dropped++; // a pending friend waits for the owner's Accept: nothing is opened or stored
   const boxPub = c?.boxPub ?? (await relayDevice(ctx, m.from))?.boxPub;
   if (!boxPub) return void out.dropped++;
   let plain: string;
@@ -52,6 +53,7 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
   if (!msg) return void out.dropped++;
   if (msg.k === "joined") {
     if (c) return void out.dropped++; // already linked: a repeat
+    if (await refuseCancelledJoin(ctx, db, m.from, msg.inviteId)) return void out.dropped++;
     const r = await acceptJoined(db, me.deviceId, m.from, boxPub, msg);
     if (r.ok) out.linked.push(m.from);
     else {
