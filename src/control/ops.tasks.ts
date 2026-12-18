@@ -1,0 +1,22 @@
+import type { Field, Op } from "./control.types.ts";
+
+// Operations on the task inbox and on research and plan documents. They go through the same routes as the Tasks page.
+
+const T = "/api/tasks";
+/** Priority 0 to 3 in words, in order (tasks.types PRIORITY_LABELS). */
+const PRIORITY_WORDS: readonly string[] = ["urgent", "high", "normal", "low"];
+const text = (name: string, o: Partial<Field> = {}): Field => ({ name, type: "text", ...o });
+
+export const TASK_OPS: readonly Op[] = [
+  { id: "tasks.inbox", method: "GET", path: `${T}/inbox`, summary: "Owner requests not filed yet (file each with tasks.file)",
+    fields: [text("manager", { hint: "id" }), text("project", { hint: "key" }), { name: "limit", type: "int" }] },
+  { id: "tasks.file", method: "POST", path: `${T}/inbox/file`, summary: "File inbox requests: a new task, a merge into an open task, a question, or drop",
+    fields: [{ name: "row", type: "int", required: true }, text("action", { required: true, values: ["new", "merge", "question", "drop"] }), text("title"), text("body"),
+      { name: "into", type: "int" }, text("priority", { values: PRIORITY_WORDS }), { name: "force", type: "bool" }],
+    // "new" reads better than the route's "task" next to merge and question; priority goes as its number.
+    body: ({ row, action, priority, ...rest }) => ({ ...rest, action: action === "new" ? "task" : action, ids: [row], ...(priority === undefined ? {} : { priority: PRIORITY_WORDS.indexOf(priority as string) }) }) },
+  { id: "tasks.doc-new", method: "POST", path: `${T}/docs`, summary: "Create a research or plan file under docs/ and its board card",
+    fields: [text("cwd", { required: true, hint: "dir" }), text("kind", { required: true, values: ["research", "plan"] }), text("title", { required: true })] },
+  { id: "tasks.promote", method: "POST", path: `${T}/:id/promote`, summary: "Turn a research card into a plan file", body: () => ({}) },
+  { id: "tasks.close", method: "POST", path: `${T}/:id/close`, summary: "Close a research or plan card with a reason", fields: [text("reason", { required: true })] },
+];

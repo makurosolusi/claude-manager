@@ -11,7 +11,7 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { allChips, chipCapacity, CHIP_COLUMNS_GUESS, CHIP_GAP_PX, CHIP_MIN_PX, gridColumns, inlineChips, outcomeLine, splitChips, toggleLabel, turnEntries } from "@/lib/activity.strip.ts";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
-import { personaFor } from "@/lib/workspace.persona.ts";
+import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
@@ -60,7 +60,7 @@ export function TeamStrip(p: TeamStripProps) {
         {p.live && (
           <span className="flex min-w-0 items-center gap-2">
             <SpeakerFace speaker={p.speaker} size={22} mood={p.mood} />
-            <span className="truncate font-medium">{p.speaker.nickname}<span className="font-normal text-muted-foreground"> · {p.label}</span></span>
+            <span className="truncate font-medium">{speakerName(p.speaker)}<span className="font-normal text-muted-foreground"> · {p.label}</span></span>
           </span>
         )}
         {chips.length > 0 && (

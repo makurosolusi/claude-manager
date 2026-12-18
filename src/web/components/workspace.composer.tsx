@@ -63,14 +63,16 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
-  onSend: (text: string, images: { id: string; name?: string }[]) => void | Promise<boolean>;
+  onSend: (text: string, images: { id: string; name?: string }[], question?: boolean) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: { id: string; name?: string }[]) => void | Promise<boolean>;
+  onSendNow?: (text: string, images: { id: string; name?: string }[], question?: boolean) => void | Promise<boolean>;
+  /** Offers the "Question only" toggle: the message is a question, so the host does not file it as a task request. Off by default. */
+  allowQuestion?: boolean;
   /** `/clear`. */
   onNewChat: () => void;
   meta: ChatMeta;
@@ -99,7 +101,8 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft }: Props) {
+export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
+  const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   const draft = useChatDraft(draftKey, text, attach);
   const [dismissed, setDismissed] = useState(false);
@@ -162,7 +165,8 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })));
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })), allowQuestion && question);
+    setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
     void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); }, () => undefined);
@@ -238,6 +242,11 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
             </div>
           </Popover>
           {chips}
+          {allowQuestion && (
+            <Tooltip side="top" content="Only asking: this message is not filed as a task">
+              <button type="button" aria-pressed={question} onClick={() => setQuestion((q) => !q)} className={`inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 ${question ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}>Question only</button>
+            </Tooltip>
+          )}
           <div className="ml-auto flex items-center gap-1">
             {working && canSend && onSendNow && (
               <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">

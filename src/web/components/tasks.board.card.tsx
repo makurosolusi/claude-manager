@@ -1,8 +1,10 @@
 import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtRelative, fmtUsd } from "@/lib/format.ts";
+import { kindLabel, planProgress } from "@/lib/tasks.docs.ts";
 import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 
@@ -30,10 +32,11 @@ interface Props {
 /** A board card: a large link to the task with its assignee, role, priority, flags and usage; draggable to move it. */
 export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) {
   const usage = usageText(t);
+  const prog = planProgress(t);
   return (
     <a href={href} data-task-id={t.id} tabIndex={tabbable ? 0 : -1} draggable={draggable} onFocus={onFocus}
       onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
-      aria-label={`${taskRef(t.id)} ${t.title}, ${STATUS_LABEL[t.status]}, ${PRIORITY_LABELS[t.priority]} priority${t.assigneeName ? `, ${t.assigneeName}` : ""}`}
+      aria-label={`${taskRef(t.id)} ${t.title}, ${[kindLabel(t), prog && `${prog.text} steps done`, STATUS_LABEL[t.status], `${PRIORITY_LABELS[t.priority]} priority`, t.assigneeName].filter(Boolean).join(", ")}`}
       aria-roledescription={draggable ? "movable task" : undefined}
       className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
@@ -43,6 +46,9 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
         <span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
       </span>
       <span className="font-medium break-words">{t.title}</span>
+      {(t.kind || t.parentId != null) && <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><KindChip t={t} /><ParentChip t={t} /></span>}
+      <OwnerQuote t={t} />
+      <PlanProgress t={t} />
       {(t.assigneeName || t.assigneeRole) && (
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <AgentAvatar role={t.assigneeRole ?? t.assigneeName ?? ""} size={20} decorative />
@@ -57,10 +63,10 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
         </span>
       )}
       {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words">{t.why}</span></span>}
-      {(usage || t.subtasks > 0) && (
+      {(usage || (t.subtasks > 0 && !prog)) && (
         <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
           {usage && <span>{usage}</span>}
-          {t.subtasks > 0 && <span>{t.subtasks} subtask{t.subtasks === 1 ? "" : "s"}</span>}
+          {t.subtasks > 0 && !prog && <span>{t.subtasks} subtask{t.subtasks === 1 ? "" : "s"}</span>}
         </span>
       )}
     </a>

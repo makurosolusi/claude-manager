@@ -15,7 +15,10 @@ export const personaFor = (name: string, from: readonly PoolAgent[] | Kind = [])
   personaOf(name, typeof from === "string" || from === undefined ? from : kindOf(from.find((x) => x.name === name)));
 
 /** Who answers a chat: the face role, the nickname and where it sits ("Manager · Default"). Plain Claude is just "Claude". `icon` is a division manager's own face (`bot:<id>:<colour>`). */
-export interface Speaker { role: string; nickname: string; title: string; team?: string; manager: boolean; icon?: string | null }
+export interface Speaker { role: string; nickname: string; title: string; team?: string; manager: boolean; icon?: string | null; /** The manager's call name and animal id (host-assigned), when it has them. */ call?: string; animal?: string }
+
+/** How the activity panel names the speaker: its call name ("kambing"), else its persona's nickname. */
+export const speakerName = (s: Pick<Speaker, "nickname" | "call">): string => s.call ?? s.nickname;
 
 export const CLAUDE_SPEAKER: Speaker = { role: "claude", nickname: "Claude", title: "Claude", manager: false };
 

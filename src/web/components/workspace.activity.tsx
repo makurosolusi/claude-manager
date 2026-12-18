@@ -3,7 +3,7 @@ import { ENDED } from "@/components/activity.outcome.tsx";
 import { TeamStrip, type TeamStripProps } from "@/components/activity.team.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
-import type { Speaker } from "@/lib/workspace.persona.ts";
+import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
 
 /** DOM id of a delegation card, so the strip can jump to it. */
@@ -84,7 +84,7 @@ export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, 
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
-          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
+          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speakerName(speaker)}<span className="font-normal text-muted-foreground"> · {label}</span></span>
           <StripChips bots={bots} onOpenWorker={onOpenWorker} />
         </>
       ) : (

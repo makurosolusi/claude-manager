@@ -34,6 +34,12 @@ The top bar holds the breadcrumb and, on analytics pages, the time range. **⌘K
 
 The browser tab shows agent activity: while agents work, the favicon animates (a spinning ring, about 4 frames a second, slower in a background tab) and the title reads `(3) working · claude-manager`; when an approval, a question or an error waits for you, the favicon gets an amber (approval, question) or red (error) dot with the count and the title reads `! Needs you · claude-manager`. With reduced motion the icon stays still. Unknown routes show a 404 page. Polls pause while the tab is hidden, and the inbox is shared between tabs.
 
+## The Work board
+
+The **Tasks** tab of the Workspace is a board with a column per stage. **Inbox** sits above it: your requests that no manager has filed yet, each with its words, where it came from (chat or Telegram) and how long ago, and the buttons **File** (edit the one-line title first), **Merge into…** an open task and **Just a question**. A request that repeats an open task is refused with its T-number; **File anyway** files it as a new one. A filed request is a card of kind **Request** that quotes your words.
+
+Research and plans are files in the project (`docs/research/` and `docs/plans/`) shown as cards. **New task** in the tab also makes a **Research** or a **Plan**. A plan card shows its progress ("3/7" with a bar) and each step is its own task linked to the plan (the card names its **Plan** or **Research** above it). In the drawer, an open research has **Promote to plan** and every open research or plan has **Close…**, which asks for a reason.
+
 ## Colours
 
 Colours carry meaning. Opus is blue, sonnet is orange, haiku is teal and fable is plum. Each role has its own colour and icon: preset roles are solid badges, while custom roles (person icon) and external agents such as `general-purpose`, `Explore` or `fork` (bot icon) are outlined. The Kind column in By role says which is which (preset, custom or external). Status, cache hit rate, context level and stop reason have colours too.

@@ -6,21 +6,20 @@ import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { projectKeyOf } from "../host/pins.ts";
-import { CliError } from "../cli.error.ts";
-import { isPrivacy, maskDeep, pathFilter, pathOfId } from "./privacy.state.ts";
+import { isPrivacy, maskDeep, pathFilter } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 import { withTaskCost } from "./tasks.cost.ts";
 import type { TaskPage } from "../tasks/tasks.types.ts";
+import { cwdOf, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, str } from "./tasks.api.write.ts";
 
-// /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics,
-// /:id; POST create, /:id/priority, /:id/status, /:id/comments. The host validates lengths; this boundary checks shapes only.
+// /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /inbox,
+// /:id; POST create, /:id/priority, /:id/status, /:id/comments, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
 const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments))?$/;
-const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
-const ID_MAX = 128;
 /** Analytics window when `since` is not given: 30 days. */
 const ANALYTICS_DEFAULT_MS = 30 * 24 * 60 * 60 * 1000;
 const PRIORITIES: readonly number[] = [0, 1, 2, 3];
@@ -30,10 +29,7 @@ export type TasksHostCaller = (req: { verb: string; args: unknown }) => Promise<
 export const defaultTasksCall: TasksHostCaller = (req) => hostCall(req as HostCall);
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
-const fail = (error: string) => Response.json({ error }, { status: BAD_REQUEST });
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const uint = (v: string | null) => (v === null || v === "" ? undefined : /^\d+$/.test(v) ? Number(v) : NaN);
-const str = (v: unknown, max = ID_MAX): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 
 /** Host errors as HTTP: its own status passes through, host down is 503 + start-host. Anything else is a bug and rethrows. */
 function hostFailure(err: unknown): Response {
@@ -79,6 +75,7 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
     if (Number.isNaN(since)) return fail("since must be epoch milliseconds");
     return { verb: "tasks.analytics", args: { since, project: projectParam(q.get("project")) } };
   }
+  if (path === INBOX) return inboxArgs(q, projectParam(q.get("project")));
   const m = ITEM.exec(path);
   if (!m) return Response.json({ error: "not found" }, { status: NOT_FOUND });
   const historyBefore = uint(q.get("historyBefore"));
@@ -99,14 +96,9 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
     return { verb: "tasks.status", args: { id, status: b.status, from: b.from, by } };
   }
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
-  if (!str(b.cwd, 4096)) return fail("cwd is required");
-  let cwd: string;
-  try {
-    cwd = pathOfId(b.cwd); // a privacy-masked root id names a real folder only here
-  } catch (err) {
-    if (err instanceof CliError) return fail(err.message);
-    throw err;
-  }
+  if (isDocWrite(path)) return inboxWritePlan(path, body, by);
+  const cwd = cwdOf(b.cwd);
+  if (cwd instanceof Response) return cwd;
   if (b.managerId !== undefined && !isSafeSessionId(b.managerId)) return fail("managerId: expected a manager id");
   if (!str(b.title, 100_000)) return fail("title: expected a non-empty string");
   if (b.body !== undefined && typeof b.body !== "string") return fail("body: expected a string");
@@ -117,7 +109,7 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
 
 /** The module, with the host caller injectable for tests. */
 export function makeTasksModule(call: TasksHostCaller): ApiModule {
-  const isWritePath = (p: string) => WRITE.test(clean(p));
+  const isWritePath = (p: string) => WRITE.test(clean(p)) || isDocWrite(clean(p));
   return {
     matches: (p) => clean(p) === BASE || clean(p).startsWith(`${BASE}/`),
     isWrite: (method, p) => method === "POST" && isWritePath(p),

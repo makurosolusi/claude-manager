@@ -30,6 +30,8 @@ export interface ChatLine {
   terminal?: true; bots?: string[];
   /** The main agent of the chat when a manager runs it (`manager`, `<division>-manager`); absent for plain Claude. */
   agent?: string;
+  /** The manager's call name and animal id, shown as its face in the row. */
+  call?: string; animal?: string;
 }
 export interface ProjectNode {
   root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
@@ -105,6 +107,7 @@ function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: read
   const lines = [...chats.map((m): ChatLine => ({
     id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt, created: m.createdAt,
     unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
+    ...(m.callName && m.animal ? { call: m.callName, animal: m.animal } : {}),
   })), ...terms.map(terminalLine)].sort(chatSorter(i.doc.chatOrder[r.id]));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);

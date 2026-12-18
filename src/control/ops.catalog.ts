@@ -3,10 +3,11 @@ import { CORE_OPS } from "./ops.core.ts";
 import { MANAGER_OPS } from "./ops.managers.ts";
 import { PRESET_OPS } from "./ops.presets.ts";
 import { SYSTEM_OPS } from "./ops.system.ts";
+import { TASK_OPS } from "./ops.tasks.ts";
 
 // Every API route has an operation, another command that does it, or an exemption with its reason (control.parity.test.ts).
 
-export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS];
+export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS];
 export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === id);
 
 /** A write another command already does, with that command's own rules. */
@@ -87,7 +88,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/peers/open", reason: "dashboard only: the owner's Call on the Contacts page opens a thread as a person; a manager opens one with its peer_open tool, and no command can tell which manager runs it" },
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
-  { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; the manager creates its own tasks with TaskCreate, which the host mirrors" },
+  { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; a manager files the owner's requests with request_file or `app change tasks.file`, and its own tasks go through TaskCreate, which the host mirrors" },
   { method: "POST", path: "/api/tasks/:id/priority", reason: "dashboard only: the owner's own priority change on the Tasks page, sent to the manager as a note; the manager sets priority through TaskCreate/TaskUpdate" },
   { method: "POST", path: "/api/tasks/:id/status", reason: "dashboard only: the owner's own board move (drag or Alt+arrow), recorded as the owner and sent to the manager as a note; the manager moves its tasks through TaskUpdate and its workers' runs" },
   { method: "POST", path: "/api/managers/:id/shells/:taskId/stop", reason: "dashboard only: the owner's Stop on a background shell drawer ends that one command (the session keeps running); a manager stops its own shell with TaskStop" },
