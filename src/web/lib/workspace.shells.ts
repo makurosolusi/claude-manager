@@ -108,5 +108,10 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try { await apiJson("DELETE", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`); await reload(); }
     catch (e) { setError(`Couldn't close the terminal. ${whyFailed(e)}`); }
   };
-  return { state, error, create, close, select: (id: string) => dispatch({ type: "select", id }) };
+  /** Gives a shell a new name (1-40 characters, unique in the project); resolves to the reason when refused, else null. */
+  const rename = async (id: string, title: string): Promise<string | null> => {
+    try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { title } }); await reload(); return null; }
+    catch (e) { return whyFailed(e); }
+  };
+  return { state, error, create, close, rename, select: (id: string) => dispatch({ type: "select", id }) };
 }
