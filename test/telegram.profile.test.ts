@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mutateGlobal, readGlobal, suggestGlobal } from "../src/brain/brain.global.store.ts";
 import { addNote } from "../src/brain/brain.memory.ts";
+import { PROFILE_DIGEST_MS } from "../src/brain/brain.memory.types.ts";
 import { candidatesView } from "../src/brain/brain.profile.ts";
 import type { CallbackAction, CallbackGrant } from "../src/telegram/telegram.contracts.ts";
 import { createProfile, PROFILE_PUSH_PER_CHECK, proposalText } from "../src/telegram/telegram.profile.ts";
@@ -47,6 +48,17 @@ describe("telegram profile: proposals are pushed", () => {
     expect(s.screens.announce()).toBe(PROFILE_PUSH_PER_CHECK);
     expect(s.screens.announce()).toBe(2);
     expect(s.screens.announce()).toBe(0);
+  });
+
+  test("one digest line a week names the waiting and the recently expired proposals; it is not counted as a proposal", async () => {
+    await propose("Keep answers short");
+    await mutateGlobal((b) => void (b.expired = [{ id: "g9", text: "Prefer tabs", scope: "global", pinned: false, createdAt: "2026-11-01T00:00:00.000Z", source: { by: MGR }, uses: 0, expiredAt: "2026-11-30T00:00:00.000Z" }]));
+    const s = setup();
+    expect(s.screens.announce()).toBe(1);
+    const digest = s.pushed.filter((p) => p.kind === "summary");
+    expect(digest).toEqual([{ kind: "summary", urgent: false, dedupe: `profile-digest:${Math.floor(NOW / PROFILE_DIGEST_MS)}`, text: "Suggested notes for every project this week: 1 expired undecided, 1 waiting. None of them blocks work." }]);
+    s.screens.announce();
+    expect(s.pushed.filter((p) => p.kind === "summary")).toHaveLength(1);
   });
 
   test("a failing push is logged and swallowed: the check never throws", async () => {

@@ -6,7 +6,8 @@ import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
-import { approvalOf, profileRefusal } from "./brain.profile.ts";
+import { approvalOf, expireCandidates, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
+import { cachedLookup } from "./brain.provenance.ts";
 import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
 import { emptyGlobal, GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
@@ -56,7 +57,8 @@ function readRaw(): { brain: GlobalBrain; etag: string } {
   if (text === null) return { brain: emptyGlobal(), etag: brainEtag("") };
   const v = parse<Partial<GlobalBrain>>(globalFile(), text);
   if (v?.version !== 1) throw new Error(`unsupported global brain version in ${globalFile()}: ${JSON.stringify(v?.version)}`);
-  return { brain: { version: 1, seq: Number(v.seq) || 0, items: Array.isArray(v.items) ? v.items : [], candidates: Array.isArray(v.candidates) ? v.candidates : [], archived: Array.isArray(v.archived) ? v.archived : [] }, etag: brainEtag(text) };
+  const list = (x: unknown): MemoryItem[] => (Array.isArray(x) ? x : []);
+  return { brain: { version: 1, seq: Number(v.seq) || 0, items: list(v.items), candidates: list(v.candidates), archived: list(v.archived), expired: list(v.expired) }, etag: brainEtag(text) };
 }
 
 /** Global usage; missing = none. */
@@ -65,9 +67,15 @@ export const readGlobalUsage = (): UsageMap => {
   return text === null ? {} : parse<UsageMap>(globalUsageFile(), text);
 };
 
-/** The global brain with each note's use count overlaid, and the etag of `_global.json` (usage never changes it). */
-export function readGlobal(): { brain: GlobalBrain; etag: string } {
+/**
+ * The global brain with each note's use count overlaid, and the etag of `_global.json` (usage never changes it). Legacy
+ * notes found in the owner's words read as owner-approved; with `now`, candidates past their TTL read as expired. Both
+ * are stored by the next write.
+ */
+export function readGlobal(now?: Date): { brain: GlobalBrain; etag: string } {
   const r = readRaw();
+  upgradeLegacy(r.brain, cachedLookup, (now ?? new Date()).toISOString());
+  if (now) expireCandidates(r.brain, now);
   const usage = readGlobalUsage();
   for (const i of r.brain.items) Object.assign(i, { approval: approvalOf(i), uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
   return r;
@@ -90,6 +98,7 @@ export function mutateGlobal<T>(fn: (b: GlobalBrain) => T, etag?: string): Promi
   return withMemoryLock(() => {
     const cur = readRaw();
     if (etag !== undefined && etag !== cur.etag) throw new CliError("global brain changed since it was read; reload and try again", BRAIN_STALE_CODE, "conflict");
+    upgradeLegacy(cur.brain, cachedLookup, new Date().toISOString());
     const result = fn(cur.brain);
     writeAtomic(globalFile(), cur.brain);
     return { result, etag: readRaw().etag };

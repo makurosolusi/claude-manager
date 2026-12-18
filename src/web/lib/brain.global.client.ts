@@ -9,6 +9,8 @@ const enc = encodeURIComponent;
 export interface GlobalView {
   items: MemoryItem[];
   candidates: MemoryItem[];
+  /** Suggestions that expired undecided (newest last). */
+  expired?: MemoryItem[];
   etag: string;
   budget?: BudgetUse;
 }

@@ -3,7 +3,8 @@ import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
 import { findRecord } from "../verify/verify.store.ts";
-import { approve, confirm, propose, type ApprovalVia } from "./brain.profile.ts";
+import { approve, checkProposal, confirm, conflictsOf, expireCandidates, ownerWordsApproval, propose, type ApprovalVia, type ProposeOpts } from "./brain.profile.ts";
+import { freshLookup } from "./brain.provenance.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { normalizeText } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
@@ -129,6 +130,32 @@ export interface AddResult {
 const result = (item: MemoryItem, merged: boolean, rolled: { id: string }[], fresh: (id: string) => boolean): AddResult =>
   ({ item, merged, saved: savedLine(rolled.filter((r) => !fresh(r.id)).length, rolled.some((r) => r.id === item.id)) });
 
+/**
+ * A non-owner's global add or edit. Evidence found in the owner's own words (brain.provenance.ts) activates the note at
+ * once, approved via "owner-words"; what it replaces is archived and what it may contradict is listed on it, never a
+ * block. Otherwise it is a candidate, which never blocks work and expires quietly.
+ */
+async function proposeOrActivate(text: string, source: MemorySource, now: string, o: ProposeOpts, etag?: string): Promise<AddResult> {
+  const ref = o.evidence ? freshLookup()(o.evidence) : null; // read before the lock: the inbox and rule files are not ours
+  return (await mutateGlobal((b): AddResult => {
+    if (o.replaces) findIn(b.items, o.replaces);
+    expireCandidates(b, new Date(now));
+    if (!ref) {
+      const r = propose(b, text, source, now, o);
+      return { item: r.item, merged: r.merged, saved: "pending the owner's approval", ...(r.merged ? {} : { pending: true as const }) };
+    }
+    const evidence = checkProposal(text, o.evidence);
+    const old = o.replaces ? archiveGlobal(b, [o.replaces])[0] : undefined;
+    const p = addTo(b, text, source, now, old?.pinned, false);
+    for (const m of b.items.filter((i) => p.made.includes(i.id))) {
+      Object.assign(m, { approval: ownerWordsApproval(ref, now), ...(evidence ? { evidence } : {}), ...(old ? { replaces: old.id } : {}) });
+      const hits = conflictsOf(b, m);
+      if (hits.length) m.conflicts = hits;
+    }
+    return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), ...(p.merged ? {} : { saved: `active: the evidence is the owner's own words (${ref})` }) };
+  }, etag)).result;
+}
+
 /** `addNote` plus the way back. */
 async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
   const inp = raw.why?.trim() ? { ...raw, text: `${raw.text}: why ${raw.why.trim()}` } : raw;
@@ -136,10 +163,7 @@ async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<u
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
     const source = { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) };
-    if (inp.actor !== "owner") { // never active: the owner approves it first
-      const r = (await mutateGlobal((b) => propose(b, inp.text, source, now, { evidence: inp.evidence }), inp.etag)).result;
-      return { item: r.item, merged: r.merged, saved: "pending the owner's approval", ...(r.merged ? {} : { pending: true as const }), undo: async () => undefined };
-    }
+    if (inp.actor !== "owner") return { ...(await proposeOrActivate(inp.text, source, now, { evidence: inp.evidence }, inp.etag)), undo: async () => undefined };
     const p = (await mutateGlobal((b) => {
       const placed = addTo(b, inp.text, source, now, inp.pinned);
       approve(b, placed.made, inp.via ?? "cli", now);
@@ -173,13 +197,15 @@ export async function addNote(inp: AddInput): Promise<AddResult> {
   return res;
 }
 
-/** Changes the text of a note; a text another note already has archives this one and returns that one. */
-export async function editNote(scope: MemoryScope, id: string, text: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+/**
+ * Changes the text of a note; a text another note already has archives this one and returns that one. A manager's global
+ * edit replaces the note at once when `evidence` is the owner's own words, else it is a proposal.
+ */
+export async function editNote(scope: MemoryScope, id: string, text: string, actor: Actor, key?: string, now = new Date(), etag?: string, evidence?: string): Promise<MemoryItem> {
   if (scope === "global") {
+    if (actor !== "owner") return (await proposeOrActivate(text, { by: actor }, now.toISOString(), { replaces: id, ...(evidence ? { evidence } : {}) }, etag)).item;
     return (await mutateGlobal((b) => {
       const n = b.items[findIn(b.items, id)]!;
-      // A manager's edit is a proposal that replaces the note once the owner approves it.
-      if (actor !== "owner") return propose(b, text, { by: actor }, now.toISOString(), { replaces: id }).item;
       const pieces = piecesOf(text, b.items.filter((i) => i.id !== id));
       if (pieces.length === 1 && pieces[0]!.dup && !n.pinned) {
         archiveGlobal(b, [id]);

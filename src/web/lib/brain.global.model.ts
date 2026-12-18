@@ -3,6 +3,7 @@ import { fmtProject } from "@/lib/format.ts";
 
 export const GLOBAL_EMPTY_TEXT = "No global notes yet. Add a rule that should apply to every project.";
 export const SUGGESTED_TITLE = "Suggested for all projects";
+export const DIGEST_TITLE = "This week's digest";
 
 /** "Global 620/1000 · Project 1400/1600", plus how many notes wait in the archive. */
 export function budgetLine(b: BudgetUse): string {
@@ -11,15 +12,19 @@ export function budgetLine(b: BudgetUse): string {
   return archived ? `${base} · ${archived} in the archive` : base;
 }
 
-const VIA_TEXT = { dashboard: "dashboard", telegram: "Telegram", cli: "terminal", migration: "" } as const;
+const VIA_TEXT = { dashboard: "dashboard", telegram: "Telegram", cli: "terminal", migration: "", "owner-words": "" } as const;
 
 /** True for a note written before approval existed and never confirmed ("unverified"); the API always stamps `approval`, so a missing one reads the same. */
 export const isUnverified = (i: MemoryItem): boolean => (i.approval?.by ?? "legacy") === "legacy";
 
-/** "Approved by you on 2026-11-29 via Telegram", or "Unverified: not confirmed by you" for a legacy note. */
+/**
+ * "From your words · inbox#30" for a note found in the owner's own words, "Approved by you on 2026-11-29 via Telegram",
+ * or "Unverified: not confirmed by you" for a legacy note.
+ */
 export function approverText(i: MemoryItem): string {
   const a = i.approval;
   if (!a || isUnverified(i)) return "Unverified: not confirmed by you";
+  if (a.via === "owner-words") return `From your words · ${a.source ?? "your messages"}`;
   const via = VIA_TEXT[a.via];
   return `Approved by you on ${a.at.slice(0, 10)}${via ? ` via ${via}` : ""}`;
 }

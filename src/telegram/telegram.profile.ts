@@ -1,13 +1,13 @@
 import { readGlobal } from "../brain/brain.global.store.ts";
 import { confirmNote, decideCandidate, editNote, removeNote } from "../brain/brain.memory.ts";
-import type { MemoryItem } from "../brain/brain.memory.types.ts";
+import { digestLine, PROFILE_DIGEST_MS, recentlyExpired, type MemoryItem } from "../brain/brain.memory.types.ts";
 import { candidatesView } from "../brain/brain.profile.ts";
 import { CliError } from "../cli.error.ts";
 import type { CallbackGrant, TelegramCallbacks } from "./telegram.contracts.ts";
 import type { Clock, OutItem } from "./telegram.types.ts";
 
 // The owner's global notes on Telegram: a push for every pending proposal (a manager's or the summarizer's) with
-// Approve / Reject, and `/memory` to list, forget, edit and confirm notes. Owner-only: the paired owner's chat is the only
+// Approve / Reject, one digest line a week (waiting and expired proposals), and `/memory` to list, forget, edit and confirm notes. Owner-only: the paired owner's chat is the only
 // way in, and the outbox masks secrets in everything that leaves.
 
 /** A proposal's buttons work this long; after that the proposal stays in `/memory` and on the dashboard. */
@@ -31,7 +31,7 @@ export interface ProfileDeps {
 }
 
 export interface ProfileScreens {
-  /** Pushes the proposals not yet announced (best effort); returns how many were queued. */
+  /** Pushes the proposals not yet announced and the weekly digest line (best effort); returns how many proposals were queued. */
   announce(): number;
   /** The `/memory` command; returns the reply. */
   command(arg: string): Promise<string>;
@@ -68,6 +68,7 @@ function listText(): string {
 /** Creates the owner-notes screens. */
 export function createProfile(d: ProfileDeps): ProfileScreens {
   const announced = new Set<string>();
+  let digestWeek = -1;
   const when = () => new Date(d.now());
   const button = (text: string, action: "profile.approve" | "profile.reject", id: string) => ({ text, callback_data: d.issue(action, id, PROFILE_ASK_TTL_MS) });
 
@@ -76,7 +77,7 @@ export function createProfile(d: ProfileDeps): ProfileScreens {
       if (!d.ready()) return 0;
       let queued = 0;
       try {
-        const { brain } = readGlobal();
+        const { brain } = readGlobal(when());
         const view = candidatesView(brain);
         for (const c of view) {
           if (queued >= PROFILE_PUSH_PER_CHECK) break;
@@ -84,6 +85,12 @@ export function createProfile(d: ProfileDeps): ProfileScreens {
           announced.add(c.id); // a push the outbox drops (duplicate, full) is not retried: the proposal stays in /memory
           const ok = d.push({ kind: "approvals", urgent: true, dedupe: `profile:${c.id}`, text: proposalText(c, [...brain.items, ...view]), buttons: [[button("Approve", "profile.approve", c.id), button("Reject", "profile.reject", c.id)]] });
           if (ok) queued++;
+        }
+        const week = Math.floor(d.now() / PROFILE_DIGEST_MS);
+        const digest = digestLine(view.length, recentlyExpired(brain.expired, d.now()).length);
+        if (digest && week !== digestWeek) { // once a week, not counted as a proposal; the outbox dedupe keeps a restart from sending it twice
+          digestWeek = week;
+          d.push({ kind: "summary", urgent: false, dedupe: `profile-digest:${week}`, text: digest });
         }
       } catch (err) {
         d.log(`telegram: owner note proposals were not announced: ${err instanceof Error ? err.message : String(err)}`);

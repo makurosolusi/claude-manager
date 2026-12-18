@@ -29,10 +29,10 @@ const keyOk = (k: unknown): k is string => typeof k === "string" && BRAIN_KEY_RE
 /** GET: notes, candidates and the etag; with `?key=` also that project's budget use. */
 function read(url: URL): Response {
   if (clean(url.pathname) !== BASE) return Response.json({ error: "no such route" }, { status: 404 });
-  const { brain, etag } = readGlobal();
+  const { brain, etag } = readGlobal(new Date());
   const key = url.searchParams.get("key");
   if (key !== null && !keyOk(key)) return bad("key: expected a project brain key");
-  return Response.json({ items: brain.items, candidates: candidatesView(brain), etag, ...(key ? { budget: budgetUse(readBrain(key)) } : {}) });
+  return Response.json({ items: brain.items, candidates: candidatesView(brain), expired: brain.expired ?? [], etag, ...(key ? { budget: budgetUse(readBrain(key)) } : {}) });
 }
 
 /** One validated write; a 400 Response for bad input. */
