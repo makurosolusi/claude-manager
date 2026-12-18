@@ -43,6 +43,9 @@ export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: t
 export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine));
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 
+/** Why the invite, join, block, unlink and hide buttons are off on a paired phone (shown as their tooltip). */
+export const PHONE_MANAGE_HINT = "Inviting and unlinking work on your computer for now.";
+
 /** "online", "seen 5m ago" or "not seen yet". */
 export function presenceText(c: Pick<PeerContact, "online" | "lastSeen">, now: number): string {
   if (c.online) return "Online";

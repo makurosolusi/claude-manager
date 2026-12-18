@@ -7,6 +7,7 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { markActor } from "../src/server/access.guard.ts";
+import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
 import { call, h, LAN, LAN_SESSION, PORT, req, TOKEN } from "./managers.api.fixture.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
@@ -83,6 +84,48 @@ describe("not the owner's computer", () => {
     expect((await call(req("POST", "/api/peers/block", { device: otherId }, foreign))).status).toBe(403);
     expect((await call(req("POST", "/api/peers/post", { thread: "X", text: "x" }, foreign))).status).toBe(403);
     expect(getContact(mine.db, otherId)?.blocked).toBe(false);
+  });
+});
+
+describe("the owner away from this computer", () => {
+  const TUNNEL = "localhost:5858"; // test-only: the laptop's end of an ssh tunnel
+  const lanHeaders = (cookie: string, extra: Record<string, string> = {}) => ({ host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}`, cookie, ...extra });
+
+  test("a registered ssh tunnel reads and writes", async () => {
+    const { otherId } = await linkedPair();
+    const read = await call(req("GET", "/api/peers", undefined, { ...T, host: TUNNEL }));
+    expect(read.status).toBe(200);
+    expect(read.body.contacts).toHaveLength(1);
+    const block = await call(req("POST", "/api/peers/block", { device: otherId }, { host: TUNNEL, origin: `http://${TUNNEL}` }));
+    expect(block.status).toBe(200);
+    expect(getContact(mine.db, otherId)?.blocked).toBe(true);
+  });
+
+  test("a paired device reads and chats, but invite, join, block, unblock, unlink and hide are phone_not_allowed", async () => {
+    const { otherId } = await linkedPair();
+    const { code } = await pairCode();
+    const paired = await pair(code, "Phone", "192.168.1.30");
+    if (!paired.ok) throw new Error(paired.error);
+    const cookie = `${DEVICE_COOKIE}=${paired.token}`;
+    const lan = (method: string, path: string, body?: unknown) => call(req(method, path, body, lanHeaders(cookie, method === "GET" ? T : {})), LAN_SESSION, LAN);
+    expect((await lan("GET", "/api/peers")).status).toBe(200);
+    expect((await lan("GET", "/api/peers/threads")).status).toBe(200);
+    expect((await lan("POST", "/api/peers/refresh")).status).not.toBe(403);
+    for (const verb of ["invite", "join", "block", "unblock", "unlink", "hide"]) {
+      const r = await lan("POST", `/api/peers/${verb}`, { device: otherId, link: "x", projects: [] });
+      expect(r).toMatchObject({ status: 403, body: { code: "phone_not_allowed", error: "Inviting and unlinking work on your computer for now." } });
+    }
+    expect(getContact(mine.db, otherId)).toMatchObject({ blocked: false });
+  });
+
+  test("a LAN device without the pairing cookie is refused, and a paired cookie does not open the agent door", async () => {
+    await linkedPair();
+    expect((await call(req("GET", "/api/peers", undefined, { ...T, host: `${LAN}:${PORT}` }), LAN_SESSION, LAN)).status).toBeGreaterThanOrEqual(401);
+    const { code } = await pairCode();
+    const paired = await pair(code, "Phone", "192.168.1.30");
+    if (!paired.ok) throw new Error(paired.error);
+    const a = agent("GET", "/api/peers", undefined, { ...T, host: `${LAN}:${PORT}`, cookie: `${DEVICE_COOKIE}=${paired.token}` });
+    expect((await call(a, LAN_SESSION, LAN)).status).toBe(403);
   });
 });
 

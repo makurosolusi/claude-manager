@@ -5,11 +5,13 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { NewThread, ThreadView } from "@/components/peers.chat.tsx";
 import { ContactCard, MeCard } from "@/components/peers.contact.card.tsx";
 import { InvitePanel, JoinPanel } from "@/components/peers.invite.tsx";
+import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fetchPeers, fetchThreads, refreshDirectories, type PeerManager, type PeersOverview, type PeerThread } from "@/lib/peers.client.ts";
+import { fetchPeers, fetchThreads, PHONE_MANAGE_HINT, refreshDirectories, type PeerManager, type PeersOverview, type PeerThread } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 
 /** The lists are read again this often while the tab is visible (presence and new threads change without a click). */
 export const CONTACTS_POLL_MS = 15_000;
@@ -28,6 +30,11 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
   const [open, setOpen] = useState<string | null>(null);
   const [calling, setCalling] = useState<PeerManager | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const place = useDashboardPlace();
+  // A paired phone is neither this computer nor a tunnel: it reads and chats, but the server refuses the owner-only writes.
+  const phone = place.local === false && !place.tunnel;
+  const manageHint = phone ? PHONE_MANAGE_HINT : undefined;
 
   const load = useCallback(async () => {
     try {
@@ -36,7 +43,7 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
       setThreads(list.threads);
       setError(null);
     } catch (e) {
-      setError(couldnt("load contacts", msg(e)));
+      if (isLocalOnly(e)) setRefused(true); else setError(couldnt("load contacts", msg(e)));
     }
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
@@ -57,13 +64,14 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
   const call = (m: PeerManager) => { setCalling(m); setOpen(null); };
   const actions = (
     <>
-      <Button size="sm" onClick={() => setPanel("invite")}>Invite a device</Button>
-      <Button size="sm" variant="outline" onClick={() => setPanel("join")}>Join with a code</Button>
+      <Button size="sm" onClick={() => setPanel("invite")} disabled={phone} title={manageHint}>Invite a device</Button>
+      <Button size="sm" variant="outline" onClick={() => setPanel("join")} disabled={phone} title={manageHint}>Join with a code</Button>
       <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing || !data?.contacts.length}>{refreshing ? "Asking…" : "Refresh"}</Button>
     </>
   );
   const empty = data !== null && data.contacts.length === 0;
 
+  if (refused) return <RemoteOnly what="Contacts" />;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.contacts} title="Contacts" description={DESCRIPTION} actions={actions} />
@@ -74,12 +82,12 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
       {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading contacts…</p>}
       {empty && (
         <EmptyState icon={Users} title="No linked devices yet" line="Link another computer or a teammate's device to talk between managers. Devices you add under Remotes link themselves; for anything else, make a code and open it there."
-          action={{ label: "Invite a device", onClick: () => setPanel("invite") }} />
+          action={phone ? undefined : { label: "Invite a device", onClick: () => setPanel("invite") }} />
       )}
-      {data && <MeCard me={data.me} onCall={call} onChanged={() => void load()} onError={setError} />}
+      {data && <MeCard me={data.me} onCall={call} onChanged={() => void load()} onError={setError} manageHint={manageHint} />}
       {data && data.contacts.length > 0 && (
         <ul className="flex flex-col gap-3" aria-label="Linked devices">
-          {data.contacts.map((c) => <ContactCard key={c.deviceId} contact={c} now={Date.now()} onCall={call} onChanged={() => void load()} onError={setError} />)}
+          {data.contacts.map((c) => <ContactCard key={c.deviceId} contact={c} now={Date.now()} onCall={call} onChanged={() => void load()} onError={setError} manageHint={manageHint} />)}
         </ul>
       )}
       {calling && <NewThread target={calling} onCancel={() => setCalling(null)} onOpened={(id) => { setCalling(null); setOpen(id); void load(); }} />}

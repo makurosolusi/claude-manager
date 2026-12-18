@@ -1,0 +1,1 @@
+**Contacts opens from your ssh tunnel and your paired phone.** It no longer shows a raw "403" error there; a phone can read and chat, and inviting or unlinking stays on your computer for now. [Open Contacts](#/contacts)
