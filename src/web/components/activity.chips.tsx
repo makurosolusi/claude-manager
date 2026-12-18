@@ -45,7 +45,7 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
   return (
     <Popover label={`${c.nick}: ${c.title}`} trigger={(p) => (
       <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${c.title}, ${v.word}`} {...p}
-        className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "max-w-full sm:max-w-60", CHIP_CLICKABLE)}>
+        className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
         <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />
         <span className="shrink-0 font-medium">{c.nick}</span>
         <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{c.title}</span>
@@ -58,16 +58,10 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
   );
 }
 
-/** The "+N" chip: opens the workers that did not fit inline. */
-export function MoreChip({ hidden, onOpenWorker }: { hidden: readonly Chip[]; onOpenWorker?: (taskId: string) => void }) {
+/** The "+N more" chip: opens the full team list (the strip's Team list) with the workers that did not fit. */
+export function MoreChip({ count, expanded, controls, onClick }: { count: number; expanded: boolean; controls: string; onClick: () => void }) {
   return (
-    <Popover label={`${hidden.length} more workers`} trigger={(p) => (
-      <button type="button" aria-haspopup="dialog" aria-label={`${hidden.length} more workers`} {...p}
-        className={cn("flex min-h-8 items-center rounded-full border bg-background px-2.5 text-xs font-medium aria-expanded:bg-accent max-sm:min-h-11", CHIP_CLICKABLE)}>+{hidden.length}</button>
-    )}>
-      <ul className="flex w-72 max-w-full flex-col gap-1.5 p-2">
-        {hidden.map((c) => <li key={c.taskId}><WorkerPopover chip={c} row onOpenWorker={onOpenWorker} /></li>)}
-      </ul>
-    </Popover>
+    <button type="button" aria-label={`${count} more workers`} aria-expanded={expanded} aria-controls={controls} onClick={onClick}
+      className={cn("flex min-h-8 w-full items-center justify-center rounded-full border bg-background px-2.5 text-xs font-medium aria-expanded:bg-accent max-sm:min-h-11", CHIP_CLICKABLE)}>+{count} more</button>
   );
 }

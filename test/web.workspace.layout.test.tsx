@@ -18,10 +18,10 @@ const real = g.localStorage;
 afterEach(() => { store.clear(); g.localStorage = real; });
 
 describe("dock threshold", () => {
-  test("docks from 1040 px of chat area, not below", () => {
-    expect(DOCK_MIN_AREA).toBe(1040);
-    expect(dockFits(1039)).toBe(false);
-    expect(dockFits(1040)).toBe(true);
+  test("docks from 740 px of chat area (500 chat + 240 dock): a 1280 px laptop with sidebar and chats pane", () => {
+    expect(DOCK_MIN_AREA).toBe(740);
+    expect(dockFits(739)).toBe(false);
+    expect(dockFits(1280 - 240 - 300)).toBe(true);
     expect(dockFits(390)).toBe(false);
     expect(dockFits(1460)).toBe(true);
   });

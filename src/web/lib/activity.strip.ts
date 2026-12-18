@@ -5,8 +5,23 @@ import { pillText } from "./workspace.changes.ts";
 // What the manager chat's activity strip shows: which workers get a chip, the "+N" overflow, the Team toggle's words
 // and the one-line outcome of a finished turn. Pure; every value comes from data the page already holds.
 
-/** Most chips shown inline; the rest fold into one "+N" chip. */
+/** Most chips shown inline when the width is unknown; the rest fold into one "+N" chip. */
 export const MAX_CHIPS = 4;
+/** The chip grid: each chip is at least this wide (px), the gap between them, and how many rows show before "+N more". */
+export const CHIP_MIN_PX = 220;
+export const CHIP_GAP_PX = 8;
+export const CHIP_ROWS = 2;
+/** The grid's initial column guess, before the strip is measured. */
+export const CHIP_COLUMNS_GUESS = 2;
+
+/** How many columns an auto-fill grid of `CHIP_MIN_PX` cells makes in `width` px (at least one). */
+export const gridColumns = (width: number): number => Math.max(1, Math.floor((width + CHIP_GAP_PX) / (CHIP_MIN_PX + CHIP_GAP_PX)));
+
+/** How many chips to draw: all when they fit `rows` rows, else one cell fewer, which the "+N more" chip takes. */
+export function chipCapacity(total: number, columns: number, rows = CHIP_ROWS): number {
+  const cells = Math.max(1, columns) * rows;
+  return total <= cells ? total : Math.max(1, cells - 1);
+}
 /** A finished worker keeps its chip this long (ms), so the owner sees what just came back. */
 export const RECENT_MS = 10 * 60_000;
 

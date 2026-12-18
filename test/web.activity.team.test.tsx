@@ -12,15 +12,19 @@ const w = (taskId: string, o: Partial<WorkerView> = {}): WorkerView => ({
 const base = { speaker, live: true, mood: "waiting" as const, label: "Waiting on 1 bot", pool: [], entries: [], onOpenChanges: () => {} };
 
 describe("TeamStrip", () => {
-  test("a chip per worker, a labeled collapsed toggle and a +N chip past four", () => {
+  test("a chip grid under the manager row, a labeled collapsed toggle and a +N more chip past two rows", () => {
     const workers = [1, 2, 3, 4, 5, 6].map((i) => w(`t${i}`, i === 1 ? {} : { status: "completed", endedAt: new Date().toISOString() }));
     const out = renderToStaticMarkup(createElement(TeamStrip, { ...base, workers }));
     expect(out).toContain("Team · 1 working");
     expect(out).toContain('aria-expanded="false"');
     expect(out).toContain("Task t1");
-    expect(out).toContain("+2");
-    // The fifth and sixth chips live only inside the "+2" popover, after its button.
-    expect(out.indexOf("Task t5")).toBeGreaterThan(out.indexOf("2 more workers"));
+    // Before the strip is measured it assumes two columns: three chips and the "+3 more" chip fill the two rows.
+    expect(out).toContain("+3 more");
+    expect(out).toContain("grid-template-columns:repeat(auto-fill, minmax(min(100%, 220px), 1fr))");
+    expect(out).not.toContain("Task t4");
+    // The grid comes after the manager row, and the Team toggle sits in that top row.
+    expect(out.indexOf("Task t1")).toBeGreaterThan(out.indexOf("Team · 1 working"));
+    expect(out.indexOf("Team · 1 working")).toBeGreaterThan(out.indexOf("Max"));
   });
   test("a finished turn shows what changed with a View changes button", () => {
     const entries = [{ id: "u1", kind: "turn", managerId: "m", turnId: null, at: "x", state: "done", added: 3, removed: 1, files: [{ path: "a.ts", status: "modified", added: 3, removed: 1, binary: false }] }] as never;
