@@ -1,88 +1,93 @@
-import { useState } from "react";
-import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { ChevronRight } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
-import { hideProjects, presenceText, renameDevice, setBlocked, unlinkDevice, shortCallAddress, type PeerContact, type PeerManager, type PeerMe, type PeerProject } from "@/lib/peers.client.ts";
+import { cn } from "@/lib/cn.ts";
+import { deviceLine, grantsText, linkingLabel, projectCount, type PeerContact, type PeerLinking, type PeerMe } from "@/lib/peers.client.ts";
 
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+// The Contacts rows, in the style of a machines list: status dot, name, short id, one muted status line, a count, and a chevron
+// that opens the detail panel. Names and ids come from other devices: plain text only. Every row is at least 44 px high.
 
-/** What a device's managers are doing, project by project; "Call" opens a conversation with one. All text is another device's: plain text only. */
-function Projects({ projects, onCall, hidden, onToggleHidden, manageHint, here = false }: { projects: PeerProject[]; onCall: (m: PeerManager) => void; hidden?: string[]; onToggleHidden?: (project: string) => void; manageHint?: string; /** These managers run on this device: their short address leaves the device off. */ here?: boolean }) {
-  if (projects.length === 0) return <p className="text-sm text-muted-foreground">No managers listed yet. Refresh asks the device for them.</p>;
+const ROW = "flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm";
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+type Dot = "online" | "offline" | "linking";
+function StatusDot({ state }: { state: Dot }) {
+  const label = state === "online" ? "Online" : state === "linking" ? "Not linked yet" : "Offline";
+  return <span role="img" aria-label={label} className={cn("size-2.5 shrink-0 rounded-full", state === "online" ? "bg-tone-success" : state === "linking" ? "border-2 border-tone-warning" : "border-2 border-muted-foreground/50")} />;
+}
+
+/** Name, short id and a muted status line, then `end` (a count or buttons). */
+function RowBody({ dot, name, tag, line, end }: { dot: Dot; name: string; tag?: string; line: string; end?: ReactNode }) {
   return (
-    <ul className="flex flex-col gap-3">
-      {projects.map((p) => (
-        <li key={p.project} className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-medium">{p.project}</h3>
-            {onToggleHidden && <label title={manageHint} className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" checked={hidden?.includes(p.project) ?? false} disabled={manageHint !== undefined} onChange={() => onToggleHidden(p.project)} />Hide from linked devices</label>}
-          </div>
-          <ul className="flex flex-col gap-1">
-            {p.managers.map((m) => (
-              <li key={m.handle} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
-                <span className="flex min-w-0 flex-col text-sm">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <ManagerAvatar animal={m.animal} call={m.call} size={20} />
-                    <span className="font-medium">{m.call || m.name || m.label}</span> <span className="text-muted-foreground">· {m.status}{m.task ? ` · ${m.task}` : ""}</span>
-                  </span>
-                  {m.callAddress && <span className="truncate text-xs text-muted-foreground" title={m.callAddress}>{shortCallAddress(m, here)}</span>}
-                </span>
-                <Button variant="outline" size="xs" onClick={() => onCall(m)}>Call</Button>
-              </li>
-            ))}
-          </ul>
-        </li>
-      ))}
-    </ul>
+    <>
+      <StatusDot state={dot} />
+      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+        <span className="flex min-w-0 items-baseline gap-2 sm:w-56 sm:shrink-0">
+          <span className="truncate font-medium">{name}</span>
+          {tag && <span className="shrink-0 font-mono text-xs text-muted-foreground">#{tag}</span>}
+        </span>
+        <span className="truncate text-xs text-muted-foreground sm:text-sm">{line}</span>
+      </span>
+      {end}
+    </>
   );
 }
 
-/** This device: its name (renamable) and which projects linked devices may not see. */
-export function MeCard({ me, onCall, onChanged, onError, manageHint }: { me: PeerMe; onCall: (m: PeerManager) => void; onChanged: () => void; onError: (m: string) => void; manageHint?: string }) {
-  const [name, setName] = useState<string | null>(null);
-  const run = async (what: string, fn: () => Promise<unknown>) => {
-    try { await fn(); onChanged(); } catch (e) { onError(couldnt(what, msg(e))); }
-  };
-  const toggle = (project: string) => void run("change what linked devices see", () => hideProjects(me.hidden.includes(project) ? me.hidden.filter((p) => p !== project) : [...me.hidden, project]));
+/** This device, first under My devices. */
+export function MeRow({ me, onOpen }: { me: PeerMe; onOpen: () => void }) {
   return (
-    <section aria-label="This device" className="flex flex-col gap-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {name === null ? <h2 className="text-base font-semibold">{me.name} <span className="text-xs font-normal text-muted-foreground">#{me.tag} · this device</span></h2>
-          : <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run("rename this device", async () => { await renameDevice(name); setName(null); }); }}>
-            <Input aria-label="Device name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus />
-            <Button type="submit" size="sm" disabled={!name.trim()}>Save</Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setName(null)}>Cancel</Button>
-          </form>}
-        {name === null && <Button variant="outline" size="xs" onClick={() => setName(me.name)}>Rename</Button>}
-      </div>
-      <Projects projects={me.projects} onCall={onCall} hidden={me.hidden} onToggleHidden={toggle} manageHint={manageHint} here />
-    </section>
+    <li>
+      <button type="button" onClick={onOpen} aria-label={`${me.name}, this device: details`} className={cn(ROW, FOCUS, "hover:bg-surface-hover")}>
+        <RowBody dot="online" name={me.name} tag={me.tag} line="This device" end={<RowEnd text={projectCount(me.projects.length)} />} />
+      </button>
+    </li>
   );
 }
 
-/** One linked device: name, short id, trust, presence, block and unlink, and what runs on it. */
-export function ContactCard({ contact, now, onCall, onChanged, onError, manageHint }: { contact: PeerContact; now: number; onCall: (m: PeerManager) => void; onChanged: () => void; onError: (m: string) => void; manageHint?: string }) {
-  const off = manageHint !== undefined;
-  const [confirm, setConfirm] = useState(false);
-  const run = async (what: string, fn: () => Promise<unknown>) => {
-    try { await fn(); onChanged(); } catch (e) { onError(couldnt(what, msg(e))); }
-  };
+const RowEnd = ({ text }: { text: string }) => (
+  <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+    {text && <span className="hidden sm:inline">{text}</span>}
+    <ChevronRight aria-hidden className="size-4" />
+  </span>
+);
+
+/** An own device or a friend; opens the detail panel. */
+export function DeviceRow({ contact, now, onOpen }: { contact: PeerContact; now: number; onOpen: () => void }) {
+  const mine = contact.trust === "mine";
+  const line = [deviceLine(contact, now), contact.via ? `via ${contact.via}` : "", mine ? "" : grantsText(contact.perms)].filter(Boolean).join(" · ");
   return (
-    <li className="flex flex-col gap-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="truncate text-base font-semibold">{contact.name} <span className="text-xs font-normal text-muted-foreground">#{contact.tag}</span></h2>
-          <p className="text-xs text-muted-foreground">{contact.trust === "mine" ? "Mine" : "Contact"} · {presenceText(contact, now)}{contact.blocked ? " · Blocked" : ""}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="xs" disabled={off} title={manageHint} onClick={() => void run(contact.blocked ? "unblock this device" : "block this device", () => setBlocked(contact.deviceId, !contact.blocked))}>{contact.blocked ? "Unblock" : "Block"}</Button>
-          {confirm
-            ? <Button variant="destructive" size="xs" onClick={() => void run("unlink this device", () => unlinkDevice(contact.deviceId))}>Unlink for sure</Button>
-            : <Button variant="ghost" size="xs" disabled={off} title={manageHint} onClick={() => setConfirm(true)}>Unlink</Button>}
-        </div>
-      </div>
-      {contact.blocked ? <p className="text-sm text-muted-foreground">Blocked: nothing from this device reaches you.</p> : <Projects projects={contact.projects} onCall={onCall} />}
+    <li>
+      <button type="button" onClick={onOpen} aria-label={`${contact.name}: details`} className={cn(ROW, FOCUS, "hover:bg-surface-hover")}>
+        <RowBody dot={contact.online ? "online" : "offline"} name={contact.name} tag={contact.tag} line={line} end={<RowEnd text={projectCount(contact.projects.length)} />} />
+      </button>
+    </li>
+  );
+}
+
+/** A node whose automatic link has not worked yet ("Linking… needs 3.26+ · retry 14:20"). */
+export function LinkingRow({ linking }: { linking: PeerLinking }) {
+  return <li className={ROW}><RowBody dot="linking" name={linking.node} line={linkingLabel(linking)} /></li>;
+}
+
+/**
+ * A button that changes who is linked or what is shared. With `hint` (a paired phone) it is off, and the hint is the tooltip of a
+ * wrapper, since a disabled button gets no pointer events.
+ */
+export function ManageButton({ hint, ...props }: ComponentProps<typeof Button> & { hint?: string }) {
+  if (hint === undefined) return <Button {...props} />;
+  return <span title={hint} className="inline-flex"><Button {...props} disabled /></span>;
+}
+
+/** A friend who joined with an invite and waits for Accept or Decline. */
+export function RequestRow({ contact, onAccept, onDecline, manageHint }: { contact: PeerContact; onAccept: () => void; onDecline: () => void; manageHint?: string }) {
+  return (
+    <li className={cn(ROW, "flex-wrap")}>
+      <RowBody dot="offline" name={contact.name} tag={contact.tag} line="wants to link" end={
+        <span className="flex shrink-0 gap-2">
+          <ManageButton size="xs" hint={manageHint} aria-label={`Accept ${contact.name}`} onClick={onAccept}>Accept</ManageButton>
+          <ManageButton size="xs" variant="outline" hint={manageHint} aria-label={`Decline ${contact.name}`} onClick={onDecline}>Decline</ManageButton>
+        </span>
+      } />
     </li>
   );
 }

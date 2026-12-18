@@ -21,10 +21,11 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 // dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
 // unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
-//   GET  /api/peers                  { me, contacts, untrusted }        GET /api/peers/threads         { threads }
+//   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread) }
 //   GET  /api/peers/threads/:id      { thread, messages, untrusted }
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
-// Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones.
+// Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones
+// (`auto`: made by this device itself to link two own devices); `linking` holds each node auto-link that has not succeeded (autolink:<node>).
 
 const PEERS_ROOT = "/api/peers";
 const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh|accept|perms|cancel))?$/;
@@ -57,6 +58,33 @@ export function refusePeers(req: Request, port: number, verb?: string): Response
   return null;
 }
 
+/** A meta value as a JSON object; a damaged row counts as absent (the store rewrites it on the next attempt). */
+function metaJson(value: string): Record<string, unknown> | null {
+  try {
+    return obj(JSON.parse(value));
+  } catch {
+    return null; // a damaged row is skipped, never shown half-read
+  }
+}
+
+/** Open invites; `auto` marks the ones peers.mesh.ts made by itself (its `mesh:<device>` meta rows name the invite). */
+function openInvites(db: Database): { id: string; trust: string; expiresAt: number; auto: boolean }[] {
+  const rows = db.query("SELECT value FROM meta WHERE key LIKE 'mesh:%'").all() as { value: string }[];
+  const auto = new Set(rows.map((r) => metaJson(r.value)?.invite).filter((v): v is string => typeof v === "string"));
+  return listOpenInvites(db).map((i) => ({ ...i, auto: auto.has(i.id) }));
+}
+
+/** The node auto-links that have not succeeded, from their `autolink:<node>` meta rows (nodes.autolink.ts). */
+function linkingNodes(db: Database): { node: string; at: number; reason: string | null; retryAt: number | null }[] {
+  const rows = db.query("SELECT key, value FROM meta WHERE key LIKE 'autolink:%' ORDER BY key").all() as { key: string; value: string }[];
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  return rows.flatMap((r) => {
+    const s = metaJson(r.value);
+    if (!s || s.ok === true) return [];
+    return [{ node: r.key.slice("autolink:".length), at: num(s.at) ?? 0, reason: typeof s.reason === "string" ? s.reason : null, retryAt: num(s.retryAt) }];
+  });
+}
+
 /** The device's own view: devices with projects and managers, as last known. */
 async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   const me = await ensureIdentity(ctxDir(ctx));
@@ -74,16 +102,21 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   }));
   return Response.json({
     untrusted: true,
-    invites: listOpenInvites(db),
+    invites: openInvites(db),
+    linking: linkingNodes(db),
     me: { deviceId: me.deviceId, tag: me.deviceId.slice(0, 4), name: me.name, hidden: me.hiddenProjects, projects: group(me.deviceId) },
     contacts,
   });
 }
 
-function threadList(db: Database): Response {
+async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
+  const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
+  const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
   return Response.json({
     untrusted: true,
-    threads: listThreads(db).map((t) => ({ id: t.id, title: t.title, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT })),
+    threads: listThreads(db).map((t) => ({
+      id: t.id, title: t.title, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
+    })),
   });
 }
 
@@ -126,7 +159,7 @@ export const peersModule: ApiModule = {
     const refused = refusePeers(req!, port ?? 0);
     if (refused) return refused;
     if (!m[1]) return withPeers(`GET ${PEERS_ROOT}`, overview);
-    if (!m[2]) return withPeers(`GET ${PEERS_ROOT}/threads`, (_c, db) => threadList(db));
+    if (!m[2]) return withPeers(`GET ${PEERS_ROOT}/threads`, threadList);
     const id = decodeURIComponent(m[2]);
     return withPeers(`GET ${PEERS_ROOT}/threads/:id`, (ctx, db) => threadView(ctx, db, id));
   },

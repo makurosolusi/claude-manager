@@ -17,10 +17,21 @@ export function shortCallAddress(m: Pick<PeerManager, "address" | "callAddress">
   return dot > m.callAddress.indexOf("@") ? m.callAddress.slice(0, dot) : m.callAddress;
 }
 export interface PeerProject { project: string; managers: PeerManager[] }
-export interface PeerContact { deviceId: string; tag: string; name: string; trust: "mine" | "contact"; blocked: boolean; lastSeen: number | null; online: boolean; projects: PeerProject[] }
+/** What a contact may do here, after the trust level's defaults: `projects` null means every project that is not hidden. */
+export interface PeerPerms { directory: boolean; call: boolean; projects: string[] | null }
+export interface PeerContact {
+  deviceId: string; tag: string; name: string; trust: "mine" | "contact"; blocked: boolean; lastSeen: number | null; online: boolean; projects: PeerProject[];
+  /** "pending": a friend who joined and waits for the owner's Accept. */ state: "active" | "pending";
+  perms: PeerPerms;
+  /** The own device that introduced this one, if any. */ via: string | null;
+}
 export interface PeerMe { deviceId: string; tag: string; name: string; hidden: string[]; projects: PeerProject[] }
-export interface PeersOverview { me: PeerMe; contacts: PeerContact[] }
-export interface PeerThread { id: string; title: string; members: number; paused: boolean }
+/** An open invite; `auto` ones were made by this device itself to link two own devices. */
+export interface PeerInvite { id: string; trust: "mine" | "contact"; expiresAt: number; auto: boolean }
+/** A node (added over ssh) whose automatic link has not worked yet: why, and when it is tried again. */
+export interface PeerLinking { node: string; at: number; reason: string | null; retryAt: number | null }
+export interface PeersOverview { me: PeerMe; contacts: PeerContact[]; invites: PeerInvite[]; linking: PeerLinking[] }
+export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number }
 export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string }
 export interface PeerThreadView { thread: { id: string; title: string; paused: boolean; members: { handle: string; label: string }[] }; messages: PeerMessage[] }
 
@@ -42,6 +53,72 @@ export const makeInvite = (mine: boolean) => post<{ link: string; expiresAt: num
 export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: true } : { link });
 export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine));
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
+export const acceptDevice = (device: string) => post<unknown>("accept", { device });
+export const cancelInvite = (invite: string) => post<{ cancelled: string }>("cancel", { invite });
+/** One permission change; only the fields given are sent (the server keeps the rest). */
+export type PermsPatch = Partial<{ directory: boolean; call: boolean; projects: string[] }>;
+export const permsBody = (device: string, patch: PermsPatch) => ({ device, ...patch });
+/** The shared-projects list after ticking or unticking `project`; `all` stands in for "every project" (perms.projects null). */
+export function toggleProject(p: PeerPerms, all: string[], project: string): string[] {
+  const shared = p.projects ?? all;
+  return shared.includes(project) ? shared.filter((x) => x !== project) : [...shared, project];
+}
+export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { perms: PeerPerms } }>("perms", permsBody(device, patch));
+
+/** The page link that opens Contacts with Join filled in. */
+export const joinHref = (link: string): string => `#/contacts?join=${encodeURIComponent(link)}`;
+/** The code a `#/contacts?join=` link carries, or "" without one. */
+export const joinFromHash = (hash: string): string => new URLSearchParams(hash.split("?")[1] ?? "").get("join")?.trim() ?? "";
+
+/** The Contacts sections: own devices, accepted friends, and friends waiting for Accept. Each is sorted by name. */
+export function groupContacts(contacts: PeerContact[]): { mine: PeerContact[]; friends: PeerContact[]; requests: PeerContact[] } {
+  const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    mine: sorted.filter((c) => c.state !== "pending" && c.trust === "mine"),
+    friends: sorted.filter((c) => c.state !== "pending" && c.trust !== "mine"),
+    requests: sorted.filter((c) => c.state === "pending"),
+  };
+}
+
+/** Friend invites the owner made (listed with Show QR and Cancel), and how many others are open (own-device and automatic links, a muted line). */
+export function splitInvites(invites: PeerInvite[]): { friends: PeerInvite[]; others: number } {
+  const friends = invites.filter((i) => i.trust === "contact" && !i.auto);
+  return { friends, others: invites.length - friends.length };
+}
+
+/** "14:20": a time today, 24-hour, the same on every locale. */
+export const clock = (at: number): string => {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/** The first version that knows `peers`: a node older than this cannot link. */
+export const PEERS_MIN_VERSION = "3.26";
+const OLD_NODE = /older claude-manager|without `peers`|unknown command/i;
+const REASON_MAX = 80;
+
+/** "Linking… needs 3.26+ · retry 14:20": why a node is not linked yet, from its last attempt. */
+export function linkingLabel(l: PeerLinking): string {
+  const why = !l.reason ? "" : OLD_NODE.test(l.reason) ? `needs ${PEERS_MIN_VERSION}+` : l.reason.slice(0, REASON_MAX);
+  if (l.retryAt === null) return `Not linked${why ? ` · ${why}` : ""}`;
+  return `Linking…${why ? ` ${why}` : ""} · retry ${clock(l.retryAt)}`;
+}
+
+/** "Mine · Online", "Friend · Seen 5m ago", with " · Blocked" when blocked. */
+export function deviceLine(c: PeerContact, now: number): string {
+  return `${c.trust === "mine" ? "Mine" : "Friend"} · ${presenceText(c, now)}${c.blocked ? " · Blocked" : ""}`;
+}
+
+/** What a friend may do, in a few words: "Chat · 1 shared project", "Chat · calls · all projects". */
+export function grantsText(p: PeerPerms): string {
+  const parts = ["Chat"];
+  if (p.call) parts.push("calls");
+  if (p.directory) parts.push(p.projects === null ? "all projects" : `${p.projects.length} shared project${p.projects.length === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+/** "2 projects", "1 project", "" for none. */
+export const projectCount = (n: number): string => (n === 0 ? "" : `${n} project${n === 1 ? "" : "s"}`);
 
 /** Why the invite, join, block, unlink and hide buttons are off on a paired phone (shown as their tooltip). */
 export const PHONE_MANAGE_HINT = "Inviting and unlinking work on your computer for now.";
