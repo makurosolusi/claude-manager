@@ -16,6 +16,7 @@ export type { BrainVerbs } from "./brain.verbs.types.ts";
 import type { RemotesVerbs } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
+import type { NotesVerbs } from "../notes/notes.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
 import type { ShellInfo } from "./shells.types.ts";
 import { TELEGRAM_VERBS, type TelegramVerbs } from "../telegram/telegram.verbs.types.ts";
@@ -71,7 +72,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, TelegramVerbs, BrowserVerbs, SleepVerbs, FsVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, TelegramVerbs, BrowserVerbs, SleepVerbs, FsVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -230,6 +231,8 @@ export const HOST_VERBS = [
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
   "tasks.capture", "tasks.inbox", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close",
+  "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
+  "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote",
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe",
   ...TELEGRAM_VERBS,
 ] as const satisfies readonly HostVerb[];

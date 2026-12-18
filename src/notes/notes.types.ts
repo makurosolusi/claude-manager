@@ -1,0 +1,67 @@
+import type { Task } from "../tasks/tasks.types.ts";
+
+// Shapes and limits of the notes feature, shared by the host, the server and (later) the web. Types and constants only.
+
+export const NOTE_TEMPLATES = ["meeting", "idea", "daily", "none"] as const;
+export type NoteTemplate = (typeof NOTE_TEMPLATES)[number];
+/** The folder of notes that belong to no project. */
+export const GLOBAL_PROJECT = "_global";
+
+export const NOTE_TITLE_MAX = 200;
+export const NOTE_BODY_MAX = 512 * 1024;
+export const NOTE_TAGS_MAX = 20;
+export const NOTE_TAG_MAX = 40;
+/** Versions kept per note (oldest dropped first). */
+export const NOTE_HISTORY_KEEP = 50;
+/** A snapshot is taken when the newest one is older than this. */
+export const NOTE_SNAPSHOT_GAP_MS = 60_000;
+export const NOTE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const NOTES_PAGE_DEFAULT = 50;
+export const NOTES_PAGE_MAX = 200;
+/** Longest note text the Summarise verb returns for the manager. */
+export const NOTE_SUMMARY_MAX = 8000;
+
+/** What the list and search return; the body is not part of it. Times are ISO strings. */
+export interface NoteMeta {
+  id: string;
+  project: string;
+  /** File name inside the project folder. */
+  path: string;
+  title: string;
+  tags: string[];
+  pinned: boolean;
+  template: NoteTemplate;
+  created: string;
+  updated: string;
+}
+export interface Note extends NoteMeta {
+  body: string;
+  /** sha256 of the file; the `If-Match` of the next write. */
+  etag: string;
+}
+export interface NoteVersion { ts: number; bytes: number }
+export interface NoteImage { sha: string; ext: string; url: string }
+export interface NotesPage { items: NoteMeta[]; total: number; search: "fts5" | "like" | null }
+
+export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; trashed?: boolean; limit?: number; offset?: number }
+
+/** The notes verbs of the host (the only writer of note files). 404 unknown note, 409 stale etag, 400 bad input. */
+export interface NotesVerbs {
+  "notes.list": { args: NotesListArgs; result: NotesPage };
+  "notes.get": { args: { id: string }; result: { note: Note } };
+  "notes.create": { args: { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[] }; result: { note: Note } };
+  /** Any of title, body, tags, pinned; `etag` (the If-Match) is compared with the file's. */
+  "notes.update": { args: { id: string; etag?: string; title?: string; body?: string; tags?: string[]; pinned?: boolean }; result: { note: Note } };
+  /** Moves the note to the project's `.trash/`. */
+  "notes.trash": { args: { id: string }; result: { ok: true } };
+  "notes.restore": { args: { id: string }; result: { note: Note } };
+  "notes.versions": { args: { id: string }; result: { items: NoteVersion[] } };
+  "notes.version.restore": { args: { id: string; ts: number; etag?: string }; result: { note: Note } };
+  /** Moves a staged upload (the server checked and staged it) into the project's `assets/`. */
+  "notes.image": { args: { staged: string; project?: string }; result: NoteImage };
+  /** Turns a checklist line into a task (`kind=item`) and writes its `(T-n)` into the note. */
+  "notes.item.task": { args: { id: string; key: string; cwd?: string; by: string }; result: { task: Task } };
+  "notes.decision.brain": { args: { id: string; key: string }; result: { added: boolean; text: string } };
+  "notes.summarise": { args: { id: string }; result: { title: string; text: string; truncated: boolean } };
+  "notes.promote": { args: { id: string; kind: "research" | "plan"; cwd: string }; result: { path: string; task: Task } };
+}

@@ -57,8 +57,8 @@ export interface Task {
   doc?: string | null;
 }
 
-/** What a task is: null = a plain task, else an owner request, a research or plan document, or a plan step. */
-export type TaskKind = "request" | "research" | "plan" | "step";
+/** What a task is: null = a plain task, else an owner request, a research or plan document, a plan step, or a checklist line of a note (`item`). */
+export type TaskKind = "request" | "research" | "plan" | "step" | "item";
 
 /** Where an owner request stands: `open` until the manager files it. */
 export type InboxState = "open" | "filed" | "merged" | "question" | "dropped";
