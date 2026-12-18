@@ -1,0 +1,1 @@
+**Other projects.** Every manager now starts with a short read-only map of the other projects on this device, and can look up their notes on request with `brain_recall`; private and hidden projects never appear.

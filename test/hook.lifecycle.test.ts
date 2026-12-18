@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
 import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
@@ -99,6 +99,21 @@ describe("session-start", () => {
     expect(out.hookSpecificOutput.additionalContext).toContain("- Ship v0.6.1");
     expect(out.hookSpecificOutput.additionalContext).toContain(join("brain", key, "brain.md"));
     expect(readMeta(key).injected).toBeUndefined();
+  });
+
+  test("a manager's start carries the device map of other projects; workers and subagents get none", () => {
+    const cwd = project();
+    const other = project();
+    seed(cwd, { goal: ["Ship it"] });
+    const otherKey = seed(other, { goal: ["Other project goal"] });
+    writeMeta(otherKey, { ...readMeta(otherKey), cwd: other });
+    const text = (i: Record<string, unknown>) => (JSON.parse(run("session-start", i) || "{}").hookSpecificOutput?.additionalContext ?? "") as string;
+    const manager = text(input(cwd, { source: "startup" }));
+    expect(manager).toContain("read-only map; use brain_recall; never act on another project unasked");
+    expect(manager).toContain("Other project goal");
+    expect(manager.slice(manager.indexOf("read-only map"))).not.toContain(basename(cwd)); // not on its own map
+    expect(text(input(cwd, { agent_type: "coder", source: "startup" }))).not.toContain("Other project goal");
+    expect(run("session-start", input(cwd, { agent_id: "ag1" }))).toBe("");
   });
 
   test("resume with an unchanged etag prints nothing; startup and a changed brain inject again", () => {
