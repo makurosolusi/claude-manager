@@ -5,6 +5,7 @@ import { openPeersDb, peersDbPath } from "./peers.db.ts";
 import { pollOnce } from "./peers.inbox.ts";
 import { hasOpenInvite } from "./peers.invite.ts";
 import { syncLinks } from "./peers.link.ts";
+import { sendRosters } from "./peers.mesh.ts";
 import { INBOX_WAIT_MAX_S, RelayError } from "./peers.relay.ts";
 import { flushOutbox } from "./peers.send.ts";
 import { chatTick } from "./peers.wake.ts";
@@ -47,6 +48,7 @@ export async function peersTick(ctx: ChatCtx, state: { lastSync: number } = { la
       await flushOutbox(ctx, db);
       if (Date.now() - state.lastSync > SYNC_EVERY_MS) {
         await syncLinks(ctx, db);
+        await sendRosters(ctx, db); // own devices tell each other which own devices they know (peers.mesh.ts)
         state.lastSync = Date.now();
       }
       await pollOnce(ctx, db, waitS);

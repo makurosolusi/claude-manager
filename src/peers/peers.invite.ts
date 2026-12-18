@@ -45,8 +45,9 @@ export const hasOpenInvite = (db: Database): boolean =>
  * opens its card, remembers it, and sends back the sealed proof. The inviter becomes a contact here at once. "mine" comes
  * only from `opts.mine` (the owner's `--mine` on this join, or the node auto-link, which checked the inviter id): never
  * from the card, which the inviter's side writes and a stranger's link could fill with anything.
+ * `opts.via`: the own device that introduced the inviter (peers.mesh.ts).
  */
-export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: { mine?: boolean } = {}): Promise<Contact> {
+export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: { mine?: boolean; via?: string } = {}): Promise<Contact> {
   const link = parseLink(text);
   if (!link) throw new CliError("not an invite link: expected cm-link:XXXXXXXXXXXXXXXX-XXXXXXXXXXXXXXXX");
   const me = await ensureIdentity(ctxDir(ctx));
@@ -63,13 +64,13 @@ export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: 
   }
   const trust: Trust = opts.mine === true ? "mine" : "contact";
   const inviteId = str(card.inviteId);
-  saveContact(db, { deviceId: dev.id, name: str(card.name) || dev.name, signPub: dev.signPub, boxPub: dev.boxPub, trust });
+  saveContact(db, { deviceId: dev.id, name: str(card.name) || dev.name, signPub: dev.signPub, boxPub: dev.boxPub, trust, via: opts.via ?? null });
   const answer = await sealCard(link.secret, link.inviter, `joined|${inviteId}|${link.inviter}|${me.deviceId}`, {
     v: 1, inviteId, inviter: link.inviter, joiner: me.deviceId, signPub: me.signPub, boxPub: me.boxPub,
     boxSig: await sign(me, boxBinding(me.deviceId, me.boxPub)), name: me.name, user: osUser(), sig: await sign(me, joinedText(inviteId, link.inviter, me.deviceId)),
   });
   await sendTo(ctx, db, dev.id, JSON.stringify({ v: 1, k: "joined", inviteId, card: answer }));
-  return { deviceId: dev.id, name: cleanDeviceName(str(card.name) || dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
+  return { deviceId: dev.id, name: cleanDeviceName(str(card.name) || dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust, blocked: false, lastSeen: null, state: "active", perms: null, via: opts.via ?? null };
 }
 
 /**

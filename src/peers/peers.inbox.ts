@@ -7,7 +7,8 @@ import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { recordMessage } from "./peers.db.ts";
 import { routeMessage } from "./peers.thread.ts";
 import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
-import { refuseCancelledJoin } from "./peers.link.ts";
+import { dropRelayLink, refuseCancelledJoin } from "./peers.link.ts";
+import { handleMesh, isMeshKind, meshJoined, refuseMeshJoin } from "./peers.mesh.ts";
 import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
 import type { Envelope, Identity } from "./peers.types.ts";
 
@@ -54,15 +55,26 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
   if (msg.k === "joined") {
     if (c) return void out.dropped++; // already linked: a repeat
     if (await refuseCancelledJoin(ctx, db, m.from, msg.inviteId)) return void out.dropped++;
+    if (refuseMeshJoin(db, m.from, msg.inviteId)) {
+      ctx.log?.(`peers: refused link from ${m.from}: the invite was made for another of your devices`);
+      await dropRelayLink(ctx, m.from, "a join with a mesh invite made for another device");
+      return void out.dropped++;
+    }
     const r = await acceptJoined(db, me.deviceId, m.from, boxPub, msg);
-    if (r.ok) out.linked.push(m.from);
-    else {
+    if (r.ok) {
+      meshJoined(db, m.from, msg.inviteId);
+      out.linked.push(m.from);
+    } else {
       ctx.log?.(`peers: refused link from ${m.from}: ${r.reason}`);
       out.dropped++;
     }
     return;
   }
   if (!c) return void out.dropped++; // an unproven device cannot talk to us
+  if (isMeshKind(msg.k)) { // linking own devices: handled here and never stored; from anyone but an own device it is dropped
+    if (!(await handleMesh(ctx, db, me, c, msg))) out.dropped++;
+    return;
+  }
   if (!recordMessage(db, { id: m.id, thread: typeof msg.thread === "string" ? msg.thread : "", from: m.from, body: plain, at: m.at })) return;
   out.stored++;
   // Routed only when the id inside is the envelope's: the work it makes finds the stored message by that id.
