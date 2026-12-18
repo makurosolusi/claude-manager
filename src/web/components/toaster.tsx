@@ -8,9 +8,11 @@ export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
 // The region is a manual popover in the browser's top layer, so a toast shows above a modal <dialog> (a drawer, a confirm); the
 // popover defaults (centered, bordered, full inset) are reset here.
-// It sits top-right below the 3rem app header and the PageHeader action row (top-28), never at the bottom: the chat composer's
-// Send button, page footers and bottom bars are there, and a toast covered them. At top-14 it covered the page's own action buttons.
-export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-28 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+// It sits top-right below the 3rem app header and the PageHeader action row (top-36), never at the bottom: the chat composer's
+// Send button, page footers and bottom bars are there, and a toast covered them. The action row ends about 124 px down (48 px
+// header + 24 px page padding + title and description, buttons aligned to the bottom): at top-14 and at top-28 (112 px) a toast
+// still covered the page's own action buttons (Contacts' Add device and Refresh).
+export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-36 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
 
 /** The shared region at the end of `<body>`, created on first use (no provider to mount). */
 function region(): HTMLElement {

@@ -66,8 +66,8 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
       onMouseDown={(e) => { if (e.target === e.currentTarget && !dragId) onClose(); }}>
       <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-xl border bg-background p-4 text-foreground shadow-xl">
         <header className="flex flex-none items-center gap-3">
-          <h2 className="text-base font-semibold">Workspace board</h2>
-          <label className="relative ml-auto flex w-full max-w-72 items-center">
+          <h2 className="flex-none whitespace-nowrap text-base font-semibold">Workspace board</h2>
+          <label className="relative ml-auto flex w-full min-w-0 max-w-72 items-center">
             <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
             <input type="search" autoFocus={!dragId} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search workspaces" aria-label="Search workspaces"
               className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-sm max-sm:h-11" />
@@ -83,7 +83,7 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
               onAdd={!editable ? undefined : c.id === null ? onAddProject : () => setAdding(adding === c.id ? null : c.id)}
               adding={c.id !== null && adding === c.id ? <BoardPicker tag={c.id} projects={projects} onClose={() => setAdding(null)} onPick={(p) => { onTag(p, c.id); setAdding(null); }} /> : undefined}>
               {c.projects.map((n) => card(n))}
-              {c.projects.length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">{query.trim() ? "No match" : "Drop a project here"}</p>}
+              {c.projects.length === 0 && (c.id === null || adding !== c.id) && <p className="px-1 py-2 text-xs text-muted-foreground">{query.trim() ? "No match" : "Drop a project here"}</p>}
             </BoardColumnView>
           ))}
         </div>

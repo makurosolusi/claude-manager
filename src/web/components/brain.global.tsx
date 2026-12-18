@@ -47,7 +47,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
               <Fragment key={item.id}>
                 <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
                   {...(brainKey ? { onMove: () => s.move(item) } : {})} />
-                <li className="-mt-1 flex flex-wrap items-center gap-2 pb-1.5 pl-2 text-xs text-muted-foreground">
+                <li data-approver="" className="flex flex-wrap items-center gap-2 py-1.5 pl-2 text-xs text-muted-foreground">
                   <span>{approverText(item)}</span>
                   {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => s.confirm(item)}>Confirm</Button>}
                   {[item.replaces ? `Replaced ${item.replaces}` : null, conflictsText(item, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (

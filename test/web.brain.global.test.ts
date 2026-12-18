@@ -67,6 +67,10 @@ describe("Global tab", () => {
     ];
     const html = render(state({ view: { items, candidates: [], etag: "e" } }));
     expect(html).toContain("Approved by you on 2026-11-30 via Telegram");
+    // The approver line sits below the list divider: it needs its own top padding and no negative margin pulling it onto the line.
+    const approver = html.match(/<li data-approver="" class="([^"]*)"/)?.[1] ?? "";
+    expect(approver).toContain("py-1.5");
+    expect(approver).not.toContain("-mt-");
     expect(html).toContain("Unverified: not confirmed by you");
     expect(html.match(/>Confirm</g)).toHaveLength(1);
     expect(render(state({ view: { items, candidates: [], etag: "e" } }), true)).not.toContain(">Confirm<");
