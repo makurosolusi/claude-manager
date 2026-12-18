@@ -1,6 +1,5 @@
 import { stripAnsi } from "../host/pty.process.ts";
-import { signalGroup } from "../host/chat.lines.ts";
-import { ownGroup } from "../machine/process.group.ts";
+import { ownGroup, signalGroupOnly } from "../machine/process.group.ts";
 
 // One command an agent runs: its own `bash` process (argv, never typed into a shell), no rc files, stdin closed, a fresh environment,
 // a timeout that ends its process group, and capped output. Nothing carries over from one run to the next.
@@ -18,7 +17,7 @@ const DRAIN_MS = 300; // after the process ends, how long its pipes may stay ope
 const KEEP_ENV = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL"] as const;
 
 export interface RunResult { exitCode: number | null; signal: string | null; timedOut: boolean; truncated: boolean; output: string }
-export interface RunHandle { done: Promise<RunResult>; /** Ends the command (SIGTERM to its group, SIGKILL after a moment). */ abort: () => void }
+export interface RunHandle { done: Promise<RunResult>; /** Ends the command (SIGTERM to its group, SIGKILL after a moment; at once with `now`, for a dashboard that is closing). */ abort: (now?: boolean) => void }
 
 /** What the run's process sees: a few plain variables, not the dashboard's own (tokens, BASH_ENV and the like stay out). */
 export function runEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -27,7 +26,7 @@ export function runEnv(env: NodeJS.ProcessEnv = process.env): Record<string, str
   return out;
 }
 
-/** Output for a viewer: no escape sequences and no control characters but line breaks and tabs (a command can print any bytes). Pure. */
+/** Output for a viewer: no escape sequences and no control characters (C0 or C1) but line breaks and tabs (a command can print any bytes). Pure. */
 export const viewText = (s: string): string => stripAnsi(s);
 
 /**
@@ -41,9 +40,10 @@ export function startRun(o: { command: string; cwd: string; timeoutMs: number; o
   let sent = 0;
   let tail = "";
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  const abort = () => {
-    signalGroup(proc.pid, "SIGTERM");
-    killTimer ??= setTimeout(() => signalGroup(proc.pid, "SIGKILL"), KILL_AFTER_MS);
+  // Group only: once the leader is reaped its pid may be another process's, so there is no fallback to the pid itself.
+  const abort = (now = false) => {
+    signalGroupOnly(proc.pid, now ? "SIGKILL" : "SIGTERM");
+    if (!now) killTimer ??= setTimeout(() => signalGroupOnly(proc.pid, "SIGKILL"), KILL_AFTER_MS);
   };
   const timer = setTimeout(() => ((timedOut = true), abort()), o.timeoutMs);
 
@@ -80,7 +80,7 @@ export function startRun(o: { command: string; cwd: string; timeoutMs: number; o
   const done = (async (): Promise<RunResult> => {
     const exitCode = await proc.exited;
     await Promise.race([pumps, Bun.sleep(DRAIN_MS)]);
-    signalGroup(proc.pid, "SIGKILL"); // a background child left behind ends with its command
+    signalGroupOnly(proc.pid, "SIGKILL"); // a background child left behind ends with its command
     for (const r of readers) void r.cancel().catch(() => undefined); // already closed: nothing to cancel
     clearTimeout(timer);
     clearTimeout(killTimer);

@@ -13,8 +13,8 @@ export const COMMAND_MAX = 8000;
 const SUGGEST_MAX = 1000;
 const CTRL_C = "\x03";
 
-// eslint-disable-next-line no-control-regex -- matching control bytes is the point
-const CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+// Printable ASCII and space only: no control, bidi, zero-width or other format character can make the chip show a command other than the one that runs.
+const SUGGESTION_RE = /^[\x20-\x7e]+$/;
 const SGR = /\x1b\[[0-9;]*m/g; // stripAnsi turns other CSI into a space; colours must vanish without leaving one
 
 /** The last `lines` lines of raw terminal output as plain text: colours and control codes gone, a rewritten line (`\r`) kept as its final state. Pure. */
@@ -25,11 +25,11 @@ export function plainTail(raw: Uint8Array, lines: number): string {
   return rows.slice(-lines).join("\n");
 }
 
-/** A suggested command checked: one line of text without control characters; the owner sees it in a chip and sends it as their own action. */
+/** A suggested command checked: one line of printable ASCII; the owner sees it in a chip and sends it as their own action. */
 export function checkSuggestion(command: unknown): { ok: true; command: string } | { ok: false; error: string } {
   if (typeof command !== "string" || !command.trim()) return { ok: false, error: "command must be a non-empty string" };
   if (command.length > SUGGEST_MAX) return { ok: false, error: `a suggestion is over ${SUGGEST_MAX} characters` };
-  if (CONTROL_RE.test(command) || command.includes("\n")) return { ok: false, error: "a suggestion is one line without control characters" };
+  if (!SUGGESTION_RE.test(command)) return { ok: false, error: "a suggestion is one line of printable ASCII characters (no tabs, control or non-ASCII characters)" };
   return { ok: true, command: command.trim() };
 }
 

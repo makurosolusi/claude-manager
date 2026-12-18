@@ -99,7 +99,7 @@ export function terminalTools(d: TerminalToolDeps, seams: TerminalSeams = {}): M
     },
     onTerminal(
       "terminal_suggest",
-      "Offer a command to the owner for one of their terminals: it shows as a chip above that terminal (\"you suggest: ...\" with Run, Copy and dismiss) for 30 minutes; nothing is typed, the owner chooses. One line, no control characters.",
+      "Offer a command to the owner for one of their terminals: it shows as a chip above that terminal (\"you suggest: ...\" with Run, Copy and dismiss) for 30 minutes; nothing is typed, the owner chooses. One line of printable ASCII only (no tabs, control or non-ASCII characters).",
       { command: COMMAND }, (a) => (str(a.command) ? { suggest: a.command } : toolError("command is required.")), ["command"],
     ),
     onTerminal("terminal_interrupt", "Stop what runs in a terminal of your project: ends the command in your own terminal, or presses ctrl-c in one of the owner's. It is the only key you may press.", {}, () => ({ key: "ctrl-c" }), []),

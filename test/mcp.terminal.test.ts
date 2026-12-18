@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import type { Api } from "../src/control/control.types.ts";
-import { PtyProcess } from "../src/host/pty.process.ts";
+import { PtyProcess, stripAnsi } from "../src/host/pty.process.ts";
 import { handleMessage } from "../src/mcp/mcp.server.ts";
 import { terminalTools } from "../src/mcp/mcp.terminal.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
@@ -37,6 +37,7 @@ afterAll(() => {
 
 const MANAGER = "mgr-12345678-aaaa";
 const STRANGER = "mgr-other-0001";
+const PEER = "mgr-peer-0002"; // another manager of the same project
 const DENY_PUSH = () => snapshotFor("ask", { main: { push: "deny" } });
 
 async function until(ok: () => Promise<boolean> | boolean, what: string, ms = 5000) {
@@ -55,7 +56,7 @@ function setup(snapshot: PolicySnapshot | null = snapshotFor("ask"), waitMs = 50
   const spawned: string[][] = [];
   const registry = createShellRegistry((cmd, o) => (spawned.push(cmd), PtyProcess.spawn(cmd, o)));
   const mod = makeShellsModule(registry, {
-    lookup: async (id) => (id === MANAGER ? { cwd: project, callName: "beo" } : id === STRANGER ? { cwd: other } : null),
+    lookup: async (id) => (id === MANAGER ? { cwd: project, callName: "beo" } : id === PEER ? { cwd: project, callName: "bee" } : id === STRANGER ? { cwd: other } : null),
     snapshot: () => snapshot,
     waitMs,
   });
@@ -98,9 +99,14 @@ describe("pure rules", () => {
     expect(plainTail(raw, 3)).toBe("two\nprogress 90%\nthree");
     expect(plainTail(raw, 400)).not.toContain("\x1b");
   });
-  test("a suggestion is one line without control characters", () => {
-    expect(checkSuggestion(" npm test ")).toEqual({ ok: true, command: "npm test" });
-    for (const bad of ["npm test\n", "npm test\r", "a\tb", "\x1b[A", "", "x".repeat(1001), 5]) expect(checkSuggestion(bad)).toMatchObject({ ok: false });
+  test("a suggestion is one line of printable ASCII: no control, bidi, zero-width or other non-ASCII character", () => {
+    expect(checkSuggestion(" npm test -- --grep 'a b' ")).toEqual({ ok: true, command: "npm test -- --grep 'a b'" });
+    const bad = ["npm test\n", "npm test\r", "a\tb", "\x1b[A", "a\x9bb", "a‮b", "a⁦b", "a​b", "a﻿b", "café", "Ᵽx", "", "x".repeat(1001), 5];
+    for (const b of bad) expect(checkSuggestion(b)).toMatchObject({ ok: false });
+  });
+  test("view text drops C1 controls (U+0080-U+009F) too, which a terminal reads as CSI and OSC", () => {
+    expect(viewText("a\u009b2Jb\u009d0;title\u0007c\u0085d\u007fe")).toBe("a2Jb0;titlecde");
+    expect(stripAnsi("x\u009by")).toBe("xy");
   });
   test("a run sees a fresh plain environment, and its output shows no escape sequence", () => {
     const env = runEnv({ PATH: "/usr/bin", HOME: "/h", ANTHROPIC_API_KEY: "secret", BASH_ENV: "/evil", LANG: "C" });
@@ -217,6 +223,76 @@ describe("agent terminals", () => {
   test("with protection off nothing is refused", async () => {
     const s = setup(null);
     expect((await s.json("terminal_run", { command: "echo free-$((1+1))" })).output).toContain("free-2");
+  });
+});
+
+describe("what a run may do to the owner's view, and how many an agent may have", () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(-pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test("a command with control characters is refused; the header and the output show none; tabs and line breaks are fine", async () => {
+    const s = setup();
+    for (const command of ["rm -rf x\x1b[2K\r$ ls", "echo a\rb", "echo \x9b2J", "echo \x1b]0;x\x07", "echo \x7f"]) {
+      const r = await s.tool("terminal_run", { command });
+      expect(r.error).toBe(true);
+      expect(r.text).toContain("no control characters");
+    }
+    expect(s.registry.list(s.project)).toEqual([]); // refused before a terminal was opened
+    const ok = await s.json("terminal_run", { command: "echo\ttabbed-$((1+1))\necho second" });
+    expect(ok.output).toContain("tabbed-2");
+    const view = await s.text(ok.id);
+    expect(view).toContain("$ echo");
+    expect(view).toContain("> echo second");
+    const c1 = await s.json("terminal_run", { command: "printf 'x\\xc2\\x9b2Jy\\xc2\\x9d0;t\\n'" }); // UTF-8 C1 CSI and OSC
+    expect(c1.output).toBe("x2Jy0;t\n");
+    expect(await s.text(ok.id)).not.toMatch(/[\u0080-\u009f\x1b]/);
+  });
+
+  test("closing a terminal or stopAll ends a running command, one that ignores SIGTERM and its children included", async () => {
+    const s = setup(snapshotFor("ask"), 300);
+    const started = await s.json("terminal_run", { command: "echo pid-$$; trap '' TERM; (sleep 60 &); sleep 60" });
+    expect(started.running).toBe(true);
+    await until(async () => /pid-\d+/.test(await s.text(started.id)), "the pid");
+    const pid = Number(/pid-(\d+)/.exec(await s.text(started.id))![1]);
+    expect(alive(pid)).toBe(true);
+    await s.registry.stopAll();
+    await until(() => !alive(pid), "the group to end");
+    expect(s.registry.list(s.project)).toEqual([]);
+  });
+
+  test("a manager may stop only its own runs", async () => {
+    const s = setup(snapshotFor("ask"), 300);
+    const mineRun = await s.json("terminal_run", { command: "sleep 30" });
+    expect(mineRun.running).toBe(true);
+    const peer = s.toolsFor(PEER);
+    const denied = await s.callOn(peer, "terminal_interrupt", { terminal: mineRun.id });
+    expect(denied.error).toBe(true);
+    expect(denied.text).toContain("another agent's terminal");
+    expect(auditLines().some((l) => l.rule === "manager-change:terminal_interrupt" && l.decision === "deny" && l.session_id === PEER)).toBe(true);
+    expect(await s.json("terminal_interrupt", { terminal: mineRun.id })).toMatchObject({ sent: true }); // the owner of the log may
+  });
+
+  test("a manager has at most four terminals open and two commands running", async () => {
+    const s = setup(snapshotFor("ask"), 300);
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await s.json("terminal_open")).id);
+    const fifth = await s.tool("terminal_open");
+    expect(fifth.error).toBe(true);
+    expect(fifth.text).toContain("already have 4 terminals");
+    expect((await s.callOn(s.toolsFor(PEER), "terminal_open", {})).error).toBe(false); // the cap is per manager
+    for (const id of ids.slice(0, 2)) expect(await s.json("terminal_run", { terminal: id, command: "sleep 30" })).toMatchObject({ running: true });
+    const third = await s.tool("terminal_run", { terminal: ids[2], command: "echo no" });
+    expect(third.error).toBe(true);
+    expect(third.text).toContain("already have 2 commands running");
+    expect(await s.text(ids[2]!)).not.toContain("echo no"); // nothing was run or written
+    await s.json("terminal_interrupt", { terminal: ids[0] });
+    await until(async () => !(await s.tool("terminal_run", { terminal: ids[2], command: "echo yes" })).error, "a free slot");
   });
 });
 

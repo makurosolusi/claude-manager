@@ -38,6 +38,10 @@ export function makeAgentRoutes(registry: ShellRegistry, deps: AgentDeps = defau
   }
 
   function interrupt(who: Who, root: string, info: ShellInfo): Response {
+    if (info.kind === "log" && !ownedBy(info, who)) {
+      audit(who, root, "terminal_interrupt", "deny", label(info), "ctrl-c");
+      return fail(HTTP.forbidden, `${info.title} is another agent's terminal: you can only stop commands in terminals you opened`);
+    }
     const stopped = info.kind === "log" ? runner.stop(info.id) : info.state === "running" && registry.write(info.id, interruptBytes());
     audit(who, root, "terminal_interrupt", stopped ? "allow" : "error", label(info), "ctrl-c");
     if (!stopped) return fail(HTTP.conflict, info.kind === "log" ? `nothing is running in ${info.title}` : `terminal ${info.title}: not running`);

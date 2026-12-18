@@ -43,6 +43,11 @@ export const DEFAULT_COLS = 100;
 export const DEFAULT_ROWS = 30;
 const DEFAULT_SHELL = "/bin/zsh";
 const MAX_TITLE = 80;
+/** Most output logs one manager may have open at once. */
+export const AGENT_LOGS_MAX = 4;
+// A shell that has run a command can outlive SIGHUP (bash in posix mode finishes its read first). The default stop waits (3 s + 3 s,
+// made for a claude TUI) then keep a close, and so a dashboard exit or a test, waiting for 6 s; a shell gets a shorter escalation.
+const SHELL_STOP = { ctrlCGapMs: 300, sigtermAfterMs: 700, sigkillAfterMs: 700 };
 
 interface Shell {
   info: ShellInfo;
@@ -55,8 +60,9 @@ interface Shell {
 export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number; owner?: ShellInfo["owner"] }
 
 /** Shell registry; `spawn` is injectable for tests. A shell stays listed after it exits until `close`. */
-export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.spawn(cmd, o)) {
+export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.spawn(cmd, { ...o, stopTimeouts: SHELL_STOP })) {
   const shells = new Map<string, Shell>();
+  const closeHooks = new Set<(id: string) => void>();
   const listeners = new Set<(root: string, items: ShellInfo[]) => void>();
 
   const list = (root: string): ShellInfo[] => [...shells.values()].map((s) => s.info).filter((i) => i.root === root);
@@ -108,6 +114,9 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
 
   /** An agent's terminal: a read-only log, named like any tab (a fruit by default; a given name is checked against the project's tabs). */
   function startLog(root: string, owner: NonNullable<ShellInfo["owner"]>, title?: string): { ok: true; info: ShellInfo } | { ok: false; error: string } {
+    if ([...shells.values()].filter((s) => s.info.kind === "log" && s.info.owner?.managerId === owner.managerId).length >= AGENT_LOGS_MAX) {
+      return { ok: false, error: `you already have ${AGENT_LOGS_MAX} terminals open: reuse one of them (terminal_run without a terminal does)` };
+    }
     const used = list(root).map((i) => i.title);
     const named = title?.trim() ? checkName(title, used) : { ok: true as const, name: pickName(used) };
     if (!named.ok) return named;
@@ -177,6 +186,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     shells.delete(id);
     s.sinks.clear();
     logs.delete(id);
+    closeHooks.forEach((cb) => cb(id));
     if (s.info.state === "running") {
       if (s.pty.pid > 0) signalGroup(s.pty.pid, "SIGHUP"); // an agent's log has no process
       await s.pty.stop();
@@ -194,6 +204,11 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     list,
     subscribe,
     close,
+    /** `cb` runs for every shell as it is closed (a tab closed, or `stopAll`): how a run in an agent's log ends with it. */
+    onClose(cb: (id: string) => void) {
+      closeHooks.add(cb);
+      return () => void closeHooks.delete(cb);
+    },
     rename,
     find,
     has: (id: string) => shells.has(id),
