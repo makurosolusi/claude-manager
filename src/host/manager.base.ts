@@ -1,6 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import { recordDelivered } from "../policy/policy.orders.delivered.ts";
-import { applySavedTitle, type SavedTitle } from "../server/chat.title.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+import { applySavedTitle, mergeTitle, TITLE_RANK, type SavedTitle } from "../server/chat.title.ts";
+import { promptLine } from "../server/session.title.ts";
 import type { Approval } from "./approvals.ts";
 import type { Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -112,6 +114,26 @@ export abstract class RegistryBase {
       this.log(`manager ${id}: title set from source rank ${next.rank}${next.dropPrompt ? ", prompt title dropped" : ""} (by ${by})`); // never the text: it may be a prompt
     }
     return { ...rec };
+  }
+
+  /**
+   * A chat without a better title than "<folder> · <day>" takes the owner's prompt as its title right away: the dashboard's
+   * copy of the prompt waits for transcript ingest. Only with "Keep prompt text" on; an unreadable config counts as off.
+   */
+  protected titleFromPrompt(rec: ManagerRecord, text: string): void {
+    if ((rec.titleRank ?? TITLE_RANK.fallback) < TITLE_RANK.fallback && rec.title?.trim()) return;
+    if (text.trimStart().startsWith("/")) return; // a slash command is no topic (the DB side skips its stored form too)
+    let keep = false;
+    try {
+      keep = (this.d.keepPromptText ?? (() => loadConfigSync().storePromptText))();
+    } catch (err) {
+      this.log(`manager ${rec.id}: no title from the prompt, "Keep prompt text" unreadable: ${msg(err)}`);
+    }
+    const title = keep ? promptLine(text, true) : "";
+    if (title && mergeTitle(rec, { title, rank: TITLE_RANK.prompt })) {
+      this.setStatus(rec, rec.status, true);
+      this.log(`manager ${rec.id}: title set from its first prompt`); // never the text
+    }
   }
 
   protected syncOwned(): void {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { StepRow } from "../../server/browser.steps.ts";
 import { BrowserLightbox } from "@/components/browser.lightbox.tsx";
 import { clock, Thumb, thumbUrl } from "@/components/browser.history.timeline.tsx";
+import { placeLabel, stepLabel } from "@/lib/browser.labels.ts";
 import { cn } from "@/lib/cn.ts";
 import { stillsOf } from "@/lib/use.browser.steps.ts";
 
@@ -34,7 +35,7 @@ export interface BrowserStepsProps {
   rows: readonly StepRow[];
   loading?: boolean;
   error?: string | null;
-  /** A step's verb pins that moment (its picture and details) instead of opening the picture large. */
+  /** A step's label pins that moment (its picture and details) instead of opening the picture large. */
   onPin?: (row: StepRow) => void;
   /** Position `n` of the pinned step. */
   pinned?: number | null;
@@ -58,15 +59,18 @@ export function BrowserSteps({ rows, loading, error, onPin, pinned }: BrowserSte
       {error && <p role="alert" className="px-3 py-2 text-xs text-tone-danger-fg">{error}</p>}
       {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? "Loading steps…" : "No steps yet. They appear here as the agent works."}</p>}
       <ol aria-label="Steps" className="min-h-0 flex-1 overflow-y-auto">
-        {groups.map(({ row, count }) => (
-          <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
-            <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
-            <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? "Show the page at this step" : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring flex-none rounded font-mono font-medium enabled:underline">{row.verb}</button>
-            {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}
-            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={row.target}>{row.target}</span>
-            <span className="flex-none text-muted-foreground">{row.result === "denied" ? `refused${row.reason ? ` · ${row.reason}` : ""}` : stepFacts(row)}</span>
-          </li>
-        ))}
+        {groups.map(({ row, count }) => {
+          const place = placeLabel(row.to || row.target);
+          return (
+            <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
+              <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
+              <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? "Show the page at this step" : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring min-w-0 shrink truncate rounded text-left font-medium enabled:underline">{stepLabel(row)}</button>
+              {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={place}>{place && `on ${place}`}</span>
+              <span className="flex-none text-muted-foreground">{stepFacts({ ms: row.ms, net: row.net, pageErr: row.pageErr })}</span>
+            </li>
+          );
+        })}
       </ol>
       {open !== null && <BrowserLightbox stills={stills} at={open} onStep={setOpen} onClose={() => setOpen(null)} />}
     </section>

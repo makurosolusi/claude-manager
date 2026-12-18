@@ -44,7 +44,7 @@ export function resolveChatTitle(rec: Titled, facts: TitleFacts = {}): ChatTitle
   if (name) return { title: name, rank: TITLE_RANK.rename };
   const topic = promptLine(sessionTopic(rec, facts));
   if (topic) return { title: topic, rank: TITLE_RANK.sessionName };
-  const prompt = promptLine(facts.firstPrompt ?? null);
+  const prompt = promptLine(facts.firstPrompt ?? null, true);
   if (prompt) return { title: prompt, rank: TITLE_RANK.prompt };
   return { title: fallbackTitle(rec.cwd, rec.createdAt), rank: TITLE_RANK.fallback };
 }
