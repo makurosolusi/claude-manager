@@ -1,23 +1,24 @@
 import { stripAnsi } from "../host/pty.process.ts";
 import { MAX_TIN_BYTES } from "./managers.term.ts";
-import { fail } from "./workspace.http.ts";
 import type { ShellInfo, ShellRegistry } from "./workspace.shells.ts";
 
-// What the MCP terminal tools (src/mcp/mcp.terminal.ts) ask of a project's shells: the last lines as plain text, and typed input.
-// The same loopback routes as the page; the caller's policy check and audit line happen in the MCP process.
+// What the MCP terminal tools ask of a project's shells, as pure rules: the last lines as plain text, and typed input turned into the
+// bytes to send plus the whole command lines the policy must judge first (workspace.shells.agent.api.ts runs the route).
 
 export const READ_LINES_DEFAULT = 80;
 export const READ_LINES_MAX = 400;
 /** How much of a typed text the owner sees in the "agent typed" notice. */
 export const NOTICE_TEXT_MAX = 40;
-const NOTICE_BY_MAX = 40;
-const HTTP = { badRequest: 400, notFound: 404, conflict: 409 } as const;
+/** Longest unsent line kept per shell; a longer one is refused so the policy always sees all of it. */
+export const PENDING_MAX = 8192;
 
-/** The bytes a named control key sends. */
-export const CONTROL_KEYS: Readonly<Record<string, string>> = {
-  "ctrl-c": "\x03", enter: "\r", esc: "\x1b", tab: "\t", up: "\x1b[A", down: "\x1b[B",
-};
+/** The bytes a named control key sends. No `up`/`down`: a recalled history line can't be judged before Enter. */
+export const CONTROL_KEYS: Readonly<Record<string, string>> = { "ctrl-c": "\x03", enter: "\r", esc: "\x1b", tab: "\t" };
 
+// A terminal executes what it ends up with after erasing keys (\x7f, Ctrl-U, \r rewriting a line, escape sequences, bracketed paste),
+// so any control byte but a line break would let the policy judge one text while the shell runs another.
+// eslint-disable-next-line no-control-regex -- matching control bytes is the point
+const CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 const SGR = /\x1b\[[0-9;]*m/g; // stripAnsi turns other CSI into a space; colours must vanish without leaving one
 
 /** The last `lines` lines of raw terminal output as plain text: colours and control codes gone, a rewritten line (`\r`) kept as its final state. Pure. */
@@ -28,46 +29,49 @@ export function plainTail(raw: Uint8Array, lines: number): string {
   return rows.slice(-lines).join("\n");
 }
 
-/** A read of one shell's output: GET `?id=<id or name>&lines=<n>`. */
-export function readOutput(registry: ShellRegistry, info: ShellInfo, rawLines: string | null): Response {
-  const asked = rawLines === null ? READ_LINES_DEFAULT : Number(rawLines);
-  if (!Number.isInteger(asked) || asked < 1 || asked > READ_LINES_MAX) return fail(HTTP.badRequest, `lines must be a whole number from 1 to ${READ_LINES_MAX}`);
-  const snap = registry.snapshot(info.id);
-  const last = registry.lastOutputAt(info.id);
-  return Response.json({
-    id: info.id, name: info.title, alive: info.state === "running",
-    lastOutputAt: last === null ? null : new Date(last).toISOString(),
-    lines: asked, text: plainTail(snap?.data ?? new Uint8Array(), asked),
-  }, { headers: { "Cache-Control": "no-store" } });
-}
+/** `{ error, status }` for a refused request; shaped for `fail`. */
+export interface Refused { ok: false; error: string }
+/** What one typed input does: the bytes, the command lines to judge before sending, the unsent line left afterwards, and the owner-facing text. */
+export interface InputPlan { ok: true; data: Buffer; commands: string[]; pending: string; shown: string }
 
-/** The bytes a typed-input body stands for, or the reason it is refused. `text` gets Enter unless `enter` is false; `key` is a control key by name. */
-export function inputBytes(body: Record<string, unknown>): { ok: true; data: Buffer } | { ok: false; error: string } {
+/**
+ * Turns `{ text, enter? }` or `{ key }` into a plan, given the line already typed into this shell without Enter (`pending`).
+ * Text may hold line breaks but no other control byte. Every completed line (a break, or the Enter) is a command judged whole,
+ * pieces typed earlier included; the last unfinished one stays pending. ctrl-c clears the line; tab and esc change it unseen, so tab
+ * is refused while a line is pending. Pure.
+ */
+export function planInput(body: Record<string, unknown>, pending: string): InputPlan | Refused {
   const { text, key, enter } = body;
   if ((text === undefined) === (key === undefined)) return { ok: false, error: "send either text or key" };
   if (enter !== undefined && typeof enter !== "boolean") return { ok: false, error: "enter must be true or false" };
-  let data: string;
   if (key !== undefined) {
-    const bytes = typeof key === "string" ? CONTROL_KEYS[key] : undefined;
+    const bytes = typeof key === "string" && Object.hasOwn(CONTROL_KEYS, key) ? CONTROL_KEYS[key]! : undefined;
     if (bytes === undefined) return { ok: false, error: `key must be one of ${Object.keys(CONTROL_KEYS).join(", ")}` };
-    data = bytes;
-  } else {
-    if (typeof text !== "string" || !text) return { ok: false, error: "text must be a non-empty string" };
-    data = enter === false ? text : `${text}\r`;
+    if (key === "tab" && pending) return { ok: false, error: "tab would complete a line typed earlier unseen; finish it with enter or clear it with ctrl-c first" };
+    const done = key === "enter";
+    return { ok: true, data: Buffer.from(bytes), commands: done && pending.trim() ? [pending.trim()] : [], pending: done || key === "ctrl-c" ? "" : pending, shown: `[${key}]` };
   }
-  const buf = Buffer.from(data);
-  return buf.byteLength > MAX_TIN_BYTES ? { ok: false, error: `input is over ${MAX_TIN_BYTES} bytes` } : { ok: true, data: buf };
+  if (typeof text !== "string" || !text) return { ok: false, error: "text must be a non-empty string" };
+  if (CONTROL_RE.test(text)) return { ok: false, error: "text may not hold control characters (only line breaks); send ctrl-c, enter, esc or tab with key" };
+  const lines = `${pending}${text}${enter === false ? "" : "\n"}`.split("\n");
+  const rest = lines.pop()!;
+  if (rest.length > PENDING_MAX) return { ok: false, error: `an unsent line may not be over ${PENDING_MAX} characters` };
+  const data = Buffer.from(enter === false ? text : `${text}\r`);
+  if (data.byteLength > MAX_TIN_BYTES) return { ok: false, error: `input is over ${MAX_TIN_BYTES} bytes` };
+  return { ok: true, data, commands: lines.map((l) => l.trim()).filter(Boolean), pending: rest, shown: text.replace(/\s+/g, " ").trim() };
 }
 
-/** Writes typed input to a shell and tells its viewers who typed what (the first `NOTICE_TEXT_MAX` characters). */
-export function sendInput(registry: ShellRegistry, info: ShellInfo, body: Record<string, unknown>): Response {
-  const input = inputBytes(body);
-  if (!input.ok) return fail(HTTP.badRequest, input.error);
-  if (info.state !== "running" || !registry.write(info.id, input.data)) return fail(HTTP.conflict, `terminal ${info.title}: not running`);
-  const by = typeof body.by === "string" && body.by.trim() ? body.by.trim().slice(0, NOTICE_BY_MAX) : "an agent";
-  const shown = typeof body.text === "string" ? body.text : `[${String(body.key)}]`;
-  registry.announce(info.id, { kind: "agent-input", by, text: shown.replace(/\s+/g, " ").trim().slice(0, NOTICE_TEXT_MAX) });
-  return Response.json({ sent: true, id: info.id, name: info.title, bytes: input.data.byteLength });
+/** The data of one shell's output read: its id, name, liveness, last output time and the last `rawLines` lines as plain text; or why not. */
+export function readOutput(registry: ShellRegistry, info: ShellInfo, rawLines: string | null): { ok: true; body: Record<string, unknown> } | Refused {
+  const asked = rawLines === null ? READ_LINES_DEFAULT : Number(rawLines);
+  if (!Number.isInteger(asked) || asked < 1 || asked > READ_LINES_MAX) return { ok: false, error: `lines must be a whole number from 1 to ${READ_LINES_MAX}` };
+  const last = registry.lastOutputAt(info.id);
+  return {
+    ok: true,
+    body: {
+      id: info.id, name: info.title, alive: info.state === "running",
+      lastOutputAt: last === null ? null : new Date(last).toISOString(),
+      lines: asked, text: plainTail(registry.snapshot(info.id)?.data ?? new Uint8Array(), asked),
+    },
+  };
 }
-
-export const notFoundShell = (id: string): Response => fail(HTTP.notFound, `terminal ${id || "(none)"}: not found in this project`);
