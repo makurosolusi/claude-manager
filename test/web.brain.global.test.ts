@@ -85,4 +85,27 @@ describe("Global tab", () => {
     expect(html).toContain("Promote");
     expect(conflictsText(note("g8", "x"), [])).toBeNull();
   });
+
+  test("a note from the owner's words says so and where, with what it replaced and may conflict with; no Confirm", () => {
+    const rival = note("g2", "Run the dev server on port 3000", { approval: { by: "owner", at: "2026-11-30T09:00:00.000Z", via: "cli" } });
+    const n = note("g5", "Run the dev server on port 4000", { source: { by: "manager:abcdef1234567" }, replaces: "g1", conflicts: ["g2"], approval: { by: "owner", at: "2026-12-01T00:00:00.000Z", via: "owner-words", source: "inbox#30" } });
+    expect(approverText(n)).toBe("From your words · inbox#30");
+    const html = render(state({ view: { items: [rival, n], candidates: [], etag: "e" } }));
+    expect(html).toContain("From your words · inbox#30");
+    expect(html).toContain("Replaced g1");
+    expect(html).toContain("May conflict with g2 &quot;Run the dev server on port 3000&quot;");
+    expect(html).not.toContain(">Confirm<");
+  });
+
+  test("the weekly digest lists the suggestions that expired this week and counts the waiting ones; none when both are empty", () => {
+    const now = Date.now();
+    const gone = note("g9", "Prefer tabs", { source: { by: "manager:abcdef1234567" }, expiredAt: new Date(now - 86_400_000).toISOString() });
+    const old = note("g8", "Prefer spaces", { expiredAt: new Date(now - 30 * 86_400_000).toISOString() });
+    const html = render(state({ view: { items: [], candidates: [note("g7", "Keep it short")], expired: [old, gone], etag: "e" } }));
+    expect(html).toContain("This week&#x27;s digest");
+    expect(html).toContain("1 expired undecided, 1 waiting. None of them blocks work.");
+    expect(html).toContain("Prefer tabs");
+    expect(html).not.toContain("Prefer spaces");
+    expect(render(state({ view: { items: [], candidates: [], expired: [old], etag: "e" } }))).not.toContain("digest");
+  });
 });

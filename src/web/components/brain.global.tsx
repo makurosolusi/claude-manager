@@ -7,8 +7,8 @@ import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { GlobalBrainApi } from "@/lib/brain.global.client.ts";
-import { approverText, budgetLine, conflictsText, GLOBAL_EMPTY_TEXT, isUnverified, replacesText, SUGGESTED_TITLE, sourceText } from "@/lib/brain.global.model.ts";
-import { cn } from "@/lib/cn.ts";
+import { approverText, budgetLine, conflictsText, DIGEST_TITLE, GLOBAL_EMPTY_TEXT, isUnverified, replacesText, SUGGESTED_TITLE, sourceText } from "@/lib/brain.global.model.ts";
+import { digestLine, recentlyExpired, type MemoryItem } from "../../brain/brain.memory.types.ts";
 import { useGlobalNotes, type GlobalNotesState } from "@/lib/brain.global.use.ts";
 
 interface ViewProps {
@@ -47,9 +47,12 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
               <Fragment key={item.id}>
                 <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
                   {...(brainKey ? { onMove: () => s.move(item) } : {})} />
-                <li className={cn("-mt-1 flex flex-wrap items-center gap-2 pb-1.5 pl-2 text-xs", isUnverified(item) ? "text-tone-warning-fg" : "text-muted-foreground")}>
+                <li className="-mt-1 flex flex-wrap items-center gap-2 pb-1.5 pl-2 text-xs text-muted-foreground">
                   <span>{approverText(item)}</span>
                   {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => s.confirm(item)}>Confirm</Button>}
+                  {[item.replaces ? `Replaced ${item.replaces}` : null, conflictsText(item, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
+                    <span key={line} className="basis-full break-words">{line}</span>
+                  ))}
                 </li>
               </Fragment>
             )} />
@@ -83,7 +86,30 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
           </ul>
         </section>
       )}
+      {v && <ProfileDigest candidates={v.candidates.length} expired={recentlyExpired(v.expired, Date.now())} />}
     </div>
+  );
+}
+
+/** The weekly digest: how many suggestions wait and which expired undecided this week. Nothing here blocks work. */
+function ProfileDigest({ candidates, expired }: { candidates: number; expired: MemoryItem[] }) {
+  const line = digestLine(candidates, expired.length);
+  if (!line) return null;
+  return (
+    <section aria-labelledby="brain-digest" className="rounded-lg border bg-card p-4">
+      <h2 id="brain-digest" className="text-sm font-semibold">{DIGEST_TITLE}</h2>
+      <p className="mt-1 text-xs text-muted-foreground">{line}</p>
+      {expired.length > 0 && (
+        <ul className="mt-1 flex flex-col divide-y">
+          {expired.map((c) => (
+            <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
+              <span className="min-w-0 basis-full break-words text-muted-foreground sm:basis-0 sm:flex-1">{c.text}</span>
+              <span className="text-xs text-muted-foreground">{sourceText(c)} · expired <RelativeTime iso={c.expiredAt!} /></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

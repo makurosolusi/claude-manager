@@ -82,10 +82,15 @@ describe("owner profile: guards", () => {
     expect(ok.item.evidence).toBe("call me Budi");
   });
 
-  test(`at most ${PROFILE_PENDING_MAX} proposals wait`, async () => {
+  test(`at most ${PROFILE_PENDING_MAX} proposals wait; a new one drops the oldest to expired, never an error`, async () => {
     for (let i = 0; i < PROFILE_PENDING_MAX; i++) await propose(`Distinct preference number ${i} about topic${"x".repeat(i)}`);
-    await expect(propose("One proposal too many here")).rejects.toThrow(`limit ${PROFILE_PENDING_MAX}`);
-    expect(readGlobal().brain.candidates).toHaveLength(PROFILE_PENDING_MAX);
+    const r = await propose("One proposal too many here");
+    expect(r).toMatchObject({ pending: true, merged: false });
+    const b = readGlobal().brain;
+    expect(b.candidates).toHaveLength(PROFILE_PENDING_MAX);
+    expect(b.candidates.at(-1)!.text).toBe("One proposal too many here");
+    expect(b.candidates.some((c) => c.id === "g1")).toBe(false);
+    expect(b.expired).toMatchObject([{ id: "g1", text: "Distinct preference number 0 about topic", expiredAt: NOW }]);
   });
 
   test("summarizer suggestions from a private project are skipped, others are filed", async () => {

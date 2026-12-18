@@ -38,18 +38,41 @@ export interface MemoryItem {
   evidence?: string;
   /** Candidates only: the global note this one would replace when the owner approves. */
   replaces?: string;
-  /** Candidates only: ids of notes (active or pending) this one may contradict; a flag for the owner, never a block. */
+  /** Ids of notes (active or pending) this one may contradict; a flag for the owner, never a block. Also kept on a note that activated from the owner's words. */
   conflicts?: string[];
+  /** Expired candidates only: when it left the queue undecided (PROFILE_CANDIDATE_TTL_MS, or dropped from a full queue). */
+  expiredAt?: string;
 }
 
-/** Who approved a global note, when, and through which channel. `legacy` = written before approval existed and never confirmed. */
+/**
+ * Who approved a global note, when, and through which channel. `legacy` = written before approval existed and never
+ * confirmed. `owner-words` = no click: the note's evidence was found in the owner's own words, at `source` ("inbox#30", "CLAUDE.md").
+ */
 export interface ProfileApproval {
   by: "owner" | "legacy";
   at: string;
-  via: "dashboard" | "telegram" | "cli" | "migration";
+  via: "dashboard" | "telegram" | "cli" | "migration" | "owner-words";
+  source?: string;
 }
 
+/** Candidates waiting at once; a new one past this drops the oldest to `expired`. */
 export const PROFILE_PENDING_MAX = 20;
+/** A candidate nobody decided on expires quietly after this. */
+export const PROFILE_CANDIDATE_TTL_MS = 14 * 24 * 60 * 60_000;
+/** Expired candidates kept for the digest; older ones are forgotten. */
+export const PROFILE_EXPIRED_MAX = 50;
+/** The weekly digest covers candidates that expired within this window. */
+export const PROFILE_DIGEST_MS = 7 * 24 * 60 * 60_000;
+
+/** Expired candidates that left the queue within the last PROFILE_DIGEST_MS. */
+export const recentlyExpired = (expired: readonly MemoryItem[] | undefined, now: number): MemoryItem[] =>
+  (expired ?? []).filter((c) => !!c.expiredAt && now - Date.parse(c.expiredAt) <= PROFILE_DIGEST_MS);
+
+/** The weekly digest in one line, or null when nothing waits and nothing expired. */
+export function digestLine(waiting: number, expired: number): string | null {
+  if (!waiting && !expired) return null;
+  return `Suggested notes for every project this week: ${expired} expired undecided, ${waiting} waiting. None of them blocks work.`;
+}
 export const PROFILE_EVIDENCE_MAX = 200;
 
 /** `brain/_global.json`. `candidates` are "Suggested for all projects": shown to the owner, never injected. */
@@ -60,6 +83,8 @@ export interface GlobalBrain {
   candidates: MemoryItem[];
   /** Notes rolled out at GLOBAL_ITEMS_MAX: searched, never injected. ponytail: never trimmed; its own file once it slows the start hook. */
   archived?: MemoryItem[];
+  /** Candidates that left the queue undecided (too old, or the queue was full): shown in the digest, never injected. */
+  expired?: MemoryItem[];
 }
 
 /** Usage of project notes (`brain/<key>/usage.json`), kept apart so a search never changes brain.md or its etag. */

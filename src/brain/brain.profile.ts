@@ -3,10 +3,14 @@ import { maskText } from "../claude/secret.mask.ts";
 import { fitNote } from "./brain.fit.ts";
 import { contradictions } from "./brain.contradict.ts";
 import { checkText } from "./brain.text.ts";
-import { PROFILE_EVIDENCE_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type ProfileApproval } from "./brain.memory.types.ts";
+import type { OwnerWordsLookup } from "./brain.provenance.ts";
+import {
+  PROFILE_CANDIDATE_TTL_MS, PROFILE_EVIDENCE_MAX, PROFILE_EXPIRED_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type ProfileApproval,
+} from "./brain.memory.types.ts";
 
-// The owner profile: global notes are active only once the owner approved them. Anyone else (manager, worker, peer,
-// summarizer) can only file a pending candidate, which is never injected. Old notes without `approval` stay active as legacy.
+// The owner profile: global notes are active once the owner approved them, by a click or by his own words (a proposal
+// whose evidence is found in what he wrote, see brain.provenance.ts). Anything else is a pending candidate: never injected,
+// never blocking, and it expires quietly after PROFILE_CANDIDATE_TTL_MS. Old notes without `approval` stay active as legacy.
 
 export type ApprovalVia = ProfileApproval["via"];
 
@@ -52,19 +56,58 @@ export interface ProposeOpts {
   replaces?: string;
 }
 
+/** The evidence as stored (trimmed, cut to PROFILE_EVIDENCE_MAX); throws when the text or the evidence holds a secret or personal data. */
+export function checkProposal(text: string, evidence?: string): string | undefined {
+  const ev = evidence?.trim().slice(0, PROFILE_EVIDENCE_MAX) || undefined;
+  const bad = profileRefusal(text) ?? (ev ? profileRefusal(ev) : null);
+  if (bad) throw new CliError(`global note refused: ${bad}`);
+  return ev;
+}
+
+/** The approval of a note found in the owner's own words at `ref` ("inbox#30", "CLAUDE.md"): no click needed. */
+export const ownerWordsApproval = (ref: string, now: string): ProfileApproval => ({ by: "owner", at: now, via: "owner-words", source: ref });
+
+/** Moves `gone` from the candidates to `expired` (newest last, at most PROFILE_EXPIRED_MAX kept). */
+function retire(b: GlobalBrain, gone: readonly MemoryItem[], now: string): void {
+  if (!gone.length) return;
+  const ids = new Set(gone.map((c) => c.id));
+  b.candidates = b.candidates.filter((c) => !ids.has(c.id));
+  b.expired = [...(b.expired ?? []), ...gone.map((c) => ({ ...c, expiredAt: now }))].slice(-PROFILE_EXPIRED_MAX);
+}
+
+/** Candidates older than PROFILE_CANDIDATE_TTL_MS expire quietly; returns how many. */
+export function expireCandidates(b: GlobalBrain, now: Date): number {
+  const old = b.candidates.filter((c) => now.getTime() - Date.parse(c.createdAt) > PROFILE_CANDIDATE_TTL_MS);
+  retire(b, old, now.toISOString());
+  return old.length;
+}
+
+/** A legacy note whose text or evidence is the owner's own words becomes owner-approved via "owner-words"; returns how many. */
+export function upgradeLegacy(b: GlobalBrain, lookup: () => OwnerWordsLookup, now: string): number {
+  const legacy = b.items.filter((i) => approvalOf(i).by === "legacy");
+  if (!legacy.length) return 0;
+  const find = lookup();
+  let n = 0;
+  for (const i of legacy) {
+    const ref = find(i.text) ?? (i.evidence ? find(i.evidence) : null);
+    if (!ref) continue;
+    i.approval = ownerWordsApproval(ref, now);
+    n++;
+  }
+  return n;
+}
+
 /**
  * Files `text` as a pending candidate (never active). A repeat of a note or candidate is returned as is. Refuses
- * personal data, secrets, and a full queue (PROFILE_PENDING_MAX).
+ * personal data and secrets; a full queue (PROFILE_PENDING_MAX) drops its oldest candidates to `expired`.
  */
 export function propose(b: GlobalBrain, text: string, source: MemorySource, now: string, o: ProposeOpts = {}): { item: MemoryItem; merged: boolean } {
-  const evidence = o.evidence?.trim().slice(0, PROFILE_EVIDENCE_MAX);
-  const bad = profileRefusal(text) ?? (evidence ? profileRefusal(evidence) : null);
-  if (bad) throw new CliError(`global note refused: ${bad}`);
+  const evidence = checkProposal(text, o.evidence);
   const c = fitNote(text, [...b.items.filter((i) => i.id !== o.replaces), ...b.candidates]); // a reworded edit is not a duplicate of the note it replaces
   if ("reason" in c) throw new CliError(`note ${c.reason}`);
   const fresh = c.pieces.filter((p) => !p.dup);
   if (!fresh.length) return { item: c.pieces[0]!.dup!, merged: true };
-  if (b.candidates.length + fresh.length > PROFILE_PENDING_MAX) throw new CliError(`${b.candidates.length} proposals are waiting for the owner (limit ${PROFILE_PENDING_MAX}); ask the owner to review them first`);
+  retire(b, b.candidates.slice(0, Math.max(0, b.candidates.length + fresh.length - PROFILE_PENDING_MAX)), now);
   const made = fresh.map((p): MemoryItem => ({
     id: `g${++b.seq}`, text: p.text, scope: "global", pinned: false, createdAt: now, source, uses: 0,
     ...(evidence ? { evidence } : {}), ...(o.replaces ? { replaces: o.replaces } : {}),
