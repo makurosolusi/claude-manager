@@ -77,14 +77,18 @@ describe("claude settings", () => {
     expect(out).toContain("Overrides user");
   });
 
-  test("editable rows get an Edit button (the control lives in its dialog); locked rows show a lock and the reason", () => {
+  test("a boolean row is an inline switch; other editable rows get an Edit button (the control lives in its dialog); locked rows show a lock and the reason", () => {
     const out = html(table(false));
-    expect(out).toContain('aria-label="Edit spinnerTipsEnabled"');
+    expect(out).toContain('role="switch"');
+    expect(out).toContain('aria-label="spinnerTipsEnabled"');
+    expect(out).not.toContain('aria-label="Edit spinnerTipsEnabled"');
     expect(out).toContain('aria-label="Edit effortLevel"');
+    expect(out).toContain("Default: true");
+    expect(out).toContain('aria-label="Reset effortLevel to default"');
     expect(out).not.toContain('aria-label="Edit model"');
     expect(out).toContain("Set by managed settings");
     expect(out).toContain("Set by claude-manager; change it on the Agents or Protection page");
-    expect(count(out, 'role="switch"')).toBe(0);
+    expect(count(out, 'role="switch"')).toBe(1);
   });
 
   test("read-only mode hides every control", () => {
@@ -112,8 +116,10 @@ describe("claude settings", () => {
 
   test("any pending write disables every control in the table", () => {
     const out = html(createElement(SettingsTable, { view: view(), readOnly: false, pending: "effortLevel", onSave: noop }));
-    expect(count(out, 'aria-label="Edit ')).toBe(2);
-    expect(out.match(/<button[^>]*aria-label="Edit [^"]*"[^>]*>/g)!.every((b) => b.includes("disabled"))).toBe(true);
+    expect(count(out, 'aria-label="Edit ')).toBe(1);
+    const controls = out.match(/<button[^>]*aria-label="(Edit [^"]*|Reset [^"]*|spinnerTipsEnabled)"[^>]*>/g)!;
+    expect(controls.length).toBe(4); // Edit effortLevel, the two Resets, and the spinner-tips switch
+    expect(controls.every((b) => b.includes("disabled"))).toBe(true);
   });
 
   test("the etag comes from writableEtags, never a read-only legacy row listed first; a kept etag means nothing changed", () => {

@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { EDITABLE_KEYS } from "../claude/settings.keys.ts";
+import { AGENT_SAFE_KEYS, EDITABLE_KEYS } from "../claude/settings.keys.ts";
 import type { HooksView } from "../server/claude.settings.api.ts";
 import type { SettingsView } from "../server/claude.types.ts";
 import type { ProcRow, UsageView } from "../server/machine.types.ts";
@@ -39,7 +39,7 @@ function settingValue(key: unknown, raw: unknown): unknown {
 const CLAUDE: Op[] = [
   { id: "claude.projects", method: "GET", path: `${C}/projects`, summary: "Projects the Claude page knows (the value --project takes)" },
   { id: "claude.settings", method: "GET", path: `${C}/settings`, summary: "Effective Claude Code settings and where each comes from (secrets masked, env names only)", fields: [PROJECT] },
-  { id: "claude.set", method: "PATCH", path: `${C}/settings`, summary: `Set a Claude Code setting (none removes it): ${Object.keys(EDITABLE_KEYS).join(", ")}`, etag: BY_SCOPE, before: (v) => `${C}/settings${q(v)}`,
+  { id: "claude.set", method: "PATCH", path: `${C}/settings`, summary: `Set a Claude Code setting (none removes it): ${[...AGENT_SAFE_KEYS].join(", ")} (other settings are the owner's, from the dashboard)`, etag: BY_SCOPE, before: (v) => `${C}/settings${q(v)}`,
     fields: [text("key", { required: true, hint: "key" }), text("value", { required: true, nullable: true, hint: "value|none" }), SCOPE, PROJECT], body: (v) => ({ ...noProject(v), value: settingValue(v.key, v.value) }) },
   { id: "claude.env-unset", method: "PATCH", path: `${C}/settings/env`, summary: "Remove an environment variable from a settings file (values are set by the owner only)", destructive: true, etag: BY_SCOPE, before: (v) => `${C}/settings${q(v)}`,
     fields: [text("name", { required: true, hint: "NAME" }), SCOPE, PROJECT], body: (v) => ({ ...noProject(v), value: null }) },

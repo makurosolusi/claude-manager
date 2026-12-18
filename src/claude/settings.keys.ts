@@ -1,7 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import type { Manifest } from "../install/install.manifest.ts";
 import { hookPath } from "../install/settings.hooks.ts";
-import type { ClaudeScope, EditableKind } from "../server/claude.types.ts";
+import { type ClaudeScope, type EditableKind, MASKED } from "../server/claude.types.ts";
+import { LEAF_TYPES, MAX_ITEM, MAX_LIST_ITEMS, MAX_STRING, SETTING_SPECS, type SettingSpec } from "./settings.schema.ts";
 import { sameFile } from "./text.file.ts";
 
 // Which settings keys the page may write (PLAN/17 §6), how their values are checked, and who locks a key.
@@ -9,27 +10,48 @@ import { sameFile } from "./text.file.ts";
 /** Refusal text for anything claude-manager wrote (PLAN/17 §6 step 3). */
 export const CM_OWNED_MESSAGE = "set by claude-manager; change it on the Agents or Policy page, or run `claude-manager protect off`";
 export const MANAGED_MESSAGE = "set by your organization's managed settings; it can't be changed here";
-const MODEL_RE = /^[\w.\-:@[\]]+$/;
-const MAX_MODEL = 100;
-const MAX_OUTPUT_STYLE = 64;
-const MAX_LANGUAGE = 40;
-const MIN_CLEANUP_DAYS = 1;
-const MAX_CLEANUP_DAYS = 3650;
 const BOOL: EditableKind = { type: "bool" };
+const LIST: EditableKind = { type: "list" };
+const JSON_KIND: EditableKind = { type: "json" };
+const PLUGIN_PREFIX = "enabledPlugins.";
+const PLUGIN_ID_RE = /^[\w.@-]{1,200}$/;
+const SEGMENT_RE = /^[\w-]{1,64}$/;
+const PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+// A key whose name says it runs code or holds a credential is never offered as free JSON (hooks, helpers, MCP commands, ...).
+const RISKY_KEY_RE = /helper|command|script|hook|exec|shell|mcpservers|marketplace|statusline|credential|secret|token|password|apikey/i;
 
-/** The allowlist: no other key is writable. */
-export const EDITABLE_KEYS: Readonly<Record<string, EditableKind>> = {
-  model: { type: "string", max: MAX_MODEL },
-  effortLevel: { type: "enum", values: ["low", "medium", "high", "xhigh"] },
-  outputStyle: { type: "string", max: MAX_OUTPUT_STYLE },
-  language: { type: "string", max: MAX_LANGUAGE },
-  alwaysThinkingEnabled: BOOL,
-  spinnerTipsEnabled: BOOL,
-  autoMemoryEnabled: BOOL,
-  respectGitignore: BOOL,
-  prefersReducedMotion: BOOL,
-  cleanupPeriodDays: { type: "int", min: MIN_CLEANUP_DAYS, max: MAX_CLEANUP_DAYS },
-};
+/** The edit kind a leaf spec maps to; null for `json`/`map` parents and for specs the page keeps read-only. */
+function kindOfSpec(spec: SettingSpec): EditableKind | null {
+  if (spec.readOnly || !LEAF_TYPES.has(spec.type)) return null;
+  switch (spec.type) {
+    case "boolean": return BOOL;
+    case "enum": return { type: "enum", values: [...spec.options!] };
+    case "number": return { type: "int", min: spec.min!, max: spec.max! };
+    case "string": return { type: "string", max: spec.max ?? MAX_STRING };
+    default: return LIST;
+  }
+}
+
+/** The allowlist of known keys (one row each, even when unset); `enabledPlugins.<id>` and free JSON keys are added by `editableKind`. */
+export const EDITABLE_KEYS: Readonly<Record<string, EditableKind>> = Object.fromEntries(
+  Object.entries(SETTING_SPECS).flatMap(([key, spec]) => { const kind = kindOfSpec(spec); return kind ? [[key, kind]] : []; }),
+);
+
+/**
+ * The only keys an agent may write (the dashboard owner may write every editable key): cosmetic and preference keys.
+ * Permissions, sandbox, plugins, env, hooks, model routing, auth, network and free JSON keys stay the owner's, since an
+ * agent that could set them could grant itself rights.
+ */
+export const AGENT_SAFE_KEYS: ReadonlySet<string> = new Set([
+  "model", "effortLevel", "outputStyle", "language", "alwaysThinkingEnabled", "spinnerTipsEnabled", "autoMemoryEnabled",
+  "respectGitignore", "prefersReducedMotion", "cleanupPeriodDays", "theme",
+]);
+
+/** Path inside the settings object that `key` points at (`enabledPlugins.<id>` keeps a dotted id whole). */
+export const settingPath = (key: string): string[] => (key.startsWith(PLUGIN_PREFIX) ? ["enabledPlugins", key.slice(PLUGIN_PREFIX.length)] : key.split("."));
+
+/** True when `key`, or a parent of it, is a spec the page keeps read-only (hooks, status line, command helpers). */
+const underReadOnly = (key: string): boolean => key.split(".").some((_, i, p) => SETTING_SPECS[p.slice(0, i + 1).join(".")]?.readOnly);
 
 /** Keys whose whole value comes from the highest scope (no merge). */
 export const NON_MERGING_KEYS: ReadonlySet<string> = new Set(["fallbackModel", "modelPicker", "availableModels", "modelSettings"]);
@@ -64,14 +86,22 @@ export function envNameDenied(name: string): boolean {
 /** The edit kind of an allowlisted top-level key, or `env` for a writable `env.<NAME>`; null for every other key. */
 export function editableKind(key: string): EditableKind | null {
   if (key.startsWith("env.")) return ENV_NAME_RE.test(key.slice(4)) && !envNameDenied(key.slice(4)) ? ENV_KIND : null;
-  return Object.hasOwn(EDITABLE_KEYS, key) ? EDITABLE_KEYS[key]! : null;
+  if (Object.hasOwn(EDITABLE_KEYS, key)) return EDITABLE_KEYS[key]!;
+  if (key.startsWith(PLUGIN_PREFIX)) return PLUGIN_ID_RE.test(key.slice(PLUGIN_PREFIX.length)) ? BOOL : null;
+  if (Object.hasOwn(SETTING_SPECS, key) || underReadOnly(key)) return null;
+  const parts = key.split(".");
+  return parts.every((p) => SEGMENT_RE.test(p) && !PROTO_KEYS.has(p) && !RISKY_KEY_RE.test(p)) ? JSON_KIND : null;
 }
+
+const patternHint = (key: string): string => (key === "model" ? "a model id (letters, digits and . - _ : @ [ ])" : `a valid ${key} (pick one of the suggestions, or custom:<name>)`);
+
+const hasMasked =(v: unknown): boolean => (typeof v === "string" ? v.includes(MASKED) : v !== null && typeof v === "object" && Object.values(v).some(hasMasked));
 
 /** 400 unless `key` is allowlisted and `value` fits its kind; null (delete the key) always fits. */
 export function validateKeyValue(key: unknown, value: unknown): asserts key is string {
   if (typeof key !== "string") throw new CliError("key: expected a string");
   const kind = editableKind(key);
-  if (!kind) throw new CliError(`key "${key}" can't be edited here; editable keys: ${Object.keys(EDITABLE_KEYS).join(", ")}`);
+  if (!kind) throw new CliError(`key "${key}" can't be edited here${SETTING_SPECS[key]?.readOnly ? `: ${SETTING_SPECS[key].readOnly}` : " (it runs code, holds a secret, or is not a plain setting); edit the settings file"}`);
   if (kind.type === "env") throw new CliError(`${key}: env values are set through PATCH /api/claude/settings/env`);
   if (value === null) return;
   const bad = (want: string) => new CliError(`${key}: expected ${want}`);
@@ -87,7 +117,16 @@ export function validateKeyValue(key: unknown, value: unknown): asserts key is s
       return;
     case "string":
       if (typeof value !== "string" || value.trim() === "" || value.length > kind.max) throw bad(`a non-empty string of at most ${kind.max} characters`);
-      if (key === "model" && !MODEL_RE.test(value)) throw bad("a model id (letters, digits and . - _ : @ [ ])");
+      if (SETTING_SPECS[key]?.pattern && !SETTING_SPECS[key].pattern.test(value)) throw bad(patternHint(key));
+      return;
+    case "list":
+      if (!Array.isArray(value) || value.length > MAX_LIST_ITEMS || value.some((v) => typeof v !== "string" || v.trim() === "" || v.length > MAX_ITEM)) {
+        throw bad(`a list of at most ${MAX_LIST_ITEMS} non-empty strings (each up to ${MAX_ITEM} characters)`);
+      }
+      if (hasMasked(value)) throw bad("the masked placeholder can't be saved; type the real value");
+      return;
+    case "json":
+      if (hasMasked(value)) throw bad("the masked placeholder can't be saved; type the real value");
   }
 }
 
