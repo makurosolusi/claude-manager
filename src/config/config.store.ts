@@ -66,6 +66,8 @@ export interface Config extends Partial<ManagersSettings> {
   policy?: PolicyConfig;
   /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
   hiddenProjects?: string[];
+  /** Normalized absolute project cwds kept out of the global brain (device map, recall, summarizer); hidden projects count too (projects.private.ts). Agents may add, only the owner removes. Sorted, key omitted when empty. */
+  privateProjects?: string[];
   /** v0.7.0 smart settings (PLAN/15), kept raw; `smartSettings` validates. Absent = all defaults. */
   smart?: Partial<import("./config.smart.ts").SmartSettings>;
   /** The status line the owner chose; absent = never set up. "off" is remembered: setup and update leave it off. */
@@ -103,6 +105,7 @@ export const configPath = () => join(appDir(), "config.json");
 function withDefaults(stored: Partial<Config>): Config {
   const saved = migrateDefaults(stored); // a stored old default reads as unset, once (config.migrate.ts)
   const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
+  const { hidden: priv } = sanitizeHidden(saved.privateProjects);
   const divisions = pickDivisions(saved.divisions); // hand-edited values that are malformed throw a "server" CliError
   return {
     tiers: { ...DEFAULT_TIER_MODELS, ...saved.tiers },
@@ -117,6 +120,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
+    ...(priv.length ? { privateProjects: priv } : {}),
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),
