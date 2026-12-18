@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
-import { HISTORY_OUTCOMES, type HistoryOutcome } from "../../browser/browser.history.ts";
+import { HISTORY_OUTCOMES, type HistoryOutcome } from "../../browser/browser.history.types.ts";
 import type { HistoryManager } from "@/components/browser.history.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";

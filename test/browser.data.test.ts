@@ -113,6 +113,15 @@ describe("stepArg", () => {
     expect(stepArg("find", ["role", "button", "click", "--name", "Submit"], null)).toBe("role button click");
   });
 
+  test("flags and their values are dropped; a wait keeps only what it waits for", () => {
+    expect(stepArg("click", ["#go", "--timeout", "3000", "--observe"], null)).toBe("#go");
+    expect(stepArg("click", ["--timeout=3000", "@e4"], null)).toBeUndefined();
+    expect(stepArg("press", ["Enter", "--timeout", "500"], null)).toBe("Enter");
+    expect(stepArg("find", ["--name", "Submit", "role", "button", "click"], null)).toBe("role button click");
+    expect(stepArg("wait", ["#spinner", "--state", "hidden", "--timeout", "5000"], null)).toBe("#spinner");
+    expect(stepArg("wait", ["--text=Done", "--timeout=5000"], null)).toBe("--text=Done");
+  });
+
   test("is capped at 80 characters", () => {
     const long = stepArg("wait", ["--text", "x".repeat(200)], null)!;
     expect(long).toHaveLength(ARG_MAX);

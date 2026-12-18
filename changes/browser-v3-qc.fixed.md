@@ -1,0 +1,1 @@
+The dashboard no longer opens blank after the Browser v3 update. On the [Browser page](#/browser) live cards and the stage name the manager by its call name and offer Take over, History rows show the last-activity time that they are sorted by, a wait step no longer shows its `--timeout` flag, and on a phone Esc closes a session's detail.

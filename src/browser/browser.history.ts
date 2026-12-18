@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, managersSettings } from "../config/config.managers.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
+import type { HistoryOutcome } from "./browser.history.types.ts";
 import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerRow } from "./browser.ledger.ts";
 import { historyDir, historySessionDir, NO_SESSION_DIR } from "./browser.paths.ts";
 
@@ -38,12 +39,7 @@ export async function captureThumb(session: string, ts: number, deps: BrowserDep
   }
 }
 
-/**
- * How a session ended: done (closed by its driver after the last step went well), failed (the last step failed or was
- * refused), stopped (closed by the reaper or the session cap, or gone without a close) or open (still live).
- */
-export type HistoryOutcome = "done" | "failed" | "stopped" | "open";
-export const HISTORY_OUTCOMES: readonly HistoryOutcome[] = ["done", "failed", "stopped", "open"];
+export { HISTORY_OUTCOMES, type HistoryOutcome } from "./browser.history.types.ts";
 
 /** The step a failed session ended on: the verb, its kept argument, the error code and the page it was on. */
 export interface HistoryFailure {

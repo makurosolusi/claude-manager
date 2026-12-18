@@ -12,7 +12,9 @@ import { StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Z } from "@/lib/layers.ts";
 import { browserName, handBackText, profileLabel, stageMode, startedByText, statusOf, whoOf, type BrowserError, type BrowserSession, type StageMode } from "@/lib/browser.view.ts";
+import type { HistoryManager } from "@/components/browser.history.list.tsx";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { liveCallName } from "@/lib/browser.who.ts";
 
 /** Esc closes the view only while watching; while driving it belongs to the page, so leave with the buttons. */
 export const escCloses = (key: string, driving: boolean): boolean => key === "Escape" && !driving;
@@ -43,10 +45,12 @@ export interface BrowserStageProps {
   /** Done (login), Close browser (an owner session nobody else uses) or End session (an agent's): ends the session; the page decides whether to ask first. */
   onEnd?: (s: BrowserSession) => void;
   busy?: boolean;
+  /** The managers list: the header names the driver by its call name. */
+  managers?: readonly HistoryManager[];
 }
 
 /** One enlarged session at full rate. While the owner holds control, the page takes mouse, wheel, keys and paste. Esc closes it while only watching. */
-export function BrowserStage({ session: s, feed, now, error, onClose, connected, onEnd, busy }: BrowserStageProps) {
+export function BrowserStage({ session: s, feed, now, error, onClose, connected, onEnd, busy, managers = [] }: BrowserStageProps) {
   const mine = s.control === "owner";
   // Driving = input really reaches the page; a device without input rights only watches, so Esc still closes for it.
   const driving = mine && !inputRefused(error);
@@ -61,15 +65,16 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, driving]);
   const countdown = mine ? handBackText(s.handBackAt, now) : null;
-  const who = whoOf(s);
+  const call = liveCallName(s, managers);
+  const who = whoOf(s, call);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={browserName(s)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
+    <div role="dialog" aria-modal="true" aria-label={browserName(s, call)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">{who}</h2>
         <StatusPill status={statusOf(s, now)} />
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
-        <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s)}</span>
+        <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s, call)}</span>
         <span className="min-w-0 flex-1" />
         {mode !== "login" && <RecordButton id={s.id} />}
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />

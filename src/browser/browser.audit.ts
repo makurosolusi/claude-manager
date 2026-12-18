@@ -68,13 +68,30 @@ const REF_RE = /^@?e\d+$/;
 const ARG_VERBS = new Set(["wait", "click", "press", "find"]);
 /** `find <locator> <value> <action>`: what follows the action can be the text it types (find ... fill <text>), so it is dropped. */
 const FIND_WORDS = 3;
+/** Flags that name what a wait waits for: kept with their value. */
+const WAIT_SUBJECT_FLAGS = new Set(["--text", "--url", "--load", "--fn"]);
+/** Flags whose next word is their value, so both are dropped (`--timeout 3000`, `--state visible`, `find ... --name Submit`). */
+const VALUE_FLAGS = new Set(["--timeout", "--state", "--name"]);
 
-/** The argument a history row may keep for the verb: allowlisted verbs only, no element refs, masked, capped at ARG_MAX. */
+/** The words of `args` without flags and their values; a wait keeps its subject flag (`--text Login`). */
+function argWords(verb: string, args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    const flag = a.split("=")[0]!;
+    if (verb === "wait" && WAIT_SUBJECT_FLAGS.has(flag)) out.push(...(a === flag && i + 1 < args.length ? [a, args[++i]!] : [a]));
+    else if (!a.startsWith("-")) out.push(a);
+    else if (a === flag && VALUE_FLAGS.has(flag)) i++;
+  }
+  return out;
+}
+
+/** The argument a history row may keep for the verb: allowlisted verbs only, no flags, no element refs, masked, capped at ARG_MAX. */
 export function stepArg(verb: string, args: string[], vault: SecretVault | null | undefined): string | undefined {
   if (!ARG_VERBS.has(verb)) return undefined;
-  const words = args.filter((a) => a !== "--observe");
-  const kept = verb === "find" ? words.filter((a) => !a.startsWith("-")).slice(0, FIND_WORDS) : words;
-  if (verb === "click" && REF_RE.test(kept.find((a) => !a.startsWith("-")) ?? "")) return undefined;
+  const words = argWords(verb, args);
+  const kept = verb === "find" ? words.slice(0, FIND_WORDS) : words;
+  if (verb === "click" && REF_RE.test(kept[0] ?? "")) return undefined;
   const text = maskRemembered(vault, kept.join(" ").trim()); // masked before the cut, so a cut cannot split a secret past the masker
   if (!text) return undefined;
   return text.length > ARG_MAX ? `${text.slice(0, ARG_MAX - ELLIPSIS.length)}${ELLIPSIS}` : text;

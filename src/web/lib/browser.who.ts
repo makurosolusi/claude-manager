@@ -1,4 +1,6 @@
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { liveDriverId } from "./browser.card.ts";
+import type { BrowserSession } from "./browser.view.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { homeFromCwds, projectLabel } from "./managers.list.ts";
 
@@ -26,3 +28,12 @@ export function driverOf(by: string | null | undefined, managers: readonly Manag
   const home = homeFromCwds(managers.map((x) => x.cwd));
   return { call: callNameOf(m), animal: m.animal ?? null, project: projectLabel(m.cwd, home).name, id: m.id };
 }
+
+/** The driver of a live session as `driverOf` names it; null for the owner's own browser with no agent attached. */
+export function liveDriver(s: Pick<BrowserSession, "owner" | "attached" | "chat" | "startedBy">, managers: readonly ManagerFields[]): BrowserDriver | null {
+  const id = liveDriverId(s);
+  return id || s.startedBy !== "owner" ? driverOf(id, managers, s.attached?.agent ?? s.owner.agent) : null;
+}
+
+/** The call name to show for a live session's agent ("parrot", else the persona nickname); undefined when it is the owner's alone. */
+export const liveCallName = (s: Pick<BrowserSession, "owner" | "attached" | "chat" | "startedBy">, managers: readonly ManagerFields[]): string | undefined => liveDriver(s, managers)?.call;

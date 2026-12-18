@@ -14,6 +14,8 @@ import type { ManagersList } from "../../server/managers.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { browserName, browserSummary, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
+import { liveCallName } from "@/lib/browser.who.ts";
+import { usePoll } from "@/lib/machine.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { forgetDecoders } from "@/lib/use.browser.canvas.ts";
@@ -24,6 +26,8 @@ const PROFILES = "/api/browser/profiles";
 /** Who drives each session: call names, animals and projects for the cards, the History rows and its filters. */
 const MANAGERS = "/api/managers";
 const NO_MANAGERS: ManagersList["managers"] = [];
+/** How often the managers list is re-read while the tab is visible. */
+const MANAGERS_POLL_MS = 30_000;
 /** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
 const SESSION_PARAM = "session";
 const POP_PARAM = "pop";
@@ -55,7 +59,9 @@ export function BrowserPage() {
   useEffect(() => { if (connected) reload(); }, [connected, reload]);
   const fetched = useApi<unknown>(SESSIONS, {}, tick);
   const profiles = useApi<unknown>(PROFILES, {}, tick);
-  const managers = useApi<ManagersList>(MANAGERS, {}, tick).data?.managers ?? NO_MANAGERS;
+  // Re-read on an interval too: a host that comes up later adds the call names the cards would otherwise lack.
+  const [managersTick] = usePoll(MANAGERS_POLL_MS);
+  const managers = useApi<ManagersList>(MANAGERS, {}, tick + managersTick).data?.managers ?? NO_MANAGERS;
   const sessions: BrowserSession[] = pushed ?? sessionsOf(fetched.data);
   const known = pushed !== null || fetched.data !== undefined;
   useEffect(() => { if (known) forgetDecoders(sessions.map((s) => s.id)); }, [known, sessions]);
@@ -135,8 +141,8 @@ export function BrowserPage() {
       {profiles.error && profiles.data === undefined
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
         : <BrowserProfiles profiles={profileList} sessions={sessions} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
-      {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} />}
-      <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd)}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
+      {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} managers={managers} />}
+      <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd, liveCallName(askEnd, managers))}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
       <NewBrowserDialog open={newForm !== null && staged === null} profiles={profileList} loginTo={newForm?.loginTo ?? null} busy={busy} error={startError} onStart={(req) => void start(req)} onCancel={() => setNewForm(null)} />
       <ConfirmDialog open={askDelete !== null && staged === null} title={`Delete profile ${askDelete ?? ""}?`} body="Its saved logins are removed. Agents can no longer use it." confirmLabel="Delete" destructive busy={busy} onConfirm={remove} onCancel={() => setAskDelete(null)} />
       </div>}

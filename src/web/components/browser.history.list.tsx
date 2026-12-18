@@ -43,7 +43,7 @@ export function DriverName({ driver, className }: { driver: BrowserDriver; class
 
 interface ListProps { sessions: readonly Listed[]; managers: readonly HistoryManager[]; openId: string | null; onOpen: (id: string) => void; now: number }
 
-/** The sessions by day, one button each: outcome, driver, first place, start time, length and step count, and what went wrong. */
+/** The sessions by day, one button each: outcome, driver, first place, last-activity time (the day groups and order follow it), length and step count, and what went wrong. */
 export function HistoryList({ sessions, managers, openId, onOpen, now }: ListProps) {
   return (
     <div className="flex flex-col gap-3">
@@ -60,7 +60,7 @@ export function HistoryList({ sessions, managers, openId, onOpen, now }: ListPro
                   <button type="button" aria-pressed={openId === s.id} onClick={() => onOpen(s.id)}
                     aria-label={`${driver.call}, ${outcomeLabel(s.outcome)}, ${place}, ${plural(s.actions, "step")}, ${fmtDuration(s.durationMs)}`}
                     className="flex min-h-11 w-full min-w-0 flex-col gap-1 px-3 py-2.5 text-left hover:bg-accent/60 aria-pressed:bg-accent focus-ring-inset">
-                    <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums">{clock(s.firstTs)}</span></span>
+                    <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums" title="Last activity">{clock(s.lastTs)}</span></span>
                     <span className="flex min-w-0 items-center gap-2"><OutcomePill outcome={s.outcome} /><span className="truncate text-xs text-foreground">{place}</span></span>
                     <span className="text-xs text-muted-foreground tabular-nums">{plural(s.actions, "step")} · {fmtDuration(s.durationMs)}{s.thumbs > 0 && ` · ${plural(s.thumbs, "picture")}`}</span>
                     {bad.length > 0 && <span className="text-xs font-medium text-tone-danger-fg">{bad.join(" · ")}</span>}

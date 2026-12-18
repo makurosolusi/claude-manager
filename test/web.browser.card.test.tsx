@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { elapsedText, liveDriverId, liveTitle } from "../src/web/lib/browser.card.ts";
 import { ownerSession, session } from "./web.browser.view.test.ts";
@@ -47,11 +48,20 @@ describe("live card", () => {
     expect(html).toContain("Open");
   });
 
+  test("the stage header names the driver by call name too", () => {
+    const html = renderToStaticMarkup(<BrowserStage session={session()} feed={null} now={NOW} error={null} onClose={noop} managers={managers} />);
+    expect(html).toContain('aria-label="parrot&#x27;s browser"');
+    expect(html).toContain("Started by parrot");
+    expect(html).not.toContain("Started by coder");
+  });
+
   test("keeps the thumbnail, Take over and the end action", () => {
     const html = tile(session({ attention: "captcha" }));
-    expect(html).toContain('aria-label="Open coder&#x27;s browser"');
+    expect(html).toContain('aria-label="Open parrot&#x27;s browser"');
     expect(html).toContain("Take over");
-    expect(html).toContain('aria-label="End session: coder&#x27;s browser"');
+    expect(html).toContain('aria-label="End session: parrot&#x27;s browser"');
+    expect(html).toContain("Started by parrot");
+    expect(html).not.toContain("coder");
   });
 
   test("an older session without a title or a known manager still reads: the place as headline, the persona name", () => {

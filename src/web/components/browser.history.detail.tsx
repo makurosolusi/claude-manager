@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleAlert } from "lucide-react";
 import type { StepRow } from "../../server/browser.steps.ts";
 import type { HistoryFailure } from "../../browser/browser.history.ts";
@@ -36,14 +37,41 @@ export function FailureCallout({ step }: { step: FailedStep }) {
   );
 }
 
+/** Below Tailwind's `lg` the detail is a full-screen sheet over the list. */
+const SHEET_QUERY = "not all and (min-width: 64rem)";
+
+/**
+ * On a phone the detail is a modal dialog: focus moves into it when it opens, Esc closes it, and focus returns to the
+ * row that opened it. Beside the list (desktop) it is a plain region and leaves focus alone.
+ */
+function useSheet(onClose: () => void) {
+  const ref = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [sheet] = useState(() => typeof matchMedia === "function" && matchMedia(SHEET_QUERY).matches);
+  useEffect(() => {
+    if (!sheet) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [sheet]);
+  return { ref, props: sheet ? { role: "dialog", "aria-modal": true, tabIndex: -1 } : {} };
+}
+
 interface DetailProps { session: Listed; managers: readonly HistoryManager[]; onBack: () => void }
 
 /** One session opened from the list: who, how it ended and why, and its steps. On a phone it is a full-screen sheet with Back to the list. */
 export function HistoryDetail({ session: s, managers, onBack }: DetailProps) {
   const { data, error, loading } = useApi<{ rows: StepRow[] }>(historyUrl(s.id));
   const bad = problems(s);
+  const sheet = useSheet(onBack);
   return (
-    <section aria-label="Session detail" className={cn("flex min-w-0 flex-col gap-3", "max-lg:fixed max-lg:inset-0 max-lg:overflow-y-auto max-lg:bg-background max-lg:p-4", "max-lg:z-(--z-overlay)", "lg:rounded-lg lg:border lg:bg-card lg:p-4")}>
+    <section ref={sheet.ref} aria-label="Session detail" {...sheet.props} className={cn("flex min-w-0 flex-col gap-3", "max-lg:fixed max-lg:inset-0 max-lg:overflow-y-auto max-lg:bg-background max-lg:p-4", "max-lg:z-(--z-overlay)", "lg:rounded-lg lg:border lg:bg-card lg:p-4")}>
       <Button size="sm" variant="outline" onClick={onBack} className="min-h-11 w-fit lg:hidden"><ArrowLeft aria-hidden />Back to sessions</Button>
       <header className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2 text-sm"><DriverName driver={driverOf(s.by, managers, s.agent)} /><OutcomePill outcome={s.outcome} /></div>

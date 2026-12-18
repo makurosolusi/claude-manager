@@ -121,16 +121,18 @@ export function stageMode(s: Pick<BrowserSession, "startedBy" | "attached" | "lo
   return s.startedBy === "owner" && !s.attached ? "own" : "shared";
 }
 
+// `name` below is the driving agent's call name (browser.who.ts liveCallName); without it the agent type is shown.
+
 /** The name on a tile: "You" for a session the owner started, else the agent that started it. */
-export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">): string => (s.startedBy === "owner" ? "You" : s.owner.agent);
+export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? "You" : name);
 
-/** "Your browser" or "coder's browser". */
-export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">): string => (s.startedBy === "owner" ? "Your browser" : `${s.owner.agent}'s browser`);
+/** "Your browser" or "parrot's browser". */
+export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? "Your browser" : `${name}'s browser`);
 
-/** "Started by you", "Started by coder", plus "· coder attached" when an agent uses an owner-started session. */
-export function startedByText(s: Pick<BrowserSession, "startedBy" | "owner" | "attached">): string {
-  const by = s.startedBy === "owner" ? "Started by you" : `Started by ${s.owner.agent}`;
-  return s.attached ? `${by} · ${s.attached.agent} attached` : by;
+/** "Started by you", "Started by parrot", plus "· parrot attached" when an agent uses an owner-started session. */
+export function startedByText(s: Pick<BrowserSession, "startedBy" | "owner" | "attached">, name?: string): string {
+  const by = s.startedBy === "owner" ? "Started by you" : `Started by ${name ?? s.owner.agent}`;
+  return s.attached ? `${by} · ${name ?? s.attached.agent} attached` : by;
 }
 
 /** "admin", or "admin (copy)" when the profile was busy and the session uses a copy. */

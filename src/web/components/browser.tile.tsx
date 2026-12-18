@@ -10,10 +10,10 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { DriverName, type HistoryManager } from "@/components/browser.history.list.tsx";
-import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
+import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
 import { placeLabel } from "@/lib/browser.labels.ts";
 import { browserName, COPY_HINT, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
-import { driverOf } from "@/lib/browser.who.ts";
+import { liveDriver } from "@/lib/browser.who.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 
@@ -59,11 +59,12 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
   const needs = needsYouReason(s);
   const title = liveTitle(s);
   const place = placeLabel(s.url);
-  const driverId = liveDriverId(s);
-  const driver = driverId || s.startedBy !== "owner" ? driverOf(driverId, managers, s.attached?.agent ?? s.owner.agent) : null;
+  const driver = liveDriver(s, managers);
+  const name = browserName(s, driver?.call);
+  const takeOver = () => { feed?.control(s.id, true); onOpen(s.id); };
   return (
-    <article ref={ref} aria-label={`${browserName(s)}: ${title}`} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
-      <button type="button" onClick={() => onOpen(s.id)} aria-label={`Open ${browserName(s)}`} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
+    <article ref={ref} aria-label={`${name}: ${title}`} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
+      <button type="button" onClick={() => onOpen(s.id)} aria-label={`Open ${name}`} className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <BrowserCanvas feed={feed} id={s.id} connected={connected ?? feed?.connected ?? false} input={false} variant="thumb" label={`Live view of ${place || "the page"}`} placeholder={s.url ? "Waiting for a picture…" : "Page is blank"} />
       </button>
       <div className="flex min-w-0 flex-col">
@@ -83,15 +84,16 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
           <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs}</p>
           {s.control === "owner"
             ? <Button size="xs" onClick={() => feed?.control(s.id, false)}>Hand over</Button>
-            : <Button size="xs" onClick={() => { feed?.control(s.id, true); onOpen(s.id); }}>Take over</Button>}
+            : <Button size="xs" onClick={takeOver}>Take over</Button>}
         </div>
       )}
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-2">
         <Tooltip content={s.clone ? COPY_HINT : `Profile ${s.profile}`}>
           <span className={cn("rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground", s.clone && "border-dashed")}>{profileLabel(s)}</span>
         </Tooltip>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{startedByText(s)}</span>
-        {onEnd && <IconButton label={`${endLabel(s)}: ${browserName(s)}`} onClick={() => onEnd(s)} className="-my-1.5 -mr-1.5"><Power aria-hidden className="size-4" /></IconButton>}
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{startedByText(s, driver?.call)}</span>
+        {!needs && stageMode(s) === "shared" && s.control !== "owner" && <Button size="xs" variant="secondary" onClick={takeOver} aria-label={`Take over ${name}`}>Take over</Button>}
+        {onEnd && <IconButton label={`${endLabel(s)}: ${name}`} onClick={() => onEnd(s)} className="-my-1.5 -mr-1.5"><Power aria-hidden className="size-4" /></IconButton>}
       </div>
     </article>
   );

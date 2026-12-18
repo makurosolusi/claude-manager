@@ -99,6 +99,19 @@ describe("detail", () => {
     expect(html).toContain("max-lg:fixed max-lg:inset-0");
   });
 
+  test("on a phone the sheet is a modal dialog that can take focus; beside the list it is a plain region", () => {
+    const render = () => renderToStaticMarkup(<HistoryDetail session={session} managers={managers} onBack={() => {}} />);
+    expect(render()).not.toContain('role="dialog"');
+    const had = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+    Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: (q: string) => ({ matches: q.includes("64rem") }) });
+    try {
+      expect(render()).toContain('role="dialog" aria-modal="true" tabindex="-1"');
+    } finally {
+      if (had) Object.defineProperty(globalThis, "matchMedia", had);
+      else delete (globalThis as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+
   test("a completed session has no callout", () => {
     expect(renderToStaticMarkup(<HistoryDetail session={session} managers={managers} onBack={() => {}} />)).not.toContain("Why it failed");
   });
