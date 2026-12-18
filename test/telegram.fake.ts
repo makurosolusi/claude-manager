@@ -150,6 +150,16 @@ export function startFakeTelegram(o: FakeTelegramOptions = {}): FakeTelegram {
         if (caption && shown(caption, p.parse_mode) > MAX_CAPTION) return fail({ code: 400, description: "Bad Request: message caption is too long" });
         return ok({ ...message(p.chat_id, caption ? { caption } : {}), photo: [{ file_id: `photo-${nextMessageId}`, width: 1, height: 1 }] });
       }
+      case "sendVideo":
+      case "sendAnimation": {
+        const field = method === "sendVideo" ? "video" : "animation";
+        if (!p.chat_id) return fail({ code: 400, description: "Bad Request: chat_id is empty" });
+        if (!(p[field] instanceof Blob)) return fail({ code: 400, description: `Bad Request: there is no ${field} in the request` });
+        if ((p[field] as Blob).size > MAX_DOCUMENT) return fail({ code: 413, description: "Request Entity Too Large" });
+        const caption = typeof p.caption === "string" ? p.caption : undefined;
+        if (caption && shown(caption, p.parse_mode) > MAX_CAPTION) return fail({ code: 400, description: "Bad Request: message caption is too long" });
+        return ok({ ...message(p.chat_id, caption ? { caption } : {}), [field]: { file_id: `${field}-${nextMessageId}` } });
+      }
       case "sendDocument": {
         if (!p.chat_id) return fail({ code: 400, description: "Bad Request: chat_id is empty" });
         if (!(p.document instanceof Blob) && typeof p.document !== "string") return fail({ code: 400, description: "Bad Request: there is no document in the request" });

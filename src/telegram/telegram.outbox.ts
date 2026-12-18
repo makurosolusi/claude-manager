@@ -170,13 +170,16 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
 
 /** How `sendPhoto` sends: as a photo (default) or a file, under which name, silently, with what timeout. */
 export interface PhotoOptions {
-  method?: "sendPhoto" | "sendDocument";
+  method?: "sendPhoto" | "sendDocument" | "sendVideo" | "sendAnimation";
   filename?: string;
   silent?: boolean;
   timeoutMs?: number;
 }
 
-/** Sends a photo (or a file) with a redacted caption cut to 1024 characters; not queued (phase 2 screenshots). Returns the message id. */
+/** The form field each upload method takes its file in. */
+const FILE_FIELD = { sendPhoto: "photo", sendDocument: "document", sendVideo: "video", sendAnimation: "animation" } as const;
+
+/** Sends a photo (or a file, video or animation) with a redacted caption cut to 1024 characters; not queued (phase 2 screenshots). Returns the message id. */
 export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redact">, photo: Blob, caption: string, o: PhotoOptions = {}): Promise<number> {
   const api = deps.api();
   const chatId = deps.chatId();
@@ -184,7 +187,8 @@ export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redac
   if (!api || chatId === null) throw new Error(`telegram ${method}: no usable token or no paired owner`);
   const form = new FormData();
   form.set("chat_id", String(chatId));
-  form.set(method === "sendPhoto" ? "photo" : "document", photo, o.filename ?? "screenshot.png");
+  form.set(FILE_FIELD[method], photo, o.filename ?? "screenshot.png");
+  if (method === "sendVideo") form.set("supports_streaming", "true");
   if (o.silent) form.set("disable_notification", "true");
   const send = async () => (await api.call<TgMessage>(method, form, o.timeoutMs)).message_id;
   const text = formatCaption(deps.redact(caption));

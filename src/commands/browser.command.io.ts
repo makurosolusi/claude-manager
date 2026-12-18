@@ -11,6 +11,8 @@ export interface BrowserIo extends SecretIo {
   caller: Caller;
   out(text: string): void;
   err(text: string): void;
+  /** test-only: replaces the real wait of `browser record`. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Where a secret can come from: this process's environment and standard input (fakes in tests). */

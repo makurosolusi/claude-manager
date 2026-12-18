@@ -9,6 +9,9 @@ import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
 /** The MCP name of the screenshot tool, as the policy hook sees it. */
 export const PHOTO_TOOL_NAME = "telegram_photo";
 
+/** The MCP name of the video tool, as the policy hook sees it. */
+export const VIDEO_TOOL_NAME = "telegram_video";
+
 /** The MCP name of the text tool, as the policy hook sees it. */
 export const SEND_TOOL_NAME = "telegram_send";
 
@@ -40,6 +43,32 @@ export function telegramTools(d: ToolDeps): McpTool[] {
       } catch (err) {
         const why = err instanceof HostCallError ? err.message : err instanceof Error ? err.message : String(err);
         return toolError(`telegram_photo failed: ${why}`);
+      }
+    },
+  }, {
+    name: VIDEO_TOOL_NAME,
+    description:
+      "Send the owner a video on Telegram: a screen recording (mp4 or webm, e.g. from `claude-manager browser record`) or an animation (gif, webp), up to 50 MB, " +
+      "saved in ~/.claude-manager/screenshots, the browser's shots folder or a project folder. Main manager session only; workers may not. " +
+      "It arrives as the video itself (30 an hour with screenshots), unless the owner chose to confirm each one; the caption is masked for secrets.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The video file; a relative path is read from the project folder" },
+        caption: { type: "string", maxLength: TG_CAPTION_MAX },
+      },
+      required: ["path"],
+    },
+    async handler(args) {
+      const raw = typeof args.path === "string" ? args.path.trim() : "";
+      if (!raw) return toolError("path is required.");
+      const path = isAbsolute(raw) ? raw : resolve(d.project ?? process.cwd(), raw);
+      const caption = typeof args.caption === "string" ? args.caption : undefined;
+      try {
+        const r = (await d.call({ verb: "telegram.video", args: { managerId: d.managerId, path, ...(caption ? { caption } : {}) } })) as PhotoResult;
+        return toolOk(r.status === "sent" ? `Sent to the owner as a ${r.as}.` : `The owner was asked to tap Send (valid until ${r.expiresAt}); nothing more to do.`);
+      } catch (err) {
+        return toolError(`telegram_video failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
   }, {
