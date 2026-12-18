@@ -94,12 +94,11 @@ describe("brain.candidate by an agent", () => {
     await suggestGlobal(KEY, ["Prefer small pull requests"], tick().toISOString());
     const full = readGlobal().brain.items.map((i) => i.id);
     const id = readGlobal().brain.candidates[0]!.id;
-    await runOp(findOp("brain.candidate")!, { id, action: "promote" }, { db, caller: AGENT });
+    await expect(runOp(findOp("brain.candidate")!, { id, action: "promote" }, { db, caller: AGENT })).rejects.toThrow("only the owner");
     expect(readGlobal().brain.items.map((i) => i.id)).toEqual(full);
-    expect(readGlobal().brain.archived!.map((i) => [i.text, i.source.by])).toEqual([["Prefer small pull requests", "summarizer"]]);
-    await suggestGlobal(KEY, ["Write tests before the fix"], tick().toISOString());
+    expect(readGlobal().brain.candidates.map((c) => c.id)).toEqual([id]); // still pending
     await runOp(findOp("brain.candidate")!, { id: readGlobal().brain.candidates[0]!.id, action: "promote" }, { db, caller: OWNER });
-    expect(readGlobal().brain.items.at(-1)!.text).toBe("Write tests before the fix"); // the owner's own write makes room
+    expect(readGlobal().brain.items.at(-1)!.text).toBe("Prefer small pull requests"); // the owner's own write makes room
   });
 });
 

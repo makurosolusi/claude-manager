@@ -1,6 +1,6 @@
 import { budgetUse } from "../brain/brain.inject.ts";
 import { readGlobal } from "../brain/brain.global.store.ts";
-import { type Actor, actorOfBy, addNote, decideCandidate, editNote, moveNote, pinNote, removeNote } from "../brain/brain.memory.ts";
+import { type Actor, actorOfBy, addNote, confirmNote, decideCandidate, editNote, moveNote, pinNote, removeNote } from "../brain/brain.memory.ts";
 import { BRAIN_KEY_RE } from "../brain/brain.paths.ts";
 import { BRAIN_STALE_CODE, readBrain } from "../brain/brain.store.ts";
 import { toSectionId } from "../brain/brain.update.ts";
@@ -18,7 +18,7 @@ const ITEMS = `${BASE}/items`;
 const ITEM_ROUTE = /^\/api\/brain\/_global\/items\/(g\d{1,9})$/;
 const CANDIDATE_ROUTE = /^\/api\/brain\/_global\/candidates\/(g\d{1,9})$/;
 const MOVE = `${BASE}/move`;
-const ITEM_ACTIONS = ["edit", "pin", "unpin", "remove"];
+const ITEM_ACTIONS = ["edit", "pin", "unpin", "remove", "confirm"];
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const bad = (error: string) => Response.json({ error }, { status: 400 });
@@ -38,7 +38,7 @@ function read(url: URL): Response {
 async function apply(path: string, b: Record<string, unknown>, actor: Actor, etag?: string): Promise<unknown> {
   if (path === ITEMS) {
     if (typeof b.text !== "string") return bad("text: expected a string");
-    return addNote({ scope: "global", text: b.text, actor, pinned: b.pinned === true, ...(etag ? { etag } : {}) });
+    return addNote({ scope: "global", text: b.text, actor, pinned: b.pinned === true, via: "dashboard", ...(typeof b.evidence === "string" ? { evidence: b.evidence } : {}), ...(etag ? { etag } : {}) });
   }
   if (path === MOVE) {
     if (b.from !== "global" && b.from !== "project") return bad('from: expected "global" or "project"');
@@ -51,12 +51,13 @@ async function apply(path: string, b: Record<string, unknown>, actor: Actor, eta
   const cand = CANDIDATE_ROUTE.exec(path);
   if (cand) {
     if (b.action !== "promote" && b.action !== "dismiss") return bad('action: expected "promote" or "dismiss"');
-    return { item: await decideCandidate(cand[1]!, b.action === "promote", new Date(), etag, actor) };
+    return { item: await decideCandidate(cand[1]!, b.action === "promote", new Date(), etag, actor, "dashboard") };
   }
   const id = ITEM_ROUTE.exec(path)![1]!;
   if (!ITEM_ACTIONS.includes(b.action as string)) return bad(`action: expected one of ${ITEM_ACTIONS.join(", ")}`);
   if (b.action === "edit" && typeof b.text !== "string") return bad("text: expected a string");
   if (b.action === "edit") return editNote("global", id, b.text as string, actor,undefined, new Date(), etag);
+  if (b.action === "confirm") return confirmNote(id, actor, "dashboard", new Date(), etag);
   if (b.action === "remove") return removeNote("global", id, actor,undefined, new Date(), etag);
   return pinNote("global", id, b.action === "pin", actor,undefined, new Date(), etag);
 }

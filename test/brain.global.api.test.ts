@@ -37,6 +37,7 @@ describe("global brain API", () => {
     expect(view).toMatchObject({ items: [{ id: "g1", pinned: true }], candidates: [], etag: readGlobal().etag });
     expect(view.budget).toMatchObject({ global: { max: 1000, archived: 0 }, project: { used: 0, max: 1600 } });
     expect(view.budget.global.used).toBeGreaterThan(0);
+    expect((await json(send("/api/brain/_global/items/g1", { action: "confirm" }))).result.approval).toMatchObject({ by: "owner", via: "dashboard" });
     expect((await json(send("/api/brain/_global/items/g1", { action: "remove" }))).result.id).toBe("g1");
     expect(readGlobal().brain.items).toEqual([]);
   });
@@ -49,7 +50,8 @@ describe("global brain API", () => {
     expect((await json(send("/api/brain/_global/move", { from: "project", id: "b1", key: "proj-a" }))).result.scope).toBe("global");
     await suggestGlobal("proj-a", ["Prefer plain words", "Ask before deleting"], "2026-11-30T00:00:00.000Z");
     const [a, b] = readGlobal().brain.candidates;
-    expect((await json(send(`/api/brain/_global/candidates/${a!.id}`, { action: "promote" }))).result.item.text).toBe("Prefer plain words");
+    const promoted = (await json(send(`/api/brain/_global/candidates/${a!.id}`, { action: "promote" }))).result.item;
+    expect(promoted).toMatchObject({ text: "Prefer plain words", approval: { by: "owner", via: "dashboard" } });
     expect((await send(`/api/brain/_global/candidates/${b!.id}`, { action: "dismiss" })).status).toBe(200);
     expect(readGlobal().brain).toMatchObject({ candidates: [], items: [{ text: "Keep commits small" }, { text: "Prefer plain words" }] });
   });

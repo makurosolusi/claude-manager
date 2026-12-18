@@ -1,5 +1,5 @@
 import { addNote, editNote, listNotes, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
-import type { MemoryScope } from "../brain/brain.memory.types.ts";
+import { PROFILE_EVIDENCE_MAX, type MemoryScope } from "../brain/brain.memory.types.ts";
 import { splitRefArgs } from "../brain/brain.refs.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -32,7 +32,7 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
   const actor: Actor = `manager:${d.managerId}`;
   const byId = (name: string, run: (id: string, scope: MemoryScope, args: Record<string, unknown>) => Promise<unknown>, extra: Record<string, unknown> = {}): McpTool => ({
     name,
-    description: name === "brain_edit" ? "Change the text of a brain note. Notes the owner wrote are owner-only." : "Remove a brain note you wrote. Pinned notes, decisions and notes written by the owner or another manager are owner-only.",
+    description: name === "brain_edit" ? "Change the text of a brain note. A global note is never changed directly: your edit becomes a pending proposal the owner approves." : "Remove a brain note you wrote. Global notes, pinned notes, decisions and notes written by the owner or another manager are owner-only.",
     inputSchema: { type: "object", properties: { id: ID, ...extra }, required: ["id", ...Object.keys(extra)] },
     handler: (args) => {
       const scope = idScope(args.id);
@@ -54,8 +54,8 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
     },
     {
       name: "brain_add",
-      description: "Add a note. scope global = a rule for every project (only owner-approved, project-neutral rules); project = this project. A near-duplicate is merged, not added twice.",
-      inputSchema: { type: "object", properties: { text: { type: "string" }, scope: { enum: ["global", "project"] }, section: { type: "string" }, refs: { type: "array", items: { type: "string" }, maxItems: 3, description: "Up to 3: files or commit:<sha> the note rests on (it is flagged stale when they change), or role:<x> / model:<x> naming who wrote it. Paths in the text are picked up too." } }, required: ["text", "scope"] },
+      description: "Add a note. scope global = a fact or preference of the owner for every project: it is only a proposal ({status: pending, id}) and never active until the owner approves it, so pass the owner's own words as evidence; no personal data; project = this project. A near-duplicate is merged, not added twice.",
+      inputSchema: { type: "object", properties: { text: { type: "string" }, scope: { enum: ["global", "project"] }, section: { type: "string" }, evidence: { type: "string", maxLength: PROFILE_EVIDENCE_MAX, description: "Global proposals: the owner's own words that back the note." }, refs: { type: "array", items: { type: "string" }, maxItems: 3, description: "Up to 3: files or commit:<sha> the note rests on (it is flagged stale when they change), or role:<x> / model:<x> naming who wrote it. Paths in the text are picked up too." } }, required: ["text", "scope"] },
       handler: (args) => {
         const scope = scopeArg(args.scope);
         if (!scope) return Promise.resolve(toolError('scope must be "global" or "project".'));
@@ -63,7 +63,9 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
         if (section === null) return Promise.resolve(toolError(`unknown section ${JSON.stringify(args.section)}.`));
         return guarded("brain_add", () => {
           const { by, refs } = splitRefArgs(Array.isArray(args.refs) ? args.refs.map(String) : []);
-          return addNote({ scope, text: String(args.text ?? ""), actor, key: key(), cwd: d.project ?? process.cwd(), refs, ...(by ? { by } : {}), ...(section ? { section } : {}) });
+          const evidence = typeof args.evidence === "string" ? args.evidence : undefined;
+          return addNote({ scope, text: String(args.text ?? ""), actor, key: key(), cwd: d.project ?? process.cwd(), refs, ...(evidence ? { evidence } : {}), ...(by ? { by } : {}), ...(section ? { section } : {}) })
+            .then((r) => (r.pending ? { status: "pending", id: r.item.id, saved: r.saved } : r));
         });
       },
     },

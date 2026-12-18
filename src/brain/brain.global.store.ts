@@ -5,9 +5,11 @@ import { withFileLock } from "../storage/file.lock.ts";
 import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { byId } from "./brain.score.ts";
-import { brainEtag, BRAIN_STALE_CODE } from "./brain.store.ts";
+import { isPrivate } from "../projects/projects.private.ts";
+import { approvalOf, profileRefusal } from "./brain.profile.ts";
+import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
-import { emptyGlobal, GLOBAL_ITEMS_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
+import { emptyGlobal, GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
 
 // The global brain (`brain/_global.json`) and per-project note usage (`brain/<key>/usage.json`). Reads are one sync file
 // read each (the SessionStart hook uses them); every write runs under one cross-process lock, `brain/_global.lock`.
@@ -67,7 +69,7 @@ export const readGlobalUsage = (): UsageMap => {
 export function readGlobal(): { brain: GlobalBrain; etag: string } {
   const r = readRaw();
   const usage = readGlobalUsage();
-  for (const i of r.brain.items) Object.assign(i, { uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
+  for (const i of r.brain.items) Object.assign(i, { approval: approvalOf(i), uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
   return r;
 }
 
@@ -168,15 +170,18 @@ export const globalCandidates = (ops: BrainOp[]): string[] =>
 
 /**
  * Files summarizer suggestions from project `key` as candidates (never as notes): ones that duplicate a note or a
- * candidate are skipped. Returns how many were filed.
+ * candidate are skipped, and so are all suggestions from a private project, personal data and a full queue. Returns how many were filed.
  */
 export const suggestGlobal = (key: string, texts: string[], now: string): Promise<number> =>
   mutateGlobal((b) => {
     let n = 0;
+    const cwd = readMeta(key).cwd;
+    if (cwd && isPrivate(cwd)) return 0;
     for (const raw of texts) {
+      if (profileRefusal(raw)) continue;
       const c = fitNote(raw, [...b.items, ...b.candidates]);
       for (const p of "reason" in c ? [] : c.pieces) {
-        if (p.dup) continue;
+        if (p.dup || b.candidates.length >= PROFILE_PENDING_MAX) continue;
         b.candidates.push({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned: false, createdAt: now, source: { project: key, by: "summarizer" }, uses: 0 });
         n++;
       }
