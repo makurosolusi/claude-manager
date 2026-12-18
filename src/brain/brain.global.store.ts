@@ -6,8 +6,8 @@ import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
-import { approvalOf, expireCandidates, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
-import { cachedLookup } from "./brain.provenance.ts";
+import { approvalOf, conflictsOf, expireCandidates, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
+import { cachedLookup, type OwnerWordsLookup } from "./brain.provenance.ts";
 import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
 import { emptyGlobal, GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
@@ -74,7 +74,9 @@ export const readGlobalUsage = (): UsageMap => {
  */
 export function readGlobal(now?: Date): { brain: GlobalBrain; etag: string } {
   const r = readRaw();
-  upgradeLegacy(r.brain, cachedLookup, (now ?? new Date()).toISOString());
+  const at = (now ?? new Date()).toISOString();
+  upgradeLegacy(r.brain, cachedLookup, at);
+  upgradeCandidates(r.brain, cachedLookup, at);
   if (now) expireCandidates(r.brain, now);
   const usage = readGlobalUsage();
   for (const i of r.brain.items) Object.assign(i, { approval: approvalOf(i), uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
@@ -98,7 +100,9 @@ export function mutateGlobal<T>(fn: (b: GlobalBrain) => T, etag?: string): Promi
   return withMemoryLock(() => {
     const cur = readRaw();
     if (etag !== undefined && etag !== cur.etag) throw new CliError("global brain changed since it was read; reload and try again", BRAIN_STALE_CODE, "conflict");
-    upgradeLegacy(cur.brain, cachedLookup, new Date().toISOString());
+    const at = new Date().toISOString();
+    upgradeLegacy(cur.brain, cachedLookup, at);
+    upgradeCandidates(cur.brain, cachedLookup, at);
     const result = fn(cur.brain);
     writeAtomic(globalFile(), cur.brain);
     return { result, etag: readRaw().etag };
@@ -125,6 +129,32 @@ export function archiveGlobal(b: GlobalBrain, ids: readonly string[]): MemoryIte
   b.items = b.items.filter((i) => !ids.includes(i.id));
   b.archived = [...(b.archived ?? []), ...gone];
   return gone;
+}
+
+/**
+ * A pending candidate whose `evidence` (never its own text: that is a manager's paraphrase) is found in the owner's own
+ * words activates, like a proposal made with such evidence: it replaces the note it `replaces` and lists what it may
+ * contradict. Text or evidence that holds a secret or personal data stays pending. Returns how many were activated.
+ */
+export function upgradeCandidates(b: GlobalBrain, lookup: () => OwnerWordsLookup, now: string): number {
+  const open = b.candidates.filter((c) => c.evidence && !profileRefusal(c.text) && !profileRefusal(c.evidence));
+  if (!open.length) return 0;
+  const find = lookup();
+  let n = 0;
+  for (const c of open) {
+    const ref = find(c.evidence!);
+    if (!ref) continue;
+    b.candidates = b.candidates.filter((x) => x.id !== c.id);
+    const old = c.replaces ? archiveGlobal(b, [c.replaces])[0] : undefined;
+    const p = addTo(b, c.text, c.source, now, old?.pinned, false);
+    for (const m of b.items.filter((i) => p.made.includes(i.id))) {
+      Object.assign(m, { approval: ownerWordsApproval(ref, now), evidence: c.evidence, ...(old ? { replaces: old.id } : {}) });
+      const hits = conflictsOf(b, m);
+      if (hits.length) m.conflicts = hits;
+    }
+    n++;
+  }
+  return n;
 }
 
 const byOwner = (i: MemoryItem) => i.source.by === "owner";

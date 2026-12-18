@@ -154,3 +154,44 @@ describe("provenance: legacy notes", () => {
     expect(rawFile().items.map((i) => i.approval?.via ?? null)).toEqual(["owner-words", "owner-words", null]);
   });
 });
+
+describe("provenance: pending candidates upgrade on load", () => {
+  test("a candidate whose evidence is found later activates on load (text alone does not count); not-found stays pending", async () => {
+    // Filed in one write by an older manager build; a second write would index the owner's words (cached for PROVENANCE_CACHE_MS) too early.
+    await mutateGlobal((b) => {
+      for (const [text, evidence] of [["Start every feature on a new branch", "Fitur baru di branch baru"], ["Prefer tabs everywhere", "the owner seemed to like tabs"], ["Ship small pull requests only"]] as [string, string?][]) {
+        b.candidates.push({ id: `g${++b.seq}`, text, scope: "global", pinned: false, createdAt: NOW, source: { by: MGR }, uses: 0, ...(evidence ? { evidence } : {}) });
+      }
+    });
+    expect(rawFile().items).toEqual([]);
+    rules("CLAUDE.full-2026-12-18.md", "## Kerja\n- Fitur baru di branch baru, dengan test.\n- Ship small pull requests only.\n");
+    const b = readGlobal().brain;
+    expect(b.items).toMatchObject([{ text: "Start every feature on a new branch", evidence: "Fitur baru di branch baru", approval: { by: "owner", via: "owner-words", source: "CLAUDE.full-2026-12-18.md" } }]);
+    expect(b.candidates.map((c) => c.text)).toEqual(["Prefer tabs everywhere", "Ship small pull requests only"]);
+    expect(rawFile().candidates).toHaveLength(3); // a read changes nothing on disk
+    await mutateGlobal(() => undefined);
+    expect(rawFile()).toMatchObject({ items: [{ approval: { via: "owner-words" } }], candidates: [{}, {}] });
+  });
+
+  test("an owner message that arrives after the proposal activates it too, and what it replaces is archived", async () => {
+    await addNote({ scope: "global", text: "Answer in English", actor: "owner", now: new Date(NOW) });
+    await editNote("global", "g1", "Answer the owner in Indonesian", MGR, undefined, new Date(NOW), undefined, "balas aku dalam bahasa Indonesia");
+    expect(rawFile()).toMatchObject({ items: [{ id: "g1" }], candidates: [{ replaces: "g1" }] });
+    inbox(["Mulai sekarang balas aku dalam bahasa Indonesia ya"]);
+    const b = readGlobal().brain;
+    expect(b.candidates).toEqual([]);
+    expect(b.items).toMatchObject([{ text: "Answer the owner in Indonesian", replaces: "g1", approval: { via: "owner-words" } }]);
+    expect(b.archived).toMatchObject([{ id: "g1", text: "Answer in English" }]);
+  });
+
+  test("a candidate holding personal data stays pending even when its evidence is the owner's words", async () => {
+    await mutateGlobal((b) => {
+      b.seq = 1;
+      b.candidates.push({ id: "g1", text: "Mail the owner about releases", scope: "global", pinned: false, createdAt: NOW, source: { by: MGR }, uses: 0, evidence: "mail me at jane.doe@example.com always" });
+    });
+    rules("CLAUDE.md", "mail me at jane.doe@example.com always");
+    const b = readGlobal().brain;
+    expect(b.items).toEqual([]);
+    expect(b.candidates).toHaveLength(1);
+  });
+});

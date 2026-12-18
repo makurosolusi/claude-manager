@@ -1,0 +1,1 @@
+**Brain proposals backed by your own words.** Pending global notes whose evidence is found in what you wrote (your messages or your CLAUDE.md rules) now turn active on their own, even when the proposal came first.
