@@ -41,7 +41,7 @@ test("durations: 30m, 2h and 7d give minutes; anything else names the flag", () 
 
 test("add --at with --days and --expires 7d stores them; list and show print readable lines", async () => {
   const out = await jobs(...ADD, "--at", "08:00", "--days", "mon-fri", "--expires", "3d", "--max-runs", "5");
-  expect(out).toBe("Jobs: added j1 (active)");
+  expect(out).toStartWith("Jobs: added j1 (active); it runs on the host's next tick and the owner is told");
   expect(await jobs("list", "--project", "/tmp/proj")).toMatch(/^j1\s+active\s+researcher\s+Mon-Fri 08:00\s+0\/5\s+next \d{4}-/);
   const shown = JSON.parse(await jobs("show", "j1", "--json")) as { schedule: { days: number[] }; caps: { maxRuns: number }; expiresAt: string };
   expect(shown.schedule.days).toEqual([1, 2, 3, 4, 5]);
@@ -75,14 +75,16 @@ test("pause, resume, extend, runs and rm talk plainly; an unknown id is not_foun
   expect(err).toMatchObject({ reason: "not_found" });
 });
 
-test("a manager's job waits for the owner, and a manager cannot resume it", async () => {
+test("a manager's job starts at once, a manager cannot resume or check-command it, and the owner can pause then resume", async () => {
   process.env.CLAUDE_MANAGER_HOST_SESSION = MGR_ID;
-  expect(await jobs(...ADD, "--every", "1h")).toContain("waiting for your OK");
+  expect(await jobs(...ADD, "--every", "1h")).toContain("added j1 (active)");
   const err = await Promise.resolve(jobsCommand.run(["resume", "j1"])).catch((e: CliError) => e);
   expect(err).toMatchObject({ reason: "conflict" });
-  expect(await jobs("list", "--all")).toContain("waiting for your OK");
+  expect(await jobs("list", "--all")).toMatch(/^j1\s+active\s/);
+  expect(await jobs("list", "--all")).not.toContain("waiting for your OK");
   await expect(jobsCommand.run([...ADD, "--loop", "--check", "rm -rf x"])).rejects.toThrow("owner-only");
   delete process.env.CLAUDE_MANAGER_HOST_SESSION;
+  expect(await jobs("pause", "j1")).toBe("Jobs: paused j1");
   expect(await jobs("resume", "j1")).toBe("Jobs: resumed j1");
 });
 

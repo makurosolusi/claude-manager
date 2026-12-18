@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { managersSettings } from "../src/config/config.managers.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { addSoundFile, listSounds, resolveSound, saveSound, soundsDir } from "../src/sounds/sounds.catalog.ts";
+import { defaultConfirmSound } from "../src/sounds/sounds.default.ts";
 import { decideSound } from "../src/sounds/sounds.decide.ts";
 import { runSoundHook } from "../src/sounds/sounds.hook.ts";
 import { playerArgv } from "../src/sounds/sounds.play.ts";
@@ -108,8 +109,8 @@ describe("sound ids and files", () => {
 });
 
 describe("config keys", () => {
-  test("defaults are off at 0.7; valid ids and volume pass; bad ones fall back with a warning", () => {
-    expect(managersSettings({}).settings).toMatchObject({ soundConfirm: null, soundTurnEnd: null, soundAllDone: null, soundVolume: 0.7 });
+  test("confirm follows the machine's default, the others are off, volume 0.7; valid ids and volume pass; bad ones fall back with a warning", () => {
+    expect(managersSettings({}).settings).toMatchObject({ soundConfirm: defaultConfirmSound(), soundTurnEnd: null, soundAllDone: null, soundVolume: 0.7 });
     const ok = managersSettings({ soundConfirm: "system:Glass", soundVolume: 0 } as never);
     expect(ok.settings).toMatchObject({ soundConfirm: "system:Glass", soundVolume: 0 });
     const bad = managersSettings({ soundTurnEnd: "/etc/passwd", soundAllDone: 3, soundVolume: 2 } as never);
@@ -204,7 +205,7 @@ describe("hook sound", () => {
 
   test("an event that is off, or a subagent stop, plays nothing", async () => {
     const f = fx();
-    f.config({ soundAllDone: "system:Glass" });
+    f.config({ soundConfirm: null, soundAllDone: "system:Glass" });
     await runSoundHook(["confirm"], f.hookDeps({ notification_type: "permission_prompt" })); // confirm is off
     await runSoundHook(["stop"], f.hookDeps({ session_id: SESSION, agent_id: "w9" }, { env: {} }));
     expect(f.played).toEqual([]);
@@ -215,6 +216,7 @@ describe("hook sound", () => {
     const lines: string[] = [];
     const warn = (l: string) => void lines.push(l);
     expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn }))).toBe(0); // no config.json
+    f.played.length = 0; // the desktop default may have played; the checks below are about failures
     f.config({ soundConfirm: "custom:gone.mp3" });
     expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn }))).toBe(0);
     expect(lines.at(-1)).toContain('"custom:gone.mp3" for confirm is not available');

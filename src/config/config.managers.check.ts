@@ -68,7 +68,8 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   if (input !== undefined) TERMINAL_INPUTS.includes(input) ? (settings.terminalInput = input as TerminalInput) : bad("terminalInput", 'must be "loopback" or "paired"');
   for (const key of Object.values(SOUND_KEYS)) {
     const id = raw[key];
-    if (id === undefined || id === null) continue;
+    if (id === undefined) continue;
+    if (id === null) { settings[key] = null; continue; } // the owner turned it off: that wins over a desktop default
     typeof id === "string" && SOUND_ID_RE.test(id) ? (settings[key] = id) : bad(key, 'must be a sound id such as "system:Glass" or "custom:ding.mp3"');
   }
   const volume = raw.soundVolume;

@@ -42,7 +42,7 @@ Other flags: `--project <dir>`, `--division <id>`, `--tz <zone>`, and the caps b
 | Pause after failures | 2 | `--fail-pause` |
 | Running at once | 2 | not a flag |
 
-A job a manager creates starts paused ("waiting for your OK") until you run `jobs resume <id>`. A manager may edit only its own jobs, and its edit waits for your OK again. Anyone may pause a job.
+A job a manager creates starts at once, inside the caps above. You get a notice (a dashboard notice, a system notification and, when Telegram is linked, a message) with what the job is, its schedule and its cost cap, and a link to pause it (`#/jobs/<id>`, or `jobs pause <id>`). A manager may edit only its own jobs; an edit applies at once and you are told again. A manager may have at most 10 live jobs, and every create and edit is written to the event log (`job.created`, `job.edited`). `--check` stays owner only. Anyone may pause a job. Jobs made before this change that are still "waiting for your OK" stay paused until you resume them.
 
 An edit follows the same rules and caps as a create; a new schedule moves the next run. **Run now** makes the job due at once: the host starts it on its next tick (within a minute) through the usual path, so every cap above still applies. It is refused while the job's last run is still open (HTTP 409) or its runs are used up.
 

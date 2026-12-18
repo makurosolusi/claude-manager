@@ -15,13 +15,13 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   jobs add <agent> --every 60m --brief "<text>"                    Run an agent every hour (15m or more: 30m, 2h, 1d)
   jobs add <agent> --at 08:00 [--days mon-fri] --brief "<text>"    Run it daily at a time, on chosen weekdays
   jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
-  jobs edit <id> [same flags as add]  Change a job: only the flags given (a manager's edit waits for the owner's OK again)
+  jobs edit <id> [same flags as add]  Change a job: only the flags given (the owner is told)
   jobs run <id>                       Run it on the host's next tick (within a minute); only the owner, never while a run is open
   jobs list [--all] [--json]          Jobs of this project (--all: every project)
   jobs show <id> [--json]             One job and its last result
   jobs runs <id> [--limit 20] [--json]  Run history: status, time, cost, summary
   jobs pause <id>                     Stop firing (anyone may)
-  jobs resume <id>                    Start again; only the owner (a manager's new job waits for this)
+  jobs resume <id>                    Start again; only the owner (after a pause)
   jobs extend <id> [--days 7]         Push the expiry later; only the owner
   jobs rm <id>                        Delete the job; its history stays
 
@@ -30,7 +30,7 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   --max-runs <n> (20)  --max-runtime <min> (30)  --usd-per-day <n> (1)  --fail-pause <n> (2)  --expires <7d>
   --check <cmd>     owner only: exit 0 ends the loop
 
-A job a manager adds starts paused ("waiting for your OK") until the owner resumes it. Runs are unattended: they never push or deploy.`;
+A job a manager adds starts at once, within its caps; the owner is told and can pause it. Runs are unattended: they never push or deploy.`;
 
 const OPTIONS = {
   every: { type: "string" }, at: { type: "string" }, days: { type: "string" }, tz: { type: "string" }, loop: { type: "boolean", default: false },
@@ -109,7 +109,7 @@ async function run(args: string[]): Promise<number> {
     case "add": {
       const brief = v.brief ?? pos.slice(1).join(" ");
       const j = await createJob(inputOf(pos[0], v, brief), by);
-      said(`added ${j.id} (${statusLabel(j)})${j.status === "paused" ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
+      said(`added ${j.id} (${statusLabel(j)}); it runs on the host's next tick and the owner is told, who can pause it: claude-manager jobs pause ${j.id}`);
       return 0;
     }
     case "list": {
@@ -136,7 +136,7 @@ async function run(args: string[]): Promise<number> {
     case "edit": {
       const id = idOf(pos[0]);
       const j = await editJob(id, patchOf(await getJob(id), v), by);
-      said(`edited ${j.id} (${statusLabel(j)})${j.needsOk ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
+      said(`edited ${j.id} (${statusLabel(j)})${j.needsOk ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : "; the owner is told"}`);
       return 0;
     }
     case "run": said(`${(await runJobNow(idOf(pos[0]), by)).id} runs on the host's next tick (within a minute)`); return 0;

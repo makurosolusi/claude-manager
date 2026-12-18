@@ -82,6 +82,7 @@ test("a hook whose file is gone stays, and nothing is written for it", async () 
 test("doctor warns about double sounds only when both are on, and names the fix", async () => {
   const f = soundsFixture(ctx);
   ownerSettings(join(ctx.home, "owner-sounds"));
+  f.config({ soundConfirm: null }); // the owner turned the desktop default off
   expect(await checkSounds()).toEqual([]); // managed sounds are off
   f.config({ soundConfirm: "system:Glass" });
   const [warn] = await checkSounds();

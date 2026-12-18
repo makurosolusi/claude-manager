@@ -7,7 +7,7 @@ import { type CatalogOpts, addSoundFile } from "./sounds.catalog.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { soundSettingsOf } from "./sounds.config.ts";
 import { setEventSounds } from "./sounds.store.ts";
-import { SYSTEM_SOUND_EXTS, type SoundEvent } from "./sounds.types.ts";
+import { SOUND_KEYS, SYSTEM_SOUND_EXTS, type SoundEvent } from "./sounds.types.ts";
 
 // Hand-written hooks that already play a sound (`afplay ~/.claude/sounds/confirm.mp3`): found, and moved into the managed setting.
 
@@ -106,7 +106,10 @@ export async function adoptLegacy(o: CatalogOpts & { settingsPath?: string } = {
   if (raw === undefined) return result;
   const settings = parseSettings(raw, path);
   const events: Partial<Record<SoundEvent, string>> = {};
-  const current = soundSettingsOf((await loadConfig()) as unknown as Record<string, unknown>).events;
+  const config = (await loadConfig()) as unknown as Record<string, unknown>;
+  // A sound the owner never chose (the desktop default) does not block adopting their own hook's sound.
+  const chosen = soundSettingsOf(config).events;
+  const current = Object.fromEntries((Object.keys(chosen) as SoundEvent[]).map((e) => [e, config[SOUND_KEYS[e]] === undefined ? null : chosen[e]])) as typeof chosen;
   const removed = new Set<HookEntry>();
   for (const { other, entry, ...hook } of scan(settings)) {
     const targets: SoundEvent[] = hook.event === "Notification" ? ["confirm"] : ["turn_end", "all_done"];

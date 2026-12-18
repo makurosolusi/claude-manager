@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { makeSoundsModule } from "../src/server/sounds.api.ts";
 import { runSounds } from "../src/commands/sounds.command.ts";
@@ -32,22 +33,23 @@ test("it is registered, and GET shows events, volume, available sounds and legac
   const { mod } = setup();
   const body = await (await get(mod, db, "/api/sounds")).json();
   expect(body).toEqual({
-    events: { confirm: null, turn_end: null, all_done: null }, volume: 0.7,
+    events: { confirm: MANAGERS_DEFAULTS.soundConfirm, turn_end: null, all_done: null }, volume: 0.7,
     available: [{ id: "system:Basso", label: "Basso", kind: "system" }, { id: "system:Glass", label: "Glass", kind: "system" }], legacy: [],
   });
 });
 
 test("PUT sets an event and the volume, and answers with the new view", async () => {
   const { mod } = setup();
-  const set = await write(mod, db, "PUT", "/api/sounds", { event: "confirm", sound: "system:Glass" });
+  const set = await write(mod, db, "PUT", "/api/sounds", { event: "confirm", sound: "system:Basso" });
   expect(set.status).toBe(200);
-  expect((await set.json()).events.confirm).toBe("system:Glass");
-  expect(config().soundConfirm).toBe("system:Glass");
+  expect((await set.json()).events.confirm).toBe("system:Basso");
+  expect(config().soundConfirm).toBe("system:Basso");
   const vol = await write(mod, db, "PUT", "/api/sounds", { volume: 0.25 });
   expect((await vol.json()).volume).toBe(0.25);
   const off = await write(mod, db, "PUT", "/api/sounds", { event: "confirm", sound: null });
   expect((await off.json()).events.confirm).toBeNull();
-  expect(config().soundConfirm).toBeUndefined(); // off is the default: the key is removed
+  // Off is written as null when the default is a sound (so it wins over the default); the key goes when off is the default.
+  expect(config().soundConfirm).toBe(MANAGERS_DEFAULTS.soundConfirm === null ? undefined : null);
 });
 
 test("PUT refuses a bad event, a bad or unknown sound id, a bad volume and a non-object body", async () => {
@@ -114,7 +116,7 @@ test("CLI: set, list, volume, test and add, with a fake player", async () => {
   expect(await run("volume", "0.3")).toBe(0);
   expect(await run()).toBe(0);
   expect(lines.at(-1)).toContain("turn_end  system:Glass");
-  expect(lines.at(-1)).toContain("confirm   off");
+  expect(lines.at(-1)).toContain(`confirm   ${MANAGERS_DEFAULTS.soundConfirm ?? "off"}`);
   expect(lines.at(-1)).toContain("volume    0.3");
   expect(await run("test", "turn_end")).toBe(0);
   expect(await run("test", "system:Basso")).toBe(0);
@@ -130,6 +132,7 @@ test("CLI: set, list, volume, test and add, with a fake player", async () => {
   await expect(run("set", "bogus", "off")).rejects.toThrow(/expected <confirm\|turn_end\|all_done>/);
   await expect(run("set", "confirm", "system:Missing")).rejects.toThrow(/unknown sound/);
   await expect(run("volume", "9")).rejects.toThrow(/0 to 1/);
+  await run("set", "confirm", "off");
   await expect(run("test", "confirm")).rejects.toThrow(/no sound \(off\)/);
   await expect(run("frobnicate")).rejects.toThrow(/unknown sounds subcommand/);
 });

@@ -3,6 +3,7 @@ export type JobType = (typeof JOB_TYPES)[number];
 export const JOB_STATUSES = ["active", "paused", "done", "expired", "deleted"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 export type PauseReason = "owner" | "errors" | "budget" | "manager-missing";
+export type JobNotice = "created" | "edited";
 export type RunStatus = "running" | "ok" | "failed" | "timeout" | "skipped";
 
 /** `owner`, `manager:<id>`, or `system` (the host's own tick). */
@@ -31,10 +32,12 @@ export interface Job {
   lastRunId?: string;
   lastResult?: string;
   createdBy: JobActor;
-  /** Set at the owner's first resume; a manager's job waits for the owner's OK only until then. */
+  /** Set when the job was cleared to run: at creation for a manager's job (it starts at once), at the owner's first resume for a job of the older wait-for-OK kind. */
   approvedAt?: string;
-  /** A manager changed the job: it waits for the owner's OK again, even after runs (cleared by the owner's resume). */
+  /** Only jobs a manager edited before manager jobs started at once: they still wait for the owner's resume. */
   needsOk?: true;
+  /** A manager made or changed this job and the owner has not been told yet; the host's tick tells them, then clears it. */
+  notice?: JobNotice;
   /** Set by Run now: the due time the host's boot rebase keeps (no catch-up does not apply); cleared when a run starts. */
   runNowAt?: string;
   createdAt: string;
@@ -56,6 +59,6 @@ export interface JobRun {
 
 export interface JobPage { items: Job[]; next?: number }
 
-/** A manager-made job, or a manager-edited one, paused for the owner's OK. */
+/** A job of the older kind (made before manager jobs started at once) still paused for the owner's OK. */
 export const isWaitingForOk = (j: Job): boolean =>
   j.status === "paused" && j.pauseReason === "owner" && (j.needsOk === true || (j.createdBy.startsWith("manager:") && j.runs === 0 && !j.approvedAt));
