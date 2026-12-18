@@ -74,7 +74,7 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
       <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-4", Z.sticky)}>
-        <BotIdentity name={f.role} manager size="lg" line={f.line} presence={presenceOf(status.key)} />
+        <BotIdentity name={f.role} manager size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} />
         <StatusPill status={status} />
       </div>
       <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={callNameOf(m, f.nickname)} />

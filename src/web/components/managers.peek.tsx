@@ -39,7 +39,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
     <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
-          <BotIdentity name={f.role} manager size="lg" line={r.status.reason} presence={presenceOf(r.status.key)} />
+          <BotIdentity name={f.role} manager size="lg" label={who} line={r.status.reason} presence={presenceOf(r.status.key)} />
           <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
         </div>
         <section aria-labelledby="peek-now" className="flex flex-col gap-2">

@@ -8,7 +8,7 @@ import { NavLiveBadge } from "../src/web/components/nav.live.badge.tsx";
 import { WorkingList } from "../src/web/components/presence.menu.tsx";
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
 import { navLive } from "../src/web/lib/nav.live.ts";
-import { isWorkingShortcut, workingShortcutLabel, workingTree } from "../src/web/lib/presence.menu.ts";
+import { isRunning, isWorkingShortcut, workingShortcutLabel, workingTree } from "../src/web/lib/presence.menu.ts";
 import { isNotesShortcut } from "../src/web/lib/notes.float.ts";
 
 const NOW = Date.parse("2026-12-18T10:10:00.000Z");
@@ -69,6 +69,17 @@ describe("working menu", () => {
     expect(solo[0]!.name).toBe("docs");
     expect(solo[0]!.href).toBe("#/workspace?root=%2Felse%2Fdocs&chat=x");
     expect(renderToStaticMarkup(createElement(WorkingList, { tree: workingTree([rec("i")], {}, roots, NOW) }))).toContain("Nothing running");
+  });
+
+  test("workers count only while the manager is on: a stopped or ended one with fresh worker heartbeats is not working", () => {
+    const at = "2026-12-18T10:09:00.000Z";
+    const stopped = rec("s", { status: "suspended", exit: { reason: "owner", at }, workers: 2 } as Partial<ManagerRow>);
+    const ended = rec("e", { status: "exited", exit: { reason: "owner", at }, workers: 1 } as Partial<ManagerRow>);
+    const idleWithWorkers = rec("i", { status: "waiting", workers: 1 });
+    expect(isRunning(stopped, NOW)).toBe(false);
+    expect(isRunning(ended, NOW)).toBe(false);
+    expect(isRunning(idleWithWorkers, NOW)).toBe(true);
+    expect(workingTree([stopped, ended], {}, roots, NOW)).toEqual([]);
   });
 
   test("Alt+Shift+W opens it and does not collide with Notes", () => {

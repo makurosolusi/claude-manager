@@ -12,6 +12,7 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { botName, personaFor, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
@@ -62,7 +63,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                   const s = managerStatus(m, now, m.workers ?? 0);
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-                      <BotIdentity name={f.role} manager size="md" line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
+                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
                       <StatusPill status={s} />
                     </li>
                   );

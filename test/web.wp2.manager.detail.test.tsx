@@ -42,9 +42,11 @@ describe("team tab", () => {
   test("counts who works per role", () => {
     expect(busyByRole([worker(), worker({ taskId: "b" }), worker({ taskId: "c", type: "tester", status: "completed" })])).toEqual({ coder: 2 });
   });
-  test("the manager by persona on top; no path as its name", () => {
-    const h = renderToStaticMarkup(<TeamPanel manager={rec()} workers={[]} workerViews={[worker()]} tools={{}} readOnly />);
-    expect(h).toContain(`>${managerPersona("frontend").nickname}<`);
+  test("the manager by call name on top (persona nickname without one); no path as its name", () => {
+    const h = renderToStaticMarkup(<TeamPanel manager={rec({ callName: "otter" })} workers={[]} workerViews={[worker()]} tools={{}} readOnly />);
+    expect(h).toContain(">otter<");
+    expect(h).not.toContain(`>${managerPersona("frontend").nickname}<`);
+    expect(renderToStaticMarkup(<TeamPanel manager={rec()} workers={[]} workerViews={[worker()]} tools={{}} readOnly />)).toContain(`>${managerPersona("frontend").nickname}<`);
     expect(h).toContain("Manager · shop-web"); // the division list is not loaded in a static render
     expect(h).toContain("Cody");
   });
