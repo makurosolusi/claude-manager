@@ -1,1 +1,0 @@
-Notes now open in a floating panel inside Workspace (Notes button or ⌘⇧N / Ctrl+Shift+N): search, pin, edit, send a note to the chat, and "Save to Notes" toasts offer Open. [Open Workspace](#/workspace)

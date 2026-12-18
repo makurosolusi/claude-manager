@@ -1,1 +1,0 @@
-**Call another manager by name.** Write "kambing", "kambing@project" or "kambing@project.device" to reach a manager, in peer chats and on the Contacts page; managers now file each of your requests as a task before they act. [Open Contacts](#/contacts)

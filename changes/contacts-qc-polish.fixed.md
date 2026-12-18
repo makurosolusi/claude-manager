@@ -1,1 +1,0 @@
-Contacts now shows a friendly panel on an unpaired device instead of a red error, explains a used or wrong Join code in plain words, counts every device row, and copies the full join link. [Open Contacts](#/contacts)

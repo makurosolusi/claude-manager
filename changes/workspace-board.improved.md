@@ -1,1 +1,0 @@
-**Workspace board.** Dragging a project now opens a tidy board with one column per tag and a Pinned strip, and a new board button in the Projects header opens it any time to search and move projects between tags. [Open Workspace](#/workspace)

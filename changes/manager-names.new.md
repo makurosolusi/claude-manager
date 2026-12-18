@@ -1,1 +1,0 @@
-**Every manager gets an animal name.** Managers are called by short names like "kambing" and addressed as kambing@project; rename one to anything unique on your device. Your messages from the dashboard and Telegram now also land in the task inbox. [Open Managers](#/managers)

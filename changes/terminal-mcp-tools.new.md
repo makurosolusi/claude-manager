@@ -1,1 +1,0 @@
-Your manager can run checked commands in its own read-only terminal tab on a project's Terminal tab, each as a fresh process, and in your own terminals it can only read, press ctrl-c or suggest a command you run with one click.

@@ -6,6 +6,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.27.0] - 2026-12-18
+
+### Added
+- On the Workspace board, the + in a tag column adds a project to that tag from a searchable list, and dragging a card near the left or right edge scrolls the board. [Open Workspace](#/workspace)
+- Record a browser session to a short video with the Record button on the [Open Browser](#/browser) page, and agents can send a recording to your Telegram.
+- **Other projects.** Every manager now starts with a short read-only map of the other projects on this device, and can look up their notes on request with `brain_recall`; private and hidden projects never appear.
+- The top-right "working" pill opens a live list of every project, manager and worker running now, each row a jump to its chat (Alt+Shift+W), and the sidebar shows live counts with a pulsing dot beside Workspace, Managers, Browser and Jobs; Home names managers by their call name. [Open Workspace](#/workspace)
+- **Every manager gets an animal name.** Managers are called by short names like "kambing" and addressed as kambing@project; rename one to anything unique on your device. Your messages from the dashboard and Telegram now also land in the task inbox. [Open Managers](#/managers)
+- Managers can now close finished board tasks of their own project (`claude-manager tasks close` or the tasks_close tool), as done with evidence or cancelled, with a reason that shows on the card; you can reopen any task from the board. [Open Tasks](#/workspace?view=tasks)
+- Notes now open in a floating panel inside Workspace (Notes button or ⌘⇧N / Ctrl+Shift+N): search, pin, edit, send a note to the chat, and "Save to Notes" toasts offer Open. [Open Workspace](#/workspace)
+- **Notes.** Write notes in a Notion-style editor: headings, lists, checklists, tables, quotes, code, links and pictures you paste or drop, with a `/` menu, templates (Meeting, Idea, Daily), autosave and version history. Turn a checklist line into a task, save a decision to the brain, send a note to your manager to summarise, or promote it to a research or plan file. [Open Notes](#/notes)
+- You can now accept a friend request, choose what a friend may see or call, and cancel an open invite with `claude-manager peers accept|allow|cancel`, and the Contacts data shows who is pending.
+- **Call another manager by name.** Write "kambing", "kambing@project" or "kambing@project.device" to reach a manager, in peer chats and on the Contacts page; managers now file each of your requests as a task before they act. [Open Contacts](#/contacts)
+- A friend who joins with your invite now waits as "pending" until you accept; their messages are dropped meanwhile, and you can cancel an invite before they join. [Open Contacts](#/contacts)
+- **Your own devices now link to each other by themselves**, through a device they both already know, with no ssh between them. A device linked this way shows which device introduced it; a friend never becomes one of your devices this way, and one you unlinked stays unlinked. Each automatic link attempt to a node over ssh is now recorded (including a node already linked as a friend), so Contacts can show why it is still linking and when it tries again. [Open Contacts](#/contacts)
+- **Private projects.** Mark a project private with `claude-manager projects private <path>` to keep it out of the shared global memory; hidden projects count as private too. A manager may mark one, only you can undo it with `projects public`.
+- **Approve your notes from the dashboard or Telegram.** A proposed note for every project now reaches you in Telegram with Approve and Reject buttons, shows its evidence and any note it may contradict, and `/memory` lists, edits, confirms and forgets your notes; the Brain page shows who approved each note and lets you Confirm older ones. [Open Brain](#/brain)
+- Take a screenshot from the chat box (camera button or Ctrl/Cmd+Shift+S), mark it up with boxes, arrows, pen, text, crop and blur, and send it to the manager.
+- **Select to act.** Selecting text in a manager chat or a rendered plan or research document copies it at once and shows quick actions above it: Quote into the message box, Ask manager, Make task, Save to Notes. Turn the copy off in [Settings](#/settings).
+- **Stop a stray Claude process.** Each of your sessions in Machine › Processes has a Stop process button that shows its pid, command and start time first. [Open Machine](#/machine)
+- **Every request on the Work board.** Your chat and Telegram requests show in an Inbox above the board until filed as a task, merged or marked as a question; research and plans appear as cards with their progress (3/7), and managers show with their animal faces. [Open Workspace](#/workspace)
+- Your manager can run checked commands in its own read-only terminal tab on a project's Terminal tab, each as a fresh process, and in your own terminals it can only read, press ctrl-c or suggest a command you run with one click.
+- The Workspace terminal copies selected text at once, has a right-click menu (Copy, Paste, Select all, Clear, Ask manager, Mention to manager, Rename terminal) and names each tab after a fruit that you can rename.
+
+### Changed
+- The dashboard "New browser" opens Google, and the address box searches Google for plain text and adds http:// or https:// to a bare address. [Open Browser](#/browser)
+- **Browser history records more.** Each step now records which manager ran it, the page it led to, a short masked detail for waits, clicks and key presses, and a plain reason such as "timeout" instead of an exit code. A live browser's address and page title follow what you see in the live view. [Open Browser](#/browser)
+- **Browser history knows how each session ended.** Every session now has an outcome (completed, failed, stopped or still open) and a short note on the step it failed on, and history can be filtered by manager and by outcome. Refused steps, recordings and help requests also record which manager they came from. [Open Browser](#/browser)
+- **A clearer Browser page.** Live cards now show the page title, a readable place ("local app :5895/login"), the manager's animal and call name, the task and a ticking open time. History groups sessions by day with a Completed, Failed, Stopped or Open now pill, filters by manager, project and outcome, and shows each session's steps as sentences with page pictures and a note on why a failed one failed. [Open Browser](#/browser)
+- **A new Contacts page.** Your devices, friends, requests and open invites are listed like a machines list; click one to choose what it may see and call, invite with a QR code or a join link, and see why a remote has not linked yet. [Open Contacts](#/contacts) <!-- highlight -->
+- New managers get English animal names and new terminals English fruit names by default; pick Indonesian under Settings, Name style. [Open Settings](#/settings)
+- **Richer Files menu.** Right-click a file or folder to create a new file or folder right there, copy, paste and duplicate, copy its full or relative path, open images and PDFs in a browser tab, or reveal it in Finder. [Open Workspace](#/workspace)
+- The Projects sidebar no longer shows the division mark on chats run by the Default manager; hover the animal to see who runs it and its division.
+- **Owner-approved profile.** Notes a manager adds for every project now wait as proposals until you approve them, and a manager's edit to one waits too. Older global notes stay active, marked unverified until you confirm them. [Open Brain](#/brain)
+- A rule a manager saves from your own words (your messages or your CLAUDE.md) now applies at once without an Approve click and shows "From your words" on the [Open Brain](#/brain) Global tab; other suggestions never block work, expire quietly after 14 days, and show up in a weekly digest there and on Telegram.
+- **Breaking:** **Friends can only chat with you now.** A linked friend's device no longer sees your projects or calls and wakes your managers; your own devices still can, and projects you hide stay hidden from everyone.
+- Your chat no longer shows the "Done, with N debt" card or the verify-stop notice unless something waits on you; the details stay in Work overview.
+- Sidebar chat lines now show the chat title on its own row below the status, agent and manager icons, up to two lines, instead of a cut-off one-liner.
+- The Projects sidebar writes each chat's manager call name (like "kambing") right after its animal, so you know who it is without hovering.
+- **Workspace board.** Dragging a project now opens a tidy board with one column per tag and a Pinned strip, and a new board button in the Projects header opens it any time to search and move projects between tags. [Open Workspace](#/workspace)
+
+### Fixed
+- A new chat now shows its first message as its title right away (cut at a word, when "Keep prompt text" is on); on the Browser page the live step list reads like History ("Clicked 'Sign in'" on "local app :5895/login"), and on a phone Tab stays inside an opened session. [Open Browser](#/browser)
+- **Uninstall stops the host.** Removing the last install now also stops the background host, and the "What happened" rows in Logs name every rule in plain words instead of a raw id. [Open Logs](#/logs)
+- **Brain proposals backed by your own words.** Pending global notes whose evidence is found in what you wrote (your messages or your CLAUDE.md rules) now turn active on their own, even when the proposal came first.
+- The Browser page's Profiles section now names who is using a profile by their call name, like the live card does.
+- The dashboard no longer opens blank after the Browser v3 update. On the [Browser page](#/browser) live cards and the stage name the manager by its call name and offer Take over, History rows show the last-activity time that they are sorted by, a wait step no longer shows its `--timeout` flag, and on a phone Esc closes a session's detail.
+- A new Workspace chat whose first message is longer than 60 characters is no longer named with that message cut off mid-word; it gets the usual title from the prompt instead.
+- **Contacts opens from your ssh tunnel and your paired phone.** It no longer shows a raw "403" error there; a phone can read and chat, and inviting or unlinking stays on your computer for now. [Open Contacts](#/contacts)
+- Contacts now shows a friendly panel on an unpaired device instead of a red error, explains a used or wrong Join code in plain words, counts every device row, and copies the full join link. [Open Contacts](#/contacts)
+- Creating or reading a note or a plan/research document can no longer freeze the host when the project folder sits on a slow, protected or unreachable disk: the folder check no longer opens the path.
+- **Doctor finds `log` on your PATH.** The macOS privacy check now looks up the system `log` tool on the same PATH as every other tool doctor runs, so a replacement `log` is used and the check cannot be slowed by the real system log in tests.
+- When the protection settings file is missing, damaged or from an older version, agents are still kept away from your Claude connection tokens and the owner channel, workers still can't write files through the shell, and pushes are still logged, as with protection off.
+- Tool calls stay fast again: the check that runs before every tool call no longer loads the database code that came in with the owner-words rules.
+- The Managers table, manager peek, Team tab, team profile and Machine page now show a manager's call name instead of its persona name, and a stopped manager no longer counts as working in the top-bar menu. [Open Managers](#/managers)
+- A manager waiting on its running workers now counts as working in the sidebar and the presence pill, the working menu and Alt+Shift+W (⌥⇧W on Mac) also work in [Workspace](#/workspace), and Home, Workspace and the command palette call managers by their call name instead of a persona name.
+- The floating Notes panel now closes with Esc from anywhere, docks beside the chat instead of over it, titles its editor with the note, and opens with Alt+Shift+N (⌥⇧N on Mac); clippings show where they came from, and Tasks from the Workspace opens on the Board.
+- Settings, Name style now reads "English (default)" and "Indonesian"; `peers find` also finds a manager by its former call name; the suggested global notes keep their text readable on a phone. [Open Settings](#/settings)
+- Notes now hide secrets and pictures in privacy mode and turn read-only there, and a note's pictures load only on your own dashboard page.
+- A manager page with working workers, and the Workspace on a short window, no longer scroll into an empty black band below the dashboard. [Open Managers](#/managers)
+- **Two devices opening an old linked-devices database at once no longer fail.** The second one used to stop with a "duplicate column name" error while upgrading it.
+- Agents writing to the dashboard notes API (`/api/notes`) now go through protection like every other dashboard write route.
+- The Projects sidebar header no longer shows a cut-off "P" next to its icon buttons; the title is now hidden from view and kept for screen readers.
+- **Back from Tasks returns to your chat.** Opening Tasks from a chat's Work card, Work board or command details no longer drops the chat, so Back lands on the same chat instead of a new one.
+- Agent terminal runs are refused when no policy is loaded, the terminal follows the system light/dark switch, and terminal notices no longer cover the suggestion's Run/Copy/dismiss buttons.
+- **Small layout fixes.** Workspace board cards name the manager by its call name, the board's "+" picker no longer clips its column on a phone, the screenshot editor toolbar is solid and readable, note approvals no longer touch the divider, and toasts sit clear of page header buttons.
+- Agents now need your OK to link to your home folder, `/` or the claude-manager folder (`ln`, `mklink`, `New-Item`), to `cd` into that folder and read `secrets/…`, or to delete a Keychain or keyring item without naming the vault, so they can no longer read or remove stored secrets that way; your own session is not affected. Not yet covered: links made from inside a script (`os.symlink`) and `mount --bind`.
+- Workers can no longer change files through python, node or a heredoc script; they must use the Edit/Write tools, so every change is tracked.
+- When an agent writes a file by shell with a heredoc that only mentions the Telegram channel or the feedback API, it is now told "Edit/Write only" instead of "this is the owner's alone".
+
 ## [3.26.1] - 2026-12-18
 
 ### Fixed

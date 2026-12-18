@@ -1,1 +1,0 @@
-**Owner-approved profile.** Notes a manager adds for every project now wait as proposals until you approve them, and a manager's edit to one waits too. Older global notes stay active, marked unverified until you confirm them. [Open Brain](#/brain)

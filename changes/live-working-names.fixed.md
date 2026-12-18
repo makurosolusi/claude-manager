@@ -1,1 +1,0 @@
-The Managers table, manager peek, Team tab, team profile and Machine page now show a manager's call name instead of its persona name, and a stopped manager no longer counts as working in the top-bar menu. [Open Managers](#/managers)

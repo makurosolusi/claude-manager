@@ -1,1 +1,0 @@
-**Browser history knows how each session ended.** Every session now has an outcome (completed, failed, stopped or still open) and a short note on the step it failed on, and history can be filtered by manager and by outcome. Refused steps, recordings and help requests also record which manager they came from. [Open Browser](#/browser)

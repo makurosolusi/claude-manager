@@ -1,1 +1,0 @@
-**Small layout fixes.** Workspace board cards name the manager by its call name, the board's "+" picker no longer clips its column on a phone, the screenshot editor toolbar is solid and readable, note approvals no longer touch the divider, and toasts sit clear of page header buttons.

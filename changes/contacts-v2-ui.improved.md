@@ -1,1 +1,0 @@
-**A new Contacts page.** Your devices, friends, requests and open invites are listed like a machines list; click one to choose what it may see and call, invite with a QR code or a join link, and see why a remote has not linked yet. [Open Contacts](#/contacts) <!-- highlight -->

@@ -1,1 +1,0 @@
-**Doctor finds `log` on your PATH.** The macOS privacy check now looks up the system `log` tool on the same PATH as every other tool doctor runs, so a replacement `log` is used and the check cannot be slowed by the real system log in tests.

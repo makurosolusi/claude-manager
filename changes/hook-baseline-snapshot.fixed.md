@@ -1,1 +1,0 @@
-When the protection settings file is missing, damaged or from an older version, agents are still kept away from your Claude connection tokens and the owner channel, workers still can't write files through the shell, and pushes are still logged, as with protection off.

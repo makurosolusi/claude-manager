@@ -1,1 +1,0 @@
-Managers can now close finished board tasks of their own project (`claude-manager tasks close` or the tasks_close tool), as done with evidence or cancelled, with a reason that shows on the card; you can reopen any task from the board. [Open Tasks](#/workspace?view=tasks)

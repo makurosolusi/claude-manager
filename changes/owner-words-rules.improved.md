@@ -1,1 +1,0 @@
-A rule a manager saves from your own words (your messages or your CLAUDE.md) now applies at once without an Approve click and shows "From your words" on the [Open Brain](#/brain) Global tab; other suggestions never block work, expire quietly after 14 days, and show up in a weekly digest there and on Telegram.

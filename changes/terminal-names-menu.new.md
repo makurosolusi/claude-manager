@@ -1,1 +1,0 @@
-The Workspace terminal copies selected text at once, has a right-click menu (Copy, Paste, Select all, Clear, Ask manager, Mention to manager, Rename terminal) and names each tab after a fruit that you can rename.
