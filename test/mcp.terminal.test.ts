@@ -1,13 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import type { Api } from "../src/control/control.types.ts";
+import { PtyProcess } from "../src/host/pty.process.ts";
 import { handleMessage } from "../src/mcp/mcp.server.ts";
 import { terminalTools } from "../src/mcp/mcp.terminal.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
-import { plainTail, runBytes, shellQuote, suggestBytes } from "../src/server/workspace.shells.agent.ts";
+import { checkSuggestion, plainTail } from "../src/server/workspace.shells.agent.ts";
 import { makeShellsModule } from "../src/server/workspace.shells.api.ts";
-import { createShellRegistry, type ShellEvent } from "../src/server/workspace.shells.ts";
+import { runEnv, viewText } from "../src/server/workspace.shells.run.ts";
+import { createShellRegistry, SUGGESTIONS_MAX, SUGGESTION_TTL_MS, type ShellEvent } from "../src/server/workspace.shells.ts";
+import { liveSuggestions } from "../src/web/components/workspace.suggestions.tsx";
 import { BASE, makeProject, PORT, RW, TOKEN, write } from "./claude.fixture.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -44,15 +47,17 @@ async function until(ok: () => Promise<boolean> | boolean, what: string, ms = 50
   }
 }
 
-/** Real PTY shells in a temp project, reached through the real route module (what the dashboard's loopback route runs). */
-function setup(snapshot: PolicySnapshot | null = snapshotFor("ask")) {
+/** Real PTY shells (the owner's) and agent logs in a temp project, reached through the real route module. */
+function setup(snapshot: PolicySnapshot | null = snapshotFor("ask"), waitMs = 5000) {
   const { db, cwd } = makeProject(ctx.home);
   const project = realpathSync(cwd);
   const other = makeProject(ctx.home, "elsewhere").cwd;
-  const registry = createShellRegistry();
+  const spawned: string[][] = [];
+  const registry = createShellRegistry((cmd, o) => (spawned.push(cmd), PtyProcess.spawn(cmd, o)));
   const mod = makeShellsModule(registry, {
     lookup: async (id) => (id === MANAGER ? { cwd: project, callName: "beo" } : id === STRANGER ? { cwd: other } : null),
     snapshot: () => snapshot,
+    waitMs,
   });
   const raw: Api = async (method, path, body) => {
     const url = new URL(`${BASE}${path}`);
@@ -73,14 +78,13 @@ function setup(snapshot: PolicySnapshot | null = snapshotFor("ask")) {
     return JSON.parse(r.text);
   };
   const text = async (id: string) => (await json("terminal_read", { terminal: id, lines: 400 })).text as string;
-  const prompt = (id: string) => until(async () => (await text(id)).length > 0, "the first prompt"); // a shell closed or interrupted while it starts up is slow to stop
-  /** The owner's own terminal (no agent owns it). */
+  /** The owner's own terminal (a real PTY shell no agent owns). */
   const ownerShell = async () => {
     const info = registry.start(project);
-    await prompt(info.id);
+    await until(async () => (await text(info.id)).length > 0, "the first prompt"); // a shell closed while it starts up is slow to stop
     return info;
   };
-  const s = { registry, project, raw, tool, json, text, prompt, ownerShell, toolsFor, callOn, query: `root=${encodeURIComponent(cwd)}` };
+  const s = { registry, project, spawned, raw, tool, json, text, ownerShell, toolsFor, callOn, query: `root=${encodeURIComponent(cwd)}` };
   open.push(s);
   return s;
 }
@@ -94,50 +98,61 @@ describe("pure rules", () => {
     expect(plainTail(raw, 3)).toBe("two\nprogress 90%\nthree");
     expect(plainTail(raw, 400)).not.toContain("\x1b");
   });
-  test("a run is one quoted `bash -c` argument; control characters other than line breaks are refused", () => {
-    expect(shellQuote("it's")).toBe(`'it'\\''s'`);
-    const r = runBytes("echo a\necho 'b'");
-    expect(r.ok && r.data.toString()).toBe(`\x15command bash -c 'echo a\necho '\\''b'\\'''\r`);
-    for (const bad of ["echo hi\rgit push", "gitx\x7f push", "echo x\x15git push", "\x1b[200~git push", "a\tb", "a\x9bb", "", "   "]) expect(runBytes(bad)).toMatchObject({ ok: false });
+  test("a suggestion is one line without control characters", () => {
+    expect(checkSuggestion(" npm test ")).toEqual({ ok: true, command: "npm test" });
+    for (const bad of ["npm test\n", "npm test\r", "a\tb", "\x1b[A", "", "x".repeat(1001), 5]) expect(checkSuggestion(bad)).toMatchObject({ ok: false });
   });
-  test("a suggestion has no Enter, no line break and no control character", () => {
-    const r = suggestBytes("npm test");
-    expect(r.ok && r.data.toString()).toBe("\x15npm test");
-    for (const bad of ["npm test\n", "npm test\r", "a\tb", "\x1b[A", ""]) expect(suggestBytes(bad)).toMatchObject({ ok: false });
+  test("a run sees a fresh plain environment, and its output shows no escape sequence", () => {
+    const env = runEnv({ PATH: "/usr/bin", HOME: "/h", ANTHROPIC_API_KEY: "secret", BASH_ENV: "/evil", LANG: "C" });
+    expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "LC_ALL", "PATH", "TERM"]);
+    expect(env.LANG).toMatch(/UTF-8$/);
+    expect(viewText("a\x1b]52;c;AAAA\x07b\x1b[2Jc\x00d\x7f")).not.toMatch(/[\x00-\x08\x0b-\x1f]/);
+  });
+  test("suggestions expire", () => {
+    expect(liveSuggestions([{ id: "a", by: "beo", command: "ls", at: 0, expiresAt: 100 }, { id: "b", by: "beo", command: "pwd", at: 0, expiresAt: 300 }], 200).map((x) => x.id)).toEqual(["b"]);
+    expect(liveSuggestions(undefined, 0)).toEqual([]);
   });
 });
 
 describe("agent terminals", () => {
-  test("open makes a tab owned by the manager; list says who opened each and what is yours; rename only your own", async () => {
+  test("open makes a read-only log tab owned by the manager; names go through checkName", async () => {
     const s = setup();
     const owners = await s.ownerShell();
     const opened = await s.json("terminal_open", { name: "kopi" });
     expect(opened.id).toMatch(/^sh-/);
     expect(opened).toMatchObject({ name: "kopi", cwd: s.project });
+    expect((await s.tool("terminal_open", { name: owners.title.toUpperCase() })).text).toContain("already called"); // an owner's tab name
+    expect((await s.tool("terminal_open", { name: "kopi" })).error).toBe(true);
     const listed = await s.json("terminal_list");
     expect(listed.map((i: { name: string; owner: string | null; yours: boolean }) => [i.name, i.owner, i.yours]).sort()).toEqual([[owners.title, null, false], ["kopi", "beo", true]].sort());
-    const page = await s.raw("GET", `/api/workspace/shells?${s.query}`); // what the owner's terminal panel gets for the badge
-    expect(page).toMatchObject({ status: 200 });    expect((page.body as { items: { id: string; owner?: unknown }[] }).items.find((i) => i.id === opened.id)!.owner).toEqual({ managerId: MANAGER, name: "beo" });
+    const page = await s.raw("GET", `/api/workspace/shells?${s.query}`); // what the owner's terminal panel gets: the badge and the read-only kind
+    const mineOnPage = (page.body as { items: { id: string; owner?: unknown; kind?: string }[] }).items.find((i) => i.id === opened.id)!;
+    expect(mineOnPage).toMatchObject({ owner: { managerId: MANAGER, name: "beo" }, kind: "log" });
+    expect(s.registry.write(opened.id, Buffer.from("echo typed\r"))).toBe(false); // nothing the owner types there reaches a process
     expect(await s.json("terminal_rename", { terminal: "KOPI", name: "teh" })).toEqual({ id: opened.id, name: "teh" });
-    const refused = await s.tool("terminal_rename", { terminal: owners.id, name: "mine" });
-    expect(refused.error).toBe(true);
-    expect(refused.text).toContain("only the owner renames");
-    expect((await s.tool("terminal_rename", { terminal: "teh", name: "" })).error).toBe(true);
+    expect((await s.tool("terminal_rename", { terminal: owners.id, name: "mine" })).text).toContain("only the owner renames");
+    expect(s.spawned).toHaveLength(1); // only the owner's shell is a PTY
   });
 
-  test("run executes one allowed command in the manager's own terminal, opened on demand, and tells the owner", async () => {
+  test("a run is a process of its own: no PTY, the output streams into the agent's tab with a header and the exit code", async () => {
     const s = setup();
     const events: ShellEvent[] = [];
-    const first = await s.json("terminal_run", { command: "printf 'red-%s\\n' ok" });
-    expect(first).toMatchObject({ sent: true });
-    s.registry.subscribe(first.id, (e) => events.push(e));
-    await until(async () => (await s.text(first.id)).includes("red-ok"), "output");
-    expect(s.registry.list(s.project)[0]!.owner).toEqual({ managerId: MANAGER, name: "beo" });
-    expect((await s.json("terminal_run", { command: "echo again-$((20+22))" })).id).toBe(first.id); // the same terminal, not a second one
-    await until(async () => (await s.text(first.id)).includes("again-42"), "second run");
-    expect(s.registry.list(s.project)).toHaveLength(1);
-    expect((await s.json("terminal_read", { terminal: first.id })).text).not.toContain("\x1b");
-    expect(seen(events)).toEqual([{ kind: "agent-input", by: "beo", verb: "ran", text: "echo again-$((20+22))" }]);
+    const ran = await s.json("terminal_run", { command: "printf 'red-%s\\n' ok; echo oops >&2; exit 3" });
+    expect(ran).toMatchObject({ running: false, exitCode: 3, timedOut: false });
+    expect(ran.output).toContain("red-ok");
+    expect(ran.output).toContain("oops");
+    expect(s.spawned).toEqual([]); // no PTY was started: the run is a plain process, and nothing was typed anywhere
+    const log = s.registry.list(s.project)[0]!;
+    expect(log).toMatchObject({ kind: "log", owner: { managerId: MANAGER, name: "beo" } });
+    s.registry.subscribe(log.id, (e) => events.push(e));
+    const view = await s.text(log.id);
+    expect(view).toContain("$ printf 'red-%s");
+    expect(view).toContain("red-ok");
+    expect(view).toContain("[exit 3]");
+    expect(view).not.toContain("\x1b");
+    expect((await s.json("terminal_run", { command: "echo again-$((20+22))" })).output).toContain("again-42");
+    expect(s.registry.list(s.project)).toHaveLength(1); // the same terminal, not a second one
+    expect(seen(events).map((h) => [h.by, h.verb])).toEqual([["beo", "ran"]]);
   });
 
   test("a denied command runs nothing and opens nothing; continuation and quote tricks are judged as the whole command", async () => {
@@ -149,56 +164,103 @@ describe("agent terminals", () => {
     }
     expect(s.registry.list(s.project)).toEqual([]); // not even a terminal was opened
     const own = await s.json("terminal_open");
-    await s.prompt(own.id);
-    // An open quote is one argument of its own `bash -c`: a syntax error there, never joined to the next command.
-    await s.json("terminal_run", { terminal: own.id, command: 'echo "unterminated' });
-    await until(async () => /EOF|unexpected/i.test(await s.text(own.id)), "the syntax error");
-    await s.json("terminal_run", { terminal: own.id, command: "echo after-$((1+1))\nprintf '%s\\n' \"it's fine\"" });
-    await until(async () => (await s.text(own.id)).includes("it's fine"), "multi-line run with a quote");
-    expect(await s.text(own.id)).toContain("after-2");
-    expect((await s.tool("terminal_run", { terminal: own.id, command: "echo a\rgit push" })).text).toContain("control characters");
+    const open = await s.json("terminal_run", { terminal: own.id, command: 'echo "unterminated' }); // an open quote is bash's syntax error, in its own process
+    expect(open.exitCode).not.toBe(0);
+    expect(open.output).toMatch(/EOF|unexpected/i);
+    const multi = await s.json("terminal_run", { terminal: own.id, command: "echo after-$((1+1))\nprintf '%s\\n' \"it's fine\"" });
+    expect(multi.output).toContain("after-2");
+    expect(multi.output).toContain("it's fine");
+  });
+
+  test("nothing carries over from one run to the next: a fresh bash each time", async () => {
+    const s = setup();
+    const own = await s.json("terminal_open");
+    await s.json("terminal_run", { terminal: own.id, command: "export FOO=bar; cd /tmp; git() { echo hijacked; }; alias ls=pwd; set -e" });
+    const next = await s.json("terminal_run", { terminal: own.id, command: 'echo "[${FOO:-unset}] $(pwd)"; type git; false; echo still-here' });
+    expect(next.output).toContain(`[unset] ${s.project}`);
+    expect(next.output).not.toContain("hijacked");
+    expect(next.output).toContain("still-here");
+  });
+
+  test("a timeout ends the command and its children; non-UTF-8 and escape bytes are harmless; output is capped", async () => {
+    const s = setup();
+    const t0 = Date.now();
+    const slow = await s.json("terminal_run", { command: "sleep 30 & sleep 30", timeoutSec: 1 });
+    expect(slow).toMatchObject({ timedOut: true, running: false });
+    expect(Date.now() - t0).toBeLessThan(8000);
+    const bytes = await s.json("terminal_run", { command: "printf '\\xff\\xfe\\x80ok\\n\\033]52;c;AAAA\\007x\\033[2J\\n'" });
+    expect(bytes.exitCode).toBe(0);
+    expect(bytes.output).toContain("ok");
+    expect(bytes.output).not.toContain("\x1b");
+    const bg = await s.json("terminal_run", { command: "(sleep 30 &); echo started" }); // a background child must not hold the call
+    expect(bg).toMatchObject({ exitCode: 0, running: false });
+    const big = await s.json("terminal_run", { command: "head -c 400000 /dev/zero | tr '\\0' 'x'; echo END" });
+    expect(big).toMatchObject({ truncated: true });
+    expect(big.output).toContain("END");
+    expect((await s.json("terminal_read", { terminal: slow.id, lines: 400 })).text).toContain("timed out");
+    expect((await s.tool("terminal_run", { command: "echo a", timeoutSec: 601 })).error).toBe(true);
+  });
+
+  test("a long command answers running, blocks a second run, and ctrl-c ends it", async () => {
+    const s = setup(snapshotFor("ask"), 300);
+    const first = await s.json("terminal_run", { command: "echo begun; sleep 30" });
+    expect(first).toMatchObject({ running: true });
+    const busy = await s.tool("terminal_run", { terminal: first.id, command: "echo second" });
+    expect(busy.error).toBe(true);
+    expect(busy.text).toContain("still running");
+    expect(await s.json("terminal_interrupt", { terminal: first.id })).toMatchObject({ sent: true });
+    await until(async () => (await s.text(first.id)).includes("stopped by SIGTERM"), "the stop");
+    expect((await s.json("terminal_run", { terminal: first.id, command: "echo next-$((1+1))" })).output).toContain("next-2");
+    expect((await s.tool("terminal_interrupt", { terminal: first.id })).text).toContain("nothing is running");
   });
 
   test("with protection off nothing is refused", async () => {
     const s = setup(null);
-    const r = await s.json("terminal_run", { command: "echo free-$((1+1))" });
-    await until(async () => (await s.text(r.id)).includes("free-2"), "output");
-  });
-
-  test("ctrl-c stops what runs, and the next run works", async () => {
-    const s = setup();
-    const own = await s.json("terminal_open");
-    await s.prompt(own.id);
-    await s.json("terminal_run", { terminal: own.id, command: "sleep 30" });
-    await Bun.sleep(300);
-    expect(await s.json("terminal_interrupt", { terminal: own.id })).toMatchObject({ sent: true });
-    await s.json("terminal_run", { terminal: own.id, command: "echo back-$((20+22))" });
-    await until(async () => (await s.text(own.id)).includes("back-42"), "prompt after ctrl-c");
+    expect((await s.json("terminal_run", { command: "echo free-$((1+1))" })).output).toContain("free-2");
   });
 });
 
 describe("the owner's terminals", () => {
-  test("an agent can read, suggest and press ctrl-c there, and run nothing", async () => {
+  test("an agent reads (secrets masked), suggests as a chip and presses ctrl-c there, and types nothing else", async () => {
     const s = setup();
     const owners = await s.ownerShell();
-    const events: ShellEvent[] = [];
-    s.registry.subscribe(owners.id, (e) => events.push(e));
+    s.registry.write(owners.id, Buffer.from("printf 'ANTHROPIC_API_KEY=sk-ant-api03-%s\\n' AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\r"));
+    await until(() => s.registry.snapshot(owners.id) !== null && plainTail(s.registry.snapshot(owners.id)!.data, 20).includes("api03-AAAA"), "the owner's output");
+    const seenByAgent = await s.text(owners.id);
+    expect(seenByAgent).not.toContain("AAAAAAAAAAAAAAAAAAAAAAAA");
     const run = await s.tool("terminal_run", { terminal: owners.id, command: "echo intruder-$((1+1))" });
     expect(run.error).toBe(true);
-    expect(run.text).toContain("owner's terminal");
-    const free = await s.raw("POST", `/api/workspace/shells?${s.query}&as=${MANAGER}`, { id: owners.id, text: "echo free" });
-    expect(free.status).toBe(400);
-    for (const key of ["enter", "esc", "tab", "up"]) expect((await s.raw("POST", `/api/workspace/shells?${s.query}&as=${MANAGER}`, { id: owners.id, key })).status).toBe(400);
-    await s.json("terminal_suggest", { terminal: owners.id, command: "echo SUGG-$((1+1))" });
+    expect(run.text).toContain("not a terminal you opened");
+    for (const body of [{ id: owners.id, text: "echo free" }, ...["enter", "esc", "tab", "up"].map((key) => ({ id: owners.id, key }))]) {
+      expect((await s.raw("POST", `/api/workspace/shells?${s.query}&as=${MANAGER}`, body)).status).toBe(400);
+    }
+    const before = s.registry.snapshot(owners.id)!.data.byteLength;
+    const events: ShellEvent[] = [];
+    s.registry.subscribe(owners.id, (e) => events.push(e));
+    expect(await s.json("terminal_suggest", { terminal: owners.id, command: "echo SUGG-$((1+1))" })).toMatchObject({ suggested: true });
     await Bun.sleep(400);
-    const shown = await s.text(owners.id);
-    expect(shown).toContain("echo SUGG-$((1+1))"); // on the line for the owner to read
-    expect(shown).not.toContain("SUGG-2"); // and never sent
-    expect(shown).not.toContain("intruder-2");
+    expect(s.registry.snapshot(owners.id)!.data.byteLength).toBe(before); // not one byte reached the PTY
+    expect(s.registry.list(s.project).find((i) => i.id === owners.id)!.suggestions).toMatchObject([{ by: "beo", command: "echo SUGG-$((1+1))" }]);
     expect(seen(events)).toEqual([{ kind: "agent-input", by: "beo", verb: "suggests", text: "echo SUGG-$((1+1))" }]);
     for (const bad of ["echo a\n", "echo a\r", "echo a\x1b[A"]) expect((await s.tool("terminal_suggest", { terminal: owners.id, command: bad })).error).toBe(true);
+    const log = await s.json("terminal_open");
+    expect((await s.tool("terminal_suggest", { terminal: log.id, command: "ls" })).text).toContain("output log");
     expect(await s.json("terminal_interrupt", { terminal: owners.id })).toMatchObject({ sent: true });
-    expect((await s.json("terminal_read", { terminal: "durian-none".replace(/.*/, owners.title), lines: 5 })).id).toBe(owners.id); // read by name
+  });
+
+  test("suggestions: the latest three, replaced when repeated, expired after 30 minutes, dismissed by the owner's page", async () => {
+    const s = setup();
+    const owners = await s.ownerShell();
+    const at = Date.now() - SUGGESTION_TTL_MS - 1000;
+    s.registry.suggest(owners.id, "beo", "old", at);
+    for (const c of ["a", "b", "c", "d", "c"]) s.registry.suggest(owners.id, "beo", c);
+    const items = () => s.registry.list(s.project).find((i) => i.id === owners.id)!.suggestions!;
+    expect(items().map((x) => x.command)).toEqual(["b", "d", "c"]);
+    expect(items()).toHaveLength(SUGGESTIONS_MAX);
+    const path = `/api/workspace/shells?${s.query}&id=${owners.id}`;
+    expect((await s.raw("PATCH", path, { dismiss: items()[0]!.id })).status).toBe(200); // the owner's page (no `as`)
+    expect(items().map((x) => x.command)).toEqual(["d", "c"]);
+    expect((await s.raw("PATCH", path, { dismiss: "nope" })).status).toBe(404);
   });
 
   test("the route checks every caller: no manager, an unknown one, another project's manager, a direct post", async () => {
@@ -212,25 +274,26 @@ describe("the owner's terminals", () => {
     expect((stranger.body as { error: string }).error).toContain("another project");
     expect((await s.raw("POST", path(MANAGER), { id: own.id, run: "git push" })).status).toBe(403); // a direct post is judged like the tool's
     const before = s.registry.list(s.project).length;
-    expect((await s.raw("POST", path(undefined), { id: own.id, run: "echo a" })).status).toBe(201); // without `as` it is the page's create: a new shell, nothing run
+    expect((await s.raw("POST", path(undefined), { id: own.id, run: "echo a" })).status).toBe(201); // without `as` it is the page's create: a new PTY shell, nothing run
     expect(s.registry.list(s.project)).toHaveLength(before + 1);
     expect((await s.callOn(s.toolsFor(STRANGER), "terminal_list", {})).text).toContain("another project");
   });
 
-  test("every call is audited with the manager, the terminal and the text; a refusal is a deny", async () => {
+  test("every call is audited with the manager, the terminal and the text, reads included; a refusal is a deny", async () => {
     const s = setup(DENY_PUSH());
     const owners = await s.ownerShell();
     const own = await s.json("terminal_run", { command: "echo audited-$((1+1))" });
     await s.tool("terminal_run", { terminal: own.id, command: "git push origin main" });
     await s.tool("terminal_run", { terminal: owners.id, command: "echo nope" });
     await s.json("terminal_suggest", { terminal: owners.id, command: "ls" });
-    const mine = auditLines().filter((l) => l.session_id === MANAGER);
+    await s.json("terminal_read", { terminal: own.id, lines: 7 });
+    const mine = auditLines().filter((l) => l.session_id === MANAGER).filter((l) => l.rule !== "manager-change:terminal_read" || l.detail?.command === "lines=7");
     expect(mine.map((l) => [l.rule.replace("manager-change:", ""), l.decision])).toEqual([
-      ["terminal_run", "allow"], ["terminal_run", "deny"], ["terminal_run", "deny"], ["terminal_suggest", "allow"],
+      ["terminal_open", "allow"], ["terminal_run", "allow"], ["terminal_run", "deny"], ["terminal_run", "deny"], ["terminal_suggest", "allow"], ["terminal_read", "allow"],
     ]);
-    expect(mine[0]!.detail).toMatchObject({ target: `${own.name} (${own.id})`, command: expect.stringContaining("audited"), manager: MANAGER });
-    expect(mine[1]!.detail!.command).toContain("git push");
-    expect(mine[3]!.detail!.target).toBe(`${owners.title} (${owners.id})`);
+    expect(mine[1]!.detail).toMatchObject({ target: `${own.name} (${own.id})`, command: expect.stringContaining("audited"), manager: MANAGER });
+    expect(mine[2]!.detail!.command).toContain("git push");
+    expect(mine[4]!.detail!.target).toBe(`${owners.title} (${owners.id})`);
   });
 
   test("a dashboard that is not running is a tool error naming it", async () => {

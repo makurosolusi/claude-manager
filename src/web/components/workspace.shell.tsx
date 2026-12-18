@@ -12,7 +12,8 @@ import { copySelection, readCopyOnSelect } from "@/lib/selection.actions.ts";
 import { checkName, NAME_MAX } from "@/lib/terminal.names.ts";
 import { TerminalMenu, type Say } from "@/components/terminal.menu.tsx";
 import { Toast } from "@/components/toaster.tsx";
-import { shellStatus, type ShellInfo, type useShells } from "@/lib/workspace.shells.ts";
+import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
+import { shellStatus, type ShellInfo, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 
 const FOCUS = "focus-ring-inset";
@@ -29,6 +30,9 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
   const shownNow = useRef(shown);
   shownNow.current = shown;
   const exited = shell.state === "exited";
+  const isLog = shell.kind === "log"; // an agent's output log: nothing typed here reaches anything
+  const logRef = useRef(isLog);
+  logRef.current = isLog;
 
   useEffect(() => {
     let alive = true;
@@ -39,7 +43,7 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
       const t = new Terminal({ fontFamily: TERM_FONT.family, fontSize: TERM_FONT.size, lineHeight: 1, cursorBlink: true, scrollback: 5000, theme: themeFromTokens() });
       t.open(el);
       term.current = t;
-      const send = (data: Uint8Array | string) => { for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) }); };
+      const send = (data: Uint8Array | string) => { if (logRef.current) return; for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) }); };
       const mac = isMacPlatform();
       t.attachCustomKeyEventHandler((e) => { // false = xterm ignores the key; we send what a native terminal would
         const bytes = terminalKeyBytes(e, mac, t.buffer.active.type === "alternate"); // vim, tmux, less, the claude TUI need xterm's own sequences
@@ -83,7 +87,7 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
     return () => { alive = false; offs.forEach((off) => off()); term.current?.dispose(); term.current = null; fit.current = () => {}; };
   }, [socket, id]);
 
-  useEffect(() => { if (term.current) term.current.options.disableStdin = exited; }, [exited]);
+  useEffect(() => { if (term.current) term.current.options.disableStdin = exited || isLog; }, [exited, isLog]);
   useEffect(() => { if (shown) { fit.current(); term.current?.focus(); } }, [shown]);
 
   return <div ref={host} aria-label={`Terminal ${shell.title}`} hidden={!shown} className="min-h-0 flex-1 overflow-hidden bg-background p-1.5 [&[hidden]]:hidden" />;
@@ -125,7 +129,15 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
 
 /** The Terminal tab: a strip of shells, "+ New", and one xterm per shell. */
 export function ShellTab({ socket, shells, chatId = null, max = false, onMax, canMax = false, onMin }: { socket: ManagersSocket; shells: ReturnType<typeof useShells>; chatId?: string | null; max?: boolean; onMax?: () => void; canMax?: boolean; onMin?: () => void }) {
-  const { state, error, create, close, select, rename } = shells;
+  const { state, error, create, close, select, rename, dismissSuggestion } = shells;
+  const activeShell = state.items.find((s) => s.id === state.active);
+  const chips = liveSuggestions(activeShell?.suggestions, Date.now());
+  /** The owner's own click: the suggested command is typed into that terminal and sent, as if typed by hand. */
+  const runSuggestion = (s: Suggestion) => {
+    if (!activeShell) return;
+    for (const c of inputChunks(new TextEncoder().encode(`${s.command}\r`))) socket.shSend({ type: "shin", id: activeShell.id, data: bytesToB64(c) });
+    void dismissSuggestion(activeShell.id, s.id);
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; id: string; term: Terminal } | null>(null);
   const [say, setSay] = useState<Say | null>(null);
@@ -151,6 +163,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
       {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title="No terminal yet" line="Open a shell in this project." action={{ label: "New shell", onClick: () => void create() }} />}
+      <SuggestionChips items={chips} onRun={runSuggestion} onCopy={(s) => void navigator.clipboard.writeText(s.command).then(() => setSay({ tone: "success", text: "Copied" }), () => setSay({ tone: "info", text: "Couldn't copy; select the command and copy it." }))} onDismiss={(s) => activeShell && void dismissSuggestion(activeShell.id, s.id)} />
       {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} onMenu={(at, term) => setMenu({ at, id: s.id, term })} onSelected={copied} />)}
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
       {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}

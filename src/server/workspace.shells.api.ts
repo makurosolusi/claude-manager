@@ -62,6 +62,7 @@ export function makeShellsModule(registry: ShellRegistry = shells, agentDeps?: A
         if (req.method === "PATCH") {
           const id = url.searchParams.get("id") ?? "";
           if (!registry.list(root).some((i) => i.id === id)) return fail(HTTP.notFound, `shell ${id || "(none)"}: not found in this project`);
+          if (body.dismiss !== undefined) return registry.dismissSuggestion(id, String(body.dismiss)) ? Response.json({ dismissed: true }) : fail(HTTP.notFound, `shell ${id}: no such suggestion`); // the owner ran or dismissed a chip
           const renamed = registry.rename(id, optStr(body.title, "title") ?? "");
           if (!renamed) return fail(HTTP.notFound, `shell ${id}: not found in this project`);
           return renamed.ok ? Response.json(renamed.info) : fail(HTTP.conflict, renamed.error);

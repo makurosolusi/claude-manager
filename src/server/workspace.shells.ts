@@ -2,6 +2,7 @@ import { signalGroup } from "../host/chat.lines.ts";
 import { PtyProcess, type Exit } from "../host/pty.process.ts";
 import { checkName, pickName } from "../web/lib/terminal.names.ts";
 import { createHintScanner, type ShellHint } from "./workspace.shells.hints.ts";
+import { createShellLog, type ShellLog } from "./workspace.shells.log.ts";
 
 // Web shells (phase 4 decision 4): login shells on a PTY in the dashboard process, keyed `sh-<id>`. They die with the dashboard.
 
@@ -16,7 +17,16 @@ export interface ShellInfo {
   ports: number[];
   /** Set for a terminal an agent opened (MCP `terminal_open`): only that manager may run commands in it; the owner's own terminals have none. */
   owner?: { managerId: string; name: string };
+  /** "log" = an agent's terminal: a read-only output log of the commands that agent runs, no PTY. Absent = a login shell on a PTY. */
+  kind?: "log";
+  /** Commands agents suggested for the owner to run in this shell (newest last, at most `SUGGESTIONS_MAX`); the page offers them as chips. */
+  suggestions?: Suggestion[];
 }
+
+export interface Suggestion { id: string; by: string; command: string; at: number; expiresAt: number }
+export const SUGGESTIONS_MAX = 3;
+/** How long a suggestion stays offered. */
+export const SUGGESTION_TTL_MS = 30 * 60_000;
 
 /** What a viewer receives; the hub maps these to the `sh.*` frames. */
 export type ShellEvent =
@@ -64,6 +74,12 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       rows: opts.rows ?? DEFAULT_ROWS,
     });
     const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [], ...(opts.owner ? { owner: opts.owner } : {}) };
+    return register(root, pty, info);
+  }
+
+  /** Lists a shell (a PTY, or the output log of an agent terminal) and wires its output, exit and list changes to its viewers. */
+  function register(root: string, pty: ShellPty, info: ShellInfo): ShellInfo {
+    const id = info.id;
     const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null };
     const scanner = createHintScanner(root);
     shells.set(id, s);
@@ -86,6 +102,46 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     });
     changed(root);
     return info;
+  }
+
+  const logs = new Map<string, ShellLog>();
+
+  /** An agent's terminal: a read-only log, named like any tab (a fruit by default; a given name is checked against the project's tabs). */
+  function startLog(root: string, owner: NonNullable<ShellInfo["owner"]>, title?: string): { ok: true; info: ShellInfo } | { ok: false; error: string } {
+    const used = list(root).map((i) => i.title);
+    const named = title?.trim() ? checkName(title, used) : { ok: true as const, name: pickName(used) };
+    if (!named.ok) return named;
+    const log = createShellLog();
+    const info: ShellInfo = { id: `sh-${crypto.randomUUID().slice(0, 8)}`, root, title: named.name, command: null, startedAt: new Date().toISOString(), state: "running", ports: [], owner, kind: "log" };
+    logs.set(info.id, log);
+    return { ok: true, info: register(root, log.pty, info) };
+  }
+
+  /** Adds output to an agent terminal's log; false for an unknown id or a real shell. */
+  function append(id: string, bytes: Uint8Array): boolean {
+    const log = logs.get(id);
+    log?.append(bytes);
+    return !!log;
+  }
+
+  /** Offers `command` to the owner on a shell (the newest three, same command replaced); false for an unknown id. */
+  function suggest(id: string, by: string, command: string, now = Date.now()): boolean {
+    const s = shells.get(id);
+    if (!s) return false;
+    const kept = (s.info.suggestions ?? []).filter((x) => x.expiresAt > now && x.command !== command);
+    s.info.suggestions = [...kept, { id: crypto.randomUUID().slice(0, 8), by, command, at: now, expiresAt: now + SUGGESTION_TTL_MS }].slice(-SUGGESTIONS_MAX);
+    changed(s.info.root);
+    return true;
+  }
+
+  /** Takes a suggestion off a shell (the owner ran or dismissed it); false when there is no such suggestion. */
+  function dismissSuggestion(id: string, suggestionId: string): boolean {
+    const s = shells.get(id);
+    const before = s?.info.suggestions ?? [];
+    if (!s || !before.some((x) => x.id === suggestionId)) return false;
+    s.info.suggestions = before.filter((x) => x.id !== suggestionId);
+    changed(s.info.root);
+    return true;
   }
 
   /** Renames a shell: 1-40 characters, not used by another shell of its project. Null for an unknown id. */
@@ -120,8 +176,9 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     if (!s) return false;
     shells.delete(id);
     s.sinks.clear();
+    logs.delete(id);
     if (s.info.state === "running") {
-      signalGroup(s.pty.pid, "SIGHUP");
+      if (s.pty.pid > 0) signalGroup(s.pty.pid, "SIGHUP"); // an agent's log has no process
       await s.pty.stop();
     }
     changed(s.info.root);
@@ -130,6 +187,10 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
 
   return {
     start,
+    startLog,
+    append,
+    suggest,
+    dismissSuggestion,
     list,
     subscribe,
     close,

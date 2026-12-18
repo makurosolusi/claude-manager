@@ -2,8 +2,8 @@ import type { Api } from "../control/control.types.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "./mcp.server.ts";
 
 // terminal_* tools: a manager works in the terminals of its project (the Terminal tab). It runs commands in terminals it opened itself
-// (the owner sees them as tabs with its name and may type in them too); in the owner's own terminals it may only read, prefill a suggestion
-// the owner sends, or press ctrl-c. They call the running dashboard's loopback shells route (the registry lives in that process), naming
+// (read-only output logs the owner watches, as tabs with its name; each command is its own process); in the owner's own terminals it may
+// only read, offer a suggestion the owner runs from a chip, or press ctrl-c. They call the running dashboard's loopback shells route (the registry lives in that process), naming
 // the manager with `as=<id>`; the route verifies it, keeps it to its project, judges every command as the Bash command it is, and audits.
 
 export interface TerminalToolDeps { managerId: string; project?: string }
@@ -63,7 +63,7 @@ export function terminalTools(d: TerminalToolDeps, seams: TerminalSeams = {}): M
     },
     {
       name: "terminal_read",
-      description: "Read the last lines of any terminal of your project as plain text (colours and control codes removed). lastOutputAt tells whether it is still printing; a command that is still running prints no new prompt line.",
+      description: "Read the last lines of any terminal of your project as plain text (colours and control codes removed, secrets masked). lastOutputAt tells whether it is still printing. The read is in the audit log.",
       inputSchema: { type: "object", properties: { terminal: TERMINAL, lines: { type: "integer", minimum: 1, maximum: 400, description: "default 80" } }, required: ["terminal"] },
       async handler(a) {
         const t = need(a, "terminal");
@@ -85,22 +85,24 @@ export function terminalTools(d: TerminalToolDeps, seams: TerminalSeams = {}): M
     {
       name: "terminal_run",
       description:
-        "Run one command in a terminal you opened (default: your own, opened if you have none); read the result with terminal_read. The whole command is judged as the one Bash command it is, with your own rules " +
-        "(no push, deploy, secrets or deleting without the owner's order); a refusal names the rule and runs nothing. It runs as a single `bash -c`, so nothing can be joined to another line. The owner sees 'ran: ...'.",
-      inputSchema: { type: "object", properties: { terminal: TERMINAL, command: COMMAND }, required: ["command"] },
+        "Run one command in a terminal you opened (default: your own, opened if you have none). The whole command is judged as the one Bash command it is, with your own rules " +
+        "(no push, deploy, secrets or deleting without the owner's order); a refusal names the rule and runs nothing. It runs as its own `bash --norc --noprofile -c` process in the project folder: " +
+        "no stdin, nothing carried over from earlier runs, background children end with it, timeoutSec 120 by default (max 600). The owner watches the output live in your terminal's tab. " +
+        "Returns {exitCode, output tail}; a command that takes over 8 s answers running:true and goes on: read it with terminal_read, stop it with terminal_interrupt.",
+      inputSchema: { type: "object", properties: { terminal: TERMINAL, command: COMMAND, timeoutSec: { type: "integer", minimum: 1, maximum: 600 } }, required: ["command"] },
       async handler(a) {
         const command = need(a, "command");
         if (typeof command !== "string") return command;
-        const r = await call("terminal_run", "POST", q(), { run: a.command, ...(str(a.terminal) ? { id: str(a.terminal) } : {}) });
+        const r = await call("terminal_run", "POST", q(), { run: a.command, ...(str(a.terminal) ? { id: str(a.terminal) } : {}), ...(a.timeoutSec !== undefined ? { timeoutSec: a.timeoutSec } : {}) });
         return r.ok ? toolOk(JSON.stringify(r.body)) : r.res;
       },
     },
     onTerminal(
       "terminal_suggest",
-      "Prefill a command on a terminal's line WITHOUT pressing Enter (any terminal of your project, the owner's included); the owner reads it and presses Enter. One line, no control characters. The owner sees 'suggests: ...'.",
+      "Offer a command to the owner for one of their terminals: it shows as a chip above that terminal (\"you suggest: ...\" with Run, Copy and dismiss) for 30 minutes; nothing is typed, the owner chooses. One line, no control characters.",
       { command: COMMAND }, (a) => (str(a.command) ? { suggest: a.command } : toolError("command is required.")), ["command"],
     ),
-    onTerminal("terminal_interrupt", "Press ctrl-c in a terminal of your project (to stop a command that runs there). It is the only key you may press.", {}, () => ({ key: "ctrl-c" }), []),
+    onTerminal("terminal_interrupt", "Stop what runs in a terminal of your project: ends the command in your own terminal, or presses ctrl-c in one of the owner's. It is the only key you may press.", {}, () => ({ key: "ctrl-c" }), []),
     {
       name: "terminal_rename",
       description: "Rename a terminal you opened (1 to 40 characters, not used by another terminal of the project). The owner's own terminals are renamed only by the owner.",

@@ -21,6 +21,8 @@ export interface AgentDeps {
   lookup: (managerId: string) => Promise<AgentIdentity | null>;
   /** The policy snapshot (null = protection off). */
   snapshot: () => PolicySnapshot | null;
+  /** How long a run call waits for its command before answering "still running" (default `RUN_WAIT_MS`; tests shorten it). */
+  waitMs?: number;
 }
 export interface Who { id: string; name: string }
 
