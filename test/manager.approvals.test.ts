@@ -29,7 +29,7 @@ function setup(on: boolean, o: { sleep?: boolean; matrix?: PolicySnapshot["matri
   };
   const file = (a: { managerId?: string; agentId?: string | null; kind?: ApprovalKind; tool?: string; input?: Record<string, unknown> } = {}) =>
     approvals.createApproval({
-      managerId: a.managerId ?? "m1", requestId: "r", tool: a.tool ?? "Bash", input: a.input ?? { command: "psql -c 'select 1' > /tmp/out.txt" }, kind: a.kind ?? "tool",
+      managerId: a.managerId ?? "m1", requestId: "r", tool: a.tool ?? "Bash", input: a.input ?? { command: "psql -c 'select 1' > /dev/null" }, kind: a.kind ?? "tool",
       ...(a.agentId === null ? {} : { agentId: a.agentId ?? "worker-1" }),
     }, NOW);
   const answer = (id: string, over: Record<string, unknown> = {}) => managerAnswer({ managerId: "m1", approvalId: id, decision: "allow", reason: REASON, ...over }, deps);
