@@ -3,6 +3,7 @@ import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -241,6 +242,7 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
               {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><AtSign aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
             </div>
           </Popover>
+          <ScreenshotButton onImage={(f) => void attach.add([f])} className={`${ICON} rounded-md`} />
           {chips}
           {allowQuestion && (
             <Tooltip side="top" content="Only asking: this message is not filed as a task">

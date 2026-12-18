@@ -1,0 +1,68 @@
+// Pure model for the screenshot annotator: shapes, geometry, undo/redo and downscale math. No DOM here.
+
+export type Pt = { x: number; y: number };
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Tool = "box" | "arrow" | "pen" | "text" | "crop" | "blur";
+export const TOOLS: readonly Tool[] = ["box", "arrow", "pen", "text", "crop", "blur"];
+/** Presets for the colour pick (red first: the usual "look here"). */
+export const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#111827"] as const;
+
+export type Shape =
+  | { kind: "box"; color: string; rect: Rect }
+  | { kind: "arrow"; color: string; from: Pt; to: Pt }
+  | { kind: "pen"; color: string; points: Pt[] }
+  | { kind: "text"; color: string; at: Pt; text: string }
+  | { kind: "crop"; rect: Rect }
+  | { kind: "blur"; rect: Rect };
+
+/** Smallest drag, in image pixels, that counts as a shape rather than a click. */
+export const MIN_DRAG = 4;
+/** Longest side we ever keep, so a 5K screen does not become a 40 MB canvas. */
+export const MAX_SIDE = 4096;
+
+/** Rect between two corners with positive size, clamped to the image. */
+export function rectBetween(a: Pt, b: Pt, bounds: { w: number; h: number }): Rect {
+  const x1 = Math.max(0, Math.min(a.x, b.x)), y1 = Math.max(0, Math.min(a.y, b.y));
+  const x2 = Math.min(bounds.w, Math.max(a.x, b.x)), y2 = Math.min(bounds.h, Math.max(a.y, b.y));
+  return { x: x1, y: y1, w: Math.max(0, x2 - x1), h: Math.max(0, y2 - y1) };
+}
+
+/** The two barbs of an arrow head at `to`, `len` long, 28 degrees either side of the shaft. */
+export function arrowHead(from: Pt, to: Pt, len: number): [Pt, Pt] {
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const spread = (28 * Math.PI) / 180;
+  const barb = (s: number): Pt => ({ x: to.x - len * Math.cos(angle + s), y: to.y - len * Math.sin(angle + s) });
+  return [barb(spread), barb(-spread)];
+}
+
+/** Builds the shape a finished drag makes, or null when it is too small to mean anything. */
+export function shapeFromDrag(tool: Exclude<Tool, "pen" | "text">, color: string, from: Pt, to: Pt, bounds: { w: number; h: number }): Shape | null {
+  if (tool === "arrow") return Math.hypot(to.x - from.x, to.y - from.y) < MIN_DRAG ? null : { kind: "arrow", color, from, to };
+  const rect = rectBetween(from, to, bounds);
+  if (rect.w < MIN_DRAG || rect.h < MIN_DRAG) return null;
+  return tool === "box" ? { kind: "box", color, rect } : { kind: tool, rect };
+}
+
+/** The last crop wins; null when the shot is not cropped. */
+export function cropOf(shapes: readonly Shape[]): Rect | null {
+  for (let i = shapes.length - 1; i >= 0; i--) { const s = shapes[i]!; if (s.kind === "crop") return s.rect; }
+  return null;
+}
+
+/** Stroke width that stays readable on a big screenshot shown small. */
+export const strokeFor = (w: number, h: number) => Math.max(3, Math.round(Math.max(w, h) / 300));
+
+export type History = { past: Shape[][]; now: Shape[]; future: Shape[][] };
+export const emptyHistory = (): History => ({ past: [], now: [], future: [] });
+export const pushShape = (h: History, s: Shape): History => ({ past: [...h.past, h.now], now: [...h.now, s], future: [] });
+export const undo = (h: History): History => (h.past.length === 0 ? h : { past: h.past.slice(0, -1), now: h.past[h.past.length - 1]!, future: [h.now, ...h.future] });
+export const redo = (h: History): History => (h.future.length === 0 ? h : { past: [...h.past, h.now], now: h.future[0]!, future: h.future.slice(1) });
+
+/** Size after scaling so the longest side is at most `maxSide`; never upscales. */
+export function fitSize(w: number, h: number, maxSide = MAX_SIDE): { w: number; h: number } {
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}
+
+/** Linear scale for the next try when an encoded image is over the limit (area is roughly proportional to bytes; 10% margin). */
+export const shrinkFactor = (bytes: number, maxBytes: number): number => (bytes <= maxBytes ? 1 : Math.min(0.9, Math.sqrt(maxBytes / bytes) * 0.9));
