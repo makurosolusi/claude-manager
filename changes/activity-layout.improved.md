@@ -1,1 +1,0 @@
-The team strip above the chat now puts the manager and the Team toggle on one row and the helper chips in a full-width grid below (two rows, then "+N more" opens the full list), and the Activity side panel now opens by default on a laptop at 100% zoom, shrinking to leave the chat room.

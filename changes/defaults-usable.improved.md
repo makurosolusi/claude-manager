@@ -1,1 +1,0 @@
-**A setting you never chose no longer sticks at an old default**: Telegram screenshots saved as "Ask me first" by an older version now follow the new default (send); pick it again in [Open Telegram settings](#/settings) if you want it, and it stays.

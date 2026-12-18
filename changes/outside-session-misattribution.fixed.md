@@ -1,1 +1,0 @@
-**Your web chat no longer locks you out.** A stray `claude auth login` (or other claude tool command) is no longer mistaken for a terminal holding your chat, and "Continue in web" now opens a chat the dashboard already owns instead of failing.

@@ -1,1 +1,0 @@
-The install script now also sets up your PATH, runs `claude-manager install` and installs the login service for you (skip the service with `--no-service`), and `claude-manager open` and `remotes open` start the dashboard or the tunnel when it is off instead of refusing.

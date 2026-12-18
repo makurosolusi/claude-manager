@@ -1,1 +1,0 @@
-Workers can no longer write files through the shell (`sed -i`, `> file`, `tee`, inline scripts); they are told to use the Edit/Write tools so every change is tracked, and scratch files under /tmp/claude still work.

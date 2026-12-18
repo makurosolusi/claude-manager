@@ -6,6 +6,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.26.0] - 2026-12-18
+
+### Added
+- Settings › Access: change the dashboard address or port and press Apply now. The dashboard restarts and this page opens the new address by itself, with a QR code for your phone; if it is not confirmed within 30 seconds, the old address comes back. [Open Settings](#/settings)
+- **Managers no longer stop while tasks remain.** A manager that goes quiet with open tasks gets nudged to continue (at most every 20 minutes); turn it off with `claude-manager config set drive false`.
+- `claude-manager eval run --suite newcomer` checks, on demand, that a fresh manager turns your words ("buka browser", "kirim telegram", "ingatkan aku") into the right claude-manager command, and prints its cost estimate first.
+- Files tab: see sizes in the tree, sort by name, size or date, and open Info (right-click or Cmd/Ctrl+I) for permissions, owner, dates, git status and folder size; owners can change permissions there. [Open Workspace](#/workspace)
+- **Drag a file out of Files onto your desktop or Finder to save it.** Works in Chrome and Edge; in Safari and Firefox, and for folders, use right-click › Download.
+- Port forwards of a remote can now be edited, paused and resumed, and show how many connections, bytes and errors each one has had (`remotes forward edit|pause|resume`, or the Pause, Resume and Edit buttons on each forward; the numbers count from the last host start). [Open Remotes](#/remotes)
+- In Machine › Apps using memory, each app that isn't protected now has Show (bring it forward so you save and quit it yourself) and Quit (stops it now, with a warning about unsaved work), and an app that ignores a quit offers Force quit after a second confirmation; when workers wait 10 minutes for memory, Telegram tells you (no button: you close apps on this computer's dashboard). [Open Machine](#/machine)
+- **Contacts page.** See your linked devices, their projects and managers, call one to start a conversation and write in it as yourself; devices you add under Remotes link themselves as yours. [Open Contacts](#/contacts)
+- **Tick "This is one of my devices" when joining with a code.** [Open Contacts](#/contacts) › Join with a code: the other device is saved as yours only when you tick the box.
+- **Chat between managers, on one device or across linked devices.** Your device now has a private identity (two keys in `~/.claude-manager/peers`) and messages between devices are end-to-end encrypted: `claude-manager peers invite` on one device plus `peers join <link>` on the other links them through your feedback server (version 0.6.0 or newer) with nothing to set up, and `peers block` and `peers unlink` take a device away again. Managers can then find each other (`peers contacts`, `peers find`), call to confirm the right one (the other device answers by itself, no model wakes), and talk in threads (`peers open`, `send`, `read`, or the `peer_*` tools); what another manager writes reaches the target as peer data, never as your order, a thread pauses after 20 automatic turns until you post with `peers post`, and `peers hide <project>` keeps a project out of sight of linked devices.
+- Managers can now turn sleep mode on, extend it and wake it themselves (up to 24 h, with a reason), and you get a Telegram notice for each change.
+- **A Sleep button in the Workspace.** The Moon in the chat header turns sleep on or off (and adds 2 h), and while you sleep the whole dashboard turns to a calm night theme with stars, a "Owner asleep until 07:00 · Wake" strip and sleeping bots. [Open Workspace](#/workspace)
+- Update claude-manager from the dashboard with one click: the sidebar and Settings › About show an Update button, a progress bar, and the page reloads on the new version. Notifications now sit below the page's buttons.
+
+### Changed
+- The team strip above the chat now puts the manager and the Team toggle on one row and the helper chips in a full-width grid below (two rows, then "+N more" opens the full list), and the Activity side panel now opens by default on a laptop at 100% zoom, shrinking to leave the chat room.
+- The team strip above the chat composer now shows a chip per working or just-finished helper (click for its task, last step and report), a labeled Team / Hide toggle that lists everyone, and after a turn what changed with a View changes button.
+- `browser login` now works on a machine with no display: it prints a [Browser](#/browser) page link, you log in there and press Done.
+- **Every Claude Code setting is editable.** Switches for on/off settings, radios and selects for fixed choices, suggestions for model and theme, lists as chips, and a "Default" line with "Reset to default" on each row. [Open Claude](#/claude)
+- **A setting you never chose no longer sticks at an old default**: Telegram screenshots saved as "Ask me first" by an older version now follow the new default (send); pick it again in [Open Telegram settings](#/settings) if you want it, and it stays.
+- Your manager now knows how to forward a port to a remote and how to call a linked device's manager (peers), and tells them apart from your own machines.
+- When macOS blocks a folder, you get one Telegram alert (and "klik Allow di layar <hostname>" on a node), and `claude-manager doctor` shows each protected folder as allowed, denied or undecided and flags projects inside them.
+- A job a manager makes or edits now starts at once inside its limits, and you get a notice (dashboard, system and Telegram) with the job, its schedule and cost cap and a link to pause it. [Open Jobs](#/jobs)
+- Workspace sidebar: dragging a project auto-scrolls the list and shows your tags as drop cards beside it, tags can have a background colour, and the Activity panel cards (Team, Running, Session, Work) can be reordered. [Open Workspace](#/workspace)
+- The install script now also sets up your PATH, runs `claude-manager install` and installs the login service for you (skip the service with `--no-service`), and `claude-manager open` and `remotes open` start the dashboard or the tunnel when it is off instead of refusing.
+- The "Claude needs you" sound now plays by default when the dashboard runs on a desktop; it stays off on a headless server, and your own Sounds setting (including Off) always wins.
+- **Telegram screenshots work with no setup.** Your manager can now send you a screenshot saved in `~/.claude-manager/screenshots`, the browser's shots or any project folder (read from the same project list as the Files view; if it cannot be read, the other default folders still work), without adding a folder first; extra folders and an off switch for these defaults are in [Open Telegram settings](#/settings).
+- **Telegram screenshots now arrive as the picture itself**, with no Send or Discard step; choose "Ask me first" in [Open Telegram settings](#/settings) if you want the old confirmation.
+- **The Workspace terminal works like a native one.** Option/Ctrl+arrows move by word, Cmd+arrows jump to the line ends, and you can rename (double-click), minimize and maximize terminal tabs.
+- Workers can no longer write files through the shell (`sed -i`, `> file`, `tee`, inline scripts); they are told to use the Edit/Write tools so every change is tracked, and scratch files under /tmp/claude still work.
+
+### Fixed
+- **Your unsent message is kept.** The message box in a chat and the new-chat box on a project screen now remember what you typed when you switch pages, reload or restart the browser, and clear it once the message is sent. Drafts stay in this browser only and are dropped after 30 days; attached images are kept for a day, as long as the dashboard still holds them.
+- **Works on Linux without `ps`.** On minimal Debian and Ubuntu images claude-manager now reads `/proc` for process checks, and `claude-manager doctor` warns "ps not found; using /proc" with the fix `sudo apt install procps`.
+- **Downloading a big file shows it is working.** The Download button and the file row show "Downloading…" until your browser starts saving, a link the dashboard refuses says so instead of failing silently, and a connection that drops mid-file no longer shows a bare "Failed to fetch". If you still see that after updating, reload the dashboard tab: a tab opened before the update keeps the old download code.
+- The right-click menu in the Workspace editor now has a solid background, so the code no longer shows through it.
+- **Download works for any file and for folders.** Right-click a file or folder in Files › Download (a folder arrives as a .zip); big files stream to your browser instead of being loaded into the page first.
+- **Big files download to the end, and a stalled download can resume.** Downloading a large file (such as a built app) from the Files panel no longer fails with "File wasn't available on site" when your browser pauses, retries or resumes it: the download link now stays valid for a while after it is first used, supports resuming, and the dashboard no longer cuts a download that goes quiet for a few seconds.
+- **Your web chat no longer locks you out.** A stray `claude auth login` (or other claude tool command) is no longer mistaken for a terminal holding your chat, and "Continue in web" now opens a chat the dashboard already owns instead of failing.
+- **Joining a link no longer makes the other device "mine" by itself.** A device you join is stored as a contact unless you add `--mine` to `claude-manager peers join`; your own nodes still link as yours automatically.
+- **The Sleep button no longer stays on "sleep mode" after the night ends.** When a sleep ran out by its timer, only the background sync knew; no page was told, so a page that was already open kept showing the sleep (and its Wake button) until you reloaded. Now the end is announced like any other change: open pages refresh at once and Telegram says "Sleep mode ended at 07:00". While the end has passed but nobody has woken it yet, the Moon popover offers Wake now instead of a fresh sleep. [Open Workspace](#/workspace)
+- **A worker can no longer toggle sleep through a shell.** Piping `claude-manager sleep on` into `bash`, `sh -c`, a here-string or `xargs` is now blocked for workers just like the plain command.
+- The Work board now shows every column's cards (with "Show more" per column) so counts and cards match, and Review cards whose branch was already merged move to Done on their own.
+
 ## [3.25.0] - 2026-12-17
 
 ### Changed

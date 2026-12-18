@@ -1,1 +1,0 @@
-**Your unsent message is kept.** The message box in a chat and the new-chat box on a project screen now remember what you typed when you switch pages, reload or restart the browser, and clear it once the message is sent. Drafts stay in this browser only and are dropped after 30 days; attached images are kept for a day, as long as the dashboard still holds them.

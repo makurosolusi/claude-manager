@@ -1,1 +1,0 @@
-Update claude-manager from the dashboard with one click: the sidebar and Settings › About show an Update button, a progress bar, and the page reloads on the new version. Notifications now sit below the page's buttons.

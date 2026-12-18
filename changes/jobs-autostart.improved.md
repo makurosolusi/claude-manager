@@ -1,1 +1,0 @@
-A job a manager makes or edits now starts at once inside its limits, and you get a notice (dashboard, system and Telegram) with the job, its schedule and cost cap and a link to pause it. [Open Jobs](#/jobs)

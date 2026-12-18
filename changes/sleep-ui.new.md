@@ -1,1 +1,0 @@
-**A Sleep button in the Workspace.** The Moon in the chat header turns sleep on or off (and adds 2 h), and while you sleep the whole dashboard turns to a calm night theme with stars, a "Owner asleep until 07:00 · Wake" strip and sleeping bots. [Open Workspace](#/workspace)

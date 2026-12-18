@@ -1,1 +1,0 @@
-**Download works for any file and for folders.** Right-click a file or folder in Files › Download (a folder arrives as a .zip); big files stream to your browser instead of being loaded into the page first.
