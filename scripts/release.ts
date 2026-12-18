@@ -1,10 +1,14 @@
 // One-command release: `bun scripts/release.ts <version> [--dry-run] [--resume-from <step>]`.
+// Flags: --dry-run (plan only), --resume-from <step>, --skip-preflight (skips the clean-clone check before the first push).
 // Every command has a hard timeout; each step prints one line with its elapsed time and any failure exits non-zero.
 // Verification reads the release through the API and SHA256SUMS only: binaries are never downloaded.
 import {
   bumpChangelog, bumpPackageJson, classifyFailures, failedTestNames, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
   verifyAssets, type ReleaseAsset,
 } from "./release.lib";
+import { buildFeedbackBinaries } from "./release.feedback.build";
+import { runPreflight } from "./release.preflight";
+import { runSetup } from "./ci.setup";
 import { CHANGES_DIR } from "../src/whatsnew/whatsnew.fragment.ts";
 import { readFragments } from "../src/whatsnew/whatsnew.source.ts";
 
@@ -16,7 +20,7 @@ const SCAN_MS = 5 * MIN;
 const SUMS_CURL_S = 20;
 const RUN_LOOKUP_MS = 3 * MIN;
 const TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
-const STEPS = ["preconditions", "branch-and-bump", "secret-scan", "ci-gate", "merge-push-tag", "release-workflow", "verify", "cleanup"] as const;
+const STEPS = ["preconditions", "branch-and-bump", "secret-scan", "preflight", "ci-gate", "merge-push-tag", "release-workflow", "verify", "cleanup", "feedback-binaries"] as const;
 
 async function sh(cmd: string[], timeoutMs: number, opts: { input?: string; okCodes?: number[] } = {}): Promise<string> {
   const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: opts.input ? new Blob([opts.input]) : "ignore", timeout: timeoutMs, killSignal: "SIGKILL" });
@@ -145,12 +149,27 @@ async function cleanup({ branch }: Ctx) {
   await git(["push", "origin", "--delete", branch]);
 }
 
+/** Runs the clean-clone check (scripts/release.preflight.ts) before the release branch is pushed; `--skip-preflight` drops it with a warning. */
+async function preflight(skip: boolean) {
+  if (skip) return void console.warn("WARNING: --skip-preflight: the clean-clone check was NOT run; CI is the first place a missing setup shows up");
+  if (!(await runPreflight())) throw new Error("preflight failed (summary above); fix it, then --resume-from preflight");
+}
+
+/** Rebuilds feedback-server's binaries from the released tree and prints each file's sha256 and size. Builds only: nothing is deployed. */
+async function feedbackBinaries() {
+  const failure = await runSetup(); // deps and console bundle of the tree that is now on main
+  if (failure) throw new Error(failure);
+  for (const line of await buildFeedbackBinaries()) console.log(`    ${line}`);
+}
+
 /** Steps 3 and 4 act on the release branch; a resumed run may start somewhere else. */
 async function onBranch(branch: string) {
   if ((await git(["rev-parse", "--abbrev-ref", "HEAD"])) !== branch) await git(["checkout", branch]);
 }
 
 const RUN: Record<(typeof STEPS)[number], (c: Ctx) => Promise<unknown>> = {
+  preflight: async (c) => { await onBranch(c.branch); await preflight(Bun.argv.includes("--skip-preflight")); },
+  "feedback-binaries": feedbackBinaries,
   preconditions: async (c) => { const bad = await preconditions(c); if (bad.length) throw new Error(bad.map((b) => `\n  - ${b}`).join("")); },
   "branch-and-bump": branchAndBump,
   "secret-scan": async (c) => { await onBranch(c.branch); await secretScan(); },
@@ -167,7 +186,7 @@ async function main() {
   const ri = args.indexOf("--resume-from");
   const resume = ri >= 0 ? args[ri + 1] ?? "" : "";
   const v = args.find((a, i) => !a.startsWith("--") && !(ri >= 0 && i === ri + 1));
-  if (!v) throw new Error("usage: bun scripts/release.ts <version> [--dry-run] [--resume-from <step>]");
+  if (!v) throw new Error("usage: bun scripts/release.ts <version> [--dry-run] [--resume-from <step>] [--skip-preflight]");
   const from = resume ? (/^\d+$/.test(resume) ? Number(resume) - 1 : STEPS.indexOf(resume as (typeof STEPS)[number])) : 0;
   if (from < 0 || from >= STEPS.length) throw new Error(`--resume-from "${resume}": use 1-${STEPS.length} or one of ${STEPS.join(", ")}`);
   const ctx: Ctx = { v, tag: `v${v}`, branch: `release/${v}` };

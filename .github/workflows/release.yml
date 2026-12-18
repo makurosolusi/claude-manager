@@ -51,10 +51,8 @@ jobs:
 
       # zsh: the SSH PATH tests run a clean-env zsh; ubuntu runners ship without it.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
-      - run: bun install --frozen-lockfile
-      # The root typecheck and the peers tests include feedback-server/src (elysia, console/dist bundle): install and build it first.
-      - run: bun install --frozen-lockfile && bun run build:console
-        working-directory: feedback-server
+      # Root deps, feedback-server deps and its console bundle (the peers tests need them): scripts/ci.setup.ts.
+      - run: bun scripts/ci.setup.ts
       # The tag is pushed only after CI is green on this tree: if ci.yml's check (1..4) all passed for this exact commit,
       # skip the full suite. Any doubt (a missing, failed or pending shard, or an API error) runs it as the fallback.
       - name: Tests already green in CI for this commit?

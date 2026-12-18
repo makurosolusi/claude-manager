@@ -5,10 +5,19 @@ import { useTempHome } from "./test.home.ts";
 import { sigintHandlers, stopAddedSigint } from "./test.sigint.ts";
 
 useTempHome();
-const PORT = 58732; // test-only: not the dashboard defaults
+// A fixed port (58732 before) sits in the Linux ephemeral range (32768-60999), where any outgoing connection on the runner
+// can hold it ("port 58732 is in use"). The OS picks one that is free right now; the dashboard CLI rejects --port 0.
+function freePort(): number {
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const { port } = s;
+  void s.stop(true);
+  if (!port) throw new Error("port 0 did not yield a bound port");
+  return port;
+}
 
 test("dashboard shutdown ends a waiting `claude auth login`", async () => {
   resetLogin();
+  const PORT = freePort();
   let kills = 0;
   const before = sigintHandlers();
   const log = spyOn(console, "log").mockImplementation(() => {});
