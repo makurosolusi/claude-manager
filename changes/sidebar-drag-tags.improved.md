@@ -1,0 +1,1 @@
+Workspace sidebar: dragging a project auto-scrolls the list and shows your tags as drop cards beside it, tags can have a background colour, and the Activity panel cards (Team, Running, Session, Work) can be reordered. [Open Workspace](#/workspace)

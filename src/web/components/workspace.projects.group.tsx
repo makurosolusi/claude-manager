@@ -3,6 +3,7 @@ import { ChevronRight, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
+import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { DragHandle, DropLine, StatusGlyph, SWATCH, TREE_ITEM, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 
 // A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
@@ -58,7 +59,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
         onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
         onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-        className={cn(TREE_ROW, "mt-1 font-semibold")}>
+        style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "mt-1 font-semibold", g.group?.bg && BG_CLASS)}>
         <DropLine edge={st.edge} />
         {drag?.draggable && g.group && !renaming && <DragHandle />}
         <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />

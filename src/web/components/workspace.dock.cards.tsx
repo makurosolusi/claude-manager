@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import type { DragEvent, ReactNode } from "react";
+import { ChevronRight, GripVertical } from "lucide-react";
 import type { Board, DebtKind, Step } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { ExpandButton } from "@/components/dock.expand.tsx";
@@ -26,9 +26,30 @@ export const WORK_TOP = 3;
 /** DOM id of a dock card (the status line scrolls to and focuses `running`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
 
+/** What a card needs to be moved: drag events of its handle and slot, and the keyboard step. */
+export interface CardReorder {
+  over: boolean;
+  onMove: (delta: -1 | 1) => void;
+  onDragStart: (e: DragEvent) => void; onDragEnd: () => void;
+  onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void;
+}
+
+/** The grip of a card: drag it, or focus it and press ↑/↓ (Alt not needed) to move the card. */
+function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
+  return (
+    <button type="button" draggable aria-label={`Move ${title} card. Drag, or press Up or Down arrow`} title="Drag to reorder"
+      onDragStart={r.onDragStart} onDragEnd={r.onDragEnd}
+      onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); r.onMove(e.key === "ArrowUp" ? -1 : 1); } }}
+      className={cn("inline-flex size-7 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>
+      <GripVertical aria-hidden className="size-3.5" />
+    </button>
+  );
+}
+
 /** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, meta, collapsed, onToggle, onExpand, actions, flush = false, children }: {
+export function DockCard({ id, title, meta, collapsed, onToggle, onExpand, actions, flush = false, reorder, children }: {
   id: DockCardId; title: string; meta?: string; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+  /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
   /** Extra header controls beside Expand (Files: List / Grid). */ actions?: ReactNode;
   /** No body padding (the body brings its own). */ flush?: boolean; children: ReactNode;
@@ -36,18 +57,19 @@ export function DockCard({ id, title, meta, collapsed, onToggle, onExpand, actio
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
-    <div className="relative">
+    <div className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
-      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", actions ? "pr-24 max-sm:pr-36" : "pr-11 max-sm:pr-14", FOCUS)}>
+      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", actions ? "pr-24 max-sm:pr-36" : "pr-11 max-sm:pr-14", reorder && "pr-[4.5rem] max-sm:pr-24", FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <span className="text-sm font-medium">{title}</span>
         {meta && <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
       </summary>
       <div className={cn("flex flex-col gap-2 border-t", !flush && "p-3")}>{children}</div>
     </details>
-    {(onExpand || actions) && (
+    {(onExpand || actions || reorder) && (
       <div className="absolute top-1.5 right-2 flex items-center gap-1.5 max-sm:top-0">
         {actions}
+        {reorder && <ReorderHandle title={title} r={reorder} />}
         {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
       </div>
     )}

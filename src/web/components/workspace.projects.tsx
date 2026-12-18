@@ -212,13 +212,13 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
           onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
         <ProjectsFind value={q} onChange={setQ} />
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
+        <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
           onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
             <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
               folded={folded} onFold={pa.onFold}
               renaming={renaming} setRenaming={setRenaming} apply={apply}
-              onReorder={pa.toManual}
+              onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
               handlers={{ onOpen: openProject, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}
               temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />

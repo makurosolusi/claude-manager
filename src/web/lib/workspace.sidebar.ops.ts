@@ -1,6 +1,6 @@
-import { GROUP_COLORS, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { GROUP_BG_PALETTE, GROUP_COLORS, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "../../server/workspace.sidebar.types.ts";
 
-export { GROUP_COLORS, LIMITS };
+export { GROUP_BG_PALETTE, GROUP_COLORS, LIMITS };
 export type { GroupColor, SidebarDoc, SidebarGroup };
 
 // Pure edits of the sidebar document. Each returns a new document; the hook sends it with If-Match and, after a 412,
@@ -23,6 +23,8 @@ export const addGroup = (g: SidebarGroup, projects: readonly string[] = []): Edi
 });
 export const renameGroup = (id: string, name: string): Edit => (doc) => (cleanName(name) ? mapGroup(doc, id, (g) => ({ ...g, name: cleanName(name) })) : doc);
 export const recolorGroup = (id: string, color: GroupColor): Edit => (doc) => mapGroup(doc, id, (g) => ({ ...g, color }));
+/** Sets the tag's header background (`#rrggbb`), or clears it with null. */
+export const setGroupBg = (id: string, bg: string | null): Edit => (doc) => mapGroup(doc, id, ({ bg: _old, ...g }) => (bg ? { ...g, bg } : g));
 /** Removes the group; its projects become Ungrouped. */
 export const deleteGroup = (id: string): Edit => (doc) => ({
   ...doc, groups: doc.groups.filter((g) => g.id !== id), member: Object.fromEntries(Object.entries(doc.member).filter(([, g]) => g !== id)),
