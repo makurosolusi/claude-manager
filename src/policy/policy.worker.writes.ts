@@ -1,5 +1,5 @@
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import type { HookInput } from "./policy.types.ts";
+import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // A worker changes files through the Edit and Write tools only, so every change is tracked, diffed and audited (owner order
 // 2026-12-18). The hook denies a worker's shell command that writes a file: `sed -i`, `> f`, `tee f`, an inline script that
@@ -9,6 +9,9 @@ import type { HookInput } from "./policy.types.ts";
 
 export const WORKER_WRITE_RULE = "worker:shell-write";
 export const WORKER_WRITE_REASON = "claude-manager: Edit/Write only; shell writes are blocked (python/node/heredoc too). Use the Edit/Write tools for file changes (scratch files go under /tmp/claude).";
+
+/** The deny for a worker's shell write. */
+export const workerWriteDeny = (row: string): PolicyResult => ({ decision: "deny", row, cap: null, rule: WORKER_WRITE_RULE, reason: WORKER_WRITE_REASON });
 
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
 /** Streams a redirect may name. */

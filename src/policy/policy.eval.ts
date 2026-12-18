@@ -11,7 +11,7 @@ import { applyUnattended } from "./policy.unattended.ts";
 import { ownerChannelDeny, usesOwnerChannel } from "./policy.telegram.ts";
 import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
 import { togglesSleep } from "./policy.sleep.worker.ts";
-import { WORKER_WRITE_REASON, WORKER_WRITE_RULE, writesByShell } from "./policy.worker.writes.ts";
+import { workerWriteDeny, writesByShell } from "./policy.worker.writes.ts";
 import { connectionGuard } from "./policy.connection.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath } from "./policy.vault.ts";
@@ -150,10 +150,15 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     return { decision: "deny", row, cap: null, rule: "worker:sleep", reason: "claude-manager: only your manager's own session turns sleep mode on or off. Stop this step and report it to your manager." };
   }
   if (!main && sendsToOwner(input)) return workerChannelDeny(row); // screenshots and texts: the main manager session only
-  if (usesOwnerChannel(input, { photo: main })) return ownerChannelDeny(row); // agents and workers alike, every protection level (H2, H3)
+  if (usesOwnerChannel(input, { photo: main })) {
+    // Agents and workers alike, every protection level (H2, H3). A worker's file write whose heredoc body only mentions the channel
+    // (a doc or code naming /api/feedback) is named for what it is, a shell write: the owner-only text would stop the worker for nothing.
+    if (!main && writesByShell(input) && !usesOwnerChannel(input, { photo: main, callsOnly: true })) return workerWriteDeny(row);
+    return ownerChannelDeny(row);
+  }
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
-  if (!main && writesByShell(input)) return { decision: "deny", row, cap: null, rule: WORKER_WRITE_RULE, reason: WORKER_WRITE_REASON }; // after the specific guards, so their rule names win
+  if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);

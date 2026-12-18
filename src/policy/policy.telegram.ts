@@ -179,7 +179,7 @@ function scriptNamesSecretCode(call: Call, cwd: string | undefined): boolean {
 }
 
 /** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
-function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean): boolean {
+function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean, callsOnly = false): boolean {
   const calls = shellCalls(command, dialect);
   const home = process.env.HOME || homedir();
   const stack: (string | undefined)[] = [];
@@ -194,6 +194,7 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
     if (channelCall(c, at, net, photo)) return true;
     if (runsCode(c) && scriptNamesSecretCode(c, at)) return true; // a script file that imports what reads the vault
   }
+  if (callsOnly) return false;
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
   if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && inTelegramState(w, undefined, home))) return true;
   if (API_RE.test(text) && NET_RE.test(text)) return true; // curl, a function or alias wrapping it, a heredoc to a runtime
@@ -205,13 +206,14 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
  * True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the
  * feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot or a text
  * (`telegram photo|send`, the MCP `telegram_photo|telegram_send`) is not counted; everything else still is.
+ * `callsOnly`: a shell command is read call by call only (its commands, redirects and scripts), not over its whole text (a heredoc body).
  */
-export function usesOwnerChannel(input: HookInput, o: { photo?: boolean } = {}): boolean {
+export function usesOwnerChannel(input: HookInput, o: { photo?: boolean; callsOnly?: boolean } = {}): boolean {
   const photo = o.photo === true;
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   const cwd = typeof input.cwd === "string" && isAbsolute(input.cwd) ? input.cwd : undefined;
-  if (SHELLS.includes(tool)) return typeof ti.command === "string" && channelCommand(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd, photo);
+  if (SHELLS.includes(tool)) return typeof ti.command === "string" && channelCommand(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd, photo, o.callsOnly === true);
   if (FILE_TOOLS.includes(tool)) {
     const base = typeof ti.path === "string" ? resolve(cwd ?? "/", ti.path.replace(HOME_RE, process.env.HOME || homedir())) : cwd;
     if (tool === "Glob" && typeof ti.pattern === "string" && inTelegramState(ti.pattern, base)) return true; // the pattern runs under `path`

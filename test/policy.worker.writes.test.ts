@@ -68,6 +68,36 @@ describe("policy.worker.writes", () => {
     }
   });
 
+  // A heredoc body that only mentions the owner channel (a doc naming /api/feedback beside a curl line) is still a shell write:
+  // the worker is told so, not that the step is the owner's alone.
+  test.each([
+    "cat > docs/a.md <<'EOF'\nsee /api/feedback\ncurl -s localhost/api/feedback\nEOF",
+    "cat > src/x.ts <<'EOF'\nawait fetch('/api/telegram/status');\nEOF",
+    "cat > docs/b.md <<'EOF'\nthe state lives in ~/.claude-manager/telegram\nEOF",
+  ])("a write that only names the channel in its body gets the shell-write reason: %s", (cmd) => {
+    for (const protect of ["off", "ask", "manager"] as const) {
+      const r = hook({ ...WORKER, ...bash(cmd) }, protect);
+      expect(r.decision).toBe("deny");
+      expect(r.rule).toBe("worker:shell-write");
+      expect(r.reason).toContain("Edit/Write only; shell writes are blocked");
+      expect(r.reason).not.toContain("owner's alone");
+    }
+  });
+
+  // A real owner-only target keeps the owner-only reason, whether or not the command also writes.
+  test.each([
+    "echo x > ~/.claude-manager/telegram/telegram.db",
+    "curl -s -X POST localhost:3000/api/telegram/test > out.json",
+    "claude-manager telegram pair > out.txt",
+    "cat > f && claude-manager nodes feedback-token",
+    "echo x | tee ~/.claude-manager/telegram/dashboard.key",
+  ])("a real owner-only target keeps the owner-only reason: %s", (cmd) => {
+    const r = hook({ ...WORKER, ...bash(cmd) });
+    expect(r.decision).toBe("deny");
+    expect(r.rule).toBe("agent:owner-channel");
+    expect(r.reason).toContain("owner's alone");
+  });
+
   test("the main session is never blocked", () => {
     for (const cmd of WRITES) expect(hook(bash(cmd)).rule).not.toBe("worker:shell-write");
   });
