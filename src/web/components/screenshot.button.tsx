@@ -3,7 +3,8 @@ import { Camera } from "lucide-react";
 import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { captureFrame } from "@/lib/screenshot.capture.ts";
-import { isScreenshotKey, SCREENSHOT_KEY_LABEL } from "@/lib/screenshot.keys.ts";
+import { SCREENSHOT_KEY_LABEL } from "@/lib/screenshot.keys.ts";
+import { registerScreenshot } from "@/lib/screenshot.registry.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
 
 type Props = { onImage: (file: File) => void; className?: string };
@@ -24,10 +25,14 @@ export function ScreenshotButton({ onImage, className = "" }: Props) {
   const startRef = useRef(start);
   startRef.current = start;
 
+  const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (isScreenshotKey(e, navigator.platform)) { e.preventDefault(); void startRef.current(); } };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const scope = () => btn.current?.closest(".group\\/composer") ?? btn.current;
+    return registerScreenshot({
+      start: () => void startRef.current(),
+      contains: (n) => n instanceof Node && !!scope()?.contains(n),
+      visible: () => !!btn.current && btn.current.getClientRects().length > 0,
+    });
   }, []);
 
   const open = async (file: File | undefined) => {
@@ -39,7 +44,7 @@ export function ScreenshotButton({ onImage, className = "" }: Props) {
     <>
       <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
       <Tooltip side="top" content={`Screenshot (${SCREENSHOT_KEY_LABEL})`}>
-        <button type="button" aria-label="Take a screenshot" onClick={() => void start()} className={className}><Camera aria-hidden className="size-4" /></button>
+        <button ref={btn} type="button" aria-label="Take a screenshot" onClick={() => void start()} className={className}><Camera aria-hidden className="size-4" /></button>
       </Tooltip>
       {notice && (
         <span role="alert" className="text-xs text-tone-danger-fg">{notice} <button type="button" className="underline" onClick={() => picker.current?.click()}>Choose file</button></span>
