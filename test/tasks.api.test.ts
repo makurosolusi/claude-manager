@@ -127,6 +127,63 @@ describe("POST /api/tasks", () => {
   });
 });
 
+describe("inbox and documents", () => {
+  test("GET /inbox maps the query to tasks.inbox; bad limits and manager ids are 400", async () => {
+    const { sent, mod } = fakeHost(() => ({ items: [] }));
+    expect((await get(mod, `/api/tasks/inbox?manager=${MID}&project=p&limit=20`)).status).toBe(200);
+    expect(sent[0]).toEqual({ verb: "tasks.inbox", args: { managerId: MID, project: "p", limit: 20 } });
+    for (const q of ["limit=0", "limit=51", "limit=x", "manager=..%2Fx"]) expect([q, (await get(mod, `/api/tasks/inbox?${q}`)).status]).toEqual([q, 400]);
+    expect((await get(mod, "/api/tasks/inbox", RW, {})).status).toBe(403);
+    expect(sent).toHaveLength(1);
+  });
+  test("file, doc, promote and close send their host verbs as the owner", async () => {
+    const { sent, mod } = fakeHost(() => ({ ok: true }));
+    await post(mod, "/api/tasks/inbox/file", { ids: [1, 2], action: "merge", into: 7 });
+    await post(mod, "/api/tasks/inbox/file", { ids: [3], action: "task", title: "Fix the login redirect", priority: 1, force: true });
+    await post(mod, "/api/tasks/docs", { cwd: "/p", kind: "research", title: "Which queue?" });
+    await post(mod, "/api/tasks/5/promote", {});
+    await post(mod, "/api/tasks/5/close", { reason: "not needed" });
+    expect(sent).toEqual([
+      { verb: "tasks.file", args: { ids: [1, 2], action: "merge", into: 7, by: "owner:loopback" } },
+      { verb: "tasks.file", args: { ids: [3], action: "task", title: "Fix the login redirect", priority: 1, force: true, by: "owner:loopback" } },
+      { verb: "tasks.doc.new", args: { cwd: "/p", kind: "research", title: "Which queue?" } },
+      { verb: "tasks.doc.promote", args: { id: 5 } },
+      { verb: "tasks.doc.close", args: { id: 5, reason: "not needed" } },
+    ] as never);
+  });
+  test("bad shapes are 400 and never reach the host", async () => {
+    const { sent, mod } = fakeHost();
+    const cases: [string, unknown][] = [
+      ["/api/tasks/inbox/file", {}], ["/api/tasks/inbox/file", { ids: [], action: "task" }], ["/api/tasks/inbox/file", { ids: ["1"], action: "task" }],
+      ["/api/tasks/inbox/file", { ids: Array.from({ length: 11 }, (_, i) => i + 1), action: "drop" }], ["/api/tasks/inbox/file", { ids: [1], action: "burn" }],
+      ["/api/tasks/inbox/file", { ids: [1], action: "merge" }], ["/api/tasks/inbox/file", { ids: [1], action: "task", priority: 9 }],
+      ["/api/tasks/inbox/file", { ids: [1], action: "task", force: "yes" }], ["/api/tasks/docs", { kind: "plan", title: "t" }],
+      ["/api/tasks/docs", { cwd: "/p", kind: "note", title: "t" }], ["/api/tasks/docs", { cwd: "/p", kind: "plan" }],
+      ["/api/tasks/5/close", {}], ["/api/tasks/abc/promote", {}],
+    ];
+    for (const [p, b] of cases) expect([p, JSON.stringify(b), (await post(mod, p, b)).status]).toEqual([p, JSON.stringify(b), 400]);
+    expect(sent).toEqual([]);
+  });
+  test("owner guard: no token, a foreign origin or a read-only dashboard is 403 and the host is not called", async () => {
+    const { sent, mod } = fakeHost();
+    const paths = ["/api/tasks/inbox/file", "/api/tasks/docs", "/api/tasks/5/promote", "/api/tasks/5/close"];
+    const body = { ids: [1], action: "drop", cwd: "/p", kind: "plan", title: "t", reason: "r" };
+    for (const p of paths) {
+      expect([p, (await post(mod, p, body, RW, { origin: BASE, "content-type": "application/json" })).status]).toEqual([p, 403]);
+      expect([p, (await post(mod, p, body, RW, { ...headers, origin: "http://evil.example" })).status]).toEqual([p, 403]);
+      expect([p, (await post(mod, p, body, RO)).status]).toEqual([p, 403]);
+    }
+    expect(sent).toEqual([]);
+    expect((await post(fakeHost(() => new HostCallError("exists", 409)).mod, "/api/tasks/docs", { cwd: "/p", kind: "plan", title: "t" })).status).toBe(409);
+  });
+  test("routing: the new write paths are writes, nothing else is", () => {
+    const { mod } = fakeHost();
+    for (const p of ["/api/tasks/inbox/file", "/api/tasks/docs", "/api/tasks/3/promote", "/api/tasks/3/close"]) expect([p, mod.isWrite("POST", p)]).toEqual([p, true]);
+    for (const p of ["/api/tasks/inbox", "/api/tasks/3/archive", "/api/tasks/docs/x"]) expect([p, mod.isWrite("POST", p)]).toEqual([p, false]);
+    expect(mod.isWrite("GET", "/api/tasks/docs")).toBe(false);
+  });
+});
+
 describe("project ids and privacy", () => {
   afterEach(() => setPrivacy(false));
   test("a root path or a privacy-masked root id becomes the project key the DB stores; a key passes as it is", async () => {

@@ -1,6 +1,6 @@
 // Reads and writes of the Tasks tab (/api/tasks), and the hook that keeps the page fresh.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
+import type { InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
@@ -28,6 +28,29 @@ export const setPriority = (id: number, priority: TaskPriority) => write<{ task:
 /** `from` is the status the board showed: the host answers 409 when the task moved since. */
 export const setStatus = (id: number, status: TaskStatus, from: TaskStatus) => write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from });
 export const addComment = (id: number, text: string) => write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text });
+
+export const fetchInbox = (project?: string) => apiJson<{ items: InboxItem[] }>("GET", withQuery(`${TASKS_PATH}/inbox`, { project }));
+/** What the owner does with unfiled requests: a new task (`title`), a merge into an open task (`into`), "question" (no task) or drop. A 409 names the open task a new one repeats; `force` files it anyway. */
+export interface FileInboxInput { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; into?: number; force?: boolean }
+export const fileInbox = (input: FileInboxInput) => write<{ state: InboxState; task: Task | null }>(`${TASKS_PATH}/inbox/file`, input);
+/** Creates docs/research/<slug>.md or docs/plans/<slug>.md for the open project and its board card; 409 when the file exists. */
+export const createDoc = (cwd: string, kind: "research" | "plan", title: string) => write<{ path: string; task: Task }>(`${TASKS_PATH}/docs`, { cwd, kind, title });
+export const promoteTask = (id: number) => write<{ task: Task }>(`${TASKS_PATH}/${id}/promote`, {});
+export const closeTask = (id: number, reason: string) => write<{ task: Task }>(`${TASKS_PATH}/${id}/close`, { reason });
+
+/** The project's unfiled owner requests, read again every poll while the tab is visible and on demand. */
+export function useInbox(project: string | undefined): { items: InboxItem[]; error: string | null; reload: () => void } {
+  const [state, setState] = useState<{ items: InboxItem[]; error: string | null }>({ items: [], error: null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchInbox(project).then((r) => { if (alive) setState({ items: r.items, error: null }); }, (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); });
+    void load();
+    const stop = startVisiblePoll(load, TASKS_TICK_MS);
+    return () => { alive = false; stop(); };
+  }, [project, tick]);
+  return { ...state, reload: () => setTick((t) => t + 1) };
+}
 
 export interface TasksState {
   items: TaskListItem[];

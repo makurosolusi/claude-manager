@@ -141,7 +141,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests, deviceNames, readOnly };
   const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const pool = teamData.divisions?.pool ?? [];
-  const speaker = speakerOf(team);
+  const speaker = { ...speakerOf(team), ...(m.callName ? { call: m.callName } : {}), ...(m.animal ? { animal: m.animal } : {}) };
   // The live strip and the faces read the last reply: its hand-offs, their workers, and how the turn ended.
   const lastReply = repliesOf(chat.messages).at(-1);
   const lastCalls = lastReply ? callsOf(lastReply, chat) : [];
@@ -209,8 +209,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             draftKey={chatDraftKey(id)}
-            onSend={(t, images) => { setStopped(false); scroll.follow(); return out.send(t, images); }}
-            onSendNow={(t, images) => { setStopped(false); scroll.follow(); return out.send(t, images, true); }}
+            allowQuestion
+            onSend={(t, images, question) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question); }}
+            onSendNow={(t, images, question) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}

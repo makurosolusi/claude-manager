@@ -6,7 +6,16 @@ import { apiJson } from "./workspace.files.ts";
 
 export const PEERS_PATH = "/api/peers";
 
-export interface PeerManager { handle: string; address: string; label: string; name: string | null; status: string; task: string | null }
+/** `call`/`animal`/`callAddress` ("kambing@project.device") are absent on a device that has no call names yet. */
+export interface PeerManager { handle: string; address: string; label: string; name: string | null; call?: string | null; animal?: string | null; callAddress?: string | null; status: string; task: string | null }
+
+/** The address to show for a manager: its call address, with the device part left off for managers on this device; else its plain address. */
+export function shortCallAddress(m: Pick<PeerManager, "address" | "callAddress">, here: boolean): string {
+  if (!m.callAddress) return m.address;
+  if (!here) return m.callAddress;
+  const dot = m.callAddress.lastIndexOf(".");
+  return dot > m.callAddress.indexOf("@") ? m.callAddress.slice(0, dot) : m.callAddress;
+}
 export interface PeerProject { project: string; managers: PeerManager[] }
 export interface PeerContact { deviceId: string; tag: string; name: string; trust: "mine" | "contact"; blocked: boolean; lastSeen: number | null; online: boolean; projects: PeerProject[] }
 export interface PeerMe { deviceId: string; tag: string; name: string; hidden: string[]; projects: PeerProject[] }

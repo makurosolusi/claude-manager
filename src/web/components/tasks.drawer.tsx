@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { MessageSquare } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
+import { DocActions } from "@/components/tasks.doc.actions.tsx";
+import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
@@ -64,6 +66,14 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
         {t && d && (
           <>
             {t.why && <p className="text-tone-danger-fg">{t.why}</p>}
+            {(t.kind || t.parentId != null) && (
+              <section aria-label="Kind and links" className="flex flex-col gap-2">
+                <span className="flex flex-wrap items-center gap-2"><KindChip t={t} /><ParentChip t={t} href={taskHref} /></span>
+                <PlanProgress t={{ kind: t.kind, subtasks: d.subtasks.length, subtasksDone: d.subtasks.filter((s) => s.status === "done").length }} />
+                <OwnerQuote t={t} history={history} />
+                {!readOnly && <DocActions t={t} act={act} busy={busy} />}
+              </section>
+            )}
             {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
             <section aria-label="Cost" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {([["Time", minVsEst(minutes, t.estMin)], ["Tokens", tokensText(runTokens)], ["Runs", String(d.runs.length)], ["Bounces", String(d.bounces)]] as const).map(([k, v]) => (

@@ -12,7 +12,8 @@ import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { useTasks } from "@/lib/tasks.client.ts";
+import { useInbox, useTasks } from "@/lib/tasks.client.ts";
+import { TasksInbox } from "@/components/tasks.inbox.tsx";
 import { tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, remoteRows, STATUS_LABEL, tasksSummary, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
@@ -30,6 +31,8 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const taskId = parseTaskRef(params.get("task") ?? "");
   const { local } = useDashboardPlace();
   const t = useTasks(f, root?.id);
+  const inbox = useInbox(f.thisProject ? root?.id : undefined);
+  const openTasks = useMemo(() => t.items.filter((i) => i.status !== "done" && i.status !== "cancelled" && i.kind !== "step").map((i) => ({ id: i.id, title: i.title })), [t.items]);
   const now = Date.now();
   // Filters and closing a task replace the history entry, so browser Back leaves Tasks instead of stepping through filter changes.
   const go = (next: TaskFilters, task: number | null = taskId) => location.replace(tasksHref(params, paramsOf(next, task == null ? null : taskRef(task))));
@@ -88,6 +91,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           ))}
         </div>
       </ScrollFade>
+      <TasksInbox items={inbox.items} now={now} readOnly={readOnly} open={openTasks} onFiled={() => { inbox.reload(); t.reload(); }} />
       <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length} />
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
@@ -96,7 +100,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={t.reload} now={now} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
-        parents={t.items.filter((i) => i.status !== "done" && i.status !== "cancelled").map((i) => ({ id: i.id, title: i.title }))} onCreated={t.reload} />}
+        parents={openTasks} onCreated={t.reload} />}
     </div>
   );
 }

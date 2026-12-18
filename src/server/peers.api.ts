@@ -49,7 +49,7 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   const group = (deviceId: string) => {
     const rows = entries.filter((e) => e.deviceId === deviceId);
     return [...new Set(rows.map((e) => e.project))].map((project) => ({
-      project, managers: rows.filter((e) => e.project === project).map((e) => ({ handle: e.handle, address: e.address, label: e.label, name: e.name ?? null, status: e.status, task: e.task ?? null })),
+      project, managers: rows.filter((e) => e.project === project).map((e) => ({ handle: e.handle, address: e.address, label: e.label, name: e.name ?? null, call: e.call ?? null, animal: e.animal ?? null, callAddress: e.callAddress ?? null, status: e.status, task: e.task ?? null })),
     }));
   };
   const now = Date.now();

@@ -1,0 +1,1 @@
+**Every request on the Work board.** Your chat and Telegram requests show in an Inbox above the board until filed as a task, merged or marked as a question; research and plans appear as cards with their progress (3/7), and managers show with their animal faces. [Open Workspace](#/workspace)

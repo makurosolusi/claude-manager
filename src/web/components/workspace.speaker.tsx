@@ -1,6 +1,7 @@
 import { Check, Sparkles, Square, X } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import { attributionOf, type Mood } from "@/lib/workspace.turn.ts";
@@ -22,7 +23,8 @@ export function SpeakerFace({ speaker, size, mood }: { speaker: Speaker; size: n
   return (
     <span className="relative inline-flex shrink-0 rounded-full" data-mood={mood}>
       {mood && MOOD_RING[mood] && <span aria-hidden className={cn("absolute -inset-1 rounded-full", MOOD_RING[mood])} />}
-      {speaker.manager ? <AgentAvatar role={speaker.role} icon={speaker.icon} size={size} manager decorative />
+      {speaker.manager && speaker.animal ? <ManagerAvatar animal={speaker.animal} call={speaker.call} size={size} />
+        : speaker.manager ? <AgentAvatar role={speaker.role} icon={speaker.icon} size={size} manager decorative />
         : <span aria-hidden style={{ width: size, height: size }} className="flex items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles className="size-1/2" /></span>}
       {(mood === "done" || mood === "stopped" || mood === "failed") && (() => {
         const b = END_BADGE[mood];

@@ -1,6 +1,7 @@
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, CircleDashed, Ellipsis, Folder, GitBranch, GripVertical, House, Loader2, Pin, Plug, Sparkles, SquarePen, SquareTerminal } from "lucide-react";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { ManagerMarkFace } from "@/components/workspace.manager.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd, plural } from "@/lib/format.ts";
@@ -146,10 +147,11 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   const kids = hasKids ? (
       <ul role="group" className="flex flex-col pb-0.5">
         {shownChats.map((c) => (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId ? "bg-accent/60" : activityFill(c))}>
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.call ? `, ${c.call}` : ""}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-7 pl-6 max-sm:h-11", c.id === chatId ? "bg-accent/60" : activityFill(c))}>
               {cd && <><DropLine edge={cd.edgeOf(c.id)} /><DragHandle /></>}
               {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id), c.terminal ? undefined : h.lineOf?.(c.id))}
               <ChatMark c={c} teams={h.teams} />
+              {c.animal && <ManagerAvatar animal={c.animal} call={c.call} size={16} />}
               {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
               <span title={c.title} className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : c.id === chatId ? "font-medium text-foreground" : "text-muted-foreground")}>{c.title}</span>
               {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}

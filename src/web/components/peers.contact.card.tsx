@@ -1,13 +1,14 @@
 import { useState } from "react";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { hideProjects, presenceText, renameDevice, setBlocked, unlinkDevice, type PeerContact, type PeerManager, type PeerMe, type PeerProject } from "@/lib/peers.client.ts";
+import { hideProjects, presenceText, renameDevice, setBlocked, unlinkDevice, shortCallAddress, type PeerContact, type PeerManager, type PeerMe, type PeerProject } from "@/lib/peers.client.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What a device's managers are doing, project by project; "Call" opens a conversation with one. All text is another device's: plain text only. */
-function Projects({ projects, onCall, hidden, onToggleHidden }: { projects: PeerProject[]; onCall: (m: PeerManager) => void; hidden?: string[]; onToggleHidden?: (project: string) => void }) {
+function Projects({ projects, onCall, hidden, onToggleHidden, here = false }: { projects: PeerProject[]; onCall: (m: PeerManager) => void; hidden?: string[]; onToggleHidden?: (project: string) => void; /** These managers run on this device: their short address leaves the device off. */ here?: boolean }) {
   if (projects.length === 0) return <p className="text-sm text-muted-foreground">No managers listed yet. Refresh asks the device for them.</p>;
   return (
     <ul className="flex flex-col gap-3">
@@ -20,7 +21,13 @@ function Projects({ projects, onCall, hidden, onToggleHidden }: { projects: Peer
           <ul className="flex flex-col gap-1">
             {p.managers.map((m) => (
               <li key={m.handle} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
-                <span className="min-w-0 text-sm"><span className="font-medium">{m.name || m.label}</span> <span className="text-muted-foreground">· {m.status}{m.task ? ` · ${m.task}` : ""}</span></span>
+                <span className="flex min-w-0 flex-col text-sm">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <ManagerAvatar animal={m.animal} call={m.call} size={20} />
+                    <span className="font-medium">{m.call || m.name || m.label}</span> <span className="text-muted-foreground">· {m.status}{m.task ? ` · ${m.task}` : ""}</span>
+                  </span>
+                  {m.callAddress && <span className="truncate text-xs text-muted-foreground" title={m.callAddress}>{shortCallAddress(m, here)}</span>}
+                </span>
                 <Button variant="outline" size="xs" onClick={() => onCall(m)}>Call</Button>
               </li>
             ))}
@@ -49,7 +56,7 @@ export function MeCard({ me, onCall, onChanged, onError }: { me: PeerMe; onCall:
           </form>}
         {name === null && <Button variant="outline" size="xs" onClick={() => setName(me.name)}>Rename</Button>}
       </div>
-      <Projects projects={me.projects} onCall={onCall} hidden={me.hidden} onToggleHidden={toggle} />
+      <Projects projects={me.projects} onCall={onCall} hidden={me.hidden} onToggleHidden={toggle} here />
     </section>
   );
 }

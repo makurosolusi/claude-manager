@@ -1,12 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { createTask, whyFailed } from "@/lib/tasks.client.ts";
+import { createDoc, createTask, whyFailed } from "@/lib/tasks.client.ts";
 import { DEFAULT_PRIORITY, PRIORITY_LABELS, TASK_BODY_MAX, TASK_TITLE_MAX, type TaskPriority } from "../../tasks/tasks.types.ts";
 
 export interface ManagerChoice { id: string; label: string }
 const FIELD = "h-9 w-full rounded-md border bg-background px-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 max-sm:min-h-11";
 const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
+type CreateKind = "task" | "research" | "plan";
+const KIND_TITLE: Record<CreateKind, string> = { task: "New task", research: "New research", plan: "New plan" };
+const KIND_OPTION: Record<CreateKind, string> = { task: "Task", research: "Research (a question to investigate)", plan: "Plan (steps that become tasks)" };
+const DOC_HELP: Record<Exclude<CreateKind, "task">, string> = {
+  research: "Creates docs/research/<name>.md in this project; the manager fills in the findings.",
+  plan: "Creates docs/plans/<name>.md in this project; each step you add becomes a task.",
+};
 
 interface Props {
   open: boolean;
@@ -28,6 +35,7 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
   const [priority, setPriority] = useState<TaskPriority>(DEFAULT_PRIORITY);
   const [parent, setParent] = useState("");
   const [manager, setManager] = useState("");
+  const [kind, setKind] = useState<CreateKind>("task");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
@@ -36,7 +44,8 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
     setBusy(true);
     setError(null);
     try {
-      await createTask({ title: title.trim(), body: body.trim(), priority, cwd, parentId: parent ? Number(parent) : undefined, managerId: manager || defaultManager || undefined });
+      if (kind === "task") await createTask({ title: title.trim(), body: body.trim(), priority, cwd, parentId: parent ? Number(parent) : undefined, managerId: manager || defaultManager || undefined });
+      else await createDoc(cwd, kind, title.trim());
       setTitle(""); setBody(""); setPriority(DEFAULT_PRIORITY); setParent("");
       onCreated();
       onClose();
@@ -47,11 +56,17 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
     }
   };
   return (
-    <SidePanel open={open} title="New task" description="The manager gets it as a note and plans it. It is not an order to push or deploy." onClose={onClose}>
+    <SidePanel open={open} title={KIND_TITLE[kind]} description={kind === "task" ? "The manager gets it as a note and plans it. It is not an order to push or deploy." : DOC_HELP[kind]} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-sm sm:px-6">
-        <label className="flex flex-col gap-1">Title
+        <label className="flex flex-col gap-1">Kind
+          <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as CreateKind)} className={FIELD}>
+            {(Object.keys(KIND_TITLE) as CreateKind[]).map((k) => <option key={k} value={k}>{KIND_OPTION[k]}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">{kind === "research" ? "Question" : "Title"}
           <input aria-label="Title" required maxLength={TASK_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
         </label>
+        {kind === "task" && <>
         <label className="flex flex-col gap-1">Details
           <textarea aria-label="Details" rows={4} maxLength={TASK_BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
         </label>
@@ -72,8 +87,9 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
             {managers.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
+        </>}
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !title.trim()}>Create task</Button></div>
+        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !title.trim()}>{KIND_TITLE[kind].replace("New", "Create")}</Button></div>
       </form>
     </SidePanel>
   );
