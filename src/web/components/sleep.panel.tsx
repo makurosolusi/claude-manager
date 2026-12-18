@@ -39,19 +39,22 @@ export function SleepPanel({ state, asleep, blockedBy, now = new Date() }: Props
     }
   };
   const off = busy || !!blockedBy;
+  // The end has passed but nobody woke it (the dashboard did not finish it yet, or cannot): prompts stay denied, so Wake is the one action.
+  const over = !asleep && !!sleep && sleep.state !== "ended";
   return (
     <div ref={root} className="w-72 max-w-full p-3 text-sm">
       <p className="flex items-center gap-2 font-medium">
-        {asleep ? <Moon aria-hidden className="size-4 text-brand" /> : <Sunrise aria-hidden className="size-4 text-muted-foreground" />}
-        {asleep ? `Asleep until ${clockOf(sleep!.until)}` : "Awake"}
+        {asleep || over ? <Moon aria-hidden className="size-4 text-brand" /> : <Sunrise aria-hidden className="size-4 text-muted-foreground" />}
+        {asleep ? `Asleep until ${clockOf(sleep!.until)}` : over ? "Sleep time is over" : "Awake"}
       </p>
       {asleep && <Details sleep={sleep!} now={now} />}
-      {!asleep && <p className="mt-1 text-muted-foreground">Agents keep working and save anything that would ask you for the morning report.</p>}
+      {over && <p className="mt-1 text-muted-foreground">Agents still can't ask you until you wake.</p>}
+      {!asleep && !over && <p className="mt-1 text-muted-foreground">Agents keep working and save anything that would ask you for the morning report.</p>}
       {blockedBy && <p role="note" className="mt-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
-      {asleep
-        ? <Asleep state={state} off={off} run={run} />
-        : <Awake state={state} off={off} run={run} now={now} />}
+      {asleep && <Asleep state={state} off={off} run={run} />}
+      {over && <Over state={state} off={off} run={run} />}
+      {!asleep && !over && <Awake state={state} off={off} run={run} now={now} />}
       <a href={SETTINGS_HREF} className="mt-3 block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">More options in Settings</a>
     </div>
   );
@@ -78,6 +81,10 @@ function Asleep({ state, off, run }: { state: SleepState; off: boolean; run: Run
       {more && <Button size="sm" variant="outline" disabled={off} onClick={() => void run(() => startSleep({ until: more }, state.etag))}>+{SLEEP_EXTEND_HOURS} h</Button>}
     </div>
   );
+}
+
+function Over({ state, off, run }: { state: SleepState; off: boolean; run: Run }) {
+  return <div className="mt-3 flex gap-2"><Button size="sm" disabled={off} onClick={() => void run(() => wakeUp(state.etag))}>Wake now</Button></div>;
 }
 
 function Awake({ state, off, run, now }: { state: SleepState; off: boolean; run: Run; now: Date }) {

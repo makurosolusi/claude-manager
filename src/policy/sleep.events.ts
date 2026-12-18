@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import type { SleepScope } from "./policy.types.ts";
 
-// The audit of sleep changes: one JSON line per on, off or extend, in the protected `sleep` state folder (a worker cannot
+// The audit of sleep changes: one JSON line per on, off, extend or expiry, in the protected `sleep` state folder (a worker cannot
 // edit it). It also drives the manager rate limit and the one `sleep` host event (host.sleep.ts re-reads the last line).
 
 /** Lines kept; older ones are dropped when the file grows past it. */
@@ -13,11 +13,12 @@ const [FILE_MODE, DIR_MODE] = [0o600, 0o700];
 export interface SleepEvent {
   id: string;
   at: string;
-  action: "on" | "off" | "extend";
-  /** "manager:<id>", "cli" or "dashboard". */
+  /** `expire`: the sleep ended by its timer (the dashboard's sync tick), nobody changed it. */
+  action: "on" | "off" | "extend" | "expire";
+  /** "manager:<id>", "cli", "dashboard" or "auto" (the timer). */
   by: string;
   reason: string;
-  /** The end after the change; absent for `off`. */
+  /** The end after the change (for `expire`, the end that passed); absent for `off`. */
   until?: string;
   scope?: SleepScope;
 }

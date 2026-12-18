@@ -46,6 +46,14 @@ describe("sleep notice", () => {
     ]);
   });
 
+  test("a sleep that ended by its timer is told as an ended sleep, not as something 'You' turned off", () => {
+    const { n, sent } = setup();
+    n.onEvent({ type: "sleep", event: ev({ id: "t1", action: "expire", by: "auto", reason: "" }) });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "summary", urgent: false, dedupe: "sleep:t1" });
+    expect(sent[0]!.text).toMatch(/^Sleep mode ended at \d\d:\d\d\.$/);
+  });
+
   test("paths in a manager's reason are masked like the dashboard does", () => {
     const { n, sent } = setup();
     setPrivacy(true);
