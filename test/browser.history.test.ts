@@ -98,19 +98,20 @@ describe("history listing and reads", () => {
     expect((await listHistory({}, 1, 1)).sessions.map((s) => s.id)).toEqual(["b-aaaa-1"]);
   });
 
-  test("a session summary adds failed requests, page errors, loop refusals, the last result and how long it ran", async () => {
+  test("a session summary adds failed requests, page errors, loop refusals, the outcome and how long it ran", async () => {
     const at = (ts: number, over: Partial<Parameters<typeof auditBrowser>[0]> = {}) =>
       auditBrowser({ verb: "click", decision: "allow", session: "b-cccc-3", profile: "admin", agent: "writer", target: "x.com/a", callerId: null, ...over }, new Date(ts));
     at(1_000_000, { step: { net: 2, pageErr: 1 } });
     at(1_030_000, { step: { net: 1 } });
     at(1_090_000, { decision: "deny", result: "denied", note: "loop", step: { loop: 3 } });
     const [s] = (await listHistory({}, 20, 0)).sessions;
-    expect(s).toMatchObject({ id: "b-cccc-3", actions: 3, net: 3, pageErr: 1, loops: 1, result: "denied", durationMs: 90_000 });
-    // An ended session's last row is its close, which is ok: the chip shows how the work before it went.
+    expect(s).toMatchObject({ id: "b-cccc-3", actions: 3, net: 3, pageErr: 1, loops: 1, outcome: "failed", durationMs: 90_000 });
+    expect(s).not.toHaveProperty("result");
+    // An ended session's last row is its close, which is ok: the outcome shows how the work before it went.
     at(1_100_000, { verb: "close" });
-    expect((await listHistory({}, 20, 0)).sessions[0]).toMatchObject({ id: "b-cccc-3", result: "denied" });
+    expect((await listHistory({}, 20, 0)).sessions[0]).toMatchObject({ id: "b-cccc-3", outcome: "failed" });
     put("b-dddd-4", "writer", "admin", 5_000_000);
-    expect((await listHistory({}, 20, 0)).sessions.find((x) => x.id === "b-dddd-4")).toMatchObject({ net: 0, pageErr: 0, loops: 0, result: "ok", durationMs: 0 });
+    expect((await listHistory({}, 20, 0)).sessions.find((x) => x.id === "b-dddd-4")).toMatchObject({ net: 0, pageErr: 0, loops: 0, failure: null, durationMs: 0 });
   });
 
   test("GET history lists with live flags, GET history/:id gives the timeline, and thumbs are served as JPEG", async () => {
