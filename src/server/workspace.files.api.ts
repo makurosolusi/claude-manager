@@ -39,9 +39,9 @@ const json = (p: Promise<unknown>, what: string): Promise<Response> =>
   p.then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, what));
 
 /** The download for a token; the log line and any error name the route kind, never the token. */
-function redeemSafely(db: Database, token: string): Response {
+function redeemSafely(db: Database, token: string, headers?: Headers): Response {
   try {
-    return redeemDownload(token, Date.now(), (id) => rootById(db, id));
+    return redeemDownload(token, Date.now(), (id) => rootById(db, id), headers);
   } catch (err) {
     return errorResponse(err, "GET files/dl");
   }
@@ -116,7 +116,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
     isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && ["ops", "dl", "chmod"].includes(kindOf(p) ?? "")),
     read(db, url, req, session) {
       const token = dlToken(url.pathname);
-      if (token !== undefined) return announceStart(redeemSafely(db, token), url.searchParams.get("t"));
+      if (token !== undefined) return announceStart(redeemSafely(db, token, req?.headers),url.searchParams.get("t"));
       const denied = checkRead(req, session);
       if (denied) return denied;
       try {

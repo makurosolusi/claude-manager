@@ -83,7 +83,7 @@ export async function fetchRaw(root: string, path: string): Promise<Blob> {
   }
 }
 
-/** A single-use link to a file, or to a folder as a zip, valid for `expiresInMs` (the server answers it as an attachment, with no token header needed). */
+/** A link to a file, or to a folder as a zip, to open within `expiresInMs` (the server answers it as an attachment, with no token header needed, and keeps it alive for the browser's own retries and resumes). */
 export interface DownloadLink { url: string; name: string; filename: string; kind: "file" | "dir"; expiresInMs: number; /** A folder's zip size if nothing changes while it is sent. */ estimate?: number }
 export const mintDownload = (root: string, path: string) => apiJson<DownloadLink>("POST", `${BASE}/files/dl?${query(root)}`, { json: { path } });
 
@@ -91,6 +91,7 @@ export const mintDownload = (root: string, path: string) => apiJson<DownloadLink
 const START_COOKIE = "cm-dl-";
 const START_POLL_MS = 100;
 const HTTP_OK = 200;
+const HTTP_PARTIAL = 206; // a browser's resume of a download is answered under the same ticket
 /** How the page watches for that cookie; injectable for tests. */
 export interface DownloadEnv { cookies: () => string; wait: (ms: number) => Promise<void>; now: () => number }
 const browserEnv: DownloadEnv = { cookies: () => document.cookie, wait: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now };
@@ -113,7 +114,7 @@ export async function downloadFile(root: string, path: string, env: DownloadEnv 
   while (env.now() < until) {
     const status = mine.exec(env.cookies())?.[1];
     if (status !== undefined) {
-      if (Number(status) !== HTTP_OK) throw new Error(`The dashboard refused this download (${status}). Download it again from the Files panel`);
+      if (Number(status) !== HTTP_OK && Number(status) !== HTTP_PARTIAL) throw new Error(`The dashboard refused this download (${status}). Download it again from the Files panel`);
       return;
     }
     await env.wait(START_POLL_MS);

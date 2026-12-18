@@ -3,7 +3,7 @@ import { mintDownload, type DownloadLink } from "./workspace.files.ts";
 // Dragging a file from the Files tree onto the Finder or desktop. Chromium saves what a drag's `DownloadURL` names, but
 // `dragstart` must fill it synchronously and a download URL costs a request. So a file row's URL is minted ahead (after a
 // short hover, or at mouse-down) and kept until just before it expires; a drag that starts without one still works inside
-// the page, it just does not save a file. A minted URL is single use, so a finished drag drops it and mints the next one.
+// the page, it just does not save a file. A minted URL is meant for one drag, so a finished drag drops it and mints the next one.
 // Folders are not dragged out: minting a folder's link walks the folder, which is too heavy to do on every hover. They use
 // "Download as zip" in the row menu.
 
