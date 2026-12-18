@@ -117,7 +117,7 @@ export function ProjectsHeader(p: HeaderProps) {
       {p.onCollapse
         ? <Tooltip side="bottom" content={tip("Collapse projects", "⌘⇧\\")}><button type="button" onClick={p.onCollapse} aria-label="Collapse projects" aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button></Tooltip>
         : null}
-      <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-muted-foreground max-sm:sr-only">Projects</h2><span aria-hidden className="flex-1 sm:hidden" />
+      <h2 className="sr-only">Projects</h2><span aria-hidden className="flex-1" />
       <Inbox items={p.attention} now={p.now} onOpen={p.onOpenItem} />
       <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} onSortRecent={p.onSortRecent} />
       {p.onFolder && (hasNativeBridge()
