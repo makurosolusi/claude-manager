@@ -9,15 +9,19 @@ import { join } from "node:path";
 // Fix: move HISTORY_OUTCOMES (and the HistoryOutcome type) to a browser-safe file.
 const ROOT = join(import.meta.dir, "..");
 
-test("the Browser page's web code bundles for a browser without node: imports", async () => {
-  const out = await Bun.build({
-    entrypoints: [join(ROOT, "src/web/pages/browser.page.tsx")],
-    target: "browser",
-    external: ["node:*"],
-    minify: false,
-  });
+/** The node: modules a browser bundle of `entry` still imports (static, side-effect or dynamic). */
+async function nodeImportsOf(entry: string): Promise<string[]> {
+  const out = await Bun.build({ entrypoints: [join(ROOT, entry)], target: "browser", external: ["node:*"], minify: false });
   expect(out.success).toBe(true);
   const text = (await Promise.all(out.outputs.map((o) => o.text()))).join("\n");
-  const nodeImports = [...text.matchAll(/from\s*"(node:[a-z/]+)"/g)].map((m) => m[1]);
-  expect([...new Set(nodeImports)]).toEqual([]);
+  return [...new Set([...text.matchAll(/(?:from|import|require)\s*\(?\s*"(node:[a-z/_]+)"/g)].map((m) => m[1]!))];
+}
+
+test("the Browser page's web code bundles for a browser without node: imports", async () => {
+  expect(await nodeImportsOf("src/web/pages/browser.page.tsx")).toEqual([]);
+});
+
+// Guard for the whole class: any value import from a server module anywhere in the dashboard blanks the page.
+test("the whole dashboard bundles for a browser without node: imports", async () => {
+  expect(await nodeImportsOf("src/web/main.tsx")).toEqual([]);
 });

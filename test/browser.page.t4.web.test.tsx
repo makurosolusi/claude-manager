@@ -48,7 +48,7 @@ describe("one status for a session (B04)", () => {
 describe("End session (B01)", () => {
   test("a tile has an End session button for an agent's browser and Close browser for your own", () => {
     const agent = renderToStaticMarkup(<BrowserTile session={session()} feed={null} staged={false} onOpen={noop} onEnd={noop} />);
-    expect(agent).toContain('aria-label="End session: coder&#x27;s browser"');
+    expect(agent).toContain('aria-label="End session: Otto&#x27;s browser"');
     expect(renderToStaticMarkup(<BrowserTile session={ownerSession()} feed={null} staged={false} onOpen={noop} onEnd={noop} />)).toContain('aria-label="Close browser: Your browser"');
     expect(renderToStaticMarkup(<BrowserTile session={session()} feed={null} staged={false} onOpen={noop} />)).not.toContain("End session");
     expect(endLabel(session())).toBe("End session");

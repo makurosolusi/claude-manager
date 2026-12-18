@@ -14,7 +14,10 @@ describe("needs-you on the Browser page", () => {
     expect(html).toContain("Needs you: a CAPTCHA on login");
     expect(html).toContain("Take over");
     expect(tile({ attention: "a CAPTCHA on login", control: "owner" })).not.toContain("Needs you: ");
-    expect(tile()).not.toContain("Take over");
+    const takeOvers = (html: string) => html.split(">Take over<").length - 1;
+    expect(takeOvers(html)).toBe(1); // the banner's, not a second one on the card
+    expect(takeOvers(tile())).toBe(1); // the card's own, without a needs-you
+    expect(takeOvers(tile({ control: "owner" }))).toBe(0); // already yours
   });
 
   test("the reason only while the agent waits for a take over", () => {

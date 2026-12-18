@@ -13,13 +13,13 @@ const noop = () => {};
 describe("tile", () => {
   test("shows agent, task, host and path, profile copy badge, status and last action", () => {
     const html = renderToStaticMarkup(<BrowserTile session={session({ clone: "admin-1", attention: "captcha" })} feed={null} staged={false} onOpen={noop} />);
-    expect(html).toContain("coder");
+    expect(html).toContain("Otto"); // the persona nickname of agent "coder" when no manager is listed
     expect(html).toContain("Check the invoice");
     expect(html).toContain("example.com/pay");
     expect(html).toContain("admin (copy)");
     expect(html).toContain("Needs you");
     expect(html).toContain("Last: click #pay");
-    expect(html).toContain("Open coder&#x27;s browser");
+    expect(html).toContain("Open Otto&#x27;s browser");
   });
 });
 
@@ -40,7 +40,7 @@ describe("owner tile", () => {
     expect(html).not.toContain("Take over");
   });
   test("an agent's tile says which agent started it", () => {
-    expect(renderToStaticMarkup(<BrowserTile session={session()} feed={null} staged={false} onOpen={noop} />)).toContain("Started by coder");
+    expect(renderToStaticMarkup(<BrowserTile session={session()} feed={null} staged={false} onOpen={noop} />)).toContain("Started by Otto");
   });
 });
 
