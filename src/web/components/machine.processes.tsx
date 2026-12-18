@@ -37,7 +37,7 @@ export function byManager(rows: readonly ProcRow[]): [string | null, ProcRow[]][
 
 const Metric = ({ children }: { children: ReactNode }) => <td className="hidden px-2 py-1.5 text-right text-xs tabular-nums text-muted-foreground sm:table-cell">{children}</td>;
 
-function Row({ p, onStop, busy, indent }: { p: ProcRow; onStop?: (p: ProcRow) => void; busy: boolean; indent?: boolean }) {
+function Row({ p, onStop, stopLabel, busy, indent }: { p: ProcRow; onStop?: (p: ProcRow) => void; stopLabel?: string; busy: boolean; indent?: boolean }) {
   return (
     <tr className="border-t align-middle">
       <td className={cn("min-w-0 py-1.5 pr-2", indent && "pl-10")}>
@@ -52,13 +52,13 @@ function Row({ p, onStop, busy, indent }: { p: ProcRow; onStop?: (p: ProcRow) =>
       <Metric>{fmtMb(p.rssMb)}</Metric>
       <Metric>{fmtDuration(p.ageSec * MS_PER_SEC)}</Metric>
       <td className="py-1.5 pl-2 text-right">
-        {onStop && <Button size="xs" variant="outline" disabled={busy} onClick={() => onStop(p)} className={TAP} aria-label={`Stop ${p.label}`}>Stop</Button>}
+        {onStop && <Button size="xs" variant="outline" disabled={busy} onClick={() => onStop(p)} className={TAP} aria-label={`Stop ${p.label}`}>{stopLabel ?? "Stop"}</Button>}
       </td>
     </tr>
   );
 }
 
-interface GroupProps { title: string; hint?: string; icon?: ReactNode; rows: ProcRow[]; action?: ReactNode; onStop?: (p: ProcRow) => void; busy: boolean; sort: ProcSort | null }
+interface GroupProps { title: string; hint?: string; icon?: ReactNode; rows: ProcRow[]; action?: ReactNode; onStop?: (p: ProcRow) => void; stopLabel?: string; busy: boolean; sort: ProcSort | null }
 
 function GroupHead({ title, hint, icon, action }: Pick<GroupProps, "title" | "hint" | "icon" | "action">) {
   return (
@@ -73,12 +73,12 @@ function GroupHead({ title, hint, icon, action }: Pick<GroupProps, "title" | "hi
   );
 }
 
-function Group({ rows, sort, onStop, busy, ...head }: GroupProps) {
+function Group({ rows, sort, onStop, stopLabel, busy, ...head }: GroupProps) {
   if (!rows.length) return null;
   return (
     <tbody>
       <GroupHead {...head} />
-      {sortProcs(rows, sort).map((p) => <Row key={p.pid} p={p} onStop={onStop} busy={busy} />)}
+      {sortProcs(rows, sort).map((p) => <Row key={p.pid} p={p} onStop={onStop} stopLabel={stopLabel} busy={busy} />)}
     </tbody>
   );
 }
@@ -133,10 +133,12 @@ interface Props {
   busy: boolean;
   onStop: (p: ProcRow) => void;
   onStopAll: (rows: ProcRow[]) => void;
+  /** Stop process on one of your sessions: the page reads its command line and asks first. */
+  onStopProcess?: (p: ProcRow) => void;
 }
 
 /** Process table: claude-manager, Managers (face per manager, workers indented), your sessions (protected), Leftovers (Stop), Zombies; CPU, memory and uptime sort. */
-export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll }: Props) {
+export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll, onStopProcess }: Props) {
   const [sort, setSort] = useState<ProcSort | null>(null);
   if (hidden) return <Panel title="Processes"><p className="text-sm text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
   if (!supported) return <Panel title="Processes"><EmptyState size="compact" icon={MonitorX} title="Not supported on Windows" line={PROCS_UNSUPPORTED} /></Panel>;
@@ -157,7 +159,8 @@ export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy
           </thead>
           <Group title="claude-manager" hint=" · host, dashboards, MCP" rows={g.cm} busy={busy} sort={sort} />
           <ManagerGroups rows={g.managers} sort={sort} busy={busy} />
-          <Group title="Protected: your terminal sessions" hint=" · never stopped here" icon={<span title="Sessions you opened yourself are never stopped from this page"><Lock aria-hidden className="size-3.5 text-muted-foreground" /></span>} rows={g.sessions} busy={busy} sort={sort} />
+          <Group title="Protected: your terminal sessions" hint=" · never stopped here in bulk" icon={<span title="Sessions you opened yourself are stopped one at a time, after you read the command"><Lock aria-hidden className="size-3.5 text-muted-foreground" /></span>} rows={g.sessions} busy={busy} sort={sort}
+            onStop={readOnly ? undefined : onStopProcess} stopLabel="Stop process" />
           <Group
             title="Leftovers" rows={g.leftovers} busy={busy} sort={sort} onStop={readOnly ? undefined : onStop}
             action={!readOnly && g.leftovers.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(g.leftovers)} className={TAP}>{stopAllLabel(g.leftovers)}</Button> : undefined}

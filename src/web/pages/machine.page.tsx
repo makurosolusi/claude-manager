@@ -22,6 +22,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { type Done, useCleanupFlow } from "@/lib/machine.flow.ts";
 import { SCAN_POLL_MS, SYSTEM_POLL_MS, emptyTrash, killProcs, killSummary, machineError, restoreBatch, restoreSummary, startScan, stopAllText, stopText, usePoll, type ProcsView } from "@/lib/machine.ts";
 import type { ProcRow } from "../../server/machine.types.ts";
+import { previewStop, stopOne, stopProcessText } from "@/lib/machine.stop.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 
 const SUBTITLE = "What Claude Code and claude-manager use on this computer. Cleanups go to a trash you can restore for 7 days.";
@@ -59,7 +60,14 @@ export function MachinePage() {
   };
   const clean = useCleanupFlow(act, (text) => setNotice({ tone: "danger", text }));
   const stop = (rows: ProcRow[], title: string, body: string) => setAsk({ title, body, label: "Stop", run: async () => { const s = killSummary(await killProcs(rows)); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
-  const confirmAsk = () => { const a = ask; setAsk(null); if (a) void act(a.run); };
+  // Stop process: read the command line first so the dialog names pid, command and start time; the server rechecks both on Stop.
+  const stopProcess = async (r: ProcRow) => {
+    try {
+      const look = await previewStop(r.pid);
+      setAsk({ title: `Stop process ${look.pid}?`, body: stopProcessText(look), label: "Stop process", run: async () => { const s = killSummary([await stopOne(look)]); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
+    } catch (e) { setNotice({ tone: "danger", text: machineError(e) }); }
+  };
+  const confirmAsk =() => { const a = ask; setAsk(null); if (a) void act(a.run); };
 
   return (
     <div className="flex flex-col gap-4">
@@ -68,7 +76,7 @@ export function MachinePage() {
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       <Async state={sys} what="system load" reload={bumpSys}>{(s) => <SystemPanel sys={s} />}</Async>
       <Async state={procs} what="processes" reload={bumpSys}>
-        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}
+        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} onStopProcess={(r) => void stopProcess(r)} />}
       </Async>
       <Async state={apps} what="apps" reload={bumpApps}>{(v) => <AppsPanel view={v} readOnly={readOnly} onChanged={bumpApps} />}</Async>
       <Async state={usage} what="disk use" reload={bumpUsage}>
