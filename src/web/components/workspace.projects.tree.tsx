@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { dropOnTag, TagDropOverlay } from "@/components/workspace.projects.tagdrop.tsx";
+import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
-import { SIDEBAR_ATTR } from "@/lib/workspace.sidebar.keys.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
 import { ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
@@ -28,7 +28,7 @@ interface Props {
   handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag" | "chatDrag">;
   /** The "Temporary & removed" group below the groups: open or folded, and the cleanup it offers (absent: folded, no button). */
   temp?: { open: boolean; onToggle: () => void; cleaning: boolean; onClean?: () => void };
-  /** Every tag of the document: while a project is dragged they show as drop cards beside the sidebar. */
+  /** Every tag of the document: while a project is dragged the Workspace board opens as their drop target. */
   tags?: readonly SidebarGroup[];
 }
 
@@ -160,8 +160,8 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
       })}
       {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} cleaning={temp.cleaning} onClean={temp.onClean} selected={selected} chatId={chatId} now={now} h={h} />}
       {editable && tags && drag?.kind === "project" && (
-        <TagDropOverlay groups={tags} anchor={tree.current?.closest<HTMLElement>(`[${SIDEBAR_ATTR}]`) ?? null} onCancel={end}
-          onDrop={(group) => { dropOnTag(apply, drag.id, group); end(); }} />
+        <WorkspaceBoard tags={tags} projects={model.flat} now={now} editable={editable} dragId={drag.id} onClose={end}
+          onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onPin={(project) => { dropOnPinned(apply, project); end(); }} />
       )}
     </ul>
   );

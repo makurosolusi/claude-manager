@@ -4,6 +4,8 @@ import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
 import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
+import { WorkspaceBoard } from "@/components/workspace.board.tsx";
+import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
@@ -84,6 +86,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const [removing, setRemoving] = useState<ProjectNode | null>(null);
   const [renamingProject, setRenamingProject] = useState<ProjectNode | null>(null);
   const [forgetting, setForgetting] = useState<ProjectNode | null>(null);
+  const [board, setBoard] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [patch, setPatch] = useState<Record<string, ManagerRecord>>({});
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -209,7 +212,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
-          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
+          onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
           onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
         <ProjectsFind value={q} onChange={setQ} />
         <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
@@ -229,6 +232,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           {(error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />}
         </div>
       </section>
+      {board && <WorkspaceBoard tags={doc.groups} projects={model.flat} now={now} selected={root?.id} editable={editable} onClose={() => setBoard(false)}
+        onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
       <div id={CHATS_PANEL_ID} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
