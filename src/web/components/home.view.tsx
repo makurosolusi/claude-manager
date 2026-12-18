@@ -92,7 +92,7 @@ export function HomeView(p: HomeProps) {
       {live.error && !down && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message.replace(/\.$/, "")}. <Button size="xs" variant="outline" onClick={live.reload}>Try again</Button></p>}
       {!live.connected && !live.error && <ReconnectBanner />}
       {(p.firstRun || (up && rows.length === 0 && terminal.length === 0)) && (
-        <EmptyState bot="manager" title="No managers yet" line="Start a chat: Max plans the work and hands it to the team." action={canWrite ? { label: "New chat", href: workspaceHref(undefined) } : undefined} />
+        <EmptyState bot="manager" title="No managers yet" line="Start a chat: a manager plans the work and hands it to the team." action={canWrite ? { label: "New chat", href: workspaceHref(undefined) } : undefined} />
       )}
       {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
       {live.loading && <ListSkeleton />}

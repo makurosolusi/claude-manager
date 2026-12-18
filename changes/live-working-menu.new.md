@@ -1,0 +1,1 @@
+The top-right "working" pill opens a live list of every project, manager and worker running now, each row a jump to its chat (Alt+Shift+W), and the sidebar shows live counts with a pulsing dot beside Workspace, Managers, Browser and Jobs; Home names managers by their call name. [Open Workspace](#/workspace)

@@ -36,13 +36,15 @@ export interface BotIdentityProps {
   from?: readonly PoolAgent[] | "preset" | "custom" | "external";
   /** Makes the name a link. */
   href?: string;
+  /** Shown in place of the persona nickname (a manager's call name). */
+  label?: string;
   className?: string;
 }
 
 /** A bot as people know it: face (with an optional presence ring), persona nickname and a muted role/project line. */
-export function BotIdentity({ name, line, size = "md", presence, manager, icon, from, href, className }: BotIdentityProps) {
+export function BotIdentity({ name, line, size = "md", presence, manager, icon, from, href, label, className }: BotIdentityProps) {
   const s = SIZE[size];
-  const nickname = botName(manager && name === "main" ? "manager" : name, from);
+  const nickname = label ?? botName(manager && name === "main" ? "manager" : name, from);
   const Name = href ? "a" : "span";
   return (
     <span className={cn("inline-flex min-w-0 items-center", s.gap, className)} data-bot={name}>
