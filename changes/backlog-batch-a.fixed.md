@@ -1,0 +1,1 @@
+A new chat now shows its first message as its title right away (cut at a word, when "Keep prompt text" is on); on the Browser page the live step list reads like History ("Clicked 'Sign in'" on "local app :5895/login"), and on a phone Tab stays inside an opened session. [Open Browser](#/browser)

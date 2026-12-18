@@ -7,6 +7,7 @@ import { HistoryFiltersBar } from "../src/web/components/browser.history.filters
 import { HistorySteps } from "../src/web/components/browser.history.steps.tsx";
 import { thumbUrl } from "../src/web/components/browser.history.timeline.tsx";
 import { withQuery } from "../src/web/lib/api.client.ts";
+import { trapTab } from "../src/web/lib/dialog.focus.ts";
 import { byIds, dayGroups, dayLabel, filterCount, HISTORY_PAGE, historyQuery, NO_FILTERS, projectNames } from "../src/web/lib/browser.history.view.ts";
 import { renderPage } from "../src/web/app.routes.tsx";
 import type { StepRow } from "../src/server/browser.steps.ts";
@@ -110,6 +111,28 @@ describe("detail", () => {
       if (had) Object.defineProperty(globalThis, "matchMedia", had);
       else delete (globalThis as { matchMedia?: unknown }).matchMedia;
     }
+  });
+
+  test("the sheet's focus trap: Tab past the last stop wraps to the first, Shift+Tab before the first to the last, focus outside comes back", () => {
+    // test-only stand-ins for the sheet and its buttons (no DOM in these tests)
+    const focused: string[] = [];
+    const stop = (name: string) => ({ name, focus: () => void focused.push(name) }) as unknown as HTMLElement;
+    const [back, pic, outside] = [stop("back"), stop("pic"), stop("row")];
+    const box = { querySelectorAll: () => [back, pic], contains: (el: unknown) => el === back || el === pic || el === box, focus: () => void focused.push("box") } as unknown as HTMLElement;
+    const press = (active: unknown, shiftKey = false, key = "Tab") => {
+      let prevented = false;
+      trapTab(box, { key, shiftKey, preventDefault: () => void (prevented = true) }, active as Element);
+      return prevented;
+    };
+    expect(press(pic)).toBe(true);
+    expect(press(back, true)).toBe(true);
+    expect(press(box, true)).toBe(true);
+    expect(press(outside)).toBe(true);
+    expect(focused).toEqual(["back", "pic", "pic", "back"]);
+    expect(press(back)).toBe(false);
+    expect(press(pic, true)).toBe(false);
+    expect(press(pic, false, "Enter")).toBe(false);
+    expect(focused).toHaveLength(4);
   });
 
   test("a completed session has no callout", () => {

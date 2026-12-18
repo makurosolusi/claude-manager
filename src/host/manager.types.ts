@@ -37,6 +37,8 @@ export interface RegistryDeps {
   /** The MCP server command; defaults to this binary (or the dev opt-in source run) with `mcp serve --manager <id>`. */
   mcpServer?: (id: string) => { command: string; args: string[] };
   log?: (line: string) => void;
+  /** "Keep prompt text" (`storePromptText`), read at each owner prompt that could title a chat; defaults to the config file. */
+  keepPromptText?: () => boolean;
   /** Locates a session's transcript file; defaults to `findTranscript`. */
   findTranscript?: (sessionId: string) => string | null;
   /** How long a leftover child of the previous host gets after SIGTERM before SIGKILL; defaults to `ORPHAN_TERM_WAIT_MS`. */

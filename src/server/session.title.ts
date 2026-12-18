@@ -9,11 +9,17 @@ const DEFAULT_ROLE = "main";
 /** Raw inputs of a row's title, as the sessions query returns them. */
 export interface TitleInputs { title: string | null; first_prompt: string | null; first_tool: string | null; main_agent: string | null; project_cwd: string | null }
 
-/** First prompt as one line: a command's sender mark and markup tags (slash-command wrappers, reminders) dropped, whitespace collapsed, capped at TITLE_CHARS characters. */
-export function promptLine(text: string | null): string {
+/**
+ * First prompt as one line: a command's sender mark and markup tags (slash-command wrappers, reminders) dropped, whitespace
+ * collapsed, capped at TITLE_CHARS characters. `atWord`: a longer one is cut at the last word that fits (one long word is still cut).
+ */
+export function promptLine(text: string | null, atWord = false): string {
   const line = titleText(text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   const chars = Array.from(line); // code points, so an emoji or other astral character is never split in half
-  return chars.length > TITLE_CHARS ? `${chars.slice(0, TITLE_CHARS - 1).join("").trimEnd()}…` : line;
+  if (chars.length <= TITLE_CHARS) return line;
+  const head = chars.slice(0, TITLE_CHARS - 1).join("");
+  const space = chars[TITLE_CHARS - 1] === " " ? head.length : head.lastIndexOf(" ");
+  return `${(atWord && space > 0 ? head.slice(0, space) : head).trimEnd()}…`;
 }
 
 /** Last folder of a project path ("web" for "/home/a/acme/web"). */

@@ -10,6 +10,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { failureText, placeLabel, stepLabel } from "@/lib/browser.labels.ts";
 import { driverOf } from "@/lib/browser.who.ts";
 import { cn } from "@/lib/cn.ts";
+import { trapTab } from "@/lib/dialog.focus.ts";
 import { fmtDuration, plural } from "@/lib/format.ts";
 
 /** Where one session's saved steps are read (src/server/browser.history.api.ts). */
@@ -41,8 +42,8 @@ export function FailureCallout({ step }: { step: FailedStep }) {
 const SHEET_QUERY = "not all and (min-width: 64rem)";
 
 /**
- * On a phone the detail is a modal dialog: focus moves into it when it opens, Esc closes it, and focus returns to the
- * row that opened it. Beside the list (desktop) it is a plain region and leaves focus alone.
+ * On a phone the detail is a modal dialog: focus moves into it when it opens, Tab stays inside it, Esc closes it, and
+ * focus returns to the row that opened it. Beside the list (desktop) it is a plain region and leaves focus alone.
  */
 function useSheet(onClose: () => void) {
   const ref = useRef<HTMLElement>(null);
@@ -53,7 +54,10 @@ function useSheet(onClose: () => void) {
     if (!sheet) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close.current();
+      else if (ref.current) trapTab(ref.current, e);
+    };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);

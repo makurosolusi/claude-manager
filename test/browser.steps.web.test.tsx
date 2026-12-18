@@ -26,8 +26,17 @@ describe("steps timeline", () => {
     expect(html).toContain("bg-tone-warning-bg");
     expect(html).toContain("bg-tone-danger-bg");
     expect(html).toContain("×2");
-    expect(html).toContain("refused · paused");
+    expect(html).toContain("Clicked — held: you had control");
     expect(html.indexOf('data-result="error"')).toBeLessThan(html.indexOf('data-result="denied"'));
+  });
+
+  test("each live step reads like History: what it did in words and the place, not the verb and raw target", () => {
+    const html = renderToStaticMarkup(<BrowserSteps rows={[row(0, { verb: "open", target: "127.0.0.1:5895/login", to: "127.0.0.1:5895/login" }), row(1, { arg: "Sign in", target: "127.0.0.1:5895/login" })]} />);
+    expect(html).toContain("Opened local app :5895/login");
+    expect(html).toContain("Clicked &#x27;Sign in&#x27;");
+    expect(html).toContain("on local app :5895/login");
+    expect(html).not.toContain("127.0.0.1");
+    expect(html).not.toMatch(/>click</);
   });
 
   test("no rows says so", () => {

@@ -44,11 +44,12 @@ describe("resolveChatTitle priority", () => {
     expect(resolveChatTitle(rec({ sessionName: `${auto}: Remotes redesign (fork)` }))).toEqual({ title: "Remotes redesign", rank: TITLE_RANK.sessionName });
   });
 
-  test("a hand-over brief is no prompt; a long prompt is cut to one line of 80 characters", () => {
+  test("a hand-over brief is no prompt; a long prompt is one line of at most 80 characters, cut at a word", () => {
     expect(resolveChatTitle(rec(), { firstPrompt: "You are now the manager of the nguirim project." }).rank).toBe(TITLE_RANK.fallback);
-    const t = resolveChatTitle(rec(), { firstPrompt: `line one\n${"x".repeat(200)}` }).title;
-    expect(Array.from(t)).toHaveLength(80);
-    expect(t).not.toContain("\n");
+    const t = resolveChatTitle(rec(), { firstPrompt: `line one\n${"word ".repeat(40)}` }).title;
+    expect(t).toBe(`line one ${"word ".repeat(13)}word…`);
+    expect(Array.from(t).length).toBeLessThanOrEqual(80);
+    expect(resolveChatTitle(rec(), { firstPrompt: "x".repeat(200) }).title).toBe(`${"x".repeat(79)}…`);
   });
 });
 

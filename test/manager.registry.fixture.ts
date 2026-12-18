@@ -21,6 +21,7 @@ export interface Opts {
   restoreDelayMs?: number;
   save?: (s: HostState) => void;
   timeouts?: Partial<ChatTimeouts>;
+  keepPromptText?: () => boolean;
 }
 
 export function setup(o: Opts = {}) {
@@ -34,7 +35,7 @@ export function setup(o: Opts = {}) {
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),
-    state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
+    state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null), ...(o.keepPromptText ? { keepPromptText: o.keepPromptText } : {}),
     restore: async (id) => {
       order.push(`restore ${id}`);
       if (o.restoreDelayMs) await Bun.sleep(o.restoreDelayMs);

@@ -54,6 +54,43 @@ describe("host chat titles", () => {
     expect(lines).toEqual([`manager ${SID}: title set from source rank 4, prompt title dropped (by dashboard)`]);
   });
 
+  // test-only: a first message longer than a title
+  const LONG = "Please look into why the invoice export drops the last row when the customer has more than fifty open invoices";
+
+  test("a new chat takes its first owner prompt as the title at once, cut at a word; a later prompt leaves it", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: projectIn(home.home), separate: true });
+    expect(one(s.reg, m.id).title).toBeUndefined();
+    await s.reg.send(m.id, "/model opus", crypto.randomUUID(), "owner");
+    expect(one(s.reg, m.id).title).toBeUndefined();
+    await s.reg.send(m.id, LONG, crypto.randomUUID(), "owner");
+    const t = one(s.reg, m.id);
+    expect(t).toMatchObject({ title: "Please look into why the invoice export drops the last row when the customer…", titleRank: TITLE_RANK.prompt });
+    expect(Array.from(t.title!).length).toBeLessThanOrEqual(80);
+    expect(s.events.some((e) => e.type === "status" && e.manager?.title === t.title)).toBe(true);
+    await s.reg.send(m.id, "and also the totals", crypto.randomUUID(), "owner");
+    expect(one(s.reg, m.id).title).toBe(t.title);
+  });
+
+  test("a start with a prompt is titled from it; a fallback title gives way, a better one stays", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: projectIn(home.home), separate: true, prompt: "fix the login form" });
+    expect(one(s.reg, m.id)).toMatchObject({ title: "fix the login form", titleRank: TITLE_RANK.prompt });
+    const kept = setup({ state: stateOf(rec(projectIn(home.home, "other"), { status: "waiting" })) });
+    await kept.reg.send(SID, "fix the login form", crypto.randomUUID(), "owner");
+    expect(one(kept.reg, SID).title).toBe("Invoice export bug");
+    const fallback = setup({ state: stateOf(rec(projectIn(home.home, "third"), { title: "third · Nov 28", titleRank: TITLE_RANK.fallback })) });
+    await fallback.reg.send(SID, "fix the login form", crypto.randomUUID(), "owner");
+    expect(one(fallback.reg, SID)).toMatchObject({ title: "fix the login form", titleRank: TITLE_RANK.prompt });
+  });
+
+  test("with Keep prompt text off a prompt never becomes the title", async () => {
+    const s = setup({ keepPromptText: () => false });
+    const m = await s.reg.start({ cwd: projectIn(home.home), separate: true, prompt: "secret customer payroll" });
+    await s.reg.send(m.id, "more payroll", crypto.randomUUID(), "owner");
+    expect(one(s.reg, m.id).title).toBeUndefined();
+  });
+
   test("a resume keeps the title", async () => {
     const s = setup({ state: stateOf(rec(projectIn(home.home))) });
     const m = await s.reg.resume(SID);

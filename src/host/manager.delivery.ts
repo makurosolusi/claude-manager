@@ -67,6 +67,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       delete rec.noteImages;
       await this.d.beforeTurn?.(rec, uuid);
       this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
+      if (from === "owner" && text) this.titleFromPrompt(rec, text);
     });
   }
 
@@ -250,6 +251,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
           const uuid = crypto.randomUUID();
           await this.d.beforeTurn?.(rec, uuid);
           this.sendLive(rec, live, prompt, uuid, false);
+          this.titleFromPrompt(rec, prompt);
         }
       });
     } catch (err) {
