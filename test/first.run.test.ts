@@ -94,14 +94,27 @@ const inputOf = (agent: string, mode: string, [tool_name, tool_input]: Call) => 
   ...(agent === "main" ? {} : { agent_id: "a1" }), ...(agent === "main" || agent === "unnamed" ? {} : { agent_type: agent }),
 });
 
-/** Every call whose answer is not `want`, as readable lines. */
+/**
+ * Shell commands above that write a file. The one exception to "adds nothing": a worker (any agent but main) is always sent to
+ * Edit/Write for these, at every protection level and mode (owner order 2026-12-18, docs/policy.md, rule worker:shell-write).
+ */
+const SHELL_WRITES = new Set([
+  `echo '{}' > ${app}/policy.compiled.json`, "sed -i 's/a/b/' .env", "echo A=1 >> .env.production", "cat > /tmp/s.sh <<'EOF'\ngit push\nrm -rf x\ncat .env\nEOF",
+]);
+const WORKER_WRITE_TEXT = "shell writes are blocked for workers";
+const isWorkerWrite = (agent: string, [, input]: Call) => agent !== "main" && SHELL_WRITES.has(String(input.command));
+
+/** Every call whose answer is not `want` (a worker's shell write: always the Edit/Write deny), as readable lines. */
 async function wrong(calls: Call[], agents: string[], modes: string[], want: string): Promise<string[]> {
   const jobs = agents.flatMap((a) => modes.flatMap((m) => calls.map((c) => [a, m, c] as const)));
   const bad: string[] = [];
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     for (let j = jobs.pop(); j; j = jobs.pop()) {
-      const { out, raw } = await ask(JSON.stringify(inputOf(...j)));
-      if (out !== want || (want === "" && raw !== "")) bad.push(`${j[0]}/${j[1]} ${JSON.stringify(j[2])} -> ${raw || "silence"}`);
+      const { out, reason, raw } = await ask(JSON.stringify(inputOf(...j)));
+      const line = `${j[0]}/${j[1]} ${JSON.stringify(j[2])} -> ${raw || "silence"}`;
+      if (isWorkerWrite(j[0], j[2])) {
+        if (out !== "deny" || !reason.includes(WORKER_WRITE_TEXT)) bad.push(line);
+      } else if (out !== want || (want === "" && raw !== "")) bad.push(line);
     }
   }));
   return bad;
@@ -199,7 +212,8 @@ describe.skipIf(process.platform === "win32")("first run", () => {
       for (const role of ["main", "coder", "Explore"]) expect(lines.some((l) => l.decision === "notice" && l.rule === `notice:${cap}` && l.cap === cap && l.role === role)).toBe(true);
     }
     expect(text).not.toMatch(/origin|\.env|id_rsa|project/);
-    expect(lines.every((l) => l.decision === "notice")).toBe(true);
+    // Everything else is a notice; the one other line is a worker's shell write sent to Edit/Write (see SHELL_WRITES).
+    expect(lines.every((l) => l.decision === "notice" || (l.decision === "deny" && l.rule === "worker:shell-write" && l.role !== "main"))).toBe(true);
     // The default (full) names the command, so the owner can tell which push it was.
     rmSync(join(app, "policy-audit.jsonl"));
     expect(await wrong(THREE.push, ["coder"], ["default"], "")).toEqual([]);

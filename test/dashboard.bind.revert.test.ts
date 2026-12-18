@@ -149,7 +149,7 @@ describe("watchPending", () => {
 describe("dashboard start failure while a change waits", () => {
   test("the port is taken: the old address is saved back and the command returns 75", async () => {
     const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("x") }); // ephemeral port that stays busy
-    const saved = { ...process.env };
+    const supervised = process.env[SUPERVISED_ENV];
     process.env[SUPERVISED_ENV] = "1";
     try {
       await applyConfig((c) => ({ ...c, dashboardHost: "127.0.0.1", dashboardPort: taken.port }));
@@ -159,7 +159,10 @@ describe("dashboard start failure while a change waits", () => {
       expect(readPending()?.result).toBe("reverted");
     } finally {
       taken.stop(true);
-      process.env = saved;
+      // In place: assigning a new object to process.env detaches it from the real environment for every later file in this
+      // process (a later `process.env.TZ = ...` then no longer changes the zone).
+      if (supervised === undefined) delete process.env[SUPERVISED_ENV];
+      else process.env[SUPERVISED_ENV] = supervised;
     }
   });
 });

@@ -13,6 +13,8 @@ const NAMED = /["'`/](Desktop|Documents|Downloads)["'`/]|Library\\?\/\(?(Contain
 
 const ALLOWED: Record<string, [number, string]> = {
   "src/storage/path.real.ts": [1, "the deny-list itself: paths under it are never looked up"],
+  "src/storage/path.areas.ts": [3, "folder names of the three TCC areas, compared lexically with a path: it never touches the disk"],
+  "src/commands/doctor.privacy.ts": [3, "display names of the three TCC areas in doctor lines; the folders are probed only by the host, and only with --privacy"],
   "src/server/workspace.folders.ts": [2, "quick places of the owner's folder picker: only the folder itself is resolved (TCC guards its contents), and only when the owner opens the picker"],
 };
 
