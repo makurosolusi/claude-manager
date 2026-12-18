@@ -225,10 +225,13 @@ describe("agent terminals", () => {
     expect((await s.json("terminal_run", { command: "echo free-$((1+1))" })).output).toContain("free-2");
   });
 
-  test("with no policy snapshot loaded nothing runs", async () => {
+  test("with no policy snapshot loaded the built-in baseline decides: owner-only commands refused, others run", async () => {
     const s = setup(null);
-    expect((await s.tool("terminal_run", { command: "git push" })).text).toContain("policy not loaded; nothing was run");
-    expect((await s.tool("terminal_run", { command: "echo free-$((1+1))" })).text).toContain("policy not loaded");
+    const owner = await s.tool("terminal_run", { command: "claude-manager telegram status" });
+    expect(owner.error).toBe(true);
+    expect(owner.text).toContain("this is the owner's alone");
+    expect(s.registry.list(s.project)).toEqual([]); // refused before a terminal was opened
+    expect((await s.json("terminal_run", { command: "echo free-$((1+1))" })).output).toContain("free-2");
   });
 });
 

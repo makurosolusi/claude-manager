@@ -14,7 +14,7 @@ import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { governorResult } from "../policy/worker.governor.ts";
 import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
-import { loadSnapshot } from "./hook.snapshot.blocks.ts";
+import { BASELINE_SNAPSHOT, loadSnapshot } from "./hook.snapshot.blocks.ts";
 import { readStdin } from "./hook.stdin.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
@@ -71,7 +71,8 @@ async function withEvents(input: HookInput, result: PolicyResult | null, note: s
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0, and any failure is silence:
  * Claude Code's own permission flow decides. With protection off nothing is printed at all (a cell the owner set and an
- * owner's worker stop aside); with it on a failure is also one stderr line.
+ * owner's worker stop aside); with it on a failure is also one stderr line. No readable snapshot decides against
+ * `BASELINE_SNAPSHOT` (protection off), so the always-on checks and audit notices still act, without stderr lines.
  */
 export async function runPreToolUse(): Promise<number> {
   const snap = loadSnapshot();
@@ -92,7 +93,7 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
   const flagged = attempt("browser guard", () => outOfBandResult(input));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
