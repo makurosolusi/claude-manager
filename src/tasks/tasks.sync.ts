@@ -76,6 +76,8 @@ async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRu
     if (withGit && e && r.endedAt !== null) {
       merged = true;
       for (const sha of e.commits) if (!(merged = await s.git.merged(t.cwd, sha))) break;
+      // Squash or rebase merges rewrite the commits: the task's branch (merged, or gone with its head in the base) still shows the merge.
+      if (!merged && t.branch) merged = await s.git.branchMerged(t.cwd, t.branch, e.commits.at(-1) ?? null);
       // The squash fallback only for a run with no commits of its own: a branch's own commits must be in the base (merged).
       if (!e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.endedAt);
     }

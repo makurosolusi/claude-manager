@@ -23,10 +23,6 @@ export const STATUS_LABEL: Readonly<Record<TaskStatus, string>> = { backlog: "Ba
 export const STATUS_TONE: Readonly<Record<TaskStatus, ToneKey>> = { backlog: "neutral", todo: "info", in_progress: "info", review: "warning", done: "success", blocked: "danger", cancelled: "neutral" };
 /** Board columns in order; Cancelled is a collapsed strip under them. */
 export const BOARD_COLUMNS: readonly TaskStatus[] = ["backlog", "todo", "in_progress", "review", "blocked", "done"];
-/** The Done column shows this many cards. */
-export const DONE_SHOWN = 50;
-/** The board reads one big page: the columns need the whole picture, the list pages with Load more. */
-export const BOARD_LIMIT = 200;
 
 /**
  * A poll's fresh first page merged into the rows on screen: page 1 is replaced, the rows "Load more" added past it are kept
@@ -37,12 +33,6 @@ export function mergeFirstPage(prev: readonly TaskListItem[], first: readonly Ta
   return [...first, ...prev.slice(limit).filter((t) => !ids.has(t.id))];
 }
 
-/** "Showing 200 of 340" when the board holds fewer tasks than the filters match (the counts ignore the status filter); else null. */
-export function showingNote(shown: number, counts: TaskCounts | undefined, statuses: readonly TaskStatus[]): string | null {
-  if (!counts) return null;
-  const total = (statuses.length ? statuses : TASK_STATUSES).reduce((n, s) => n + counts[s], 0);
-  return total > shown ? `Showing ${shown} of ${total} tasks. Narrow the filters or use the list to see the rest.` : null;
-}
 /** The Tasks summary line: "3 tasks · 1 blocked · review T-1" (cancelled tasks do not count; the review part names the first task waiting for a look). */
 export function tasksSummary(items: readonly Pick<Task, "id" | "status">[], counts: TaskCounts | undefined): string {
   const of = (s: TaskStatus) => counts?.[s] ?? items.filter((i) => i.status === s).length;

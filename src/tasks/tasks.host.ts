@@ -12,6 +12,7 @@ import { autoTaskFor } from "./tasks.link.ts";
 import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
 import { ownerHandlers } from "./tasks.owner.ts";
 import { writeOpenSnapshot } from "./tasks.open.ts";
+import { sweepMergedReview } from "./tasks.sweep.ts";
 import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type TasksHost } from "./tasks.sync.ts";
 import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
 import { DIGEST_OPEN_MAX, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
@@ -112,6 +113,7 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   };
   for (const m of managers) await step(`sync of manager ${m.id}`, async () => syncRuns(s, m, await syncMirror(s, m)));
   await step("removed managers", () => syncRemoved(s, new Set(managers.map((m) => m.id))));
+  await step("merged review sweep", async () => void (await sweepMergedReview(s)));
   await step("review check", () => syncReview(s));
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
