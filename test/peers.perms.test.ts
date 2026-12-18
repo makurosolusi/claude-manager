@@ -2,16 +2,16 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { callText, findText } from "../src/peers/peers.chat.actions.ts";
-import { callPeer, managerSender } from "../src/peers/peers.chat.ts";
+import { callPeer, managerSender, openAndSend } from "../src/peers/peers.chat.ts";
 import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.types.ts";
-import { getContact, setPerms } from "../src/peers/peers.contacts.ts";
-import { openPeersDb, peersDbPath } from "../src/peers/peers.db.ts";
+import { getContact, setBlocked, setPerms } from "../src/peers/peers.contacts.ts";
+import { addMissingColumns, openPeersDb, peersDbPath } from "../src/peers/peers.db.ts";
 import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts";
 import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
 import { peersTick } from "../src/peers/peers.host.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { effectivePerms, mayReach } from "../src/peers/peers.perms.ts";
+import { effectivePerms, mayReach, parsePerms } from "../src/peers/peers.perms.ts";
 import { newId, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
@@ -49,18 +49,44 @@ describe("effective perms", () => {
 
 const cols = (db: Database) => (db.query("PRAGMA table_info(contacts)").all() as { name: string }[]).map((c) => c.name);
 
+/** A device whose peers.db is the first release's: a contacts table without state, perms and via, holding one friend. */
+async function oldDevice(): Promise<Device> {
+  const dev = await makeDevice("old", "http://127.0.0.1:1", dirs);
+  dev.db.close();
+  const path = peersDbPath(dev.dir);
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
+  const old = new Database(path, { create: true });
+  old.exec(`CREATE TABLE contacts (device_id TEXT PRIMARY KEY, name TEXT NOT NULL, sign_pub TEXT NOT NULL, box_pub TEXT NOT NULL,
+    trust TEXT NOT NULL DEFAULT 'contact', blocked INTEGER NOT NULL DEFAULT 0, relay TEXT, dir_json TEXT, last_seen INTEGER)`);
+  old.run("INSERT INTO contacts (device_id, name, sign_pub, box_pub, trust) VALUES ('AAAAAAAAAAAAAAAA', 'budi', 's', 'b', 'contact')");
+  expect(cols(old)).not.toContain("state");
+  old.close();
+  return dev;
+}
+
 describe("migration", () => {
+  test("a second opener that read the columns before the first added them does not fail", async () => {
+    const dev = await oldDevice();
+    const first = openPeersDb(dev.dir); // the process that wins: adds state, perms and via
+    // The loser read table_info while the table was still old, then runs its ALTERs after the winner's: SQLite says "duplicate column name".
+    const stale = { query: (sql: string) => (sql.startsWith("PRAGMA table_info") ? { all: () => [{ name: "device_id" }] } : first.query(sql)), run: (sql: string) => first.run(sql) } as unknown as Database;
+    expect(() => first.run("ALTER TABLE contacts ADD COLUMN state TEXT")).toThrow(/duplicate column name/);
+    expect(() => addMissingColumns(stale)).not.toThrow();
+    for (const c of ["state", "perms", "via"]) expect(cols(first).filter((n) => n === c)).toHaveLength(1);
+    expect(getContact(first, "AAAAAAAAAAAAAAAA")).toMatchObject({ name: "budi", state: "active", perms: null });
+    first.close();
+  });
+
+  test("any other failure while adding a column still surfaces", async () => {
+    const dev = await oldDevice();
+    const db = new Database(peersDbPath(dev.dir));
+    const broken = { query: (sql: string) => db.query(sql), run: () => { throw new Error("disk I/O error"); } } as unknown as Database;
+    expect(() => addMissingColumns(broken)).toThrow("disk I/O error");
+    db.close();
+  });
+
   test("an old peers.db gets state, perms and via; opening it again changes nothing", async () => {
-    const dev = await makeDevice("old", "http://127.0.0.1:1", dirs);
-    dev.db.close();
-    const path = peersDbPath(dev.dir);
-    for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
-    const old = new Database(path, { create: true });
-    old.exec(`CREATE TABLE contacts (device_id TEXT PRIMARY KEY, name TEXT NOT NULL, sign_pub TEXT NOT NULL, box_pub TEXT NOT NULL,
-      trust TEXT NOT NULL DEFAULT 'contact', blocked INTEGER NOT NULL DEFAULT 0, relay TEXT, dir_json TEXT, last_seen INTEGER)`);
-    old.run("INSERT INTO contacts (device_id, name, sign_pub, box_pub, trust) VALUES ('AAAAAAAAAAAAAAAA', 'budi', 's', 'b', 'contact')");
-    expect(cols(old)).not.toContain("state");
-    old.close();
+    const dev = await oldDevice();
     const once = openPeersDb(dev.dir);
     expect(cols(once)).toEqual(expect.arrayContaining(["state", "perms", "via"]));
     expect(getContact(once, "AAAAAAAAAAAAAAAA")).toMatchObject({ name: "budi", trust: "contact", state: "active", perms: null, via: null });
@@ -101,6 +127,10 @@ async function owner() {
   expect(getContact(a.db, idB.deviceId)?.trust).toBe("contact");
   // The friend already holds alpha's full directory (an old answer, or handles learned elsewhere): only alpha's answers decide.
   cacheDirectory(b.db, idA.deviceId, buildDirectory(idA, A.managers, false));
+  // cacheDirectory stamps last_seen with "now". refreshDirectories treats a stamp at or after its own start as an answer it already has,
+  // so a refresh begun in the same millisecond (as it was, about 1 run in 2 of the whole peers set) returned at once, and findText read
+  // this old cache instead of alpha's answer. A directory learned earlier is what the setup means: stamp it a minute back.
+  b.db.query("UPDATE contacts SET last_seen = ? WHERE device_id = ?").run(Date.now() - 60_000, idA.deviceId);
   return { A, B, idA, idB, fromB: managerSender(idB, B.managers[0]!) };
 }
 
@@ -129,6 +159,37 @@ describe("a friend by default: chat only", () => {
     const s = await owner();
     const text = await pump(callText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000), s.A, s.B);
     expect(text).toContain("has not allowed calls to its managers");
+  });
+});
+
+describe("fail closed", () => {
+  test("a damaged perms value gives a friend nothing: no directory, no call, no wake", async () => {
+    expect(parsePerms("{bad")).toBeNull();
+    expect(mayReach({ ...friend, perms: parsePerms("{bad") }, "shop", "call")).toBe(false);
+    const s = await owner();
+    s.A.dev.db.query("UPDATE contacts SET perms = ? WHERE device_id = ?").run('{"directory": true, "call": tr', s.idB.deviceId); // cut off mid-write
+    expect(getContact(s.A.dev.db, s.idB.deviceId)).toMatchObject({ trust: "contact", perms: null });
+    expect(await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "shop", true, 5000), s.A, s.B)).toContain("No manager matches");
+    cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false));
+    expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: false, refused: true });
+    expect(await wakeFrom(s, "shop")).toEqual([]);
+  });
+
+  test("a blocked contact that sends real messages and calls reaches nothing; unblocked, the same send arrives", async () => {
+    const s = await owner();
+    setBlocked(s.A.dev.db, s.idB.deviceId, true);
+    const count = (table: string) => (s.A.dev.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+    const sent = await openAndSend(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, [`${s.idA.deviceId}/shop`], "wake up", "hello");
+    expect(sent.notes).toEqual([]); // the relay took it: only alpha's inbox refuses it
+    expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 400, 10), s.A, s.B)).card).toBeNull();
+    expect(await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "shop", true, 400), s.A, s.B)).toContain("did not answer");
+    for (const t of ["messages", "threads", "work"]) expect(count(t)).toBe(0);
+    expect(s.A.wakes).toEqual([]);
+
+    setBlocked(s.A.dev.db, s.idB.deviceId, false); // control: the same send, no block
+    await openAndSend(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, [`${s.idA.deviceId}/shop`], "wake up", "again");
+    await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 400, 10), s.A, s.B);
+    expect(count("messages")).toBeGreaterThan(0);
   });
 });
 
