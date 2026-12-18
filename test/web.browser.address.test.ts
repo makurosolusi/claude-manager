@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addressOf, GOOGLE_HOME, NAV_REFUSED } from "../src/web/lib/browser.address.ts";
+import { addressOf, GOOGLE_HOME, NAV_REFUSED, startPageOf } from "../src/web/lib/browser.address.ts";
 
 const q = (text: string) => `https://www.google.com/search?q=${encodeURIComponent(text)}`;
 
@@ -39,6 +39,13 @@ describe("addressOf", () => {
     expect(addressOf("file:///etc/passwd")).toEqual({ error: NAV_REFUSED });
     expect(addressOf("data:text/html,hi")).toEqual({ error: NAV_REFUSED });
     expect(addressOf("note: buy milk")).toEqual({ url: q("note: buy milk") });
+  });
+
+  test("an emptied start page still opens Google", () => {
+    expect(startPageOf("")).toBe(GOOGLE_HOME);
+    expect(startPageOf("   ")).toBe(GOOGLE_HOME);
+    expect(startPageOf("cats")).toBe(q("cats"));
+    expect(startPageOf("javascript:x")).toBe("javascript:x");
   });
 
   test("an empty box is an error", () => {

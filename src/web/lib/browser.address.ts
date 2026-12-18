@@ -27,6 +27,13 @@ function looksLikeHost(host: string): boolean {
   return host.includes(".") || host.toLowerCase() === "localhost" || host.startsWith("[");
 }
 
+/** The page a new browser opens: what was typed (a refused address goes as typed, the server says why), or Google when the field is empty. */
+export function startPageOf(text: string): string {
+  if (!text.trim()) return GOOGLE_HOME;
+  const a = addressOf(text);
+  return "url" in a ? a.url : text;
+}
+
 /**
  * What the owner typed in an address box: a URL to open, or why it cannot be sent.
  * http(s) URLs pass unchanged; a bare host gets a scheme (http for local and private hosts, https otherwise);

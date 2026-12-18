@@ -4,7 +4,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { defaultProfile, readLastProfile, readRecentUrls, rememberStart } from "@/lib/browser.recent.ts";
-import { addressOf, GOOGLE_HOME } from "@/lib/browser.address.ts";
+import { GOOGLE_HOME, startPageOf } from "@/lib/browser.address.ts";
 import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
 
 /** What starting does, in one line. */
@@ -45,8 +45,7 @@ export function NewBrowserDialog({ open, profiles, loginTo, busy, error, onStart
   const profile = loginTo ?? (picked === NEW_PROFILE ? name.trim() : picked);
   const start = () => {
     if (!profile) return;
-    const a = addressOf(url);
-    const page = "url" in a ? a.url : url; // a refused address goes as typed; the server says why
+    const page = startPageOf(url);
     rememberStart(profile, page);
     onStart(openRequest(profile, page, loginTo !== null));
   };
