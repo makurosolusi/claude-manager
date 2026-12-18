@@ -1,0 +1,58 @@
+// Draws the annotated screenshot on a canvas and encodes it as a PNG that fits the attachment limit.
+
+import { arrowHead, cropOf, fitSize, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
+import { pixelate } from "@/lib/screenshot.pixelate.ts";
+
+export type Source = CanvasImageSource & { width: number; height: number };
+
+const MAX_SHRINKS = 6;
+
+/** Text size that scales with the image like the stroke does. */
+const fontFor = (w: number, h: number) => strokeFor(w, h) * 6;
+
+function path(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.stroke();
+}
+
+/** Paints the image, then every shape in order (blur reads what is already painted). Crop is not painted: it is applied on export. */
+export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readonly Shape[]): void {
+  const { width: w, height: h } = ctx.canvas;
+  const lw = strokeFor(w, h);
+  ctx.drawImage(src, 0, 0, w, h);
+  ctx.lineWidth = lw;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const s of shapes) {
+    if (s.kind === "crop") continue;
+    if (s.kind === "blur") { const r = s.rect; const img = ctx.getImageData(r.x, r.y, r.w, r.h); pixelate(img, { x: 0, y: 0, w: r.w, h: r.h }); ctx.putImageData(img, r.x, r.y); continue; }
+    ctx.strokeStyle = ctx.fillStyle = s.color;
+    if (s.kind === "box") ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
+    else if (s.kind === "pen") path(ctx, s.points);
+    else if (s.kind === "arrow") { path(ctx, [s.from, s.to]); const [a, b] = arrowHead(s.from, s.to, lw * 5); path(ctx, [a, s.to, b]); }
+    else { ctx.font = `600 ${fontFor(w, h)}px system-ui, sans-serif`; ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
+  }
+}
+
+const toBlob = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("PNG encoding failed"))), "image/png"));
+
+/** Annotated, cropped PNG; scaled down in steps until it is at most `maxBytes`. */
+export async function exportPng(src: Source, shapes: readonly Shape[], maxBytes: number): Promise<Blob> {
+  const full = document.createElement("canvas");
+  full.width = src.width; full.height = src.height;
+  const fctx = full.getContext("2d");
+  if (!fctx) throw new Error("Canvas is not available");
+  paint(fctx, src, shapes);
+  const crop: Rect = cropOf(shapes) ?? { x: 0, y: 0, w: src.width, h: src.height };
+  let { w, h } = fitSize(crop.w, crop.h);
+  for (let i = 0; ; i++) {
+    const out = document.createElement("canvas");
+    out.width = w; out.height = h;
+    out.getContext("2d")?.drawImage(full, crop.x, crop.y, crop.w, crop.h, 0, 0, w, h);
+    const blob = await toBlob(out);
+    const k = shrinkFactor(blob.size, maxBytes);
+    if (k === 1 || i >= MAX_SHRINKS) { if (k !== 1) throw new Error(`Screenshot is still over the size limit after ${MAX_SHRINKS} downscales`); return blob; }
+    w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+  }
+}
