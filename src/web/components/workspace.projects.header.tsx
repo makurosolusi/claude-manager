@@ -1,4 +1,4 @@
-import { Bell, ChevronsLeft, FolderOpen, FolderPlus, ListFilter, Tags } from "lucide-react";
+import { Bell, ChevronsLeft, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
@@ -106,6 +106,7 @@ export interface HeaderProps {
   /** Project ids the owner removed from the Workspace, listed under the filter menu with Restore. */ removed?: string[]; onRestore?: (id: string) => void;
   onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onOpenItem: (a: AttentionItem) => void;
   /** "Sort by recent activity": writes the current activity order as the manual order, once. */ onSortRecent?: () => void;
+  /** Opens the Workspace board in browse mode (absent: no button). */ onBoard?: () => void;
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
 }
 
@@ -123,6 +124,7 @@ export function ProjectsHeader(p: HeaderProps) {
         ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">Open folder…</span></OpenFolderButton>
         : <Tooltip side="bottom" content={tip("Open folder…", "⌘O")}><button type="button" aria-label="Open folder…" aria-keyshortcuts="Meta+O" onClick={() => { p.onNavigate(); p.onFolder!("open"); }} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /></button></Tooltip>)}
       {p.onFolder && <Tooltip side="bottom" content="New project…"><button type="button" aria-label="New project…" onClick={() => { p.onNavigate(); p.onFolder!("new"); }} className={ICON_BTN}><FolderPlus aria-hidden className="size-4" /></button></Tooltip>}
+      {p.onBoard && <Tooltip side="bottom" content="Workspace board"><button type="button" aria-label="Workspace board" onClick={p.onBoard} className={ICON_BTN}><LayoutGrid aria-hidden className="size-4" /></button></Tooltip>}
       {p.editable && <Tooltip side="bottom" content="New group"><button type="button" aria-label="New group" onClick={p.onNewGroup} className={ICON_BTN}><Tags aria-hidden className="size-4" /></button></Tooltip>}
     </div>
   );
