@@ -8,14 +8,16 @@ import { ensureIdentity } from "../peers/peers.identity.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { getThread, listThreads, readThread } from "../peers/peers.thread.ts";
 import { callerOfRequest } from "./access.guard.ts";
+import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { applyPeers } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
-import { checkRead, checkWrite } from "./write.guard.ts";
+import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // /api/peers: the owner's Contacts page (linked devices, their projects and managers, threads). Every route is the owner's
-// dashboard session alone: this computer only, and an agent holding a page token is refused. Everything another device
+// dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
+// unlink or hide while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, untrusted }        GET /api/peers/threads         { threads }
 //   GET  /api/peers/threads/:id      { thread, messages, untrusted }
@@ -35,10 +37,20 @@ export const peersApiDeps: { ctx: () => PeersCtx; managers: () => LocalManager[]
 const isWrite = (method: string, p: string): boolean => method === "POST" && ROUTE.exec(trim(p))?.[3] !== undefined;
 const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
-/** Refuses a request that is not the owner's own page on this computer, or that comes from an agent. */
-export function refusePeers(req: Request, port: number): Response | null {
-  if (!isLocal(req, new URL(req.url), port)) return Response.json({ error: "Manage contacts on the computer that runs claude-manager", code: "local-only" }, { status: HTTP.forbidden });
+/** Whether a paired phone may also invite, join, block, unblock, unlink and hide. The owner has not decided yet: flip this one line to allow it. */
+export const PHONE_MAY_MANAGE = false;
+/** The verbs that change who is linked or what is shared: this computer and the owner's ssh tunnel only, unless PHONE_MAY_MANAGE. */
+const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide"];
+
+/**
+ * Refuses a request that is not the owner's: this computer, a registered ssh tunnel, or a paired device (its cm_device cookie), and never an agent.
+ * `verb` is the POST verb, if any: a paired device may not use MANAGE_VERBS while PHONE_MAY_MANAGE is false (403 "phone_not_allowed").
+ */
+export function refusePeers(req: Request, port: number, verb?: string): Response | null {
   if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the contacts page: ask the owner");
+  if (isLocal(req, new URL(req.url), port) || isTunnelRequest(req)) return null;
+  if (!deviceOf(req)) return Response.json({ error: "Manage contacts on the computer that runs claude-manager", code: "local-only" }, { status: HTTP.forbidden });
+  if (!PHONE_MAY_MANAGE && verb !== undefined && MANAGE_VERBS.includes(verb)) return Response.json({ error: "Inviting and unlinking work on your computer for now.", code: "phone_not_allowed" }, { status: HTTP.forbidden });
   return null;
 }
 
@@ -117,9 +129,9 @@ export const peersModule: ApiModule = {
   async write(req, _db, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
     if (!checked.ok) return checked.res;
-    const refused = refusePeers(req, port);
-    if (refused) return refused;
     const verb = ROUTE.exec(trim(pathname))?.[3];
+    const refused = refusePeers(req, port, verb);
+    if (refused) return refused;
     if (!verb || !(PEERS_VERBS as readonly string[]).includes(verb)) return fail(HTTP.notFound, "not found");
     return withPeers(`POST ${PEERS_ROOT}/${verb}`, (ctx, db) => applyPeers(ctx, db, verb, obj(checked.body), peersApiDeps.managers()));
   },
