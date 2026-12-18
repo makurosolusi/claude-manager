@@ -16,6 +16,7 @@ import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
 import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
@@ -137,6 +138,7 @@ function Managers({ config, write }: SectionProps) {
         <ConfigRows entries={entriesOf("managers", "Notifications")} config={config} write={write} />
       </SettingGroup>
       <SoundsSettings write={write} />
+      <CopyOnSelectSetting />
       <SettingGroup title="Telegram">
         <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
       </SettingGroup>
