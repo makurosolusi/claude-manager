@@ -4,7 +4,10 @@ import { writablePath } from "../claude/claude.paths.ts";
 import { applyEnv, parseEnvPatch } from "../claude/env.write.ts";
 import { knownProjects, projectParam } from "../claude/claude.projects.ts";
 import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
-import { assertWritableKey, ownedKeys, settingPath, validateKeyValue } from "../claude/settings.keys.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { callerOfRequest } from "./access.guard.ts";
+import { AGENT_SAFE_KEYS, assertWritableKey, ownedKeys, settingPath, validateKeyValue } from "../claude/settings.keys.ts";
 import { deleteAt, setAt } from "../claude/settings.path.ts";
 import { managedKeysOf, type ReadOpts, readSettingsView, readSources, writableEtags } from "../claude/settings.read.ts";
 import { patchSettingsFile } from "../claude/settings.write.ts";
@@ -47,11 +50,12 @@ async function hooksView(project: ClaudeProject | null, opts: ReadOpts): Promise
   return { hooks: listHooks(sources, manifest), etags: writableEtags(sources, project?.root ?? null) };
 }
 
-async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts): Promise<Response> {
+async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts, caller: Caller | undefined): Promise<Response> {
   if (!isObj(body)) throw bad("body must be a JSON object");
   const { scope, path } = scopePath(body.scope, project);
   validateKeyValue(body.key, body.value);
   const key = body.key;
+  if (!AGENT_SAFE_KEYS.has(key)) ownerOnly(caller, `change the Claude setting ${key} (agents may set: ${[...AGENT_SAFE_KEYS].join(", ")})`);
   if (body.value === undefined) throw bad("value: expected a value, or null to delete the key");
   const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
   assertWritableKey(scope, key, managedKeysOf(sources), ownedKeys(manifest, path));
@@ -124,7 +128,7 @@ export function makeClaudeSettingsModule(opts: ReadOpts = {}): ApiModule {
       try {
         const project = projectParam(db, new URL(req.url));
         if (req.method === "PATCH" && trim(pathname) === ENV_PATH) return await patchEnv(checked.body, ifMatch, project, opts);
-        if (req.method === "PATCH") return await patchSettings(checked.body, ifMatch, project, opts);
+        if (req.method === "PATCH") return await patchSettings(checked.body, ifMatch, project, opts, callerOfRequest(req));
         return await deleteHook(req, ifMatch, project, opts);
       } catch (err) {
         return errorResponse(err, `${req.method} ${trim(pathname)}`);

@@ -7,7 +7,8 @@ import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import type { SettingsView } from "../src/server/claude.types.ts";
 import { controlFor, draftError, draftOf, specFor, valueOf } from "../src/web/lib/claude.setting.control.ts";
 import { SETTINGS_CATALOG, defaultLine } from "../src/web/lib/claude.settings.catalog.ts";
-import { get, makeProject, put, write } from "./claude.fixture.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { BASE, get, makeProject, PORT, put, RW, TOKEN, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome(); // a temp HOME: the real ~/.claude/settings.json is never touched
@@ -65,6 +66,31 @@ describe("control choice per type", () => {
     expect(draftError({ type: "json" }, "{bad")).toContain("Not valid JSON");
     expect(draftError({ type: "int", min: 1, max: 9 }, "12")).toContain("1 to 9");
     expect(draftError({ type: "int", min: 1, max: 9 }, "4")).toBeNull();
+  });
+});
+
+describe("agent callers", () => {
+  const agent = { agent: true, id: "s-1", by: "manager:s-1" };
+  const asAgent = (body: unknown, tag: string) => {
+    const db = makeProject(ctx.home).db;
+    const url = new URL(`${BASE}/api/claude/settings`);
+    const req = new Request(url, { method: "PATCH", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": tag }, body: JSON.stringify(body) });
+    markActor(req, agent.by, agent);
+    return mod().write!(req, db, url.pathname, RW, PORT);
+  };
+
+  test("an agent is refused permissions, sandbox, plugins and free JSON keys; it may still set model; the owner may set all", async () => {
+    const path = put(userPath(), {});
+    for (const [key, value] of [["permissions.defaultMode", "bypassPermissions"], ["sandbox.enabled", false], ["enabledPlugins.x@y", true], ["custom.thing", 1], ["skipDangerousModePermissionPrompt", true]] as [string, unknown][]) {
+      const res = await asAgent({ scope: "user", key, value }, etag(path));
+      expect({ key, status: res.status }).toEqual({ key, status: 409 });
+      expect(((await res.json()) as { error: string }).error).toContain("Only the owner");
+    }
+    expect(onDisk()).toEqual({});
+    expect((await asAgent({ scope: "user", key: "model", value: "opus" }, etag(path))).status).toBe(200);
+    expect(onDisk()).toEqual({ model: "opus" });
+    expect((await patch({ scope: "user", key: "permissions.defaultMode", value: "acceptEdits" }, etag(path))).status).toBe(200);
+    expect((await patch({ scope: "user", key: "custom.thing", value: 1 }, etag(path))).status).toBe(200);
   });
 });
 

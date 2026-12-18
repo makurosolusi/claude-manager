@@ -37,6 +37,16 @@ export const EDITABLE_KEYS: Readonly<Record<string, EditableKind>> = Object.from
   Object.entries(SETTING_SPECS).flatMap(([key, spec]) => { const kind = kindOfSpec(spec); return kind ? [[key, kind]] : []; }),
 );
 
+/**
+ * The only keys an agent may write (the dashboard owner may write every editable key): cosmetic and preference keys.
+ * Permissions, sandbox, plugins, env, hooks, model routing, auth, network and free JSON keys stay the owner's, since an
+ * agent that could set them could grant itself rights.
+ */
+export const AGENT_SAFE_KEYS: ReadonlySet<string> = new Set([
+  "model", "effortLevel", "outputStyle", "language", "alwaysThinkingEnabled", "spinnerTipsEnabled", "autoMemoryEnabled",
+  "respectGitignore", "prefersReducedMotion", "cleanupPeriodDays", "theme",
+]);
+
 /** Path inside the settings object that `key` points at (`enabledPlugins.<id>` keeps a dotted id whole). */
 export const settingPath = (key: string): string[] => (key.startsWith(PLUGIN_PREFIX) ? ["enabledPlugins", key.slice(PLUGIN_PREFIX.length)] : key.split("."));
 
