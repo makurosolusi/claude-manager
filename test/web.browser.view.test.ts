@@ -78,7 +78,7 @@ describe("tile text", () => {
 describe("profiles", () => {
   test("delete is refused while a session or a hold uses the profile, with the reason", () => {
     expect(deleteBlock(profile(), [])).toBeNull();
-    expect(deleteBlock(profile(), [session()])).toBe("In use by coder. End that session on the Live tab first.");
+    expect(deleteBlock(profile(), [session()])).toBe("In use by Otto. End that session on the Live tab first.");
     expect(deleteBlock(profile(), [session()])).not.toContain("b-ab12cd34-1"); // no raw session id
     expect(deleteBlock(profile({ heldBy: "ab12cd34" }), [])).toContain("In use by ab12cd34");
     expect(deleteBlock(profile({ name: "other" }), [session()])).toBeNull();

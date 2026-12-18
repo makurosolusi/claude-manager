@@ -19,7 +19,7 @@ export interface BrowserDriver {
   id: string | null;
 }
 
-type ManagerFields = Pick<ManagerRow, "id" | "callName" | "agent" | "animal" | "cwd">;
+export type ManagerFields = Pick<ManagerRow, "id" | "callName" | "agent" | "animal" | "cwd">;
 
 /** The manager behind `by` (or a live session's `chat`) among `managers`; `agent` is the row's agent, used for the persona fallback. */
 export function driverOf(by: string | null | undefined, managers: readonly ManagerFields[], agent: string): BrowserDriver {

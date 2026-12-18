@@ -4,10 +4,12 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Empty } from "@/components/claude.ui.tsx";
 import { deleteBlock, lastLoginText, type BrowserSession } from "@/lib/browser.view.ts";
+import type { ManagerFields } from "@/lib/browser.who.ts";
 
 export interface BrowserProfilesProps {
   profiles: ProfileInfo[];
   sessions: readonly BrowserSession[];
+  managers: readonly ManagerFields[];
   now: number;
   busy: boolean;
   onLogin: (name: string) => void;
@@ -15,7 +17,7 @@ export interface BrowserProfilesProps {
 }
 
 /** Named profiles: when each was last logged into by hand, log in (a New browser on that profile, then Done), delete (refused, with the reason, while a session uses it). */
-export function BrowserProfiles({ profiles, sessions, now, busy, onLogin, onDelete }: BrowserProfilesProps) {
+export function BrowserProfiles({ profiles, sessions, managers, now, busy, onLogin, onDelete }: BrowserProfilesProps) {
   return (
     <Panel title="Profiles" count={profiles.length}>
       {profiles.length === 0
@@ -23,7 +25,7 @@ export function BrowserProfiles({ profiles, sessions, now, busy, onLogin, onDele
         : (
           <ul className="flex flex-col divide-y">
             {profiles.map((p) => {
-              const block = deleteBlock(p, sessions);
+              const block = deleteBlock(p, sessions, managers);
               return (
                 <li key={p.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                   <div className="flex min-w-0 flex-1 flex-col">
