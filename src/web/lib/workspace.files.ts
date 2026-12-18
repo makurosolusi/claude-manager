@@ -9,6 +9,7 @@ export interface TextFile { path: string; text: string; etag: string; size: numb
 export interface SaveResult { path: string; etag: string; size: number; tracked: boolean }
 export type FileOp =
   | { op: "mkdir" | "create"; path: string; text?: string }
+  | { op: "copy"; from: string; /** Folder to copy into ("" = project folder); the server picks a free name. */ dir: string }
   | { op: "rename"; from: string; to: string }
   | { op: "delete"; path: string; confirm?: true };
 

@@ -1,0 +1,1 @@
+**Richer Files menu.** Right-click a file or folder to create a new file or folder right there, copy, paste and duplicate, copy its full or relative path, open images and PDFs in a browser tab, or reveal it in Finder. [Open Workspace](#/workspace)

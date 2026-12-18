@@ -1,6 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AtSign, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FilePlus, FolderPlus, Info, ListCollapse, Pencil, RefreshCw, Search, Trash2, TriangleAlert, Upload, X } from "lucide-react";
-import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
+import { Fragment, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { ChevronRight, Ellipsis, FilePlus, FolderPlus, ListCollapse, RefreshCw, Search, TriangleAlert, Upload, X } from "lucide-react";
+import { ContextMenu } from "@/components/workspace.context.menu.tsx";
+import { useTreeClip } from "@/components/workspace.tree.clip.ts";
+import { NewItemRow, useInlineCreate } from "@/components/workspace.tree.create.tsx";
+import { menuItemsFor } from "@/components/workspace.tree.menu.tsx";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
+import { absolutePathOf, copyTargets, relativePathOf, targetDirOf } from "@/lib/workspace.files.menu.ts";
+import { hostOpenItem, openInBrowser } from "@/lib/workspace.files.view.ts";
+import { useIgnored } from "@/lib/workspace.tree.ignored.ts";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { InfoPanel } from "@/components/files.info.panel.tsx";
 import { DownloadingCell, SizeCell, SortButton, useSortedDirs } from "@/components/files.tree.cells.tsx";
@@ -12,9 +19,9 @@ import { SelectionBar, useTreeSelection } from "@/components/workspace.tree.sele
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { makeDragOut } from "@/lib/workspace.drag.out.ts";
 import { useDownloading } from "@/lib/workspace.downloading.ts";
-import { parentOf, readText, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
+import { whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import type { Mention } from "@/lib/workspace.mention.ts";
-import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, useTreeState, type Row } from "@/lib/workspace.tree.ts";
+import { filterRows, flatten, useTreeState, type Row } from "@/lib/workspace.tree.ts";
 
 const FOCUS = "focus-ring-inset";
 const keyOf = (r: Row) => (r.type === "item" ? r.item.path : r.key);
@@ -33,21 +40,6 @@ interface Props {
   onDeleted: (path: string) => void;
   /** A short "done" message for the panel toast. */
   onToast: (text: string) => void;
-}
-
-/** Folder names to mute: the fixed list plus the plain names in the project's `.gitignore`. `present` is whether the root listing
- *  has one (no request, so no 404 in the console, when it does not; a file past the first page is not read). */
-function useIgnored(root: string, present: boolean): ReadonlySet<string> {
-  const [names, setNames] = useState<ReadonlySet<string>>(DEFAULT_IGNORED);
-  useEffect(() => {
-    let alive = true;
-    setNames(DEFAULT_IGNORED);
-    if (!present) return;
-    // An unreadable file leaves the fixed list; the tree works the same either way.
-    readText(root, ".gitignore").then((f) => alive && setNames(new Set([...DEFAULT_IGNORED, ...parseIgnore(f.text)])), () => alive && setNames(DEFAULT_IGNORED));
-    return () => { alive = false; };
-  }, [root, present]);
-  return names;
 }
 
 /** The Files tab: icon toolbar and filter, a lazy tree (arrows, Enter, F2, Delete, Shift+F10 menu), row kebab and right-click menu, drag-and-drop upload,
@@ -79,7 +71,13 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const ops = useTreeOps({ root, refresh: (d) => tree.load(d), expand: tree.expand, onOpenFile, onRenamed: (from, to) => { sel.clear(); onRenamed(from, to); }, onDeleted: (p) => { sel.prune(p); onDeleted(p); } });
   const downloads = useDownloading(root, ops.say);
   /** Folder that new things go into: the focused folder, the focused file's folder, else the project root. */
-  const targetDir = activeItem ? (activeItem.kind === "dir" ? activeItem.path : parentOf(activeItem.path)) : "";
+  const targetDir = targetDirOf(activeItem);
+  const { local } = useDashboardPlace();
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const create = useInlineCreate({ root, refresh: (d) => tree.load(d), expand: tree.expand, onOpenFile, say: ops.say });
+  const clip = useTreeClip({ root, refresh: (d) => tree.load(d), expand: tree.expand, say: ops.say, toast: onToast });
+  const copyText = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => onToast(done), (e: unknown) => ops.say(`Could not copy: ${whyFailed(e)}`));
+  const reportFailure = (reason: string | null) => { if (reason) ops.say(reason); };
   const focusRow = (key: string) => requestAnimationFrame(() => document.getElementById(`${uid}-${key}`)?.focus());
   const move = (r: Row | undefined) => { if (r) { setFocus(keyOf(r)); focusRow(keyOf(r)); } };
   const activate = (r: Row) => {
@@ -97,6 +95,13 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     if (!active || sel.onKey(e)) return;
     const item = active.type === "item" ? active : undefined;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "i" && item && item.item.kind !== "blocked") { e.preventDefault(); setInfoPath(item.item.path); return; }
+    if ((e.metaKey || e.ctrlKey) && (e.code === "KeyC" || e.code === "KeyV") && (!item || item.item.kind !== "blocked")) {
+      // Copy Path (⌘⌥C) and Copy Relative Path (⌘⌥⇧C) use e.code: with Option held a Mac's e.key is "ç".
+      const copyKey = e.code === "KeyC";
+      if (copyKey && e.altKey && item) { e.preventDefault(); void (e.shiftKey ? copyText(relativePathOf(item.item), "Copied relative path") : copyText(absolutePathOf(root, item.item.path), "Copied path")); return; }
+      if (copyKey && !e.altKey && !e.shiftKey && item) { e.preventDefault(); clip.copy(copyTargets(item.item, sel.selected)); return; }
+      if (!copyKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void clip.paste(targetDir); return; }
+    }
     if (e.altKey || e.ctrlKey || (e.metaKey && e.key !== "Backspace")) return;
     const i = rows.indexOf(active);
     const handled = (fn: () => void) => { e.preventDefault(); fn(); };
@@ -139,21 +144,16 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     };
   };
 
-  const menuItems = (item: TreeItem): MenuItem[] => {
-    const mentionPath = item.kind === "dir" ? `${item.path}/` : item.path;
-    const copy = () => navigator.clipboard.writeText(item.path).then(() => onToast("Copied path"), (e: unknown) => ops.say(`Could not copy the path: ${whyFailed(e)}`));
-    return [
-      item.kind === "file"
-        ? { id: "open", label: "Open", icon: <ExternalLink />, onSelect: () => onOpenFile(item.path) }
-        : { id: "open", label: tree.open.has(item.path) ? "Collapse" : "Expand", icon: <ChevronRight />, onSelect: () => tree.expand(item.path, !tree.open.has(item.path)) },
-      { id: "mention", label: "Mention in chat", icon: <AtSign />, onSelect: () => onMention(mentionPath) },
-      { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => void copy() },
-      { id: "download", label: item.kind === "dir" ? "Download as zip" : "Download", icon: <Download />, onSelect: () => downloads.start(item.path) },
-      { id: "info", label: "Info", hint: /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘I" : "Ctrl+I", icon: <Info />, onSelect: () => setInfoPath(item.path) },
-      { id: "rename", label: "Rename", hint: "F2", icon: <Pencil />, onSelect: () => ops.ask({ kind: "rename", item }) },
-      { id: "delete", label: "Delete", hint: "Del", icon: <Trash2 />, danger: true, onSelect: () => ops.ask({ kind: "delete", items: [item] }) },
-    ];
-  };
+  const menuItems = (item: TreeItem) => menuItemsFor({
+    item, root, local, mac, copyText, expanded: tree.open.has(item.path), canPaste: clip.clip.length > 0,
+    open: () => onOpenFile(item.path), toggle: () => tree.expand(item.path, !tree.open.has(item.path)),
+    openInBrowser: () => void openInBrowser(root, item).then(reportFailure),
+    create: create.start, copy: () => clip.copy(copyTargets(item, sel.selected)), paste: (d) => void clip.paste(d), duplicate: () => void clip.duplicate(item),
+    hostOpen: (action) => void hostOpenItem(root, item, action).then(reportFailure),
+    mention: () => onMention(item.kind === "dir" ? `${item.path}/` : item.path),
+    download: () => downloads.start(item.path), info: () => setInfoPath(item.path),
+    rename: () => ops.ask({ kind: "rename", item }), remove: () => ops.ask({ kind: "delete", items: [item] }),
+  });
 
   // Files dropped here go into the folder under the pointer. The chat composer also listens on the window for files, so these stop at the tree.
   const dropTarget = (e: DragEvent) => (e.target as HTMLElement).closest<HTMLElement>("[data-dir]")?.dataset.dir ?? targetDir;
@@ -166,6 +166,8 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     void uploads.add([...e.dataTransfer.files], dropTarget(e));
   };
 
+  /** The name input of a new file or folder, at the top of folder `dir`'s children. */
+  const newRow = (dir: string, depth: number) => (create.at?.dir === dir ? <NewItemRow key={`new:${create.at.kind}`} kind={create.at.kind} depth={depth} onSubmit={create.submit} onCancel={() => { create.cancel(); focusRow(dir); }} /> : null);
   const { selected } = sel;
   const copyPaths = () => navigator.clipboard.writeText(selected.map((i) => i.path).join("\n")).then(() => onToast(`Copied ${selected.length} paths`), (e: unknown) => ops.say(`Could not copy the paths: ${whyFailed(e)}`));
   const loadingRoot = !tree.dirs[""] || (tree.dirs[""].loading && tree.dirs[""].items.length === 0);
@@ -197,6 +199,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
       {loadingRoot ? <Skeleton label="Loading files…" rows={8} /> : (
         <div role="tree" aria-label="Project files" aria-multiselectable onKeyDown={onKey} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1" data-dir="">
           {query.trim() && rows.length === 0 && <p className="px-3 py-2 text-[13px] text-muted-foreground">No files match "{query.trim()}" in the folders opened so far.</p>}
+          {newRow("", 0)}
           {rows.map((r) => {
             const key = keyOf(r);
             const selected = key === (active ? keyOf(active) : undefined);
@@ -215,9 +218,9 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
             const isCurrent = current === item.path;
             const usable = item.kind !== "blocked";
             const picked = sel.sel.keys.has(key);
-            return (
+            const row = (
               <div
-                key={key} id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1}
+                id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1}
                 aria-expanded={item.kind === "dir" ? r.expanded : undefined} aria-selected={picked} aria-current={isCurrent || undefined} aria-disabled={!usable || undefined} aria-busy={downloads.busy.has(item.path) || undefined}
                 data-dir={item.kind === "dir" ? item.path : r.parent} tabIndex={selected ? 0 : -1}
                 title={usable ? item.path : "This item points outside the project, so it can't be opened."}
@@ -241,6 +244,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 )}
               </div>
             );
+            return <Fragment key={key}>{row}{item.kind === "dir" && r.expanded && newRow(item.path, r.depth + 1)}</Fragment>;
           })}
         </div>
       )}
