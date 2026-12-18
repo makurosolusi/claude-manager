@@ -42,19 +42,27 @@ async function start(json: boolean): Promise<number> {
   return 0;
 }
 
-async function stop(json: boolean): Promise<number> {
+/** Stops the running host (managers suspended) and waits for its pid to exit: that pid, or null when no host answers. Also used by `uninstall`. */
+export async function stopRunningHost(): Promise<number | null> {
+  const live = await pingHost();
+  if (!live) return null;
   // Before the shutdown ask: the dashboard tick must see an owner stop, not a crash, and leave the host down.
   markStoppedByOwner();
-  const live = await pingHost();
-  if (!live) {
+  await hostCall({ verb: "shutdown", args: {} });
+  await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
+  return live.pid;
+}
+
+async function stop(json: boolean): Promise<number> {
+  markStoppedByOwner(); // even with no host running: a later dashboard tick must not start one
+  const pid = await stopRunningHost();
+  if (pid === null) {
     // A restart whose new host never came up leaves its chats running unsupervised: stop them too.
     const killed = await stopDeps.reapLeft();
     const tail = killed.length ? `; stopped ${killed.length} chat${killed.length === 1 ? "" : "s"} left running` : "";
     return out(json, { stopped: false, running: false, killed }, `host not running${tail}`), 0;
   }
-  await hostCall({ verb: "shutdown", args: {} });
-  await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
-  out(json, { stopped: true, pid: live.pid }, `host stopped (pid ${live.pid}); managers suspended`);
+  out(json, { stopped: true, pid }, `host stopped (pid ${pid}); managers suspended`);
   return 0;
 }
 

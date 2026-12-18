@@ -14,6 +14,7 @@ import { callerOf } from "../control/control.caller.ts";
 import { assertOwnerUninstalls } from "../policy/policy.owner.ts";
 import { removeServiceIfInstalled } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
+import { stopRunningHost } from "./host.command.ts";
 
 /** `env` is a test seam. */
 export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessEnv } = {}): Promise<number> {
@@ -41,6 +42,10 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
   console.log(formatOps(ops));
   // The dashboard service runs the live binary of the user install; it goes once no install is left.
   if (!values["dry-run"] && !Object.keys((await loadManifest()).installs).length) {
+    // The host runs that binary too: a `host serve` left behind would keep managers going with nothing installed.
+    const host = await stopRunningHost().catch((e: unknown) => new Error(`could not stop the host: ${e instanceof Error ? e.message : String(e)}`));
+    if (host instanceof Error) console.log(`${host.message}; stop it with: claude-manager host stop`);
+    else if (host !== null) console.log(`Stopped the host (pid ${host}); managers suspended`);
     if (await removeServiceIfInstalled()) console.log("Removed the dashboard service");
     // The PATH link goes with the last install; a file in that spot that is not our link is never touched.
     if (unlinkLive()) console.log("Removed the claude-manager link from PATH");
@@ -66,6 +71,7 @@ export const uninstallCommand: Command = {
 
 Removes the role files and settings keys written by "install". Files or keys
 you edited afterwards are kept and reported. Your own agents are never touched.
+When the last install goes, the running host is stopped (managers suspended).
 
 Options:
   --scope <user|project>  Scope to uninstall (default: user)

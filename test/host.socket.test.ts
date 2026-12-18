@@ -185,6 +185,7 @@ describe("hostCall timeouts", () => {
       "claude.update": 240_000, // the updater (180 s cap), then the host's and the other installs' version reads, each with a retry
       "claude.recheck": 60_000, // a version read and its retry, then the other installs' reads with theirs
       "telegram.photo": 100_000, // up to two 45 s uploads (sendPhoto, then the sendDocument retry)
+      "telegram.video": 100_000, // a `browser record` clip, same upload path (974ce0f3)
       "telegram.nodes.link": 60_000, "telegram.nodes.unlink": 60_000, // one 30 s ssh call per remote, in parallel
     });
     // The host waits SET_MODEL_ACK_MS for the set_model ack: its own error must reach us, not our timeout.

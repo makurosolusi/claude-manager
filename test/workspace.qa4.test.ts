@@ -47,7 +47,8 @@ describe("QA: a dev server killed by a signal is reported as stopped", () => {
   test("the crash toast also fires for a signal exit", async () => {
     // The effect lives in useShellCrashToast (workspace.panel.notices.ts) since the panel was split.
     const src = await Bun.file(new URL("../src/web/lib/workspace.panel.notices.ts", import.meta.url)).text();
-    const at = src.indexOf("useEffect(");
+    // Its own effect: the file's first useEffect is the agent-input toast (useAgentInputToast, e308214b).
+    const at = src.indexOf("useEffect(", src.indexOf("function useShellCrashToast("));
     expect(at).toBeGreaterThan(-1);
     expect(src.slice(at, src.indexOf("toast({", at))).toContain("exit?.signal");
   });

@@ -41,6 +41,14 @@ describe("What happened rows", () => {
     expect(ruleOf("protect:push").chip).toBe("Protection · Push and publish");
     expect(ruleOf("unattended:protect:push").by).toContain("Autopilot");
     expect(ruleOf("owner-order").by).toBe("You, in chat");
+    // Rules outside the matrix read in plain words too; an id nobody mapped never shows raw (T-6).
+    expect(ruleOf("secret-exec:GH_TOKEN").chip).toBe("Secret used");
+    expect(ruleOf("worker:answer-approval").chip).toBe("Built-in guard");
+    expect(ruleOf("hook-error:audit").chip).toBe("Hook error");
+    for (const raw of ["unknown-tool", "browser:open", "process-stop", "app-quit:ask", "telegram-send:sent", "agent:owner-channel", "some-future:rule"]) {
+      expect(ruleOf(raw).chip).not.toContain(":");
+      expect(ruleOf(raw).chip).not.toBe(raw);
+    }
   });
 
   test("who: the agent's own name, the row as its role, and a plain phrase for an unknown agent", () => {
