@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { ProjectsHeader } from "../src/web/components/workspace.projects.header.tsx";
 import { chatToOpen, rememberChat } from "../src/web/lib/workspace.sidebar.last.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
@@ -58,6 +59,19 @@ describe("chats rail header", () => {
     expect(html).toContain("Your chats will show up here.");
     expect(html.match(/>New chat</g)).toHaveLength(1);
     expect(html).toMatch(/<a href="#\/workspace\?root=r1"[^>]*>(?:<svg.*?<\/svg>)?New chat<\/a>/);
+  });
+});
+
+describe("projects header title", () => {
+  const header = renderToStaticMarkup(createElement(ProjectsHeader, {
+    attention: [], now: NOW, filters: NO_FILTERS, sort: "manual", groups: [], editable: true,
+    onFilters: noop, onSort: noop, onOpenItem: noop, onNewGroup: noop, onNavigate: noop,
+  }));
+
+  test("the Projects heading is screen-reader only at every width, so it never truncates to a lone P", () => {
+    expect(header).toMatch(/<h2 class="sr-only">Projects<\/h2>/);
+    expect(header).not.toMatch(/<h2[^>]*truncate/);
+    expect(header).toMatch(/<span aria-hidden="true" class="flex-1"><\/span>/); // spacer keeps icons right-aligned, always
   });
 });
 
