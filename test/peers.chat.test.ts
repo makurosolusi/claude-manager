@@ -46,8 +46,8 @@ async function twoDevices() {
   closers.push(r.close);
   const a = await makeDevice("alpha", r.url, dirs);
   const b = await makeDevice("beta", r.url, dirs);
-  const { link } = await createInvite(a.ctx, a.db);
-  await joinLink(b.ctx, b.db, link);
+  const { link } = await createInvite(a.ctx, a.db, "mine"); // own devices: a friend may not call or wake managers (peers.perms.test.ts)
+  await joinLink(b.ctx, b.db, link, { mine: true });
   await pollOnce(a.ctx, a.db);
   const ma = mgr("ma", "alpha · shop", "shop", "Checkout page");
   const mb = mgr("mb", "beta · billing", "billing", "Fix invoice rounding");

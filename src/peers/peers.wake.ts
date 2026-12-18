@@ -4,7 +4,9 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { answerWork } from "./peers.answer.ts";
 import { isThreadId, WAKE_GAP_MS, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
+import { getContact } from "./peers.contacts.ts";
 import { localManagers, managerHandle, quoted, senderLabel } from "./peers.directory.ts";
+import { mayReach } from "./peers.perms.ts";
 import { pruneDaily } from "./peers.prune.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
@@ -42,8 +44,10 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
     const mine = jobs.filter((j) => j.target === handle);
     const m: LocalManager | undefined = managers.find((x) => managerHandle(me.deviceId, x.label) === handle);
     if (!m) { done(mine); continue; } // the manager is gone: nobody to wake
-    // A project hidden from other devices is not reachable from them either: their messages for it are dropped.
-    const live = me.hiddenProjects.includes(m.project) ? mine.filter((j) => j.from_device === me.deviceId) : mine;
+    // A project hidden from other devices is not reachable from them either, nor one the sending contact may not call (a friend by
+    // default): their messages stay readable in the thread but never wake the manager.
+    const hidden = me.hiddenProjects.includes(m.project);
+    const live = mine.filter((j) => j.from_device === me.deviceId || (!hidden && mayReach(getContact(db, j.from_device), m.project, "call")));
     done(mine.filter((j) => !live.includes(j)));
     if (!live.length || now - lastWake(db, handle) < WAKE_GAP_MS) continue; // held: tried again at the next tick
     const byThread = new Map<string, WakeItem[]>();

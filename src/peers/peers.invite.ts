@@ -64,7 +64,7 @@ export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: 
     boxSig: await sign(me, boxBinding(me.deviceId, me.boxPub)), name: me.name, user: osUser(), sig: await sign(me, joinedText(inviteId, link.inviter, me.deviceId)),
   });
   await sendTo(ctx, db, dev.id, JSON.stringify({ v: 1, k: "joined", inviteId, card: answer }));
-  return { deviceId: dev.id, name: cleanDeviceName(str(card.name) || dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust, blocked: false, lastSeen: null };
+  return { deviceId: dev.id, name: cleanDeviceName(str(card.name) || dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
 }
 
 /**
@@ -85,7 +85,7 @@ export async function acceptJoined(db: Database, myId: string, from: string, fro
   if (c.inviteId !== inv.id || c.inviter !== myId || dev.id !== from || dev.boxPub !== fromBoxPub) return { ok: false, reason: "the answer names other devices than the message came from" };
   if ((await deviceIdOf(dev.signPub)) !== dev.id || !(await verify(dev.signPub, joinedText(inv.id, myId, dev.id), str(c.sig)))) return { ok: false, reason: "the joiner's signature does not verify" };
   if (!(await deviceKeysValid(dev))) return { ok: false, reason: "the joiner's keys do not verify" };
-  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null };
+  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
   saveContact(db, contact);
   db.query("UPDATE invites SET used_at = ? WHERE id = ?").run(Date.now(), inv.id);
   return { ok: true, contact };

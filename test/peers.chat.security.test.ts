@@ -26,7 +26,7 @@ const mgr = (id: string, label: string, project: string): LocalManager => ({ id,
 async function solo() {
   const dev = await makeDevice("solo", "http://127.0.0.1:1", dirs);
   const me = await ensureIdentity(dev.dir);
-  saveContact(dev.db, { deviceId: REMOTE, name: "my-laptop", signPub: "s", boxPub: "b", trust: "contact" });
+  saveContact(dev.db, { deviceId: REMOTE, name: "my-laptop", signPub: "s", boxPub: "b", trust: "mine" }); // own device: may wake managers
   const m1 = mgr("m1", "solo · web", "web");
   const wakes: [string, string][] = [];
   const ctx: ChatCtx = { ...dev.ctx, managers: () => [m1], inject: async (id, text) => (wakes.push([id, text]), "turn") };

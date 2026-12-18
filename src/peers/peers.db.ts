@@ -45,7 +45,17 @@ export function openPeersDb(dir = appDir()): Database {
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
+  addMissingColumns(db);
   return db;
+}
+
+/** Columns added after the first release: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer). */
+const CONTACT_COLUMNS: readonly [string, string][] = [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"]];
+
+/** Adds the newer contacts columns an older database lacks; running it again changes nothing. */
+export function addMissingColumns(db: Database): void {
+  const have = new Set((db.query("PRAGMA table_info(contacts)").all() as { name: string }[]).map((c) => c.name));
+  for (const [name, type] of CONTACT_COLUMNS) if (!have.has(name)) db.run(`ALTER TABLE contacts ADD COLUMN ${name} ${type}`);
 }
 
 /**

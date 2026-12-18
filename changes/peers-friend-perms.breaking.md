@@ -1,0 +1,1 @@
+**Friends can only chat with you now.** A linked friend's device no longer sees your projects or calls and wakes your managers; your own devices still can, and projects you hide stay hidden from everyone.
