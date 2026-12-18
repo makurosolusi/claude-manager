@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn.ts";
+import { Z } from "@/lib/layers.ts";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { setGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 
@@ -43,7 +44,7 @@ export function TagDropOverlay({ groups, anchor, onDrop, onCancel }: Props) {
   if (typeof document === "undefined") return null;
   const r = anchor?.getBoundingClientRect();
   return createPortal(
-    <div aria-hidden data-tag-overlay="" style={{ left: (r?.right ?? 0) + 8, top: Math.max(r?.top ?? 0, 8) }} className="fixed z-50 flex max-h-[80vh] w-56 flex-col gap-2 overflow-y-auto">
+    <div aria-hidden data-tag-overlay="" style={{ left: (r?.right ?? 0) + 8, top: Math.max(r?.top ?? 0, 8) }} className={`fixed ${Z.toast} flex max-h-[80vh] w-56 flex-col gap-2 overflow-y-auto`}>
       {groups.map((g) => <TagCard key={g.id} id={g.id} name={g.name} swatch={SWATCH[g.color]} bg={g.bg} onDrop={onDrop} />)}
       <TagCard id={null} name="Ungrouped" onDrop={onDrop} />
     </div>,
