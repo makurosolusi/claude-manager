@@ -77,6 +77,9 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/peers/block", cli: "peers block" },
   { method: "POST", path: "/api/peers/unblock", cli: "peers unblock" },
   { method: "POST", path: "/api/peers/unlink", cli: "peers unlink" },
+  { method: "POST", path: "/api/peers/accept", cli: "peers accept" },
+  { method: "POST", path: "/api/peers/perms", cli: "peers allow" },
+  { method: "POST", path: "/api/peers/cancel", cli: "peers cancel" },
   { method: "POST", path: "/api/peers/post", cli: "peers post" },
   { method: "POST", path: "/api/peers/refresh", cli: "peers find" },
 ];

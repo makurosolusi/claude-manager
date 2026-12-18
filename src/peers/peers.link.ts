@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { deleteContact, findContact, getContact, markUnlinked, saveContact, setBlocked, type Contact } from "./peers.contacts.ts";
+import { deleteContact, findContact, getContact, markUnlinked, saveContact, setBlocked, setPerms, type Contact } from "./peers.contacts.ts";
+import type { Perms } from "./peers.perms.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
 
@@ -44,13 +45,23 @@ export async function unlinkDevice(ctx: PeersCtx, db: Database, text: string): P
   return { contact: c, relay };
 }
 
-const cancelledKey = (inviteId: string): string => `cancelled-invite:${inviteId}`;
+/** Changes what `text`'s device may do: the fields given replace the stored ones, the others stay. Returns the contact with its new grants. */
+export function allowDevice(db: Database, text: string, grant: Perms): Contact {
+  const c = findContact(db, text);
+  const perms: Perms = { ...c.perms, ...grant };
+  setPerms(db, c.deviceId, perms);
+  return { ...c, perms };
+}
+
+export const CANCELLED_PREFIX = "cancelled-invite:";
+const cancelledKey = (inviteId: string): string => `${CANCELLED_PREFIX}${inviteId}`;
 
 /** Accepts a pending friend: from now on their messages are stored and their grants apply. Declining is `unlinkDevice`. */
 export function acceptDevice(db: Database, text: string): Contact {
   const c = findContact(db, text);
-  if (c.state !== "pending") throw new CliError(`${c.name} is not waiting for an answer`, 1, "conflict");
-  saveContact(db, { ...c, state: "active" });
+  // Guarded: a decline (unlink) in another process may have removed the contact since it was read; never re-create it.
+  const r = db.query("UPDATE contacts SET state = 'active' WHERE device_id = ? AND state = 'pending'").run(c.deviceId);
+  if (r.changes === 0) throw new CliError(`${c.name} is not waiting for an answer`, 1, "conflict");
   return { ...c, state: "active" };
 }
 
@@ -58,13 +69,18 @@ export function acceptDevice(db: Database, text: string): Contact {
 export function cancelInvite(db: Database, inviteId: string): void {
   const r = db.query("DELETE FROM invites WHERE id = ? AND used_at IS NULL").run(inviteId);
   if (r.changes === 0) throw new CliError("no open invite with this id", 1, "not_found");
-  db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, '1')").run(cancelledKey(inviteId));
+  db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(cancelledKey(inviteId), String(Date.now())); // the time lets pruneChat drop the mark once the invite could no longer be joined
 }
 
 /** True (after removing the relay link the join created) when `inviteId` was cancelled here. */
 export async function refuseCancelledJoin(ctx: PeersCtx, db: Database, from: string, inviteId: unknown): Promise<boolean> {
   if (typeof inviteId !== "string" || db.query("SELECT 1 FROM meta WHERE key = ?").get(cancelledKey(inviteId)) === null) return false;
-  await tellRelay(ctx, "DELETE", `/links/${from}`, [200, 404]);
+  try {
+    await tellRelay(ctx, "DELETE", `/links/${from}`, [200, 404]);
+  } catch (err) {
+    // The friend is refused here either way (no contact, no invite); a refusing relay must not leave the batch unacknowledged.
+    ctx.log?.(`peers: could not remove the relay link of ${from} after a cancelled invite: ${(err as Error).message}`);
+  }
   markUnlinked(db, from);
   return true;
 }

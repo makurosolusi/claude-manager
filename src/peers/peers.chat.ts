@@ -97,7 +97,7 @@ export async function refreshDirectories(ctx: PeersCtx, db: Database, from: Send
   const start = Date.now();
   const asked: string[] = [];
   for (const c of listContacts(db)) {
-    if (c.blocked) continue;
+    if (c.blocked || c.state !== "active") continue; // a pending friend's answer would be dropped
     const id = newId();
     try {
       await sendRaw(ctx, db, me, c.deviceId, { v: 1, k: "dir?", id, thread: id, members: [from.handle], from });
