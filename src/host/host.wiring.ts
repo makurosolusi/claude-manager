@@ -291,6 +291,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onShutdown: async () => {
       approvals.dispose();
       await Promise.all([reg.stopAll(), awaitTelegramStop(tgStopped, log)]);
+      await tracker.settled(); // stopping the children closed their turns: those snapshots run git, which must not outlive the host
     },
     // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
     onHandoff: async () => {

@@ -1,18 +1,34 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeServer } from "../feedback-server/test/helpers.ts";
 import { openPeersDb } from "../src/peers/peers.db.ts";
 import { renameDevice } from "../src/peers/peers.identity.ts";
 import type { PeersCtx } from "../src/peers/peers.relay.ts";
 
 // Two (or more) devices in one process, each with its own temp app dir, talking to a real feedback-server app on a free local port.
 
-export interface Relay { url: string; server: ReturnType<typeof makeServer>; close(): void }
+/** The part of feedback-server's test server these tests use. Typed here so the root `tsc` never reads feedback-server (its deps are installed separately). */
+interface RelayServer {
+  app: { handle(req: Request): Response | Promise<Response> };
+  db: { query(sql: string): { all(): unknown[]; get(): unknown; run(): unknown } };
+  close(): void;
+}
+export interface Relay { url: string; server: RelayServer; close(): void }
+
+const RELAY_HELPERS = "../feedback-server/test/helpers.ts"; // a variable path: tsc does not follow it
+
+/** Loads feedback-server's test helpers; without its deps, fails naming the setup script instead of "Cannot find package". */
+function loadMakeServer(): () => RelayServer {
+  try {
+    return (require(RELAY_HELPERS) as { makeServer: () => RelayServer }).makeServer;
+  } catch (err) {
+    throw new Error(`the peers tests need feedback-server's dependencies and console bundle: run \`bun scripts/ci.setup.ts\` (${(err as Error).message})`);
+  }
+}
 
 /** The feedback server's own app (as its tests build it) served on a free high port of this machine. */
 export function startRelay(): Relay {
-  const server = makeServer();
+  const server = loadMakeServer()();
   const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => server.app.handle(req) });
   return { url: `http://127.0.0.1:${http.port}`, server, close: () => { void http.stop(true); server.close(); } };
 }
