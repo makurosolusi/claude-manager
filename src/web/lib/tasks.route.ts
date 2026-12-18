@@ -30,8 +30,8 @@ export const chatActionsShown = (place: TasksPlace): boolean => place !== "full"
 /** Tasks in `place`, keeping the chat and the current filters. */
 export const placeHref = (p: URLSearchParams, place: Exclude<TasksPlace, "off">): string => hashHref("/workspace", { ...base(p), ...marker(place), ...filters(p) });
 
-/** The sidebar entry: opens the panel beside the chat (as the compact List; the board needs the full view); when Tasks shows, closes it back to the chat. */
-export const toggleHref = (p: URLSearchParams): string => (tasksPlace(p) === "off" ? hashHref("/workspace", { ...base(p), tasks: "1", mode: "list" }) : closeHref(p));
+/** The sidebar entry: opens the panel beside the chat (in the default Board view); when Tasks shows, closes it back to the chat. */
+export const toggleHref = (p: URLSearchParams): string => (tasksPlace(p) === "off" ? hashHref("/workspace", { ...base(p), tasks: "1" }) : closeHref(p));
 
 /** A Tasks link with the view's own `extra` params (filters, open task; any `view` in it is replaced by the current place). */
 export function tasksHref(p: URLSearchParams, extra: Record<string, string>): string {

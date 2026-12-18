@@ -5,7 +5,7 @@ import { openNotesPanel } from "@/lib/notes.float.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { whyOf } from "@/lib/managers.client.ts";
 import { createNote, getNote, listNotes, saveNote } from "@/lib/notes.client.ts";
-import { askMessage, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
+import { askMessage, clipSourceLine, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
 import { SELECT_TOOLBAR_ATTR, useSelection, type PageSelection } from "@/lib/selection.use.ts";
 import { createTask, whyFailed } from "@/lib/tasks.client.ts";
 import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
@@ -35,12 +35,13 @@ export const toComposer =(text: string): boolean => {
 };
 
 /** Appends the quote to the project's Clippings note, creating it first; resolves with that note's id. */
-async function saveClipping(text: string, project: string): Promise<string> {
+async function saveClipping(text: string, project: string, source: string): Promise<string> {
+  const line = clipSourceLine(source, project, new Date(), GLOBAL_PROJECT);
   const page = await listNotes({ project, q: CLIPPINGS_TITLE, limit: 20 });
   const found = page.items.find((n) => n.title === CLIPPINGS_TITLE);
-  if (!found) return (await createNote({ project, title: CLIPPINGS_TITLE, body: clippingBody(text) })).note.id;
+  if (!found) return (await createNote({ project, title: CLIPPINGS_TITLE, body: clippingBody(text, undefined, line) })).note.id;
   const cur = await getNote(found.id);
-  await saveNote(found.id, { body: clippingBody(text, cur.note.body) }, cur.etag);
+  await saveNote(found.id, { body: clippingBody(text, cur.note.body, line) }, cur.etag);
   return found.id;
 }
 
@@ -62,7 +63,7 @@ export function SelectionToolbar({ chat, root }: Props) {
   const fail = (what: string) => (e: unknown) => setSay({ tone: "danger", text: `${what}: ${whyOf(e)}` });
   const quote = () => { if (toComposer(text)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
   const project = root ?? GLOBAL_PROJECT;
-  const note = () => { saveClipping(text, project).then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
+  const note = () => { saveClipping(text, project, selection?.source ?? "").then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
   return (
     <>
       {selection && <Bar selection={selection}>

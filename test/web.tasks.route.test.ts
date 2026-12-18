@@ -24,7 +24,8 @@ describe("the sidebar toggle", () => {
   test("open -> close returns to the same chat; a second click never leaves Tasks open", () => {
     const chat = at("#/workspace?root=r&chat=c");
     const open = toggleHref(chat);
-    expect(open).toBe("#/workspace?root=r&chat=c&tasks=1&mode=list");
+    expect(open).toBe("#/workspace?root=r&chat=c&tasks=1");
+    expect(open).not.toContain("mode=");
     expect(tasksPlace(at(open))).toBe("panel");
     const closed = toggleHref(at(open));
     expect(closed).toBe("#/workspace?root=r&chat=c");
@@ -36,7 +37,7 @@ describe("the sidebar toggle", () => {
   });
 
   test("a new-chat page (no chat) opens and closes on the project", () => {
-    expect(toggleHref(at("#/workspace?root=r"))).toBe("#/workspace?root=r&tasks=1&mode=list");
+    expect(toggleHref(at("#/workspace?root=r"))).toBe("#/workspace?root=r&tasks=1");
     expect(closeHref(at("#/workspace?root=r&tasks=1"))).toBe("#/workspace?root=r");
   });
 });

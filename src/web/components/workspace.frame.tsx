@@ -15,7 +15,8 @@ import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
 
 /** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
-const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden`;
+// `--notes-dock` is the width of the docked Notes panel (set by notes.float.use), so the chat shrinks beside it instead of sitting under it.
+const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background pr-[var(--notes-dock,0px)] lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden`;
 /** localStorage key of the rail's shown/hidden choice. */
 export const RAIL_KEY = "cm-workspace-rail";
 const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;

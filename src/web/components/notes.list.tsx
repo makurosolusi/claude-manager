@@ -78,7 +78,7 @@ export function NotesList({ items, total, loading, error, selectedId, query, tag
         )}
         {rest.length > 0 && (
           <section aria-label="Notes">
-            {pinned.length > 0 && <h2 className="px-3 pb-1 text-meta font-medium tracking-wide text-muted-foreground uppercase">Notes</h2>}
+            {pinned.length > 0 && <h2 className="px-3 pb-1 text-meta font-medium tracking-wide text-muted-foreground uppercase">Recent</h2>}
             <ul className="flex flex-col gap-0.5">{rest.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} onOpen={onOpen} />)}</ul>
           </section>
         )}

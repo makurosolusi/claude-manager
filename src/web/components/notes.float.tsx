@@ -9,7 +9,8 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { Z } from "@/lib/layers.ts";
-import { inOwnKeys, isNotesShortcut, NOTES_PANEL_EVENT, type PanelRequest } from "@/lib/notes.float.ts";
+import { inOwnKeys, isNotesShortcut, noteHeading, NOTES_PANEL_EVENT, notesShortcutLabel, type PanelRequest } from "@/lib/notes.float.ts";
+import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
 import { usePanelPlacement } from "@/lib/notes.float.use.ts";
 import { createNote } from "@/lib/notes.client.ts";
 import { useNotesList } from "@/lib/notes.list.use.ts";
@@ -17,8 +18,11 @@ import type { Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
-export const NOTES_SHORTCUT = "⌘⇧N";
+export const NOTES_SHORTCUT = notesShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 const ALL: Scope = { kind: "all" };
+/** Fields whose Esc is theirs when typed outside the panel. */
+const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']";
+const overlayOpen = (): boolean => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
 const GRIP = "cursor-grab touch-none select-none data-[active]:cursor-grabbing";
 
 /** Header button plus the floating Notes panel: ⌘⇧N or the button toggles it, a saved clipping can open it on a note. */
@@ -26,6 +30,7 @@ export function NotesFloat() {
   const [open, setOpen] = useState(false);
   const [noteId, setNoteId] = useState<string | null>(null);
   const toggle = useCallback(() => setOpen((o) => !o), []);
+  const close = useCallback(() => { setOpen(false); document.getElementById("notes-float-toggle")?.focus(); }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (isNotesShortcut(e) && !inOwnKeys(e.target)) { e.preventDefault(); toggle(); } };
     const ask = (e: Event) => {
@@ -40,13 +45,13 @@ export function NotesFloat() {
   return (
     <>
       <IconButton id="notes-float-toggle" label="Notes" kbd={NOTES_SHORTCUT} pressed={open} aria-expanded={open} aria-controls="notes-float" onClick={toggle}><NotebookPen aria-hidden className="size-4" /></IconButton>
-      {open && createPortal(<Panel noteId={noteId} setNoteId={setNoteId} close={() => { setOpen(false); document.getElementById("notes-float-toggle")?.focus(); }} />, document.body)}
+      {open && createPortal(<Panel noteId={noteId} setNoteId={setNoteId} close={close} />, document.body)}
     </>
   );
 }
 
 function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId: (id: string | null) => void; close: () => void }) {
-  const { pref, sheet, active, begin, toggleDock } = usePanelPlacement();
+  const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
   const now = useNow();
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
@@ -55,8 +60,21 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
   const [problem, setProblem] = useState<string | null>(null);
   const list = useNotesList(ALL, query, tag, false, version);
   const box = useRef<HTMLElement>(null);
+  const [title, setTitle] = useState<string | null>(null);
   useEffect(() => { box.current?.focus(); }, []);
-  const back = () => { setNoteId(null); setVersion((v) => v + 1); };
+  // Esc closes the panel wherever focus is (it falls to <body> when the list or note view swaps out the focused button): on the
+  // document, not the panel. Not when a dialog or menu is above it, nor for a field outside the panel (the composer keeps its Esc).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const t = e.target instanceof Element ? e.target : null;
+      const typingOutside = !!t && !box.current?.contains(t) && !!t.closest(TYPING);
+      if (escClosesTasks(e, overlayOpen(), typingOutside)) close();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close]);
+  const back = () => { setNoteId(null); setTitle(null); setVersion((v) => v + 1); };
   const create = async () => {
     setCreating(true); setProblem(null);
     try {
@@ -65,22 +83,21 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
     } catch (e) { setProblem(whyFailed(e)); } finally { setCreating(false); }
   };
   const { rect, docked } = pref;
-  const style = sheet ? undefined : docked ? { width: rect.w } : { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
+  const style = sheet ? undefined : docked ? { width: dockW } : { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
   const place = sheet ? "inset-x-0 bottom-0 top-12 rounded-t-xl" : docked ? "top-12 right-0 bottom-0 border-l" : "rounded-xl";
   return (
     <section ref={box} id="notes-float" role="dialog" aria-label="Notes" tabIndex={-1} style={style} data-night-surface=""
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}
       className={cn(`fixed ${Z.overlay} flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-2xl outline-hidden`, place, active && "select-none")}>
       <header onPointerDown={(e) => !sheet && !docked && begin(e, "move")} data-active={active === "move" ? "" : undefined}
         className={cn("flex h-11 flex-none items-center gap-1 border-b bg-muted/40 px-2", !sheet && !docked && GRIP)}>
         {noteId && <IconButton label="All notes" onClick={back}><ArrowLeft aria-hidden className="size-4" /></IconButton>}
-        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{noteId ? "Note" : "Notes"}</h2>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{noteId ? noteHeading(title) : "Notes"}</h2>
         <a href={hashHref("/notes", noteId ? { id: noteId } : {})} className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch"><ExternalLink aria-hidden className="size-3.5" />Open full page</a>
         {!sheet && <IconButton label={docked ? "Float" : "Dock right"} pressed={docked} onClick={toggleDock}>{docked ? <PictureInPicture2 aria-hidden className="size-4" /> : <PanelRight aria-hidden className="size-4" />}</IconButton>}
         <IconButton label="Close" kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>
       </header>
       {noteId
-        ? <FloatNote key={noteId} id={noteId} />
+        ? <FloatNote key={noteId} id={noteId} onTitle={setTitle} />
         : (
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
             <Button size="sm" onClick={() => void create()} disabled={creating} className="w-full"><Plus aria-hidden />{creating ? "Creating…" : "New note"}</Button>

@@ -1,0 +1,1 @@
+The floating Notes panel now closes with Esc from anywhere, docks beside the chat instead of over it, titles its editor with the note, and opens with Alt+Shift+N (⌥⇧N on Mac); clippings show where they came from, and Tasks from the Workspace opens on the Board.
