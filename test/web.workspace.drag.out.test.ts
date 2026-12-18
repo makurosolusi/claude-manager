@@ -156,6 +156,11 @@ describe("downloadFile", () => {
     await expect(downloadFile("proj", "pkg", answered(404, 1))).rejects.toThrow("The dashboard refused this download (404)");
   });
 
+  test("a 206 answer (the browser resumed the download under the same ticket) is not a refusal", async () => {
+    stubPage();
+    await downloadFile("proj", "pkg", answered(206));
+  });
+
   test("with no answer it stops waiting when the link has expired", async () => {
     stubPage();
     const env = answered(null);

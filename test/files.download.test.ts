@@ -39,7 +39,7 @@ const body = async (r: Response) => new Uint8Array(await r.arrayBuffer());
 const dl = (token: string) => redeemDownload(token);
 
 describe("mint and redeem", () => {
-  test("a file streams with its length as an attachment, once", async () => {
+  test("a file streams with its length as an attachment, and the same link answers again", async () => {
     const cwd = realRoot();
     writeFileSync(join(cwd, "a b.bin"), new Uint8Array([1, 2, 3, 4]));
     const { token, filename, kind } = mintDownload(cwd, "a b.bin");
@@ -50,7 +50,7 @@ describe("mint and redeem", () => {
     expect(res.headers.get("content-length")).toBe("4");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect([...(await body(res))]).toEqual([1, 2, 3, 4]);
-    expect(dl(token).status).toBe(404); // single use
+    expect(dl(token).status).toBe(200); // a browser's retry of the same link (see files.download.range.test.ts for the window)
   });
 
   test("a token expires after the window, and an unknown one is 404", () => {
@@ -177,7 +177,8 @@ describe("folder zip hardening", () => {
     const asked: string[] = [];
     expect(() => redeemDownload(token, Date.now(), (id) => { asked.push(id); throw new Error("root: not a known project folder"); })).toThrow(/not a known project/);
     expect(asked).toEqual(["proj-id"]);
-    expect(dl(token).status).toBe(404); // spent either way
+    expect(() => redeemDownload(token, Date.now(), (id) => { asked.push(id); throw new Error("root: not a known project folder"); })).toThrow(/not a known project/);
+    expect(asked).toEqual(["proj-id", "proj-id"]); // asked again on the retry, not remembered from the first request
   });
 });
 
@@ -208,7 +209,7 @@ describe("who can reach a link", () => {
 });
 
 describe("HTTP", () => {
-  test("POST mints a url that GET serves without a header, once; POST needs the token", async () => {
+  test("POST mints a url that GET serves without a header, again for a retry; POST needs the token", async () => {
     const { db, cwd } = makeProject(ctx.home);
     writeFileSync(join(cwd, "f.txt"), "hello");
     const url = new URL(`${BASE}/api/workspace/files/dl?${new URLSearchParams({ root: cwd })}`);
@@ -223,7 +224,8 @@ describe("HTTP", () => {
     const ok = get();
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe("hello");
-    expect(get().status).toBe(404);
+    expect(get().status).toBe(200);
+    expect(await (get()).text()).toBe("hello");
   });
 
   test("through an ssh tunnel (Host office.localhost:<laptop port>, wildcard bind): mint answers a relative url, the GET has Content-Length and announces its start", async () => {

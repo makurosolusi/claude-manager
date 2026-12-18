@@ -17,6 +17,14 @@ export interface ServeOpts {
   websocket: WebSocketHandler<WsData>;
 }
 
+/**
+ * Seconds a connection may sit quiet before Bun closes it (the most Bun allows). Bun's default is 10, and a stalled, paused or backgrounded
+ * browser download is quiet for longer, so a big file was cut mid-body (curl exit 18 at ~25 of 118 MB). Set per request with
+ * `server.timeout(req, n)` this did not hold for a file body (a 15 s freeze still cut it, in 3 of 5 runs), only the server-wide option did.
+ * A client quiet for longer than this is cut too; a download link outlives that (files.download.ts) so the browser's retry resumes.
+ */
+export const DASHBOARD_IDLE_S = 255;
+
 /** Bun.serve with the dashboard's fixed options; a busy port becomes a CliError. */
 export function serveDashboard(opts: ServeOpts) {
   try {
@@ -28,6 +36,7 @@ export function serveDashboard(opts: ServeOpts) {
       // Bun 1.4.2: with development:false a second server silently shares a busy port despite the documented
       // reusePort default of false; set it explicitly so EADDRINUSE still surfaces as "port in use".
       reusePort: false,
+      idleTimeout: DASHBOARD_IDLE_S,
       routes: opts.routes ?? {},
       fetch: opts.fetch,
       websocket: opts.websocket,
