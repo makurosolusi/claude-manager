@@ -1,0 +1,1 @@
+- Agents writing to the dashboard notes API (`/api/notes`) now go through protection like every other dashboard write route.
