@@ -34,7 +34,7 @@ export function DevicesView({ data, now, manageHint, links, onOpen, onAccept, on
   const empty = data.contacts.length === 0 && data.linking.length === 0 && data.invites.length === 0;
   return (
     <div className="flex flex-col gap-5">
-      <Group id="mine" title="My devices" count={1 + mine.length}>
+      <Group id="mine" title="My devices" count={1 + mine.length + data.linking.length}>
         <MeRow me={data.me} onOpen={() => onOpen("me")} />
         {mine.map((c) => <DeviceRow key={c.deviceId} contact={c} now={now} onOpen={() => onOpen(c.deviceId)} />)}
         {data.linking.map((l) => <LinkingRow key={l.node} linking={l} />)}

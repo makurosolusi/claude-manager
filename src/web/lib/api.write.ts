@@ -10,12 +10,23 @@ export class ApiWriteError extends Error {
   }
 }
 
+/** The dashboard refused `GET /api/session`. The message is a sentence a person can read; `status` 401/403 means this browser is not paired. */
+export class SessionError extends Error {
+  constructor(readonly status: number) {
+    super(status === 401 || status === 403 ? "This device is not paired with this dashboard" : `The dashboard did not answer (${status})`);
+    this.name = "SessionError";
+  }
+}
+
+/** Whether `e` is the refusal of an unpaired browser (a SessionError with 401 or 403). */
+export const isUnpaired = (e: unknown): boolean => e instanceof SessionError && (e.status === 401 || e.status === 403);
+
 let session: SessionInfo | null = null;
 
 /** Fetches `GET /api/session` and caches it for later writes. */
 export async function loadSession(): Promise<SessionInfo> {
   const res = await fetch("/api/session", { cache: "no-store" });
-  if (!res.ok) throw new Error(`GET /api/session failed (${res.status}): ${res.statusText}`);
+  if (!res.ok) throw new SessionError(res.status);
   session = (await res.json()) as SessionInfo;
   if (session.pendingBind) void confirmPendingBind(session); // this page opened the address an "Apply now" is waiting on
   return session;

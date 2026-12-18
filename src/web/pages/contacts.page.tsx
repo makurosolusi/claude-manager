@@ -10,6 +10,7 @@ import { DevicesView } from "@/components/peers.sections.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
+import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -19,7 +20,7 @@ import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 
 /** The lists are read again this often while the tab is visible (presence and new threads change without a click). */
 export const CONTACTS_POLL_MS = 15_000;
-const DESCRIPTION = "Your devices and friends, and your conversations with their managers. Text from other devices is shown as plain text.";
+const DESCRIPTION = "Your devices, your friends and their managers.";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The server's refusal of a manage verb from a paired phone (peers.api.ts). */
 const isPhoneRefusal = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "phone_not_allowed";
@@ -48,7 +49,7 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
 
   /** Off-loopback refusals become the friendly panel or the phone hint, never raw error text. */
   const failed = useCallback((what: string, e: unknown) => {
-    if (isLocalOnly(e)) setRefused(true);
+    if (isLocalOnly(e) || isUnpaired(e)) setRefused(true);
     else if (isPhoneRefusal(e)) setNote(PHONE_MANAGE_HINT);
     else setError(couldnt(what, msg(e)));
   }, []);

@@ -109,6 +109,7 @@ describe("linking label", () => {
       onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
     expect(html).toContain("noc-1");
     expect(html).toContain("Linking… timed out");
+    expect(html).toContain("My devices (2)"); // this device + the linking row: the count matches the rows shown
     expect(html).not.toContain("No devices yet");
   });
 });
