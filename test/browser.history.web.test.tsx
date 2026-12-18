@@ -8,7 +8,7 @@ import { renderPage } from "../src/web/app.routes.tsx";
 
 // test-only values
 const T0 = Date.UTC(2026, 0, 10, 12, 0, 0);
-const session = { id: "b-aaaa-1", agent: "writer", profile: "admin", firstTs: T0, lastTs: T0 + 5000, actions: 3, thumbs: 1, lastTarget: "example.com/pay", net: 0, pageErr: 0, loops: 0, result: "ok" as const, durationMs: 5000, live: false };
+const session = { id: "b-aaaa-1", agent: "writer", profile: "admin", firstTs: T0, lastTs: T0 + 5000, actions: 3, thumbs: 1, firstTarget: "example.com", lastTarget: "example.com/pay", net: 0, pageErr: 0, loops: 0, outcome: "done" as const, failure: null, result: "ok" as const, durationMs: 5000, live: false };
 
 describe("thumbnail link", () => {
   test("the picture is served from the session's history route", () => {

@@ -27,7 +27,7 @@ const SESSION_FLAG = { session: { type: "string" } } as const;
 const sessionOf = (value: unknown, io: BrowserIo, verb: string) => sessionIdArg((value as string | undefined) ?? defaultSession(io.caller), io.caller, verb);
 
 function audit(rec: StoredSession, io: BrowserIo, note: string): void {
-  const failed = auditBrowser({ verb: "needs-you", decision: "allow", session: rec.id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: io.caller.id, note });
+  const failed = auditBrowser({ verb: "needs-you", decision: "allow", session: rec.id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: io.caller.id, by: io.caller.id, note });
   if (failed) io.err(`note: ${failed}`);
 }
 

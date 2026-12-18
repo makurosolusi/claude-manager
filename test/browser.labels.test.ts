@@ -1,0 +1,110 @@
+import { describe, expect, test } from "bun:test";
+import type { LedgerRow } from "../src/browser/browser.ledger.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
+import { failureText, outcomeLabel, placeLabel, PLACE_PATH_MAX, stepLabel } from "../src/web/lib/browser.labels.ts";
+import { driverOf } from "../src/web/lib/browser.who.ts";
+
+const step = (over: Partial<LedgerRow>): LedgerRow =>
+  ({ ts: 1, session: "b-aaaa-1", agent: "manager", profile: "admin", target: "example.com", verb: "click", decision: "allow", result: "ok", ...over });
+
+describe("placeLabel", () => {
+  test("this machine reads as the local app with its port and path", () => {
+    expect(placeLabel("127.0.0.1:5895")).toBe("local app :5895");
+    expect(placeLabel("127.0.0.1:5895/login")).toBe("local app :5895/login");
+    expect(placeLabel("localhost:5895/")).toBe("local app :5895");
+    expect(placeLabel("localhost")).toBe("local app");
+    expect(placeLabel("http://[::1]:3000/x?token=1")).toBe("local app :3000/x");
+  });
+
+  test("another place is its host plus a short path; no query, no scheme", () => {
+    expect(placeLabel("example.com")).toBe("example.com");
+    expect(placeLabel("https://Example.com/pay?card=1#top")).toBe("example.com/pay");
+    expect(placeLabel("shop.test:8080/a")).toBe("shop.test:8080/a");
+    const long = placeLabel(`example.com/${"a".repeat(60)}`);
+    expect(long.startsWith("example.com/a")).toBe(true);
+    expect(long.endsWith("…")).toBe(true);
+    expect(long.length).toBe("example.com".length + PLACE_PATH_MAX);
+  });
+
+  test("no target reads as empty", () => {
+    expect(placeLabel("")).toBe("");
+    expect(placeLabel(undefined)).toBe("");
+  });
+});
+
+describe("stepLabel", () => {
+  test("open names the page after the step, else (old rows) the row's target", () => {
+    expect(stepLabel(step({ verb: "open", target: "old.com/x", to: "example.com" }))).toBe("Opened example.com");
+    expect(stepLabel(step({ verb: "open", target: "127.0.0.1:5895/login" }))).toBe("Opened local app :5895/login");
+    expect(stepLabel(step({ verb: "goto", target: "" }))).toBe("Opened a page");
+  });
+
+  test("a timed-out wait says what it waited for and the limit", () => {
+    expect(stepLabel(step({ verb: "wait", result: "error", reason: "timeout", arg: "--text Login", timeoutMs: 25_000 }))).toBe("Waited for text 'Login' — timed out after 25 s");
+    expect(stepLabel(step({ verb: "wait", result: "error", reason: "timeout" }))).toBe("Waited — timed out");
+    expect(stepLabel(step({ verb: "wait", arg: "#main" }))).toBe("Waited for '#main'");
+    expect(stepLabel(step({ verb: "wait", arg: "2000" }))).toBe("Waited 2 s");
+    expect(stepLabel(step({ verb: "wait", arg: "--url example.com/done" }))).toBe("Waited for the address example.com/done");
+    expect(stepLabel(step({ verb: "wait", arg: "--load networkidle" }))).toBe("Waited for the page to load");
+  });
+
+  test("click, press and find quote their argument; without one (old rows, refs) the wording is generic", () => {
+    expect(stepLabel(step({ arg: "Sign in" }))).toBe("Clicked 'Sign in'");
+    expect(stepLabel(step({}))).toBe("Clicked");
+    expect(stepLabel(step({ verb: "press", arg: "Enter" }))).toBe("Pressed Enter");
+    expect(stepLabel(step({ verb: "press" }))).toBe("Pressed a key");
+    expect(stepLabel(step({ verb: "find", arg: "role button click" }))).toBe("Looked for role button click");
+  });
+
+  test("page closed, not found and the exit-code fallback", () => {
+    expect(stepLabel(step({ arg: "Sign in", result: "error", reason: "page-closed" }))).toBe("Clicked 'Sign in' — page closed");
+    expect(stepLabel(step({ arg: "Sign in", result: "error", reason: "not-found" }))).toBe("Clicked 'Sign in' — not found");
+    expect(stepLabel(step({ verb: "snapshot", result: "error", reason: "exit-2" }))).toBe("Read the page — failed (exit 2)");
+    expect(failureText({ result: "error", reason: "page-closed" })).toBe("Page closed");
+    expect(failureText({ result: "error", reason: "not-found" })).toBe("Not found");
+    expect(failureText({ result: "error", reason: "exit-2" })).toBe("Failed (exit 2)");
+    expect(failureText({ result: "error" })).toBe("Failed");
+  });
+
+  test("refusals say why", () => {
+    expect(stepLabel(step({ decision: "deny", result: "denied", reason: "paused" }))).toBe("Clicked — held: you had control");
+    expect(stepLabel(step({ decision: "deny", result: "denied", reason: "loop" }))).toBe("Clicked — stopped: the same step repeated");
+    expect(failureText({ result: "denied", reason: "not-yours" })).toBe("Refused (not-yours)");
+    expect(failureText({ result: "denied" })).toBe("Refused");
+  });
+
+  test("close says who closed it; other verbs read as plain words, an unknown one as itself", () => {
+    expect(stepLabel(step({ verb: "close" }))).toBe("Closed the browser");
+    expect(stepLabel(step({ verb: "close", reason: "idle" }))).toBe("Closed after sitting idle");
+    expect(stepLabel(step({ verb: "close", reason: "cap" }))).toBe("Closed to make room for a new one");
+    expect(stepLabel(step({ verb: "fill" }))).toBe("Typed into a field");
+    expect(stepLabel(step({ verb: "needs-you" }))).toBe("Asked you to take over");
+    expect(stepLabel(step({ verb: "dblclick" }))).toBe("Dblclick");
+  });
+
+  test("outcomeLabel", () => {
+    expect([outcomeLabel("done"), outcomeLabel("failed"), outcomeLabel("stopped"), outcomeLabel("open")]).toEqual(["Completed", "Failed", "Stopped", "Open now"]);
+  });
+});
+
+describe("driverOf", () => {
+  const managers = [
+    { id: "m-1", callName: "parrot", agent: "manager", animal: "parrot", cwd: "/Users/someone/code/shop" },
+    { id: "m-2", callName: undefined, agent: "frontend-manager", animal: undefined, cwd: "/Users/someone/code/cm" },
+  ];
+
+  test("a known manager gives its call name, animal and project", () => {
+    expect(driverOf("m-1", managers, "manager")).toEqual({ call: "parrot", animal: "parrot", project: "shop", id: "m-1" });
+  });
+
+  test("a manager without a call name falls back to its persona nickname", () => {
+    expect(driverOf("m-2", managers, "frontend-manager")).toEqual({ call: managerPersona("frontend-manager").nickname, animal: null, project: "cm", id: "m-2" });
+  });
+
+  test("an old row without by, or a manager no longer listed, reads as the agent's persona", () => {
+    const persona = managerPersona("manager").nickname;
+    expect(driverOf(undefined, managers, "manager")).toEqual({ call: persona, animal: null, project: null, id: null });
+    expect(driverOf("m-gone", managers, "manager")).toEqual({ call: persona, animal: null, project: null, id: null });
+    expect(driverOf(null, [], "frontend-manager").call).toBe(managerPersona("frontend-manager").nickname);
+  });
+});

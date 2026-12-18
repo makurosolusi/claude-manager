@@ -9,7 +9,7 @@ import { defaultSession, printFail, sessionIdArg, type BrowserIo } from "./brows
 /** Records what the owner's order was, in the audit log and the decision log (the quote is the reason, stored as given). */
 function auditOrder(id: string, seconds: number, quote: string, io: BrowserIo): void {
   const rec = readSession(id);
-  auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec?.profile ?? "", agent: rec?.owner.agent ?? "agent", target: rec?.url ?? "", callerId: io.caller.id, note: `owner-ordered ${seconds}s` });
+  auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec?.profile ?? "", agent: rec?.owner.agent ?? "agent", target: rec?.url ?? "", callerId: io.caller.id, by: io.caller.id, note: `owner-ordered ${seconds}s` });
   appendDecision({
     project: process.cwd(), worker: io.caller.managerAgent ?? "browser record", decision: "granted", reason: quote,
     summary: `recorded the browser ${id} for ${seconds} s on the owner's order`,
