@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { atomicWrite } from "./workspace.atomic.ts";
-import { GROUP_COLORS, GROUP_ID, ISO_MAX, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "./workspace.sidebar.types.ts";
+import { GROUP_COLORS, GROUP_ID, ISO_MAX, isGroupBg, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "./workspace.sidebar.types.ts";
 
 export { GROUP_COLORS, LIMITS, trimSeen };
 export type { GroupColor, SidebarDoc, SidebarGroup };
@@ -38,7 +38,9 @@ export function parseDoc(raw: unknown): SidebarDoc {
     if (!trimmed || trimmed.length > LIMITS.name) bad(`group ${id}: the name must be 1-${LIMITS.name} characters`);
     if (!GROUP_COLORS.includes(color as GroupColor)) bad(`group ${id}: colour must be one of ${GROUP_COLORS.join(", ")}`);
     if (groups.some((x) => x.id === id)) bad(`group ${id} is listed twice`);
-    groups.push({ id: id!, name: trimmed, color: color as GroupColor });
+    const bg = (g as Record<string, unknown>).bg;
+    if (bg !== undefined && bg !== null && bg !== "" && !isGroupBg(bg)) bad(`group ${id}: bg must be a #rrggbb colour`);
+    groups.push({ id: id!, name: trimmed, color: color as GroupColor, ...(isGroupBg(bg) ? { bg: bg.toLowerCase() } : {}) });
   }
   if (raw.member !== undefined && !isObj(raw.member)) bad("member must be an object of project to group id");
   const ids = new Set(groups.map((g) => g.id));

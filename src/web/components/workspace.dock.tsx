@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, sessionMeta, workMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
 import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
@@ -58,19 +59,21 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     writeCollapsed(next);
     return next;
   });
-  const card = (id: DockCardId) => ({ id, collapsed: collapsed.includes(id), onToggle: toggle, onExpand: docked ? () => setExpanded(id) : undefined });
+  const { order, reorderFor, reset, changed } = useDockOrder();
+  const shown = order.filter((id) => (id === "team" ? !!team : id === "files" ? !!files : true));
+  const card = (id: DockCardId) => ({ id, collapsed: collapsed.includes(id), onToggle: toggle, onExpand: docked ? () => setExpanded(id) : undefined, reorder: reorderFor(id, shown) });
   const viewToggle = <ViewToggle view={filesPrefs.view} onChange={filesPrefs.setView} />;
+  const cards: Record<DockCardId, ReactNode> = {
+    team: team && <DockCard {...card("team")} title="Team" meta={teamMeta(team.bots)} flush><TeamCard {...team} /></DockCard>,
+    running: <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>,
+    session: <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>,
+    work: <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>,
+    files: files && <DockCard {...card("files")} title="Files" actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
+  };
   return (
     <>
-      {team && (
-        <DockCard {...card("team")} title="Team" meta={teamMeta(team.bots)} flush>
-          <TeamCard {...team} />
-        </DockCard>
-      )}
-      <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>
-      <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>
-      <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>
-      {files && <DockCard {...card("files")} title="Files" actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>}
+      {shown.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
+      {changed && <button type="button" onClick={reset} className="self-start rounded px-1 text-xs text-muted-foreground underline-offset-2 hover:underline">Reset order</button>}
       {expanded && (
         <ExpandedOverlay id={expanded} title={TITLES[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? viewToggle : undefined}>
           <ExpandedBody id={expanded} data={{ team, run, session, board, onOpenBoard, files }} files={filesPrefs} />

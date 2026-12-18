@@ -1,8 +1,12 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { dropOnTag, TagDropOverlay } from "@/components/workspace.projects.tagdrop.tsx";
+import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
+import { SIDEBAR_ATTR } from "@/lib/workspace.sidebar.keys.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
 import { ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { dropEdit, moveGroupBy, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
+import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 import { chatDropEdit, chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
 
@@ -24,18 +28,23 @@ interface Props {
   handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag" | "chatDrag">;
   /** The "Temporary & removed" group below the groups: open or folded, and the cleanup it offers (absent: folded, no button). */
   temp?: { open: boolean; onToggle: () => void; cleaning: boolean; onClean?: () => void };
+  /** Every tag of the document: while a project is dragged they show as drop cards beside the sidebar. */
+  tags?: readonly SidebarGroup[];
 }
 
 const FOLDED_TEMP = { open: false, onToggle: () => {}, cleaning: false };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP }: Props) {
+export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, tags }: Props) {
   const tree = useRef<HTMLUListElement>(null);
+  const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [over, setOver] = useState<DropOver | null>(null);
   const [chatDrag, setChatDrag] = useState<{ project: string; chat: string } | null>(null);
   const [chatOver, setChatOver] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  useEffect(() => { scroller.current = tree.current?.closest<HTMLElement>("[data-projects-scroll]") ?? null; });
+  useDragAutoScroll(scroller, drag !== null || chatDrag !== null);
   const single = model.groups.length === 1 && model.groups[0]!.group === null;
   const isOpen = (g: GroupNode) => single || !folded.has(groupKey(g));
   const items = () => [...(tree.current?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])];
@@ -150,6 +159,10 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
         );
       })}
       {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} cleaning={temp.cleaning} onClean={temp.onClean} selected={selected} chatId={chatId} now={now} h={h} />}
+      {editable && tags && drag?.kind === "project" && (
+        <TagDropOverlay groups={tags} anchor={tree.current?.closest<HTMLElement>(`[${SIDEBAR_ATTR}]`) ?? null} onCancel={end}
+          onDrop={(group) => { dropOnTag(apply, drag.id, group); end(); }} />
+      )}
     </ul>
   );
 }

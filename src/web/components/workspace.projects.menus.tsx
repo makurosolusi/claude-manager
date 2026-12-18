@@ -1,10 +1,10 @@
-import { Archive, ArrowDown, ListChecks, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArrowDown, ListChecks, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import {
-  GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
+  GROUP_BG_PALETTE, GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, setGroupBg, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
 } from "@/lib/workspace.sidebar.ops.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
@@ -20,7 +20,8 @@ export type MenuState =
   | { kind: "move"; at: { x: number; y: number }; node: ProjectNode }
   | { kind: "chat"; at: { x: number; y: number }; chat: ChatLine }
   | { kind: "group"; at: { x: number; y: number }; g: GroupNode }
-  | { kind: "color"; at: { x: number; y: number }; g: SidebarGroup };
+  | { kind: "color"; at: { x: number; y: number }; g: SidebarGroup }
+  | { kind: "bg"; at: { x: number; y: number }; g: SidebarGroup };
 
 interface Props {
   menu: MenuState | null; doc: SidebarDoc; model: SidebarModel; editable: boolean;
@@ -97,6 +98,7 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     items = [
       { id: "rename", label: "Rename", icon: <Pencil />, hint: "F2", onSelect: () => onRename(g.id) },
       { id: "color", label: "Change colour…", icon: <Palette />, onSelect: sub(() => setMenu({ kind: "color", at: menu.at, g })) },
+      { id: "bg", label: "Background…", icon: <PaintBucket />, onSelect: sub(() => setMenu({ kind: "bg", at: menu.at, g })) },
       { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroupBy(g.id, -1, shownGroups)) },
       { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroupBy(g.id, 1, shownGroups)) },
       { id: "delete", label: "Delete group…", icon: <Trash2 />, danger: true, onSelect: () => onDelete(g) },
@@ -105,6 +107,13 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     const g = menu.g;
     label = `Colour of ${g.name}`;
     items = GROUP_COLORS.map((c) => ({ id: c, label: c[0]!.toUpperCase() + c.slice(1), icon: g.color === c ? <Check /> : <span aria-hidden className={cn("size-3 rounded-full", SWATCH[c])} />, onSelect: () => apply(recolorGroup(g.id, c)) }));
+  } else if (menu.kind === "bg") {
+    const g = menu.g;
+    label = `Background of ${g.name}`;
+    items = [
+      { id: "none", label: "None", icon: !g.bg ? <Check /> : <Circle />, onSelect: () => apply(setGroupBg(g.id, null)) },
+      ...GROUP_BG_PALETTE.map((c) => ({ id: c.hex, label: c.name, icon: g.bg === c.hex ? <Check /> : <span aria-hidden style={{ background: c.hex }} className="size-3 rounded-full border" />, onSelect: () => apply(setGroupBg(g.id, c.hex)) })),
+    ];
   }
   if (!items.length) return null;
   return <ContextMenu key={`${menu.kind}:${menu.at.x}:${menu.at.y}`} at={menu.at} label={label} items={items} onClose={(() => { let done = false; return () => { if (!done) { done = true; setMenu(null); onClosed(); } }; })()} />;

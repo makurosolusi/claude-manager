@@ -175,7 +175,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
       </ul>
   ) : undefined;
   return (
-    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
+    <Item itemClass={cn("relative", !worktree && "my-0.5", isSel && "rounded-lg border bg-card shadow-xs", !isSel && !worktree && "rounded-lg border border-border/60 bg-muted/30 dark:bg-white/[0.03]")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
         className={cn(worktree && "pl-6", twoLines && "h-auto min-h-8 py-1", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
