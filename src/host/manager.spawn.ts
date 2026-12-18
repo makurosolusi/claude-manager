@@ -179,10 +179,16 @@ export function childLaunch(
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, name, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, name, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   const bin = claudeArgv(o.claudeBin);
-  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...(o.connEnv ?? ((e) => e))({ ...o.env, ...o.mod?.env }), [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent, ...(o.name ? { [SESSION_NAME_ENV]: o.name, [SESSION_NAME_ID_ENV]: typeof o.mode === "object" ? o.id : o.sessionId ?? o.id } : {}) }) };
+  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...(o.connEnv ?? ((e) => e))({ ...TODO_TOOLS_DEFAULT, ...o.env, ...o.mod?.env }), [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent, ...(o.name ? { [SESSION_NAME_ENV]: o.name, [SESSION_NAME_ID_ENV]: typeof o.mode === "object" ? o.id : o.sessionId ?? o.id } : {}) }) };
 }
 
 const MAX_BUDGET_DIGITS = 4;
+
+/**
+ * Claude Code leaves TaskCreate out on some models unless this is set; the manager prompt and the task mirror rely on it.
+ * Placed first in a manager's env so a value the owner set himself (even "0") wins.
+ */
+export const TODO_TOOLS_DEFAULT: Record<string, string> = { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" };
 
 /** A fresh `starting` record (unpinned, no child yet). */
 export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string; unattended?: boolean; workspace?: true }, now: Date): ManagerRecord {

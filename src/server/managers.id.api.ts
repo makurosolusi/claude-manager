@@ -16,7 +16,7 @@ import { privateApproval, privateRecord } from "./privacy.state.ts";
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "permission-mode"] as const;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "callname", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
@@ -109,6 +109,15 @@ const hostSend = (managerId: string, text: string, uuid: string, by: string, ima
   call({ verb: "send", args: { managerId, text, uuid, by, owner, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}) } });
 const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}) } });
 
+/** Files an owner message in the task inbox (`tasks.capture`); a failure is logged, never the send's failure (the message is already delivered). */
+async function captureRequest(managerId: string, uuid: string, text: string, question: boolean): Promise<void> {
+  try {
+    await call({ verb: "tasks.capture", args: { managerId, uuid, text, channel: "web", ...(question ? { question } : {}) } });
+  } catch (err) {
+    console.error(`managers: capturing the owner message ${uuid} for ${managerId} failed: ${(err as Error).message}`);
+  }
+}
+
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string, owner: boolean): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
@@ -116,7 +125,16 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
     const imageIds = body.attachments === undefined ? [] : stagedImageIds(body.attachments);
     if (body.now !== undefined && typeof body.now !== "boolean") throw new CliError("now: expected true or false");
-    return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds, body.now === true, owner), { status: HTTP.accepted });
+    if (body.question !== undefined && typeof body.question !== "boolean") throw new CliError("question: expected true or false");
+    const text = str(body, "text");
+    const sent = await hostSend(managerId, text, uuid, by, imageIds, body.now === true, owner);
+    if (owner) await captureRequest(managerId, uuid, text, body.question === true); // only the owner's own words: never a manager's or the host's message
+    return Response.json(sent, { status: HTTP.accepted });
+  }
+  if (sub === "callname") {
+    const name = body.name;
+    if (name !== null && typeof name !== "string") throw new CliError("name: expected a string or null");
+    return Response.json(await callRecord({ verb: "callname", args: { managerId, name, by } }));
   }
   if (sub === "permission-mode") {
     if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);

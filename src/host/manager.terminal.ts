@@ -9,7 +9,7 @@ import { Ring } from "./chat.ring.ts";
 import { HOST_AGENT_ENV, HOST_SESSION_ENV } from "./host.owned.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
-import { exitRecord, writeMcpConfig } from "./manager.spawn.ts";
+import { exitRecord, TODO_TOOLS_DEFAULT, writeMcpConfig } from "./manager.spawn.ts";
 import { RegistryConnection } from "./manager.connection.ts";
 import { TERMINAL_LEDGER_POLL_MS } from "./manager.terminal.ledger.ts";
 import type { ModLaunch, TerminalHandle, TermLive } from "./manager.types.ts";
@@ -84,7 +84,7 @@ export abstract class TerminalChildren extends RegistryConnection {
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const bin = claudeArgv(this.d.claudeBin);
     // The connection last, so neither the base nor the mod env can override it (it also stamps `rec.conn`).
-    const env = withClaudeDir(bin[0]!, { ...this.connEnv(rec, { ...(this.d.env ?? process.env), ...mod?.env }), [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent, [SESSION_NAME_ENV]: name, [SESSION_NAME_ID_ENV]: rec.sessionId ?? rec.id });
+    const env = withClaudeDir(bin[0]!, { ...this.connEnv(rec, { ...TODO_TOOLS_DEFAULT, ...(this.d.env ?? process.env), ...mod?.env }), [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent, [SESSION_NAME_ENV]: name, [SESSION_NAME_ID_ENV]: rec.sessionId ?? rec.id });
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...bin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });

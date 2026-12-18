@@ -132,7 +132,9 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     const old = reg.status(id).manager; // 404 first
     gate(id, "start");
     if (how === "new" || how === "brain") {
-      const fresh = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
+      const started = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
+      // The new session is the same manager to the owner: it takes the call name and animal, the old record gets a new pair.
+      const fresh = old.callName ? await reg.callName(started.id, old.callName, "recover", id) : started;
       if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
       const pinned = reg.pin(fresh.id, true); // the brain takeover always replaces the project's pin
       await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID());
@@ -201,6 +203,11 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const name = (args as Record<string, unknown>).name;
       if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
       return reg.rename(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
+    },
+    callname: (args) => {
+      const name = (args as Record<string, unknown>).name;
+      if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
+      return reg.callName(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
     },
     title: (args) => reg.setTitle(str(args, "managerId"), titleArgs(args as Record<string, unknown>), optStr(args as Record<string, unknown>, "by") ?? "loopback"),
     switch: async (args) => {

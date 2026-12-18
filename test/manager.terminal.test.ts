@@ -45,6 +45,7 @@ describe("terminal children", () => {
     expect(cmd.slice(6, 10)).toEqual(["--name", `manager ${basename(realpathSync(s.dir))}`, "--permission-mode", "default"]);
     expect(s.ptyEnvs[0]).toMatchObject({ [SESSION_NAME_ENV]: `manager ${basename(realpathSync(s.dir))}`, [SESSION_NAME_ID_ENV]: m.id }); // for the SessionStart hook
     expect(s.rec(m.id).sessionName).toBe(`manager ${basename(realpathSync(s.dir))}`);
+    expect(s.ptyEnvs[0]).toMatchObject({ CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" }); // TaskCreate stays on for a manager's terminal
     expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(1); // the relay
     expect(s.rec(m.id).pid).toBe(s.ptys[0]!.pid);
     expect(s.reg.status(m.id).manager.pid).not.toBeNull();
