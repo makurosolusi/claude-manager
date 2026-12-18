@@ -52,10 +52,20 @@ export function openPeersDb(dir = appDir()): Database {
 /** Columns added after the first release: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer). */
 const CONTACT_COLUMNS: readonly [string, string][] = [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"]];
 
-/** Adds the newer contacts columns an older database lacks; running it again changes nothing. */
+/**
+ * Adds the newer contacts columns an older database lacks; running it again changes nothing. Safe when another process opens the same
+ * old database at once: if it added a column between our read and our ALTER, that one "duplicate column name" is the goal reached, not a failure.
+ */
 export function addMissingColumns(db: Database): void {
   const have = new Set((db.query("PRAGMA table_info(contacts)").all() as { name: string }[]).map((c) => c.name));
-  for (const [name, type] of CONTACT_COLUMNS) if (!have.has(name)) db.run(`ALTER TABLE contacts ADD COLUMN ${name} ${type}`);
+  for (const [name, type] of CONTACT_COLUMNS) {
+    if (have.has(name)) continue;
+    try {
+      db.run(`ALTER TABLE contacts ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      if (!(err instanceof Error && err.message.toLowerCase().includes("duplicate column name"))) throw err; // anything else is a real failure
+    }
+  }
 }
 
 /**
