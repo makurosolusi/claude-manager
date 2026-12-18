@@ -26,5 +26,5 @@ The owner's requests from the chat and Telegram on 2026-12-18, written down so e
 - [x] Stop process button for stray Claude processes (T-368)
 - [x] Browser screen recording, and Telegram can send the video (T-369)
 - [ ] Manager tells the owner at once when a request takes long (reason and ETA) (T-370)
-- [ ] Screenshot, annotate and send to the active manager chat (phase 1 and 2) (T-371)
-- [ ] New browser opens google.com; plain text searches Google (T-372)
+- [x] Screenshot, annotate and send to the active manager chat (phase 1 and 2) (T-371)
+- [x] New browser opens google.com; plain text searches Google (T-372)
