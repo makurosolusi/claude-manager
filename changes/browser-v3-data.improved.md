@@ -1,0 +1,1 @@
+**Browser history records more.** Each step now records which manager ran it, the page it led to, a short masked detail for waits, clicks and key presses, and a plain reason such as "timeout" instead of an exit code. A live browser's address and page title follow what you see in the live view. [Open Browser](#/browser)

@@ -14,7 +14,7 @@ import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { RECORD_RE, recordRoute } from "./browser.record.api.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
-import { maskPaths } from "./privacy.state.ts";
+import { isPrivacy, maskPaths } from "./privacy.state.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 import { isHistoryRead, historyResponse } from "./browser.history.api.ts";
 import { LEDGER_PATH, ledgerResponse } from "./browser.ledger.api.ts";
@@ -72,6 +72,7 @@ export function sessionView(s: StoredSession, handBackAt: number | null = null, 
   return {
     id: s.id, owner: { callerId: null, agent: s.owner.agent, task: maskPaths(s.owner.task) }, profile: s.profile, clone: s.clone,
     streamPort: null, daemonPid: null, createdAt: s.createdAt, lastBeat: s.lastBeat, lastAction: s.lastAction, url: s.url,
+    ...(s.title && !isPrivacy() ? { title: s.title } : {}),
     control: s.control, attention: s.attention === null ? null : maskPaths(s.attention), headed: s.headed,
     ownerSince: s.ownerSince ?? null, warning: s.warning ? maskPaths(s.warning) : null, handBackAt,
     needsYou: s.attention && s.needsYouAt ? { reason: maskPaths(s.attention), at: s.needsYouAt } : null,

@@ -32,6 +32,8 @@ export interface SessionRec {
   lastAction: string;
   /** Host and path only, no query. */
   url: string;
+  /** The page title, from the agent's last step or the live stream; absent in older files. */
+  title?: string;
   control: Control;
   attention: string | null;
   headed: boolean;

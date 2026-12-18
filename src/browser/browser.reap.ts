@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { auditBrowser } from "./browser.audit.ts";
+import { auditBrowser, driverOf } from "./browser.audit.ts";
 import { closeSession, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
@@ -102,7 +102,7 @@ export async function reap(deps: BrowserDeps, o: { throttleSweeps?: boolean } = 
       const reason = await reapReason(rec, deps);
       if (!reason) continue;
       await closeSession(rec, deps);
-      auditBrowser({ verb: "close", decision: "allow", session: rec.id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: null, note: reason });
+      auditBrowser({ verb: "close", decision: "allow", session: rec.id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: null, by: driverOf(rec), note: reason });
       closed.push({ id: rec.id, reason });
     } catch (e) {
       failed.push({ id: rec.id, error: (e as Error).message }); // one stuck session must not stop the rest; the next pass retries it

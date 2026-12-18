@@ -1,6 +1,6 @@
 import type { Caller } from "../control/control.caller.ts";
 import { CliError } from "../cli.error.ts";
-import { auditBrowser, exitNote } from "./browser.audit.ts";
+import { auditBrowser, errorCode, stepArg } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
 import type { LedgerResult, LedgerStep } from "./browser.ledger.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
@@ -41,8 +41,10 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   const typing = parseTyping(parsed, secret);
   if (secret !== undefined && !typing) throw new CliError("--secret-env and --secret-stdin work with fill and type only");
   const readOnly = parsed.known && isReadOnly(verb);
+  // Typing verbs carry no argument here (stepArg's allowlist), so the vault read before this call masks it fully.
+  const arg = stepArg(verb, parsed.rest.slice(parsed.verbAt + 1), rec.secrets);
   const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null, step?: LedgerStep) =>
-    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note, result, thumb, step });
+    auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note, result, thumb, step: { ...step, arg } });
   // A fill is its selector (never the text); a screenshot's path differs every time.
   const key = callKey(id, verb, typing ? [typing.verb, typing.selector] : verb === "screenshot" ? [] : parsed.rest.filter((a) => a !== "--observe"));
   // Check the control, count the call and mark the verb as running in one locked step, so a takeover cannot slip in between.
@@ -91,11 +93,13 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
       s.lastBeat = deps.now();
       s.lastAction = verb;
       if (url) s.url = url;
+      if (state?.title) s.title = state.title;
       if (typing && (secret !== undefined || password)) rememberSecrets(s, [typing.text.join(" ")]);
       if (changed) resetLoop(s);
     });
     const thumb = r.code === 0 && !readOnly && isNavigation(verb, rec.url, url) ? await captureThumb(id, deps.now(), deps) : null;
-    audit("allow", r.code === 0 ? (secret === undefined ? undefined : SECRET_NOTE) : exitNote(r.code), r.code === 0 ? "ok" : "error", thumb, { ms: deps.now() - stamp, change: kind ?? undefined, ...signals });
+    const failed = r.code === 0 ? null : errorCode(r.code, r.err);
+    audit("allow", failed ? failed.code : secret === undefined ? undefined : SECRET_NOTE, failed ? "error" : "ok", thumb, { ms: deps.now() - stamp, change: kind ?? undefined, ...signals, to: url ?? undefined, timeoutMs: failed?.ms });
     const shown = (text: string) => maskRemembered(done?.secrets, text);
     const err = r.code === 0 ? r.err : withNext(r.err.trim() || `${verb || "the command"} failed (exit ${r.code})`, r.out);
     return { code: r.code, out: shown(note + r.out), err: shown(err), title: state?.title ?? undefined };
