@@ -38,6 +38,8 @@ export interface MemoryItem {
   evidence?: string;
   /** Candidates only: the global note this one would replace when the owner approves. */
   replaces?: string;
+  /** Candidates only: ids of notes (active or pending) this one may contradict; a flag for the owner, never a block. */
+  conflicts?: string[];
 }
 
 /** Who approved a global note, when, and through which channel. `legacy` = written before approval existed and never confirmed. */

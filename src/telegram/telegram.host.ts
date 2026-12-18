@@ -23,6 +23,7 @@ import { createNotifier } from "./telegram.notify.ts";
 import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
+import { createProfile } from "./telegram.profile.ts";
 import { createPoller } from "./telegram.poller.ts";
 import { createTextSend } from "./telegram.send.ts";
 import { createFastLane } from "./telegram.fastlane.ts";
@@ -221,8 +222,9 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     settings, projects: d.projects, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
   });
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
+  const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
   inbound = createInbound({
-    pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
+    profile, pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
     sessionOf: (id) => d.reg.list().find((m) => m.id === id)?.sessionId ?? id,
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
@@ -261,6 +263,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     if (on !== looping && api) void (on ? useToken() : stopLoops()).catch((err: unknown) => d.log(`telegram: switching ${on ? "on" : "off"} failed: ${msg(err)}`));
     notifier.tick(summary);
     watchdog.tick();
+    profile.announce();
     void promises.tick().catch((err: unknown) => d.log(`telegram: promised reminders and tasks not checked: ${msg(err)}`));
     svc.store.prune(now());
   }, TELEGRAM_TICK_MS);

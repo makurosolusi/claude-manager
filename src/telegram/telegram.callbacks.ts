@@ -8,6 +8,7 @@ const NONCE_RE = /^[A-Za-z0-9_-]{22}$/;
 const ACTION_SET: Record<CallbackAction, true> = {
   "approval.allow": true, "approval.deny": true, "policy.approve": true, "policy.deny": true, "order.confirm": true, "order.cancel": true,
   "stop.confirm": true, "stop.cancel": true, "photo.send": true, "photo.discard": true,
+  "profile.approve": true, "profile.reject": true,
 };
 const ACTIONS = Object.keys(ACTION_SET) as readonly CallbackAction[];
 

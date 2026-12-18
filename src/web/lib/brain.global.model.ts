@@ -11,6 +11,30 @@ export function budgetLine(b: BudgetUse): string {
   return archived ? `${base} · ${archived} in the archive` : base;
 }
 
+const VIA_TEXT = { dashboard: "dashboard", telegram: "Telegram", cli: "terminal", migration: "" } as const;
+
+/** True for a note written before approval existed and never confirmed ("unverified"); the API always stamps `approval`, so a missing one reads the same. */
+export const isUnverified = (i: MemoryItem): boolean => (i.approval?.by ?? "legacy") === "legacy";
+
+/** "Approved by you on 2026-11-29 via Telegram", or "Unverified: not confirmed by you" for a legacy note. */
+export function approverText(i: MemoryItem): string {
+  const a = i.approval;
+  if (!a || isUnverified(i)) return "Unverified: not confirmed by you";
+  const via = VIA_TEXT[a.via];
+  return `Approved by you on ${a.at.slice(0, 10)}${via ? ` via ${via}` : ""}`;
+}
+
+const quoted = (id: string, all: readonly MemoryItem[]) => {
+  const n = all.find((x) => x.id === id);
+  return n ? `${id} "${n.text}"` : id;
+};
+
+/** What approving the suggestion `c` would replace, in words; null when it replaces nothing. */
+export const replacesText = (c: MemoryItem, notes: readonly MemoryItem[]): string | null => (c.replaces ? `Would replace ${quoted(c.replaces, notes)}` : null);
+
+/** The notes and suggestions `c` may contradict, in words; null when none. A flag only: approving is never blocked. */
+export const conflictsText = (c: MemoryItem, all: readonly MemoryItem[]): string | null => (c.conflicts?.length ? `May conflict with ${c.conflicts.map((id) => quoted(id, all)).join("; ")}` : null);
+
 /** Who wrote a note, in plain words. */
 export function sourceText(i: MemoryItem): string {
   const from = i.source.project ? ` · from ${fmtProject(i.source.project.replace(/-/g, "/"))}` : "";

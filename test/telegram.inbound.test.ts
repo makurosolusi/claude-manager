@@ -7,6 +7,7 @@ import { listOrders, writeOrder } from "../src/policy/policy.orders.ts";
 import { detectOrder, isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { FOLLOW_WINDOW_MS } from "../src/telegram/telegram.follow.ts";
+import type { ProfileScreens } from "../src/telegram/telegram.profile.ts";
 import { useTempHome } from "./test.home.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage } from "../src/telegram/telegram.types.ts";
 
@@ -15,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null> } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -53,7 +54,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
-    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}),
+    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -300,5 +301,53 @@ describe("telegram inbound: task inbox capture", () => {
     await s.say("deploy it now", { forward_origin: { type: "user" } });
     await s.say("hello", { from: { id: STRANGER, is_bot: false, first_name: "Eve" }, chat: { id: STRANGER, type: "private" } });
     expect(captures(s)).toEqual([]);
+  });
+});
+
+describe("telegram inbound: /memory and proposal buttons", () => {
+  const fake = () => {
+    const seen: string[] = [];
+    const profile: ProfileScreens = {
+      announce: () => 0,
+      command: async (arg) => (seen.push(`command:${arg}`), `memory says ${arg || "list"}`),
+      answer: async (g) => (seen.push(`${g.action}:${g.target}`), "Approved g5."),
+    };
+    return { seen, profile };
+  };
+
+  test("/memory reaches the owner screens with the text unchanged (case kept), and the reply goes to the owner", async () => {
+    const f = fake();
+    const s = setup({ profile: f.profile });
+    await s.say("/memory edit g12 Reply In Plain Words");
+    await s.say("/memory");
+    expect(f.seen).toEqual(["command:edit g12 Reply In Plain Words", "command:"]);
+    expect(s.pushed.map((p) => p.text)).toEqual(["memory says edit g12 Reply In Plain Words", "memory says list"]);
+    expect(s.delivered).toEqual([]);
+  });
+
+  test("a stranger's /memory is never answered", async () => {
+    const f = fake();
+    const s = setup({ profile: f.profile });
+    await s.say("/memory forget g1", { from: { id: STRANGER, is_bot: false, first_name: "Eve" }, chat: { id: STRANGER, type: "private" } });
+    expect([f.seen, s.pushed]).toEqual([[], []]);
+  });
+
+  test("the Approve button runs the owner screens once; a replay is refused", async () => {
+    const f = fake();
+    const s = setup({ profile: f.profile });
+    const nonce = s.issue("profile.approve", "g5", 1000);
+    await s.press(nonce);
+    await s.press(nonce);
+    expect(f.seen).toEqual(["profile.approve:g5"]);
+    expect(s.apiCalls.map((c) => (c.params as { text?: string }).text).filter(Boolean)).toEqual(["Approved g5.", "This button expired or was already used."]);
+  });
+
+  test("without the screens, /memory and the buttons say so; /afk still ignores case", async () => {
+    const s = setup();
+    await s.say("/memory");
+    await s.press(s.issue("profile.reject", "g5", 1000));
+    await s.say("/afk ON");
+    expect(s.pushed.map((p) => p.text)).toEqual(["Owner notes are not available on this host.", "Owner notes are not available on this host.", "AFK on: updates come here even while the dashboard is open."]);
+    expect(s.afk()).toBe(true);
   });
 });

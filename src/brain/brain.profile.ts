@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import { fitNote } from "./brain.fit.ts";
+import { contradictions } from "./brain.contradict.ts";
 import { checkText } from "./brain.text.ts";
 import { PROFILE_EVIDENCE_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type ProfileApproval } from "./brain.memory.types.ts";
 
@@ -33,6 +34,18 @@ export function approve(b: GlobalBrain, ids: readonly string[], via: ApprovalVia
   for (const i of b.items) if (ids.includes(i.id)) i.approval = ownerApproval(via, now);
 }
 
+/** Ids of the notes and other candidates that `c` may contradict (a flag for the owner, never a block). The note `c` replaces is left out: it goes when `c` is approved. */
+export function conflictsOf(b: GlobalBrain, c: MemoryItem): string[] {
+  const others = [...b.items, ...b.candidates].filter((i) => i.id !== c.id && i.id !== c.replaces);
+  return contradictions([c, ...others]).flatMap(([x, y]) => (x === c.id ? [y] : y === c.id ? [x] : []));
+}
+
+/** The pending candidates with their `conflicts`; a summarizer's suggestion has none stored, so they are worked out now. */
+export const candidatesView = (b: GlobalBrain): MemoryItem[] => b.candidates.map((c) => {
+  const conflicts = c.conflicts ?? conflictsOf(b, c);
+  return conflicts.length ? { ...c, conflicts } : c;
+});
+
 export interface ProposeOpts {
   evidence?: string;
   /** The active note this proposal would replace. */
@@ -56,6 +69,10 @@ export function propose(b: GlobalBrain, text: string, source: MemorySource, now:
     id: `g${++b.seq}`, text: p.text, scope: "global", pinned: false, createdAt: now, source, uses: 0,
     ...(evidence ? { evidence } : {}), ...(o.replaces ? { replaces: o.replaces } : {}),
   }));
+  for (const m of made) {
+    const hits = conflictsOf(b, m);
+    if (hits.length) m.conflicts = hits;
+  }
   b.candidates.push(...made);
   return { item: made[0]!, merged: false };
 }

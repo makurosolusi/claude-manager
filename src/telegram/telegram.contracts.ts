@@ -89,7 +89,8 @@ export interface TelegramPairing {
 /** What an inline button does; the action is looked up server-side by nonce, never read from callback data (H4). */
 export type CallbackAction =
   | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
-  | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard";
+  | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard"
+  | "profile.approve" | "profile.reject";
 
 /** A redeemed button press. `target` = the approval, request or order id the action applies to. */
 export interface CallbackGrant {
