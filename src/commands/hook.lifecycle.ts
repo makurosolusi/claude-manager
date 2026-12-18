@@ -2,6 +2,7 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
 import { INJECT_MAX_CHARS, ownerLanguageLine, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { readBrain } from "../brain/brain.store.ts";
+import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { identityLine } from "../host/manager.label.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -155,7 +156,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  const blocks = [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager)];
+  const blocks = [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), manager ? deviceMapBlock(cwdOf(input, env)) : ""];
   // The feature map rides in the protected tail with the identity, so a long brain never cuts it.
   const tail = [manager ? featureMapBlock() : "", managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n");
   return startOutput(startTitle(input, env), fitContext(blocks, tail));

@@ -194,6 +194,8 @@ claude-manager brain import notes.json [--dry-run] # add what is missing; keeps 
 
 `--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `export` and `import` move notes to another machine: `import` skips notes already present (same layer, section and text), so it is safe to run twice; the importer becomes the writer, and a task marked done is gone from the brain, so only open tasks travel. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
 
+Each manager's first message also holds a short map of the other projects on this device (name, last activity, manager and goal; at most 600 characters). Managers can read another project's notes with the MCP tool `brain_recall {query, project?, limit}` (read-only, at most 20 hits, never your own project, never a private or dashboard-hidden one, and it records no use). A manager never acts on another project unasked.
+
 ## Secrets
 
 ```bash

@@ -67,9 +67,9 @@ export type UsageMap = Record<string, { uses: number; lastUsedAt: string }>;
 
 /**
  * Start-of-session budget in characters. Global and project are hard sub-budgets; identity is the manager identity block
- * the hook appends after them, about 400 chars today, and takes what is left of `total`.
+ * the hook appends after them, about 400 chars today, and takes what is left of `total`. `device` is the map of other projects.
  */
-export const BRAIN_BUDGET = { total: 3000, global: 1000, project: 1600 } as const;
+export const BRAIN_BUDGET = { total: 3600, global: 1000, project: 1600, device: 600 } as const;
 export const GLOBAL_ITEMS_MAX = 200;
 
 /** Used/limit per layer, for the UI line "Global 620/1000 · Project 1400/1600" and the doctor check. */

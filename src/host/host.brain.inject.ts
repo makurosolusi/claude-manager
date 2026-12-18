@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { ownerLanguageLine, summaryFor } from "../brain/brain.inject.ts";
 import { brainFile, ensureBrainDir } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
+import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import { readPage } from "../managers/transcript.read.ts";
 import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
@@ -74,7 +75,9 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
     return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
   };
   // The feature map stays in every step: a manager must know its own features even when the notes don't fit.
-  const out = fit([who, features, language, summary, reminders, nodes]) ?? fit([who, features, language, summary, reminders]) ?? fit([who, features, language, summary]) ?? fit([who, features, summary]) ?? fit([who, features]) ?? fit([who]);
+  const devices = deviceMapBlock(rec.cwd);
+  // The device map goes first when the message is too big: it is a pointer, not the manager's own notes.
+  const out = fit([who, features, language, summary, reminders, nodes, devices]) ?? fit([who, features, language, summary, reminders, nodes]) ?? fit([who, features, language, summary, reminders]) ?? fit([who, features, language, summary]) ?? fit([who, features, summary]) ?? fit([who, features]) ?? fit([who]);
   return out ? { text: out, etag: view.etag } : null;
 }
 
