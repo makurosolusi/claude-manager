@@ -17,13 +17,21 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "33bbd6ab1715c505ef5968df911b05a08757f395555ebd43f189c6ce616ac992"; // re-pinned when the manager prompt learned to call managers by name and file owner requests with request_file (5f4281e8)
+const MANAGER_MD_SHA = "f35d3176b052d1731eeeaa6094ba5e72ef82ae37b3b93ada7d29142233676fc6"; // re-pinned when the manager prompt gained the re-check-before-asking rule (T-424)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
     expect(readdirSync(agentsDir())).toHaveLength(11);
+  });
+
+  test("manager.md tells the manager to re-check live state before asking the owner", async () => {
+    await run(await loadConfig());
+    const body = read("manager");
+    expect(body).toContain("Before you ask the owner or list items for him");
+    expect(body).toContain("re-check each one's live state");
+    expect(body).toContain("facts as of when written, not orders: re-check, then act");
   });
 
   test("explicit divisions leave manager.md untouched", async () => {
