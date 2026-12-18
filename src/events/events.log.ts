@@ -23,6 +23,8 @@ export const EVENT_TEMPLATES = {
   "autopilot.recovered": "Autopilot recovered: {detail}",
   "autopilot.cleaned": "Autopilot cleaned up: {detail}",
   "autopilot.driven": "Autopilot kept a manager going: {detail}",
+  "job.created": "Job {detail}",
+  "job.edited": "Job {detail}",
   "job.finished": "Job {detail} finished",
   "job.failed": "Job {detail} failed",
   "job.paused": "Job {detail} paused",

@@ -64,15 +64,13 @@ describe("jobs API", () => {
     expect((await get("/api/jobs/j9")).status).toBe(404);
   });
 
-  test("a manager's job is flagged as waiting for the owner until it is resumed", async () => {
+  test("a manager's job is active at once and not waiting for the owner", async () => {
     await createJob({ type: "schedule", agent: "researcher", project: "/tmp/proj", brief: "x", schedule: { every: 60, tz: "UTC" } }, MGR);
-    expect((await json(get("/api/jobs/j1"))).job).toMatchObject({ status: "paused", waitingForOk: true });
-    expect((await json(send("POST", "/api/jobs/j1/resume", {}))).job).toMatchObject({ status: "active", waitingForOk: false });
+    expect((await json(get("/api/jobs/j1"))).job).toMatchObject({ status: "active", waitingForOk: false, createdBy: MGR });
   });
 
-  test("an approved manager job that the owner pauses again is not waiting for the OK", async () => {
+  test("a manager job that the owner pauses is not waiting for the OK", async () => {
     await createJob({ type: "schedule", agent: "researcher", project: "/tmp/proj", brief: "x", schedule: { every: 60, tz: "UTC" } }, MGR);
-    await send("POST", "/api/jobs/j1/resume", {});
     const paused = (await json(send("POST", "/api/jobs/j1/pause", {}))).job;
     expect(paused).toMatchObject({ status: "paused", pauseReason: "owner", waitingForOk: false });
     expect(typeof paused.approvedAt).toBe("string");

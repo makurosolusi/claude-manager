@@ -53,10 +53,12 @@ export interface HostTimerDeps {
   refreshInstalls: () => Promise<void>;
   /** The owner's Telegram alert (a no-op result when no channel is paired). */
   ownerAlert: (title: string, body: string) => string | undefined;
+  /** One dismissable dashboard notice per code (the host's own `notice`). */
+  notice: (code: string, message: string) => void;
 }
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
-export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -73,6 +75,11 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
       registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
       notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
+      announce: (title, body) => {
+        notice(`job:${title}`, `${title}. ${body}`); // the dashboard's notice; Telegram and the OS notifier follow
+        ownerAlert(title, body);
+        void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
+      },
     })), JOB_INTERVAL_MS),
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),

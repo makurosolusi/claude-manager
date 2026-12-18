@@ -1,7 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
 import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
-import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun } from "../jobs/job.store.ts";
+import { jobNotice } from "../commands/job.format.ts";
+import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, takeNotices } from "../jobs/job.store.ts";
 import type { Job } from "../jobs/job.types.ts";
 import { endSession, runCheck, startJobRun, type JobRunnerDeps } from "./job.runner.ts";
 
@@ -19,6 +20,8 @@ export interface JobTickDeps extends JobRunnerDeps {
   sessionSpendUsd: (managerId: string) => number | null;
   /** Tells the owner a job failed or paused (the notify command). */
   notify: (text: string) => void;
+  /** Tells the owner a manager made or changed a job that starts at once (dashboard notice and Telegram); called before the job's first run. */
+  announce: (title: string, body: string) => void;
   now?: () => Date;
   maxConcurrent?: number;
 }
@@ -33,6 +36,10 @@ export async function jobTick(d: JobTickDeps): Promise<void> {
   try {
     const now = (d.now ?? (() => new Date()))();
     for (const j of await expireJobs(now)) d.notify(`Job ${j.id} expired`);
+    for (const { job, notice } of await takeNotices()) {
+      const { title, body } = jobNotice(job, notice);
+      d.announce(title, body);
+    }
     await sweepRuns(d, now);
     if (d.budgetPaused()) return;
     await startDue(d, now);

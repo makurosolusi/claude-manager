@@ -6,14 +6,13 @@ import { appendEvent, type EventKind } from "../events/events.log.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
-import { DAY_MS, MAX_EXPIRY_DAYS, RESULT_MAX } from "./job.limits.ts";
+import { DAY_MS, MAX_EXPIRY_DAYS, MAX_JOBS_PER_MANAGER, RESULT_MAX } from "./job.limits.ts";
 import { appendRun, getRun, jobsDir } from "./job.ledger.ts";
 import { nextDue, nextLoopDue } from "./job.next.ts";
-import { JOB_STATUSES, type Job, type JobActor, type JobPage, type JobRun, type JobStatus, type PauseReason } from "./job.types.ts";
+import { JOB_STATUSES, type Job, type JobActor, type JobNotice, type JobPage, type JobRun, type JobStatus, type PauseReason } from "./job.types.ts";
 import { applyEdit, buildJob, checkActor, type JobInput, type JobPatch } from "./job.validate.ts";
 
-// Jobs: a JSON file (same pattern as reminders) plus the run ledger. Every change runs under one file lock; a delete is
-// soft (status "deleted"). The host's tick and the MCP `job_report` tool both go through here, so the rules live once.
+// Jobs: a JSON file plus the run ledger, every change under one file lock; a delete is soft. The host tick and MCP `job_report` both go through here.
 
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
@@ -45,19 +44,29 @@ function find(d: Doc, id: string): Job {
   return !j || j.status === "deleted" ? fail(`job ${id} not found`) : j;
 }
 
-const detail = (j: Job, extra = "") => `${j.id} (${j.agent})${extra}`;
-const note = (kind: EventKind, j: Job, now: Date, extra?: string) => appendEvent(kind, j.project, detail(j, extra), now);
+const note = (kind: EventKind, j: Job, now: Date, extra = "") => appendEvent(kind, j.project, `${j.id} (${j.agent})${extra}`, now);
 /** When a job next fires if it starts counting from `now`: a schedule's next slot, a loop's immediately. */
 const dueFrom = (j: Job, now: Date) => (j.schedule ? nextDue(j.schedule, now) : now).toISOString();
 
-/** Adds a job. An owner's starts active; a manager's starts paused (reason owner) until the owner resumes it. */
+/** Adds a job, active at once whoever made it; a manager's is capped per author (MAX_JOBS_PER_MANAGER) and flagged for the owner's notice. Event `job.created`. */
 export async function createJob(input: JobInput, by: JobActor, now: Date = new Date()): Promise<Job> {
-  return mutate((d) => {
-    const j = buildJob(input, by, `j${d.nextId++}`, now);
-    d.items.push(j);
-    return { result: j };
+  const j = await mutate((d) => {
+    const live = d.items.filter((x) => x.createdBy === by && (x.status === "active" || x.status === "paused")).length;
+    if (by.startsWith("manager:") && live >= MAX_JOBS_PER_MANAGER) fail(`${by} already has ${live} jobs; the limit is ${MAX_JOBS_PER_MANAGER}. Remove one first: claude-manager jobs rm <id>`);
+    d.items.push(buildJob(input, by, `j${d.nextId++}`, now));
+    return { result: d.items[d.items.length - 1]! };
   });
+  await note("job.created", j, now, ` created by ${by}`);
+  return j;
 }
+
+/** Jobs a manager made or changed that the owner has not been told about, each returned once (the flag is cleared). */
+export const takeNotices = (): Promise<{ job: Job; notice: JobNotice }[]> => mutate((d) => {
+  const hit = d.items.filter((j) => j.notice && j.status !== "deleted");
+  const result = hit.map((j) => ({ job: { ...j }, notice: j.notice! }));
+  for (const j of hit) delete j.notice;
+  return { save: hit.length > 0, result };
+});
 
 export async function getJob(id: string): Promise<Job> {
   return find(await load(), id);
@@ -80,14 +89,16 @@ export async function listJobs(f: JobFilter = {}): Promise<JobPage> {
   return { items, ...(all.length > limit ? { next: idNum(items[items.length - 1]!) } : {}) };
 }
 
-/** Changes a job with the create rules (see `applyEdit`). */
+/** Changes a job with the create rules (see `applyEdit`); event `job.edited`. */
 export async function editJob(id: string, patch: JobPatch, by: JobActor, now: Date = new Date()): Promise<Job> {
-  return mutate((d) => {
+  const j = await mutate((d) => {
     const i = d.items.indexOf(find(d, id));
     const last = d.items[i]!.lastRunId ? getRun(d.items[i]!.lastRunId!) : undefined;
     d.items[i] = applyEdit(d.items[i]!, patch, by, now, last?.status === "running");
     return { result: { ...d.items[i]! } };
   });
+  await note("job.edited", j, now, ` edited by ${by}`);
+  return j;
 }
 
 /**

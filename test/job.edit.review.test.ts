@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { eventsPath } from "../src/events/events.log.ts";
-import { createJob, editJob, expireJobs, extendJob, getJob, pauseJob, rebaseDue, resumeJob, runJobNow, startRun } from "../src/jobs/job.store.ts";
+import { createJob, editJob, expireJobs, extendJob, getJob, jobsFile, pauseJob, rebaseDue, resumeJob, runJobNow, startRun, takeNotices } from "../src/jobs/job.store.ts";
 import { isWaitingForOk } from "../src/jobs/job.types.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { useTempHome } from "./test.home.ts";
@@ -88,27 +88,39 @@ describe("run now: no stale catch-up", () => {
 });
 
 describe("manager edits", () => {
-  test("the owner's edit of a manager-edited job keeps the needs-OK badge until the owner resumes it", async () => {
+  test("a manager's edit of a job that already ran applies at once and is flagged for the owner's notice", async () => {
     const j = await createJob(sched, MGR, T0);
-    await resumeJob(j.id, "owner", at(1));
-    await startRun(j.id, "s1", at(61));
-    await editJob(j.id, { brief: "manager tweak" }, MGR, at(62));
-    const owned = await editJob(j.id, { brief: "owner tidy-up" }, "owner", at(63));
-    expect(owned.needsOk).toBe(true);
-    expect(isWaitingForOk(owned)).toBe(true);
-    expect(isWaitingForOk(await resumeJob(j.id, "owner", at(64)))).toBe(false);
-  });
-
-  test("a manager's edit of a job that already ran waits for the owner's OK again; resume clears it", async () => {
-    const j = await createJob(sched, MGR, T0);
-    await resumeJob(j.id, "owner", at(1));
+    await takeNotices();
     await startRun(j.id, "s1", at(61));
     const e = await editJob(j.id, { brief: "tweak" }, MGR, at(62));
-    expect(e.runs).toBe(1);
-    expect(isWaitingForOk(e)).toBe(true);
-    const on = await resumeJob(j.id, "owner", at(63));
-    expect(on.needsOk).toBeUndefined();
-    expect(isWaitingForOk(on)).toBe(false);
+    expect(e).toMatchObject({ runs: 1, status: "active", brief: "tweak", notice: "edited" });
+    expect(e.needsOk).toBeUndefined();
+    expect(isWaitingForOk(e)).toBe(false);
+    expect(kinds()).toContain("job.edited");
+    const owned = await editJob(j.id, { brief: "owner tidy-up" }, "owner", at(63)); // the owner's edit leaves a pending notice as it is
+    expect(owned.notice).toBe("edited");
+    expect((await takeNotices()).map((n) => n.notice)).toEqual(["edited"]);
+  });
+
+  test("a manager's edit before its create was announced stays a create; a paused job stays paused", async () => {
+    const j = await createJob(sched, MGR, T0);
+    expect((await editJob(j.id, { brief: "tweak" }, MGR, at(1))).notice).toBe("created");
+    await takeNotices();
+    await pauseJob(j.id, "owner", "owner", at(2));
+    expect(await editJob(j.id, { brief: "again" }, MGR, at(3))).toMatchObject({ status: "paused", pauseReason: "owner", notice: "edited" });
+  });
+
+  test("a job written by the older rule still waits for the owner, and a manager's edit does not approve it", async () => {
+    const j = await createJob(sched, "owner", T0);
+    const doc = JSON.parse(readFileSync(jobsFile(), "utf8"));
+    Object.assign(doc.items[0], { createdBy: MGR, status: "paused", pauseReason: "owner" });
+    delete doc.items[0].nextDueAt;
+    writeFileSync(jobsFile(), JSON.stringify(doc));
+    expect(isWaitingForOk(await getJob(j.id))).toBe(true);
+    const e = await editJob(j.id, { brief: "tweak" }, MGR, at(1));
+    expect(e).toMatchObject({ status: "paused" });
+    expect(e.approvedAt).toBeUndefined();
+    expect(isWaitingForOk(await resumeJob(j.id, "owner", at(2)))).toBe(false);
   });
 
   test("a manager's loop edit keeps the owner's check command, but cannot move it to another project or write one", async () => {

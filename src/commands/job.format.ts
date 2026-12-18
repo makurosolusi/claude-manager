@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { isWaitingForOk, type Job, type JobRun } from "../jobs/job.types.ts";
+import { isWaitingForOk, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
 
 // Parsing and plain-text lines of `claude-manager jobs`.
 
@@ -48,7 +48,7 @@ export function whenLabel(j: Pick<Job, "schedule" | "loop">): string {
   return l ? `loop${l.checkCmd ? ` until \`${l.checkCmd}\` passes` : ""}, gap ${every(l.gapMin)}` : "";
 }
 
-/** "active", "paused (errors)", "waiting for your OK" for a manager's new job, "done", "expired". */
+/** "active", "paused (errors)", "waiting for your OK" for a job of the older wait-for-OK kind, "done", "expired". */
 export function statusLabel(j: Job): string {
   if (isWaitingForOk(j)) return "waiting for your OK";
   return j.status === "paused" && j.pauseReason ? `paused (${j.pauseReason})` : j.status;
@@ -56,6 +56,18 @@ export function statusLabel(j: Job): string {
 
 export const clip = (t: string, n = SHOW_CHARS) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 const when = (iso?: string) => (iso ? iso.slice(0, 16).replace("T", " ") : "-");
+
+const NOTICE_BRIEF_CHARS = 120;
+
+/** What the owner is told when a manager makes or changes a job that starts at once: the job, its schedule, its caps and how to pause it. */
+export function jobNotice(j: Job, kind: JobNotice): { title: string; body: string } {
+  const c = j.caps;
+  return {
+    title: `${j.createdBy} ${kind === "created" ? "started" : "changed"} job ${j.id}`,
+    body: `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most $${c.usdPerDay} a day, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `
+      + `Pause it: open #/jobs/${j.id} in the dashboard, or run claude-manager jobs pause ${j.id}.`,
+  };
+}
 
 export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${j.agent.padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt)}`;
 

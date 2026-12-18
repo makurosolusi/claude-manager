@@ -72,7 +72,7 @@ function checkLoop(l: JobInput["loop"], by: JobActor): JobLoop {
   return { checkCmd: cleanText("loop.checkCmd", l.checkCmd, CHECK_CMD_MAX), gapMin };
 }
 
-/** Validates `input` and builds the job (id given): an owner's starts active, anyone else's starts paused until the owner resumes it. */
+/** Validates `input` and builds the job (id given): it starts active at once, whoever made it; a manager's is flagged so the host tells the owner. */
 export function buildJob(input: JobInput, by: JobActor, id: string, now: Date): Job {
   checkActor(by);
   if (!JOB_TYPES.includes(input.type)) fail(`type must be one of: ${JOB_TYPES.join(", ")}`);
@@ -86,13 +86,14 @@ export function buildJob(input: JobInput, by: JobActor, id: string, now: Date): 
   if (exp > now.getTime() + MAX_EXPIRY_DAYS * DAY_MS) fail(`expiresAt is more than ${MAX_EXPIRY_DAYS} days away; the maximum is ${MAX_EXPIRY_DAYS} days`);
   const schedule = input.type === "schedule" ? checkSchedule(input.schedule) : undefined;
   const loop = input.type === "loop" ? checkLoop(input.loop, by) : undefined;
-  const owner = by === "owner" || by === "system";
+  const manager = by !== "owner" && by !== "system";
   const at = now.toISOString();
   return {
     id, type: input.type, agent: input.agent, project: projectRootOf(input.project.trim()), ...(input.division ? { division: input.division } : {}), brief,
     ...(schedule ? { schedule } : {}), ...(loop ? { loop } : {}), caps: checkCaps(input.caps), expiresAt: new Date(exp).toISOString(),
-    status: owner ? "active" : "paused", ...(owner ? {} : { pauseReason: "owner" as const }), runs: 0, failStreak: 0,
-    ...(owner ? { nextDueAt: (schedule ? nextDue(schedule, now) : now).toISOString() } : {}),
+    status: "active", runs: 0, failStreak: 0, nextDueAt: (schedule ? nextDue(schedule, now) : now).toISOString(),
+    // A manager's job is cleared to run at once; the caps above bound it, and the host tells the owner (notice).
+    ...(manager ? { approvedAt: at, notice: "created" as const } : {}),
     createdBy: by, createdAt: at, updatedAt: at,
   };
 }
@@ -104,9 +105,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The job after `patch`, validated exactly like a create (same caps, ceilings and owner-only check command). Counters,
- * history and the author stay. A manager edits only a job it wrote, and the edit waits for the owner's OK again, like a
- * job it creates; an owner's check command on that job stays as it was, in the same project. An owner's edit keeps the
- * status (an expired job given a future expiry comes back paused, as with extend). An active job keeps its next run and
+ * history and the author stay. A manager edits only a job it wrote, and the edit applies at once (the owner is told); an
+ * owner's check command on that job stays as it was, in the same project. An edit keeps the status (an expired job
+ * given a future expiry comes back paused, as with extend). An active job keeps its next run and
  * a pending Run now while its timing is unchanged; a changed schedule works the next run out from `now`. `running` = the
  * job's last run is still open: a job that becomes a loop then waits for that run's report instead of firing at once.
  */
@@ -133,14 +134,16 @@ export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, runn
   if (keptCmd) next.loop = { ...next.loop!, checkCmd: keptCmd };
   if (next.caps.maxRuns <= j.runs) fail(`caps.maxRuns is ${next.caps.maxRuns} but job ${j.id} has already run ${j.runs} times; set at least ${j.runs + 1}`);
   const renewed = j.status === "expired" && Date.parse(next.expiresAt) > now.getTime();
-  const status = !owner || renewed ? "paused" : j.status;
-  const pauseReason = !owner || renewed ? "owner" : j.pauseReason;
+  const status = renewed ? "paused" : j.status;
+  const pauseReason = renewed ? "owner" : j.pauseReason;
+  const notice = owner ? j.notice : j.notice ?? "edited"; // a create the owner was not told of yet stays a create
   const out: Job = {
     ...next, status, runs: j.runs, failStreak: j.failStreak, createdBy: j.createdBy, createdAt: j.createdAt, updatedAt: now.toISOString(),
     ...(j.lastRunId ? { lastRunId: j.lastRunId } : {}), ...(j.lastResult ? { lastResult: j.lastResult } : {}),
-    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}), ...(!owner || j.needsOk ? { needsOk: true as const } : {}), // only the owner's resume clears it
-    ...(pauseReason ? { pauseReason } : {}),
+    ...(j.approvedAt ? { approvedAt: j.approvedAt } : {}), ...(j.needsOk ? { needsOk: true as const } : {}), // needsOk: an older edit still waiting; only the owner's resume clears it
+    ...(notice ? { notice } : {}), ...(pauseReason ? { pauseReason } : {}),
   };
+  if (!j.approvedAt) delete out.approvedAt; // buildJob's approval is for a new job; an edit never approves an older waiting one
   delete out.nextDueAt;
   delete out.runNowAt;
   if (status !== "active") return out;

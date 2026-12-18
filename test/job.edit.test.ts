@@ -36,16 +36,14 @@ describe("store: edit", () => {
     expect((await editJob(j.id, { caps: { failPause: 5 } }, "owner", at(62))).caps).toEqual({ maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 5 });
   });
 
-  test("a manager edits only its own job, its edit waits for the owner again, and it cannot add a check command", async () => {
+  test("a manager edits only its own job, the edit applies at once within the caps, and it cannot add a check command", async () => {
     const own = await createJob(sched, "owner", T0);
     await expect(editJob(own.id, { brief: "x" }, MGR, T0)).rejects.toThrow(/cannot edit job j1: it was written by owner/);
     const mine = await createJob(sched, MGR, T0);
-    const approved = await (await import("../src/jobs/job.store.ts")).resumeJob(mine.id, "owner", at(1));
-    expect(approved.approvedAt).toBeDefined();
     const e = await editJob(mine.id, { brief: "changed" }, MGR, at(2));
-    expect(e).toMatchObject({ status: "paused", pauseReason: "owner", brief: "changed" });
-    expect(e.approvedAt).toBeUndefined();
-    expect(e.nextDueAt).toBeUndefined();
+    expect(e).toMatchObject({ status: "active", brief: "changed", nextDueAt: mine.nextDueAt });
+    await expect(editJob(mine.id, { caps: { usdPerDay: 1000 } }, MGR, at(2))).rejects.toThrow(/caps\.usdPerDay/);
+    await expect(editJob(mine.id, { schedule: { every: 5, tz: "UTC" } }, MGR, at(2))).rejects.toThrow(/at least 15/);
     await expect(editJob(mine.id, { type: "loop", loop: { checkCmd: "rm -rf x", gapMin: 2 } }, MGR, at(3))).rejects.toThrow(/checkCmd is owner-only/);
   });
 
@@ -139,7 +137,7 @@ describe("CLI", () => {
 
   test("edit changes only the flags given; run queues it; nothing to change is an error", async () => {
     await jobs("add", "researcher", "--project", "/tmp/proj", "--every", "1h", "--brief", "say hi", "--max-runs", "5");
-    expect(await jobs("edit", "j1", "--at", "08:00", "--days", "mon-fri", "--usd-per-day", "2")).toBe("Jobs: edited j1 (active)");
+    expect(await jobs("edit", "j1", "--at", "08:00", "--days", "mon-fri", "--usd-per-day", "2")).toBe("Jobs: edited j1 (active); the owner is told");
     const j = await getJob("j1");
     expect(j.schedule).toMatchObject({ at: "08:00", days: [1, 2, 3, 4, 5] });
     expect(j.caps).toMatchObject({ maxRuns: 5, usdPerDay: 2 });

@@ -2,9 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, readFileSync } from "node:fs";
 import { eventsPath } from "../src/events/events.log.ts";
 import { appendRun, getRun, ledgerPath, listRuns, runningRuns } from "../src/jobs/job.ledger.ts";
-import { DEFAULT_CAPS } from "../src/jobs/job.limits.ts";
+import { DEFAULT_CAPS, MAX_JOBS_PER_MANAGER } from "../src/jobs/job.limits.ts";
 import {
-  completeJob, createJob, expireJobs, extendJob, finishRun, getJob, listJobs, pauseJob, removeJob, resumeJob, skipRun, startRun,
+  completeJob, createJob, expireJobs, extendJob, finishRun, getJob, listJobs, pauseJob, removeJob, resumeJob, skipRun, startRun, takeNotices,
 } from "../src/jobs/job.store.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { useTempHome } from "./test.home.ts";
@@ -45,16 +45,33 @@ describe("create and validate", () => {
     await expect(createJob({ ...loop, loop: { gapMin: 0 } }, "owner", T0)).rejects.toThrow(/loop\.gapMin/);
   });
 
-  test("a manager's job starts paused; a manager cannot set checkCmd; only the owner resumes", async () => {
+  test("a manager's job starts at once and is flagged for the owner's notice; a manager cannot set checkCmd or resume", async () => {
     const j = await createJob({ ...sched }, "manager:m1", T0);
-    expect(j).toMatchObject({ status: "paused", pauseReason: "owner", createdBy: "manager:m1" });
-    expect(j.nextDueAt).toBeUndefined();
+    expect(j).toMatchObject({ status: "active", createdBy: "manager:m1", notice: "created", nextDueAt: at(60).toISOString() });
+    expect(j.pauseReason).toBeUndefined();
     await expect(createJob(loop, "manager:m1", T0)).rejects.toThrow(/checkCmd is owner-only/);
     expect((await createJob({ ...loop, loop: { gapMin: 3 } }, "manager:m1", T0)).loop).toEqual({ gapMin: 3 });
     await expect(resumeJob(j.id, "manager:m1", T0)).rejects.toThrow(/only the owner/);
-    const on = await resumeJob(j.id, "owner", at(5));
-    expect(on).toMatchObject({ status: "active", nextDueAt: at(65).toISOString() });
-    expect(on.pauseReason).toBeUndefined();
+    expect((await createJob(sched, "owner", T0)).notice).toBeUndefined();
+  });
+
+  test("a manager keeps the per-manager job limit and the caps; every create is logged", async () => {
+    for (let i = 0; i < MAX_JOBS_PER_MANAGER; i++) await createJob(sched, "manager:m1", T0);
+    await expect(createJob(sched, "manager:m1", T0)).rejects.toThrow(/limit is 10/);
+    await createJob(sched, "manager:m2", T0); // the limit is per manager
+    await expect(createJob({ ...sched, caps: { usdPerDay: 1000 } }, "manager:m2", T0)).rejects.toThrow(/caps\.usdPerDay/);
+    await expect(createJob({ ...sched, schedule: { every: 5, tz: "UTC" } }, "manager:m2", T0)).rejects.toThrow(/at least 15/);
+    const made = events().filter((e) => e.kind === "job.created");
+    expect(made).toHaveLength(MAX_JOBS_PER_MANAGER + 1);
+    expect(made[0]!.text).toBe("Job j1 (researcher) created by manager:m1");
+  });
+
+  test("takeNotices returns each manager job once and clears the flag", async () => {
+    await createJob(sched, "owner", T0);
+    const m = await createJob(sched, "manager:m1", T0);
+    expect((await takeNotices()).map((n) => [n.job.id, n.notice])).toEqual([[m.id, "created"]]);
+    expect(await takeNotices()).toEqual([]);
+    expect((await getJob(m.id)).notice).toBeUndefined();
   });
 
   test("masks secrets in the brief", async () => {
@@ -85,7 +102,7 @@ describe("list, pause, extend, delete, expire", () => {
     const j = await createJob(sched, "owner", T0);
     expect(await pauseJob(j.id, "owner", "owner", T0)).toMatchObject({ status: "paused", pauseReason: "owner" });
     await expect(pauseJob(j.id, "owner", "owner", T0)).rejects.toThrow(/only an active job/);
-    expect(events().map((e) => e.kind)).toEqual(["job.paused"]);
+    expect(events().map((e) => e.kind)).toEqual(["job.created", "job.paused"]);
     expect(await resumeJob(j.id, "owner", at(1))).toMatchObject({ status: "active", failStreak: 0 });
   });
 
@@ -114,7 +131,7 @@ describe("runs", () => {
     const { run: done, job } = await finishRun(run.id, { status: "ok", summary: "all   good\nfound 3 issues", costUsd: 0.12 }, "manager:m1", at(70));
     expect(done).toMatchObject({ status: "ok", summary: "all good found 3 issues", costUsd: 0.12, endedAt: at(70).toISOString() });
     expect(job).toMatchObject({ runs: 1, failStreak: 0, lastRunId: "r1", lastResult: "all good found 3 issues", status: "active", nextDueAt: at(130).toISOString() });
-    expect(events().map((e) => e.text)).toEqual(["Job j1 (researcher) run 1/20 finished"]);
+    expect(events().map((e) => e.text).slice(1)).toEqual(["Job j1 (researcher) run 1/20 finished"]);
     expect(getRun("r1")?.status).toBe("ok");
     expect(runningRuns()).toEqual([]);
   });
@@ -137,7 +154,7 @@ describe("runs", () => {
     const paused = await fail(4, "failed");
     expect(paused).toMatchObject({ status: "paused", pauseReason: "errors", failStreak: 2 });
     expect(paused.nextDueAt).toBeUndefined();
-    expect(events().map((e) => e.kind)).toEqual(["job.failed", "job.finished", "job.failed", "job.failed", "job.paused"]);
+    expect(events().map((e) => e.kind)).toEqual(["job.created", "job.failed", "job.finished", "job.failed", "job.failed", "job.paused"]);
     await expect(startRun(j.id, "m1", at(9))).rejects.toThrow(/is paused/);
     expect(await resumeJob(j.id, "owner", at(10))).toMatchObject({ status: "active", failStreak: 0 });
   });
@@ -146,7 +163,7 @@ describe("runs", () => {
     const j = await createJob({ ...sched, caps: { maxRuns: 1 } }, "owner", T0);
     const { job } = await finishRun((await startRun(j.id, "m1", T0)).id, { status: "ok" }, "manager:m1", at(1));
     expect(job.status).toBe("done");
-    expect(events().map((e) => e.kind)).toEqual(["job.finished", "job.done"]);
+    expect(events().map((e) => e.kind)).toEqual(["job.created", "job.finished", "job.done"]);
   });
 
   test("a loop waits gapMin after the run, and completeJob ends it", async () => {

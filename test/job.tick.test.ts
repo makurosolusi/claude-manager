@@ -24,6 +24,7 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
   const sent: Array<{ id: string; text: string; from?: string }> = [];
   const started: Array<Record<string, unknown>> = [];
   const notes: string[] = [];
+  const announced: Array<{ title: string; body: string }> = [];
   let paused = o.paused ?? false;
   const registry = {
     list: () => sessions as never[],
@@ -40,11 +41,11 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
   };
   let clock = T0;
   const deps: JobTickDeps = {
-    registry, log: () => undefined, notify: (t) => void notes.push(t), now: () => clock,
+    registry, log: () => undefined, notify: (t) => void notes.push(t), announce: (title, body) => void announced.push({ title, body }), now: () => clock,
     budgetPaused: () => paused, sessionSpendUsd: (id) => o.spend?.[id] ?? null, ...(o.check ? { check: o.check } : {}),
   };
   return {
-    sent, started, notes, sessions,
+    sent, started, notes, sessions, announced,
     tick: async (min: number, extra: Partial<JobTickDeps> = {}) => { clock = at(min); await jobTick({ ...deps, ...extra }); },
     setPaused: (v: boolean) => void (paused = v),
   };
@@ -74,6 +75,23 @@ describe("starting runs", () => {
     expect(h.sent[0]).toMatchObject({ id: h.sessions[0]!.id, from: "app" });
     expect(h.sent[0]!.text).toMatch(/Job j1 run 1\/20.*never push.*Delegate to researcher: summarise issues.*job_report with run r1/);
     expect(getRun("r1")).toMatchObject({ status: "running", managerId: h.sessions[0]!.id });
+  });
+
+  test("a manager's job runs at once and the owner is told once, before the first run, with its schedule, cap and how to pause it", async () => {
+    await createJob({ ...sched(), type: "loop", schedule: undefined, loop: { gapMin: 5 } }, "manager:m1", T0);
+    await createJob(sched(), "owner", T0);
+    const h = harness();
+    await h.tick(0);
+    expect(h.started).toHaveLength(1); // the loop job is due now, no OK needed
+    expect(h.announced).toHaveLength(1);
+    expect(h.announced[0]!.title).toBe("manager:m1 started job j1");
+    expect(h.announced[0]!.body).toContain("researcher: summarise issues");
+    expect(h.announced[0]!.body).toContain("loop, gap 5m");
+    expect(h.announced[0]!.body).toContain("$1 a day");
+    expect(h.announced[0]!.body).toContain("#/jobs/j1");
+    expect(h.announced[0]!.body).toContain("claude-manager jobs pause j1");
+    await h.tick(1);
+    expect(h.announced).toHaveLength(1); // told once
   });
 
   test("a due job whose last run is still running records a skipped run", async () => {

@@ -4,7 +4,7 @@ import type { Job, JobRun } from "../jobs/job.types.ts";
 export interface JobView extends Job {
   /** USD the job's runs recorded today (UTC day, the host's own day for the cap); runs without a cost count 0. */
   spentToday: number;
-  /** A manager made this job: it stays paused until the owner resumes it. */
+  /** An older manager-made job that is still paused until the owner resumes it. */
   waitingForOk: boolean;
 }
 export interface JobListResponse { items: JobView[]; next?: number }
