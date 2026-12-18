@@ -42,11 +42,14 @@ export function localManagers(records: readonly ManagerRecord[], machine = machi
 /** Managers read from the host's state file (for the CLI and the MCP server, which are not the host). */
 export const stateManagers = (): LocalManager[] => localManagers(loadState().managers.map((m) => ({ ...m })));
 
-/** This device's directory for `forRemote` (hidden projects left out) or for itself (everything). */
-export function buildDirectory(me: Identity, managers: readonly LocalManager[], forRemote: boolean): DirData {
+/**
+ * This device's directory for `forRemote` (hidden projects left out, and any project `shown` refuses: the asking contact's perms)
+ * or for itself (everything).
+ */
+export function buildDirectory(me: Identity, managers: readonly LocalManager[], forRemote: boolean, shown: (project: string) => boolean = () => true): DirData {
   const by = new Map<string, DirManager[]>();
   for (const m of managers) {
-    if (forRemote && me.hiddenProjects.includes(m.project)) continue;
+    if (forRemote && (me.hiddenProjects.includes(m.project) || !shown(m.project))) continue;
     const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
     by.set(m.project, [...(by.get(m.project) ?? []), row]);
   }

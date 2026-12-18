@@ -51,6 +51,7 @@ export async function findText(ctx: PeersCtx, db: Database, managers: readonly L
 export async function callText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, spec: string, waitMs?: number): Promise<string> {
   const { target, card } = await callPeer(ctx, db, managers, from, spec, waitMs);
   if (!card) return `No answer from ${target.address}: its device is offline or its host is not running. Your call is kept; try again later.`;
+  if (card.refused === true) return `${target.address}'s device answered that its owner has not allowed calls to its managers. You can still chat with them.`;
   if (card.found === false) return `${target.address} answered that it is not available there any more (hidden or gone). Use \`peers find\` to look again.`;
   const dev = (card.device ?? {}) as Record<string, unknown>;
   return [`Answered by the host, no model woken: ${show(card.address)}`, `  device ${show(dev.name)} (${showId(String(dev.id ?? ""))}), user ${show(dev.user)}`, `  project ${show(card.project)}, manager ${show(card.name ?? card.label)}, ${show(card.status, 20)}`, `  on: ${card.task ? show(card.task) : "(no task title)"}`].join("\n");

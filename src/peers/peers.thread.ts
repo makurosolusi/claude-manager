@@ -3,7 +3,9 @@ import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
 import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REMOTE_TURNS_PER_HOUR, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, parseDirectory } from "./peers.directory.ts";
+import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
+import { mayReachAny } from "./peers.perms.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -91,7 +93,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
     wake = false;
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
-  if (wake) {
+  // A device that may call no manager here (a friend by default) only chats: its message is kept, no manager is woken for it.
+  // Which project it may reach is checked again when waking (peers.wake.ts), where the manager's project is known.
+  if (wake && (!remote || mayReachAny(getContact(db, fromDevice), "call"))) {
     for (const h of t.members) {
       if (deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)) db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(fromDevice, msg.id, h, t.id, now);
     }
