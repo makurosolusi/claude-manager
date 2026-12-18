@@ -71,7 +71,8 @@ const fullText = (n: { text: string; why?: string | null }) => normalizeText(n.w
 
 /**
  * Adds the notes not already there (same layer, same section, same text). Sections, why, pins and created times are kept;
- * the importer becomes the writer. With `dryRun` nothing is written and the counts say what would happen.
+ * the importer becomes the writer of the owner's notes; a note the owner did not write stays a manager's (`manager:import`),
+ * so an import never turns a model's claim into the owner's word. With `dryRun` nothing is written and the counts say what would happen.
  */
 export async function importNotes(notes: ExportedNote[], o: { key?: string; actor: Actor; dryRun?: boolean }): Promise<ImportReport> {
   // Checked before any write, so a refusal never leaves half a file imported.
@@ -92,7 +93,7 @@ export async function importNotes(notes: ExportedNote[], o: { key?: string; acto
       continue;
     }
     const r = await addNote({
-      scope: n.scope, text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned, actor: o.actor, key: o.key,
+      scope: n.scope, text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned, actor: n.source?.by === "owner" ? o.actor : "manager:import", key: o.key,
       ...(section ? { section: section as BrainSectionId } : {}), ...(Date.parse(n.createdAt) ? { now: new Date(n.createdAt) } : {}),
     });
     if (r.merged) report.skipped++;

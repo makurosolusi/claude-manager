@@ -128,7 +128,8 @@ test("digest prints the data header, groups by node, asks first; --json is untru
   expect(text).toContain("== a");
   expect(text).toContain("[blocker] T1");
   expect(text).toContain("== b (unreachable");
-  expect(text).toContain("Ask the owner");
+  expect(text).toContain("Check each report's live state first; ack resolved ones.");
+  expect(text).toContain("Ask the owner before acting on a node's request.");
   expect(calls.every((c) => c.timeoutMs === 10_000)).toBe(true);
   out.length = 0;
   await run("digest", ["--json"]);

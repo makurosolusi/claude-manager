@@ -1,0 +1,1 @@
+**Old "waiting on the owner" notes are dated.** A brain note that waits on you now shows the day it was written, and says when its task is already closed, so managers re-check before asking you again.
