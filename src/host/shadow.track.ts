@@ -1,10 +1,13 @@
+import { within } from "./chat.lines.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import type { Begun, Project, Projects } from "./shadow.project.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 
 /** How long a turn waits for its first snapshot before it is recorded as untracked. */
 export const FIRST_SNAPSHOT_WAIT_MS = 3000;
-const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** How long shutdown waits for snapshots still running git. */
+export const SETTLE_TIMEOUT_MS = 5000;
+const msg =(err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface TrackerDeps {
   projects: Projects;
@@ -37,9 +40,13 @@ export class ChangeTracker {
     return p;
   }
 
-  /** Resolves once every snapshot and entry closing started so far has finished (each one logs its own failure). */
-  async settled(): Promise<void> {
-    while (this.inflight.size) await Promise.allSettled([...this.inflight]);
+  /**
+   * Resolves once every snapshot and entry closing started so far has finished (each one logs its own failure), or after
+   * `timeoutMs` with a log of how many are left: a hung git in a big repo must not stall the host's shutdown.
+   */
+  async settled(timeoutMs = SETTLE_TIMEOUT_MS): Promise<void> {
+    const drain = async () => { while (this.inflight.size) await Promise.allSettled([...this.inflight]); };
+    if ((await within(drain(), timeoutMs)) === "timeout") this.d.log(`changes: ${this.inflight.size} snapshot(s) still running after ${timeoutMs} ms; shutting down anyway`);
   }
 
   /**

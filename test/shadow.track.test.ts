@@ -25,6 +25,21 @@ describe("change tracker", () => {
     return { tracker, emitted, projects };
   }
 
+  test("settled waits for a snapshot, but a git that never answers does not block it past the deadline", async () => {
+    const root = makeProject(home.home, "p", { "a.txt": "1\n" });
+    const hung = make({ run: () => new Promise(() => {}), waitMs: 20 });
+    await hung.tracker.beforeTurn(rec(root), "u1"); // gives up on the snapshot after 20 ms; it keeps running
+    const t = performance.now();
+    await hung.tracker.settled(100);
+    expect(performance.now() - t).toBeLessThan(1000);
+
+    const ok = make();
+    await ok.tracker.beforeTurn(rec(root), "u1");
+    ok.tracker.onEvent(ev("m1", { type: "turn_end" }));
+    await ok.tracker.settled();
+    expect(ok.emitted.map((e) => e.entry.id)).toEqual(["u1"]); // closed by the time settled returns
+  });
+
   test("a turn: snapshot before, entry closes on turn_end and is emitted", async () => {
     const root = makeProject(home.home, "p", { "a.txt": "1\n" });
     const { tracker, emitted, projects } = make();
