@@ -61,13 +61,19 @@ export interface ToastProps {
   children: ReactNode;
   /** 28rem instead of 24rem from `sm` (longer text, e.g. with an Undo). */
   wide?: boolean;
+  /** "panel": shown in place at the bottom-right of the nearest positioned ancestor (the terminal area), not in the top-right stack, which sits over the suggestion chip; only its own buttons take clicks. */
+  placement?: "panel";
 }
 
+/** Classes of the toast's own box: in the stack it takes clicks; in the panel it lets them through to what is under it, except on its buttons. */
+export const toastBoxClass = (wide: boolean | undefined, placement: ToastProps["placement"]): string =>
+  `${placement === "panel" ? `pointer-events-none absolute inset-x-3 bottom-3 ${Z.toast} sm:left-auto [&_button]:pointer-events-auto` : "pointer-events-auto"} w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
+
 /** A floating notice in the shared top-right stack (under the app header) (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
-export function Toast({ tone, onClose, autoDismissMs, action, children, wide }: ToastProps) {
+export function Toast({ tone, onClose, autoDismissMs, action, children, wide, placement }: ToastProps) {
   const item = (
-    <div className={`pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`}>
-      <RaiseOnMount />
+    <div className={toastBoxClass(wide, placement)}>
+      {placement === "panel" ? null : <RaiseOnMount />}
       <NoticeBar tone={tone} onClose={onClose} autoDismissMs={autoDismissMs ?? (action ? ACTION_TOAST_MS : undefined)}>
         {children}
         {action && (
@@ -77,5 +83,5 @@ export function Toast({ tone, onClose, autoDismissMs, action, children, wide }: 
     </div>
   );
   // No DOM when rendered to a string (tests): show it in place.
-  return typeof document === "undefined" ? item : createPortal(item, region());
+  return typeof document === "undefined" || placement === "panel" ? item : createPortal(item, region());
 }
