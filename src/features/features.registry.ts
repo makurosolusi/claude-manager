@@ -55,7 +55,7 @@ export const FEATURES: Feature[] = [
     line: () => "Cost, tokens: `claude-manager usage --since 7d`." },
   { id: "reminders", words: ["ingatkan", "pengingat", "reminder", "remind", "remind me"], commands: ["remind"], pages: ["/reminders"],
     line: () => "Reminders: `claude-manager remind add \"<text>\" --at \"tomorrow 9am\"`." },
-  { id: "brain", words: ["catatan", "catat", "brain", "notes", "note", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory"],
+  { id: "brain", words: ["catatan", "catat", "brain", "notes", "note", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory", "/notes"],
     line: () => "Notes: `claude-manager brain add \"<text>\" --section tasks`." },
   { id: "secrets", words: ["password", "sandi", "kata sandi", "secret", "rahasia", "api key", "kunci"], commands: ["secret"], pages: [],
     line: () => "Secrets: the owner runs `secret set`; you `claude-manager secret exec <name> -- <cmd>`." },

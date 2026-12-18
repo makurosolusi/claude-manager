@@ -10,6 +10,7 @@ import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
 import { sessionsSummaryResponse } from "./sessions.summary.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
+import { NOTES_EDITOR_PREFIX, serveNotesEditor } from "./notes.editor.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
 import { API_MODULES, isWriteRoute } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -126,6 +127,7 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
     return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req), version: pkg.version, ...pendingView() }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
+  if (url.pathname.startsWith(NOTES_EDITOR_PREFIX)) return guard(req, url, port, hosts) ?? serveNotesEditor(req); // the notes editor's library files, like Monaco
   const mod = API_MODULES.find((m) => m.matches(url.pathname));
   if (!mod) return handleApi(req, db, port, meta, hosts);
   const denied = guard(req, url, port, hosts);
