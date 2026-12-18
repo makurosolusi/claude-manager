@@ -40,6 +40,9 @@ jobs:
       # zsh: the SSH PATH tests run a clean-env zsh; ubuntu runners ship without it.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
       - run: bun install --frozen-lockfile
+      # The peers tests start the feedback server's relay in-process (feedback-server/src/app.ts imports elysia), so every shard needs its deps.
+      - run: bun install --frozen-lockfile
+        working-directory: feedback-server
       - run: bun scripts/test.shard.ts ${{ matrix.shard }} 4
       - if: matrix.shard == 1
         run: bun run typecheck
