@@ -6,6 +6,7 @@ import { applyPolicy } from "../policy/policy.apply.ts";
 import { canApplyHook } from "../policy/policy.hook.ts";
 import { finalizeExpiredSleep } from "../policy/policy.service.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
+import { announceSleepEnded } from "../policy/sleep.control.ts";
 import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
 import type { SyncMeta, SyncStep } from "../server/dashboard.types.ts";
 import { budgetTick } from "./dashboard.budget.tick.ts";
@@ -33,21 +34,38 @@ export function recordSync(state: SyncMeta, r: SyncResult, now = Date.now()) {
   state.warnings = r.warnings;
 }
 
+/** What `finalizeSleepTick` does once a sleep has ended; both are injectable for tests. */
+interface SleepEnded {
+  /** Runs once the sleep is over (the sync loop moves `changed_at` with it). */
+  ended?: () => void;
+  /** Tells the host to push the `sleep` event; defaults to the real host call. A string result is a warning. */
+  poke?: () => Promise<string | void>;
+}
+
 /**
  * Ends a sleep whose `until` has passed (`how: "auto"`) through `applyPolicy`, which reverts the sleep footprint.
+ * Then it says so: an `expire` event and a host poke (the live page and Telegram), and `after.ended` (the pages that
+ * refetch on `changed_at`). Without that nothing told an open page, which kept showing the sleep until a reload.
  * Skipped read-only (no writes) and on a source run without the dev opt-in (re-apply needs the hook). Never throws:
  * a failure comes back as a sync warning and the banner stays "expired".
  */
-export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(), load: () => Promise<Partial<Config>> = loadConfig): Promise<string | null> {
+export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(), load: () => Promise<Partial<Config>> = loadConfig, after: SleepEnded = {}): Promise<string | null> {
   if (readOnly || !canApplyHook()) return null;
+  let sleep: NonNullable<NonNullable<Config["policy"]>["sleep"]> | undefined;
   try {
-    const sleep = (await load()).policy?.sleep;
+    sleep = (await load()).policy?.sleep;
     if (!sleep || Date.parse(sleep.until) > now.getTime()) return null;
     await applyPolicy((c) => finalizeExpiredSleep(c, now));
     console.log(`dashboard: sleep mode ended at ${clockOf(sleep.until)}; prompts restored`);
-    return null;
   } catch (err) {
     return `finish sleep mode: ${(err as Error).message}`;
+  }
+  after.ended?.();
+  try {
+    const notice = await announceSleepEnded(sleep.until, now, after.poke);
+    return notice ? `sleep mode ended: ${notice}` : null;
+  } catch (err) {
+    return `sleep mode ended, but it was not announced: ${(err as Error).message}`;
   }
 }
 
@@ -79,7 +97,7 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
   }
   try {
     step("sleep");
-    const sleep = await finalizeSleepTick(readOnly, now, config);
+    const sleep = await finalizeSleepTick(readOnly, now, config, { ended: () => { state.changed_at = new Date().toISOString(); } });
     step("engine");
     const engine = await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) });
     step("budget");

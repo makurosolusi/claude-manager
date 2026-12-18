@@ -68,12 +68,28 @@ export async function changeSleep(c: SleepChange): Promise<SleepChanged> {
       throw new Error(`sleep: the change was not logged (${(err as Error).message})${c.action === "on" && !extending ? "; sleep was turned back off" : "; check the sleep state"}`, { cause: err });
     }
   });
+  const notice = await pokeHost();
+  return notice ? { result, event, notice } : { result, event };
+}
+
+/** Tells the host to send the one `sleep` event for the last logged change; a notice when the host answered with an error. */
+async function pokeHost(): Promise<string | undefined> {
   try {
     await hostCall({ verb: "sleep.changed", args: {} }, { gapRetry: false });
   } catch (err) {
     // No host running: nobody listens, no Telegram to tell, and the page reads the state itself. Any other failure is told.
-    if (err instanceof HostDownError) return { result, event };
-    return { result, event, notice: `Sleep changed, but the host was not told, so the dashboard and Telegram may not show it yet: ${(err as Error).message}` };
+    if (err instanceof HostDownError) return undefined;
+    return `Sleep changed, but the host was not told, so the dashboard and Telegram may not show it yet: ${(err as Error).message}`;
   }
-  return { result, event };
+  return undefined;
+}
+
+/**
+ * A sleep ended by its timer: logs it as an `expire` event (by "auto") and pokes the host, so the live page and Telegram
+ * hear it like any other change. Without it only the sync loop knew, and a page that shows the sleep stayed on it.
+ * `poke` is injectable for tests; returns a notice when the host answered with an error (the sleep is already over).
+ */
+export async function announceSleepEnded(until: string, now: Date, poke: () => Promise<string | void> = pokeHost): Promise<string | undefined> {
+  appendSleepEvent({ action: "expire", by: "auto", reason: "", until }, now);
+  return (await poke()) || undefined;
 }

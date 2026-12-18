@@ -140,6 +140,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
 
   /** Sleep mode changed: told once per event id. A manager's change is urgent (quiet hours do not hold it), the owner's own is a summary line. */
   function onSleep(s: SleepEvent): void {
+    // The timer ended it: nobody changed it, so no "You".
+    if (s.action === "expire") return send("summary", null, { text: `Sleep mode ended${s.until ? ` at ${clockOf(s.until)}` : ""}.`, urgent: false, dedupe: `sleep:${s.id}` });
     const manager = byManager(s);
     const who = manager ? `Manager ${d.nameOf(s.by.slice("manager:".length))}` : "You";
     const verb = s.action === "on" ? "turned sleep mode on" : s.action === "extend" ? "extended sleep mode" : "turned sleep mode off";

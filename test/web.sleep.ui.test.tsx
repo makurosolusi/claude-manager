@@ -137,6 +137,25 @@ describe("sleep toggle states", () => {
     expect(renderToStaticMarkup(<SleepStrip />)).toContain("Owner asleep until");
   });
 
+  test("time over but not woken: the popover says so and offers Wake now, not a new sleep", async () => {
+    await refreshSleep(async () => state(view({ state: "expired", until: new Date(Date.now() - 60_000).toISOString() })));
+    const html = renderToStaticMarkup(<SleepToggle />);
+    expect(html).toContain("Sleep time is over");
+    expect(html).toContain("Wake now");
+    expect(html).not.toContain("For 8 h");
+    expect(html).not.toContain(">Awake<");
+    expect(renderToStaticMarkup(<SleepStrip />)).toContain("not woken yet");
+  });
+
+  test("an ended sleep is awake again: choices to sleep, no Wake", async () => {
+    await refreshSleep(async () => state(view({ state: "ended", endedAt: iso(-0.1), until: iso(-0.5) })));
+    const html = renderToStaticMarkup(<SleepToggle />);
+    expect(html).toContain(">Awake<");
+    expect(html).toContain("For 8 h");
+    expect(html).not.toContain("Wake now");
+    expect(renderToStaticMarkup(<SleepStrip />)).toBe("");
+  });
+
   test("a sleep without an end offers no +2 h; a blocker disables every action and says why", () => {
     const open = renderToStaticMarkup(<SleepPanel state={state(view({ until: SLEEP_NO_END }))} asleep blockedBy={null} />);
     expect(open).toContain("Wake now");
