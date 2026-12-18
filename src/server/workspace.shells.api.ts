@@ -5,6 +5,7 @@ import { MAX_COLS, MAX_ROWS, MAX_TIN_BYTES, type TermWs } from "./managers.term.
 import type { ServerFrame, ShellFrame } from "./managers.types.ts";
 import { rootParam } from "./workspace.api.ts";
 import { errorResponse, fail } from "./workspace.http.ts";
+import { notFoundShell, readOutput, sendInput } from "./workspace.shells.agent.ts";
 import { shells, type ShellEvent, type ShellRegistry } from "./workspace.shells.ts";
 import { watchRoot } from "./workspace.watch.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
@@ -34,7 +35,17 @@ export function makeShellsModule(registry: ShellRegistry = shells): ApiModule {
       const refused = checkRead(req, session) ?? notLoopback(req!) ?? unsupported();
       if (refused) return refused;
       try {
-        return Response.json({ items: registry.list(rootParam(db, url)) }, { headers: { "Cache-Control": "no-store" } });
+        const root = rootParam(db, url);
+        const asked = url.searchParams.get("id");
+        if (asked !== null) {
+          const info = registry.find(root, asked);
+          return info ? readOutput(registry, info, url.searchParams.get("lines")) : notFoundShell(asked);
+        }
+        const items = registry.list(root).map((i) => {
+          const last = registry.lastOutputAt(i.id);
+          return { ...i, lastOutputAt: last === null ? null : new Date(last).toISOString() };
+        });
+        return Response.json({ items }, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
         return errorResponse(err, `GET ${SHELLS_PATH}`);
       }
@@ -57,10 +68,15 @@ export function makeShellsModule(registry: ShellRegistry = shells): ApiModule {
         const body = (checked.body ?? {}) as Record<string, unknown>;
         if (req.method === "PATCH") {
           const id = url.searchParams.get("id") ?? "";
-          if (!registry.list(root).some((i) => i.id === id)) return fail(HTTP.notFound, `shell ${id || "(none)"}: not found in this project`);
-          const renamed = registry.rename(id, optStr(body.title, "title") ?? "");
+          const hit = registry.find(root, id); // an id, or a name as the MCP terminal tools give it
+          if (!hit) return fail(HTTP.notFound, `shell ${id || "(none)"}: not found in this project`);
+          const renamed = registry.rename(hit.id, optStr(body.title, "title") ?? "");
           if (!renamed) return fail(HTTP.notFound, `shell ${id}: not found in this project`);
           return renamed.ok ? Response.json(renamed.info) : fail(HTTP.conflict, renamed.error);
+        }
+        if (body.id !== undefined) { // typed input from an agent: `{ id, text | key, enter?, by? }`
+          const target = typeof body.id === "string" ? registry.find(root, body.id) : undefined;
+          return target ? sendInput(registry, target, body) : notFoundShell(String(body.id));
         }
         const [command, title] = [optStr(body.command, "command"), optStr(body.title, "title")];
         const [cols, rows] = [body.cols, body.rows];

@@ -36,6 +36,8 @@ interface Shell {
   info: ShellInfo;
   pty: ShellPty;
   sinks: Set<(ev: ShellEvent) => void>;
+  /** Epoch ms of the last output, for agents that ask whether a shell is quiet. */
+  lastOutputAt: number | null;
 }
 
 export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number }
@@ -60,10 +62,11 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       rows: opts.rows ?? DEFAULT_ROWS,
     });
     const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [] };
-    const s: Shell = { info, pty, sinks: new Set() };
+    const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null };
     const scanner = createHintScanner(root);
     shells.set(id, s);
     pty.onData((d) => {
+      s.lastOutputAt = Date.now();
       emit(s, { type: "sh.data", id, data: Buffer.from(d).toString("base64") });
       for (const hint of scanner.feed(d)) {
         if (hint.kind === "port" && !info.ports.includes(hint.port)) {
@@ -131,6 +134,16 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     rename,
     find,
     has: (id: string) => shells.has(id),
+    /** The raw scrollback of a shell, or null for an unknown id (what an agent reads). */
+    snapshot: (id: string) => shells.get(id)?.pty.snapshot() ?? null,
+    /** Epoch ms of the shell's last output; null when it has printed nothing or the id is unknown. */
+    lastOutputAt: (id: string) => shells.get(id)?.lastOutputAt ?? null,
+    /** Tells the viewers of a shell something about it (an agent typed); false for an unknown id. */
+    announce(id: string, hint: ShellHint): boolean {
+      const s = shells.get(id);
+      if (s) emit(s, { type: "sh.hint", id, hint });
+      return !!s;
+    },
     rootOf: (id: string) => shells.get(id)?.info.root,
     write: (id: string, data: Uint8Array) => shells.get(id)?.pty.write(data) ?? false,
     resize(id: string, cols: number, rows: number) {

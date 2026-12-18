@@ -1,9 +1,20 @@
 import { useEffect, useRef } from "react";
 import type { ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { stopWhy } from "@/lib/workspace.suggest.ts";
-import type { useShells } from "@/lib/workspace.shells.ts";
+import type { ManagersSocket } from "@/lib/managers.socket.ts";
+import type { ShellHint, useShells } from "@/lib/workspace.shells.ts";
 
 type ShellItems = ReturnType<typeof useShells>["state"]["items"];
+
+/** A short, self-closing toast when an agent types into one of the project's terminals through the MCP terminal tools ("manager ab12cd34 typed: ..."). */
+export function useAgentInputToast(socket: ManagersSocket, enabled: boolean, toast: (t: ToastSpec) => void): void {
+  useEffect(() => {
+    if (!enabled) return;
+    return socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => {
+      if (f.hint.kind === "agent-input") toast({ text: `${f.hint.by} typed: ${f.hint.text}` });
+    });
+  }, [socket, enabled]);
+}
 
 /** Toasts a task that was seen running and then crashed, with Restart and Show terminal; tasks already dead when the panel opened stay quiet. */
 export function useShellCrashToast(items: ShellItems, toast: (t: ToastSpec) => void, act: { restart: (command: string) => void; show: (id: string) => void }): void {

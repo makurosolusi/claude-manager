@@ -6,7 +6,7 @@ import { apiJson, whyFailed } from "@/lib/workspace.files.ts";
 // Wire shapes follow PLAN/plan.workspace-phase4.md (Data shapes).
 
 export type ShellInfo = { id: string; root: string; title: string; command: string | null; startedAt: string; state: "running" | "exited"; exit?: { code: number | null; signal: string | null }; ports: number[] };
-export type ShellHint = { kind: "port"; port: number; url: string } | { kind: "error"; text: string; file: string; line: number; col?: number } | { kind: "test-fail"; text: string };
+export type ShellHint = { kind: "port"; port: number; url: string } | { kind: "error"; text: string; file: string; line: number; col?: number } | { kind: "test-fail"; text: string } | { kind: "agent-input"; by: string; text: string };
 
 export interface ShellsState {
   items: ShellInfo[];

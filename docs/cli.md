@@ -196,6 +196,8 @@ claude-manager brain import notes.json [--dry-run] # add what is missing; keeps 
 
 Each manager's first message also holds a short map of the other projects on this device (name, last activity, manager and goal; at most 600 characters). Managers can read another project's notes with the MCP tool `brain_recall {query, project?, limit}` (read-only, at most 20 hits, never your own project, never a private or dashboard-hidden one, and it records no use). A manager never acts on another project unasked.
 
+Managers can work in the terminals you have open on the project's Terminal tab with the MCP tools `terminal_list {project?}`, `terminal_read {terminal, lines?}` (the last 80 to 400 lines as plain text), `terminal_send {terminal, text | key, enter?}`, `terminal_open {project?, name?, command?}` and `terminal_rename {terminal, name}`; a terminal is named by its id (`sh-xxxxxxxx`) or its name. They need the dashboard running and use no extra approval step: what a manager types is first judged as the Bash command it would be, with the same rules, and a push, deploy, secret read or delete is refused (not typed) with that rule's reason. Every send, open and rename is in the audit log (`manager-change:terminal_send` and so on), and you see a short "typed: ..." note on the Terminal tab.
+
 ## Secrets
 
 ```bash
