@@ -61,9 +61,12 @@ export const chatGlyph = (c: ChatLine, who?: readonly string[], line?: string) =
 /** The leading mark of a chat sub-row: its manager's face in the division colour, a neutral spark for plain Claude, nothing for a plain terminal session (its terminal icon says it). */
 function ChatMark({ c, teams }: { c: ChatLine; teams?: readonly DivisionView[] }) {
   const mark = managerMarkOf(c.agent, teams);
-  if (mark) return <ManagerMarkFace mark={mark} />;
+  if (mark) return mark.implicit ? null : <ManagerMarkFace mark={mark} />; // Default is the norm: no mark, its label rides the avatar tooltip
   return c.terminal ? null : <Sparkles role="img" aria-label="Claude chat" className="size-3 flex-none text-muted-foreground"><title>Claude chat</title></Sparkles>;
 }
+
+/** The animal avatar's tooltip: its call name, then who runs it and in which division ("kambing · Run by Max · Default"). */
+const avatarHint = (c: ChatLine, teams?: readonly DivisionView[]) => [c.call ?? c.animal, managerMarkOf(c.agent, teams)?.label].filter(Boolean).join(" · ");
 
 export interface RowHandlers {
   focusId: string | null;
@@ -155,7 +158,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
               <div className="flex min-w-0 items-center gap-2">
                 {chatGlyph(c, c.terminal ? c.bots : h.workingOf?.(c.id), c.terminal ? undefined : h.lineOf?.(c.id))}
                 <ChatMark c={c} teams={h.teams} />
-                {c.animal && <ManagerAvatar animal={c.animal} call={c.call} size={16} />}
+                {c.animal && <ManagerAvatar animal={c.animal} call={c.call} size={16} hint={avatarHint(c, h.teams)} />}
                 {c.terminal && <SquareTerminal role="img" aria-label="In terminal" className="size-3 flex-none text-muted-foreground"><title>Runs in a terminal</title></SquareTerminal>}
                 {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
                 {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}

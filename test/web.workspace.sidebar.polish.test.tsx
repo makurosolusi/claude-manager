@@ -51,9 +51,20 @@ describe("manager mark", () => {
     const html = renderToStaticMarkup(createElement(ProjectsTree, { model, selected: undefined, chatId: undefined, now: NOW, editable: false, folded: new Set(), onFold: () => {}, renaming: null, setRenaming: () => {}, apply: () => {}, onReorder: () => {}, onGroupMenu: () => {},
       handlers: { onOpen: () => {}, onNewChat: () => {}, onMenu: () => {}, onChatMenu: () => {}, teams: [DEFAULT, FRONT] } } as never));
     expect(html).toContain("Run by ");
-    expect(html).toMatch(/aria-label="Run by [^"]+ · Default"/);
+    expect(html).not.toMatch(/<svg[^>]*aria-label="Run by [^"]+ · Default"/); // Default's chats carry no mark; the treeitem label still names it
     expect(html).toMatch(/aria-label="Run by [^"]+ · Frontend"/);
     expect(html).toContain('aria-label="Claude chat"');
+  });
+  test("a Default chat has no division mark and its avatar tooltip says who runs it; a division chat keeps the mark", () => {
+    const m = (id: string, agent: string) => ({ id, cwd: "/p", status: "idle", agent, callName: "kambing", animal: "kambing", createdAt: "2026-12-06T10:00:00Z", lastEventAt: "2026-12-06T11:00:00Z" }) as unknown as ManagerRow;
+    const render = (agent: string) => renderToStaticMarkup(createElement(ProjectsTree, { model: buildSidebar({ roots: [{ id: "/p", name: "p", path_display: "/p" }], doc: emptySidebar(), managers: [m("a", agent)], titleOf: (x) => x.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW }), selected: undefined, chatId: undefined, now: NOW, editable: false, folded: new Set(), onFold: () => {}, renaming: null, setRenaming: () => {}, apply: () => {}, onReorder: () => {}, onGroupMenu: () => {},
+      handlers: { onOpen: () => {}, onNewChat: () => {}, onMenu: () => {}, onChatMenu: () => {}, teams: [DEFAULT, FRONT] } } as never));
+    const def = render("manager");
+    expect(def).not.toMatch(/<svg[^>]*aria-label="Run by /);
+    expect(def).toMatch(/title="kambing · Run by [^"]+ · Default"/);
+    const front = render("frontend-manager");
+    expect(front).toMatch(/aria-label="Run by [^"]+ · Frontend"/);
+    expect(front).toMatch(/title="kambing · Run by [^"]+ · Frontend"/);
   });
 });
 
