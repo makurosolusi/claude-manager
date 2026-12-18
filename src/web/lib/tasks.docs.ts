@@ -5,7 +5,7 @@ import { isOpen } from "../../tasks/tasks.types.ts";
 type Doc = Pick<TaskListItem, "kind" | "doc" | "status" | "parentId" | "subtasks" | "subtasksDone" | "body">;
 
 /** The words of a card's kind chip; a plain task has none. */
-export const KIND_LABEL: Readonly<Record<TaskKind, string>> = { request: "Request", research: "Research", plan: "Plan", step: "Step" };
+export const KIND_LABEL: Readonly<Record<TaskKind, string>> = { request: "Request", research: "Research", plan: "Plan", step: "Step", item: "Note item" };
 /** The history note the host writes with the owner's own words when it files a request (tasks.inbox.ts `why`). */
 export const OWNER_REQUEST_WHY = "owner request";
 /** Longest quote of the owner's words on a card. */

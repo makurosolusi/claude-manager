@@ -4,10 +4,11 @@ import { MANAGER_OPS } from "./ops.managers.ts";
 import { PRESET_OPS } from "./ops.presets.ts";
 import { SYSTEM_OPS } from "./ops.system.ts";
 import { TASK_OPS } from "./ops.tasks.ts";
+import { NOTE_OPS } from "./ops.notes.ts";
 
 // Every API route has an operation, another command that does it, or an exemption with its reason (control.parity.test.ts).
 
-export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS];
+export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS, ...NOTE_OPS];
 export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === id);
 
 /** A write another command already does, with that command's own rules. */
@@ -119,6 +120,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/dashboard/rebind", reason: "dashboard only: the owner's Apply now in Settings restarts the dashboard service on the saved address and port, from this computer or his ssh tunnel; an agent must not move the dashboard, and the route refuses agents" },
   { method: "POST", path: "/api/dashboard/rebind/confirm", reason: "dashboard only: the page that opened the new address proves it arrived, with the one-time code of that change; without it the old address comes back" },
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
+  { method: "POST", path: "/api/notes/assets", reason: "dashboard only: the notes editor sends raw image bytes (a pasted or dropped picture); an agent writes files with its own tools" },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
   { method: "POST", path: "/api/workspace/files/chmod", reason: "dashboard only: the Info panel changes permission bits with the owner's click; agents are refused and use their own tools" },

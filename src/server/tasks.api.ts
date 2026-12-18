@@ -32,7 +32,7 @@ const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const uint = (v: string | null) => (v === null || v === "" ? undefined : /^\d+$/.test(v) ? Number(v) : NaN);
 
 /** Host errors as HTTP: its own status passes through, host down is 503 + start-host. Anything else is a bug and rethrows. */
-function hostFailure(err: unknown): Response {
+export function hostFailure(err: unknown): Response {
   if (err instanceof HostDownError) return hostDownResponse(err.message);
   if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });
   throw err;

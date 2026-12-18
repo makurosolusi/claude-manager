@@ -48,6 +48,7 @@ import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsW
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
 import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
+import { notesModule } from "./notes.api.ts";
 import { boardModule } from "./board.api.ts";
 import { browserModule } from "./browser.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
@@ -121,6 +122,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
+  notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
