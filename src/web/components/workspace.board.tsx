@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 import { Z } from "@/lib/layers.ts";
 import { BoardCard, BoardColumnView, PinnedStrip } from "@/components/workspace.board.column.tsx";
-import { buildBoard } from "@/lib/workspace.board.ts";
+import { BoardPicker } from "@/components/workspace.board.picker.tsx";
+import { buildBoard, edgeScrollSpeed } from "@/lib/workspace.board.ts";
 import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 
@@ -16,13 +17,39 @@ interface Props {
   /** A project being dragged from the sidebar: the board shows as its drop target. */ dragId?: string | null;
   onTag: (project: string, group: string | null) => void; onPin: (project: string) => void;
   onOpen?: (project: string) => void; onClose: () => void;
+  /** The Untagged column's "+": the existing add-project flow (absent: that column has no "+"). */ onAddProject?: () => void;
 }
 
-export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId = null, onTag, onPin, onOpen, onClose }: Props) {
+/** While a card is dragged, scrolls the board sideways when the pointer nears the scroller's left or right edge (rAF, faster the closer to the edge). */
+function useEdgeAutoscroll(ref: RefObject<HTMLElement | null>, dragging: boolean) {
+  useEffect(() => {
+    if (!dragging) return;
+    let x: number | null = null;
+    let raf = 0;
+    const onOver = (e: globalThis.DragEvent) => { x = e.clientX; };
+    const tick = () => {
+      const el = ref.current;
+      if (el && x !== null) {
+        const r = el.getBoundingClientRect();
+        const v = edgeScrollSpeed(x, r.left, r.right);
+        if (v !== 0) el.scrollLeft += v;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onOver);
+    raf = requestAnimationFrame(tick);
+    return () => { document.removeEventListener("dragover", onOver); cancelAnimationFrame(raf); };
+  }, [ref, dragging]);
+}
+
+export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId = null, onTag, onPin, onOpen, onClose, onAddProject }: Props) {
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState<string | null>(null); // the tag whose "+" picker is open
+  const scroller = useRef<HTMLDivElement>(null);
   const [own, setOwn] = useState<string | null>(null); // a card dragged inside the board
   const drag = dragId ?? own;
   const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query]);
+  useEdgeAutoscroll(scroller, drag !== null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
@@ -50,9 +77,11 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
         <PinnedStrip active={drag !== null} onDrop={dropped(onPin)}>
           {board.pinned.length > 0 ? board.pinned.map((n) => card(n, true)) : <span className="py-1 text-xs text-muted-foreground">Nothing pinned</span>}
         </PinnedStrip>
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
+        <div ref={scroller} className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
           {board.columns.map((c) => (
-            <BoardColumnView key={c.id ?? "untagged"} column={c} active={drag !== null} onDrop={dropped((p) => onTag(p, c.id))}>
+            <BoardColumnView key={c.id ?? "untagged"} column={c} active={drag !== null} onDrop={dropped((p) => onTag(p, c.id))}
+              onAdd={!editable ? undefined : c.id === null ? onAddProject : () => setAdding(adding === c.id ? null : c.id)}
+              adding={c.id !== null && adding === c.id ? <BoardPicker tag={c.id} projects={projects} onClose={() => setAdding(null)} onPick={(p) => { onTag(p, c.id); setAdding(null); }} /> : undefined}>
               {c.projects.map((n) => card(n))}
               {c.projects.length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">{query.trim() ? "No match" : "Drop a project here"}</p>}
             </BoardColumnView>

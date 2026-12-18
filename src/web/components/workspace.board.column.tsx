@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from "react";
-import { Folder, Pin, Tag } from "lucide-react";
+import { Folder, Pin, Plus, Tag } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
@@ -59,7 +59,7 @@ export function PinnedStrip({ children, ...drop }: DropProps & { children: React
 }
 
 /** One tag (or Untagged): its colour on top, a header with the count, and its own vertical list of cards. */
-export function BoardColumnView({ column, children, ...drop }: DropProps & { column: BoardColumn; children: ReactNode }) {
+export function BoardColumnView({ column, children, onAdd, adding, ...drop }: DropProps & { column: BoardColumn; children: ReactNode; /** The header "+"; absent: no button. */ onAdd?: () => void; /** The picker open under the header. */ adding?: ReactNode }) {
   const { hot, props } = useDropTarget(drop);
   const tag = column.tag;
   return (
@@ -70,7 +70,12 @@ export function BoardColumnView({ column, children, ...drop }: DropProps & { col
         <Tag aria-hidden className="size-3.5 flex-none text-muted-foreground" />
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{column.name}</h3>
         <span className="flex-none rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">{column.projects.length}</span>
+        {onAdd && (
+          <button type="button" onClick={onAdd} aria-label={`Add a project to ${column.name}`} aria-expanded={adding ? true : undefined} title="Add a project"
+            className="flex size-6 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11"><Plus aria-hidden className="size-3.5" /></button>
+        )}
       </header>
+      {adding}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2">{children}</div>
     </section>
   );

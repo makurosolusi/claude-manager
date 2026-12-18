@@ -46,3 +46,18 @@ export function ageOf(p: ProjectNode, now: number): string {
 
 /** Pins a project without changing its tag; a project that is already pinned stays pinned (a drop never unpins). */
 export const pinProject = (project: string): Edit => (doc) => (doc.pins.includes(project) ? doc : { ...doc, pins: [...doc.pins, project] });
+
+/** The projects a column "+" can add to a tag: every project not already in it, matching the search, in the given order. */
+export function pickerCandidates(projects: readonly ProjectNode[], tag: string, query = ""): ProjectNode[] {
+  return projects.filter((p) => p.group !== tag && matchesBoard(p, query));
+}
+
+export const EDGE_ZONE = 48;
+export const EDGE_MAX_SPEED = 18;
+/** Pixels to scroll per frame while a card is dragged at `x`: negative near the left edge, positive near the right, 0 elsewhere; grows with depth into the zone. */
+export function edgeScrollSpeed(x: number, left: number, right: number, zone = EDGE_ZONE, max = EDGE_MAX_SPEED): number {
+  if (right - left <= 2 * zone) return 0;
+  if (x < left + zone) return -Math.round(max * Math.min(1, (left + zone - x) / zone));
+  if (x > right - zone) return Math.round(max * Math.min(1, (x - (right - zone)) / zone));
+  return 0;
+}
