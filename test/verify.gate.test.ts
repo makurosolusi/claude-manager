@@ -88,13 +88,46 @@ describe("resolutions", () => {
     expect(open(mgr([{ bash: "bun test", out: bunOut(3) }]))).toEqual(["r-aaaa1111"]); // a test run that says nothing of the worker's work
     expect(open(mgr([{ bash: "bun test", out: `${bunOut(3)}\nsrc/a.ts` }], true))).toEqual([]);
     expect(readRecord(KEY, "r-aaaa1111")?.resolved?.how).toBe("check");
-    for (const [i, cmd] of ["bun scripts/preflight.ts", "gh run view 123 --exit-status", "gh release view v3.26.1"].entries()) {
-      rec({ rid: `r-cccc000${i}`, agentId: `cccc000${i}x`, checks: [{ claim: { kind: "build", text: "build ok" }, verdict: "untraced" }] });
-      expect(open(mgr([{ bash: cmd, out: "ok" }]))).toEqual([]);
-      expect(readRecord(KEY, `r-cccc000${i}`)?.resolved?.how).toBe("check");
+    rec({ rid: "r-dddd0000", agentId: "dddd0000x", role: "releaser" });
+    expect(open(mgr([{ bash: "gh run view 9", out: "failed", exit: 1 }]))).toContain("r-dddd0000"); // a failing check clears nothing
+  });
+
+  const resolvedBy = (rid: string, cmd: string) => {
+    open(mgr([{ bash: cmd, out: "ok" }]));
+    return readRecord(KEY, rid)?.resolved?.how;
+  };
+  const NOT_CI = [{ claim: { kind: "build" as const, text: "build ok" }, verdict: "untraced" as const }];
+
+  test("gh run view/watch and gh release view clear only a releaser's report or one with CI/release claims", () => {
+    rec({ rid: "r-cc000001", agentId: "cc000001x", role: "releaser", checks: NOT_CI });
+    rec({ rid: "r-cc000002", agentId: "cc000002x", role: "coder", checks: [{ claim: { kind: "fixed", text: "release workflow fixed" }, verdict: "untraced" }] });
+    rec({ rid: "r-cc000003", agentId: "cc000003x", role: "coder", checks: NOT_CI });
+    for (const cmd of ["gh run view 123 --exit-status", "gh run watch 123", "gh release view v3.26.1"]) {
+      expect(resolvedBy("r-cc000001", cmd)).toBe("check");
+      rec({ rid: "r-cc000001", agentId: "cc000001x", role: "releaser", checks: NOT_CI }); // reopen for the next command
     }
-    rec({ rid: "r-dddd0000", agentId: "dddd0000x" });
-    expect(open(mgr([{ bash: "gh run view 9", out: "failed", exit: 1 }]))).toEqual(["r-dddd0000"]); // a failing check clears nothing
+    expect(resolvedBy("r-cc000002", "gh run view 123")).toBe("check");
+    expect(readRecord(KEY, "r-cc000003")?.resolved).toBeUndefined(); // an unrelated coder report stays open
+  });
+
+  test("gh run list never clears a report, even a releaser's", () => {
+    rec({ rid: "r-cc000004", agentId: "cc000004x", role: "releaser", checks: [{ claim: { kind: "fixed", text: "CI release green" }, verdict: "untraced" }] });
+    expect(resolvedBy("r-cc000004", "gh run list --limit 5")).toBeUndefined();
+  });
+
+  test("a preflight clears only a report whose commit is in the HEAD of its checkout", () => {
+    const repo = join(ctx.app, "repo");
+    const git = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { stdout: "pipe" });
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    git("commit", "--allow-empty", "-qm", "one");
+    const inHead = git("rev-parse", "HEAD").stdout.toString().trim();
+    rec({ rid: "r-cc000005", agentId: "cc000005x", cwd: repo, commits: [inHead], checks: NOT_CI });
+    rec({ rid: "r-cc000006", agentId: "cc000006x", cwd: repo, commits: ["0123456789abcdef0123456789abcdef01234567"], checks: NOT_CI }); // not in HEAD
+    rec({ rid: "r-cc000007", agentId: "cc000007x", cwd: repo, commits: [], checks: NOT_CI });
+    open(mgr([{ bash: "bun scripts/preflight.ts", out: "ok" }]));
+    expect(readRecord(KEY, "r-cc000005")?.resolved?.how).toBe("check");
+    expect(readRecord(KEY, "r-cc000006")?.resolved).toBeUndefined();
+    expect(readRecord(KEY, "r-cc000007")?.resolved).toBeUndefined();
   });
 
   test("regression r-a27a4dc5: a stop beat with no worker transcript (an internal agent typed as the main agent) is never unchecked", () => {

@@ -3,7 +3,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { readTrace, type TraceEvent } from "../supervise/worker.trace.ts";
 import { uncheckedLabel } from "./verify.label.ts";
-import { type CheckClass, evidenceOf, failed, inClass, isReleaseCheck, passed } from "./verify.match.ts";
+import { type CheckClass, evidenceOf, failed, inClass, passed } from "./verify.match.ts";
+import { releaseClears } from "./verify.release.ts";
 import { noteOutcome } from "./verify.track.ts";
 import { listRecords, readManagerTranscript, verifyDir, writeRecord } from "./verify.store.ts";
 import { GATE_FEEDBACK_PREFIX, ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
@@ -77,7 +78,7 @@ export function resolutionOf(r: ReportRecord, events: TraceEvent[], reply: strin
     const text = results.get(e.toolUseId) ?? "";
     if (e.exit === 0 && DIFF_CMD.test(e.cmd) && text.includes("@@") && mentions(e.cmd, text)) return { how: "diff", ref: e.toolUseId };
     if (!passed(e)) continue;
-    if (isReleaseCheck(e)) return { how: "check", ref: e.toolUseId }; // the manager's own preflight / gh run / gh release view after the report
+    if (releaseClears(r, e)) return { how: "check", ref: e.toolUseId }; // the manager's own preflight / gh run view / gh release view, scoped to this report
     const cls = (["tests", "build", "typecheck", "lint"] as const).filter((c) => inClass(e, c));
     if (cls.some((c) => classes.has(c)) || (cls.length && (anyCheck || mentions(e.cmd, text)))) return { how: "check", ref: e.toolUseId };
   }
