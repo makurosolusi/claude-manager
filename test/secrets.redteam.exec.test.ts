@@ -140,6 +140,21 @@ describe("real bugs: the file store follows planted links", () => {
     expect(existsSync(join(fakeDir, "elsewhere", "tok2"))).toBe(false);
     expect(readdirSync(join(fakeDir, "elsewhere"))).toEqual([]);
   });
+
+  test("read and rm refuse a planted vault folder link, and rm never follows a link at the item's name", async () => {
+    writeFileSync(leak(), "outside");
+    mkdirSync(join(fakeDir, "elsewhere"));
+    mkdirSync(dirname(vault()), { recursive: true });
+    symlinkSync(join(fakeDir, "elsewhere"), vault());
+    await expect(plainFile.read("tok2")).rejects.toThrow(/symbolic link/);
+    await expect(plainFile.remove("tok2")).rejects.toThrow(/symbolic link/);
+    removeTempDir(vault());
+    mkdirSync(vault(), { mode: 0o700 });
+    symlinkSync(leak(), join(vault(), "tok2"));
+    await expect(plainFile.read("tok2")).rejects.toThrow(/symbolic link/);
+    await plainFile.remove("tok2");
+    expect(readFileSync(leak(), "utf8")).toBe("outside");
+  });
 });
 
 describe("end to end: the real CLI process", () => {

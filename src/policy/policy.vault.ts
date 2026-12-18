@@ -10,10 +10,13 @@ import { baseName, type Call } from "./policy.shell.ts";
 const VAULT_SERVICE = "claude-manager";
 const VAULT_DIR = "secrets";
 const STATE_DIR = ".claude-manager";
-/** `security` subcommands that print Keychain data, and `-i`, which runs them from stdin where this check can't see. */
-const SECURITY_READS = new Set(["find-generic-password", "find-internet-password", "find-key", "find-certificate", "dump-keychain", "export", "-i"]);
-/** `secret-tool` subcommands that print values. */
-const TOOL_READS = new Set(["lookup", "search"]);
+/**
+ * `security` subcommands that print or delete Keychain items, and `-i`, which runs them from stdin where this check can't
+ * see. A delete is listed because without `-s claude-manager` it still matches a vault item by its account name.
+ */
+const SECURITY_READS = new Set(["find-generic-password", "find-internet-password", "find-key", "find-certificate", "dump-keychain", "export", "-i", "delete-generic-password", "delete-internet-password"]);
+/** `secret-tool` subcommands that print values, and `clear`, which removes every item matching the attributes given. */
+const TOOL_READS = new Set(["lookup", "search", "clear"]);
 /** The Keychain or libsecret read named inside another program's argument (`osascript -e '…'`, `python3 -c "…"`). */
 const WRAPPED_KEYCHAIN_RE = /find-(?:generic|internet)-password|dump-keychain|secret-tool\W+(?:lookup|search)/;
 /** Programs that walk a whole folder, and so reach the vault from its parent. */
@@ -52,7 +55,7 @@ export function isVaultPath(path: string, home = process.env.HOME || homedir()):
 }
 
 /** True when `word` is the state folder or a folder above it (home, `/`): a walker started there reaches the vault. */
-function holdsVault(word: string, home: string): boolean {
+export function holdsVault(word: string, home = process.env.HOME || homedir()): boolean {
   const parts = segments(word, home);
   if (parts.at(-1) === STATE_DIR) return true;
   if (!/^(?:~|\$HOME|\$\{HOME\}|\/)/.test(word) && !word.startsWith("..")) return false;
@@ -77,5 +80,7 @@ export function readsVault(call: Call, home = process.env.HOME || homedir()): bo
   if (name === "secret-tool" && args.some((w) => TOOL_READS.has(w) || w === VAULT_SERVICE)) return true;
   if (args.some((w) => WRAPPED_KEYCHAIN_RE.test(w)) && call.argv.some((w) => w.includes(VAULT_SERVICE))) return true;
   const words = [...args, ...call.ins, ...call.outs];
-  return words.some((w) => isVaultPath(w, home)) || (walks(call) && words.some((w) => holdsVault(w, home)));
+  // a link to the state folder hides the `.claude-manager/secrets` pair from every later path through it
+  const links = name === "ln" && words.some((w) => segments(w, home).at(-1) === STATE_DIR);
+  return links || words.some((w) => isVaultPath(w, home)) || (walks(call) && words.some((w) => holdsVault(w, home)));
 }

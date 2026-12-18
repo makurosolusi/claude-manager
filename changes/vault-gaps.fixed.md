@@ -1,0 +1,1 @@
+Agents now need your OK to link to the claude-manager folder, to search it with Grep, or to delete a Keychain or keyring item without naming the vault, so they can no longer read or remove stored secrets that way; your own session is not affected.

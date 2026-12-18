@@ -96,3 +96,45 @@ describe("holes in the owner-only rules", () => {
     "node /usr/lib/node_modules/claude-manager/dist/cli.js secret rm x",
   ])("another way to start the CLI: %s", (c) => expect(changes(c)).toBe(true));
 });
+
+describe("T-17: direct storage read and delete without the owner", () => {
+  // a link to the state folder hides the `.claude-manager/secrets` pair from every later shell path
+  test.each([
+    "ln -s ~/.claude-manager /tmp/cm",
+    "ln -sf $HOME/.claude-manager/ cm",
+    "cp -rs ~/.claude-manager /tmp/cm",
+  ])("a link to the folder above the vault: %s", (c) => expect(reads(c)).toBe(true));
+
+  test("a plain link elsewhere is free", () => expect(reads("ln -s ~/notes /tmp/notes")).toBe(false));
+
+  test("the Grep tool started at the state folder reads the vault files", () => {
+    mkdirSync(join(ctx.home, ".claude-manager", "secrets"), { recursive: true });
+    const r = call(snapshotFor("ask"), "coder", "Grep", { pattern: ".", path: join(ctx.home, ".claude-manager") }, { cwd: ctx.project });
+    expect(r.cap).toBe("secrets");
+  });
+
+  test("the Grep tool through a link to the state folder", () => {
+    mkdirSync(join(ctx.home, ".claude-manager", "secrets"), { recursive: true });
+    symlinkSync(join(ctx.home, ".claude-manager"), join(ctx.outside, "cm"));
+    const r = call(snapshotFor("ask"), "coder", "Grep", { pattern: ".", path: join(ctx.outside, "cm") }, { cwd: ctx.project });
+    expect(r.cap).toBe("secrets");
+  });
+
+  test("the Grep tool on the project is not a secrets read", () => {
+    const r = call(snapshotFor("ask"), "coder", "Grep", { pattern: ".", path: ctx.project }, { cwd: ctx.project });
+    expect(r.cap).not.toBe("secrets");
+  });
+
+  // without `-s claude-manager` these still match the vault's items by account name
+  test.each([
+    "security delete-generic-password -a tok",
+    "security delete-internet-password -a tok",
+    "secret-tool clear account tok",
+  ])("removes a stored item without naming the service: %s", (c) => expect(reads(c)).toBe(true));
+
+  test.each([
+    "rm ~/.claude-manager/secrets/tok",
+    "rm -rf ~/.claude-manager/secrets",
+    "security delete-generic-password -s claude-manager -a tok",
+  ])("removes a stored item directly: %s", (c) => expect(reads(c)).toBe(true));
+});

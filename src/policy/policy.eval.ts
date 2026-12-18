@@ -14,7 +14,7 @@ import { togglesSleep } from "./policy.sleep.worker.ts";
 import { workerWriteDeny, writesByShell } from "./policy.worker.writes.ts";
 import { connectionGuard } from "./policy.connection.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
-import { isVaultPath } from "./policy.vault.ts";
+import { holdsVault, isVaultPath } from "./policy.vault.ts";
 import { answersApproval, changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
@@ -104,6 +104,8 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
   // a link into the vault (`ln -s ~/.claude-manager/secrets x`) is read through its target
   if (paths.some(isSecretPath) || paths.some((p) => absDir(p) && isVaultPath(realOf(fs, p) ?? ""))) caps.push("secrets");
+  // Grep reads the files under its folder: started at the state folder (or above it, by name or link) it reaches the vault
+  else if (tool === "Grep" && paths.some((p) => absDir(p) && holdsVault(realOf(fs, p) ?? ""))) caps.push("secrets");
   if (guard && caps[0] === "edit" && editsProtection(fs, paths, cwd)) caps.push("control");
   return caps;
 }
