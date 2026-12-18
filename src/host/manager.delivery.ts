@@ -238,7 +238,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     }
     const rec = newRecord(o, this.now());
     rec.label = labelFor(rec.cwd, this.state.managers);
-    assignCallName(rec, this.state.managers);
+    assignCallName(rec, this.state.managers, this.d.settings.nameStyle);
     try {
       if (!rec.unattended && !pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
       this.state.managers.push(rec);

@@ -1,5 +1,6 @@
 import { signalGroup } from "../host/chat.lines.ts";
 import { PtyProcess, type Exit } from "../host/pty.process.ts";
+import { configNameStyle, type NameStyle } from "../config/config.namestyle.ts";
 import { checkName, pickName } from "../web/lib/terminal.names.ts";
 import { createHintScanner, type ShellHint } from "./workspace.shells.hints.ts";
 import { createShellLog, type ShellLog } from "./workspace.shells.log.ts";
@@ -60,7 +61,7 @@ interface Shell {
 export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number; owner?: ShellInfo["owner"] }
 
 /** Shell registry; `spawn` is injectable for tests. A shell stays listed after it exits until `close`. */
-export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.spawn(cmd, { ...o, stopTimeouts: SHELL_STOP })) {
+export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.spawn(cmd, { ...o, stopTimeouts: SHELL_STOP }), nameStyle: () => NameStyle = configNameStyle) {
   const shells = new Map<string, Shell>();
   const closeHooks = new Set<(id: string) => void>();
   const listeners = new Set<(root: string, items: ShellInfo[]) => void>();
@@ -79,7 +80,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       cols: opts.cols ?? DEFAULT_COLS,
       rows: opts.rows ?? DEFAULT_ROWS,
     });
-    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title))).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [], ...(opts.owner ? { owner: opts.owner } : {}) };
+    const info: ShellInfo = { id, root, title: (opts.title?.trim() || command || pickName(list(root).map((i) => i.title), nameStyle())).slice(0, MAX_TITLE), command, startedAt: new Date().toISOString(), state: "running", ports: [], ...(opts.owner ? { owner: opts.owner } : {}) };
     return register(root, pty, info);
   }
 
@@ -118,7 +119,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
       return { ok: false, error: `you already have ${AGENT_LOGS_MAX} terminals open: reuse one of them (terminal_run without a terminal does)` };
     }
     const used = list(root).map((i) => i.title);
-    const named = title?.trim() ? checkName(title, used) : { ok: true as const, name: pickName(used) };
+    const named = title?.trim() ? checkName(title, used) : { ok: true as const, name: pickName(used, nameStyle()) };
     if (!named.ok) return named;
     const log = createShellLog();
     const info: ShellInfo = { id: `sh-${crypto.randomUUID().slice(0, 8)}`, root, title: named.name, command: null, startedAt: new Date().toISOString(), state: "running", ports: [], owner, kind: "log" };

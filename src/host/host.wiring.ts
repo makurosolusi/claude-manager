@@ -31,7 +31,8 @@ import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
-import { flushState, hostLog, loadStateOrRecover } from "./host.state.ts";
+import { flushState, hostLog, loadStateOrRecover, saveState } from "./host.state.ts";
+import { migrateCallNamesToEnglish } from "./manager.callname.migrate.ts";
 import type { BootReport } from "./host.handoff.types.ts";
 import { runHandoffHooks, writeHandoffSummary } from "./host.restart.files.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
@@ -196,6 +197,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   const loaded = o.registry?.state ? null : loadStateOrRecover(() => rebuildFromOwned({ now: new Date(), log }));
   if (loaded?.corrupt) hostWarnings.push(stateCorruptWarning(loaded.corrupt));
+  // Auto call names from the Indonesian pool become English once (the old name stays an alias); only while the name style is English.
+  if (loaded && settings.nameStyle === "en") {
+    try {
+      if (migrateCallNamesToEnglish(loaded.state.managers) > 0) saveState(loaded.state);
+    } catch (err) {
+      log(`call names: English migration not saved: ${msg(err)}`);
+    }
+  }
   // Before each spawn: the mod state (so the new session's plan guard has its model) and the mod's dir and env.
   const mod = async () => {
     budget?.writeMod();

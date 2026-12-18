@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { SOUND_ID_RE, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
+import { NAME_STYLES, type NameStyle } from "./config.namestyle.ts";
 import type { Config } from "./config.store.ts";
 import {
   MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
@@ -66,6 +67,8 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const input = raw.terminalInput;
   if (input !== undefined) TERMINAL_INPUTS.includes(input) ? (settings.terminalInput = input as TerminalInput) : bad("terminalInput", 'must be "loopback" or "paired"');
+  const style = raw.nameStyle;
+  if (style !== undefined) NAME_STYLES.includes(style as NameStyle) ? (settings.nameStyle = style as NameStyle) : bad("nameStyle", 'must be "en" or "id"');
   for (const key of Object.values(SOUND_KEYS)) {
     const id = raw[key];
     if (id === undefined) continue;

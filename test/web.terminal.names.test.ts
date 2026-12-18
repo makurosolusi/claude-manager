@@ -11,14 +11,14 @@ describe("pickName", () => {
     expect(new Set(FRUIT_NAMES).size).toBe(FRUIT_NAMES.length);
   });
   test("first unused in list order, case-insensitive", () => {
-    expect(pickName([])).toBe("mangga");
-    expect(pickName(["mangga", "Rambutan"])).toBe("salak");
-    expect(pickName(["rambutan"])).toBe("mangga"); // a freed name is reused
+    expect(pickName([], "id")).toBe("mangga");
+    expect(pickName(["mangga", "Rambutan"], "id")).toBe("salak");
+    expect(pickName(["rambutan"], "id")).toBe("mangga"); // a freed name is reused
   });
   test("when all are used it adds -2, then -3", () => {
-    expect(pickName(FRUIT_NAMES)).toBe("mangga-2");
-    expect(pickName([...FRUIT_NAMES, "mangga-2"])).toBe("rambutan-2");
-    expect(pickName([...FRUIT_NAMES, ...FRUIT_NAMES.map((f) => `${f}-2`)])).toBe("mangga-3");
+    expect(pickName(FRUIT_NAMES, "id")).toBe("mangga-2");
+    expect(pickName([...FRUIT_NAMES, "mangga-2"], "id")).toBe("rambutan-2");
+    expect(pickName([...FRUIT_NAMES, ...FRUIT_NAMES.map((f) => `${f}-2`)], "id")).toBe("mangga-3");
   });
 });
 
@@ -37,7 +37,7 @@ describe("checkName", () => {
 
 describe("shell registry names", () => {
   test("plain shells get fruit names in order, and rename is unique per project", () => {
-    const reg = createShellRegistry(() => fakePty());
+    const reg = createShellRegistry(() => fakePty(), () => "id");
     const a = reg.start("/p");
     const b = reg.start("/p");
     const other = reg.start("/q");
@@ -52,7 +52,7 @@ describe("shell registry names", () => {
     expect(reg.start("/p").title).toBe("rambutan"); // freed by the rename
   });
   test("a shell started with a command keeps the command as its title", () => {
-    const reg = createShellRegistry(() => fakePty());
+    const reg = createShellRegistry(() => fakePty(), () => "id");
     expect(reg.start("/p", { command: "npm run dev" }).title).toBe("npm run dev");
   });
 });
