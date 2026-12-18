@@ -32,10 +32,10 @@ export async function recordRoute(id: string, body: unknown, caller: Caller, dep
   const run = (...rest: string[]) => deps.run(["--session", id, ...rest]);
   try {
     const clip = await recordClip(id, seconds, { start: (path) => run("record", "start", path), stop: () => run("record", "stop"), now: deps.now, sleep });
-    auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note: `${seconds}s` });
+    auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note: `${seconds}s` });
     return Response.json({ ...clip, summary: recordSummary(clip) });
   } catch (err) {
-    auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, note: exitNote(err instanceof CliError ? err.exitCode : 1), result: "error" });
+    auditBrowser({ verb: "record", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note: exitNote(err instanceof CliError ? err.exitCode : 1), result: "error" });
     return fail(BAD_GATEWAY, (err as Error).message.slice(0, 300));
   }
 }

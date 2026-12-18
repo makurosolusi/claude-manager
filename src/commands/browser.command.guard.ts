@@ -21,7 +21,7 @@ const HOST_PORT_RE = /^\d+(?:[/?#]|$)/;
 
 /** Writes the deny line of a refused action (verb and reason only: no URL, typed text or query) and returns the error to throw. */
 function deny(caller: Caller, verb: string, note: string, error: CliError, rec?: { id: string; profile: string; url: string; owner: { agent: string } }): CliError {
-  auditBrowser({ verb, decision: "deny", session: rec?.id ?? "", profile: rec?.profile ?? "", agent: rec?.owner.agent ?? caller.managerAgent ?? "agent", target: rec?.url ?? "", callerId: caller.id, note });
+  auditBrowser({ verb, decision: "deny", session: rec?.id ?? "", profile: rec?.profile ?? "", agent: rec?.owner.agent ?? caller.managerAgent ?? "agent", target: rec?.url ?? "", callerId: caller.id, by: caller.id, note });
   return error;
 }
 const refused = (message: string) => new CliError(message, 1, "conflict", "forbidden");

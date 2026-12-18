@@ -5,7 +5,7 @@ import { fail, STATUS } from "./policy.api.ts";
 // Newest first. `from` and `to` are epoch ms or an ISO date. A row holds the verb word, host+path and a result code; never typed text or a URL query.
 
 export const LEDGER_PATH = "/api/browser/ledger";
-const NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+export const NAME_RE =/^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** Epoch ms from a number or a date string; undefined when absent, null when unreadable. */
 export function parseWhen(v: string | null): number | undefined | null {

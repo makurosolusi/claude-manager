@@ -38,14 +38,36 @@ export async function captureThumb(session: string, ts: number, deps: BrowserDep
   }
 }
 
+/**
+ * How a session ended: done (closed by its driver after the last step went well), failed (the last step failed or was
+ * refused), stopped (closed by the reaper or the session cap, or gone without a close) or open (still live).
+ */
+export type HistoryOutcome = "done" | "failed" | "stopped" | "open";
+export const HISTORY_OUTCOMES: readonly HistoryOutcome[] = ["done", "failed", "stopped", "open"];
+
+/** The step a failed session ended on: the verb, its kept argument, the error code and the page it was on. */
+export interface HistoryFailure {
+  verb: string;
+  arg?: string;
+  /** Short code from the row, e.g. "timeout", "not-found", "exit-2" or a refusal such as "paused". */
+  reason?: string;
+  /** On a timeout: the limit agent-browser reported, in ms. */
+  timeoutMs?: number;
+  target: string;
+}
+
 export interface HistorySession {
   id: string;
   agent: string;
   profile: string;
+  /** The manager (caller session id) that drove the session: the newest row that names one; absent on old rows. */
+  by?: string;
   firstTs: number;
   lastTs: number;
   actions: number;
   thumbs: number;
+  /** The first page the session was on (host+path). */
+  firstTarget: string;
   /** The last page the session was on (host+path). */
   lastTarget: string;
   /** Failed requests and uncaught page errors over the session (counts only). */
@@ -53,37 +75,69 @@ export interface HistorySession {
   pageErr: number;
   /** Loop refusals: how many times the loop guard stopped a repeated call. */
   loops: number;
-  /** How the last action ended, not counting closing the session. */
+  outcome: HistoryOutcome;
+  /** The last real step when it failed or was refused, else null. */
+  failure: HistoryFailure | null;
+  /** Why the reaper or the cap closed the session ("idle", "unreachable", "cap"); absent for a close by its driver, or none. */
+  closeReason?: string;
+  /**
+   * How the last action ended, not counting closing the session.
+   * @deprecated The History list still badges it until T4 moves the UI to `outcome`; remove it then.
+   */
   result: LedgerResult;
   /** From the first action to the last, in ms. */
   durationMs: number;
 }
 
+/** The ledger's filters plus the managers that drove the session (any of them) and the outcome. */
+export interface HistoryFilter extends LedgerFilter {
+  by?: readonly string[];
+  outcome?: HistoryOutcome;
+}
+
 const sum = (rows: readonly LedgerRow[], pick: (r: LedgerRow) => number | undefined) => rows.reduce((n, r) => n + (pick(r) ?? 0), 0);
+const pageOf = (r: LedgerRow) => r.to || r.target;
 
-const summarize = (id: string, rows: LedgerRow[]): HistorySession => {
-  const last = rows.reduce((a, b) => (b.ts >= a.ts ? b : a));
-  const firstTs = Math.min(...rows.map((r) => r.ts));
-  // Closing the session is the last row of every ended one and always ok: the result is how the last real action went.
-  const work = rows.filter((r) => r.verb !== "close");
-  const lastWork = work.length > 0 ? work.reduce((a, b) => (b.ts >= a.ts ? b : a)) : last;
+const failureOf = (r: LedgerRow): HistoryFailure => ({
+  verb: r.verb, target: pageOf(r),
+  ...(r.arg ? { arg: r.arg } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.timeoutMs ? { timeoutMs: r.timeoutMs } : {}),
+});
+
+/** One session's summary from its rows (any order); `live` = the session is still open. */
+export function summarize(id: string, rows: readonly LedgerRow[], live = false): HistorySession {
+  const byTime = [...rows].sort((a, b) => a.ts - b.ts);
+  const newest = [...byTime].reverse();
+  const last = byTime.at(-1)!;
+  const firstTs = byTime[0]!.ts;
+  // Closing the session is the last row of every ended one and always ok: the outcome is how the last real action went.
+  const lastWork = newest.find((r) => r.verb !== "close");
+  const close = newest.find((r) => r.verb === "close");
+  const failed = lastWork !== undefined && lastWork.result !== "ok";
+  const outcome: HistoryOutcome = live ? "open" : failed ? "failed" : close && !close.reason ? "done" : "stopped";
+  const by = newest.find((r) => r.by)?.by;
   return {
-    id, agent: last.agent, profile: last.profile, firstTs, lastTs: last.ts,
-    actions: rows.length, thumbs: rows.filter((r) => r.thumb).length, lastTarget: [...rows].reverse().find((r) => r.target)?.target ?? "",
+    id, agent: last.agent, profile: last.profile, ...(by ? { by } : {}), firstTs, lastTs: last.ts,
+    actions: rows.length, thumbs: rows.filter((r) => r.thumb).length,
+    firstTarget: byTime.find((r) => r.target)?.target ?? "", lastTarget: newest.map(pageOf).find(Boolean) ?? "",
     net: sum(rows, (r) => r.net), pageErr: sum(rows, (r) => r.pageErr), loops: rows.filter((r) => r.loop).length,
-    result: lastWork.result, durationMs: last.ts - firstTs,
+    outcome, failure: failed ? failureOf(lastWork) : null, ...(!live && close?.reason ? { closeReason: close.reason } : {}),
+    result: (lastWork ?? last).result, durationMs: last.ts - firstTs,
   };
-};
+}
 
-const overlaps = (s: HistorySession, f: LedgerFilter) =>
-  (!f.agent || s.agent === f.agent) && (!f.profile || s.profile === f.profile) && (f.from === undefined || s.lastTs >= f.from) && (f.to === undefined || s.firstTs <= f.to);
+const overlaps = (s: HistorySession, f: HistoryFilter) =>
+  (!f.agent || s.agent === f.agent) && (!f.profile || s.profile === f.profile) && (f.from === undefined || s.lastTs >= f.from) && (f.to === undefined || s.firstTs <= f.to) &&
+  (!f.by?.length || (s.by !== undefined && f.by.includes(s.by))) && (!f.outcome || s.outcome === f.outcome);
 
-/** Sessions with history, newest activity first, filtered by agent, profile and date; `total` counts them all. The no-session folder is not a session. */
-export async function listHistory(f: LedgerFilter, limit: number, offset: number): Promise<{ sessions: HistorySession[]; total: number }> {
+/**
+ * Sessions with history, newest activity first, filtered by agent, profile, date, manager and outcome; `total` counts
+ * them all. `live` names the open sessions (their outcome is "open"). The no-session folder is not a session.
+ */
+export async function listHistory(f: HistoryFilter, limit: number, offset: number, live: ReadonlySet<string> = new Set()): Promise<{ sessions: HistorySession[]; total: number }> {
   const folders = (await historyFolders()).filter((n) => n !== NO_SESSION_DIR);
   const all = (await Promise.all(folders.map(async (id) => [id, await readSessionRows(id)] as const)))
     .filter(([, rows]) => rows.length > 0)
-    .map(([id, rows]) => summarize(id, rows))
+    .map(([id, rows]) => summarize(id, rows, live.has(id)))
     .filter((s) => overlaps(s, f))
     .sort((a, b) => b.lastTs - a.lastTs);
   return { sessions: all.slice(offset, offset + limit), total: all.length };

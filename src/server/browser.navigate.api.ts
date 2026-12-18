@@ -36,7 +36,7 @@ export async function navigateRoute(id: string, body: unknown, caller: Caller, d
   if (rec.login) return fail(STATUS.conflict, `${id} is a Log in session; finish the login first`);
   if (rec.control !== "owner") return fail(STATUS.conflict, `the agent has control of ${id}; take over first`);
   const audit = (note: string | undefined, result: "ok" | "error", thumb: string | null = null) =>
-    auditBrowser({ verb: "open", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: href, callerId: caller.id, note, result, thumb });
+    auditBrowser({ verb: "open", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: href, callerId: caller.id, by: caller.id, note, result, thumb });
   const r = await deps.run(["--session", id, "open", href]);
   if (r.code !== 0) {
     audit(exitNote(r.code), "error");

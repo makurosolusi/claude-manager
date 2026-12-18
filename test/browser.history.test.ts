@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditBrowser } from "../src/browser/browser.audit.ts";
-import { isNavigation, listHistory, purgeHistory, sessionTimeline, THUMB_QUALITY } from "../src/browser/browser.history.ts";
-import { readLedger } from "../src/browser/browser.ledger.ts";
+import { isNavigation, listHistory, purgeHistory, sessionTimeline, summarize, THUMB_QUALITY } from "../src/browser/browser.history.ts";
+import { readLedger, type LedgerRow } from "../src/browser/browser.ledger.ts";
+import { updateSession } from "../src/browser/browser.registry.ts";
+import { assertMine } from "../src/commands/browser.command.guard.ts";
+import { BY_MAX } from "../src/server/browser.history.api.ts";
+import { navigateRoute } from "../src/server/browser.navigate.api.ts";
 import { historyDir, historySessionDir } from "../src/browser/browser.paths.ts";
 import { execVerb, openSession } from "../src/browser/browser.session.ts";
 import { reap } from "../src/browser/browser.reap.ts";
@@ -130,6 +134,96 @@ describe("history listing and reads", () => {
     expect((await get("/api/browser/history/b-aaaa-1/thumbs/..%2F..%2Fledger.jsonl")).status).toBe(400);
     expect((await get("/api/browser/history/b-aaaa-1/thumbs/5.jpg")).status).toBe(400);
     expect((await get("/api/browser/history/..%2Fx")).status).toBe(400);
+  });
+});
+
+describe("session outcome, failure and filters", () => {
+  const row = (ts: number, over: Partial<LedgerRow> = {}): LedgerRow =>
+    ({ ts, session: "b-eeee-5", agent: "manager", profile: "admin", target: "x.com/a", verb: "click", decision: "allow", result: "ok", ...over });
+
+  test("done: closed by its driver after the last step went well", () => {
+    const s = summarize("b-eeee-5", [row(3, { verb: "close", by: "m-1" }), row(1, { verb: "open", target: "x.com/start", by: "m-1" }), row(2)]);
+    expect(s).toMatchObject({ outcome: "done", failure: null, by: "m-1", firstTarget: "x.com/start", lastTarget: "x.com/a", durationMs: 2 });
+    expect(s.closeReason).toBeUndefined();
+  });
+
+  test("failed: the last real step failed (the close after it does not count); the failure names the step, argument, code, limit and page", () => {
+    const s = summarize("b-eeee-5", [
+      row(1, { verb: "open" }),
+      row(2, { verb: "wait", result: "error", reason: "timeout", arg: "--text Login", timeoutMs: 25_000, target: "x.com/a", to: "x.com/login" }),
+      row(3, { verb: "close", reason: "idle" }),
+    ]);
+    expect(s.outcome).toBe("failed");
+    expect(s.failure).toEqual({ verb: "wait", arg: "--text Login", reason: "timeout", timeoutMs: 25_000, target: "x.com/login" });
+    expect(s.closeReason).toBe("idle");
+  });
+
+  test("failed: a refused step counts; an old row without arg, to or timeoutMs gives a failure of verb, code and page only", () => {
+    expect(summarize("b-eeee-5", [row(1, { decision: "deny", result: "denied", reason: "paused" })]).failure).toEqual({ verb: "click", reason: "paused", target: "x.com/a" });
+    expect(summarize("b-eeee-5", [row(1, { result: "error", reason: "exit-2" })]).failure).toEqual({ verb: "click", reason: "exit-2", target: "x.com/a" });
+  });
+
+  test("stopped: closed by the reaper or the cap, or gone without a close", () => {
+    expect(summarize("b-eeee-5", [row(1), row(2, { verb: "close", reason: "cap" })])).toMatchObject({ outcome: "stopped", closeReason: "cap" });
+    expect(summarize("b-eeee-5", [row(1), row(2, { verb: "close", reason: "unreachable" })])).toMatchObject({ outcome: "stopped", closeReason: "unreachable" });
+    expect(summarize("b-eeee-5", [row(1)])).toMatchObject({ outcome: "stopped", failure: null });
+  });
+
+  test("open: a live session is open even after a failed step, which is still reported", () => {
+    const s = summarize("b-eeee-5", [row(1, { result: "error", reason: "not-found", arg: "Sign in" })], true);
+    expect(s).toMatchObject({ outcome: "open", failure: { verb: "click", reason: "not-found", arg: "Sign in" } });
+    expect(s.closeReason).toBeUndefined();
+  });
+
+  test("old rows without by leave by out; the newest row that names a manager wins", () => {
+    expect(summarize("b-eeee-5", [row(1)]).by).toBeUndefined();
+    expect(summarize("b-eeee-5", [row(1, { by: "m-1" }), row(2, { by: "m-2" }), row(3)]).by).toBe("m-2");
+  });
+
+  const at = (session: string, ts: number, over: Partial<Parameters<typeof auditBrowser>[0]> = {}) =>
+    auditBrowser({ verb: "click", decision: "allow", session, profile: "admin", agent: "manager", target: "x.com/a", callerId: null, ...over }, new Date(ts));
+  const seedFour = () => {
+    at("b-done-1", 1_000, { by: "m-1" });
+    at("b-done-1", 2_000, { verb: "close", by: "m-1" });
+    at("b-fail-2", 3_000, { by: "m-2", result: "error", note: "not-found" });
+    at("b-stop-3", 4_000, { by: "m-1" });
+    at("b-stop-3", 5_000, { verb: "close", by: "m-1", note: "idle" });
+    at("b-open-4", 6_000);
+  };
+
+  test("listHistory filters by any of the managers and by outcome; live sessions are open", async () => {
+    seedFour();
+    const live = new Set(["b-open-4"]);
+    const ids = async (f: Parameters<typeof listHistory>[0]) => (await listHistory(f, 20, 0, live)).sessions.map((s) => s.id);
+    expect((await listHistory({}, 20, 0, live)).sessions.map((s) => [s.id, s.outcome])).toEqual([["b-open-4", "open"], ["b-stop-3", "stopped"], ["b-fail-2", "failed"], ["b-done-1", "done"]]);
+    expect(await ids({ by: ["m-1"] })).toEqual(["b-stop-3", "b-done-1"]);
+    expect(await ids({ by: ["m-1", "m-2"], outcome: "failed" })).toEqual(["b-fail-2"]);
+    expect(await ids({ outcome: "open" })).toEqual(["b-open-4"]);
+    expect(await ids({ by: ["m-9"] })).toEqual([]);
+    expect((await listHistory({ outcome: "done" }, 20, 0, live)).total).toBe(1);
+  });
+
+  test("GET history takes by=id,id and outcome, and refuses bad values", async () => {
+    seedFour();
+    const list = async (q: string) => ((await (await get(`/api/browser/history${q}`)).json()) as { sessions: { id: string; outcome: string; failure: unknown }[] }).sessions;
+    expect((await list("?by=m-1,m-2&outcome=failed")).map((s) => [s.id, s.outcome])).toEqual([["b-fail-2", "failed"]]);
+    expect((await list("?by=m-1&outcome=done"))[0]).toMatchObject({ id: "b-done-1", failure: null });
+    // No session file here, so b-open-4 is not live: it ended without a close and counts as stopped.
+    expect((await list("?outcome=stopped")).map((s) => s.id)).toEqual(["b-open-4", "b-stop-3"]);
+    expect((await get("/api/browser/history?outcome=ok")).status).toBe(400);
+    expect((await get("/api/browser/history?by=a%20b")).status).toBe(400);
+    expect((await get(`/api/browser/history?by=${Array.from({ length: BY_MAX + 1 }, (_, i) => `m${i}`).join(",")}`)).status).toBe(400);
+  });
+});
+
+describe("by on rows written outside execVerb", () => {
+  test("a refused step and the owner's navigate record the caller as by", async () => {
+    const rec = await openSession({ url: `${site.url}/account`, profile: "admin", task: "t" }, caller("m-owner1"), rig.deps);
+    expect(() => assertMine(rec.id, caller("m-other2"), "click")).toThrow();
+    updateSession(rec.id, (s) => void (s.control = "owner"));
+    await navigateRoute(rec.id, { url: `${site.url}/other` }, caller("m-nav3"), rig.deps, (s) => s);
+    const rows = await sessionTimeline(rec.id);
+    expect(rows.map((r) => [r.verb, r.decision, r.by])).toEqual([["open", "allow", "m-owner1"], ["click", "deny", "m-other2"], ["open", "allow", "m-nav3"]]);
   });
 });
 
