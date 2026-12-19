@@ -1,4 +1,4 @@
-import { DOCK_CARD_IDS, type DockCardId } from "@/lib/workspace.layout.ts";
+import { DOCK_CARD_IDS, DOCK_OPT_IN, type DockCardId } from "@/lib/workspace.layout.ts";
 
 /** localStorage key of the Activity panel's card order (comma-separated card ids). */
 export const DOCK_ORDER_KEY = "cm-workspace-dock-order";
@@ -48,14 +48,27 @@ export function setShown(hidden: readonly DockCardId[], id: DockCardId, show: bo
   return parseHidden(show ? hidden.filter((x) => x !== id) : [...hidden, id]);
 }
 
+/** localStorage key of the opt-in widgets the owner turned on (comma-separated card ids); an opt-in widget missing here is hidden. */
+export const DOCK_OPTIN_KEY = "cm-workspace-dock-optin";
+
+/** The widgets hidden until the owner turns them on. */
+export const defaultHidden = (): DockCardId[] => parseHidden(DOCK_OPT_IN);
+
 export function readHidden(): DockCardId[] {
-  try { return parseHidden((localStorage.getItem(DOCK_HIDDEN_KEY) ?? "").split(",")); } catch { return []; } // storage blocked: every widget shows
+  try {
+    const on = (localStorage.getItem(DOCK_OPTIN_KEY) ?? "").split(",");
+    return parseHidden([...(localStorage.getItem(DOCK_HIDDEN_KEY) ?? "").split(","), ...DOCK_OPT_IN.filter((id) => !on.includes(id))]);
+  } catch { return defaultHidden(); } // storage blocked: the default set
 }
 
-/** Saves the hidden widgets; none hidden removes the key. */
+/** Saves the hidden widgets; none hidden removes the key. An opt-in widget that is not hidden is remembered as turned on. */
 export function writeHidden(hidden: readonly DockCardId[]): void {
   try {
-    if (hidden.length === 0) localStorage.removeItem(DOCK_HIDDEN_KEY);
-    else localStorage.setItem(DOCK_HIDDEN_KEY, hidden.join(","));
+    const plain = hidden.filter((id) => !DOCK_OPT_IN.includes(id));
+    if (plain.length === 0) localStorage.removeItem(DOCK_HIDDEN_KEY);
+    else localStorage.setItem(DOCK_HIDDEN_KEY, plain.join(","));
+    const on = DOCK_OPT_IN.filter((id) => !hidden.includes(id));
+    if (on.length === 0) localStorage.removeItem(DOCK_OPTIN_KEY);
+    else localStorage.setItem(DOCK_OPTIN_KEY, on.join(","));
   } catch { /* storage blocked: the choice holds for this page view */ }
 }

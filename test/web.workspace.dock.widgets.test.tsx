@@ -45,10 +45,10 @@ describe("hidden widgets state", () => {
     writeHidden(["team", "work"]);
     expect(store.get(DOCK_HIDDEN_KEY)).toBe("team,work");
     expect(readHidden()).toEqual(["work", "team"]);
-    writeHidden([]);
+    writeHidden(["nextup"]);
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     g.localStorage = { getItem: () => { throw new Error("blocked"); } };
-    expect(readHidden()).toEqual([]);
+    expect(readHidden()).toEqual(["nextup"]); // only the opt-in widget, hidden by default
   });
 });
 

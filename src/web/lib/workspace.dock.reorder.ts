@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { scrollParent, useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
-import { moveCard, readHidden, readOrder, setShown, writeHidden, writeOrder, isDefaultOrder } from "@/lib/workspace.dock.order.ts";
+import { defaultHidden, moveCard, readHidden, readOrder, setShown, writeHidden, writeOrder, isDefaultOrder } from "@/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, type DockCardId } from "@/lib/workspace.layout.ts";
 
 const DRAG_TYPE = "application/x-cm-dock-card";
@@ -39,6 +39,6 @@ export function useDockOrder() {
     },
   });
   /** Reset to default: the default order and every widget shown. */
-  const reset = () => { commit([...DOCK_CARD_IDS]); setHidden([]); writeHidden([]); end(); };
-  return { order, hidden, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || hidden.length > 0 };
+  const reset = () => { commit([...DOCK_CARD_IDS]); const h = defaultHidden(); setHidden(h); writeHidden(h); end(); };
+  return { order, hidden, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || hidden.join() !== defaultHidden().join() };
 }

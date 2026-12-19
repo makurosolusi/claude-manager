@@ -81,6 +81,7 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     files: files && <DockCard {...card("files")} title={TITLES.files} actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
     threads: <DockCard {...card("threads")} title={TITLES.threads}><ThreadsBody /></DockCard>,
     contacts: <DockCard {...card("contacts")} title={TITLES.contacts}><ContactsBody /></DockCard>,
+    nextup: <NextUpCard {...card("nextup")} onExpand={undefined} title={TITLES.nextup} board={board} />,
     reminders: <RemindersCard {...card("reminders")} title={TITLES.reminders} />,
     jobs: <JobsCard {...card("jobs")} title={TITLES.jobs} />,
     notes: <NotesCard {...card("notes")} title={TITLES.notes} />,
@@ -90,7 +91,6 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
   return (
     <>
       <OverviewHeader widgets={available} hidden={hidden} onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
-      <NextUpCard board={board} />
       {shown.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
       {shown.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
       {expanded && (

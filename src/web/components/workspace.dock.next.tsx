@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { useCallback, useState, type ComponentProps } from "react";
+import { X } from "lucide-react";
+import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import type { Board } from "../../board/board.types.ts";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -53,24 +54,20 @@ function NextRow({ item, busy, onAct, onDismiss }: { item: NextItem; busy: boole
   );
 }
 
-/** The pinned "Next up" card: the 3 most urgent things that need the owner, the rest behind "Show more"; nothing at all when none. */
+/** The card's one-line summary while closed: "2 need you"; nothing pending says so. */
+export const nextUpMeta = (n: number) => (n ? `${n} ${n === 1 ? "needs" : "need"} you` : "Nothing needs you");
+
+/** The Next up widget's body: the 3 most urgent things that need the owner, the rest behind "Show more"; a line when none. */
 export function NextUpView({ items, busy, onAct, onDismiss }: NextUpViewProps) {
   const { visible, left, more } = useShowMore(items, { initial: NEXT_UP_SHOWN });
-  if (!items.length) return null;
+  if (!items.length) return <p className="text-xs text-muted-foreground">Nothing needs you right now.</p>;
   return (
-    <details open id="dock-next" className="group/next rounded-lg border bg-card">
-      <summary className="focus-ring flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/next:rotate-90 motion-safe:transition-transform" />
-        <span className="text-sm font-medium">Next up</span>
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{items.length} {items.length === 1 ? "needs" : "need"} you</span>
-      </summary>
-      <div className="flex min-w-0 flex-col gap-1 border-t px-3 py-1.5">
-        <ul aria-label="Next up" className="flex min-w-0 flex-col divide-y">
-          {visible.map((it) => <NextRow key={it.key} item={it} busy={busy === it.key} onAct={onAct} onDismiss={onDismiss} />)}
-        </ul>
-        <ShowMore left={left} onMore={more} />
-      </div>
-    </details>
+    <div className="flex min-w-0 flex-col gap-1">
+      <ul aria-label="Next up" className="flex min-w-0 flex-col divide-y">
+        {visible.map((it) => <NextRow key={it.key} item={it} busy={busy === it.key} onAct={onAct} onDismiss={onDismiss} />)}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </div>
   );
 }
 
@@ -107,8 +104,8 @@ async function run(act: WriteAct, now: number): Promise<string> {
 
 const WHAT: Record<WriteAct["kind"], string> = { done: "mark the reminder done", snooze: "snooze the reminder", retry: "start the job" };
 
-/** The pinned "Next up" card with its actions: each hides its row at once, then a toast says what happened (Done has Undo). */
-export function NextUpCard({ board }: { board: Board | null }) {
+/** The "Next up" widget with its actions: each hides its row at once, then a toast says what happened (Done has Undo). */
+export function NextUpCard({ board, ...shell }: { board: Board | null } & Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
   const { items, now, reload } = useNextUp(board);
   const [hidden, setHidden] = useState(readDismissed);
   const [busy, setBusy] = useState<string | null>(null);
@@ -134,9 +131,12 @@ export function NextUpCard({ board }: { board: Board | null }) {
       reload();
     }
   };
+  const open = items.filter((it) => !hidden.has(it.key));
   return (
     <>
-      <NextUpView items={items.filter((it) => !hidden.has(it.key))} busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />
+      <DockCard {...shell} meta={nextUpMeta(open.length)}>
+        <NextUpView items={open} busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />
+      </DockCard>
       {feedback && <Toast tone={feedback.tone} onClose={closeToast} action={feedback.undo}>{feedback.text}</Toast>}
     </>
   );
