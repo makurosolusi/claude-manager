@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { ReminderAddForm, ReminderRow } from "@/components/reminders.float.list.tsx";
 import { RemindersEmpty } from "@/components/reminders.recent.tsx";
-import { repeatedNote, useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
+import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -72,7 +72,7 @@ function RemindersBody({ state }: { state: RemindersState }) {
     setAdding(true); setAddError(null); setNote(null);
     try {
       if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
-      else { await rep.create(repeat, text, at); setNote(repeatedNote(repeat)); }
+      else setNote(await rep.create(repeat, text, at));
       changed();
       return true;
     } catch (e) {

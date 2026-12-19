@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Bell } from "lucide-react";
 import { ReminderAddForm, RemindersFloatList } from "@/components/reminders.float.list.tsx";
 import { EarlierToday } from "@/components/reminders.recent.tsx";
-import { repeatedNote, useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
+import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
@@ -51,7 +51,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
     setAdding(true); setAddError(null); setNote(null);
     try {
       if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
-      else { await rep.create(repeat, text, at); setNote(repeatedNote(repeat)); }
+      else setNote(await rep.create(repeat, text, at));
       changed();
       return true;
     } catch (e) {

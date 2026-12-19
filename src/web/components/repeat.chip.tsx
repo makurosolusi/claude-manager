@@ -3,7 +3,7 @@ import { EMPTY_FORM, jobBody } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
 import { JOBS_PATH, writeJob } from "@/lib/jobs.client.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
-import { BRIEF_MAX } from "../../jobs/job.limits.ts";
+import { BRIEF_MAX, CAP_CEILINGS, DAY_MS, MAX_EXPIRY_DAYS } from "../../jobs/job.limits.ts";
 
 /** How a reminder repeats; "once" is the plain reminder. */
 export type Repeat = "once" | "hourly" | "daily" | "weekly";
@@ -11,7 +11,8 @@ export const REPEATS: readonly { id: Repeat; label: string }[] = [
   { id: "once", label: "Once" }, { id: "hourly", label: "Every hour" }, { id: "daily", label: "Every day" }, { id: "weekly", label: "Every week" },
 ];
 export const REPEAT_PREFIX = "Repeating reminder: ";
-const pad = (n: number) => String(n).padStart(2, "0");
+const HOUR_MS = 3_600_000;
+const pad =(n: number) => String(n).padStart(2, "0");
 
 /** The text a repeating reminder sends, labelled so the job list reads as a repeating reminder. */
 export const repeatBrief = (text: string): string => `${REPEAT_PREFIX}${text.trim()}`.slice(0, BRIEF_MAX);
@@ -24,24 +25,33 @@ export const isRepeating = (brief: string): boolean => brief.startsWith(REPEAT_P
  */
 export function repeatJobBody(repeat: Exclude<Repeat, "once">, text: string, project: string, first: Date, tz: string, now?: number): Record<string, unknown> {
   const preset = repeat === "hourly" ? "hourly" : repeat === "daily" ? "daily" : "weekly";
-  return jobBody({ ...EMPTY_FORM, type: "telegram", project, brief: repeatBrief(text), preset, hours: "1", at: `${pad(first.getHours())}:${pad(first.getMinutes())}`, days: [first.getDay()] }, tz, now);
+  return jobBody({ ...EMPTY_FORM, type: "telegram", project, brief: repeatBrief(text), preset, hours: "1", at: `${pad(first.getHours())}:${pad(first.getMinutes())}`, days: [first.getDay()],
+    // A repeat has to keep going: the most runs and the longest life a job may have, not the form's 20 runs and 7 days.
+    maxRuns: String(CAP_CEILINGS.maxRuns), expiresDays: String(MAX_EXPIRY_DAYS) }, tz, now);
 }
 
 const REPEAT_WORDS: Record<Exclude<Repeat, "once">, string> = { hourly: "every hour", daily: "every day", weekly: "every week" };
-/** "Repeating reminder added (every day)". */
-export const repeatedNote = (r: Exclude<Repeat, "once">): string => `Repeating reminder added (${REPEAT_WORDS[r]})`;
+const INTERVAL_MS: Record<Exclude<Repeat, "once">, number> = { hourly: HOUR_MS, daily: DAY_MS, weekly: 7 * DAY_MS };
+/** When the last message goes out: the sooner of the job's expiry and its run cap (`first` is run 1). */
+export const repeatEnds = (r: Exclude<Repeat, "once">, first: Date, now: number): Date =>
+  new Date(Math.min(now + MAX_EXPIRY_DAYS * DAY_MS, first.getTime() + (CAP_CEILINGS.maxRuns - 1) * INTERVAL_MS[r]));
+/** "Repeating reminder added (every day, until 19 Mar)". */
+export const repeatedNote = (r: Exclude<Repeat, "once">, first: Date, now: number): string =>
+  `Repeating reminder added (${REPEAT_WORDS[r]}, until ${repeatEnds(r, first, now).toLocaleDateString("en-GB", { day: "numeric", month: "short" })})`;
 
 /**
  * Makes a reminder repeat: `project` is the newest project folder (a Telegram message is only filed under one), or
- * undefined while unknown, when Repeat stays hidden. `create` rejects with the reason; the caller shows it.
+ * undefined while unknown, when Repeat stays hidden. `create` resolves with the success note (it says when the repeat ends) or rejects with the reason.
  */
-export function useRepeatJob(): { project: string | undefined; create: (r: Exclude<Repeat, "once">, text: string, due: string) => Promise<void> } {
+export function useRepeatJob(): { project: string | undefined; create: (r: Exclude<Repeat, "once">, text: string, due: string) => Promise<string> } {
   const project = useApi<ClaudeProject[]>("/api/claude/projects").data?.[0]?.cwd;
   const create = async (r: Exclude<Repeat, "once">, text: string, due: string) => {
     if (!project) throw new Error("no project to file it under");
     const first = new Date(due);
     if (Number.isNaN(first.getTime())) throw new Error("pick a time to repeat from");
-    await writeJob("POST", JOBS_PATH, repeatJobBody(r, text, project, first, browserTimeZone()));
+    const now = Date.now();
+    await writeJob("POST", JOBS_PATH, repeatJobBody(r, text, project, first, browserTimeZone(), now));
+    return repeatedNote(r, first, now);
   };
   return { project, create };
 }
