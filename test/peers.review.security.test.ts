@@ -148,11 +148,11 @@ describe("pruning review rows", () => {
     const T0 = 1_000_000_000_000;
     db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(T0);
     const arrive = (id: string, over = false) => enqueue(db, { from: A, id, thread: "T1", target: s.web, perms: null, overLimit: over }, T0);
+    saveMessageSettings(db, { expiryDays: 365 });
     arrive("DECIDED");
+    arrive("WAITING"); // before the forward: once the thread is approved for A, A's next message passes
     forward(db, A, "DECIDED", T0);
     arrive("LIMITED", true);
-    saveMessageSettings(db, { expiryDays: 365 });
-    arrive("WAITING");
     const ids = () => (db.query("SELECT msg_id FROM review ORDER BY msg_id").all() as { msg_id: string }[]).map((r) => r.msg_id);
     pruneChat(db, T0 + LIMITED_KEEP_MS - 1);
     expect(ids()).toEqual(["DECIDED", "LIMITED", "WAITING"]);
