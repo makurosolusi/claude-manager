@@ -109,7 +109,7 @@ describe("no ids for the owner", () => {
 
 describe("widget order and titles", () => {
   test("Work comes first; reference widgets follow, and the rare ones last", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["work", "running", "browser", "team", "session", "files", "threads", "contacts"]);
+    expect([...DOCK_CARD_IDS]).toEqual(["work", "reminders", "running", "browser", "team", "session", "files", "notes", "jobs", "threads", "contacts"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Images");
   });

@@ -62,11 +62,12 @@ interface ListProps {
   onSnooze: (r: Reminder, at: string, label: string) => void;
 }
 
-function Row({ r, now, busy, onDone, onSnooze }: Omit<ListProps, "due" | "upcoming"> & { r: Reminder }) {
+/** One reminder with Mark done and Snooze; `clamp` keeps the text to 2 lines with the full text on hover (the narrow Overview widget). */
+export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp }: Omit<ListProps, "due" | "upcoming"> & { r: Reminder; clamp?: boolean }) {
   return (
-    <li data-reminder={r.id} className="flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
+    <li data-reminder={r.id} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-sm break-words">{r.text}</p>
+        <p className={clamp ? "line-clamp-2 text-sm break-words" : "text-sm break-words"} title={clamp ? r.text : undefined}>{r.text}</p>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><DueChip r={r} now={now} /><ScopeChip r={r} /></div>
       </div>
       <Button size="icon-sm" variant="ghost" aria-label={`Mark done: ${r.text}`} title="Mark done" disabled={busy} className="max-sm:size-11" onClick={() => onDone(r)}><Check aria-hidden /></Button>
@@ -82,7 +83,7 @@ export function RemindersFloatList(p: ListProps) {
   const group = (title: string, rows: readonly Reminder[]) => rows.length > 0 && (
     <section aria-label={title} className="flex flex-col gap-1">
       <h3 className="px-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{title} · {rows.length}</h3>
-      <ul className="flex flex-col">{rows.map((r) => <Row key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} />)}</ul>
+      <ul className="flex flex-col">{rows.map((r) => <ReminderRow key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} />)}</ul>
     </section>
   );
   return <>{group("Due", p.due)}{group("Upcoming", p.upcoming)}</>;
