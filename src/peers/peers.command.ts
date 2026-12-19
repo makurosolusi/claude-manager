@@ -11,6 +11,7 @@ import { createInvite, joinLink } from "./peers.invite.ts";
 import { acceptDevice, allowDevice, blockDevice, cancelInvite, unblockDevice, unlinkDevice } from "./peers.link.ts";
 import { effectivePerms, type Perms } from "./peers.perms.ts";
 import { registerDevice, RelayError, type PeersCtx } from "./peers.relay.ts";
+import { REVIEW_USAGE, REVIEW_VERBS, runReview } from "./peers.review.command.ts";
 
 // `claude-manager peers …`: link this device with another one through the feedback server's relay (nothing to set up).
 // Linking, blocking and unlinking are the owner's: a manager session is refused here and by the policy hook.
@@ -32,11 +33,12 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers hide [project...]             (owner only) Linked devices cannot see, call or message these projects (none = show all).
   <device> is its id, the start of its id, or its name.
 ${CHAT_USAGE}
+${REVIEW_USAGE}
 Needs the feedback server at version 0.6.0 or newer; the address is the one feedback already uses.`;
 
 const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false }, directory: { type: "boolean", default: false }, call: { type: "boolean", default: false }, projects: { type: "string" } } as const;
 const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink", "post", "hide", "accept", "allow", "cancel"]);
-const VERBS = new Set(["whoami", "list", ...OWNER_VERBS, ...CHAT_VERBS]);
+const VERBS = new Set(["whoami", "list", ...OWNER_VERBS, ...CHAT_VERBS, ...REVIEW_VERBS]);
 
 const ownerOnly = (verb: string) => { if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict"); };
 const one = (rest: string[], verb: string, what: string): string => rest[0] ?? (() => { throw new CliError(`peers ${verb}: expected ${what}\n${USAGE}`); })();
@@ -54,6 +56,7 @@ async function run(args: string[]): Promise<number> {
   if (!VERBS.has(verb)) throw new CliError(`unknown peers subcommand "${verb}"\n${USAGE}`);
   if (OWNER_VERBS.has(verb)) ownerOnly(verb);
   if (CHAT_VERBS.has(verb)) return runChat(verb, rest);
+  if (REVIEW_VERBS.has(verb)) return runReview(verb, rest);
   const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   const out = (data: unknown, text: string) => console.log(values.json ? JSON.stringify(data) : text);
   const ctx: PeersCtx = {};

@@ -82,6 +82,11 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/peers/cancel", cli: "peers cancel" },
   { method: "POST", path: "/api/peers/post", cli: "peers post" },
   { method: "POST", path: "/api/peers/refresh", cli: "peers find" },
+  { method: "POST", path: "/api/peers/forward", cli: "peers forward" },
+  { method: "POST", path: "/api/peers/redirect", cli: "peers redirect" },
+  { method: "POST", path: "/api/peers/reject", cli: "peers reject" },
+  { method: "POST", path: "/api/peers/reject-block", cli: "peers reject" },
+  { method: "PATCH", path: "/api/peers/message-settings", cli: "peers messages" },
 ];
 
 /** A write no command offers, and why. */

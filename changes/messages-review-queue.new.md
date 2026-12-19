@@ -1,0 +1,1 @@
+**Friends' messages wait for your OK.** A message from a friend's device now waits for your review before it can wake a manager. In a terminal, `claude-manager peers review` lists them, `peers forward`, `peers redirect --to` and `peers reject [--block]` decide, `peers messages settings` changes how they are handled, and `peers audit` shows who decided what.

@@ -13,6 +13,7 @@ import { callerOfRequest } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
+import { isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
 import { applyPeers } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
@@ -24,6 +25,7 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 //   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread) }
 //   GET  /api/peers/threads/:id      { thread, messages, untrusted }
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
+//   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
 // Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones
 // (`auto`: made by this device itself to link two own devices); `linking` holds each node auto-link that has not succeeded (autolink:<node>).
 
@@ -38,13 +40,13 @@ const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, badGateway: 502, 
 /** Seams for tests: the relay context and the managers of this device. */
 export const peersApiDeps: { ctx: () => PeersCtx; managers: () => LocalManager[] } = { ctx: () => ({}), managers: stateManagers };
 
-const isWrite = (method: string, p: string): boolean => method === "POST" && ROUTE.exec(trim(p))?.[3] !== undefined;
+const isWrite = (method: string, p: string): boolean => (method === "POST" && ROUTE.exec(trim(p))?.[3] !== undefined) || isReviewWrite(method, p);
 const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
 /** Whether a paired phone may also invite, join, block, unblock, unlink and hide. The owner has not decided yet: flip this one line to allow it. */
 export const PHONE_MAY_MANAGE = false;
 /** The verbs that change who is linked or what is shared: this computer and the owner's ssh tunnel only, unless PHONE_MAY_MANAGE. */
-const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel"];
+const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel", ...REVIEW_WRITE_VERBS];
 
 /**
  * Refuses a request that is not the owner's: this computer, a registered ssh tunnel, or a paired device (its cm_device cookie), and never an agent.
@@ -149,15 +151,19 @@ async function withPeers(what: string, fn: (ctx: PeersCtx, db: Database) => Prom
 
 /** The /api/peers routes. */
 export const peersModule: ApiModule = {
-  matches: (p) => ROUTE.test(trim(p)),
+  matches: (p) => ROUTE.test(trim(p)) || isReviewRoute(p),
   isWrite,
   read(_db, url, req, session, port) {
     const m = ROUTE.exec(trim(url.pathname));
-    if (!m || m[3]) return fail(HTTP.notFound, "not found");
+    const review = reviewVerbOf(url.pathname);
+    if (review && !isReadVerb(review)) return fail(HTTP.notFound, "not found");
+    if (!review && m?.[3]) return fail(HTTP.notFound, "not found");
     const denied = checkRead(req, session);
     if (denied) return denied;
     const refused = refusePeers(req!, port ?? 0);
     if (refused) return refused;
+    if (review) return withPeers(`GET ${PEERS_ROOT}/${review}`, (_ctx, db) => reviewRead(db, review, url));
+    if (!m) return fail(HTTP.notFound, "not found");
     if (!m[1]) return withPeers(`GET ${PEERS_ROOT}`, overview);
     if (!m[2]) return withPeers(`GET ${PEERS_ROOT}/threads`, threadList);
     const id = decodeURIComponent(m[2]);
@@ -166,9 +172,10 @@ export const peersModule: ApiModule = {
   async write(req, _db, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
     if (!checked.ok) return checked.res;
-    const verb = ROUTE.exec(trim(pathname))?.[3];
+    const verb = ROUTE.exec(trim(pathname))?.[3] ?? reviewVerbOf(pathname);
     const refused = refusePeers(req, port, verb);
     if (refused) return refused;
+    if (verb && isReviewWrite(req.method, pathname)) return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => reviewWrite(ctx, db, verb, obj(checked.body)));
     if (!verb || !(PEERS_VERBS as readonly string[]).includes(verb)) return fail(HTTP.notFound, "not found");
     return withPeers(`POST ${PEERS_ROOT}/${verb}`, (ctx, db) => applyPeers(ctx, db, verb, obj(checked.body), peersApiDeps.managers()));
   },
