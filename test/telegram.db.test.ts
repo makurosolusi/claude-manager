@@ -4,6 +4,7 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTelegramDb, TELEGRAM_SCHEMA_VERSION, telegramDir } from "../src/telegram/telegram.db.ts";
+import { HISTORY_MIGRATIONS } from "../src/telegram/telegram.history.ts";
 
 const tables = (db: Database) => db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'tg_%' ORDER BY name").all().map((r) => r.name);
 const version = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
@@ -60,6 +61,18 @@ describe("telegram.db", () => {
     raw.run(`PRAGMA user_version = ${TELEGRAM_SCHEMA_VERSION + 1}`);
     raw.close();
     expect(() => openTelegramDb(path)).toThrow(/newer than this claude-manager/);
+  });
+
+  test("another file with its own migrations (history.db): its own tables and version, the same modes, its name in errors", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "tg-db-")), "telegram", "history.db");
+    const db = openTelegramDb(path, HISTORY_MIGRATIONS);
+    expect([version(db), tables(db)]).toEqual([HISTORY_MIGRATIONS.length, ["tg_messages"]]);
+    db.close();
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const raw = new Database(path);
+    raw.run(`PRAGMA user_version = ${HISTORY_MIGRATIONS.length + 1}`);
+    raw.close();
+    expect(() => openTelegramDb(path, HISTORY_MIGRATIONS)).toThrow(/^history\.db schema v2 is newer than this claude-manager \(v1\)/);
   });
 
   test("lives under the app dir", () => {

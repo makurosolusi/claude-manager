@@ -74,6 +74,8 @@ export interface InboundDeps {
   profile?: Pick<ProfileScreens, "command" | "answer">;
   /** The AFK line added under the label (AFK_NOTE, plus AFK_PHOTO_HINT when screenshots are on); null when not AFK. */
   afkNote?: () => string | null;
+  /** Keeps an owner message in the conversation history (masked there). */
+  record?: (m: TgMessage) => void;
   now: () => number;
   log: (line: string) => void;
 }
@@ -192,6 +194,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       if (c) d.onCandidate(c);
       return;
     }
+    d.record?.(m); // every owner message, commands and refused photos included, goes into the conversation history
     // Stale updates never get here: the poller drops them and the host tells the owner (M5).
     if (!allow(d.now())) return;
     const text = (m.text ?? m.caption ?? "").trim();

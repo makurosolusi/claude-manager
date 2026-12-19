@@ -71,8 +71,15 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     if (!d.owner()) throw new CliError("Telegram is not paired with the owner yet", 1, "conflict");
   }
 
-  /** Sends as a photo up to PHOTO_MAX_BYTES (a 400, e.g. its dimensions, is retried once as a file), else as a file. */
+  /** Sends the file (`send`), then keeps it in the conversation history. */
   async function deliver(f: ScreenshotFile, caption: string, video = false): Promise<{ messageId: number; as: PhotoSentAs }> {
+    const sent = await send(f, caption, video);
+    d.record?.({ ...sent, name: f.name, bytes: f.size, mime: f.mime, data: f.bytes, caption });
+    return sent;
+  }
+
+  /** Sends as a photo up to PHOTO_MAX_BYTES (a 400, e.g. its dimensions, is retried once as a file), else as a file. */
+  async function send(f: ScreenshotFile, caption: string, video = false): Promise<{ messageId: number; as: PhotoSentAs }> {
     const deps = { api: d.api, chatId: () => d.owner()?.chatId ?? null, redact: d.redact };
     const blob = new Blob([f.bytes], { type: f.mime });
     const o = { filename: f.name, silent: d.quiet(d.now()), timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS };

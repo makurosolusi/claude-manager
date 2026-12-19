@@ -9,8 +9,10 @@ import { createTgApi } from "../src/telegram/telegram.api.ts";
 import { createCallbacks } from "../src/telegram/telegram.callbacks.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { PairedOwner } from "../src/telegram/telegram.contracts.ts";
-import { openTelegramDb } from "../src/telegram/telegram.db.ts";
+import { openTelegramDb, telegramDir } from "../src/telegram/telegram.db.ts";
+import type { TgHistoryItem, TgHistoryMedia } from "../src/telegram/telegram.verbs.types.ts";
 import { startTelegram, type ServiceWiring, type TelegramHost, type TelegramServices } from "../src/telegram/telegram.host.ts";
+import { openHistory } from "../src/telegram/telegram.history.ts";
 import { AFK_NOTE, AFK_PHOTO_HINT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
 import { createOutbox } from "../src/telegram/telegram.outbox.ts";
 import { createPoller } from "../src/telegram/telegram.poller.ts";
@@ -47,6 +49,7 @@ beforeEach(() => {
       token: { state: () => "ok", read: async () => fake.token, set: async () => { throw new Error("not used"); }, remove: async () => false, markDead: () => undefined },
       outbox: createOutbox({ store, ...w.outbox }, { log: w.log, quiet: () => false }),
       poller: createPoller({ store, ...w.poller }, { log: w.log }),
+      history: openHistory({ redact: w.outbox.redact, now: w.now, log: w.log }),
     };
   };
   host = startTelegram({
@@ -101,6 +104,30 @@ describe("screenshots through the running host", () => {
     const p = fake.callsTo("sendPhoto")[0]!;
     expect([(p.params.photo as File).name, p.params.caption, p.params.chat_id]).toEqual(["page.png", "the login page", String(OWNER.chatId)]);
     await until(() => texts().includes("Sent."), "the Sent. answer");
+  });
+
+  test("the history keeps the question with its buttons, the photo with its copy, the owner's text and a dashboard note", async () => {
+    await host.ready;
+    press(await ask("Send"));
+    await until(() => texts().includes("Sent."), "the Sent. answer");
+    fake.pushText({ id: OWNER.userId, first_name: "Owner" }, "thanks");
+    await until(() => delivered.length === 1, "the owner's text delivered");
+    expect(await verb("telegram.note", { key: KEY, text: "from the desk" })).toEqual({ status: "queued" });
+    await until(() => texts().includes("from the desk"), "the note sent");
+    const page = await verb("telegram.history", { key: KEY });
+    const rows = page.messages.map((m: TgHistoryItem) => [m.from, m.text, m.buttons, m.media?.type ?? null, m.viaDashboard]);
+    expect(rows).toEqual([
+      ["bot", "Main wants to send you a screenshot: page.png (1 KB).\nCaption: the login page", ["Send", "Discard"], null, false],
+      ["bot", "the login page", [], "photo", false],
+      ["bot", "Sent.", [], null, false],
+      ["owner", "thanks", [], null, false],
+      ["bot", "from the desk", [], null, true],
+    ]);
+    const photo = page.messages[1].media as TgHistoryMedia;
+    expect(photo).toMatchObject({ name: "page.png", bytes: PNG.length, file: `${page.messages[1].id}.png` });
+    expect(new Uint8Array(await Bun.file(join(telegramDir(), "media", photo.file!)).arrayBuffer())).toEqual(PNG);
+    expect([page.linked, page.queued, page.more]).toEqual([true, [], false]);
+    for (const v of ["telegram.history", "telegram.note"]) await expect(Promise.resolve().then(() => verb(v, { text: "x" }))).rejects.toMatchObject({ exitCode: 403 });
   });
 
   test("ask, then Discard: nothing is sent", async () => {

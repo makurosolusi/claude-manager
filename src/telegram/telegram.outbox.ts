@@ -99,6 +99,7 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
     if (permanent(err) && row.attempts + 1 >= OUTBOX_MAX_ATTEMPTS) {
       log(`telegram outbox: dropped item ${row.id} (${row.kind}) after ${row.attempts + 1} attempts: ${why}`);
       deps.store.finish(row.id, null, deps.now());
+      deps.onDropped?.(row);
       return;
     }
     deps.store.retry(row.id, deps.now() + backoffDelay(row.attempts, random), why);

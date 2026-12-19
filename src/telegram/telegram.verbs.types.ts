@@ -1,5 +1,5 @@
 import type { SecretStoreStatus } from "../secrets/secrets.backend.ts";
-import type { BotInfo, TokenState } from "./telegram.types.ts";
+import type { BotInfo, TgKind, TokenState } from "./telegram.types.ts";
 
 /** What the dashboard shows about the Telegram channel; times are ISO strings. */
 export interface TelegramStatus {
@@ -85,11 +85,34 @@ export interface TelegramNodeVerbs {
   "telegram.nodes.unlink": { args: Keyed & { nodes?: string[] }; result: NodeLinkResult };
 }
 
+/** A media item of the conversation; `file` is the kept copy under `telegram/media/` (null = not kept). */
+export interface TgHistoryMedia { type: "photo" | "video" | "animation" | "document"; name: string; bytes: number; file: string | null }
+/** One message of the owner↔bot conversation (history.db); the text is masked. */
+export interface TgHistoryItem {
+  id: number; at: string; from: "owner" | "bot"; kind: TgKind | "message" | "command"; text: string;
+  /** The message this one answers, its text cut to 120 characters. */
+  replyTo: { id: number; from: "owner" | "bot"; text: string } | null;
+  media: TgHistoryMedia | null; buttons: string[]; forwarded: boolean; viaDashboard: boolean; status: "received" | "sent" | "dropped";
+}
+/** A message still waiting in the outbox; `id` is `q<outbox id>`. */
+export interface TgQueuedItem { id: string; at: string; kind: TgKind; text: string; attempts: number }
+/** One page of the conversation, ascending by id; `queued` is filled only on a page without `before`. */
+export interface TgHistoryPage { messages: TgHistoryItem[]; more: boolean; queued: TgQueuedItem[]; linked: boolean; bot: { name: string; username: string } | null; hostDown?: true }
+
+/** The conversation the dashboard shows (T-565). Both verbs need the dashboard key (403 without it). */
+export interface TelegramHistoryVerbs {
+  /** `limit` 1-100 (default 50); `q` (at most 100 chars) filters on the text and the media name. */
+  "telegram.history": { args: Keyed & { before?: number; after?: number; limit?: number; q?: string }; result: TgHistoryPage };
+  /** A note from the dashboard to the owner's phone, sent by the bot. 400 empty or longer than SEND_TEXT_MAX. */
+  "telegram.note": { args: Keyed & { text: string }; result: { status: "queued" } | { status: "not-linked" } };
+}
+
 /** Telegram host verbs; `HostVerbs` extends this. */
-export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, TelegramSendVerbs, TelegramNodeVerbs {}
+export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, TelegramSendVerbs, TelegramNodeVerbs, TelegramHistoryVerbs {}
 
 /** Every Telegram verb, for `HOST_VERBS`. */
 export const TELEGRAM_VERBS = [
   "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk",
   "telegram.photo", "telegram.video", "telegram.send", "telegram.nodes.link", "telegram.nodes.unlink",
+  "telegram.history", "telegram.note",
 ] as const satisfies readonly (keyof TelegramVerbs)[];

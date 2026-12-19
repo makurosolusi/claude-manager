@@ -1,0 +1,1 @@
+**Telegram conversation kept.** claude-manager now keeps your chat with the bot (both directions, with the photos and videos it sent), masked and private to this computer, so the dashboard can show it; text is kept 90 days, media 30 days or 300 MB.

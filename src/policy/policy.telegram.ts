@@ -55,8 +55,8 @@ export function normalisePaths(text: string): string {
 /** More URLs than this from one curl glob word are not listed; such a word counts as a match if it names /api at all. */
 const MAX_VARIANTS = 256;
 const GLOB_CHARS_RE = /[*?[{]/;
-/** Files a glob could reach in the state folder: the folder itself and what lives there (telegram.db, the dashboard key). */
-const STATE_FILES = ["", "telegram.db", "telegram.db-wal", "telegram.db-shm", "dashboard.key"];
+/** Files a glob could reach in the state folder: the folder itself and what lives there (telegram.db, the dashboard key, the history). */
+const STATE_FILES = ["", "telegram.db", "telegram.db-wal", "telegram.db-shm", "dashboard.key", "history.db", "history.db-wal", "history.db-shm", "media"];
 
 /** The values one `[…]` of a curl or shell glob stands for: a range (`a-z`, `1-9`, with curl's `:step`) or a set (`gG`). */
 function bracketValues(inner: string): string[] | null {

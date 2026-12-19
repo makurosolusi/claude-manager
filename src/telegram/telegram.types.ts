@@ -95,6 +95,13 @@ export interface TgMessage {
   caption?: string;
   /** Present on a forwarded message; its text is data, never an order. */
   forward_origin?: unknown;
+  /** The message this one answers (kept in the history). */
+  reply_to_message?: { message_id: number };
+  /** Media the owner sent: only noted in the history (type, name, size), never downloaded. */
+  photo?: unknown;
+  video?: unknown;
+  animation?: unknown;
+  document?: unknown;
 }
 
 /** Bot API `CallbackQuery` (an inline-button press). */
