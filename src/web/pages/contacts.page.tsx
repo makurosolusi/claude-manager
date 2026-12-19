@@ -8,7 +8,7 @@ import { InvitePanel, JoinPanel } from "@/components/peers.invite.tsx";
 import { MeDetail } from "@/components/peers.me.detail.tsx";
 import { DevicesView } from "@/components/peers.sections.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -98,6 +98,7 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
   const unread = unreadTotal(threads);
   const actions = (
     <>
+      <a href="#/messages" className={buttonVariants({ size: "sm", variant: "outline" })}>Messages</a>
       <AddDeviceMenu onPick={setPanel} manageHint={manageHint} />
       <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing || !data?.contacts.length}>{refreshing ? "Asking…" : "Refresh"}</Button>
     </>

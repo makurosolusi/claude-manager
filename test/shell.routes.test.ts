@@ -51,7 +51,7 @@ test("nav groups put Home first, then Team and Activity, Analytics, System; Mana
     ["Team", ["Managers", "Agents", "Divisions", "Market"]],
     ["Activity", ["Logs", "Reminders", "Jobs", "Memory"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Machine", "Remotes", "Contacts"]],
+    ["System", ["Machine", "Remotes", "Contacts", "Messages"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
 });
