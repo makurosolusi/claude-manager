@@ -50,7 +50,7 @@ export function PresencePill({ compact = false }: { compact?: boolean }) {
     <>
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
       {!compact && (
-        <a href="#/managers" className={cn(ring, "min-h-11 px-1 sm:hidden", LINK)}>
+        <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
           <span aria-hidden className="flex items-center">
             {s.bots.slice(0, PHONE_FACES).map((b, i) => <AgentAvatar key={i} role={b.name} manager icon={botIcon(b.name)} size={22} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-2")} />)}
           </span>

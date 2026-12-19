@@ -3,6 +3,7 @@ import { Send } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import { ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -16,9 +17,9 @@ import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
 export const TELEGRAM_WIDGET_POLL_MS = 30_000;
 /** Messages the widget shows. */
 export const TELEGRAM_WIDGET_SHOWN = 3;
-const LINK = "focus-ring inline-flex min-h-8 items-center self-end rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
+const NO_MORE = () => {};
 
-/** The last messages as small bubbles, then Open Telegram; Set up when not linked. */
+/** The last messages as small bubbles, then See all (the Telegram page), like the other widgets; Set up when not linked. */
 export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPage | null; error: string | null; onRetry: () => void }) {
   if (!page && error) return <EmptyState size="compact" title="Couldn't load Telegram" line={couldnt("load the conversation", error)} action={{ label: "Try again", onClick: onRetry }} />;
   if (!page) return <div role="status" aria-busy className="flex flex-col gap-1.5"><span className="sr-only">Loading Telegram</span><SkeletonBar className="h-6 w-2/3 rounded-xl" /><SkeletonBar className="h-6 w-1/2 self-end rounded-xl" /></div>;
@@ -32,7 +33,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
           {rows.map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
         </ul>
       ) : <p className="text-xs text-muted-foreground">No messages yet. Send /status to your bot.</p>}
-      <a href={hashHref("/telegram")} className={LINK}>Open Telegram</a>
+      <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: hashHref("/telegram"), label: "See all" }} />
     </div>
   );
 }

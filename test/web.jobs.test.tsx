@@ -59,6 +59,16 @@ test("each row shows its last run, a History toggle and a visible Run now or Sen
   expect(table([job()], false)).not.toContain("Run now: job j1");
 });
 
+test("below sm a row is a stacked card: Status and actions columns hide, and show under the name in the Job cell", () => {
+  const html = table([job()]);
+  expect(html).toMatch(/<th[^>]*max-sm:hidden[^>]*>Status</);
+  const cell = /<td[^>]*min-w-44[^>]*>([\s\S]*?)<\/td>/.exec(html)?.[1] ?? "";
+  expect(cell).toContain("researcher");
+  expect(cell).toMatch(/class="sm:hidden"><span[^>]*>[\s\S]*Active/);
+  expect(cell).toMatch(/class="ml-auto sm:hidden">[\s\S]*aria-label="Run now: job j1"/);
+  expect(cell).toContain('aria-label="More actions for job j1"');
+});
+
 test("the row menu has a 44px tap target on phones", () => {
   expect(table([job()])).toContain("max-sm:size-11");
 });

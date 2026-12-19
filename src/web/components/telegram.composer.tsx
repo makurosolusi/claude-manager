@@ -9,7 +9,9 @@ import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
 /** Six rows of text, in px: the box grows to this, then scrolls. */
 const MAX_HEIGHT_PX = 144;
-const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+/** Short enough for one row at 280 px; the reason the box is off is the line under it. */
+const OFF_PLACEHOLDER = "Message to your phone";
+const isTouch =() => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
 export interface TgComposerProps {
   /** Why the box is off (not linked, host down); null = on. */
@@ -57,7 +59,7 @@ export function TelegramComposer({ disabledReason, onSent, send = sendNote }: Tg
       <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 max-sm:px-2")}>
         <div className="flex items-end gap-2 rounded-2xl border bg-background p-1 focus-within:border-ring">
           <textarea ref={ref} rows={1} value={text} disabled={off || busy} aria-label="Note to your phone" enterKeyHint="enter"
-            placeholder={off ? disabledReason : "Note to your phone (sent by the bot)"} aria-describedby={off ? "tg-composer-why" : undefined}
+            placeholder={off ? OFF_PLACEHOLDER : "Note to your phone (sent by the bot)"} aria-describedby={off ? "tg-composer-why" : undefined}
             onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
             className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed sm:text-sm" />
           <Button type="button" size="icon" aria-label="Send to your phone" disabled={!can} onClick={() => void submit()} className="size-11 shrink-0 rounded-full">

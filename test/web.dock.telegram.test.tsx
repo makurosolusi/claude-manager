@@ -18,7 +18,7 @@ describe("the Telegram widget", () => {
     expect(DOCK_CARD_TITLES.telegram).toBe("Telegram");
   });
 
-  test("shows the last 3 messages as small two-line bubbles, media as a label, then Open Telegram", () => {
+  test("shows the last 3 messages as small two-line bubbles, media as a label, then See all", () => {
     const out = view(page({ messages: [msg(1), msg(2), msg(3), msg(4, { text: "", media: { type: "video", name: "", bytes: 1, file: "4.mp4" } })] }));
     expect(TELEGRAM_WIDGET_SHOWN).toBe(3);
     expect(out).not.toContain("message 1");
@@ -28,7 +28,7 @@ describe("the Telegram widget", () => {
     expect(out).not.toContain("<video");
     expect(out).toContain("line-clamp-2");
     expect(out).toContain('href="#/telegram"');
-    expect(out).toContain("Open Telegram");
+    expect(out).toMatch(/href="#\/telegram"[^>]*>See all</);
     expect(out).toContain("max-sm:min-h-touch");
   });
 
