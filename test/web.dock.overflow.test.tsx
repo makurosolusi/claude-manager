@@ -41,11 +41,11 @@ describe("long text stays inside the dock cards", () => {
     expect(html).toMatch(/<li class="[^"]*min-w-0/);
   });
 
-  test("a browser row truncates a long title and URL, and breaks a long task", () => {
+  test("a browser row ends a long title, place and task in an ellipsis on one line each", () => {
     const s = { id: "b1", url: LONG_URL, title: LONG, startedBy: "agent", owner: { task: LONG_URL }, createdAt: 1 } as unknown as BrowserSession;
     const html = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 2000, onStopped: () => {} }));
     expect(html).toMatch(/<li class="[^"]*min-w-0/);
-    expect(html).toMatch(/<span class="min-w-0 truncate" title="[^"]*">/);
-    expect(html).toMatch(/<p class="line-clamp-2 break-words"/);
+    expect(html).toMatch(/<span class="block truncate min-w-0 flex-1">[^<]*<\/span>/);
+    expect(html).toMatch(/<span class="block truncate min-w-0 text-muted-foreground tabular-nums">[^<]*0:01 open<\/span>/);
   });
 });

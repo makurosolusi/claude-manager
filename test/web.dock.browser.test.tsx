@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, OwnedRow, SeenRow, browserMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
@@ -114,6 +114,31 @@ describe("Browser widget", () => {
     const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 2000, onStopped: () => {} }));
     expect(out).toContain("motion-safe:animate-ping motion-reduce:hidden");
     expect(out).toContain('<span class="sr-only">Open</span>');
+  });
+  test("an agent's browser row: two short text lines, one row of actions (Watch, Take over, Stop icon), a menu when narrow", () => {
+    const s = { id: "o2", url: "http://127.0.0.1:5981/login", title: "claude-manager", startedBy: "agent", owner: { agent: "manager", task: "QC batch 7" }, lastAction: "eval", createdAt: 0 } as unknown as BrowserSession;
+    expect(ownedHead(s)).toBe("claude-manager · This computer (port 5981)");
+    expect(ownedHead({ title: "", url: "https://example.com/pay" })).toBe("example.com/pay");
+    expect(ownedMeta(s, 604_000)).toBe("manager · QC batch 7 · 10:04 open");
+    expect(ownedMeta({ ...s, startedBy: "owner" }, 61_000)).toBe("you · 1:01 open");
+    const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 604_000, onStopped: () => {} }));
+    expect(out).toContain(">claude-manager · This computer (port 5981)<");
+    expect(out).toContain(">manager · QC batch 7 · 10:04 open<");
+    expect(out).toContain(">Last: eval<");
+    expect(out).not.toContain("Open for");
+    expect(out).not.toContain("Started by");
+    // Watch is the primary small button; Take over secondary; Stop an icon with its name; 44 px only on touch.
+    expect(out).toMatch(/<a href="#\/browser\?session=o2" aria-label="Watch [^"]+" class="[^"]*bg-primary[^"]*h-8[^"]*pointer-coarse:min-h-11/);
+    expect(out).toMatch(/<button[^>]*data-variant="secondary" data-size="sm"[^>]*aria-label="Take over /);
+    expect(out).toMatch(/<button[^>]*data-variant="ghost" data-size="icon-sm" class="[^"]*hover:text-tone-danger-fg[^"]*pointer-coarse:size-11" title="Stop" aria-label="Stop [^"]+">/);
+    expect(out).toContain("lucide-square");
+    // Narrow text column: Take over and Stop hide, the "More actions" menu shows with both.
+    expect(out).toContain("@max-[13rem]/act:hidden");
+    expect(out).toMatch(/hidden @max-\[13rem\]\/act:inline-flex"><button[^>]*aria-label="More actions for /);
+    expect(out).toMatch(/role="menuitem"[^>]*>Take over<\/button><button[^>]*role="menuitem"[^>]*>Stop<\/button>/);
+    // Thumbnail: page-shaped, height-capped, beside the text; stacked full width below 22.5rem.
+    expect(out).toMatch(/style="aspect-ratio:16 \/ 10" class="[^"]*max-h-40 w-32[^"]*self-start[^"]*@max-\[22.5rem\]\/brow:max-h-\[140px\] @max-\[22.5rem\]\/brow:w-full/);
+    expect(out).toContain("@max-[22.5rem]/brow:flex-col");
   });
   test("a detected browser with a debugging port gets a read-only live picture; one without says why in a sentence", () => {
     const live = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
