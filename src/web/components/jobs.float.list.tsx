@@ -81,7 +81,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
     <li data-job={j.id} {...rowProps(j.id)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
+          <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
             {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />Repeating reminder</span>}

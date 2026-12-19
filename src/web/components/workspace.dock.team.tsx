@@ -2,7 +2,7 @@ import { Face, TeamView, type TeamProps } from "@/components/workspace.team.tsx"
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
-import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { plural } from "@/lib/format.ts";
 import { workingFirst } from "@/lib/workspace.team.ts";
@@ -35,7 +35,8 @@ export const teamMeta = (bots: Bots) => {
 /** The team in the dock: a row of faces (working ones first, ringed) and one or two plain sentences. It opens the full team view. */
 export function TeamCard(props: TeamProps) {
   const { working, paused, free } = count(props.bots);
-  const { visible: faces, left, more } = useShowMore(workingFirst(props.bots), { initial: SHOW_MORE_WIDGET });
+  // The expanded TeamView below owns "Show more"; the faces row is a fixed preview.
+  const faces = workingFirst(props.bots).slice(0, SHOW_MORE_WIDGET);
   const lines = [
     working.length ? sentence(working, "working") : "",
     free ? (free === props.bots.length ? (free === 1 ? sentence(props.bots, "free") : `All ${free} are free.`) : free === 1 ? "1 is free." : `${free} are free.`) : "",
@@ -60,7 +61,6 @@ export function TeamCard(props: TeamProps) {
           <div className="-mx-3 mt-2 border-t"><TeamView {...props} botCap={SHOW_MORE_WIDGET} className="w-full" /></div>
         </details>
       )}
-      <ShowMore left={left} onMore={more} />
     </div>
   );
 }
