@@ -1,10 +1,11 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { getRun, listRuns } from "../jobs/job.ledger.ts";
-import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
+import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
+import { runNowAndKick } from "../jobs/job.kick.ts";
 import { isWaitingForOk, JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { ApiModule } from "./api.routes.ts";
-import type { JobListResponse, JobRunsResponse, JobView } from "./jobs.types.ts";
+import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "./jobs.types.ts";
 import { isObject } from "./managers.service.ts";
 import { isPrivacy, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
@@ -81,13 +82,16 @@ async function patchOf(id: string, b: Record<string, unknown>): Promise<JobPatch
   return patch;
 }
 
-async function apply(method: string, path: string, b: Record<string, unknown>): Promise<{ job: JobView }> {
+async function apply(method: string, path: string, b: Record<string, unknown>): Promise<JobWriteResponse> {
   const act = ACT.exec(path);
   if (act) {
     const id = act[1]!;
     if (act[2] === "pause") return { job: view(await pauseJob(id, OWNER)) };
     if (act[2] === "resume") return { job: view(await resumeJob(id, OWNER)) };
-    if (act[2] === "run") return { job: view(await runJobNow(id, OWNER)) };
+    if (act[2] === "run") {
+      const r = await runNowAndKick(id, OWNER);
+      return { job: view(r.job), ran: r.ran, ...(r.note ? { note: r.note } : {}) };
+    }
     return { job: view(await extendJob(id, b.days as number, OWNER)) };
   }
   const id = ITEM.exec(path)?.[1];

@@ -4,7 +4,8 @@ import { HISTORY_SHOWN, HistoryRow, ShowMore } from "../src/web/components/job.h
 import { JobsFloatList } from "../src/web/components/jobs.float.list.tsx";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
 import { jobsBadge, jobsInOrder, jobsMark, jobsWords } from "../src/web/lib/workspace.floats.ts";
-import { lastRunText, RUNS_PAGE, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
+import { doneOfRun } from "../src/web/components/job.form.tsx";
+import { lastRunText, runNowBusy, RUNS_PAGE, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
 
 const NOW = Date.parse("2026-12-19T10:00:00Z"); // test-only clock
 const job = (id: string, status: JobView["status"], nextDueAt?: string, extra: Partial<JobView> = {}): JobView => ({
@@ -64,6 +65,15 @@ describe("jobs panel rows", () => {
     expect(html).toContain("Show more (12 left)");
     expect(html).toContain("max-sm:min-h-11");
     expect(renderToStaticMarkup(<ShowMore pages={{ ...pages, next: undefined, left: 0 }} />)).not.toContain("Show more");
+  });
+  test("Send now says Sending… while out, then what happened: sent, or the reason it failed", () => {
+    expect(runNowBusy({ type: "telegram" })).toBe("Sending…");
+    expect(runNowBusy({ type: "schedule" })).toBe("Starting…");
+    const tgJob = job("j3", "active", undefined, { type: "telegram", agent: "" });
+    expect(doneOfRun({ job: { ...tgJob, lastRun: run("j3", "ok") }, ran: true })).toEqual({ job: { ...tgJob, lastRun: run("j3", "ok") }, how: "ran" });
+    const failed = doneOfRun({ job: { ...tgJob, lastRun: { ...run("j3", "failed"), summary: "Telegram not paired" } }, ran: true });
+    expect(failed.warning).toBe("Job j3 could not send: Telegram not paired");
+    expect(doneOfRun({ job: tgJob, ran: false }).how).toBe("started");
   });
   test("the collapsed row line reads Last run: status · time", () => {
     expect(lastRunText(run("j2", "ok", "2026-12-19T09:02:00Z"), NOW)).toMatch(/^Last run: OK · \d{1,2}:\d{2}\s?[AP]M$/);

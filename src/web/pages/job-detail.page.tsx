@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { JobSheet, type JobDone } from "@/components/job.form.tsx";
+import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
 import { JobStatus, type JobAction } from "@/components/job.row.tsx";
@@ -12,7 +12,7 @@ import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, lastRunText, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 
 const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -26,6 +26,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const tick = dataVersion + version;
   const { data, error } = useApi<{ job: JobView }>(`${JOBS_PATH}/${id}`, {}, tick);
   const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(false); // Run now / Send now is out: its button says Sending…
   const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [done, setDone] = useState<JobDone | null>(null);
@@ -36,16 +37,18 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const act = async (a: JobAction, job: JobView) => {
     if (a === "edit") return setEditing(true);
     setBusy(true);
+    setRunning(a === "run");
     setProblem(null);
     try {
       const res = await jobAction(a, job.id);
-      if (a === "run") setDone({ job: res.job, how: "started" });
+      if (a === "run") setDone(doneOfRun(res));
       if (a === "delete") location.hash = "#/jobs";
       else setVersion((n) => n + 1);
     } catch (e) {
       setProblem(couldnt(`${a} the job`, e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
+      setRunning(false);
     }
   };
   if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? `No job ${id}. It may have been deleted.` : couldnt("load the job", error.message)}</p>;
@@ -56,7 +59,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{jobSubject(j)}. {kindLabel(j)}</span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
           {j.status !== "done" && j.type !== "telegram" && btn("edit", "Edit")}
-          {j.status === "active" && btn("run", runNowLabel(j))}
+          {j.status === "active" && btn("run", busy && running ? runNowBusy(j) : runNowLabel(j))}
           {j.status === "active" && btn("pause", "Pause")}
           {j.status === "paused" && btn("resume", "Resume")}
           {(j.status === "active" || j.status === "paused" || j.status === "expired") && btn("extend", "Extend 7 days")}

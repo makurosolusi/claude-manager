@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
-import { JobSheet, type JobDone } from "@/components/job.form.tsx";
+import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { jobColumns, type JobAction } from "@/components/job.row.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -70,7 +70,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
     else if (a === "edit") setSheet({ editing: j });
-    else if (a === "run") void run(`start job ${j.id} now`, async () => setDone({ job: (await jobAction("run", j.id)).job, how: "started" }));
+    else if (a === "run") void run(`start job ${j.id} now`, async () => setDone(doneOfRun(await jobAction("run", j.id))));
     else void run(`${a} the job`, () => jobAction(a, j.id));
   };
   const loadMore = () => run("load more jobs", async () => {

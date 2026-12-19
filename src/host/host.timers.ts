@@ -16,7 +16,7 @@ import { DRIVE_TICK_MS, type DriveWake } from "./drive.wake.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
-import { JOB_INTERVAL_MS, jobTick, type JobTickDeps } from "./job.tick.ts";
+import { JOB_INTERVAL_MS, jobTick, registerJobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { notifyDueReminders, runNotify } from "./notify.ts";
@@ -62,6 +62,18 @@ export interface HostTimerDeps {
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
 export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, ownerText, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+  const jobDeps: JobTickDeps = {
+    registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
+    sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
+    notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
+    announce: (title, body) => {
+      notice(`job:${title}`, `${title}. ${body}`); // the dashboard's notice; Telegram and the OS notifier follow
+      ownerAlert(title, body);
+      void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
+    },
+    ownerText,
+  };
+  registerJobTick(jobDeps); // Run now (`jobs.kick`) runs this same tick at once
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -75,17 +87,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("reminders"), conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),
-    setInterval(() => (markTick("jobs"), void jobTick({
-      registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
-      sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
-      notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
-      announce: (title, body) => {
-        notice(`job:${title}`, `${title}. ${body}`); // the dashboard's notice; Telegram and the OS notifier follow
-        ownerAlert(title, body);
-        void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
-      },
-      ownerText,
-    })), JOB_INTERVAL_MS),
+    setInterval(() => (markTick("jobs"), void jobTick(jobDeps)), JOB_INTERVAL_MS),
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),

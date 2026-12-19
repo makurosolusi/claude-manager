@@ -9,6 +9,8 @@ export interface JobView extends Job {
   /** The job's newest run (its latest state), when it has run. */
   lastRun?: JobRun;
 }
+/** A job write's answer; Run now adds `ran` (the host ran the job at once) and a `note` when it could not. */
+export interface JobWriteResponse { job: JobView; ran?: boolean; note?: string }
 export interface JobListResponse { items: JobView[]; next?: number }
 /** `left`: older runs after this page (of the newest 200 the ledger keeps per read); `next` is the `before` that fetches them. */
 export interface JobRunsResponse { items: JobRun[]; left: number; next?: number }

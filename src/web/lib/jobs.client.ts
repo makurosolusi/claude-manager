@@ -1,6 +1,6 @@
 import { DAY_MS } from "../../jobs/job.limits.ts";
 import type { JobRun, JobType } from "../../jobs/job.types.ts";
-import type { JobListResponse, JobRunsResponse, JobView } from "../../server/jobs.types.ts";
+import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
 import { whenLabel } from "../../commands/job.format.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
@@ -18,7 +18,7 @@ export const RUNS_PAGE = 20;
 /** "Show more (12 left)". */
 export const moreLabel = (left: number): string => `Show more (${left} left)`;
 /** One write to /api/jobs; the store has no etag, so If-Match is the wildcard the header check needs. */
-export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
+export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<JobWriteResponse>(method, path, body, "*");
 
 export const TYPE_LABEL: Record<JobType, string> = { schedule: "Schedule", loop: "Loop", telegram: "Telegram" };
 
@@ -76,7 +76,15 @@ export function runSummary(j: Pick<JobView, "type">, r: JobRun): string {
 /** The run button's words: a telegram job sends, an agent job runs. */
 export const runNowLabel = (j: Pick<JobView, "type">): string => (j.type === "telegram" ? "Send now" : "Run now");
 /** What the owner is told after Run now or Send now: the host's tick starts it. */
-export const runNowDone = (j: Pick<JobView, "type" | "id">): string => `Job ${j.id} ${j.type === "telegram" ? "sends" : "runs"} within a minute; it shows in its history.`;
+export function runNowDone(r: JobWriteResponse): string {
+  const tg = r.job.type === "telegram";
+  if (!r.ran) return `Job ${r.job.id} ${r.note ?? (tg ? "sends within a minute" : "runs within a minute")}.`;
+  const last = r.job.lastRun;
+  if (last?.status === "failed") return `Job ${r.job.id} could not ${tg ? "send" : "start"}: ${runSummary(r.job, last)}`;
+  return tg ? `Sent to Telegram (job ${r.job.id}).` : `Job ${r.job.id} started; its result shows in History.`;
+}
+/** The run button's words while the request is out. */
+export const runNowBusy = (j: Pick<JobView, "type">): string => (j.type === "telegram" ? "Sending…" : "Starting…");
 
 const EXTEND_DAYS = 7;
 /** Runs a row action against the API. */

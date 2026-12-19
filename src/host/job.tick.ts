@@ -30,11 +30,32 @@ export interface JobTickDeps extends JobRunnerDeps {
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 let busy = false;
+let pass: Promise<void> | null = null;
+let hostDeps: JobTickDeps | null = null;
+
+/** The host's tick deps, set when its timers start, so Run now (`jobs.kick`) runs the same tick at once. */
+export function registerJobTick(d: JobTickDeps | null): void {
+  hostDeps = d;
+}
+
+/**
+ * Runs one tick now (Run now / Send now): after a pass that is still running, so nothing runs twice. Every cap and the
+ * telegram de-dupe apply as on the minute tick. False when this process has no job tick (not the host).
+ */
+export async function kickJobTick(): Promise<boolean> {
+  const d = hostDeps;
+  if (!d) return false;
+  while (pass) await pass;
+  await jobTick(d);
+  return true;
+}
 
 /** One pass. Never throws; a pass that is still running makes the next one a no-op. */
 export async function jobTick(d: JobTickDeps): Promise<void> {
   if (busy) return;
   busy = true;
+  let done!: () => void;
+  pass = new Promise((r) => (done = r));
   try {
     const now = (d.now ?? (() => new Date()))();
     for (const j of await expireJobs(now)) d.notify(`Job ${j.id} expired`);
@@ -49,6 +70,8 @@ export async function jobTick(d: JobTickDeps): Promise<void> {
     d.log(`job tick failed: ${msg(err)}`);
   } finally {
     busy = false;
+    pass = null;
+    done();
   }
 }
 

@@ -5,7 +5,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { fmtNext, jobSubject, kindLabel, lastRunText, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
 export type FloatAction = "pause" | "resume" | "run";
 
@@ -14,13 +14,22 @@ interface ListProps {
   lastRun: (id: string) => JobRun | undefined;
   now: number;
   busy: string | null;
+  /** Bumped after each action, so an open history reads again. */
+  version?: number;
   onAct: (a: FloatAction, j: JobView) => void;
 }
 
 const RUN_TONE: Record<JobRun["status"], "info" | "success" | "danger" | "neutral"> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
-function Row({ j, run, now, busy, onAct }: Omit<ListProps, "jobs" | "lastRun"> & { j: JobView; run: JobRun | undefined }) {
+function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "lastRun"> & { j: JobView; run: JobRun | undefined }) {
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false); // the last action on this row was Run now / Send now
+  const sending = busy === j.id && asked;
+  const act = (a: FloatAction) => {
+    setAsked(a === "run");
+    if (a === "run") setOpen(true); // the new run shows in the history right after
+    onAct(a, j);
+  };
   const s = statusOf(j);
   const active = j.status === "active";
   const RunIcon = j.type === "telegram" ? Send : Zap;
@@ -37,24 +46,24 @@ function Row({ j, run, now, busy, onAct }: Omit<ListProps, "jobs" | "lastRun"> &
           {j.lastResult && <p className="truncate text-xs text-muted-foreground" title={j.lastResult}>{j.lastResult}</p>}
         </div>
         {active
-          ? <Button size="icon-sm" variant="ghost" aria-label={`Pause job ${j.id}`} title="Pause" disabled={busy === j.id} className="max-sm:size-11" onClick={() => onAct("pause", j)}><Pause aria-hidden /></Button>
-          : <Button size="icon-sm" variant="ghost" aria-label={`Resume job ${j.id}`} title="Resume" disabled={busy === j.id} className="max-sm:size-11" onClick={() => onAct("resume", j)}><Play aria-hidden /></Button>}
+          ? <Button size="icon-sm" variant="ghost" aria-label={`Pause job ${j.id}`} title="Pause" disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("pause")}><Pause aria-hidden /></Button>
+          : <Button size="icon-sm" variant="ghost" aria-label={`Resume job ${j.id}`} title="Resume" disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("resume")}><Play aria-hidden /></Button>}
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="ghost" aria-expanded={open} aria-controls={`job-history-${j.id}`} onClick={() => setOpen((o) => !o)}>
           <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />History
         </Button>
-        {active && <Button size="xs" variant="outline" aria-label={`${runNowLabel(j)}: job ${j.id}`} disabled={busy === j.id || run?.status === "running"} onClick={() => onAct("run", j)}>
-          <RunIcon aria-hidden />{runNowLabel(j)}
+        {active && <Button size="xs" variant="outline" aria-label={`${runNowLabel(j)}: job ${j.id}`} disabled={busy === j.id || run?.status === "running"} aria-busy={sending} onClick={() => act("run")}>
+          <RunIcon aria-hidden />{sending ? runNowBusy(j) : runNowLabel(j)}
         </Button>}
       </div>
-      {open && <div id={`job-history-${j.id}`}><JobHistory j={j} /></div>}
+      {open && <div id={`job-history-${j.id}`}><JobHistory j={j} version={version} /></div>}
     </li>
   );
 }
 
 /** Active and paused jobs with next run, last run and status; Pause or Resume, Run now (Send now) and the run history on each. */
-export function JobsFloatList({ jobs, lastRun, now, busy, onAct }: ListProps) {
+export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct }: ListProps) {
   if (!jobs.length) return <p className="px-1 text-sm text-muted-foreground">No active or paused jobs.</p>;
-  return <ul aria-label="Jobs" className="flex flex-col">{jobs.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} onAct={onAct} />)}</ul>;
+  return <ul aria-label="Jobs" className="flex flex-col">{jobs.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} />)}</ul>;
 }

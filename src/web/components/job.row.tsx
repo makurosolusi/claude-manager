@@ -64,7 +64,7 @@ function JobCell({ j, highlight }: { j: JobView; highlight?: string | null }) {
           <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />History
         </Button>
       </span>
-      {open && <JobHistory j={j} pageSize={RUNS_PAGE} />}
+      {open && <JobHistory j={j} pageSize={RUNS_PAGE} version={j.runs} />}
     </span>
   );
 }

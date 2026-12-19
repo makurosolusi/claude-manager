@@ -33,11 +33,14 @@ function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => vo
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [told, setTold] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const act = async (a: FloatAction, j: JobView) => {
     setBusy(j.id); setProblem(null); setTold(null);
     try {
-      await jobAction(a, j.id);
-      if (a === "run") setTold(runNowDone(j));
+      const res = await jobAction(a, j.id);
+      if (a === "run" && res.ran && res.job.lastRun?.status === "failed") setProblem(runNowDone(res));
+      else if (a === "run") setTold(runNowDone(res));
+      setVersion((n) => n + 1); // the open histories read again: the new run shows without a reload
       changed();
     } catch (e) {
       setProblem(couldnt(`${a === "run" ? runNowLabel(j).toLowerCase() : a} job ${j.id}`, e instanceof Error ? e.message : String(e)));
@@ -46,12 +49,12 @@ function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => vo
   return (
     <FloatPanel id={PANEL_ID} label="Jobs" fullHref={hashHref("/jobs")} close={close}>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-      {told && <p role="status" className="text-sm text-tone-success-fg">{told}</p>}
+      {told && <p role="status" className="break-words text-sm text-tone-success-fg">{told}</p>}
       {data.error && !data.jobs.length
         ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the jobs", data.error.message)}</p>
         : data.loading && !data.jobs.length
           ? <p className="px-1 text-sm text-muted-foreground">Loading jobs…</p>
-          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} onAct={(a, j) => void act(a, j)} />}
+          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} version={version} onAct={(a, j) => void act(a, j)} />}
     </FloatPanel>
   );
 }
