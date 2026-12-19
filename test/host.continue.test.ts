@@ -91,8 +91,15 @@ describe("continue resume", () => {
     transcript(project());
     const s = setup({ agents: [{ id: "ab12", sessionId: SID, status: "busy" }] });
     const err = await s.fail({ sessionId: SID, mode: "resume" });
-    expect(err).toMatchObject({ reason: "conflict", message: `session ${SID} is busy in another claude process (ab12); use Fork` });
+    expect(err).toMatchObject({ reason: "conflict", message: "This session is still busy in another claude process (ab12). Close it there first, or use Fork to copy it into a new manager." });
     expect(s.cmds).toEqual([]);
+  });
+
+  test("an agents entry without an id leaves out the process hint, never a placeholder", async () => {
+    transcript(project());
+    const s = setup({ agents: [{ sessionId: SID, status: "idle" }] });
+    const err = await s.fail({ sessionId: SID, mode: "resume" });
+    expect(err).toMatchObject({ reason: "conflict", message: "This session is still idle in another claude process. Close it there first, or use Fork to copy it into a new manager." });
   });
 
   test("without `claude agents`, a resume of a recently written transcript is a 409; a quiet one goes through", async () => {

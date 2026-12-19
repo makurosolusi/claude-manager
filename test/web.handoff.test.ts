@@ -10,6 +10,7 @@ import { TerminalCard } from "../src/web/components/handoff.card.tsx";
 import { SessionMenu } from "../src/web/components/manager.session.menu.tsx";
 import { RowMenu } from "../src/web/components/managers.row.menu.tsx";
 import { createHandoff, gateFor, REASON_APPROVALS, REASON_UNTRUSTED, REASON_WORKING, resumeCommand, stateOf, switchingPlaceholder, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
 
 // test-only fixtures
@@ -57,6 +58,13 @@ describe("wait then switch", () => {
     return { h, phases, calls };
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  test("a refused switch shows the host's reason without the request prefix", async () => {
+    const { h, phases } = setup(() => { throw new ManagersApiError("POST", "/api/managers/continue", 409, "This session is still busy in another claude process (ab12)."); });
+    h.request(idle);
+    await tick();
+    expect(phases.at(-1)).toEqual({ name: "error", message: "This session is still busy in another claude process (ab12)." });
+  });
 
   test("idle: switches at once", async () => {
     const { h, phases, calls } = setup();
@@ -183,6 +191,12 @@ describe("terminal card", () => {
     const html = card({ status: "busy", workers: 0 });
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Continue in web/);
     expect(html).toContain("It is working; continue after this turn?");
+  });
+  test("held by another claude process: offers Copy to a new manager instead of Continue in web, with the reason", () => {
+    const html = renderToStaticMarkup(createElement(TerminalCard, { sessionId: ID, session: { status: "idle", workers: 0, continueOptions: ["fork"] }, note: "note" }));
+    expect(html).toContain("Copy to a new manager</button>");
+    expect(html).not.toContain("Continue in web");
+    expect(html).toContain("Another claude process still holds this session.");
   });
   test("waiting for an approval: disabled with the reason as tooltip and text", () => {
     const html = card({ status: "waiting", workers: 0 });
