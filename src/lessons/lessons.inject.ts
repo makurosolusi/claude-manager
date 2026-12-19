@@ -40,15 +40,18 @@ export function pickLessons(file: LessonsFile | null, role: string, brief: strin
     .map((x) => x.l);
 }
 
-/** The block for the spawn context: a label and the picked lessons, whole lines only, at most `capChars`; "" when none fit. */
-export function lessonsBlock(file: LessonsFile | null, role: string, brief: string, capChars: number): string {
+/** The block for the spawn context (a label and the picked lessons, whole lines only, at most `capChars`; "" when none fit) and the ids of the lessons in it. */
+export function lessonsPicked(file: LessonsFile | null, role: string, brief: string, capChars: number): { text: string; ids: string[] } {
   let out = LABEL;
-  let added = 0;
+  const ids: string[] = [];
   for (const l of pickLessons(file, role, brief)) {
     const line = `\n- ${l.text}`;
     if (out.length + line.length > capChars) break;
     out += line;
-    added++;
+    ids.push(l.id);
   }
-  return added ? out : "";
+  return ids.length ? { text: out, ids } : { text: "", ids };
 }
+
+/** The text of `lessonsPicked`. */
+export const lessonsBlock = (file: LessonsFile | null, role: string, brief: string, capChars: number): string => lessonsPicked(file, role, brief, capChars).text;

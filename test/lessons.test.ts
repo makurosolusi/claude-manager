@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { lessonsCommand } from "../src/commands/lessons.command.ts";
-import { learnAll, learnFromTrack, learnLoopsAll, lessonsTick } from "../src/lessons/lessons.learn.ts";
-import { lessonsBlock, pickLessons } from "../src/lessons/lessons.inject.ts";
+import { learnAll, learnEpisodesAll, learnFromTrack, learnFromWatch, lessonsTick, WATCH_TEXT } from "../src/lessons/lessons.learn.ts";
+import { lessonsBlock, lessonsPicked, pickLessons } from "../src/lessons/lessons.inject.ts";
+import { foldSpawns, foldSpawnsAll, readSpawnLines } from "../src/lessons/lessons.spawn.ts";
 import { addOwnerLesson, emptyLessons, lessonsPath, prune, readLessons, writeLessons } from "../src/lessons/lessons.store.ts";
-import type { Lesson, LessonsFile } from "../src/lessons/lessons.types.ts";
+import { type Lesson, LESSON_TEXT_MAX, type LessonsFile } from "../src/lessons/lessons.types.ts";
+import { spawnLogPath } from "../src/roles/spawn.context.ts";
+import type { EpisodeLine } from "../src/supervise/episodes.log.ts";
 import { appendTrack, noteOutcome } from "../src/verify/verify.track.ts";
 import type { ReportRecord, TrackLine } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -176,8 +179,69 @@ describe("learn from loop episodes on the tick", () => {
     expect(f?.items[0]).toMatchObject({ kind: "loop", role: "coder", hits: 2 });
   });
 
-  test("learnLoopsAll skips a manager whose project is unknown", () => {
+  test("learnEpisodesAll skips a manager whose project is unknown", () => {
     const e = JSON.parse(loopLine("agent-cccccccc"));
-    expect(learnLoopsAll([e], () => undefined, NOW)).toEqual([]);
+    expect(learnEpisodesAll([e], () => undefined, NOW)).toEqual([]);
+  });
+});
+
+describe("learn from watchdog episodes", () => {
+  const ep = (agentId: string, kind: string, o: Partial<EpisodeLine> = {}): EpisodeLine => ({ at: iso(NOW), key: "m", agentId, role: "coder", kind, step: "alert", tokens: 0, id: `${kind}-${agentId}`, ...o }) as EpisodeLine;
+
+  test("each watch kind is its own fixed-template lesson, one hit per report id, any step", () => {
+    const lines = [ep("agent-aaaaaaaa", "polling"), ep("agent-aaaaaaaa", "polling", { step: "auto-stop" }), ep("agent-bbbbbbbb", "polling"), ep("agent-aaaaaaaa", "fulltest"), ep("agent-aaaaaaaa", "hang")];
+    const f = learnFromWatch(emptyLessons(), lines, NOW).file;
+    expect(f.items.map((l) => [l.dedupe, l.kind, l.hits]).sort()).toEqual([["coder|watch|fulltest", "watch", 1], ["coder|watch|polling", "watch", 2]]);
+    expect(f.items.find((l) => l.dedupe.endsWith("polling"))!.text).toBe(WATCH_TEXT.polling!);
+    for (const t of Object.values(WATCH_TEXT)) expect(t.length).toBeLessThanOrEqual(LESSON_TEXT_MAX);
+    expect(learnFromWatch(f, lines, NOW).changed).toBe(false);
+  });
+
+  test("the tick learns watch episodes next to loops", () => {
+    const dir = join(process.env.HOME!, ".claude-manager", "supervise");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "2026-12-13.jsonl"), ["agent-aaaaaaaa", "agent-bbbbbbbb"].map((a) => JSON.stringify(ep(a, "overtime", { key: "mgr-w" }))).join("\n"));
+    lessonsTick(() => {}, (id) => (id === "mgr-w" ? "watch-proj" : undefined));
+    expect(readLessons("watch-proj")!.items[0]).toMatchObject({ kind: "watch", hits: 2, text: WATCH_TEXT.overtime });
+  });
+});
+
+describe("injected lessons and hits after", () => {
+  const spawnLine = (at: number, project: string, lessonIds: string[]) => JSON.stringify({ at: iso(at), project, role: "coder", agentId: "a", chars: {}, lessonIds, ms: 1 });
+
+  test("lessonsPicked returns the block and the ids in it; lessonsBlock is its text", () => {
+    const brief = "Fix the parser and make sure the tests pass";
+    const picked = lessonsPicked(file(lesson()), "coder", brief, 400);
+    expect(picked.ids).toEqual(["l1"]);
+    expect(picked.text).toBe(lessonsBlock(file(lesson()), "coder", brief, 400));
+    expect(lessonsPicked(file(lesson()), "coder", brief, 20)).toEqual({ text: "", ids: [] });
+  });
+
+  test("spawn lines fold into injected and the first injectedAt, once; unknown ids are ignored", () => {
+    const lines = [spawnLine(NOW, "p", ["l1", "gone"]), spawnLine(NOW + 1000, "p", ["l1"])].map((l) => JSON.parse(l));
+    const a = foldSpawns(file(lesson()), lines);
+    expect(a.file.items[0]).toMatchObject({ injected: 2, injectedAt: iso(NOW) });
+    expect(a.file.cursor.spawn).toBe(NOW + 1000);
+    expect(foldSpawns(a.file, lines).changed).toBe(false);
+  });
+
+  test("a hit after injectedAt counts in hitsAfter, one before does not; the track cursor keeps the spawn cursor", () => {
+    const f: LessonsFile = { v: 1, items: [lesson({ dedupe: "coder|claim|tests", injected: 1, injectedAt: iso(NOW) })], cursor: { track: 0, spawn: NOW } };
+    const r = learnFromTrack(f, [wrong("r-old", { at: iso(NOW - 1000) }), wrong("r-new", { at: iso(NOW + 1000) })], NOW).file;
+    expect(r.items[0]).toMatchObject({ hits: 4, hitsAfter: 1 });
+    expect(r.cursor).toEqual({ track: NOW + 1000, spawn: NOW });
+  });
+
+  test("the tick reads spawn.jsonl (and its rolled file) and writes the project's lessons", () => {
+    writeLessons("spawn-proj", file(lesson({ id: "l-a" })));
+    mkdirSync(dirname(spawnLogPath()), { recursive: true });
+    writeFileSync(`${spawnLogPath()}.1`, `${spawnLine(NOW, "Spawn-Proj", ["l-a"])}\n`);
+    writeFileSync(spawnLogPath(), `${JSON.stringify({ at: iso(NOW + 1), project: "spawn-proj", chars: {} })}\n${spawnLine(NOW + 2, "spawn-proj", ["l-a"])}\n{"torn`);
+    expect(readSpawnLines()).toHaveLength(2);
+    const logs: string[] = [];
+    lessonsTick((l) => logs.push(l));
+    expect(logs).toEqual([]);
+    expect(readLessons("spawn-proj")!.items[0]).toMatchObject({ injected: 2, injectedAt: iso(NOW) });
+    expect(foldSpawnsAll(readSpawnLines())).toEqual([]);
   });
 });
