@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 
@@ -11,7 +11,7 @@ export const TELEGRAM_SCHEMA_VERSION = 1;
 export const telegramDir = () => join(appDir(), "telegram");
 
 /** One migration step: SQL, or code when SQLite cannot express a conditional. */
-type Migration = string | ((db: Database) => void);
+export type Migration = string | ((db: Database) => void);
 
 // Append-only: entry i migrates user_version i -> i+1. Never edit a shipped entry.
 const MIGRATIONS: Migration[] = [
@@ -50,9 +50,13 @@ const MIGRATIONS: Migration[] = [
 
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
-/** Opens telegram.db (dir 0700, files 0600, WAL) and migrates it; refuses a schema newer than this binary's. */
-export function openTelegramDb(path = join(telegramDir(), "telegram.db")): Database {
+/**
+ * Opens telegram.db, or another file of the telegram folder with its own `migrations` (history.db), (dir 0700, files
+ * 0600, WAL) and migrates it; refuses a schema newer than this binary's.
+ */
+export function openTelegramDb(path = join(telegramDir(), "telegram.db"), migrations: readonly Migration[] = MIGRATIONS): Database {
   assertTestWriteSafe(path);
+  const name = basename(path), latest = migrations.length;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   chmodSync(dirname(path), 0o700);
   const db = new Database(path, { create: true, strict: true });
@@ -60,14 +64,14 @@ export function openTelegramDb(path = join(telegramDir(), "telegram.db")): Datab
     // busy_timeout first: switching to WAL and the schema write both contend with other processes.
     db.run("PRAGMA busy_timeout = 5000");
     db.run("PRAGMA journal_mode = WAL");
-    if (versionOf(db) > TELEGRAM_SCHEMA_VERSION) {
+    if (versionOf(db) > latest) {
       const v = versionOf(db);
-      throw new CliError(`telegram.db schema v${v} is newer than this claude-manager (v${TELEGRAM_SCHEMA_VERSION}); upgrade the binary`);
+      throw new CliError(`${name} schema v${v} is newer than this claude-manager (v${latest}); upgrade the binary`);
     }
     db.transaction(() => {
       // Re-read inside the write lock: another process may have migrated while this one waited.
-      for (let v = versionOf(db); v < MIGRATIONS.length; v++) {
-        const m = MIGRATIONS[v]!;
+      for (let v = versionOf(db); v < latest; v++) {
+        const m = migrations[v]!;
         if (typeof m === "string") db.run(m);
         else m(db);
         db.run(`PRAGMA user_version = ${v + 1}`);
@@ -76,7 +80,7 @@ export function openTelegramDb(path = join(telegramDir(), "telegram.db")): Datab
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host
     if (err instanceof CliError) throw err;
-    throw new Error(`open telegram.db ${path}: ${(err as Error).message}`, { cause: err });
+    throw new Error(`open ${name} ${path}: ${(err as Error).message}`, { cause: err });
   }
   for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
   return db;

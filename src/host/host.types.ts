@@ -240,7 +240,7 @@ export const HOST_VERBS = [
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
-  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "telegram.status", "sleep.changed", "fs.areas",
+  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "telegram.status", "telegram.history", "sleep.changed", "fs.areas",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

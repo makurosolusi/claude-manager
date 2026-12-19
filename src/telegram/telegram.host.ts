@@ -17,6 +17,7 @@ import type { OutboxDeps, PollerDeps, TelegramCallbacks, TelegramOutbox, Telegra
 import { openTelegramDb } from "./telegram.db.ts";
 import { bootDashboardKey } from "./telegram.dashkey.ts";
 import { telegramVerbs, type VerbContext } from "./telegram.host.verbs.ts";
+import { historyVerbs, openHistory, type TelegramHistory } from "./telegram.history.ts";
 import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type TelegramInbound } from "./telegram.inbound.ts";
 import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
 import { createNotifier, type MessageNotice } from "./telegram.notify.ts";
@@ -61,6 +62,7 @@ export interface TelegramServices {
   token: TelegramToken;
   outbox: TelegramOutbox;
   poller: TelegramPoller;
+  history?: TelegramHistory; // the conversation for the dashboard (history.db); absent when it could not be opened
 }
 
 /** What the host hands the service factory: its callbacks for the outbox, the poller and pairing notices. */
@@ -138,6 +140,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
     token: createTokenService({ store, apiFor: w.apiFor, now: w.now, pairing, notify: w.notify }),
     outbox: createOutbox({ store, ...w.outbox }, { log: w.log, quiet: w.quiet }),
     poller: createPoller({ store, ...w.poller }, { log: w.log, onSkipped: w.onSkipped }),
+    history: openHistory({ redact: w.outbox.redact, now: w.now, log: w.log }),
   };
 }
 
@@ -173,7 +176,9 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         const nonces = (item.buttons ?? []).flat().map((b) => b.callback_data);
         const o = owner();
         if (nonces.length && o && ids.length) svc.callbacks.bind(nonces, o.chatId, ids[ids.length - 1]!);
+        svc.history?.sent(item, ids);
       },
+      onDropped: (row) => svc.history?.dropped(row),
     },
     poller: {
       api: () => api, now, onUpdate: (u) => inbound?.onUpdate(u),
@@ -228,6 +233,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
     settings, projects: d.projects, owner, api: () => api, redact, push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), managers: () => d.reg.list(), nameOf, quiet: wiring.quiet, now, log: d.log,
+    record: (m) => void svc.history?.media(m),
   });
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
@@ -239,7 +245,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
     track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
-    photoAnswer: (g, by) => photos.answer(g, by), afkNote,
+    photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => svc.history?.received(m),
   });
 
   async function stopLoops(): Promise<void> {
@@ -274,6 +280,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     profile.announce();
     void promises.tick().catch((err: unknown) => d.log(`telegram: promised reminders and tasks not checked: ${msg(err)}`));
     svc.store.prune(now());
+    svc.history?.prune(now());
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
   const channel = { sendable: () => looping && !!owner(), push: (text: string, dedupe: string) => (push({ kind: "done", text, urgent: true, dedupe }) ? "queued" as const : svc.store.sent(dedupe) ? "duplicate" as const : "refused" as const), now };
@@ -281,7 +288,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
-    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers },
+    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe) : "off"),
     onEvent(e) {

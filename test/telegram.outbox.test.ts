@@ -204,7 +204,8 @@ describe("telegram outbox", () => {
   test("drops an item Telegram keeps refusing after the attempt limit", async () => {
     fake = startFakeTelegram();
     const lines: string[] = [];
-    const s = setup(memStore(), { chatId: () => CHAT });
+    const dropped: OutRow[] = [];
+    const s = setup(memStore(), { chatId: () => CHAT, onDropped: (row) => void dropped.push(row) });
     fake.script("sendMessage", ...Array.from({ length: OUTBOX_MAX_ATTEMPTS }, () => ({ code: 403, description: "Forbidden: bot was blocked by the user" })));
     outbox = createOutbox(s.deps, { sleep: s.sleep, log: (l) => lines.push(l) });
     outbox.push({ kind: "done", text: "x", urgent: false });
@@ -212,6 +213,7 @@ describe("telegram outbox", () => {
     await until(() => s.store.size() === 0);
     expect(fake.callsTo("sendMessage")).toHaveLength(OUTBOX_MAX_ATTEMPTS);
     expect(s.sent).toHaveLength(0);
+    expect(dropped.map((r) => [r.id, r.kind, r.text])).toEqual([[1, "done", "x"]]); // the history shows it as not sent
     expect(lines.join("\n")).toMatch(/dropped item 1 \(done\) after 5 attempts: telegram sendMessage: 403/);
   });
 

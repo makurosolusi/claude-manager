@@ -76,6 +76,11 @@ const BYPASSES = [
   "cp ~/.claude-manager/{telegram,x}/dashboard.key /tmp/k",
   "cat ~/.claude-*/[t]elegram/*.key",
   "cd ~/.claude-manager/tele* && cat dashboard.key",
+  // the conversation history (T-565): history.db and the media copies
+  "cat ~/.claude-manager/*/history.db",
+  "sqlite3 ~/.claude-manager/*/history.db-wal",
+  "ls ~/.claude-manager/*/media",
+  "cp -r ~/.claude-manager/t?legram/media /tmp/m",
 ];
 /** The feedback tokens: /api/feedback, the remote verb that stores a device token, and the feedback secrets. */
 const FEEDBACK = [

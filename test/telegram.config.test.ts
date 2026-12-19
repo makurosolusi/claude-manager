@@ -83,8 +83,8 @@ describe("telegram contracts", () => {
     expect(TELEGRAM_TOKEN_RE.test(`123456789:${"A".repeat(34)}`)).toBe(false);
   });
 
-  test("the telegram verbs are host verbs; only telegram.status is safe during shutdown", () => {
+  test("the telegram verbs are host verbs; only the read-only status and history are safe during shutdown", () => {
     for (const v of TELEGRAM_VERBS) expect(HOST_VERBS).toContain(v);
-    expect(TELEGRAM_VERBS.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["telegram.status"]);
+    expect(TELEGRAM_VERBS.filter((v) => SHUTDOWN_SAFE_VERBS.has(v))).toEqual(["telegram.status", "telegram.history"]);
   });
 });

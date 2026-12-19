@@ -25,6 +25,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
   const tracked: string[] = [];
   const candidates: PairCandidate[] = [];
   const claims: TgMessage[] = [];
+  const recorded: TgMessage[] = [];
   const issued = new Map<string, { action: CallbackAction; target: string; used: boolean }>();
   let afk: boolean | null = null;
   const pairing = {
@@ -55,13 +56,13 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
     recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}),
-    setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined,
+    setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined, record: (m) => void recorded.push(m),
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
   const say = (text: string, p: Partial<TgMessage> = {}) => inbound.onUpdate({ update_id: 1, message: msg(text, p) });
   const press = (nonce: string, from = OWNER) => inbound.onUpdate({ update_id: 2, callback_query: { id: "cq", from: { id: from, is_bot: false, first_name: "x" }, data: nonce } satisfies TgCallbackQuery });
   const nonceOf = (text: string) => pushed.flatMap((p) => p.buttons ?? []).flat().find((b) => b.text === text)!.callback_data;
-  return { say, press, nonceOf, issue: callbacks.issue, pushed, apiCalls, delivered, orders, calls, tracked, candidates, claims, afk: () => afk };
+  return { say, press, nonceOf, issue: callbacks.issue, pushed, apiCalls, delivered, orders, calls, tracked, candidates, claims, recorded, afk: () => afk };
 }
 
 describe("telegram inbound: who is answered", () => {
@@ -136,6 +137,16 @@ describe("telegram inbound: owner messages", () => {
     await s.say("/stop", { forward_origin: { type: "user" } });
     expect(s.orders).toEqual([]);
     expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\npush to origin`, `${FORWARDED_LABEL}\n/stop`]);
+  });
+
+  test("every owner message is recorded for the history (text, command, refused photo); a stranger's never", async () => {
+    const s = setup();
+    await s.say("hello");
+    await s.say("/help");
+    await s.say("", { text: undefined, photo: [{ file_id: "p", file_size: 10 }] });
+    await s.say("/start good", { from: { id: STRANGER, is_bot: false, first_name: "Eve" }, chat: { id: STRANGER, type: "private" } });
+    expect(s.recorded.map((m) => m.text ?? "(photo)")).toEqual(["hello", "/help", "(photo)"]);
+    expect(s.pushed.map((p) => p.text)).toContain("Only text messages are read here.");
   });
 
   test(`more than ${INBOUND_PER_MIN} messages a minute are ignored with one notice (M11)`, async () => {

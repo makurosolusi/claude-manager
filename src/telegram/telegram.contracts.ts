@@ -135,6 +135,19 @@ export interface OutboxDeps {
   now: Clock;
   /** Called with the message ids Telegram returned (one per part), e.g. to bind callback nonces. */
   onSent?: (item: OutItem, messageIds: number[]) => void;
+  /** An item given up after OUTBOX_MAX_ATTEMPTS (kept in the history as not sent). */
+  onDropped?: (row: OutRow) => void;
+}
+
+/** A file the bot sent the owner (telegram.photo.ts), as the history records it; `data` is copied for the allowed types only. */
+export interface SentMedia {
+  messageId: number;
+  as: "photo" | "document" | "video" | "animation";
+  name: string;
+  bytes: number;
+  mime: string;
+  data: Uint8Array;
+  caption: string;
 }
 
 /** Sends queued items 1/s to the owner, honouring 429 retry_after and retrying other failures with backoff. */
@@ -191,6 +204,8 @@ export interface PhotoDeps {
   log: (line: string) => void;
   /** Registered project folders: allowed with the default folders. */
   projects?: () => string[];
+  /** Keeps a sent file in the conversation history. */
+  record?: (m: SentMedia) => void;
   /** test-only: the app folder no screenshot may come from (default `appDir()`). */
   appDir?: string;
   /** test-only: the home folder (default `$HOME`). */
