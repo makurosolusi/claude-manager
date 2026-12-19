@@ -55,7 +55,7 @@ export function Tooltip({ content, children, side = "top", focusable, className,
   return (
     <span
       ref={wrap}
-      className={cn("group/tip relative inline-flex max-w-full min-w-0 rounded-sm", focusable && "cursor-help", className)}
+      className={cn("group/tip relative inline-flex rounded-sm", focusable && "cursor-help", className)}
       tabIndex={focusable ? 0 : undefined}
       aria-describedby={id}
       onPointerEnter={show} onFocus={show} onPointerLeave={hide} onBlur={hide}

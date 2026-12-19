@@ -1,0 +1,1 @@
+On a phone, the chat title in the header no longer slides under the Activity icon: it shortens with "…", the header fits without scrolling the page, and Minimize chat and Show files move into the ⋯ menu.

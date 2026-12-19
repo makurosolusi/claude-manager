@@ -15,7 +15,8 @@ export function DueChip({ r, now }: { r: Pick<Reminder, "due" | "status">; now: 
   const c = dueChip(r, now);
   const Icon = c.tone === "info" ? Play : c.tone === "danger" ? AlarmClock : CalendarClock;
   return (
-    <Tooltip content={c.exact}>
+    // Bounded by its column (not by its content) so the chip itself can shrink in a narrow docked column.
+    <Tooltip content={c.exact} className="max-w-full min-w-0">
       <span className={cn(CHIP, c.tone === "neutral" ? PLAIN : TONE_CLASSES[c.tone].badge)}>
         <Icon aria-hidden className="size-3.5 shrink-0" />
         {c.tone === "info" ? c.label : <time dateTime={r.due}>{c.label}</time>}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
+import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, HEADER_MENU_SLOT_ID, HeaderSlot, IconButton, MENU_ITEM, closeMenu } from "@/components/workspace.header.tsx";
 import { WorkspaceFloats } from "@/components/workspace.floats.tsx";
 import { PresencePill } from "@/components/presence.pill.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
@@ -12,6 +12,7 @@ import { SleepToggle } from "@/components/sleep.toggle.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
@@ -25,7 +26,9 @@ const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
 /** One group of the header's right-hand icons; an empty group (no sleep state yet, read-only page) takes no room. */
 const GROUP = "flex items-center gap-1 empty:hidden";
 /** The thin line before a group, centered in the same gap the buttons keep. */
-const DIVIDED = "before:mr-1 before:h-5 before:w-px before:bg-border before:content-['']";
+/** A ⋯ menu item that stands in for a header icon on phones (the icon shows from sm up). */
+const PHONE_ITEM = `${MENU_ITEM} sm:hidden`;
+const DIVIDED ="before:mr-1 before:h-5 before:w-px before:bg-border before:content-['']";
 
 function useRailPref(): [boolean, () => void] {
   const [shown, setShown] = useState(() => { try { return localStorage.getItem(RAIL_KEY) !== "hidden"; } catch { return true; } });
@@ -104,19 +107,20 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </div>
       )}
       <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size (Activity, Files, More); the Files button stays at every width. */}
-        <header className="grid h-12 flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
-          <div className="flex min-w-0 items-center gap-1">
+        {/* Two zones that never overlap: the left one keeps the chats button and a few letters of the title (truncated, clipped); the right one
+            takes its full size when it fits, else scrolls its icons sideways inside itself, so the page never scrolls (phones, 280 px). */}
+        <header className="grid h-12 flex-none grid-cols-[minmax(6rem,1fr)_minmax(0,auto)] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden">
             {wide
               ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
               : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
-            <div className="flex min-w-0 items-center gap-1 px-1">
+            <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}
               <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <ScrollFade>
             {/* Groups, left to right: status, my tools, sleep, layout; a thin line before each group after the first. The row's icon buttons are 36 px (44 px on phones). */}
             <div className="flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
               <div role="group" aria-label="Status" data-header-group="status" className={GROUP}>
@@ -131,16 +135,30 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
                 <SleepToggle />
               </div>
               <div role="group" aria-label="Layout" data-header-group="layout" className={cn(GROUP, DIVIDED)}>
-                {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
-                {panel && (
-                  <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
-                    <PanelRight aria-hidden className="size-4" />
-                  </IconButton>
+                {/* Below sm, Minimize and Files move into the ⋯ menu (PHONE_ITEM) so the phone row fits at 280 px. */}
+                <div className="contents max-sm:hidden">
+                  {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
+                  {panel && (
+                    <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+                      <PanelRight aria-hidden className="size-4" />
+                    </IconButton>
+                  )}
+                </div>
+                {(details || onRename || onDelete || minimize || panel) && (
+                  // With only the phone items, the menu has nothing to show from sm up.
+                  <div className={cn("contents", !(details || onRename || onDelete) && "sm:hidden")}>
+                    <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />
+                  </div>
                 )}
-                {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+                {(minimize || panel) && (
+                  <HeaderSlot target={HEADER_MENU_SLOT_ID}>
+                    {minimize && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, minimize)}><Minimize2 aria-hidden className="size-4 text-muted-foreground" />Minimize chat</button>}
+                    {panel && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, panel.toggle)}><PanelRight aria-hidden className="size-4 text-muted-foreground" />{panel.open ? "Hide files" : "Show files"}</button>}
+                  </HeaderSlot>
+                )}
               </div>
             </div>
-          </div>
+          </ScrollFade>
         </header>
         <SleepStrip />
         {children}
