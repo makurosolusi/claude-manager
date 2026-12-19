@@ -1,9 +1,10 @@
-import { type Dirent, readdirSync } from "node:fs";
+import { type Dirent, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 // The owner's rule: tests run only on the changed feature or the bug. `bun test` targets that are a whole folder or a
 // catch-all, or that reach more than MAX_TEST_FILES test files, are a broad run (policy.fullsuite.ts denies it outside CI).
-// Hook fast path: node built-ins only; the folder is walked once per call, bounded, and only when a test run names targets.
+// Hook fast path: node built-ins only; the folder is walked once per call, bounded, and only when a target is not an
+// existing test file.
 
 export const TEST_SCOPE_RULE = "test:scope";
 /** More test files than this in one run is not a feature's tests. */
@@ -49,6 +50,19 @@ export function listTestFiles(dir: string): string[] {
 const globRe = (g: string) =>
   new RegExp(`^${g.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*").replaceAll("?", "[^/]")}$`);
 
+/** Shell expansions the hook does not resolve: `{a,b}`, `$VAR`, `$(…)`, backticks. */
+const UNSEEN = /[{$`]/;
+
+/** True when `t` (from `dir`) names one existing test file: no glob or expansion, a test file name, a regular file. */
+function isTestFile(t: string, dir: string): boolean {
+  if (/[*?[{$`]/.test(t) || !TEST_FILE.test(t)) return false;
+  try {
+    return statSync(join(dir, t)).isFile();
+  } catch {
+    return false; // missing or unreadable: not a known file, so the folder is counted instead
+  }
+}
+
 /** A target as bun sees it from `dir`: relative, no `./` in front, no `/` behind. */
 function normal(target: string, dir: string): string {
   let t = (isAbsolute(target) ? relative(dir, target) : target).replaceAll("\\", "/");
@@ -63,9 +77,12 @@ function normal(target: string, dir: string): string {
 export function testScope(targets: string[], dir: string, files: () => string[]): "broad" | "narrow" {
   const norm = [...new Set(targets.map((t) => normal(t, dir)))];
   if (norm.some((t) => CATCH_ALL.has(t) || t.includes("**") || /^(?:\.\.?\/?)+$/.test(t))) return "broad";
+  if (norm.length && norm.length <= MAX_TEST_FILES && norm.every((t) => isTestFile(t, dir))) return "narrow";
   const all = files();
   if (all.length <= MAX_TEST_FILES) return "narrow";
   if (!norm.length) return "broad";
+  // Brace lists, variables and command substitutions expand to targets the hook cannot see.
+  if (norm.some((t) => UNSEEN.test(t))) return "broad";
   const hit = new Set<string>();
   for (const t of norm) {
     const re = /[*?[]/.test(t) ? globRe(t) : null;

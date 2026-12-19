@@ -24,16 +24,24 @@ describe("testing briefs name their scope", () => {
     expect(BRIEF_SCOPE_REASON).toContain("Add `Scope: <features/pages under test>`; tests cover only the changed feature or the bug.");
   });
 
-  test("any role's brief that asks for QC, E2E or visual testing needs Scope too", () => {
-    for (const prompt of ["Do a QC pass on the dashboard.", "Run the e2e suite.", "End-to-end check of signup.", "Visual check at 390 px.", "visually-test the header"]) {
+  test("any role's brief whose first line or Task: line asks for QC or E2E needs Scope too", () => {
+    for (const prompt of ["Do a QC pass on the dashboard.", "Run the E2E suite.\nmore", "task: T-9\nTask: E2E the signup flow", "\n  QC round 2"]) {
       expect([prompt, launch("coder", prompt).rule]).toEqual([prompt, BRIEF_SCOPE_RULE]);
     }
+  });
+
+  test("prose that only mentions testing words is not a testing brief", () => {
+    const prose = [
+      "Fix the login bug.\nConstraints: no E2E, unit tests only.", "Add end-to-end encryption to the vault export.",
+      "Polish the header.\nThe reviewer does a visual review after.", "Run the e2e suite.", "Fix the QCOM driver path.",
+    ];
+    for (const prompt of prose) expect([prompt, launch("coder", prompt).rule]).not.toEqual([prompt, BRIEF_SCOPE_RULE]);
   });
 
   test("a Scope line lets it through; other briefs are not touched", () => {
     const scoped = [
       "Check the export.\nScope: export page, test/export.test.ts", "QC the fix.\n- Scope: the login bug", "E2E.\n**Scope:** settings page",
-      "Visual check.\n  scope: header on phone",
+      "Visual check.\n  scope: header on phone", "Check it.\nScope:\n- login page\n- test/login.test.ts", "QC.\n**Scope:**\n  * settings page",
     ];
     for (const prompt of scoped) expect([prompt, launch("tester", prompt).rule]).not.toEqual([prompt, BRIEF_SCOPE_RULE]);
     for (const prompt of ["Fix the bug in src/a.ts and run its test.", "Review the diff for quality."]) {
@@ -42,8 +50,8 @@ describe("testing briefs name their scope", () => {
     expect(launch("contester", "Check it.").rule).not.toBe(BRIEF_SCOPE_RULE);
   });
 
-  test("an empty Scope or one only in a heading does not count", () => {
-    for (const prompt of ["Check it.\nScope:", "Check it.\nScope:   \n", "## Scope\nthe export page"]) {
+  test("an empty Scope, one followed by prose instead of bullets, or one only in a heading does not count", () => {
+    for (const prompt of ["Check it.\nScope:", "Check it.\nScope:   \n", "## Scope\nthe export page", "Check it.\nScope:\nsee below", "Check it.\nScope:\n\n- far away"]) {
       expect([prompt, launch("tester", prompt).rule]).toEqual([prompt, BRIEF_SCOPE_RULE]);
     }
   });

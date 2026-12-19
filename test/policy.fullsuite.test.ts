@@ -107,6 +107,23 @@ describe("full test suite", () => {
       for (const command of allowed) expect([command, run(command, true).decision]).not.toEqual([command, "deny"]);
     });
 
+    test("a brace list, variable or command substitution is broad in a repo past the cap, narrow in a small one", () => {
+      const unseen = ["bun test test/{a,b}.test.ts", "bun test $FILES", "bun test \"$(git diff --name-only)\"", "bun test `cat list.txt`"];
+      files("a", 3);
+      for (const command of unseen) expect([command, run(command, true).rule]).not.toEqual([command, TEST_SCOPE_RULE]);
+      files("b", MAX_TEST_FILES);
+      for (const command of unseen) expect([command, run(command, true).rule]).toEqual([command, TEST_SCOPE_RULE]);
+    });
+
+    test("explicit existing test files are allowed without counting the folder; a missing one is counted", () => {
+      files("big", MAX_TEST_FILES + 5);
+      expect(run(`bun test test/big.0.test.ts ${join(ctx.project, "test", "big.1.test.ts")}`, true).rule).not.toBe(TEST_SCOPE_RULE);
+      expect(run("bun test test/big.1.test.ts", true).rule).not.toBe(TEST_SCOPE_RULE);
+      expect(run("bun test big.1", true).rule).not.toBe(TEST_SCOPE_RULE); // a prefix, counted: matches big.1 and big.10-19
+      const many = Array.from({ length: MAX_TEST_FILES + 1 }, (_, i) => `test/big.${i}.test.ts`).join(" ");
+      expect(run(`bun test ${many}`, true).rule).toBe(TEST_SCOPE_RULE);
+    });
+
     test(`exactly ${MAX_TEST_FILES} files is allowed`, () => {
       files("x", MAX_TEST_FILES);
       expect(run("bun test test/x.", true).rule).not.toBe(TEST_SCOPE_RULE);

@@ -48,6 +48,25 @@ test(`hook pre-tool-use p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
+test(`hook pre-tool-use on a scoped bun test in this repo p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  // This repo has far more than MAX_TEST_FILES test files: an explicit file must be judged without walking the folder.
+  const repo = join(import.meta.dir, "..");
+  const stdin = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Bash", tool_input: { command: "echo x | bun test test/policy.fullsuite.test.ts" }, cwd: repo });
+  await runHookProc([bin], e.env, stdin);
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    const r = await runHookProc([bin], e.env, stdin);
+    times.push(performance.now() - t0);
+    expect(r.stdout).not.toMatch(/Broad test run refused|Full test suite refused/);
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(RUNS * 0.5)]!;
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook scoped-test perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
 test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: awake snapshot (no sleep window), so each run exercises the same parse + decide path without writing reports.
   const stdin = JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: e.project, permission_mode: "default", last_assistant_message: "done" });
