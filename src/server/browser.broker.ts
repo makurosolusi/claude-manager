@@ -9,6 +9,8 @@ import { watchCdp } from "./browser.cdp.ts";
 import { createNav } from "./browser.nav.ts";
 import { toUpstream } from "./browser.input.ts";
 import { createOps } from "./browser.ops.ts";
+import { sessionCap } from "../browser/browser.session.ts";
+import { createBrowserChime, realChimeDeps, type ChimeDeps } from "./browser.chime.ts";
 import { createSeenHub, type SeenHubOptions } from "./browser.seen.hub.ts";
 import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, type ViewMode } from "./browser.pacing.ts";
 import { cdpUrlOf, followPopup, tabAction } from "./browser.tabs.ts";
@@ -50,6 +52,8 @@ export interface BrokerOptions {
   owner?: Partial<typeof OWNER_DEPS>;
   /** The detected-browser scan's wiring (tests), or false for none. */
   seen?: false | Omit<SeenHubOptions, "onChange">;
+  /** The new-browser sound's wiring (tests), or false for none. */
+  chime?: false | ChimeDeps;
 }
 
 const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
@@ -69,6 +73,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
   // Read-only process scan; `seen: false` turns it off (tests that must not see this machine's own browsers).
   const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
+  const chime = opts.chime === false ? null : createBrowserChime(opts.chime ?? realChimeDeps());
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
     readOnly,
@@ -78,6 +83,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     scanMs: opts.scanMs,
     feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size, stage: [...f.viewers.values()].filter((v) => v.mode === "stage").length })),
     seen: seenHub ? seenHub.state : undefined,
+    cap: () => sessionCap(o.deps().totalMem()),
+    onList: (sessions, seen) => chime?.observe(sessions, seen),
     viewersOf: (id) => feeds.get(id)?.viewers.keys() ?? [],
     gone,
     present: (id) => drivers(id).length > 0,

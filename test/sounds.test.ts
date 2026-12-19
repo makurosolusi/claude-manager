@@ -132,6 +132,17 @@ describe("config keys", () => {
     expect(bad.warnings.map((w) => w.split(":")[0])).toEqual(["soundMessage"]);
   });
 
+  test("browser_open: on by default with the machine's sound, stored as soundBrowserOpen, off with null, a bad id warns", () => {
+    expect(SOUND_EVENTS).toContain("browser_open");
+    expect(SOUND_KEYS.browser_open).toBe("soundBrowserOpen");
+    expect(managersSettings({}).settings.soundBrowserOpen).toBe(defaultConfirmSound());
+    expect(soundSettingsOf({ soundBrowserOpen: "system:Basso" }).events.browser_open).toBe("system:Basso");
+    expect(soundSettingsOf({ soundBrowserOpen: null }).events.browser_open).toBeNull();
+    const bad = managersSettings({ soundBrowserOpen: "../x" } as never);
+    expect(bad.settings.soundBrowserOpen).toBe(defaultConfirmSound());
+    expect(bad.warnings.map((w) => w.split(":")[0])).toEqual(["soundBrowserOpen"]);
+  });
+
   test("the host plays the message sound through the preview path; off, it refuses", async () => {
     const f = fx();
     f.config({ soundMessage: "system:Basso", soundVolume: 0.4 });

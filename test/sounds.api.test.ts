@@ -33,7 +33,7 @@ test("it is registered, and GET shows events, volume, available sounds and legac
   const { mod } = setup();
   const body = await (await get(mod, db, "/api/sounds")).json();
   expect(body).toEqual({
-    events: { confirm: MANAGERS_DEFAULTS.soundConfirm, turn_end: null, all_done: null, message: MANAGERS_DEFAULTS.soundMessage }, volume: 0.7,
+    events: { confirm: MANAGERS_DEFAULTS.soundConfirm, turn_end: null, all_done: null, message: MANAGERS_DEFAULTS.soundMessage, browser_open: MANAGERS_DEFAULTS.soundBrowserOpen }, volume: 0.7,
     available: [{ id: "system:Basso", label: "Basso", kind: "system" }, { id: "system:Glass", label: "Glass", kind: "system" }], legacy: [],
   });
 });
@@ -129,7 +129,7 @@ test("CLI: set, list, volume, test and add, with a fake player", async () => {
   expect(lines.at(-1)).toContain("custom:bell.wav");
   await run("set", "turn_end", "off");
   expect(config().soundTurnEnd).toBeUndefined();
-  await expect(run("set", "bogus", "off")).rejects.toThrow(/expected <confirm\|turn_end\|all_done\|message>/);
+  await expect(run("set", "bogus", "off")).rejects.toThrow(/expected <confirm\|turn_end\|all_done\|message\|browser_open>/);
   await expect(run("set", "confirm", "system:Missing")).rejects.toThrow(/unknown sound/);
   await expect(run("volume", "9")).rejects.toThrow(/0 to 1/);
   await run("set", "confirm", "off");

@@ -27,9 +27,10 @@ describe("Browser widget", () => {
     expect(DOCK_CARD_IDS.indexOf("browser")).toBe(DOCK_CARD_IDS.indexOf("running") + 1);
     expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "running", "browser", "session", "threads", "contacts"]);
   });
-  test("the header counts detected browsers of 5", () => {
-    expect(browserMeta([seen(), seen({ id: "b-seen-2" })])).toBe("2 of 5");
-    expect(browserMeta([])).toBe("0 of 5");
+  test("the header counts browsers of the server's cap, and drops the 'of' part without one", () => {
+    expect(browserMeta(2, 4)).toBe("2 of 4");
+    expect(browserMeta(0, 8)).toBe("0 of 8");
+    expect(browserMeta(3)).toBe("3");
   });
   test("a detected browser with no starter says Unknown, has Take over disabled and a Stop button", () => {
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
@@ -57,10 +58,10 @@ describe("Browser widget", () => {
     await Promise.resolve();
     const got: unknown[] = [];
     feed.on("seen", (p) => got.push(p));
-    sock.push({ type: "bevent", sessions: [], seen: [seen()], seenError: "ps failed" });
+    sock.push({ type: "bevent", sessions: [], seen: [seen()], seenError: "ps failed", cap: 4 });
     sock.push({ type: "bevent", sessions: [], seen: [] });
     sock.push({ type: "bevent", sessions: [] });
-    expect(got).toEqual([{ seen: [seen()], error: "ps failed" }, { seen: [], error: null }]);
+    expect(got).toEqual([{ seen: [seen()], error: "ps failed", cap: 4 }, { seen: [], error: null, cap: null }]);
     feed.close();
   });
   test("a scan error shows quietly, not as an alert", () => {

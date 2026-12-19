@@ -65,6 +65,8 @@ test("GET sessions lists each one without its daemon pid, stream port or caller 
   const { status, body } = await get("/api/browser/sessions");
   expect(status).toBe(200);
   expect(body.sessions).toHaveLength(1);
+  expect(body.cap).toBeGreaterThanOrEqual(2); // sessionCap: 2 to 8, by the machine's memory
+  expect(body.cap).toBeLessThanOrEqual(8);
   expect(body.sessions[0]).toMatchObject({ id: s.id, profile: "admin", control: "agent", daemonPid: null, streamPort: null, handBackAt: null });
   expect(body.sessions[0].owner).toEqual({ callerId: null, agent: "agent", task: "read the bill" });
   expect(JSON.stringify(body)).not.toContain(String(readSession(s.id)!.daemonPid));
