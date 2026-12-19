@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { recordMessage } from "../src/peers/peers.db.ts";
+import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.types.ts";
+import { saveContact } from "../src/peers/peers.contacts.ts";
+import { ensureIdentity } from "../src/peers/peers.identity.ts";
+import { forward, getReview, redirect, REVIEW_RATE_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { deliverReviewed, getThread, newId, onReviewArrival, routeMessage, type ReviewArrival } from "../src/peers/peers.thread.ts";
+import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
+import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
+
+// T2 routing: a friend's message waits in the review queue and wakes a manager only once let through; own devices skip it.
+
+const dirs: string[] = [];
+afterEach(() => cleanDirs(dirs));
+const FRIEND = "7K3QABCDEFGH0000";
+const OWN = "9M3QABCDEFGH0000";
+const mgr = (id: string, label: string, project: string): LocalManager => ({ id, label, project, status: "waiting" });
+
+async function setup() {
+  const dev = await makeDevice("route", "http://127.0.0.1:1", dirs);
+  const me = await ensureIdentity(dev.dir);
+  saveContact(dev.db, { deviceId: FRIEND, name: "friend", signPub: "s", boxPub: "b", trust: "contact" });
+  saveContact(dev.db, { deviceId: OWN, name: "laptop", signPub: "s", boxPub: "b", trust: "mine" });
+  const managers = [mgr("m1", "route · web", "web"), mgr("m2", "route · api", "api")];
+  const wakes: [string, string][] = [];
+  const ctx: ChatCtx = { ...dev.ctx, managers: () => managers, inject: async (id, text) => (wakes.push([id, text]), "turn") };
+  const web = `${me.deviceId}/web`;
+  const send = (device: string, over: Partial<ChatMsg> = {}): ChatMsg => {
+    const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [`${device}/x`, web], text: "hi", from: { handle: `${device}/x`, name: "x" }, ...over };
+    recordMessage(dev.db, { id: m.id, thread: m.thread, from: device, body: JSON.stringify(m), at: Date.now() });
+    expect(routeMessage(dev.db, me.deviceId, device, m)).toBe(true);
+    return m;
+  };
+  const tick = async () => { wakes.length = 0; await chatTick(ctx, dev.db, Date.now() + 60_000); return [...wakes]; };
+  return { dev, me, web, send, tick };
+}
+
+describe("friend's message", () => {
+  test("own device: no review, wakes at once", async () => {
+    const s = await setup();
+    const m = s.send(OWN);
+    expect(getReview(s.dev.db, OWN, m.id)).toBeNull();
+    expect((await s.tick()).map((w) => w[0])).toEqual(["m1"]);
+  });
+
+  test("waiting: stored, no wake, listeners hear it; forward then wakes with the reviewed note", async () => {
+    const s = await setup();
+    const heard: ReviewArrival[] = [];
+    const off = onReviewArrival((e) => heard.push(e));
+    const m = s.send(FRIEND);
+    off();
+    expect(getReview(s.dev.db, FRIEND, m.id)?.state).toBe("waiting");
+    expect(heard).toMatchObject([{ fromDevice: FRIEND, msgId: m.id, state: "waiting", target: s.web }]);
+    expect(s.dev.db.query("SELECT COUNT(*) AS n FROM messages WHERE id = ?").get(m.id)).toEqual({ n: 1 });
+    expect(await s.tick()).toEqual([]);
+    forward(s.dev.db, FRIEND, m.id);
+    expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(true);
+    const got = await s.tick();
+    expect(got.map((w) => w[0])).toEqual(["m1"]);
+    expect(got[0]![1]).toContain(REVIEWED_NOTE);
+  });
+
+  test("forwarded thread: later messages of it wake straight away, with the note", async () => {
+    const s = await setup();
+    const first = s.send(FRIEND);
+    forward(s.dev.db, FRIEND, first.id);
+    const next = s.send(FRIEND, { thread: first.thread });
+    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("forwarded");
+    const got = await s.tick();
+    expect(got).toHaveLength(1);
+    expect(got[0]![1]).toContain(REVIEWED_NOTE);
+  });
+
+  test("deliver is refused for a waiting message", async () => {
+    const s = await setup();
+    const m = s.send(FRIEND);
+    expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(false);
+  });
+
+  test("redirect: the device's other manager joins the thread, and the new handle is woken", async () => {
+    const s = await setup();
+    const m = s.send(FRIEND);
+    const api = `${s.me.deviceId}/api`;
+    redirect(s.dev.db, FRIEND, m.id, api);
+    expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(true);
+    expect((await s.tick()).map((w) => w[0])).toEqual(["m2"]);
+  });
+
+  test("limited: over the hourly rate is turned away, and the rate is the contact's own when set", async () => {
+    const s = await setup();
+    const thread = newId(); // one thread: a new thread per message would hit the new-thread limit first
+    for (let i = 0; i < REVIEW_RATE_PER_HOUR; i++) expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("waiting");
+    expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("limited");
+    const slow = "8ABCDEFGH0000000";
+    saveContact(s.dev.db, { deviceId: slow, name: "slow", signPub: "s", boxPub: "b", trust: "contact", perms: { ratePerHour: 1 } });
+    const t2 = newId();
+    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("waiting");
+    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("limited");
+    expect(await s.tick()).toEqual([]);
+  });
+
+  test("stop-all and talk=false: nothing from another device wakes; it wakes once they are on again", async () => {
+    const s = await setup();
+    const first = s.send(FRIEND);
+    forward(s.dev.db, FRIEND, first.id);
+    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, first.id);
+    s.send(OWN);
+    saveMessageSettings(s.dev.db, { stopAll: true });
+    expect(await s.tick()).toEqual([]);
+    saveMessageSettings(s.dev.db, { stopAll: false, talk: false });
+    expect(await s.tick()).toEqual([]);
+    saveMessageSettings(s.dev.db, { talk: true });
+    expect((await s.tick()).map((w) => w[0])).toEqual(["m1"]);
+  });
+});
+
+describe("a device already in a thread", () => {
+  test("may add its own other manager; a device outside it still may not", async () => {
+    const s = await setup();
+    const m = s.send(FRIEND);
+    const second = { v: 1, k: "msg", id: newId(), thread: m.thread, members: [`${FRIEND}/x`, `${FRIEND}/y`, s.web], from: { handle: `${FRIEND}/y`, name: "y" }, text: "me too" } as ChatMsg;
+    expect(routeMessage(s.dev.db, s.me.deviceId, FRIEND, second)).toBe(true);
+    expect(getThread(s.dev.db, m.thread)?.members).toContain(`${FRIEND}/y`);
+    const stranger = { ...second, id: newId(), members: [`${OWN}/z`, s.web], from: { handle: `${OWN}/z`, name: "z" } } as ChatMsg;
+    expect(routeMessage(s.dev.db, s.me.deviceId, OWN, stranger)).toBe(false);
+  });
+});

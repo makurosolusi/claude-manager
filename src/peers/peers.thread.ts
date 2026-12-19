@@ -6,6 +6,7 @@ import { cacheDirectory, deviceOfHandle, parseDirectory } from "./peers.director
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
+import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -41,6 +42,32 @@ export function openThread(db: Database, opener: string, others: readonly string
   const id = newId();
   upsertThread(db, id, line(title, TITLE_MAX), members, now);
   return getThread(db, id)!;
+}
+
+/** What a friend's message turned into on arrival; P2 notifications listen for it (state "waiting" is the one that needs the owner). */
+export interface ReviewArrival { fromDevice: string; msgId: string; threadId: string; target: string; state: ReviewState }
+const arrivalListeners: ((e: ReviewArrival) => void)[] = [];
+/** Calls `fn` for every friend's message queued on arrival. A listener must not throw. Returns the way to stop listening. */
+export function onReviewArrival(fn: (e: ReviewArrival) => void): () => void {
+  arrivalListeners.push(fn);
+  return () => { const i = arrivalListeners.indexOf(fn); if (i >= 0) arrivalListeners.splice(i, 1); };
+}
+
+const insertWake = (db: Database, fromDevice: string, msgId: string, target: string, threadId: string, now: number): void => {
+  db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(fromDevice, msgId, target, threadId, now);
+};
+
+/**
+ * Delivers a message the owner let through (forward: its target; redirect: the new handle): one wake for that manager, when it lives
+ * here. The wake text then says the words came from outside and were let through. False when the item is not forwarded or redirected.
+ */
+export function deliverReviewed(db: Database, me: string, fromDevice: string, msgId: string, now = Date.now()): boolean {
+  const r = getReview(db, fromDevice, msgId);
+  if (!r || (r.state !== "forwarded" && r.state !== "redirected")) return false;
+  const to = r.state === "redirected" ? r.toHandle : r.target;
+  if (!to || deviceOfHandle(to) !== me || isHuman(to)) return false;
+  insertWake(db, fromDevice, msgId, to, r.threadId, now);
+  return true;
 }
 
 /** Handle of a manager or person: "<device id>/<name>", one clean line. */
@@ -80,7 +107,8 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   // "Human" is only believed for a person posting on this very device: a remote device's claim is just a manager's message.
   const human = from.human === true && !remote;
   const known = getThread(db, msg.thread);
-  if (known && !known.members.includes(from.handle) && !human) return false; // a stranger cannot write into someone's thread
+  // A stranger cannot write into someone's thread; a device already in it may bring its own other managers in (a redirect needs this).
+  if (known && !known.members.includes(from.handle) && !human && !known.members.some((h) => deviceOfHandle(h) === fromDevice)) return false;
   // Per sender (each local manager too) and, for another device, per device as well so changing handles gains nothing.
   if (!known && !human && (!allow(db, `thread:${from.handle}`, NEW_THREADS_PER_HOUR, now) || (remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)))) return false; // a new thread id is not a fresh 20-turn budget
   upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : members, now);
@@ -93,12 +121,20 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
     wake = false;
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
-  // A device that may call no manager here (a friend by default) only chats: its message is kept, no manager is woken for it.
-  // Which project it may reach is checked again when waking (peers.wake.ts), where the manager's project is known.
-  if (wake && (!remote || mayReachAny(getContact(db, fromDevice), "call"))) {
-    for (const h of t.members) {
-      if (deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)) db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(fromDevice, msg.id, h, t.id, now);
+  const targets = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
+  const contact = remote ? getContact(db, fromDevice) : null;
+  if (remote && contact?.trust !== "mine") {
+    // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work.
+    const target = targets[0];
+    if (target) {
+      const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
+      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over }, now);
+      if (state === "forwarded" && wake) insertWake(db, fromDevice, msg.id, target, t.id, now);
+      for (const fn of [...arrivalListeners]) fn({ fromDevice, msgId: msg.id, threadId: t.id, target, state });
     }
+  } else if (wake && (!remote || mayReachAny(contact, "call"))) {
+    // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
+    for (const h of targets) insertWake(db, fromDevice, msg.id, h, t.id, now);
   }
   return true;
 }
