@@ -30,7 +30,7 @@ import { createFastLane } from "./telegram.fastlane.ts";
 import { chatRefOf, createFollow } from "./telegram.follow.ts";
 export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.wiring (task origins), keeping it within its size limit
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
-import { ownerAlert, startMilestones } from "./telegram.milestone.ts";
+import { ownerAlert, startMilestones, type PushResult } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { createReminded } from "./telegram.reminded.ts";
 import { createRedactor } from "./telegram.redact.ts";
@@ -118,6 +118,8 @@ export interface TelegramHost {
   /** A friend's message waits for review (peers.thread.ts `onReviewArrival`). */
   onMessageWaiting(m: MessageNotice): void;
   ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
+  /** A telegram job's text, as written (masked), once per `dedupe`; "off" when the owner channel is not paired here. */
+  ownerText(text: string, dedupe: string): PushResult | "off";
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -143,7 +145,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -281,6 +283,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   return {
     handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
+    ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe) : "off"),
     onEvent(e) {
       try {
         relay.onEvent(e);

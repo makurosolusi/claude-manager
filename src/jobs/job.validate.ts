@@ -76,20 +76,23 @@ function checkLoop(l: JobInput["loop"], by: JobActor): JobLoop {
 export function buildJob(input: JobInput, by: JobActor, id: string, now: Date): Job {
   checkActor(by);
   if (!JOB_TYPES.includes(input.type)) fail(`type must be one of: ${JOB_TYPES.join(", ")}`);
-  if (typeof input.agent !== "string" || !NAME_RE.test(input.agent)) fail(`agent must be an agent name; got ${JSON.stringify(String(input.agent).slice(0, 60))}`);
+  // A telegram job only sends its text: no agent or division runs it.
+  const telegram = input.type === "telegram";
+  if (telegram && ((input.agent !== undefined && input.agent !== "") || input.division !== undefined)) fail("a telegram job sends a fixed text; it takes no agent or division");
+  if (!telegram && (typeof input.agent !== "string" || !NAME_RE.test(input.agent))) fail(`agent must be an agent name; got ${JSON.stringify(String(input.agent).slice(0, 60))}`);
   if (input.division !== undefined && !NAME_RE.test(input.division)) fail(`division must be a division id; got ${JSON.stringify(String(input.division).slice(0, 60))}`);
   if (typeof input.project !== "string" || !input.project.trim()) fail("project is required");
-  const brief = cleanText("brief", input.brief, BRIEF_MAX);
+  const brief = cleanText(telegram ? "text" : "brief", input.brief, BRIEF_MAX);
   const expiresAt = input.expiresAt ?? new Date(now.getTime() + DEFAULT_EXPIRY_DAYS * DAY_MS).toISOString();
   const exp = Date.parse(expiresAt);
   if (Number.isNaN(exp) || exp <= now.getTime()) fail(`expiresAt must be a future ISO time; got ${JSON.stringify(String(expiresAt).slice(0, 40))}`);
   if (exp > now.getTime() + MAX_EXPIRY_DAYS * DAY_MS) fail(`expiresAt is more than ${MAX_EXPIRY_DAYS} days away; the maximum is ${MAX_EXPIRY_DAYS} days`);
-  const schedule = input.type === "schedule" ? checkSchedule(input.schedule) : undefined;
+  const schedule = input.type !== "loop" ? checkSchedule(input.schedule) : undefined;
   const loop = input.type === "loop" ? checkLoop(input.loop, by) : undefined;
   const manager = by !== "owner" && by !== "system";
   const at = now.toISOString();
   return {
-    id, type: input.type, agent: input.agent, project: projectRootOf(input.project.trim()), ...(input.division ? { division: input.division } : {}), brief,
+    id, type: input.type, agent: telegram ? "" : input.agent, project: projectRootOf(input.project.trim()), ...(input.division ? { division: input.division } : {}), brief,
     ...(schedule ? { schedule } : {}), ...(loop ? { loop } : {}), caps: checkCaps(input.caps), expiresAt: new Date(exp).toISOString(),
     status: "active", runs: 0, failStreak: 0, nextDueAt: (schedule ? nextDue(schedule, now) : now).toISOString(),
     // A manager's job is cleared to run at once; the caps above bound it, and the host tells the owner (notice).
@@ -127,7 +130,7 @@ export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, runn
   }
   const input: JobInput = {
     type, agent: patch.agent ?? j.agent, project, division: patch.division ?? j.division, brief: patch.brief ?? j.brief,
-    ...(type === "schedule" ? { schedule: patch.schedule ?? j.schedule } : { loop }),
+    ...(type === "loop" ? { loop } : { schedule: patch.schedule ?? j.schedule }),
     caps: { ...j.caps, ...patch.caps }, expiresAt: patch.expiresAt ?? j.expiresAt,
   };
   const next = buildJob(input, by, j.id, now);

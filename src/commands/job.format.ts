@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { isWaitingForOk, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
+import { isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
 
 // Parsing and plain-text lines of `claude-manager jobs`.
 
@@ -64,22 +64,23 @@ export function jobNotice(j: Job, kind: JobNotice): { title: string; body: strin
   const c = j.caps;
   return {
     title: `${j.createdBy} ${kind === "created" ? "started" : "changed"} job ${j.id}`,
-    body: `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most $${c.usdPerDay} a day, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `
+    body: (j.type === "telegram" ? `Telegram text ${jobSubject(j, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most ${c.maxRuns} sends). `
+      : `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most $${c.usdPerDay} a day, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `)
       + `Pause it: open #/jobs/${j.id} in the dashboard, or run claude-manager jobs pause ${j.id}.`,
   };
 }
 
-export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${j.agent.padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt)}`;
+export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${(j.type === "telegram" ? `telegram ${jobSubject(j)}` : j.agent).padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt)}`;
 
 export function jobDetail(j: Job): string {
   return [
     `${j.id}  ${j.type}  ${statusLabel(j)}`,
-    `agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`,
+    ...(j.type === "telegram" ? [] : [`agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`]),
     `project   ${j.project}`,
     `when      ${whenLabel(j)}${j.schedule ? `  (${j.schedule.tz})` : ""}`,
-    `brief     ${j.brief}`,
+    j.type === "telegram" ? `text      ${j.brief}  (sent to your paired Telegram; no agent, no tokens)` : `brief     ${j.brief}`,
     `runs      ${j.runs}/${j.caps.maxRuns}, ${j.failStreak} failed in a row (pause at ${j.caps.failPause})`,
-    `caps      ${j.caps.maxRuntimeMin} min per run, $${j.caps.usdPerDay} per day`,
+    ...(j.type === "telegram" ? [] : [`caps      ${j.caps.maxRuntimeMin} min per run, $${j.caps.usdPerDay} per day`]),
     `next run  ${when(j.nextDueAt)}`,
     `expires   ${when(j.expiresAt)}`,
     `by        ${j.createdBy}, ${when(j.createdAt)}`,

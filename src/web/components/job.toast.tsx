@@ -5,7 +5,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
-import { kindLabel } from "@/lib/jobs.client.ts";
+import { jobSubject, kindLabel } from "@/lib/jobs.client.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import type { BudgetLevel } from "../../host/host.smart.types.ts";
 import type { BudgetView } from "../../server/smart.budget.api.ts";
@@ -34,7 +34,7 @@ export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
       : `${job.agent} runs on the host's next tick, within the job's limits.`;
   }
   const when = job.nextDueAt ? ` ${how === "edited" ? "Next" : "First"} run ${fmtRun(new Date(job.nextDueAt), browserTimeZone())}.` : "";
-  return `${job.agent}: ${kindLabel(job)}.${when}`;
+  return `${jobSubject(job)}: ${kindLabel(job)}.${when}`;
 }
 
 /** Floating toast after a create, an edit or a Run now; says plainly when a Run now has to wait, and a warning keeps it open. */

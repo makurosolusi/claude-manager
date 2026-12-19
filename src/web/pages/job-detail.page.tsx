@@ -12,7 +12,7 @@ import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 
 const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -53,9 +53,9 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const btn = (a: JobAction, label: string) => <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent} size={20} decorative />{j.agent}. {kindLabel(j)}</span>}
+      <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{jobSubject(j)}. {kindLabel(j)}</span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
-          {j.status !== "done" && btn("edit", "Edit")}
+          {j.status !== "done" && j.type !== "telegram" && btn("edit", "Edit")}
           {j.status === "active" && btn("run", "Run now")}
           {j.status === "active" && btn("pause", "Pause")}
           {j.status === "paused" && btn("resume", "Resume")}

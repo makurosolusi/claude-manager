@@ -15,6 +15,7 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   jobs add <agent> --every 60m --brief "<text>"                    Run an agent every hour (15m or more: 30m, 2h, 1d)
   jobs add <agent> --at 08:00 [--days mon-fri] --brief "<text>"    Run it daily at a time, on chosen weekdays
   jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
+  jobs add --telegram "<text>" --every 60m                         Send a fixed text to your paired Telegram (or --at): no agent, no tokens
   jobs edit <id> [same flags as add]  Change a job: only the flags given (the owner is told)
   jobs run <id>                       Run it on the host's next tick (within a minute); only the owner, never while a run is open
   jobs list [--all] [--json]          Jobs of this project (--all: every project)
@@ -34,7 +35,7 @@ A job a manager adds starts at once, within its caps; the owner is told and can 
 
 const OPTIONS = {
   every: { type: "string" }, at: { type: "string" }, days: { type: "string" }, tz: { type: "string" }, loop: { type: "boolean", default: false },
-  check: { type: "string" }, gap: { type: "string" }, brief: { type: "string" }, project: { type: "string" }, division: { type: "string" },
+  check: { type: "string" }, gap: { type: "string" }, brief: { type: "string" }, telegram: { type: "string" }, project: { type: "string" }, division: { type: "string" },
   "max-runs": { type: "string" }, "max-runtime": { type: "string" }, "usd-per-day": { type: "string" }, "fail-pause": { type: "string" },
   expires: { type: "string" }, limit: { type: "string" }, json: { type: "boolean", default: false }, all: { type: "boolean", default: false },
 } as const;
@@ -61,22 +62,36 @@ function capsOf(v: Flags): Partial<JobCaps> {
   return Object.fromEntries(Object.entries(c).filter(([, x]) => x !== undefined));
 }
 
+const scheduleOf = (v: Flags) => ({ ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), ...(v.tz ? { tz: v.tz } : {}) });
+/** Flags that only an agent's job takes: a telegram job runs no agent, so no brief, division, loop, cost or runtime cap. */
+const AGENT_ONLY = ["brief", "division", "loop", "check", "gap", "usd-per-day", "max-runtime"] as const;
+
 /** The job a `jobs add` line describes; the store validates every field. */
 export function inputOf(agent: string | undefined, v: Flags, brief: string, now: Date = new Date()): JobInput {
+  const expires = v.expires ? { expiresAt: new Date(now.getTime() + parseDuration(v.expires, "--expires") * MIN_MS).toISOString() } : {};
+  if (v.telegram !== undefined) {
+    const extra = AGENT_ONLY.filter((f) => v[f] !== undefined && v[f] !== false);
+    if (agent || extra.length) throw new CliError(`a telegram job sends a fixed text and runs no agent; drop ${agent ? `"${agent}"` : extra.map((f) => `--${f}`).join(", ")}`);
+    if ((v.every === undefined) === (v.at === undefined)) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM>");
+    if (v.days && !v.at) throw new CliError("--days goes with --at");
+    return { type: "telegram", agent: "", project: v.project ?? process.cwd(), brief: v.telegram, caps: capsOf(v), ...expires, schedule: scheduleOf(v) };
+  }
   if (!agent) throw new CliError(`jobs add needs an agent name\n${USAGE}`);
-  const base = { agent, project: v.project ?? process.cwd(), ...(v.division ? { division: v.division } : {}), brief, caps: capsOf(v), ...(v.expires ? { expiresAt: new Date(now.getTime() + parseDuration(v.expires, "--expires") * MIN_MS).toISOString() } : {}) };
+  const base = { agent, project: v.project ?? process.cwd(), ...(v.division ? { division: v.division } : {}), brief, caps: capsOf(v), ...expires };
   if (v.loop) {
     if (v.every || v.at) throw new CliError("use either --loop or a schedule (--every / --at), not both");
     return { ...base, type: "loop", loop: { ...(v.check === undefined ? {} : { checkCmd: v.check }), ...(v.gap ? { gapMin: parseDuration(v.gap, "--gap") } : {}) } };
   }
   if ((v.every === undefined) === (v.at === undefined)) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM> (or --loop)");
   if (v.days && !v.at) throw new CliError("--days goes with --at");
-  return { ...base, type: "schedule", schedule: { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), ...(v.tz ? { tz: v.tz } : {}) } };
+  return { ...base, type: "schedule", schedule: scheduleOf(v) };
 }
 
 /** The change a `jobs edit` line asks for: only the flags given; a loop's --gap and --check keep the other loop value. */
 export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
   const p: JobPatch = {};
+  if (v.telegram !== undefined && j.type !== "telegram") throw new CliError("--telegram changes the text of a telegram job; an agent's job takes --brief");
+  if (v.telegram !== undefined) p.brief = v.telegram;
   if (v.brief !== undefined) p.brief = v.brief;
   if (v.project !== undefined) p.project = v.project;
   if (v.division !== undefined) p.division = v.division;
@@ -84,7 +99,7 @@ export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
   if (v.every !== undefined || v.at !== undefined) {
     if (v.loop) throw new CliError("use either --loop or a schedule (--every / --at), not both");
     if (v.every !== undefined && v.at !== undefined) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM>");
-    p.type = "schedule";
+    p.type = j.type === "telegram" ? "telegram" : "schedule";
     p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
   } else if (v.tz !== undefined) {
     if (!j.schedule) throw new CliError("--tz goes with a schedule job");

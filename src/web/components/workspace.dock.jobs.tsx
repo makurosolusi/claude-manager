@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { kindLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { jobSubject, kindLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { dueChip } from "@/lib/reminders.view.ts";
 import { BADGE_POLL_MS } from "@/lib/workspace.floats.ts";
@@ -62,7 +62,7 @@ export function JobsView({ jobs, lastRun, now }: Pick<JobsData, "jobs" | "lastRu
           <li key={j.id} className="min-w-0">
             <a href={hashHref(`/jobs/${j.id}`)} className={cn("flex min-h-8 w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
               <span className="line-clamp-2 min-w-0 font-medium break-words" title={j.brief}>{j.brief}</span>
-              <span className="min-w-0 truncate text-[11px] text-muted-foreground">{j.agent} · {kindLabel(j)}</span>
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground">{jobSubject(j)} · {kindLabel(j)}</span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground"><JobState j={j} run={lastRun(j.id)} now={now} /></span>
             </a>
           </li>

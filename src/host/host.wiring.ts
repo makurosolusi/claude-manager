@@ -274,7 +274,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
-  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => tg?.ownerAlert(title, body) });
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => tg?.ownerAlert(title, body), ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });

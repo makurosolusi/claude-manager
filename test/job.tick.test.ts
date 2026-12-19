@@ -43,6 +43,7 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
   const deps: JobTickDeps = {
     registry, log: () => undefined, notify: (t) => void notes.push(t), announce: (title, body) => void announced.push({ title, body }), now: () => clock,
     budgetPaused: () => paused, sessionSpendUsd: (id) => o.spend?.[id] ?? null, ...(o.check ? { check: o.check } : {}),
+    ownerText: () => { throw new Error("no telegram job in this test"); },
   };
   return {
     sent, started, notes, sessions, announced,

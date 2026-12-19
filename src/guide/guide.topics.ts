@@ -168,6 +168,7 @@ export const TOPICS: Record<string, Topic> = {
     text: [
       "A job runs an agent again and again: on a schedule (`--every 2h`, or `--at 08:00 --days mon-fri`) or in a loop until a check passes. Every run is its own unattended session: it never pushes or deploys.",
       "A job you add starts at once, and so does an edit of your own job (`jobs edit` changes only the flags given); the owner is told with the job's schedule and cost cap and can pause it. You may have at most 10 jobs. Each run ends with job_report; caps (runs, minutes, dollars a day, failures in a row, expiry) are enforced by the host.",
+      "To only send the owner a fixed text on a schedule, add a telegram job: `jobs add --telegram \"<text>\" --every 60m` (or `--at 08:00`). The host sends it to the paired Telegram itself: no agent, no model, no tokens; each send is a run in `jobs runs`.",
     ],
     commands: ["jobs add", "jobs edit", "jobs list", "jobs show", "jobs runs", "jobs pause", "jobs resume", "jobs extend", "jobs rm"],
     aliases: ["job", "schedule", "cron", "loop", "jadwal"],

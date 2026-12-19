@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
 import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
 import { jobNotice } from "../commands/job.format.ts";
-import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, takeNotices } from "../jobs/job.store.ts";
+import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
 import type { Job } from "../jobs/job.types.ts";
 import { endSession, runCheck, startJobRun, type JobRunnerDeps } from "./job.runner.ts";
 
@@ -22,6 +22,8 @@ export interface JobTickDeps extends JobRunnerDeps {
   notify: (text: string) => void;
   /** Tells the owner a manager made or changed a job that starts at once (dashboard notice and Telegram); called before the job's first run. */
   announce: (title: string, body: string) => void;
+  /** Queues a telegram job's text to the owner's paired Telegram (masked, sent once per `dedupe`); "off" when not paired. */
+  ownerText: (text: string, dedupe: string) => "queued" | "duplicate" | "refused" | "off";
   now?: () => Date;
   maxConcurrent?: number;
 }
@@ -97,6 +99,10 @@ async function startDue(d: JobTickDeps, now: Date): Promise<void> {
         lastCheck = check.exit;
       } else lastCheck = last?.check?.exit;
       if (!job.nextDueAt || Date.parse(job.nextDueAt) > now.getTime()) continue;
+      if (job.type === "telegram") {
+        await sendTelegramJob(d, job, now);
+        continue;
+      }
       if (last?.status === "running") {
         await skipRun(job.id, now);
         continue;
@@ -113,6 +119,23 @@ async function startDue(d: JobTickDeps, now: Date): Promise<void> {
       await onStartFailure(d, job, err, now);
     }
   }
+}
+
+/** A telegram job's run: its text goes to the owner's Telegram, the run is opened and closed at once. No session, no model. */
+async function sendTelegramJob(d: JobTickDeps, job: Job, now: Date): Promise<void> {
+  const run = await startRun(job.id, "", now);
+  let sent: ReturnType<JobTickDeps["ownerText"]> | Error;
+  try {
+    sent = d.ownerText(job.brief, `job:${job.id}:${run.id}`);
+  } catch (err) {
+    sent = err instanceof Error ? err : new Error(String(err));
+  }
+  const ok = sent === "queued" || sent === "duplicate";
+  const summary = ok ? "sent to Telegram" : sent === "off" ? "Telegram not paired" : sent === "refused" ? "the owner's Telegram settings did not take the message" : `could not send: ${msg(sent)}`;
+  const res = await finishRun(run.id, { status: ok ? "ok" : "failed", summary }, "system", now);
+  if (ok) return;
+  d.notify(`Job ${job.id} run ${run.n} failed: ${summary}`);
+  if (res.job.status === "paused") d.notify(`Job ${job.id} paused (${res.job.pauseReason})`);
 }
 
 /** A session that can't start pauses the job (manager-missing) unless the host is only at its manager cap, which is retried. */

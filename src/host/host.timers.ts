@@ -15,7 +15,7 @@ import { DRIVE_TICK_MS, type DriveWake } from "./drive.wake.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
-import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
+import { JOB_INTERVAL_MS, jobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { notifyDueReminders, runNotify } from "./notify.ts";
@@ -53,12 +53,14 @@ export interface HostTimerDeps {
   refreshInstalls: () => Promise<void>;
   /** The owner's Telegram alert (a no-op result when no channel is paired). */
   ownerAlert: (title: string, body: string) => string | undefined;
+  /** A telegram job's text to the owner's paired Telegram ("off" when not paired). */
+  ownerText: JobTickDeps["ownerText"];
   /** One dismissable dashboard notice per code (the host's own `notice`). */
   notice: (code: string, message: string) => void;
 }
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
-export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, ownerText, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -80,6 +82,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
         ownerAlert(title, body);
         void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
       },
+      ownerText,
     })), JOB_INTERVAL_MS),
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),

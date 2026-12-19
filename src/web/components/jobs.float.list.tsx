@@ -2,7 +2,7 @@ import { Pause, Play } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
-import { fmtNext, kindLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, jobSubject, kindLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
 interface ListProps {
   jobs: readonly JobView[];
@@ -21,7 +21,7 @@ function Row({ j, run, now, busy, onAct }: Omit<ListProps, "jobs" | "lastRun"> &
   return (
     <li data-job={j.id} className="flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{j.agent} · {kindLabel(j)}</a>
+        <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
           {run && <ToneBadge tone={RUN_TONE[run.status]}>{RUN_TEXT[run.status]}</ToneBadge>}

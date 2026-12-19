@@ -7,7 +7,7 @@ import { ShareBar } from "@/components/share.bar.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { jobSubject, statusOf, type JobView } from "@/lib/jobs.client.ts";
 
 const ROW = "flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10";
 const LIST = "flex flex-col divide-y overflow-hidden rounded-md border";
@@ -105,7 +105,7 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
         return (
           <li key={j.id}>
             <a href={hashHref(`/jobs/${encodeURIComponent(j.id)}`)} className={ROW}>
-              <span className="min-w-0 flex-1 truncate">{j.agent} <span className="text-xs text-muted-foreground">{j.id}</span></span>
+              <span className="min-w-0 flex-1 truncate">{jobSubject(j)} <span className="text-xs text-muted-foreground">{j.id}</span></span>
               <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
             </a>
           </li>
