@@ -11,6 +11,7 @@ import { RemindersCard } from "@/components/workspace.dock.reminders.tsx";
 import { JobsCard } from "@/components/workspace.dock.jobs.tsx";
 import { NotesCard } from "@/components/workspace.dock.notes.tsx";
 import { LearningCard } from "@/components/workspace.dock.learning.tsx";
+import { NextUpCard } from "@/components/workspace.dock.next.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
@@ -87,6 +88,7 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
   return (
     <>
       <OverviewHeader widgets={available} hidden={hidden} onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+      <NextUpCard board={board} />
       {shown.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
       {shown.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
       {expanded && (
