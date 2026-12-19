@@ -1,1 +1,0 @@
-**Work widget tabs.** The Work widget on the chat's side now has To do, In progress and Done tabs with counts; it opens on what still waits on you, shows who is on each running task, lists recently finished work with when it ended, and remembers the tab you chose.

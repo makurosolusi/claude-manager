@@ -1,1 +1,0 @@
-**Do things from search.** Press Ctrl/⌘ K and type "remind me … tomorrow 9am", "note: …", "run job …", "send now", "snooze …", "sleep on" or "open telegram" to do it at once, with a toast and the shortcut shown on the row.

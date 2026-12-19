@@ -1,1 +1,0 @@
-Tasks: the Docs tab now loads only documents, `a` / `b` accept or send back the focused review item, Done is grouped by Today / This week / Older, the analytics numbers are links, and each manager's last activity shows above the board.

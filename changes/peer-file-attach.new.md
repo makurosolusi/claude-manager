@@ -1,1 +1,0 @@
-**Send a small file in a conversation with another device.** Attach one png, jpg, txt, md or json file of up to 32 KiB; images show in the thread, text files open on a click, and a manager is only told the file exists. [Open Contacts](#/contacts)

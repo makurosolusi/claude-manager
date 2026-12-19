@@ -1,1 +1,0 @@
-**Brain import no longer turns manager notes into yours.** Notes you did not write stay marked as a manager's, so they show as unverified, and the node digest tells managers to check each report before asking you.

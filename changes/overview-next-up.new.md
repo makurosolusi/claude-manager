@@ -1,1 +1,0 @@
-The Overview now starts with a "Next up" card that lists what needs you right now (a due reminder, a failed job, a request waiting for your answer, a browser that needs you, a stuck task or one to check) with one-click Done, Snooze 1h, Run now or Open; it hides itself when nothing is waiting.

@@ -1,1 +1,0 @@
-The Overview's Running, Team and This chat widgets now read in plain words: who is working on what, a row of team faces with one sentence ("Coder and Reviewer are working. 7 are free."), and "Memory left" and "Cost so far (est.)".

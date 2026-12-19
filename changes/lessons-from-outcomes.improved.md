@@ -1,1 +1,0 @@
-Workers now also learn from watchdog alerts (overtime, full test runs, re-reading, polling, long commands). `claude-manager workers stats` also shows how often each role and model's reports were right. Each lesson now counts how often it was given and whether the mistake came back after that.

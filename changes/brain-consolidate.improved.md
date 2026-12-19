@@ -1,1 +1,0 @@
-The project brain now tidies itself: finished tasks close on their own, a weekly cheap pass (at most $0.25 a week) merges notes in crowded sections, and `brain search` shows the best 10 notes with a "+N more" count.

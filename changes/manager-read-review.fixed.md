@@ -1,1 +1,0 @@
-**Managers no longer read friends' messages before you review them.** When a manager reads a conversation, a friend's message that waits for your review, was rejected or was never let through now shows only as "(1 message waiting for owner review)". [Open Messages](#/messages)

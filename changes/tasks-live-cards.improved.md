@@ -1,1 +1,0 @@
-Task cards on the Tasks board now show the latest worker, its model, how long it ran and its result, and "Needs you" flags a task whose worker stopped or went quiet; sending a review back now counts as "sent back" in the analytics.

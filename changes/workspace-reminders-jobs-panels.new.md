@@ -1,1 +1,0 @@
-Workspace now has Reminders and Jobs panels next to Notes (⌥⇧R, ⌥⇧J): add, finish or snooze reminders and pause or resume jobs without leaving the chat, with badges for due reminders, running jobs, failed runs and changed notes.

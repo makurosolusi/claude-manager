@@ -1,1 +1,0 @@
-**Telegram conversation in the dashboard.** The dashboard can now read your chat with the bot and its kept photos and videos, and send a note to your phone; only this computer, your ssh tunnel or a paired phone may, never an agent.

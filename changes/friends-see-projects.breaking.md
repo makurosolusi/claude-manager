@@ -1,1 +1,0 @@
-**Friends see your projects again.** A friend's device can now see and message your managers in every project, except projects you hide or untick for it; their messages wait in Messages for your review. Permissions you set yourself stay as they were. [Open Contacts](#/contacts)

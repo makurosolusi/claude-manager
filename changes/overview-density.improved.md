@@ -1,1 +1,0 @@
-**Shorter Overview widgets.** Work, Running, Browser and Manager chats now show 5 items with "Show more" and "See all", a live dot on what is running, and an empty state that says what to do next. [Open Workspace](#/workspace)

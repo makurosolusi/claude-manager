@@ -1,1 +1,0 @@
-**Messages: a declined message no longer counts as "waiting for owner review", and a message that could not be sent shows as failed.** A text attachment is easier to tap open on a phone, and a manager is no longer told your own attachments came "from another device".

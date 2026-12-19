@@ -1,1 +1,0 @@
-The Browser widget on Overview shows each open browser in a compact row: a shorter picture shaped like the page, two text lines, and Watch, Take over and Stop side by side in small buttons (in a "More actions" menu when the widget is narrow).

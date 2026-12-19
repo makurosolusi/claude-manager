@@ -1,1 +1,0 @@
-Turning sleep mode on, off or extending it (from the dashboard, the CLI, the phone or Telegram), or its timer running out, now tells your running managers at once in their conversation, so they stop asking you right away or send you the sleep report when you wake.

@@ -1,1 +1,0 @@
-The Workspace Overview now has Reminders, Scheduled jobs and Notes widgets: see what is due, what runs next and your newest notes beside the chat, each with its totals in the header. Show, hide or move them in Customize widgets.

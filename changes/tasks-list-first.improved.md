@@ -1,1 +1,0 @@
-**Tasks page shows the list sooner.** Last activity and Analytics now sit in a folded "Insights" section on smaller screens, "Needs you" only shows when something needs you, Undo after Accept is a toast, a long Needs you list has "Show more", and an empty list offers "Clear filters" or "New task". [Open Tasks](#/workspace?view=tasks)

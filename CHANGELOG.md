@@ -6,6 +6,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.28.0] - 2026-12-19
+
+### Added
+- Browsers that agents open outside `claude-manager browser` (a Playwright test run, a debug-port Chrome) are now detected and count toward the browser limit; one with no agent behind it shows as Unknown and is never closed automatically, and a browser you only see as a thumbnail now closes when idle.
+- Browsers started outside claude-manager now show a live, watch-only picture with their page title and address in the Browser widget and on the [Browser page](#/browser) when they have a debugging port; others say plainly why there is no picture, and pages on this computer read "This computer (port N)".
+- A sound plays when an agent opens a browser (on by default; change it in Settings > Sounds), and the Browser widget shows how many browsers are open out of the real limit for this machine.
+- The Workspace Overview has a Learning widget: see at a glance whether your manager is getting smarter, with what it learned from you, repeated mistakes, how often workers' claims held and how full its memory is, each against the fortnight before. Show, hide or move it in Customize widgets.
+- The Workspace Overview now has Reminders, Scheduled jobs and Notes widgets: see what is due, what runs next and your newest notes beside the chat, each with its totals in the header. Show, hide or move them in Customize widgets.
+- You can now create and edit a "Send me a Telegram message" job in the New job form, or start from the "Send me a message every hour" example in [Open Jobs](#/jobs).
+- New telegram jobs send a fixed text to your paired Telegram on a schedule with no agent and no tokens: `claude-manager jobs add --telegram "<text>" --every 60m`; each send shows as a run in [Open Jobs](#/jobs).
+- The manager now remembers your lasting rules and repeated corrections from your own chat and Telegram messages ("from now on...", "jangan lagi...", or the same "don't..." twice), as notes in your own words, with no model call.
+- You can now stop managers from messaging each other: for all of them, with friends' devices, with one linked device, or for one manager, using `claude-manager peers messages settings --talk off --device <device>` or `--manager <device>/<name>`. A manager that is refused is told why and nothing is sent.
+- When a friend's message waits for your review you now hear a sound (Settings › Sounds), see a count on Messages in the sidebar and in the tab, and get a Telegram notice; muted contacts and threads stay quiet, and during sleep mode the notices come in one digest when you wake. [Open Messages](#/messages)
+- Mute a friend's device or a thread (1 hour to forever) and flip who your managers may message, per device or manager, in [Open Messages](#/messages).
+- A new Messages page lists messages from friends' devices that wait for your OK: forward, redirect, reject or block each one, stop all manager messages, and see the audit. [Open Messages](#/messages)
+- **Friends' messages wait for your OK.** A message from a friend's device now waits for your review before it can wake a manager. In a terminal, `claude-manager peers review` lists them, `peers forward`, `peers redirect --to` and `peers reject [--block]` decide, `peers messages settings` changes how they are handled, and `peers audit` shows who decided what.
+- **Delivery ticks and search in Messages.** Your messages to other devices now show ✓ sent, ✓✓ delivered, In review, Read, Declined or "Waiting to send (retry N)", and a search box finds any message by its text. [Open Messages](#/messages)
+- The Workspace Overview has a Browser widget that lists every browser an agent started and every browser it detected, with live thumbnails, Watch, Take over and Stop.
+- Workspace Overview has two new widgets, Manager chats and Contacts: read manager chats and post as Owner, and allow, revoke, accept or decline linked devices without leaving the chat. [Open Contacts](#/contacts)
+- The Overview now starts with a "Next up" card that lists what needs you right now (a due reminder, a failed job, a request waiting for your answer, a browser that needs you, a stuck task or one to check) with one-click Done, Snooze 1h, Run now or Open; it hides itself when nothing is waiting.
+- **Do things from search.** Press Ctrl/⌘ K and type "remind me … tomorrow 9am", "note: …", "run job …", "send now", "snooze …", "sleep on" or "open telegram" to do it at once, with a toast and the shortcut shown on the row.
+- In the Reminders, Jobs and Notes panels you can now move through the list with J/K or the arrow keys, press Enter to open, D to mark done, S to snooze, P to pin and R to run a job now; a hint line under each list shows the keys.
+- **Send a small file in a conversation with another device.** Attach one png, jpg, txt, md or json file of up to 32 KiB; images show in the thread, text files open on a click, and a manager is only told the file exists. [Open Contacts](#/contacts)
+- Make a reminder repeat every hour, day or week from the Reminders panel; it shows in [Jobs](#/jobs) as a repeating reminder.
+- Every reminder with a time now also reaches your paired Telegram chat when it comes due, wherever you set it (Reminders panel, Reminders page, `remind add`, or a manager); untick "Send to Telegram" or use `--no-telegram` for one reminder, or turn it off in [Open Settings › Telegram](#/settings).
+- **Telegram conversation in the dashboard.** The dashboard can now read your chat with the bot and its kept photos and videos, and send a note to your phone; only this computer, your ssh tunnel or a paired phone may, never an agent.
+- **Telegram conversation kept.** claude-manager now keeps your chat with the bot (both directions, with the photos and videos it sent), masked and private to this computer, so the dashboard can show it; text is kept 90 days, media 30 days or 300 MB.
+- [Open Telegram](#/telegram) to read your conversation with the bot as Telegram shows it (photos, videos, replies and search included) and send a note to your phone; the new Telegram widget beside the chat shows the last 3 messages.
+- Tests stay on the changed feature: broad runs are refused. Managers and workers can no longer run a whole test folder, `**`, or more than 60 test files outside CI, and a tester brief (or one asking for QC or E2E) must name its `Scope:` (the changed feature or the bug).
+- Workspace now has Reminders and Jobs panels next to Notes (⌥⇧R, ⌥⇧J): add, finish or snooze reminders and pause or resume jobs without leaving the chat, with badges for due reminders, running jobs, failed runs and changed notes.
+
+### Changed
+- Pasted images in the chat box now show a bigger preview that opens full size when clicked, and hide generic names like "image.png".
+- **Image previews in the composer.** A pasted or attached image now shows a small thumbnail, so you can confirm it is the right one before sending.
+- The project brain now tidies itself: finished tasks close on their own, a weekly cheap pass (at most $0.25 a week) merges notes in crowded sections, and `brain search` shows the best 10 notes with a "+N more" count.
+- [Open Browser](#/browser): a failed action says why and offers Retry, profiles load as grey placeholders, and long browser lists show 20 with Show more.
+- The Browser widget on Overview shows each open browser in a compact row: a shorter picture shaped like the page, two text lines, and Watch, Take over and Stop side by side in small buttons (in a "More actions" menu when the widget is narrow).
+- The Browser, Manager chats and Contacts cards on Overview now use plain words ("2 open", "Another computer", "Allow messages") and hide zero counts.
+- The Overview now starts with Work, which shows what needs you (tasks to check, stuck tasks, questions), what is in progress and how many come next, in plain words; Session is now "This chat" and Files is "Images". A widget order you saved stays; Reset to default applies the new one.
+- **Breaking:** **Friends see your projects again.** A friend's device can now see and message your managers in every project, except projects you hide or untick for it; their messages wait in Messages for your review. Permissions you set yourself stay as they were. [Open Contacts](#/contacts)
+- **Copy a terminal session you cannot resume.** When another claude process holds it, the card offers "Copy to a new manager" and says why.
+- **See what your jobs did, and send one now.** Each job in the Jobs panel and on the [Jobs page](#/jobs) shows its last run and a History list (time, how long, and the result, such as "Sent to Telegram" or why it failed). Send now / Run now runs it right away and the new run appears in History. `claude-manager jobs list`, `show` and `runs` print times in the job's own time zone, and `jobs runs` still shows the history of a removed job.
+- The Jobs panel and Scheduled jobs widget show running jobs live with how long they have run, a countdown to each next run and the last result at a glance; with no jobs, one click on an example opens the form filled in, and a load error has Retry. [Open Jobs](#/jobs)
+- Workers now also learn from watchdog alerts (overtime, full test runs, re-reading, polling, long commands). `claude-manager workers stats` also shows how often each role and model's reports were right. Each lesson now counts how often it was given and whether the mistake came back after that.
+- **Managers re-check before they ask.** Before asking you or listing an item for you, a manager now checks whether it is already resolved, closes it if so, and asks only about what is still open.
+- Managers now give time estimates from real worker run times (median and p90 of the last 14 days, `claude-manager workers stats`) instead of padded guesses.
+- Every note now shows who wrote it (you, a manager by its name, a worker, or a paired device) and who edited it last, and [Notes](#/notes) can be filtered by author: All, By me, By managers, By workers, or one author.
+- Notes rows now show a short preview, name untitled notes by their first line, show one time (full dates on hover), group into Pinned, Today, This week and Earlier, and offer Pin, Copy link and Trash with Undo on hover; tags work as filters and long lists show 20 at a time ([Open Notes](#/notes)).
+- **Notices wait while you read them.** A notice that closes on its own now pauses while your pointer is over it or it has keyboard focus, then finishes its countdown when you move away.
+- **Shorter Overview widgets.** Work, Running, Browser and Manager chats now show 5 items with "Show more" and "See all", a live dot on what is running, and an empty state that says what to do next. [Open Workspace](#/workspace)
+- The Overview's Running, Team and This chat widgets now read in plain words: who is working on what, a row of team faces with one sentence ("Coder and Reviewer are working. 7 are free."), and "Memory left" and "Cost so far (est.)".
+- The Contacts, Team and Files cards in the Workspace Overview show 5 items then "Show more (N left)", with "See all" on Contacts; the expanded view shows 20.
+- **Overview widgets.** The right-hand column of a chat is now called Overview. Its Customize widgets button lets you show, hide and reorder the Team, Running, Session, Work and Files widgets, and Reset to default brings everything back.
+- **Reminders that help you act.** The Reminders panel and widget now offer one-tap times (In 1 hour, Tonight, Tomorrow 9:00) with a preview of when it will remind you, count down to the next ones, put Done and Snooze 1h right on late reminders, show what came due or was done earlier today, suggest examples when the list is empty, and keep long lists short with "Show more". [Open Reminders](#/reminders)
+- Turning sleep mode on, off or extending it (from the dashboard, the CLI, the phone or Telegram), or its timer running out, now tells your running managers at once in their conversation, so they stop asking you right away or send you the sleep report when you wake.
+- **Tasks board gets more room.** The board keeps most of the screen height, and the inbox folds to one line when three or more messages wait. [Open Tasks](#/tasks)
+- **Tasks page shows the list sooner.** Last activity and Analytics now sit in a folded "Insights" section on smaller screens, "Needs you" only shows when something needs you, Undo after Accept is a toast, a long Needs you list has "Show more", and an empty list offers "Clear filters" or "New task". [Open Tasks](#/workspace?view=tasks)
+- Task cards on the Tasks board now show the latest worker, its model, how long it ran and its result, and "Needs you" flags a task whose worker stopped or went quiet; sending a review back now counts as "sent back" in the analytics.
+- **Tasks shows what needs you first.** A "Needs you" strip lists reviews to Accept (with Undo) or Send back, messages to file or merge into a matching task, stalled tasks to nudge and tasks nobody was told about. One command row holds the Needs you, Active, All and Docs views, search (`/`), Filters and New task (`n`); plan and research documents now sit under Docs with readable titles, and A or B accepts or sends back a focused Review card. [Open Tasks](#/tasks)
+- Tasks: the Docs tab now loads only documents, `a` / `b` accept or send back the focused review item, Done is grouped by Today / This week / Older, the analytics numbers are links, and each manager's last activity shows above the board.
+- The built-in tester now seeds worst-case content and checks each card for text running past its border, at 280 px and 390 px.
+- The Jobs button pulses while jobs run, "See all work" opens Tasks on the tab you picked, and the Team card lists 5 bots with "Show more".
+- **Work widget tabs.** The Work widget on the chat's side now has To do, In progress and Done tabs with counts; it opens on what still waits on you, shows who is on each running task, lists recently finished work with when it ended, and remembers the tab you chose.
+- **Tidier Workspace header icons with useful badges.** The icons on the right of the [Workspace](#/workspace) header now sit in groups (status, your Notes/Reminders/Jobs, sleep, layout) with a thin line between them and are a little larger. Reminders counts every open reminder (amber when one is due), Notes counts new or changed notes, Jobs counts running jobs or shows a red "!" after a failed run, and hovering a button says the totals in words.
+
+### Fixed
+- Pages on your own machine now read "This computer (port 5981)" instead of "local app :5981" on the Browser page.
+- **"catat" now saves to the brain and puts a copy in Notes.** When you say "catat", the manager keeps the note in its memory and also adds it to your Notes so you can look back and review it, and tells you both places with the Notes link.
+- **A message that arrived no longer shows "Not sent".** When the dashboard was slow or dropped the answer, the chat said "Not sent: The dashboard did not answer" under a message the host had already taken. The chat now asks again under the message's own id (the host answers a resend without a second turn) and only says "Not confirmed" if it still cannot tell.
+- The dock now keeps long contact names readable, shows the model as a name (Opus 4.7), reads manager chats as "bot on Office Mac and alpha", and lets a stuck task's reason wrap to 2 lines.
+- Long manager chat titles, contact names, browser tasks and search results now stay inside their cards (cut with "…") instead of running past the right edge.
+- The manager and its workers can no longer start the full test suite with a plain `bun test` or `npm test`; it runs only in CI or when you agree, while targeted test runs and type checks keep working.
+- More workers run at once on small machines: the limit now follows real memory pressure.
+- **Brain import no longer turns manager notes into yours.** Notes you did not write stay marked as a manager's, so they show as unverified, and the node digest tells managers to check each report before asking you.
+- **Managers no longer read friends' messages before you review them.** When a manager reads a conversation, a friend's message that waits for your review, was rejected or was never let through now shows only as "(1 message waiting for owner review)". [Open Messages](#/messages)
+- **Messages: a declined message no longer counts as "waiting for owner review", and a message that could not be sent shows as failed.** A text attachment is easier to tap open on a phone, and a manager is no longer told your own attachments came "from another device".
+- The "Needs you" cards in the Tasks side panel now use the full panel width, and the "Post as Owner" box is tall enough to tap on a phone.
+- When you tell the manager "catat", it now saves to your Notes page (and says where, with a link) instead of its own memory; "ingatkan" makes a reminder. [Open Notes](#/notes)
+- Notes list and search no longer show a secret in the text preview when privacy mode is on.
+- **Old "waiting on the owner" notes are dated.** A brain note that waits on you now shows the day it was written, and says when its task is already closed, so managers re-check before asking you again.
+- On a phone, [Jobs](#/jobs) rows are stacked cards (name, then status, last run and actions), "Mark all done" on [Reminders](#/reminders) wraps instead of spilling out, the unlinked [Telegram](#/telegram) box has a short placeholder, small buttons (show all faces, the Notes "All" chip, the header Managers link) are easier to tap, and the Overview Telegram widget has a See all link.
+- On a phone or narrow dock: the Reminders due-date chip stays in its column, the Panels menu is no longer covered by its tooltip, and "Open Contacts" and the Telegram checkbox are easy to tap.
+- On a phone, the chat title in the header no longer slides under the Activity icon: it shortens with "…", the header fits without scrolling the page, and Minimize chat and Show files move into the ⋯ menu.
+- A long task title no longer stretches the Tasks "Needs you" strip on a phone, and the All, Board and List buttons are easier to tap.
+- The Add reminder sheet now has "Send to Telegram when due" (on by default), and an unknown chat cost or memory reads "not reported yet" instead of a dash.
+- **The sidebar shows "N waiting" on Messages again, and Esc in Tasks' Send back box closes only that box.** Your note is kept when you press Esc; the box's buttons wrap in a narrow panel, and task links and message switches are easier to tap on a phone.
+- On a phone, full-page views such as Tasks show the Files button in the header again instead of a ⋯ menu that held only that one item.
+
 ## [3.27.0] - 2026-12-18
 
 ### Added

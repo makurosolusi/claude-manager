@@ -1,1 +1,0 @@
-Browsers started outside claude-manager now show a live, watch-only picture with their page title and address in the Browser widget and on the [Browser page](#/browser) when they have a debugging port; others say plainly why there is no picture, and pages on this computer read "This computer (port N)".

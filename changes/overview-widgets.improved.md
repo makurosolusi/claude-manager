@@ -1,1 +1,0 @@
-**Overview widgets.** The right-hand column of a chat is now called Overview. Its Customize widgets button lets you show, hide and reorder the Team, Running, Session, Work and Files widgets, and Reset to default brings everything back.

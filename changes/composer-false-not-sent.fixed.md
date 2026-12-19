@@ -1,1 +1,0 @@
-**A message that arrived no longer shows "Not sent".** When the dashboard was slow or dropped the answer, the chat said "Not sent: The dashboard did not answer" under a message the host had already taken. The chat now asks again under the message's own id (the host answers a resend without a second turn) and only says "Not confirmed" if it still cannot tell.

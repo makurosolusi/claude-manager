@@ -1,1 +1,0 @@
-When a friend's message waits for your review you now hear a sound (Settings › Sounds), see a count on Messages in the sidebar and in the tab, and get a Telegram notice; muted contacts and threads stay quiet, and during sleep mode the notices come in one digest when you wake. [Open Messages](#/messages)

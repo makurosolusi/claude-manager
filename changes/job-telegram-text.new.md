@@ -1,1 +1,0 @@
-New telegram jobs send a fixed text to your paired Telegram on a schedule with no agent and no tokens: `claude-manager jobs add --telegram "<text>" --every 60m`; each send shows as a run in [Open Jobs](#/jobs).
