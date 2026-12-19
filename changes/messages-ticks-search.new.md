@@ -1,0 +1,1 @@
+**Delivery ticks and search in Messages.** Your messages to other devices now show ✓ sent, ✓✓ delivered, In review, Read, Declined or "Waiting to send (retry N)", and a search box finds any message by its text. [Open Messages](#/messages)

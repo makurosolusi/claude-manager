@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { searchMessages } from "../peers/peers.chat.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
 import type { ReviewRow, ReviewState } from "../peers/peers.review.ts";
@@ -12,8 +13,9 @@ import { fail, trim } from "./policy.api.ts";
 //   POST  /api/peers/{forward,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
 //   GET | PATCH /api/peers/message-settings   { talk, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
 //   GET   /api/peers/audit?before=<seq>      { entries }   (ids and reason codes, never message text)
+//   GET   /api/peers/search?q=<text>         { hits }      (at most 50, newest first; the text is other devices' words)
 
-const REVIEW_ROUTE = /^\/api\/peers\/(review|audit|message-settings|forward|redirect|reject|reject-block)$/;
+const REVIEW_ROUTE = /^\/api\/peers\/(review|audit|search|message-settings|forward|redirect|reject|reject-block)$/;
 /** The review verbs the owner may run; the first four are POST routes, the last is PATCH. */
 export const REVIEW_WRITE_VERBS = ["forward", "redirect", "reject", "reject-block", "message-settings"] as const;
 const BAD_REQUEST = 400;
@@ -27,7 +29,7 @@ export function isReviewWrite(method: string, pathname: string): boolean {
 }
 
 /** The routes a GET answers: the list, the audit and the settings (the four action verbs are POST only). */
-export const isReadVerb = (verb: string): boolean => verb === "review" || verb === "audit" || verb === "message-settings";
+export const isReadVerb = (verb: string): boolean => verb === "review" || verb === "audit" || verb === "search" || verb === "message-settings";
 const str =(v: unknown): string => (typeof v === "string" ? v : "");
 
 /** One item for the page: names come from the contact list, all other text is another device's and must be rendered as text. */
@@ -37,6 +39,7 @@ function itemOf(r: ReviewRow, names: Map<string, string>) {
 
 export function reviewRead(db: Database, verb: string, url: URL): Response {
   if (verb === "message-settings") return Response.json(settingsView(db));
+  if (verb === "search") return Response.json({ untrusted: true, hits: searchMessages(db, url.searchParams.get("q") ?? "") });
   if (verb === "audit") {
     const raw = url.searchParams.get("before");
     const before = raw === null ? undefined : Number(raw);

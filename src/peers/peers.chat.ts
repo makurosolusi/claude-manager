@@ -73,6 +73,25 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
   return { id: msg.id, delivery, notes };
 }
 
+/** Most hits a search returns, newest first. */
+export const SEARCH_MAX = 50;
+export const SEARCH_QUERY_MAX = 200;
+export interface SearchHit { id: string; threadId: string; device: string; at: number; title: string; from: string; text: string }
+
+/** Thread messages whose text holds `q` (any case; `%` and `_` are literal). The text and names are other devices' words: show them as text only. */
+export function searchMessages(db: Database, q: string): SearchHit[] {
+  const needle = q.trim().slice(0, SEARCH_QUERY_MAX);
+  if (!needle) return [];
+  const like = `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = db.query(`SELECT m.id, m.thread_id, m.from_device, m.at, m.body, t.title FROM messages m JOIN threads t ON t.id = m.thread_id
+    WHERE json_valid(m.body) AND json_extract(m.body, '$.k') = 'msg' AND json_extract(m.body, '$.text') LIKE ? ESCAPE '\\'
+    ORDER BY m.at DESC, m.rowid DESC LIMIT ?`).all(like, SEARCH_MAX) as { id: string; thread_id: string; from_device: string; at: number; body: string; title: string | null }[];
+  return rows.map((r) => {
+    const m = JSON.parse(r.body) as ChatMsg;
+    return { id: r.id, threadId: r.thread_id, device: r.from_device, at: r.at, title: r.title ?? "", from: String(m.from?.name ?? ""), text: String(m.text ?? "") };
+  });
+}
+
 /** Opens a thread with the managers `specs` name and sends the first message. */
 export async function openAndSend(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, specs: readonly string[], text: string, title: string): Promise<{ thread: Thread; id: string; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));

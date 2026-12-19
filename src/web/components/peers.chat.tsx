@@ -10,6 +10,26 @@ export const THREAD_POLL_MS = 5_000;
 const TITLE_MAX = 120;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
+export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined"; retry?: number; needsNewer?: boolean }
+/** A message still only "sent" after this long, to a device that never sent a receipt, gets the version hint. */
+export const RECEIPT_HINT_AFTER_MS = 60_000;
+export const NEEDS_NEWER = "Needs 3.28+ on their side";
+/** The thread as the server sends it: each of the owner's messages carries its delivery (null for older ones). */
+type TickedView = Omit<PeerThreadView, "messages"> & { messages: (PeerThreadView["messages"][number] & { delivery?: DeliveryView | null })[] };
+
+/** The tick line under one of the owner's messages. A friend's message in review says so, never "delivered". */
+export function tickText(d: DeliveryView, age: number): string {
+  switch (d.state) {
+    case "queued": return d.retry ? `Waiting to send (retry ${d.retry})` : "Waiting to send";
+    case "sent": return d.needsNewer && age > RECEIPT_HINT_AFTER_MS ? `✓ sent · ${NEEDS_NEWER}` : "✓ sent";
+    case "delivered": return "✓✓ delivered";
+    case "review": return "In review";
+    case "read": return "Read";
+    case "declined": return "Declined";
+  }
+}
+
 /** The text box that sends as the owner (a person on this device). Peer text is never shown through it. */
 function Composer({ placeholder, send, busyLabel }: { placeholder: string; send: (text: string) => Promise<void>; busyLabel: string }) {
   const [text, setText] = useState("");
@@ -57,12 +77,12 @@ export function NewThread({ target, onOpened, onCancel }: { target: PeerManager;
 
 /** One thread: its messages (each labelled with who wrote it, as plain text) and a box to post as the owner. */
 export function ThreadView({ id, onClose }: { id: string; onClose: () => void }) {
-  const [view, setView] = useState<PeerThreadView | null>(null);
+  const [view, setView] = useState<TickedView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
     try {
-      setView(await fetchThread(id));
+      setView(await fetchThread(id) as TickedView);
       setError(null);
     } catch (e) {
       setError(couldnt("load this conversation", msg(e)));
@@ -87,6 +107,7 @@ export function ThreadView({ id, onClose }: { id: string; onClose: () => void })
               <p className="text-xs text-muted-foreground">{m.label} · {new Date(m.at).toLocaleString()}</p>
               {/* Text another device wrote: React text node only, never HTML. */}
               <p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>
+              {m.mine && m.delivery && <p className="text-xs text-muted-foreground" aria-label="Delivery">{tickText(m.delivery, Date.now() - m.at)}</p>}
             </li>
           ))}
           <div ref={end} />

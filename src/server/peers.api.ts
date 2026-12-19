@@ -8,6 +8,7 @@ import { allEntries, deviceOfHandle, senderLabel, stateManagers } from "../peers
 import { ensureIdentity } from "../peers/peers.identity.ts";
 import { listOpenInvites } from "../peers/peers.invite.ts";
 import { effectivePerms } from "../peers/peers.perms.ts";
+import { deliveryOf } from "../peers/peers.receipts.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { getThread, listThreads, readThread } from "../peers/peers.thread.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -147,10 +148,12 @@ async function threadView(ctx: PeersCtx, db: Database, id: string): Promise<Resp
   if (!t) return fail(HTTP.notFound, "no such thread");
   const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
   const label = (device: string, handle: string, human: boolean) => senderLabel(db, me, device, handle, human);
+  const messages = readThread(db, id, me);
+  const ticks = deliveryOf(db, messages.filter((m) => m.mine).map((m) => m.id));
   return Response.json({
     untrusted: true,
     thread: { id: t.id, title: t.title, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, members: t.members.map((h) => ({ handle: h, label: label(deviceOfHandle(h), h, false) })) },
-    messages: readThread(db, id, me).map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true) })),
+    messages: messages.map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true), delivery: ticks.get(m.id) ?? null })),
   });
 }
 
