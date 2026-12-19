@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
 import { jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
@@ -63,7 +64,7 @@ export function LastRun({ run, now }: { run: JobRun; now: number }) {
   );
 }
 
-function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "lastRun" | "onStart"> & { j: JobView; run: JobRun | undefined }) {
+function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "jobs" | "lastRun" | "onStart"> & { j: JobView; run: JobRun | undefined; rowProps: ListKeys["rowProps"] }) {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false); // the last action on this row was Run now / Send now
   const sending = busy === j.id && asked;
@@ -76,7 +77,7 @@ function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "la
   const active = j.status === "active";
   const RunIcon = j.type === "telegram" ? Send : Zap;
   return (
-    <li data-job={j.id} className="flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">
+    <li data-job={j.id} {...rowProps(j.id)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
@@ -130,11 +131,19 @@ export function JobsLoadError({ message, retry }: { message: string; retry: () =
 /** Active and paused jobs with next run, last run and status, capped at SHOW_MORE_PANEL with Show more; Pause or Resume, Run now (Send now) and the run history on each. */
 export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct, onStart }: ListProps) {
   const { visible, left, more } = useShowMore(jobs, { initial: SHOW_MORE_PANEL });
+  const { listProps, rowProps } = useListKeys({
+    enter: (id) => { location.hash = hashHref(`/jobs/${id}`); },
+    keys: { r: (id) => {
+      const j = visible.find((x) => x.id === id);
+      if (j && j.status === "active" && busy !== j.id && lastRun(j.id)?.status !== "running") onAct("run", j);
+    } },
+  });
   if (!jobs.length) return <JobsEmptyState onStart={onStart} />;
   return (
-    <>
-      <ul aria-label="Jobs" className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} />)}</ul>
+    <div {...listProps}>
+      <ul aria-label="Jobs" className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} rowProps={rowProps} />)}</ul>
       <ShowMore left={left} onMore={more} />
-    </>
+      <p className={KEYS_HINT_CLASS}>{keysHint(["Enter", "open"], ["R", "run now"])}</p>
+    </div>
   );
 }

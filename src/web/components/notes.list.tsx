@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { ANY_VERSION, restoreNote, saveNote, trashNote } from "@/lib/notes.client.ts";
 import { ago, groupNotes, previewOf, sortNotes, tagCounts, timesTitle, titleOf } from "@/lib/notes.view.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -64,11 +65,11 @@ function RowActions({ n, title, actions }: { n: NoteMeta; title: string; actions
   );
 }
 
-function Row({ n, selected, now, nameOf, onOpen, actions }: { n: NoteMeta; selected: boolean; now: number; nameOf: ManagerNameOf; onOpen: (id: string) => void; actions?: NoteQuickActions }) {
+function Row({ n, selected, now, nameOf, onOpen, actions, rowProps }: { rowProps: ListKeys["rowProps"]; n: NoteMeta; selected: boolean; now: number; nameOf: ManagerNameOf; onOpen: (id: string) => void; actions?: NoteQuickActions }) {
   const title = titleOf(n);
   const preview = previewOf(n);
   return (
-    <li className="group relative flex min-w-0 max-sm:flex-col">
+    <li {...rowProps(n.id)} className="focus-ring group relative flex min-w-0 max-sm:flex-col">
       <button type="button" onClick={() => onOpen(n.id)} aria-current={selected ? "true" : undefined}
         className={cn("focus-ring flex w-full min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-2 text-left transition-colors hover:bg-surface-hover max-sm:min-h-touch", selected && "bg-accent text-accent-foreground")}>
         <span className="flex min-w-0 items-center gap-1.5">
@@ -112,6 +113,10 @@ export function NotesList({ items, total, loading, error, selectedId, query, tag
   const nameOf = useManagerNames();
   const { visible, left, more } = useShowMore(sortNotes(items), { initial: SHOW_MORE_PANEL });
   const tags = tagCounts(items);
+  const { listProps, rowProps } = useListKeys({
+    enter: onOpen,
+    keys: { p: (id) => { const n = visible.find((x) => x.id === id); if (n && actions) actions.onPin(n); } },
+  });
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex min-w-0 items-center gap-2">
@@ -126,13 +131,14 @@ export function NotesList({ items, total, loading, error, selectedId, query, tag
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {loading && items.length === 0 && <div className="flex flex-col gap-2"><Skeleton label="Loading notes" className="h-10" /><Skeleton label="Loading notes" className="h-10" /><Skeleton label="Loading notes" className="h-10" /></div>}
       {!loading && !error && items.length === 0 && <EmptyState size="compact" icon={NotebookPen} {...(typeof empty === "string" ? { title: empty } : empty)} />}
-      <nav aria-label="Notes" className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+      <nav aria-label="Notes" {...listProps} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
         {groupNotes(visible, now).map((g) => (
           <PanelSection key={g.group} title={g.group}>
-            <ul className="flex flex-col gap-0.5">{g.items.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} nameOf={nameOf} onOpen={onOpen} actions={actions} />)}</ul>
+            <ul className="flex flex-col gap-0.5">{g.items.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} nameOf={nameOf} onOpen={onOpen} actions={actions} rowProps={rowProps} />)}</ul>
           </PanelSection>
         ))}
         <ShowMore left={left} onMore={more} />
+        {visible.length > 0 && <p className={KEYS_HINT_CLASS}>{actions ? keysHint(["Enter", "open"], ["P", "pin"]) : keysHint(["Enter", "open"])}</p>}
         {left === 0 && total > items.length && <p className="px-3 text-meta text-muted-foreground">Showing {items.length} of {total}. Search to narrow the list.</p>}
       </nav>
     </div>
