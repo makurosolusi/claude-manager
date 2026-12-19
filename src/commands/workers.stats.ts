@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
-import { hostRoleStats, rangeText, type StatsOpts } from "../host/workers.stats.ts";
+import { hostRoleStats, rangeText, type StatsOpts } from "../workers/workers.stats.ts";
 
 // `claude-manager workers stats`: how long a worker run really takes, per role, from the last 14 days of finished runs.
 

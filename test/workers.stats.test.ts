@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runWorkersStats } from "../src/commands/workers.stats.ts";
-import { hostRoleStats, rangeText, roleStats } from "../src/host/workers.stats.ts";
+import { hostRoleStats, rangeText, roleStats } from "../src/workers/workers.stats.ts";
 
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const MIN = 60_000;
