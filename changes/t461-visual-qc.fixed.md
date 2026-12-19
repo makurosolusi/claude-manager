@@ -1,0 +1,1 @@
+**The sidebar shows "N waiting" on Messages again, and Esc in Tasks' Send back box closes only that box.** Your note is kept when you press Esc; the box's buttons wrap in a narrow panel, and task links and message switches are easier to tap on a phone.

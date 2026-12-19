@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { BellRing, CircleCheck } from "lucide-react";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -18,6 +18,17 @@ const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
 };
 
+/**
+ * Esc in the Send back box: closes only the box (the Tasks panel listens on the document and would close too, so the event is
+ * stopped and marked handled) and keeps the note for the next open. Null for any other key.
+ */
+export function escSendBack(e: { key: string; preventDefault(): void; stopPropagation(): void }, back: string | null): { back: null; kept: string } | null {
+  if (e.key !== "Escape") return null;
+  e.preventDefault();
+  e.stopPropagation();
+  return { back: null, kept: back ?? "" };
+}
+
 interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void }
 
 /** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Open). */
@@ -26,6 +37,11 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
+  // Esc closes the Send back box but keeps its note here, so reopening it brings the note back; Cancel and a send clear it.
+  const [kept, setKept] = useState("");
+  const backButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
   const [nudged, setNudged] = useState(false);
   const act = async (what: string, run: () => Promise<unknown>, then?: () => void) => {
     setBusy(true);
@@ -35,7 +51,14 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   const sendBack = (e: FormEvent) => {
     e.preventDefault();
     const text = back?.trim();
-    if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => setBack(null));
+    if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => { setBack(null); setKept(""); });
+  };
+  const onBoxKey = (e: KeyboardEvent<HTMLFormElement>) => {
+    const next = escSendBack(e, back);
+    if (!next) return;
+    setKept(next.kept);
+    refocus.current = true;
+    setBack(next.back);
   };
   // `a` accepts and `b` opens Send back on the focused review item; ignored while typing (the Send back note) and while busy.
   const onKey = (e: KeyboardEvent<HTMLLIElement>) => {
@@ -45,18 +68,18 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
     if (!what) return;
     e.preventDefault();
     if (what === "accept") void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t));
-    else setBack("");
+    else setBack(kept);
   };
   return (
     <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
       className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm focus-ring">
       <p className={cn("text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</p>
-      <a href={href} className="break-words hover:underline focus-ring"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
+      <a href={href} className="break-words hover:underline focus-ring max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
       {!readOnly && back === null && (
         <div className="flex flex-wrap gap-2">
           {a.kind === "review" && <>
             <Button size="sm" disabled={busy} onClick={() => void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>Accept</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setBack("")}>Send back</Button>
+            <Button ref={backButton} size="sm" variant="outline" disabled={busy} onClick={() => setBack(kept)}>Send back</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
             <Button size="sm" variant="outline" disabled={busy || nudged} onClick={() => void act("nudge the manager of", () => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
@@ -67,12 +90,12 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
         </div>
       )}
       {back !== null && (
-        <form onSubmit={sendBack} className="flex flex-col gap-2">
+        <form onSubmit={sendBack} onKeyDown={onBoxKey} className="flex flex-col gap-2">
           <textarea aria-label="What should change" autoFocus value={back} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => setBack(e.target.value)} placeholder="What should change?"
-            className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-          <div className="flex gap-2">
+            aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+          <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={busy || !back.trim()}>Send back</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setBack(null)}>Cancel</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setBack(null); setKept(""); }}>Cancel</Button>
           </div>
         </form>
       )}

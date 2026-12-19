@@ -10,7 +10,7 @@ export interface SwitchManager { handle: string; label: string }
 function Switch({ label, checked, disabled, hint, onChange }: { label: string; checked: boolean; disabled: boolean; hint?: string; onChange: (on: boolean) => void }) {
   return (
     <label className={ROW} title={hint}>
-      <input type="checkbox" className="size-4 rounded" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="size-4 shrink-0 rounded" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="break-all">{label}</span>
     </label>
   );

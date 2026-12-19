@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 import { useApi } from "./api.client.ts";
 import { sessionsOf } from "./browser.view.ts";
@@ -6,6 +7,7 @@ import { useManagerRows } from "./managers.list.store.ts";
 import { navLive, type NavLive } from "./nav.live.ts";
 import { useNow } from "./now.ts";
 import { PEERS_PATH } from "./peers.client.ts";
+import { getJsonWithToken } from "./workspace.files.ts";
 
 const BROWSER_SESSIONS = "/api/browser/sessions";
 const WAITING_REVIEW = `${PEERS_PATH}/review`;
@@ -16,8 +18,17 @@ const WAITING_REVIEW = `${PEERS_PATH}/review`;
  */
 export function useWaitingMessages(tick = 0): number {
   const now = useNow();
-  const { data } = useApi<{ items?: unknown[] }>(WAITING_REVIEW, { state: "waiting" }, tick + now);
-  return Array.isArray(data?.items) ? data.items.length : 0;
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    // The review route checks the page token (peers.api.ts checkRead): a plain `useApi` GET is refused with 403.
+    getJsonWithToken<{ items?: unknown[] }>(WAITING_REVIEW, { state: "waiting" }).then(
+      (r) => { if (live) setCount(Array.isArray(r.items) ? r.items.length : 0); },
+      () => { if (live) setCount(0); },
+    );
+    return () => { live = false; };
+  }, [tick, now]);
+  return count;
 }
 
 /** Live counts for the sidebar: managers come from the shared list (socket-patched), browser sessions, jobs and waiting messages are read again when `tick` changes. */
