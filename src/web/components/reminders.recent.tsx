@@ -1,4 +1,4 @@
-import { Bell, BellRing, Check, CheckCheck } from "lucide-react";
+import { Bell, BellRing, Check } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -53,8 +53,8 @@ export function RemindersEmpty({ onExample }: { onExample: (text: string, when: 
   );
 }
 
-/** Today's fired and done reminders, newest first, with a tick where the reminder went to Telegram. */
-export function EarlierTodayList({ lines, linked }: { lines: readonly RecentLine[]; linked?: boolean }) {
+/** Today's due and done reminders, newest first. */
+export function EarlierTodayList({ lines }: { lines: readonly RecentLine[] }) {
   if (!lines.length) return null;
   return (
     <PanelSection title="Earlier today" count={lines.length} collapsible>
@@ -67,8 +67,7 @@ export function EarlierTodayList({ lines, linked }: { lines: readonly RecentLine
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className={l.kind === "done" ? "break-words text-muted-foreground line-through decoration-muted-foreground/50" : "break-words"}>{l.text}</p>
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{l.kind === "done" ? "Done" : "Reminded"} at <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time></span>
-                {l.telegram && linked !== false && <span className="inline-flex items-center gap-1 text-tone-success-fg"><CheckCheck aria-hidden className="size-3.5" />Sent to Telegram</span>}
+                <span>{l.kind === "done" ? "Done" : "Due"} at <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time></span>
               </p>
             </div>
           </li>
@@ -81,9 +80,9 @@ export function EarlierTodayList({ lines, linked }: { lines: readonly RecentLine
 const clock = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 /** "Earlier today", read from the reminder history (one short page) only while the panel is open. */
-export function EarlierToday({ tick, linked }: { tick: number; linked?: boolean }) {
+export function EarlierToday({ tick }: { tick: number }) {
   const now = useNow();
   const h = useApi<ReminderHistory>(REMINDER_HISTORY_PATH, { limit: RECENT_LIMIT }, tick);
   if (h.error && !h.data) return <p role="alert" className="px-1 text-xs text-muted-foreground">{couldnt("load today's reminders", h.error.message)}</p>;
-  return <EarlierTodayList lines={todayLines(h.data?.items ?? [], now)} linked={linked} />;
+  return <EarlierTodayList lines={todayLines(h.data?.items ?? [], now)} />;
 }

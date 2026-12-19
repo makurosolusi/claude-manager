@@ -25,15 +25,15 @@ export function readWhen(when: string, now: Date): { due: string } | { error: st
 interface AddFormProps {
   onAdd: (text: string, due: string, telegram: boolean) => Promise<boolean>;
   busy: boolean;
-  /** false: no Telegram chat is paired, so the form offers "Link Telegram" instead of the checkbox. */
+  /** false: no Telegram chat is paired, so the form offers "Link Telegram" instead of the checkbox (Telegram stays on). */
   linked?: boolean;
   /** Text and time to start with (an empty-state example); remount with a new `key` to apply another. */
   initial?: { text: string; when: string };
 }
 
 /**
- * Text plus "when" (typed, or a quick-time chip) with a live preview of the time it reads, and "Send to Telegram" (on when a
- * chat is linked). `onAdd` gets the text, the parsed time and that choice.
+ * Text plus "when" (typed, or a quick-time chip) with a live preview of the time it reads, and "Send to Telegram" (on by
+ * default; with no chat linked, a "Link Telegram" hint instead). `onAdd` gets the text, the parsed time and that choice.
  */
 export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) {
   const [text, setText] = useState(initial?.text ?? "");
@@ -41,7 +41,6 @@ export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) 
   const [telegram, setTelegram] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
-  const sendTelegram = linked !== false && telegram;
   const read = readWhen(when, new Date(now));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,7 +50,8 @@ export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) 
     const r = readWhen(when, new Date());
     if ("error" in r) return setError(r.error);
     setError(null);
-    if (await onAdd(t, r.due, sendTelegram)) { setText(""); setWhen(""); }
+    // Unlinked keeps the default (on), so the reminder goes out once Telegram is linked.
+    if (await onAdd(t, r.due, telegram)) { setText(""); setWhen(""); }
   };
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="New reminder" className="flex flex-col gap-2 rounded-lg border bg-card p-2">

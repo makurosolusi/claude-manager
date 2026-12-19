@@ -66,7 +66,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
           ? <p className="px-1 text-sm text-muted-foreground">Loading reminders…</p>
           : <RemindersFloatList due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
               onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
-      <EarlierToday tick={tick} linked={linked} />
+      <EarlierToday tick={tick} />
       {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
       {acts.toast && <Toast tone="success" placement="panel" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </FloatPanel>

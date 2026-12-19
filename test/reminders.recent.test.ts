@@ -14,7 +14,7 @@ const line = (op: HistoryLine["op"], id: string, when: string, after: Partial<Re
   ({ at: when, by: "system", op, id, after: rem(id, after) });
 
 describe("todayLines", () => {
-  test("keeps today's due and done lines, one per reminder, newest first; done wins and keeps the Telegram tick", () => {
+  test("keeps today's due and done lines, one per reminder, newest first; the latest state wins", () => {
     const lines = todayLines([
       line("done", "r1", at(11), { status: "done" }),
       line("due", "r1", at(9)),
@@ -23,7 +23,7 @@ describe("todayLines", () => {
       line("due", "r4", new Date(2026, 11, 18, 23, 0).toISOString()),
       line("due", "r5", at(12), { fromNextSession: true }),
     ], NOW);
-    expect(lines.map((l) => [l.id, l.kind, l.telegram])).toEqual([["r2", "fired", false], ["r5", "fired", false], ["r1", "done", true]]);
+    expect(lines.map((l) => [l.id, l.kind])).toEqual([["r2", "due"], ["r5", "due"], ["r1", "done"]]);
     expect(lines[2]!.text).toBe("text r1");
   });
   test("nothing today is an empty list", () => expect(todayLines([], NOW)).toEqual([]));
@@ -51,20 +51,18 @@ describe("quick times", () => {
 });
 
 describe("Earlier today section", () => {
-  const html = (linked?: boolean) => renderToStaticMarkup(createElement(EarlierTodayList, {
-    lines: [{ id: "r1", text: "Call the bank", kind: "done", at: at(11), telegram: true }, { id: "r2", text: "Stretch", kind: "fired", at: at(14), telegram: false }], linked,
-  }));
-  test("a collapsible section with a count, Done and Reminded rows, and the Telegram tick where it was sent", () => {
-    const out = html(true);
+  test("a collapsible section with a count and Done and Due rows; no guessed Telegram tick", () => {
+    const out = renderToStaticMarkup(createElement(EarlierTodayList, {
+      lines: [{ id: "r1", text: "Call the bank", kind: "done", at: at(11) }, { id: "r2", text: "Stretch", kind: "due", at: at(14) }],
+    }));
     expect(out).toContain("<details");
     expect(out).toContain("Earlier today");
     expect(out).toContain("aria-label=\"2 items\"");
-    expect(out).toMatch(/data-recent="r1"[\s\S]*Done at[\s\S]*Sent to Telegram/);
-    expect(out.match(/Sent to Telegram/g)?.length).toBe(1);
-    expect(out).toContain("Reminded at");
+    expect(out).toMatch(/data-recent="r1"[\s\S]*Done at/);
+    expect(out).toMatch(/data-recent="r2"[\s\S]*Due at/);
+    expect(out).not.toContain("Telegram");
   });
-  test("no Telegram tick when no chat is linked; nothing at all when today is empty", () => {
-    expect(html(false)).not.toContain("Sent to Telegram");
+  test("nothing at all when today is empty", () => {
     expect(renderToStaticMarkup(createElement(EarlierTodayList, { lines: [] }))).toBe("");
   });
 });

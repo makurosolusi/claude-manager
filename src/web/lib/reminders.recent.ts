@@ -7,23 +7,24 @@ import { DUE_PRESETS, snoozePresets, type TimePreset } from "./reminder.form.mod
 /** History lines the panel asks for: "Earlier today" is a short look back, not the full history. */
 export const RECENT_LIMIT = 20;
 
-/** One reminder that came due or was done today; `telegram` is true when it was due with Telegram on. */
-export interface RecentLine { id: string; text: string; kind: "fired" | "done"; at: string; telegram: boolean }
+/**
+ * One reminder that came due or was done today. There is no "sent to Telegram" flag: history lines do not record it (the
+ * sent set lives only on the server, telegram.reminded.ts), so the panel does not guess one.
+ */
+export interface RecentLine { id: string; text: string; kind: "due" | "done"; at: string }
 
 const midnight = (now: number) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 
-/** Today's `due` and `done` history lines (newest first), one per reminder: its latest state, done winning over fired. */
+/** Today's `due` and `done` history lines (newest first), one per reminder: its latest state. */
 export function todayLines(history: readonly HistoryLine[], now: number): RecentLine[] {
   const from = midnight(now);
   const by = new Map<string, RecentLine>();
   const today = history.filter((h) => (h.op === "due" || h.op === "done") && Date.parse(h.at) >= from && Date.parse(h.at) <= now)
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   for (const h of today) {
+    if (by.has(h.id)) continue;
     const r = h.after ?? h.before;
-    const sent = h.op === "due" && !!h.after && h.after.telegram !== false && !h.after.fromNextSession;
-    const seen = by.get(h.id);
-    if (seen) { if (sent) seen.telegram = true; continue; }
-    by.set(h.id, { id: h.id, text: r?.text ?? h.id, kind: h.op === "done" ? "done" : "fired", at: h.at, telegram: sent });
+    by.set(h.id, { id: h.id, text: r?.text ?? h.id, kind: h.op === "done" ? "done" : "due", at: h.at });
   }
   return [...by.values()];
 }
