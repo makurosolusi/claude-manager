@@ -70,6 +70,8 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
   const wide = useWide();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
+  /** A chat's ⋯ menu (Rename, technical view, Delete); a full-page view has none. */
+  const chatMenu = !!(details || onRename || onDelete);
   const button = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const shown = !wide && open;
@@ -135,8 +137,9 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
                 <SleepToggle />
               </div>
               <div role="group" aria-label="Layout" data-header-group="layout" className={cn(GROUP, DIVIDED)}>
-                {/* Below sm, Minimize and Files move into the ⋯ menu (PHONE_ITEM) so the phone row fits at 280 px. */}
-                <div className="contents max-sm:hidden">
+                {/* With a chat menu, below sm Minimize and Files move into the ⋯ menu (PHONE_ITEM) so the phone row fits at 280 px.
+                    Without one (a full-page view) they stay in the row at every width: a ⋯ menu would hold nothing else. */}
+                <div className={cn("contents", chatMenu && "max-sm:hidden")}>
                   {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
                   {panel && (
                     <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
@@ -144,13 +147,8 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
                     </IconButton>
                   )}
                 </div>
-                {(details || onRename || onDelete || minimize || panel) && (
-                  // With only the phone items, the menu has nothing to show from sm up.
-                  <div className={cn("contents", !(details || onRename || onDelete) && "sm:hidden")}>
-                    <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />
-                  </div>
-                )}
-                {(minimize || panel) && (
+                {chatMenu && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+                {chatMenu && (minimize || panel) && (
                   <HeaderSlot target={HEADER_MENU_SLOT_ID}>
                     {minimize && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, minimize)}><Minimize2 aria-hidden className="size-4 text-muted-foreground" />Minimize chat</button>}
                     {panel && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, panel.toggle)}><PanelRight aria-hidden className="size-4 text-muted-foreground" />{panel.open ? "Hide files" : "Show files"}</button>}
