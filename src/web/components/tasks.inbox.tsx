@@ -1,19 +1,28 @@
 import { useRef, useState } from "react";
 import { ChevronDown, Inbox } from "lucide-react";
 import { ApiWriteError } from "@/lib/api.write.ts";
+import { cn } from "@/lib/cn.ts";
+import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { fileInbox, whyFailed, type FileInboxInput } from "@/lib/tasks.client.ts";
 import { CHANNEL_LABEL, excerpt, inboxAge, suggestTitle, titleProblem, unfiled } from "@/lib/tasks.inbox.ts";
+import type { InboxSuggestion } from "@/lib/tasks.signals.ts";
 import { REQUEST_TITLE_MAX, taskRef, type InboxItem } from "../../tasks/tasks.types.ts";
 
 const CONFLICT = 409;
 const FIELD = "h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 max-sm:min-h-11";
 
-interface RowProps { item: InboxItem; now: number; readOnly: boolean; open: { id: number; title: string }[]; onFiled: () => void }
+interface RowProps {
+  item: InboxItem; now: number; readOnly: boolean; open: { id: number; title: string }[]; onFiled: () => void;
+  /** The suggested filing: it becomes the one main button and the rest (with Drop) go under More. */
+  suggest?: InboxSuggestion;
+  /** One line on top saying why it needs the owner. */
+  reason?: string;
+}
 type Mode = "task" | "merge" | null;
 
 /** One unfiled request: its words, then File (editable title), Merge into an open task, or Just a question. */
-function InboxRow({ item, now, readOnly, open, onFiled }: RowProps) {
+export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }: RowProps) {
   const [mode, setMode] = useState<Mode>(null);
   const [title, setTitle] = useState(() => suggestTitle(item.text));
   const [into, setInto] = useState("");
@@ -37,9 +46,26 @@ function InboxRow({ item, now, readOnly, open, onFiled }: RowProps) {
   };
   return (
     <li className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm">
+      {reason && <p className="text-xs font-medium text-tone-info-fg">{reason}</p>}
       <p className="break-words" title={item.text}>{excerpt(item.text)}</p>
       <p className="text-xs text-muted-foreground">{CHANNEL_LABEL[item.channel]} · {inboxAge(item.at, now)}</p>
-      {!readOnly && mode === null && (
+      {!readOnly && mode === null && suggest && (
+        <div className="flex flex-wrap items-center gap-2">
+          {suggest.action === "merge" && <Button size="sm" disabled={busy} onClick={() => void send({ action: "merge", into: suggest.into.id })}>Merge into {taskRef(suggest.into.id)}</Button>}
+          {suggest.action === "question" && <Button size="sm" disabled={busy} onClick={() => void send({ action: "question" })}>Just a question</Button>}
+          {suggest.action === "file" && <Button size="sm" onClick={() => setMode("task")}>File</Button>}
+          <details className="relative">
+            <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">More</summary>
+            <div className={cn(Z.raised, "absolute mt-1 flex min-w-40 flex-col gap-1 rounded-md border bg-popover p-1 shadow-md")}>
+              {suggest.action !== "file" && <Button size="sm" variant="ghost" onClick={() => setMode("task")}>File as a new task</Button>}
+              <Button size="sm" variant="ghost" disabled={open.length === 0} onClick={() => setMode("merge")}>Merge into…</Button>
+              {suggest.action !== "question" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ action: "question" })}>Just a question</Button>}
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ action: "drop" })}>Drop</Button>
+            </div>
+          </details>
+        </div>
+      )}
+      {!readOnly && mode === null && !suggest && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setMode("task")}>File</Button>
           <Button size="sm" variant="outline" disabled={open.length === 0} onClick={() => setMode("merge")}>Merge into…</Button>

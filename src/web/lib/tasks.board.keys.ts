@@ -49,7 +49,8 @@ function nextFilled(cols: readonly (readonly unknown[])[], col: number, dir: 1 |
 /**
  * The board's keyboard on the focused card `id`: ↑/↓ within the column, ←/→ to the nearest column with cards (same row or
  * its last), Home/End to the column's first or last card. With Alt: ←/→ moves the card one status column, ↑/↓ raises or lowers
- * its priority. Null when the key does nothing here (an edge, a priority already at its end, another key).
+ * its priority. On a Review card, `a` accepts it (Done) and `b` sends it back (In progress). Null when the key does nothing
+ * here (an edge, a priority already at its end, another key).
  */
 export function boardKey(cols: readonly (readonly Card[])[], statuses: readonly TaskStatus[], id: number, key: string, alt: boolean): BoardAction | null {
   const pos = posOf(cols, id);
@@ -67,6 +68,7 @@ export function boardKey(cols: readonly (readonly Card[])[], statuses: readonly 
     }
     return null;
   }
+  if (card.status === "review" && (key === "a" || key === "b")) return { kind: "status", id, to: key === "a" ? "done" : "in_progress" };
   const at = (c: number, r: number) => ({ kind: "focus" as const, id: cols[c]![Math.min(r, cols[c]!.length - 1)]!.id });
   switch (key) {
     case "ArrowUp": return pos.row > 0 ? at(pos.col, pos.row - 1) : null;
@@ -80,6 +82,12 @@ export function boardKey(cols: readonly (readonly Card[])[], statuses: readonly 
     }
     default: return null;
   }
+}
+
+/** What a key pressed anywhere on the Tasks page does: `/` goes to search, `n` opens New task. Never while typing or with a modifier. */
+export function pageKey(key: string, e: { tag: string; editable: boolean; mod: boolean }): "search" | "new" | null {
+  if (e.mod || e.editable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.tag)) return null;
+  return key === "/" ? "search" : key === "n" ? "new" : null;
 }
 
 /**

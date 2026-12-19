@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_FILTERS, fmtMin, filtersOf, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, remoteHref, remoteRows, type RemoteSource } from "../src/web/lib/tasks.view.ts";
+import { DEFAULT_FILTERS, fmtMin, filtersOf, inTab, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, readFilters, remoteHref, remoteRows, tabColumns, tabCounts, type RemoteSource } from "../src/web/lib/tasks.view.ts";
 import { REVIEW_STALE_MS } from "../src/tasks/tasks.types.ts";
 import type { TaskDigest } from "../src/tasks/tasks.types.ts";
 
@@ -8,8 +8,8 @@ const p = (s: string) => new URLSearchParams(s);
 test("filters round-trip through the URL and defaults stay out of it", () => {
   expect(filtersOf(p("view=tasks"))).toEqual(DEFAULT_FILTERS);
   expect(paramsOf(DEFAULT_FILTERS)).toEqual({ view: "tasks" });
-  const f = filtersOf(p("view=tasks&mode=list&scope=all&machines=all&manager=m1&agent=ann&status=review,bogus,blocked&q=fix"));
-  expect(f).toEqual({ mode: "list", thisProject: false, allMachines: true, manager: "m1", agent: "ann", statuses: ["review", "blocked"], q: "fix" });
+  const f = filtersOf(p("view=tasks&tab=docs&mode=list&scope=all&machines=all&manager=m1&agent=ann&status=review,bogus,blocked&q=fix"));
+  expect(f).toEqual({ tab: "docs", mode: "list", thisProject: false, allMachines: true, manager: "m1", agent: "ann", statuses: ["review", "blocked"], q: "fix" });
   expect(filtersOf(new URLSearchParams(paramsOf(f, "T-4")))).toEqual(f);
   expect(paramsOf(f, "T-4").task).toBe("T-4");
 });
@@ -57,4 +57,24 @@ test("a poll refreshes page 1 only: rows Load more added stay, a row that moved 
   const shown = [1, 2, 3, 4, 5].map(row); // page 1 = 1-2 (limit 2), Load more added 3-5
   expect(mergeFirstPage(shown, [9, 3].map(row), 2).map((t) => t.id)).toEqual([9, 3, 4, 5]);
   expect(mergeFirstPage([1, 2].map(row), [7, 1].map(row), 2).map((t) => t.id)).toEqual([7, 1]);
+});
+
+test("tabs: an unknown tab falls back to All, Active reads open statuses only, Docs shows only doc cards", () => {
+  expect(filtersOf(p("tab=bogus")).tab).toBe("all");
+  expect(paramsOf({ ...DEFAULT_FILTERS, tab: "needs" }).tab).toBe("needs");
+  expect(readFilters({ ...DEFAULT_FILTERS, tab: "active" }).statuses).toEqual(["todo", "in_progress", "review", "blocked"]);
+  expect(readFilters({ ...DEFAULT_FILTERS, tab: "active", statuses: ["done"] }).statuses).toEqual(["done"]);
+  expect(readFilters(DEFAULT_FILTERS).statuses).toEqual([]);
+  expect(tabColumns("active")).not.toContain("backlog");
+  const items = [{ kind: "plan" }, { kind: null }, { kind: "research" }, { kind: "request" }] as const;
+  expect(inTab(items, "docs").map((t) => t.kind)).toEqual(["plan", "research"]);
+  expect(inTab(items, "all").map((t) => t.kind)).toEqual([null, "request"]);
+});
+
+test("column counts drop the loaded rows the tab hides", () => {
+  const counts = { backlog: 5, todo: 1, in_progress: 0, review: 0, done: 0, blocked: 0, cancelled: 0 };
+  const all = [{ status: "backlog" as const }, { status: "backlog" as const }, { status: "todo" as const }];
+  expect(tabCounts(counts, all, [all[2]])).toMatchObject({ backlog: 3, todo: 1 });
+  expect(tabCounts(counts, all, all)).toBe(counts);
+  expect(tabCounts(undefined, all, [])).toBeUndefined();
 });

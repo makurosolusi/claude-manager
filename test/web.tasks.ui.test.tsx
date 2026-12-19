@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TasksBoard } from "../src/web/components/tasks.board.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { TasksInbox } from "../src/web/components/tasks.inbox.tsx";
+import { AttentionStrip } from "../src/web/components/tasks.attention.tsx";
+import { attention, type Attention } from "../src/web/lib/tasks.signals.ts";
 import { RemoteTasks, TasksList } from "../src/web/components/tasks.list.tsx";
 import { createTask, fetchTasks, setPriority, setStatus, addComment } from "../src/web/lib/tasks.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -120,8 +122,37 @@ test("the tab renders its controls with accessible names, and hides New task whe
   const html = (readOnly: boolean) => render(createElement(TasksView, { params: new URLSearchParams("view=tasks"), root, recents, readOnly }));
   const rw = html(false);
   for (const label of ["Search tasks", "Project", "Manager", "Agent"]) expect(rw).toContain(`aria-label="${label}"`);
-  for (const text of ["Board", "List", "This machine", "All machines", "New task", "Backlog"]) expect(rw).toContain(text);
+  for (const text of ["Needs you", "Active", "All", "Docs", "Filters", "Board", "List", "This machine", "All machines", "New task"]) expect(rw).toContain(text);
+  expect(rw).toContain('aria-keyshortcuts="/"');
+  expect(rw).toContain('aria-keyshortcuts="n"');
+  expect(rw).not.toContain('aria-label="Status"'); // status chips only in List view
   expect(html(true)).not.toContain("New task");
+  const list = render(createElement(TasksView, { params: new URLSearchParams("view=tasks&mode=list"), root, recents, readOnly: false }));
+  expect(list).toContain('aria-label="Status"');
+});
+
+const strip = (signals: Attention[], over: Partial<{ readOnly: boolean; limit: number; allHref: string }> = {}) =>
+  render(createElement(AttentionStrip, { signals, now: NOW, readOnly: false, href, open: [{ id: 12, title: "Add login page" }], inProgress: 3, onChanged: () => {}, ...over }));
+
+test("the Needs you strip gives each card a reason and one main action", () => {
+  const review = item(1, { status: "review" });
+  const items = [review, item(2, { status: "in_progress", runs: 0, updatedAt: 0 }), item(3, { managerId: null }), item(12, { title: "Add login page" })];
+  const signals = attention(items, [{ ...inboxRow(5), text: "please add the login page with google" }], NOW);
+  const html = strip(signals);
+  for (const text of ["Ready for your review", "Accept", "Send back", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
+  expect(strip(signals, { readOnly: true })).not.toContain("Accept");
+  const capped = strip(signals, { limit: 1, allHref: "#/needs" });
+  expect(capped).toContain("See all 4");
+  expect(capped).not.toContain("Nobody was told");
+});
+
+test("an empty strip says nothing needs you and how much is moving", () => {
+  expect(strip([])).toContain("Nothing needs you · 3 in progress");
+});
+
+test("a doc card titled by its path shows its file name in words", () => {
+  const html = render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "backlog", kind: "plan", title: "docs/plans/tasks-ux.md", doc: "docs/plans/tasks-ux.md" })] }));
+  expect(html).toContain(">Tasks ux<");
 });
 
 const inboxRow = (id: number): InboxItem => ({ id, managerId: "m1", project: "/p", cwd: "/p", channel: "web", msgUuid: `u${id}`, text: `Please do thing ${id}`, at: NOW - 60_000, state: "open", taskId: null, nudgedAt: null, filedAt: null, filedBy: null });

@@ -1,0 +1,120 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { BellRing, CircleCheck } from "lucide-react";
+import { InboxRow } from "@/components/tasks.inbox.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { cardTitle } from "@/lib/tasks.docs.ts";
+import { addComment, setStatus, whyFailed } from "@/lib/tasks.client.ts";
+import type { Attention } from "@/lib/tasks.signals.ts";
+import { TASK_COMMENT_MAX, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+
+/** How long the Undo of an Accept stays offered. */
+export const UNDO_MS = 10_000;
+/** The note a Nudge sends the manager. */
+export const NUDGE_TEXT = "Owner nudge: nobody seems to be working on this task. Please pick it up or say what blocks it.";
+
+const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
+  inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
+};
+
+interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void }
+
+/** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Open). */
+function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) {
+  const t = a.task;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [back, setBack] = useState<string | null>(null);
+  const [nudged, setNudged] = useState(false);
+  const act = async (what: string, run: () => Promise<unknown>, then?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try { await run(); then?.(); onChanged(); } catch (e) { setError(`Could not ${what} ${taskRef(t.id)}: ${whyFailed(e)}`); } finally { setBusy(false); }
+  };
+  const sendBack = (e: FormEvent) => {
+    e.preventDefault();
+    const text = back?.trim();
+    if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => setBack(null));
+  };
+  return (
+    <li className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm">
+      <p className={cn("text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</p>
+      <a href={href} className="break-words hover:underline focus-ring"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
+      {!readOnly && back === null && (
+        <div className="flex flex-wrap gap-2">
+          {a.kind === "review" && <>
+            <Button size="sm" disabled={busy} onClick={() => void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>Accept</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setBack("")}>Send back</Button>
+          </>}
+          {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
+            <Button size="sm" variant="outline" disabled={busy || nudged} onClick={() => void act("nudge the manager of", () => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
+              <BellRing aria-hidden />{nudged ? "Manager nudged" : "Nudge manager"}
+            </Button>
+          )}
+          {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>Open</a>}
+        </div>
+      )}
+      {back !== null && (
+        <form onSubmit={sendBack} className="flex flex-col gap-2">
+          <textarea aria-label="What should change" autoFocus value={back} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => setBack(e.target.value)} placeholder="What should change?"
+            className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" disabled={busy || !back.trim()}>Send back</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setBack(null)}>Cancel</Button>
+          </div>
+        </form>
+      )}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+    </li>
+  );
+}
+
+interface Props {
+  signals: Attention[];
+  now: number;
+  readOnly: boolean;
+  href: (id: number) => string;
+  /** Open tasks for the inbox's "Merge into…" picker. */
+  open: { id: number; title: string }[];
+  /** Tasks in progress, for the empty state. */
+  inProgress: number;
+  /** Cards shown; the rest sit behind "See all", which links to the Needs you tab. Absent: all. */
+  limit?: number;
+  allHref?: string;
+  onChanged: () => void;
+}
+
+/** The "Needs you" strip: what needs the owner, most urgent first, each with one reason and one main action. */
+export function AttentionStrip({ signals, now, readOnly, href, open, inProgress, limit, allHref, onChanged }: Props) {
+  const [undo, setUndo] = useState<{ t: TaskListItem; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!undo || undo.error) return;
+    const h = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(h);
+  }, [undo]);
+  const undoAccept = async (t: TaskListItem) => {
+    try { await setStatus(t.id, "review", "done"); setUndo(null); onChanged(); } catch (e) { setUndo({ t, error: `Could not undo ${taskRef(t.id)}: ${whyFailed(e)}` }); }
+  };
+  const shown = limit == null ? signals : signals.slice(0, limit);
+  return (
+    <section aria-label="Needs you" className="flex flex-col gap-2">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you <span className="text-muted-foreground tabular-nums">{signals.length}</span>
+        {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {signals.length}</a>}
+      </h2>
+      {undo && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-xs">
+          <CircleCheck aria-hidden className="size-4 text-tone-success-fg" />Accepted {taskRef(undo.t.id)}.
+          <Button size="sm" variant="outline" onClick={() => void undoAccept(undo.t)}>Undo</Button>
+          {undo.error && <span role="alert" className="text-tone-danger-fg">{undo.error}</span>}
+        </p>
+      )}
+      {signals.length === 0
+        ? <p className="text-xs text-muted-foreground">Nothing needs you{inProgress > 0 ? ` · ${inProgress} in progress` : ""}</p>
+        : <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((a) => a.kind === "inbox"
+              ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
+              : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => setUndo({ t, error: null })} />)}
+          </ul>}
+    </section>
+  );
+}

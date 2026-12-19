@@ -4,7 +4,7 @@ import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tas
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtRelative, fmtUsd } from "@/lib/format.ts";
-import { kindLabel, planProgress } from "@/lib/tasks.docs.ts";
+import { cardTitle, kindLabel, planProgress } from "@/lib/tasks.docs.ts";
 import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 
@@ -33,11 +33,12 @@ interface Props {
 export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) {
   const usage = usageText(t);
   const prog = planProgress(t);
+  const title = cardTitle(t);
   return (
     <a href={href} data-task-id={t.id} tabIndex={tabbable ? 0 : -1} draggable={draggable} onFocus={onFocus}
       onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
-      aria-label={`${taskRef(t.id)} ${t.title}, ${[kindLabel(t), prog && `${prog.text} steps done`, STATUS_LABEL[t.status], `${PRIORITY_LABELS[t.priority]} priority`, t.assigneeName].filter(Boolean).join(", ")}`}
-      aria-roledescription={draggable ? "movable task" : undefined}
+      aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && `${prog.text} steps done`, STATUS_LABEL[t.status], `${PRIORITY_LABELS[t.priority]} priority`, t.assigneeName].filter(Boolean).join(", ")}`}
+      aria-roledescription={draggable ? "movable task" : undefined} aria-keyshortcuts={draggable && t.status === "review" ? "a b" : undefined}
       className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -45,7 +46,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
         {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
         <span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
       </span>
-      <span className="font-medium break-words">{t.title}</span>
+      <span className="font-medium break-words" title={title === t.title ? undefined : t.title}>{title}</span>
       {(t.kind || t.parentId != null) && <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><KindChip t={t} /><ParentChip t={t} /></span>}
       <OwnerQuote t={t} />
       <PlanProgress t={t} />
