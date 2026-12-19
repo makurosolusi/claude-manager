@@ -28,7 +28,7 @@ describe("live card helpers", () => {
 
   test("the headline is the title, else the place, else Blank page", () => {
     expect(liveTitle({ title: "Sign in - Acme", url: "127.0.0.1:5895/login" })).toBe("Sign in - Acme");
-    expect(liveTitle({ url: "127.0.0.1:5895/login" })).toBe("local app :5895/login");
+    expect(liveTitle({ url: "127.0.0.1:5895/login" })).toBe("This computer (port 5895)/login");
     expect(liveTitle({ title: "  ", url: "" })).toBe("Blank page");
   });
 });

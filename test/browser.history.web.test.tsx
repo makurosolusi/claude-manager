@@ -55,11 +55,11 @@ describe("list rows", () => {
     expect(html).toContain('data-animal="parrot"');
     expect(html).toContain("parrot");
     expect(html).toContain("· shop");
-    expect(html).toContain("local app :5895/login");
+    expect(html).toContain("This computer (port 5895)/login");
     expect(html).not.toContain("127.0.0.1");
     expect(html).toContain("12 steps · 3m");
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-label="parrot, Completed, local app :5895/login, 12 steps, 3m"');
+    expect(html).toContain('aria-label="parrot, Completed, This computer (port 5895)/login, 12 steps, 3m"');
     expect(html).not.toMatch(/>ok</);
     expect(html).toContain("min-h-11");
   });
@@ -94,7 +94,7 @@ describe("detail", () => {
     expect(html).toContain('aria-label="Why it failed"');
     expect(html).toContain("Failed: Timed out after 25 s");
     expect(html).toContain("Waited for text &#x27;Login&#x27; — timed out after 25 s");
-    expect(html).toContain("on local app :5895/login");
+    expect(html).toContain("on This computer (port 5895)/login");
     expect(html.indexOf("Why it failed")).toBeLessThan(html.indexOf("Loading the steps"));
     expect(html).toContain("Back to sessions");
     expect(html).toContain("max-lg:fixed max-lg:inset-0");
@@ -149,9 +149,9 @@ describe("detail", () => {
   test("the timeline reads steps as sentences, oldest first, with a picture button where one was saved", () => {
     const rows = [step(1, { verb: "open", to: "127.0.0.1:5895/login", thumb: "1700000000000.jpg" }), step(2, { arg: "Sign in" }), step(3, { verb: "wait", result: "error", reason: "timeout", arg: "--text Login", timeoutMs: 25_000 })];
     const html = renderToStaticMarkup(<HistorySteps rows={rows} />);
-    expect(html.indexOf("Opened local app :5895/login")).toBeLessThan(html.indexOf("Clicked &#x27;Sign in&#x27;"));
+    expect(html.indexOf("Opened This computer (port 5895)/login")).toBeLessThan(html.indexOf("Clicked &#x27;Sign in&#x27;"));
     expect(html).toContain("Waited for text &#x27;Login&#x27; — timed out after 25 s");
-    expect(html).toContain('aria-label="Open the page after: Opened local app :5895/login"');
+    expect(html).toContain('aria-label="Open the page after: Opened This computer (port 5895)/login"');
     expect(html.match(/Open the page after/g)).toHaveLength(1);
     expect(html).toContain('data-result="error"');
     expect(renderToStaticMarkup(<HistorySteps rows={[]} />)).toContain("This session saved no steps.");
