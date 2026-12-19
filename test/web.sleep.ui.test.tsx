@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 import type { SleepState, SleepView } from "../src/server/policy.types.ts";
@@ -17,8 +17,9 @@ const view = (over: Partial<SleepView> = {}): SleepView => ({
 });
 const state = (sleep: SleepView | null, blocker: string | null = null): SleepState => ({ sleep, etag: "e1", blocker });
 
-beforeEach(resetSleepStore);
-afterEach(closeManagersSocket);
+// The components read the real clock; pin it to the fixture's NOW so `until: iso(8)` is still ahead whatever day the suite runs.
+beforeEach(() => { setSystemTime(NOW); resetSleepStore(); });
+afterEach(() => { setSystemTime(); closeManagersSocket(); });
 
 describe("sleep helpers", () => {
   test("isAsleep: only a current sleep before its end, or one without an end", () => {

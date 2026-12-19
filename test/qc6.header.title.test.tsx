@@ -22,15 +22,15 @@ test("the header keeps room for the title and lets its icon zone scroll inside i
 
 test("below sm, Minimize and Files leave the header row for labelled items in the ⋯ menu", async () => {
   const src = await Bun.file("src/web/components/workspace.frame.tsx").text();
-  expect(src).toMatch(/<div className="contents max-sm:hidden">\s*\{minimize && <IconButton label="Minimize chat"[\s\S]*?id=\{PANEL_TOGGLE_ID\}[\s\S]*?<\/div>/);
+  expect(src).toMatch(/<div className=\{cn\("contents", chatMenu && "max-sm:hidden"\)\}>\s*\{minimize && <IconButton label="Minimize chat"[\s\S]*?id=\{PANEL_TOGGLE_ID\}[\s\S]*?<\/div>/);
   expect(src).toContain("const PHONE_ITEM = `${MENU_ITEM} sm:hidden`;");
   const slot = /<HeaderSlot target=\{HEADER_MENU_SLOT_ID\}>([\s\S]*?)<\/HeaderSlot>/.exec(src)?.[1] ?? "";
   expect(slot).toContain("Minimize chat");
   expect(slot).toContain('{panel.open ? "Hide files" : "Show files"}');
   expect(slot.match(/className=\{PHONE_ITEM\}/g)?.length).toBe(2);
-  // The ⋯ menu is there whenever it has a phone item, and hidden from sm up when that is all it has.
-  expect(src).toContain("(details || onRename || onDelete || minimize || panel) &&");
-  expect(src).toContain('!(details || onRename || onDelete) && "sm:hidden"');
+  // Only a chat's ⋯ menu takes them; a full-page view keeps the icons in the row and has no ⋯ menu (web.layers test).
+  expect(src).toContain("const chatMenu = !!(details || onRename || onDelete);");
+  expect(src).toContain("{chatMenu && (minimize || panel) && (");
 });
 
 test("a tooltip wrapper keeps its content's size unless the call site opts in to shrinking", () => {
