@@ -26,7 +26,7 @@ describe("Browser widget", () => {
   test("joins the registry after Running, and an older saved order still loads", () => {
     expect(DOCK_CARD_TITLES.browser).toBe("Browser");
     expect(DOCK_CARD_IDS.indexOf("browser")).toBe(DOCK_CARD_IDS.indexOf("running") + 1);
-    expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "running", "browser", "session", "threads", "contacts"]);
+    expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "reminders", "running", "browser", "session", "notes", "jobs", "threads", "contacts"]);
   });
   test("the header counts browsers of the server's cap, and drops the 'of' part without one", () => {
     expect(browserMeta(2, 4)).toBe("2 open");

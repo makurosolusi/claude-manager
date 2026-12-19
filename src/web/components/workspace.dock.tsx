@@ -7,6 +7,9 @@ import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
 import { BrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
 import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
+import { RemindersCard } from "@/components/workspace.dock.reminders.tsx";
+import { JobsCard } from "@/components/workspace.dock.jobs.tsx";
+import { NotesCard } from "@/components/workspace.dock.notes.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
@@ -75,6 +78,9 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     files: files && <DockCard {...card("files")} title={TITLES.files} actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
     threads: <DockCard {...card("threads")} title={TITLES.threads}><ThreadsBody /></DockCard>,
     contacts: <DockCard {...card("contacts")} title={TITLES.contacts}><ContactsBody /></DockCard>,
+    reminders: <RemindersCard {...card("reminders")} title={TITLES.reminders} />,
+    jobs: <JobsCard {...card("jobs")} title={TITLES.jobs} />,
+    notes: <NotesCard {...card("notes")} title={TITLES.notes} />,
   };
   return (
     <>
