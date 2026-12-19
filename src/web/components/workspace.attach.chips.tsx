@@ -6,7 +6,9 @@ function Chip({ a, onRemove }: { a: Attachment; onRemove: (key: string) => void 
   const Icon = a.status === "error" ? CircleAlert : a.image ? ImageIcon : FileIcon;
   return (
     <li className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background py-1 pr-1 pl-2 text-xs" data-status={a.status}>
-      <Icon aria-hidden className={a.status === "error" ? "size-4 shrink-0 text-destructive" : "size-4 shrink-0 text-muted-foreground"} />
+      {a.preview && a.status !== "error"
+        ? <img src={a.preview} alt={`Preview of ${a.name}`} className="size-10 shrink-0 rounded-md object-cover" />
+        : <Icon aria-hidden className={a.status === "error" ? "size-4 shrink-0 text-destructive" : "size-4 shrink-0 text-muted-foreground"} />}
       <span className="flex min-w-0 flex-col">
         <span className="max-w-40 truncate font-medium">{a.name}</span>
         {a.status === "uploading" && <span role="progressbar" aria-label={`Uploading ${a.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.progress} className="mt-0.5 h-1 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${a.progress}%` }} /></span>}
