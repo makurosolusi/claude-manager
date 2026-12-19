@@ -8,7 +8,7 @@ import { Z } from "@/lib/layers.ts";
 import { TAB_LABEL, TASKS_TABS, type TaskFilters } from "@/lib/tasks.view.ts";
 
 // Narrower padding on a phone: at 390 px the four view tabs overflowed by a few px and the fade cut the last one ("Docs").
-const seg = (on: boolean) => cn("inline-flex h-9 items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11 max-sm:px-2.5", on ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent");
+const seg = (on: boolean) => cn("inline-flex h-9 items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5", on ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent");
 
 /** How many of the Filters popover's filters are not at their default. */
 export const filterCount = (f: Pick<TaskFilters, "thisProject" | "manager" | "agent" | "allMachines">): number =>
