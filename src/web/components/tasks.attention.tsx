@@ -18,6 +18,17 @@ const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
 };
 
+/**
+ * Esc in the Send back box: closes only the box (the Tasks panel listens on the document and would close too, so the event is
+ * stopped and marked handled) and keeps the note for the next open. Null for any other key.
+ */
+export function escSendBack(e: { key: string; preventDefault(): void; stopPropagation(): void }, back: string | null): { back: null; kept: string } | null {
+  if (e.key !== "Escape") return null;
+  e.preventDefault();
+  e.stopPropagation();
+  return { back: null, kept: back ?? "" };
+}
+
 interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void }
 
 /** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Open). */
@@ -42,14 +53,12 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
     const text = back?.trim();
     if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => { setBack(null); setKept(""); });
   };
-  // Esc inside the box closes only the box (the Tasks panel listens on the document and would close too).
   const onBoxKey = (e: KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    setKept(back ?? "");
+    const next = escSendBack(e, back);
+    if (!next) return;
+    setKept(next.kept);
     refocus.current = true;
-    setBack(null);
+    setBack(next.back);
   };
   // `a` accepts and `b` opens Send back on the focused review item; ignored while typing (the Send back note) and while busy.
   const onKey = (e: KeyboardEvent<HTMLLIElement>) => {
