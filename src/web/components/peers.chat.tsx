@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { fetchThread, openThread, postToThread, type PeerManager, type PeerThreadView } from "@/lib/peers.client.ts";
+import { PEER_FILE_ACCEPT, PEER_FILE_MAX, PeerFileBlock, postWithFile, readPeerFile, type PeerFileUpload, type PeerFileView } from "@/components/peers.chat.file.tsx";
+import { fetchThread, openThread, type PeerManager, type PeerThreadView } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 
 /** How often an open thread is read again while the tab is visible. */
@@ -16,7 +17,7 @@ export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review
 export const RECEIPT_HINT_AFTER_MS = 60_000;
 export const NEEDS_NEWER = "Needs 3.28+ on their side";
 /** The thread as the server sends it: each of the owner's messages carries its delivery (null for older ones). */
-type TickedView = Omit<PeerThreadView, "messages"> & { messages: (PeerThreadView["messages"][number] & { delivery?: DeliveryView | null })[] };
+type TickedView = Omit<PeerThreadView, "messages"> & { messages: (PeerThreadView["messages"][number] & { delivery?: DeliveryView | null; file?: PeerFileView | null })[] };
 
 /** The tick line under one of the owner's messages. A friend's message in review says so, never "delivered". */
 export function tickText(d: DeliveryView, age: number): string {
@@ -31,22 +32,34 @@ export function tickText(d: DeliveryView, age: number): string {
 }
 
 /** The text box that sends as the owner (a person on this device). Peer text is never shown through it. */
-function Composer({ placeholder, send, busyLabel }: { placeholder: string; send: (text: string) => Promise<void>; busyLabel: string }) {
+function Composer({ placeholder, send, busyLabel, allowFile = false }: { placeholder: string; send: (text: string, file?: PeerFileUpload) => Promise<void>; busyLabel: string; allowFile?: boolean }) {
   const [text, setText] = useState("");
+  const [file, setFile] = useState<PeerFileUpload | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!text.trim() || busy) return;
+    if ((!text.trim() && !file) || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await send(text);
+      await send(text, file ?? undefined);
       setText("");
+      setFile(null);
     } catch (err) {
       setError(couldnt("send the message", msg(err)));
     } finally {
       setBusy(false);
+    }
+  }
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    try {
+      setFile(await readPeerFile(f));
+      setError(null);
+    } catch (err) {
+      setError(couldnt(`attach ${f.name}`, msg(err)));
     }
   }
   return (
@@ -54,7 +67,15 @@ function Composer({ placeholder, send, busyLabel }: { placeholder: string; send:
       <textarea aria-label={placeholder} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} rows={3}
         className="min-h-20 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50" />
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      <div><Button type="submit" size="sm" disabled={busy || !text.trim()}>{busy ? busyLabel : "Send as you"}</Button></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={busy || (!text.trim() && !file)}>{busy ? busyLabel : "Send as you"}</Button>
+        {allowFile && <>
+          <input ref={picker} type="file" accept={PEER_FILE_ACCEPT} hidden aria-label="Attach a file" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => picker.current?.click()}>Attach file</Button>
+          {file && <span className="flex items-center gap-1 text-xs text-muted-foreground">{file.name}<Button type="button" size="xs" variant="ghost" onClick={() => setFile(null)}>Remove</Button></span>}
+          <span className="text-xs text-muted-foreground">png, jpg, txt, md or json, up to {PEER_FILE_MAX / 1024} KiB</span>
+        </>}
+      </div>
     </form>
   );
 }
@@ -107,13 +128,14 @@ export function ThreadView({ id, onClose }: { id: string; onClose: () => void })
               <p className="text-xs text-muted-foreground">{m.label} · {new Date(m.at).toLocaleString()}</p>
               {/* Text another device wrote: React text node only, never HTML. */}
               <p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>
+              {m.file && <PeerFileBlock file={m.file} />}
               {m.mine && m.delivery && <p className="text-xs text-muted-foreground" aria-label="Delivery">{tickText(m.delivery, Date.now() - m.at)}</p>}
             </li>
           ))}
           <div ref={end} />
         </ul>
       )}
-      <Composer placeholder="Write a message" busyLabel="Sending…" send={async (text) => { await postToThread(id, text); await load(); }} />
+      <Composer placeholder="Write a message" busyLabel="Sending…" allowFile send={async (text, file) => { await postWithFile(id, text, file); await load(); }} />
     </section>
   );
 }

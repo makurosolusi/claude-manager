@@ -9,6 +9,7 @@ import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
 import { reviewSince } from "./peers.thread.gate.ts";
+import { parseAttachment, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -164,11 +165,11 @@ export function recordLocal(db: Database, me: string, msg: ChatMsg, now = Date.n
 }
 
 /** Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. */
-export function composeMessage(db: Database, threadId: string, from: Sender, text: string): ChatMsg {
+export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile): ChatMsg {
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits; see `peers read`)", 1, "not_found");
   const body = text.replace(/\r\n/g, "\n").trim();
-  if (!body) throw new CliError("the message is empty", 1, "invalid");
+  if (!body && !file) throw new CliError("the message is empty", 1, "invalid");
   if (body.length > TEXT_MAX) throw new CliError(`a message holds at most ${TEXT_MAX} characters`, 1, "invalid");
   if (!from.human && !t.members.includes(from.handle)) throw new CliError(`you are not in thread ${threadId}`, 1, "conflict");
   if (!from.human && t.autoTurns >= AUTO_TURN_LIMIT) {
@@ -176,10 +177,15 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   }
   assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
-  return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}) };
+  return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}), ...(file ? { data: { file } } : {}) };
 }
 
-export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean }
+/** `file` is a checked attachment (peers.files.ts); only its reference, never its bytes, is handed on from a read. */
+export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean; file?: FileRef }
+
+/** The reference of the file in a message, when it passes every check; null otherwise (the message is shown without it). */
+export const fileOf = (m: Pick<ChatMsg, "data">): FileRef | null =>
+  parseAttachment((m.data as { file?: unknown } | null | undefined)?.file)?.ref ?? null;
 
 /** The messages of a thread, oldest first. `markRead` also marks the ones that arrived from others as read. */
 export function readThread(db: Database, id: string, me: string, markRead = true): ThreadMessage[] {
@@ -193,7 +199,8 @@ export function readThread(db: Database, id: string, me: string, markRead = true
       continue; // not a chat message we wrote or accepted: nothing to show
     }
     if (m.k !== "msg") continue;
-    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me });
+    const file = fileOf(m);
+    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me, ...(file ? { file } : {}) });
   }
   if (markRead) db.query("UPDATE messages SET read_at = ? WHERE thread_id = ? AND read_at IS NULL").run(Date.now(), id);
   return out;

@@ -100,8 +100,12 @@ export function readStoredFile(ref: Pick<FileRef, "sha256" | "type" | "name">, d
   return sha256Hex(bytes) === ref.sha256 && c.ok && c.type === ref.type ? bytes : null;
 }
 
+/** A file as it travels inside a message: its reference plus the bytes in base64. */
+export type SendFile = FileRef & { b64: string };
+const B64_MAX = Math.ceil(FILE_MAX / 3) * 4;
+
 /** The file part of a message to send: checked here, inline as base64. Throws with the reason when the file may not be sent. */
-export function attachment(name: string, bytes: Uint8Array): FileRef & { b64: string } {
+export function attachment(name: string, bytes: Uint8Array): SendFile {
   const c = checkFile(name, bytes);
   if (!c.ok) throw new Error(`can't attach ${cleanFileName(name)}: ${c.reason}`);
   return { name: c.name, type: c.type, sha256: sha256Hex(bytes), size: bytes.length, b64: b64(bytes) };
@@ -114,11 +118,27 @@ export function attachment(name: string, bytes: Uint8Array): FileRef & { b64: st
 export function parseAttachment(raw: unknown): { ref: FileRef; bytes: Uint8Array } | null {
   const f = raw as Partial<FileRef & { b64: string }> | null;
   if (!f || typeof f !== "object" || typeof f.name !== "string" || typeof f.b64 !== "string" || typeof f.sha256 !== "string") return null;
-  if (f.b64.length > Math.ceil(FILE_MAX / 3) * 4) return null;
+  if (f.b64.length > B64_MAX) return null;
   const bytes = unb64(f.b64);
   const c = checkFile(f.name, bytes);
   if (!c.ok || c.type !== f.type || sha256Hex(bytes) !== f.sha256) return null;
   return { ref: { name: c.name, type: c.type, sha256: f.sha256, size: bytes.length }, bytes };
+}
+
+/** Keeps the file of a message (sent or received) under peers/files when it passes every check; null when there is none or it fails. */
+export function keepAttachment(data: unknown, dir = appDir()): FileRef | null {
+  const got = parseAttachment((data as { file?: unknown } | null | undefined)?.file);
+  if (!got) return null;
+  storeFile(got.bytes, dir);
+  return got.ref;
+}
+
+/** The file the owner attached in a request body ({ name, b64 }); throws with the reason when it is malformed, too big or not allowed. */
+export function attachmentFromBody(raw: unknown): SendFile {
+  const f = raw as { name?: unknown; b64?: unknown } | null;
+  if (!f || typeof f !== "object" || typeof f.name !== "string" || typeof f.b64 !== "string") throw new Error("file must be { name, b64 }");
+  if (f.b64.length > B64_MAX || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.b64)) throw new Error(`a file holds at most ${FILE_MAX / 1024} KiB, in base64`);
+  return attachment(f.name, unb64(f.b64));
 }
 
 /** An image as a data URL for an <img>: only png or jpeg bytes that really are one. Never for text, never for anything else. */
@@ -127,6 +147,16 @@ export function imageDataUrl(type: FileType, bytes: Uint8Array): string | null {
   const kind = sniff(bytes);
   if ((type === "image/png" && kind !== "png") || (type === "image/jpeg" && kind !== "jpeg")) return null;
   return `data:${type};base64,${b64(bytes)}`;
+}
+
+/** A file as the owner's thread view shows it: an image as a checked data URL, a text file as plain text; null bytes when the stored copy is gone or changed. */
+export interface FileView { name: string; type: FileType; size: number; image?: string; text?: string; missing?: boolean }
+export function fileView(ref: FileRef, dir = appDir()): FileView {
+  const base = { name: ref.name, type: ref.type, size: ref.size };
+  const bytes = readStoredFile(ref, dir);
+  if (!bytes) return { ...base, missing: true };
+  const image = imageDataUrl(ref.type, bytes);
+  return image ? { ...base, image } : { ...base, text: new TextDecoder().decode(bytes) };
 }
 
 /** What a manager is told about a file in a message it is woken for: that it exists, not what it holds. */

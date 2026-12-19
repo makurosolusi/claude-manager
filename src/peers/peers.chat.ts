@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
+import { keepAttachment, type SendFile } from "./peers.files.ts";
 import { setDelivery } from "./peers.receipts.ts";
 import { sendTo } from "./peers.send.ts";
 import { ANSWER_WAIT_MS, type ChatMsg, type Sender } from "./peers.chat.types.ts";
@@ -54,9 +55,10 @@ const waitFor = async <T>(check: () => T | null, waitMs: number, pollMs: number)
 };
 
 /** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `notes` lists devices it could not reach now. */
-export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
+export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));
-  const msg = composeMessage(db, threadId, from, text);
+  const msg = composeMessage(db, threadId, from, text, file);
+  if (file) keepAttachment(msg.data, ctxDir(ctx));
   recordLocal(db, me.deviceId, msg);
   const delivery: Record<string, Delivery> = {};
   const notes: string[] = [];

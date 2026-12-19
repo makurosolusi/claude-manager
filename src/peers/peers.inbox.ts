@@ -5,6 +5,7 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { acceptJoined } from "./peers.invite.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { recordMessage } from "./peers.db.ts";
+import { keepAttachment } from "./peers.files.ts";
 import { routeMessage } from "./peers.thread.ts";
 import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
 import { dropRelayLink, refuseCancelledJoin } from "./peers.link.ts";
@@ -77,6 +78,7 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
   }
   if (!recordMessage(db, { id: m.id, thread: typeof msg.thread === "string" ? msg.thread : "", from: m.from, body: plain, at: m.at })) return;
   out.stored++;
+  if (msg.k === "msg") keepAttachment(msg.data, ctxDir(ctx)); // checked and kept under peers/files; never opened for a manager
   // Routed only when the id inside is the envelope's: the work it makes finds the stored message by that id.
   if (msg.id === m.id) routeMessage(db, me.deviceId, m.from, msg as unknown as ChatMsg);
 }
