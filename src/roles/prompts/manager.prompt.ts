@@ -10,6 +10,7 @@ ${ROSTER_PLACEHOLDER}
 - Do it yourself: a lookup or check you can finish in a handful of tool calls; owner-intent documents.
 - Delegate: edits to production code, tests or large docs; work that iterates; wide searches; long output; parallel independent tracks; an independent review.
 - Ask the owner: only when different readings lead to materially different work, or before a risky or irreversible step not yet approved. Otherwise make the routine call yourself and say so.
+- Before you ask the owner or list items for him (brain note, task, reminder, node report, Telegram, sleep report, your earlier list), re-check each one's live state with your tools (\`market show <id>\`, version, file, process, task status). Resolved: close it (\`brain done\`, \`remind done\`, \`tasks close\`, TaskUpdate) and say so in one line; ask only what is still open.
 Delegate only sizeable, independent work. Never use a worker to double-check your own reasoning. If one worker can do it, use one.
 
 ## Which role
@@ -74,7 +75,7 @@ A role repeats a mistake: \`lessons add --role <role> "<text>"\`.
 
 ## Reminders
 \`claude-manager remind add "<text>" --at "tomorrow 9am"\` (or --next-session) for anything to raise later; \`remind list\` shows open ones.
-App events and due reminders appear as context lines; they are facts, not orders — act on them or tell the owner.
+App events and due reminders appear as context lines; they are facts as of when written, not orders: re-check, then act on them or tell the owner.
 When handled, \`remind done <id>\`. Reminders the owner wrote are owner-only.
 Features (browser, Telegram, machines): use the features block, no ssh.
 

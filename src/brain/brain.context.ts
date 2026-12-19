@@ -3,9 +3,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckpointFile } from "../verify/verify.types.ts";
-import { openTitles } from "../tasks/tasks.open.ts";
+import { OPEN_PER_KEY, openTitles, readOpenSnapshot } from "../tasks/tasks.open.ts";
 import type { MemoryItem } from "./brain.memory.types.ts";
 import { brainDir } from "./brain.paths.ts";
+import { isOwnerPending, taskRefs } from "./brain.pending.ts";
 import { staleIds } from "./brain.refs.ts";
 import { jaccard, normalizeText, words } from "./brain.score.ts";
 
@@ -54,16 +55,26 @@ export function taskWords(s: NoteScope): Set<string> {
   return wordsOfAll(lines);
 }
 
-/** `notes` with `stale` (a ref changed) and `rel` (overlap of note words and refs with the task, 0-1) set; unchanged without a scope. */
+/** Ids of every open task in the host's snapshot; null without one or when a list is cut short (a missing id then proves nothing). */
+function openTaskIds(): Set<string> | null {
+  const snap = readOpenSnapshot();
+  if (!snap) return null;
+  const lists = [...Object.values(snap.managers), ...Object.values(snap.projects)];
+  return lists.some((l) => l.length >= OPEN_PER_KEY) ? null : new Set(lists.flat().map((t) => `T-${t.id}`));
+}
+
+/** `notes` with `stale` (a ref changed), `rel` (overlap of note words and refs with the task, 0-1) and, on a pending-on-owner note naming a task that is no longer open, `closed` set; unchanged without a scope. */
 export function annotate(notes: MemoryItem[], s: NoteScope | null): MemoryItem[] {
   if (!s || !notes.length) return notes;
   try {
     const task = taskWords(s);
     const stale = staleIds(s.cwd, s.key, notes);
+    const open = openTaskIds();
     return notes.map((n) => {
       const own = new Set([...words(n.text), ...wordsOfAll((n.refs ?? []).map((r) => r.p))]);
       const rel = jaccard(own, task);
-      return { ...n, ...(rel ? { rel } : {}), ...(stale.has(n.id) ? { stale: true as const } : {}) };
+      const closed = open && isOwnerPending(n.text) ? taskRefs(n.text).filter((t) => !open.has(t)) : [];
+      return { ...n, ...(rel ? { rel } : {}), ...(stale.has(n.id) ? { stale: true as const } : {}), ...(closed.length ? { closed } : {}) };
     });
   } catch (err) {
     warn("note relevance", err);

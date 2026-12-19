@@ -28,6 +28,8 @@ export interface MemoryItem {
   refs?: BrainRef[];
   /** Set at injection time only: a ref's file changed since the note was written. */
   stale?: true;
+  /** Set at injection time only: tasks this pending note names that are no longer open. */
+  closed?: string[];
   /** Set at injection time only: overlap with the current task, 0-1. */
   rel?: number;
   /** Set on a search hit that sits in the archive. */
