@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS messages (
   at INTEGER NOT NULL, read_at INTEGER, PRIMARY KEY (from_device, id));
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, at);
 CREATE TABLE IF NOT EXISTS outbox (
-  id TEXT PRIMARY KEY, to_device TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+  id TEXT NOT NULL, to_device TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, to_device));
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT PRIMARY KEY, secret TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'contact', expires_at INTEGER NOT NULL, used_at INTEGER);
 CREATE TABLE IF NOT EXISTS work (
@@ -57,7 +57,27 @@ export function openPeersDb(dir = appDir()): Database {
   db.run("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
   addMissingColumns(db);
+  keyOutboxByDevice(db);
   return db;
+}
+
+const outboxKeyedById = (db: Database): boolean =>
+  (db.query("PRAGMA table_info(outbox)").all() as { name: string; pk: number }[]).some((c) => c.name === "to_device" && c.pk === 0);
+
+/**
+ * An older database keys the outbox by message id alone, so a thread message queued for two devices kept only one copy. This
+ * rebuilds it keyed by (id, device), keeping every row; it runs once, inside one write transaction (a second process finds it done).
+ */
+export function keyOutboxByDevice(db: Database): void {
+  if (!outboxKeyedById(db)) return;
+  db.transaction(() => {
+    if (!outboxKeyedById(db)) return;
+    db.run(`CREATE TABLE outbox_keyed (
+      id TEXT NOT NULL, to_device TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, to_device))`);
+    db.run("INSERT INTO outbox_keyed (id, to_device, envelope, created_at, tries) SELECT id, to_device, envelope, created_at, tries FROM outbox");
+    db.run("DROP TABLE outbox");
+    db.run("ALTER TABLE outbox_keyed RENAME TO outbox");
+  }).immediate();
 }
 
 /** Columns added after the first release. contacts: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer), muted_until; threads: mute and review marks. */

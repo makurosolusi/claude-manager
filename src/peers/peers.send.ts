@@ -77,15 +77,17 @@ export async function flushOutbox(ctx: PeersCtx, db: Database): Promise<number> 
   const rows = db.query("SELECT id, to_device, envelope FROM outbox ORDER BY created_at LIMIT ?").all(FLUSH_BATCH) as { id: string; to_device: string; envelope: string }[];
   if (!rows.length) return 0;
   const results = await post(ctx, rows.map((r) => JSON.parse(r.envelope) as Envelope));
-  const to = new Map(rows.map((r) => [r.id, r.to_device]));
+  // The relay answers in the order it was given (one message id may go to several devices, so the id alone can't match them).
   let sent = 0;
-  for (const r of results) {
+  rows.forEach((row, i) => {
+    const r = results[i];
+    if (!r || r.id !== row.id) return; // no answer for this one: it stays and is tried again
     if (r.ok) {
       sent++;
-      markSent(db, r.id, to.get(r.id) ?? "");
+      markSent(db, row.id, row.to_device);
     }
-    if (r.ok || NEVER.has(r.error ?? "")) db.query("DELETE FROM outbox WHERE id = ?").run(r.id);
-    else db.query("UPDATE outbox SET tries = tries + 1 WHERE id = ?").run(r.id);
-  }
+    if (r.ok || NEVER.has(r.error ?? "")) db.query("DELETE FROM outbox WHERE id = ? AND to_device = ?").run(row.id, row.to_device);
+    else db.query("UPDATE outbox SET tries = tries + 1 WHERE id = ? AND to_device = ?").run(row.id, row.to_device);
+  });
   return sent;
 }
