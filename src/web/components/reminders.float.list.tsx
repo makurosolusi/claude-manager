@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AlarmClock, Check, Plus } from "lucide-react";
+import { RepeatChip, type Repeat } from "@/components/repeat.chip.tsx";
 import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
 import { Countdown, QuickTimes, RemindersEmpty } from "@/components/reminders.recent.tsx";
@@ -24,22 +25,25 @@ export function readWhen(when: string, now: Date): { due: string } | { error: st
 }
 
 interface AddFormProps {
-  onAdd: (text: string, due: string, telegram: boolean) => Promise<boolean>;
+  onAdd: (text: string, due: string, telegram: boolean, repeat: Repeat) => Promise<boolean>;
   busy: boolean;
   /** false: no Telegram chat is paired, so the form offers "Link Telegram" instead of the checkbox (Telegram stays on). */
   linked?: boolean;
   /** Text and time to start with (an empty-state example); remount with a new `key` to apply another. */
   initial?: { text: string; when: string };
+  /** true: show the Repeat chips (a project is known to file the repeating job under); absent: hidden. */
+  repeatable?: boolean;
 }
 
 /**
  * Text plus "when" (typed, or a quick-time chip) with a live preview of the time it reads, and "Send to Telegram" (on by
  * default; with no chat linked, a "Link Telegram" hint instead). `onAdd` gets the text, the parsed time and that choice.
  */
-export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) {
+export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable }: AddFormProps) {
   const [text, setText] = useState(initial?.text ?? "");
   const [when, setWhen] = useState(initial?.when ?? "");
   const [telegram, setTelegram] = useState(true);
+  const [repeat, setRepeat] = useState<Repeat>("once");
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
   const read = readWhen(when, new Date(now));
@@ -50,9 +54,10 @@ export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) 
     if (t.length > REMINDER_TEXT_MAX) return setError(`Keep it under ${REMINDER_TEXT_MAX} characters (now ${t.length}).`);
     const r = readWhen(when, new Date());
     if ("error" in r) return setError(r.error);
+    if (repeat !== "once" && r.due === NEXT_SESSION) return setError("Add a time to repeat from, such as in 1h or tomorrow 9am.");
     setError(null);
     // Unlinked keeps the default (on), so the reminder goes out once Telegram is linked.
-    if (await onAdd(t, r.due, telegram)) { setText(""); setWhen(""); }
+    if (await onAdd(t, r.due, telegram, repeat)) { setText(""); setWhen(""); setRepeat("once"); }
   };
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="New reminder" className="flex flex-col gap-2 rounded-lg border bg-card p-2">
@@ -62,6 +67,7 @@ export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) 
         <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!text.trim() || busy}><Plus aria-hidden />Add</Button>
       </div>
       <QuickTimes presets={quickTimes(new Date(now))} active={when} onPick={(p) => { setWhen(p); setError(null); }} />
+      {repeatable && <RepeatChip value={repeat} onChange={setRepeat} />}
       <div id="reminder-when-preview" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
         {"due" in read
           ? <><span>Reminds you</span><DueChip r={{ due: read.due, status: "open" }} now={now} />{read.due === NEXT_SESSION && <span>(no time given)</span>}</>

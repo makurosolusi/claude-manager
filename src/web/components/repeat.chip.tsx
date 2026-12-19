@@ -1,4 +1,8 @@
+import { useApi } from "@/lib/api.client.ts";
 import { EMPTY_FORM, jobBody } from "@/lib/job.form.model.ts";
+import { browserTimeZone } from "@/lib/job.schedule.ts";
+import { JOBS_PATH, writeJob } from "@/lib/jobs.client.ts";
+import type { ClaudeProject } from "../../server/claude.types.ts";
 import { BRIEF_MAX } from "../../jobs/job.limits.ts";
 
 /** How a reminder repeats; "once" is the plain reminder. */
@@ -21,6 +25,25 @@ export const isRepeating = (brief: string): boolean => brief.startsWith(REPEAT_P
 export function repeatJobBody(repeat: Exclude<Repeat, "once">, text: string, project: string, first: Date, tz: string, now?: number): Record<string, unknown> {
   const preset = repeat === "hourly" ? "hourly" : repeat === "daily" ? "daily" : "weekly";
   return jobBody({ ...EMPTY_FORM, type: "telegram", project, brief: repeatBrief(text), preset, hours: "1", at: `${pad(first.getHours())}:${pad(first.getMinutes())}`, days: [first.getDay()] }, tz, now);
+}
+
+const REPEAT_WORDS: Record<Exclude<Repeat, "once">, string> = { hourly: "every hour", daily: "every day", weekly: "every week" };
+/** "Repeating reminder added (every day)". */
+export const repeatedNote = (r: Exclude<Repeat, "once">): string => `Repeating reminder added (${REPEAT_WORDS[r]})`;
+
+/**
+ * Makes a reminder repeat: `project` is the newest project folder (a Telegram message is only filed under one), or
+ * undefined while unknown, when Repeat stays hidden. `create` rejects with the reason; the caller shows it.
+ */
+export function useRepeatJob(): { project: string | undefined; create: (r: Exclude<Repeat, "once">, text: string, due: string) => Promise<void> } {
+  const project = useApi<ClaudeProject[]>("/api/claude/projects").data?.[0]?.cwd;
+  const create = async (r: Exclude<Repeat, "once">, text: string, due: string) => {
+    if (!project) throw new Error("no project to file it under");
+    const first = new Date(due);
+    if (Number.isNaN(first.getTime())) throw new Error("pick a time to repeat from");
+    await writeJob("POST", JOBS_PATH, repeatJobBody(r, text, project, first, browserTimeZone()));
+  };
+  return { project, create };
 }
 
 /** "Once · Every hour · Every day · Every week": one choice, Once by default; 44px targets below sm and it wraps instead of overflowing. */
