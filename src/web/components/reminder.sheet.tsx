@@ -6,6 +6,7 @@ import { Picker } from "@/components/job.picker.tsx";
 import { DueChip } from "@/components/reminder.chips.tsx";
 import { ReminderModal } from "@/components/reminder.modal.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { useTelegram } from "@/lib/telegram.client.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -37,6 +38,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 
 function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initial?: Partial<ReminderDraft>; onDone: (r: Reminder, how: "added" | "saved") => void; onClose: () => void }) {
   const [d, setD] = useState<ReminderDraft>(() => draftOf(editing, initial));
+  const tg = useTelegram(0).data;
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -79,6 +81,15 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
         {!d.global && <Picker id="rem-scope" label="Project" placeholder="Choose a project" options={options} value={d.project} onChange={(v) => set("project", v)} loading={projects.loading}
           invalid={!!errors.project} empty="No projects yet. Open a folder in Workspace first." />}
       </Field>
+      {!editing && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <label className="flex min-h-11 items-center gap-2 sm:min-h-0">
+            <input type="checkbox" className="size-4 accent-primary" checked={d.telegram} onChange={(e) => set("telegram", e.target.checked)} />
+            Send to Telegram when due
+          </label>
+          {tg?.status && !tg.status.owner && <span className="text-xs text-muted-foreground">Telegram not linked</span>}
+        </div>
+      )}
       {failure && <p role="alert" className="text-sm text-tone-danger-fg">{failure}</p>}
       <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-card px-4 pt-3 sm:-mx-5 sm:px-5">
         <Button type="button" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy} onClick={onClose}>Cancel</Button>

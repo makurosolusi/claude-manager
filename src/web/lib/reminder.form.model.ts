@@ -39,14 +39,14 @@ export function toLocalInput(iso: string): string {
 export const fromLocalInput = (v: string): string | null => (v && !Number.isNaN(new Date(v).getTime()) ? new Date(v).toISOString() : null);
 
 /** What the sheet holds: the text, a preset id or "pick" with its local date-time, and the scope. */
-export interface ReminderDraft { text: string; when: string; pick: string; global: boolean; project: string }
+export interface ReminderDraft { text: string; when: string; pick: string; global: boolean; project: string; telegram: boolean }
 export type DraftErrors = Partial<Record<"text" | "when" | "project", string>>;
 
 /** A new draft (optionally prefilled), or one from an existing reminder: its own time as "pick" unless it is next session. */
 export function draftOf(r?: Pick<Reminder, "text" | "due" | "scope" | "project">, initial: Partial<ReminderDraft> = {}): ReminderDraft {
-  if (!r) return { text: "", when: "tomorrow", pick: "", global: true, project: "", ...initial };
+  if (!r) return { text: "", when: "tomorrow", pick: "", global: true, project: "", telegram: true, ...initial };
   const next = r.due === NEXT_SESSION;
-  return { text: r.text, when: next ? "next" : PICK, pick: next ? "" : toLocalInput(r.due), global: r.scope === "global", project: r.project ?? "" };
+  return { text: r.text, when: next ? "next" : PICK, pick: next ? "" : toLocalInput(r.due), global: r.scope === "global", project: r.project ?? "", telegram: true };
 }
 
 /** The due a draft sends, or null when "pick" has no valid time. */
@@ -74,7 +74,7 @@ export function draftErrors(d: ReminderDraft, now: Date = new Date(), editing?: 
 export function draftBody(d: ReminderDraft, editing?: Pick<Reminder, "due" | "scope" | "project">, now: Date = new Date()): Record<string, unknown> {
   const at = draftDue(d, now)!;
   const scope = d.global ? { global: true } : { project: d.project };
-  if (!editing) return { text: d.text.trim(), ...(at === NEXT_SESSION ? { nextSession: true } : { at }), ...scope };
+  if (!editing) return { text: d.text.trim(), ...(at === NEXT_SESSION ? { nextSession: true } : { at }), ...scope, ...(d.telegram ? {} : { telegram: false }) };
   const sameTime = at === editing.due || Date.parse(at) === Date.parse(editing.due) || (d.when === PICK && toLocalInput(editing.due) === d.pick);
   const sameScope = d.global ? editing.scope === "global" : editing.project === d.project;
   return { text: d.text.trim(), ...(sameTime ? {} : { at }), ...(sameScope ? {} : scope) };

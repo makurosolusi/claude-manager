@@ -35,7 +35,7 @@ describe("chat dock (phase C)", () => {
   });
   test("the cost row says what it measures", () => {
     const out = html(<SessionBody session={{ model: "sonnet", usedPct: null, costUsd: 12.5 } as never} />);
-    expect(out).toContain("Cost (this chat, est.)");
+    expect(out).toContain("Cost so far (est.)");
     expect(out).toContain("$12.50");
   });
 });

@@ -50,10 +50,11 @@ describe("Running, Session, Team and Files cards", () => {
     expect(sessionMeta({ usedPct: 38, costUsd: 0.42 })).toBe("62% memory left · est. $0.42");
     expect(sessionMeta({ usedPct: null, costUsd: 0 })).toBe("");
   });
-  test("an unknown cost reads as a dash", () => {
+  test("an unknown cost and memory read in words, not a dash", () => {
     const out = dock(true, { session: { model: "claude-opus-4-7", usedPct: null, costUsd: 0 } });
-    expect(out).toContain('muted-foreground">—</span>');
-    expect(out).not.toContain("Memory left");
+    expect(out).toContain('muted-foreground">not reported yet</span>');
+    expect(out).toContain(">Memory left<");
+    expect(out).not.toContain("—");
   });
   test("Running says so when nothing else runs, and lists a working bot as a button that opens it", () => {
     expect(dock(true)).toContain("Nothing else is running.");

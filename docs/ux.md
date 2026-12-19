@@ -65,7 +65,7 @@ Add a row here in the same change that introduces a new internal term the user c
 **Numbers, time and dates.**
 - Under 7 days old: relative ("5 min ago", "Yesterday"). Older: absolute ("12 Nov 2026").
 - Every time value has a tooltip with the exact local time. Use `<time dateTime=...>` with a `title`.
-- Money is estimated and says so ("est. $1.20"). Use `—` for values that cannot be read, never `0` or blank.
+- Money is estimated and says so ("est. $1.20"). Say "not reported yet" for values that cannot be read, never `0`, `—` or blank.
 
 ## 3. Layout and disclosure
 
