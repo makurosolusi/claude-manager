@@ -7,6 +7,8 @@
   --text-meta--line-height: 1rem;
   --text-title: 1.25rem; /* 20px */
   --text-title--line-height: 1.75rem;
+  --text-eyebrow: 0.6875rem; /* 11px section heading; use with uppercase tracking-wide (T-563 §2) */
+  --text-eyebrow--line-height: 1rem;
 
   --spacing-hit: 2rem; /* icon button, tab, select */
   --spacing-touch: 2.75rem; /* the same on phones (44px) */
@@ -14,6 +16,33 @@
   --spacing-gutter: 1rem;
   --spacing-gutter-sm: 0.75rem;
   --spacing-gap: 0.5rem;
+
+  /* Elevation: raised (cards on hover), overlay (menus, popovers), floating (floats, palette, toasts).
+     In dark mode pair it with ring-1 ring-border instead of a heavier shadow. */
+  --shadow-raised: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08);
+  --shadow-overlay: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.08);
+  --shadow-floating: 0 12px 24px -6px rgb(0 0 0 / 0.18), 0 4px 8px -4px rgb(0 0 0 / 0.1);
+
+  /* Easing: out-quick to enter, in-quick to exit. Animate only behind motion-safe:. */
+  --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-quick: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Motion durations (Tailwind has no duration theme namespace; use duration-(--motion-enter)): hover and press, enter,
+   exit, layout and expand. Under reduced motion they are 0 so nothing slides; countdowns and text still update. */
+:root {
+  --motion-press: 120ms;
+  --motion-enter: 200ms;
+  --motion-exit: 150ms;
+  --motion-layout: 250ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-press: 0ms;
+    --motion-enter: 0ms;
+    --motion-exit: 0ms;
+    --motion-layout: 0ms;
+  }
 }
 
 /* Keyboard focus ring: 2px, offset 2px outside the control. */

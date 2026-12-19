@@ -1,9 +1,36 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 
 /** Auto-dismiss delay per tone; danger/warning/info stay until closed. */
 export const NOTICE_AUTO_DISMISS_MS = { success: 8000 } as const;
+
+/** A one-shot timer that can be paused and resumed; the time left carries over. */
+export interface PausableTimer { pause: () => void; resume: () => void; cancel: () => void }
+
+/** Calls `onDone` after `ms` of running time; time spent paused does not count. */
+export function pausableTimer(ms: number, onDone: () => void, now: () => number = Date.now): PausableTimer {
+  let left = ms;
+  let startedAt = 0;
+  let handle: ReturnType<typeof setTimeout> | null = null;
+  const resume = () => {
+    if (handle) return;
+    startedAt = now();
+    handle = setTimeout(onDone, left);
+  };
+  const stop = () => {
+    if (!handle) return;
+    clearTimeout(handle);
+    handle = null;
+  };
+  const pause = () => {
+    if (!handle) return;
+    stop();
+    left = Math.max(0, left - (now() - startedAt));
+  };
+  resume();
+  return { pause, resume, cancel: stop };
+}
 
 interface Props {
   tone: "success" | "danger" | "warning" | "info";
@@ -13,20 +40,32 @@ interface Props {
   autoDismissMs?: number;
 }
 
-/** Inline notice bar; success/info are polite status, danger is an alert. */
+/** Inline notice bar; success/info are polite status, danger is an alert. The auto-dismiss pauses while hovered or focused. */
 export function NoticeBar({ tone, children, onClose, autoDismissMs }: Props) {
   const ms = autoDismissMs ?? (tone === "success" ? NOTICE_AUTO_DISMISS_MS.success : 0);
+  const timer = useRef<PausableTimer | null>(null);
   useEffect(() => {
     if (!ms) return;
-    const t = setTimeout(onClose, ms);
-    return () => clearTimeout(t);
+    const t = pausableTimer(ms, onClose);
+    timer.current = t;
+    return () => { t.cancel(); timer.current = null; };
   }, [ms, onClose]); // not `children`: new content must not keep a toast up forever
 
+  const held = useRef({ hover: false, focus: false });
+  const hold = (k: "hover" | "focus", on: boolean) => {
+    held.current[k] = on;
+    if (held.current.hover || held.current.focus) timer.current?.pause();
+    else timer.current?.resume();
+  };
   const alert = tone === "danger";
   return (
     <div
       role={alert ? "alert" : "status"}
       aria-live={alert ? undefined : "polite"}
+      onMouseEnter={() => hold("hover", true)}
+      onMouseLeave={() => hold("hover", false)}
+      onFocus={() => hold("focus", true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}
       className={`flex items-start gap-3 rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone].badge}`}
     >
       <div className="min-w-0 flex-1">{children}</div>

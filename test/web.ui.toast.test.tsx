@@ -1,6 +1,7 @@
 import { describe, expect, jest, test } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { pausableTimer } from "../src/web/components/notice.bar.tsx";
 import { Panel } from "../src/web/components/panel.tsx";
 import { ACTION_TOAST_MS, Toast } from "../src/web/components/toaster.tsx";
 import { armUpdateToast, UPDATE_TOAST_MS } from "../src/web/components/whatsnew.toast.tsx";
@@ -33,6 +34,39 @@ describe("Toast action", () => {
     const custom = Toast({ tone: "danger", onClose: noop, autoDismissMs: 0, action: { label: "Undo", onClick: noop }, children: "x" });
     expect(bar(custom).props.autoDismissMs).toBe(0);
     expect(bar(Toast({ tone: "danger", onClose: noop, children: "x" })).props.autoDismissMs).toBeUndefined();
+  });
+});
+
+describe("NoticeBar pause on hover or focus", () => {
+  test("paused time does not count; the rest of the delay runs after resume", () => {
+    jest.useFakeTimers();
+    try {
+      let t = 0;
+      let done = 0;
+      const timer = pausableTimer(8000, () => done++, () => t);
+      jest.advanceTimersByTime(3000); t = 3000;
+      timer.pause();
+      jest.advanceTimersByTime(60_000); t = 63_000; // hovered for a minute
+      expect(done).toBe(0);
+      timer.resume();
+      timer.resume(); // a second resume (focus after hover) does not start a second timer
+      jest.advanceTimersByTime(4999);
+      expect(done).toBe(0);
+      jest.advanceTimersByTime(1);
+      expect(done).toBe(1);
+      timer.cancel();
+    } finally { jest.useRealTimers(); }
+  });
+  test("cancel stops it for good; the bar wires hover and focus to the timer", async () => {
+    jest.useFakeTimers();
+    try {
+      let done = 0;
+      pausableTimer(100, () => done++).cancel();
+      jest.advanceTimersByTime(1000);
+      expect(done).toBe(0);
+    } finally { jest.useRealTimers(); }
+    const source = await Bun.file(new URL("../src/web/components/notice.bar.tsx", import.meta.url)).text();
+    for (const h of ["onMouseEnter", "onMouseLeave", "onFocus", "onBlur"]) expect(source).toContain(h);
   });
 });
 
