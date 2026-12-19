@@ -5,6 +5,9 @@ import { listProfiles, removeProfile } from "../browser/browser.profiles.ts";
 import { finishSession } from "../browser/browser.owner.ts";
 import type { Anomaly, SessionSignals } from "../browser/browser.signals.ts";
 import { isSessionId, readSessions, type StoredSession } from "../browser/browser.registry.ts";
+import { freshSeen, readSeen, stopSeen } from "../browser/browser.seen.ts";
+import { processCommandOf, processStartOf } from "../system/proc.info.ts";
+import { seenView } from "./browser.seen.hub.ts";
 import type { AttachedAgent, SessionRec, StartedBy } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -21,14 +24,15 @@ import { LEDGER_PATH, ledgerResponse } from "./browser.ledger.api.ts";
 import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute } from "./browser.downloads.api.ts";
 
 // The Browser page's REST side (the live view is on the hub socket, browser.broker.ts):
-//   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[] }
+//   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[], seen: SeenView[] } (seen: browsers we did not start)
 //   GET    /api/browser/profiles       -> { profiles: ProfileInfo[] }
 //   GET    /api/browser/history[/:id[/thumbs/:name]] -> closed and live sessions with their timeline and thumbnails (browser.history.api.ts)
 //   GET    /api/browser/ledger        -> { rows, total, limit, offset } (one row per agent action; filters agent, profile, session, from, to; browser.ledger.api.ts)
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
 //   POST   /api/browser/sessions/:id/navigate -> { session } (owner only; { url }: the page the owner holds goes to another http(s) page, browser.navigate.api.ts)
 //   POST   /api/browser/sessions/:id/record -> { path, bytes, seconds, summary } (owner only; { seconds? }: a screen recording saved in the shots folder, browser.record.api.ts)
-//   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt)
+//   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
+//                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
 //   GET    /api/browser/sessions/:id/downloads[/:name], POST /api/browser/sessions/:id/upload (owner only; browser.downloads.api.ts)
 
@@ -96,13 +100,23 @@ function read(url: URL, req?: Request, session?: WriteSession): Response | Promi
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return checkRead(req, session) ?? readDownloads(path, url);
   }
-  if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)) });
+  if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView) });
   if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
   return fail(STATUS.notFound, `unknown endpoint ${path}`);
 }
 
+/** How a detected browser's Stop answers: stopped, already gone, or refused (not ours to signal). */
+const SEEN_STATUS = { stopped: 200, gone: STATUS.notFound, refused: STATUS.conflict } as const;
+
+/** The owner's Stop on a detected browser: the exact seen id, the recorded pid, and only under stopSeen's checks. */
+function stopDetected(id: string): Response {
+  const r = stopSeen(id, { commandOf: (pid) => processCommandOf(pid), startOf: (pid) => processStartOf(pid), kill: (pid) => browserApiDeps.deps().kill(pid) });
+  return r.result === "stopped" ? Response.json({ closed: id }) : fail(SEEN_STATUS[r.result], r.reason);
+}
+
 async function close(id: string, caller: Caller): Promise<Response> {
   if (!isSessionId(id)) return fail(STATUS.badRequest, "id: expected a browser session id (b-...)");
+  if (readSeen().some((s) => s.id === id)) return stopDetected(id);
   if (!(await finishSession(id, caller, browserApiDeps.deps()))) return fail(STATUS.notFound, `no browser session ${id}`);
   return Response.json({ closed: id });
 }

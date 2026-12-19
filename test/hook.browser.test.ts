@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TESTER_PROMPT } from "../src/roles/prompts/tester.prompt.ts";
 import { outOfBandIn, outOfBandResult } from "../src/policy/browser.outofband.ts";
@@ -176,6 +177,15 @@ describe("hook pre-tool-use end to end", () => {
     expect(out.additionalContext).toContain("allowed");
     const rows = e.auditLines().map((l) => JSON.parse(l)).filter((l) => l.rule.startsWith("browser:outofband"));
     expect(rows).toMatchObject([{ decision: "notice", rule: "browser:outofband:playwright-test", tool: "Bash", role: "tester" }]);
+    // The note for the detected-browser scan: who ran it, from the hook's parent process.
+    const notes = readFileSync(join(e.app, "browser", "seen", "notes.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    expect(notes).toMatchObject([{ session: "s-1", agentType: "tester", cwd: e.project, ppid: expect.any(Number) }]);
+  });
+
+  test("a denied browser call leaves no note", async () => {
+    e = hookEnv();
+    await runHookProc(CLI, e.env, JSON.stringify({ ...bash("agent-browser open https://example.com"), cwd: e.project }));
+    expect(existsSync(join(e.app, "browser", "seen", "notes.jsonl"))).toBe(false);
   });
 
   test("the Playwright MCP tool is denied and logged the same way", async () => {

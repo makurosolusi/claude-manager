@@ -7,6 +7,7 @@ import type { TerminalInput } from "../config/config.managers.ts";
 import { anomaliesOf, isBlankUrl } from "../browser/browser.signals.ts";
 import { sessionView } from "./browser.api.ts";
 import { sendFrame } from "./browser.frames.ts";
+import type { SeenState } from "./browser.seen.hub.ts";
 import { createStepTail, type StepBatch } from "./browser.steps.ts";
 import { inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ServerFrame } from "./managers.types.ts";
@@ -31,8 +32,10 @@ export interface ControlHubOptions {
   handBackMs?: number;
   reapMs?: number;
   scanMs?: number;
-  /** Every session the broker has a feed for, and how many viewers it has now. */
-  feeds(): Iterable<{ id: string; viewers: number }>;
+  /** Every session the broker has a feed for, how many viewers it has now, and how many of them watch it full size (stage). */
+  feeds(): Iterable<{ id: string; viewers: number; stage: number }>;
+  /** Browsers we did not start (browser.seen.hub.ts), pushed in bevent next to the sessions. */
+  seen?(): SeenState;
   /** The sockets watching this session now (they get its bstep frames). */
   viewersOf(id: string): Iterable<TermWs>;
   /** A session's file is gone: end its views. */
@@ -146,10 +149,12 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       const anomalies = anomaliesOf(signals, { now, control: s.control, needsYou: !!(s.attention && s.needsYouAt), createdAt: s.createdAt });
       return sessionView(s, handBacks.get(s.id)?.at ?? null, { signals, anomalies });
     });
-    const json = JSON.stringify(sessions);
+    const found = o.seen?.();
+    const frame: ServerFrame = { type: "bevent", sessions, ...(found && { seen: found.seen, seenError: found.error }) };
+    const json = JSON.stringify(frame);
     if (json === lastList) return;
     lastList = json;
-    for (const ws of sockets) if (ws.data.hello) send(ws, { type: "bevent", sessions });
+    for (const ws of sockets) if (ws.data.hello) send(ws, frame);
   }
 
   function scan() {
@@ -164,7 +169,8 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
     if (reaping) return;
     reaping = true;
     const now = o.deps().now();
-    for (const { id } of [...o.feeds()].filter((f) => f.viewers > 0)) updateSession(id, (r) => void (r.lastBeat = Math.max(r.lastBeat, now)));
+    // Only a full-size (stage) view is someone using the page: a thumbnail on the dashboard must not keep it open forever.
+    for (const { id } of [...o.feeds()].filter((f) => f.stage > 0)) updateSession(id, (r) => void (r.lastBeat = Math.max(r.lastBeat, now)));
     reap(o.deps())
       .then((r) => {
         for (const f of r.failed) console.warn(`dashboard: browser reap could not close ${f.id}: ${f.error}`);

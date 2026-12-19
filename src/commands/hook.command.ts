@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { alertsPending } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
+import { writeSeenNote } from "../browser/browser.seen.note.ts";
 import { CliError } from "../cli.error.ts";
 import { outOfBandResult } from "../policy/browser.outofband.ts";
 import { noteContext } from "../policy/context.nudge.ts";
@@ -101,6 +102,8 @@ export async function runPreToolUse(): Promise<number> {
     attempt("brief stash", () => stash(input, process.env));
   }
   const note = flagged?.notice ? flagged : null;
+  // An allowed test run may open a browser: who asked is noted for the process scan (browser.seen.ts).
+  if (note) attempt("browser note", () => writeSeenNote(input, process.ppid));
   process.stdout.write(await withEvents(input, result, note?.reason ?? null));
   if (note) attempt("audit", () => record(input, note, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
