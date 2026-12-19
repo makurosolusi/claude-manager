@@ -14,7 +14,8 @@ import { useTempHome } from "./test.home.ts";
 // test-only: fake tool output and fake ps rows; no tool is spawned and no process is touched.
 const home = useTempHome();
 const NOW = 1_800_000_000_000;
-const VM = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 100000.\nPages inactive: 50000.\nPages speculative: 0.\nPages purgeable: 0.\nPages stored in compressor: 300000.\nPages occupied by compressor: 100000.\n";
+// 30,000 free + inactive pages of 16 KiB = 469 MiB available: one worker's worth, so the cap is memory-bound and closing Chrome raises it.
+const VM = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 20000.\nPages inactive: 10000.\nPages speculative: 0.\nPages purgeable: 0.\nPages stored in compressor: 300000.\nPages occupied by compressor: 100000.\n";
 const ps = (pid: number, command: string, over: Partial<PsRow> = {}): PsRow => ({ pid, ppid: 1, uid: 501, ageSec: 36_000, rssKb: 100, cpu: 0, stat: "S", tty: "??", command, ...over });
 const ROWS = { supported: true, rows: [ps(169, "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"), ps(394, "/usr/sbin/universalaccessd"), ps(500, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), ps(501, "/Applications/Google Chrome.app/Contents/Helper")] };
 const calls: string[][] = [];

@@ -5,7 +5,7 @@ import type { LsApp, TopMem } from "../src/machine/apps.parse.ts";
 import { protectedReason } from "../src/machine/apps.protect.ts";
 import { extraWorkers, freedBytes, rankApps } from "../src/machine/apps.score.ts";
 import type { PsRow } from "../src/machine/process.scan.ts";
-import { BYTES_PER_WORKER } from "../src/policy/worker.governor.ts";
+import { BYTES_PER_WORKER, WORKERS_MAX } from "../src/policy/worker.governor.ts";
 
 // test-only: every app, process and number below is made up; nothing is read from or signalled on this computer.
 const NOW = 1_800_000_000_000;
@@ -14,7 +14,7 @@ const MIN = 60_000;
 const app = (pid: number, name: string, over: Partial<LsApp> = {}): LsApp => ({ asn: `0x0-0x${pid.toString(16)}`, name, bundleId: `com.test.${name.toLowerCase().replace(/\W/g, "")}`, bundlePath: `/Applications/${name}.app`, execPath: `/Applications/${name}.app/Contents/MacOS/${name}`, pid, type: "Foreground", ...over });
 const row = (pid: number, ppid: number, command: string, over: Partial<PsRow> = {}): PsRow => ({ pid, ppid, uid: 501, ageSec: 36_000, rssKb: 1000, cpu: 0, stat: "S", tty: "??", command, ...over });
 const mem = (gb: number, cmprs = 0): TopMem => ({ footprintBytes: gb * GB, compressedBytes: cmprs * GB });
-const MACHINE = { availableBytes: 2 * GB, load1: 0.5, cores: 8 };
+const MACHINE = { availableBytes: BYTES_PER_WORKER, load1: 0.5, cores: 8 }; // memory-bound: cap 1
 const CTX = { frontAsn: null, selfPids: [900] };
 const idleFor = (min: number, asn: string): AppActivity => ({ since: NOW - 10 * 3_600_000, last: NOW, lastFront: { [asn]: NOW - min * MIN } });
 
@@ -81,7 +81,7 @@ describe("scoring", () => {
     const out = rankApps(groupApps(apps, rows, m), CTX, act, MACHINE, 1, NOW);
     expect(out.filter((r) => r.suggest).map((r) => r.name)).toEqual(["Xcode", "Slack"]); // Tiny frees <300 MB, Fresh used 5 min ago
     expect(out[0]!.suggest!.why).toBe("Xcode · 2.0 GB · not used for 3 h");
-    expect(out[0]!.suggest!.extraWorkers).toBe(1);
+    expect(out[0]!.suggest!.extraWorkers).toBe(WORKERS_MAX - 1); // 2 GB more lifts the cap from 1 to the hard maximum
     expect(out.find((r) => r.name === "Remote Desktop Viewer")).toMatchObject({ protected: "remote access to this Mac", suggest: null });
   });
   test("no sampling yet, or the app younger than the idle window: nothing is suggested", () => {
