@@ -24,6 +24,7 @@ export function Segmented<T extends string>({ name, label, value, options, onCha
 const TYPE_HELP = {
   schedule: "Runs at set times until it expires or reaches its max runs.",
   loop: "Runs again and again with a short gap, until the check command passes or a limit stops it.",
+  telegram: "Sends a fixed text to your paired Telegram at set times; no agent runs.",
 } as const;
 
 /** The plain-English summary and the next three run times, or the reason there are none. */

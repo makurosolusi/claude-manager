@@ -8,7 +8,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { fmtNext, kindLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, jobSubject, kindLabel, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 
 const ITEM = "flex min-h-11 w-full items-center px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
@@ -27,7 +27,7 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
       trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`More actions for job ${j.id}`} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
       <div role="menu" className="flex w-48 flex-col py-1">
         <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>Runs and details</a>
-        {canWrite && j.status !== "done" && item("edit", "Edit")}
+        {canWrite && j.status !== "done" && j.type !== "telegram" && item("edit", "Edit")}
         {canWrite && j.status === "active" && item("run", "Run now")}
         {canWrite && j.status === "active" && item("pause", "Pause")}
         {canWrite && j.status === "paused" && item("resume", "Resume")}
@@ -59,9 +59,9 @@ export function jobColumns(canWrite: boolean, onAct: (a: JobAction, j: JobView) 
   return [
     { id: "job", header: "Job", primary: true, fill: true, hideable: false, cell: (j) => (
       <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
-        <AgentAvatar role={j.agent} size={28} decorative />
+        <AgentAvatar role={j.agent || j.type} size={28} decorative />
         <span className="flex min-w-0 flex-col">
-          <span className="flex items-center gap-1.5 truncate font-medium">{j.agent}{j.id === highlight && <ToneBadge tone="success">New</ToneBadge>}</span>
+          <span className="flex items-center gap-1.5 truncate font-medium">{jobSubject(j)}{j.id === highlight && <ToneBadge tone="success">New</ToneBadge>}</span>
           <span className="truncate text-xs text-muted-foreground" title={j.brief}>{kindLabel(j)}</span>
         </span>
       </span>

@@ -9,13 +9,14 @@ import type { ToneKey } from "./color.tokens.ts";
 
 export const JOBS_PATH = "/api/jobs";
 export type { JobRun, JobView };
+export { jobSubject } from "../../jobs/job.types.ts";
 
 export const fetchJobs = (before?: number) => getJson<JobListResponse>(JOBS_PATH, { before });
 export const fetchJobRuns = (id: string, before?: number) => getJson<JobRunsResponse>(`${JOBS_PATH}/${id}/runs`, { before });
 /** One write to /api/jobs; the store has no etag, so If-Match is the wildcard the header check needs. */
 export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
 
-export const TYPE_LABEL: Record<JobType, string> = { schedule: "Schedule", loop: "Loop" };
+export const TYPE_LABEL: Record<JobType, string> = { schedule: "Schedule", loop: "Loop", telegram: "Telegram" };
 
 /** The job's state in words and a tone; a manager's new job says it waits for the owner. */
 export function statusOf(j: JobView): { text: string; tone: ToneKey } {

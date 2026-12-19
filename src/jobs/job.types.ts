@@ -1,4 +1,5 @@
-export const JOB_TYPES = ["schedule", "loop"] as const;
+/** `telegram`: on its schedule the host sends `brief` (the text) to the owner's paired Telegram; no agent, no model. */
+export const JOB_TYPES = ["schedule", "loop", "telegram"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 export const JOB_STATUSES = ["active", "paused", "done", "expired", "deleted"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -16,9 +17,11 @@ export interface JobCaps { maxRuns: number; maxRuntimeMin: number; usdPerDay: nu
 export interface Job {
   id: string; // "j<n>"
   type: JobType;
+  /** Empty for a telegram job. */
   agent: string;
   project: string;
   division?: string;
+  /** The agent's brief, or the text a telegram job sends. */
   brief: string;
   schedule?: JobSchedule;
   loop?: JobLoop;
@@ -58,6 +61,11 @@ export interface JobRun {
 }
 
 export interface JobPage { items: Job[]; next?: number }
+
+const SUBJECT_CHARS = 40;
+/** What a job runs, for lists: its agent, or a telegram job's text, quoted and clipped. */
+export const jobSubject = (j: Pick<Job, "type" | "agent" | "brief">, max = SUBJECT_CHARS): string =>
+  j.type === "telegram" ? JSON.stringify(j.brief.length > max ? `${j.brief.slice(0, max - 1)}…` : j.brief) : j.agent;
 
 /** A job of the older kind (made before manager jobs started at once) still paused for the owner's OK. */
 export const isWaitingForOk = (j: Job): boolean =>
