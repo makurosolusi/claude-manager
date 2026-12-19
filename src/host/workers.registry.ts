@@ -1,4 +1,4 @@
-import { readBeats, workerHealth } from "../policy/heartbeat.ts";
+import { closeBeats, readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { isUnsafeCall } from "./crash.recovery.ts";
@@ -56,6 +56,7 @@ export class WorkerRegistry {
   private readonly transcriptOf: (agentId: string) => string | null;
   private readonly file: WorkersFileSync;
   private readonly running: RunningFileSync;
+  private readonly beatClosed = new Set<string>(); // agent ids whose beat already says stop
 
   constructor(o: WorkerRegistryOptions) {
     if (!SAFE_ID.test(o.managerId)) throw new Error(`workers: invalid manager id ${JSON.stringify(o.managerId)}`);
@@ -229,6 +230,28 @@ export class WorkerRegistry {
       if (!canResume(v) || !SAFE_ID.test(v.taskId) || this.lookup(v.taskId)) continue;
       this.recs.set(v.taskId, carriedRec(v, b, this.o.now()));
     }
+    this.closeBeats();
+  }
+
+  /**
+   * Writes a stop beat for every worker the host has as ended, so its heartbeat stops reading as stalled or running (the
+   * dashboard counts workers from beats). `recheck` also redoes the ones done before (a late tool beat can overwrite it).
+   * A failed write is logged, not thrown: it must not break the event stream.
+   */
+  closeBeats(recheck = false): void {
+    const ids: string[] = [];
+    for (const r of this.recs.values()) {
+      if (!r.agentId) continue;
+      if (!FINAL.has(r.status)) this.beatClosed.delete(r.agentId);
+      else if (recheck || !this.beatClosed.has(r.agentId)) ids.push(r.agentId);
+    }
+    if (!ids.length || !validBeatId(this.o.managerId)) return;
+    try {
+      closeBeats(this.o.managerId, ids);
+      for (const id of ids) this.beatClosed.add(id);
+    } catch (err) {
+      this.o.log(`workers of manager ${this.o.managerId}: closing the heartbeats of ended workers failed: ${msg(err)}`);
+    }
   }
 
   /** Takes over `prev`'s (the manager's previous child) resumable workers nobody resumed yet. */
@@ -284,6 +307,7 @@ export class WorkerRegistry {
 
   /** Writes the workers file (unsafe ids, `stopping` agent ids to drain) when it changed; `op` names the cause, for the error. */
   private sync(op: string): void {
+    this.closeBeats();
     const stopping = [...this.recs.values()].filter((r) => r.status === "stopping" && (r.agentId ?? r.taskId));
     try {
       this.file.sync(this.unsafeIds(), stopping.map((r) => ({ id: (r.agentId ?? r.taskId)!, stopTo: r.stopTo })));
