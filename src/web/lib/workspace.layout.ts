@@ -20,9 +20,11 @@ export const DOCK_CARDS_KEY = "cm-workspace-dock-cards";
 export const DOCK_ID = "chat-dock";
 /** DOM id of the overlay Work board. */
 export const WORK_BOARD_ID = "work-board";
-/** The dock's cards, top to bottom. */
+/** The Overview's widgets (the dock's cards), top to bottom: the registry a new widget joins. */
 export const DOCK_CARD_IDS = ["team", "running", "session", "work", "files"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
+/** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
+export const DOCK_CARD_TITLES: Record<DockCardId, string> = { team: "Team", running: "Running", session: "Session", work: "Work", files: "Files" };
 
 /** True when the chat area (px) is wide enough to put the dock beside the chat. */
 export const dockFits = (areaWidth: number) => areaWidth >= DOCK_MIN_AREA;
