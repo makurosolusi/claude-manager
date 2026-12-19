@@ -21,7 +21,7 @@ export const NOTES_PAGE_MAX = 200;
 /** Longest note text the Summarise verb returns for the manager. */
 export const NOTE_SUMMARY_MAX = 8000;
 
-/** What the list and search return; the body is not part of it. Times are ISO strings. */
+/** What the list and search return; the body is not, only its start as `excerpt`. Times are ISO strings. */
 export interface NoteMeta {
   id: string;
   project: string;
@@ -33,9 +33,11 @@ export interface NoteMeta {
   template: NoteTemplate;
   created: string;
   updated: string;
-  /** Who wrote it and who changed it last (see notes.author.ts); absent on notes from before authors, shown as "Unknown". */
+  /** Who wrote it and who changed it last (see notes.author.ts); absent on notes from before authors (the list then shows no author). */
   createdBy?: string;
   updatedBy?: string;
+  /** The first characters of the body (list rows only; absent when the body is empty): the row preview and the title fallback. */
+  excerpt?: string;
 }
 export interface Note extends NoteMeta {
   body: string;

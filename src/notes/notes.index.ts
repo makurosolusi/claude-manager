@@ -119,10 +119,12 @@ export function rebuild(ix: NotesIndex, log?: (line: string) => void): number {
 const ftsQuery = (q: string): string => (q.match(/[\p{L}\p{N}_]+/gu) ?? []).map((w) => `"${w}"*`).join(" ");
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-const COLS = "n.id, n.project, n.path, n.title, n.tags, n.pinned, n.template, n.created, n.updated, n.created_by, n.updated_by";
-type Row = Omit<NoteMeta, "tags" | "pinned" | "createdBy" | "updatedBy"> & { tags: string; pinned: number; created_by: string | null; updated_by: string | null };
-const metaOf = ({ created_by, updated_by, ...r }: Row): NoteMeta => ({
-  ...r, tags: r.tags ? r.tags.split(" ") : [], pinned: r.pinned === 1, ...(created_by ? { createdBy: created_by } : {}), ...(updated_by ? { updatedBy: updated_by } : {}),
+/** The body characters a list row carries as `excerpt` (the preview and the first-line title fallback). */
+export const NOTE_EXCERPT_CHARS = 200;
+const COLS = `n.id, n.project, n.path, n.title, n.tags, n.pinned, n.template, n.created, n.updated, n.created_by, n.updated_by, substr(n.body, 1, ${NOTE_EXCERPT_CHARS}) AS excerpt`;
+type Row = Omit<NoteMeta, "tags" | "pinned" | "createdBy" | "updatedBy" | "excerpt"> & { excerpt: string; tags: string; pinned: number; created_by: string | null; updated_by: string | null };
+const metaOf = ({ created_by, updated_by, excerpt, ...r }: Row): NoteMeta => ({
+  ...r, ...(excerpt ? { excerpt } : {}), tags: r.tags ? r.tags.split(" ") : [], pinned: r.pinned === 1, ...(created_by ? { createdBy: created_by } : {}), ...(updated_by ? { updatedBy: updated_by } : {}),
 });
 
 /** The SQL of a quick author filter on createdBy (notes.author.ts `authorKind`). */

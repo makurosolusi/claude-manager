@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { NoteMeta } from "../src/notes/notes.types.ts";
+import { isNewNoteKey } from "../src/web/components/notes.float.tsx";
+import { NotesList } from "../src/web/components/notes.list.tsx";
+import { SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { clampRect, defaultRect, inOwnKeys, isNotesShortcut, MIN_H, MIN_W, moveRect, noteQuoteText, NOTES_PANEL_EVENT, openNotesPanel, PREF_KEY, readPref, resizeRect, writePref, type PanelRequest } from "../src/web/lib/notes.float.ts";
 import { sortNotes } from "../src/web/lib/notes.view.ts";
 import { valueLabel } from "../src/web/lib/settings.registry.ts";
@@ -110,5 +116,57 @@ describe("settings choice labels", () => {
     expect(valueLabel("nameStyle", "en")).toBe("English (default)");
     expect(valueLabel("nameStyle", "id")).toBe("Indonesian");
     expect(valueLabel("terminalInput", "loopback")).toBe("loopback");
+  });
+});
+
+describe("the Notes panel list (T-563)", () => {
+  const NOW = Date.parse("2026-12-19T12:00:00Z");
+  const noop = () => undefined;
+  const meta = (id: string, o: Partial<NoteMeta> = {}): NoteMeta => ({ id, project: "_global", path: `${id}.md`, title: `Note ${id}`, tags: [], pinned: false, template: "none", created: "2026-12-01T08:00:00Z", updated: "2026-12-01T08:00:00Z", ...o });
+  const render = (items: NoteMeta[], o: Partial<Parameters<typeof NotesList>[0]> = {}) => renderToStaticMarkup(createElement(NotesList, {
+    items, total: items.length, loading: false, error: null, selectedId: null, query: "", tag: null, now: NOW, onQuery: noop, onTag: noop, onOpen: noop, empty: "None.", ...o,
+  }));
+  test("pinned first, then Today and Earlier sections, with a 2-line preview", () => {
+    const out = render([meta("old"), meta("pin", { pinned: true }), meta("new", { updated: new Date(NOW).toISOString(), excerpt: "the body text" })]);
+    const at = (s: string) => out.indexOf(s);
+    expect(at('aria-label="Pinned"')).toBeLessThan(at('aria-label="Today"'));
+    expect(at('aria-label="Today"')).toBeLessThan(at('aria-label="Earlier"'));
+    expect(out).toMatch(/class="line-clamp-2[^"]*">the body text</);
+    expect(out).not.toContain(">Created "); // one visible time; Created is only in its tooltip
+    expect(out).toContain("\nCreated ");
+  });
+  test("long lists stop at 20 with Show more", () => {
+    const out = render(Array.from({ length: 23 }, (_, i) => meta(`n${String(i).padStart(2, "0")}`)));
+    expect(out.match(/<li /g)).toHaveLength(SHOW_MORE_PANEL);
+    expect(out).toContain("Show more (3 left)");
+  });
+  test("rows carry Pin, Copy link and Move to trash only when actions are given; touch screens always see them", () => {
+    const actions = { onPin: noop, onCopy: noop, onTrash: noop };
+    const out = render([meta("a", { pinned: true })], { actions });
+    for (const l of ["Unpin", "Copy link", "Move to trash"]) expect(out).toContain(`aria-label="${l}"`);
+    expect(out).toContain('aria-label="Actions for Note a"');
+    expect(out).toContain("[@media(hover:none)]:opacity-100");
+    expect(out).toContain("sm:group-focus-within:opacity-100");
+    expect(render([meta("a")])).not.toContain("Copy link");
+  });
+  test("tags read as filters: a Filter label, the active one pressed with an ×", () => {
+    const out = render([meta("a", { tags: ["work", "home"] })], { tag: "work" });
+    expect(out).toContain('aria-label="Filter by tag"');
+    expect(out).toContain(">Filter:</span>");
+    expect(out).toMatch(/aria-pressed="true"[^>]*title="Clear the #work filter"[^>]*>#work<svg/);
+    expect(out).toMatch(/aria-pressed="false"[^>]*>#home<\/button>/);
+  });
+  test("an empty list is an empty state with its action; the toolbar sits in the search row", () => {
+    const out = render([], { empty: { title: "No notes yet", line: "Jot things down.", action: { label: "New note", onClick: noop } }, toolbar: createElement("button", { id: "tb" }, "New note") });
+    expect(out).toContain('aria-label="No notes yet"');
+    expect(out).toContain("Jot things down.");
+    expect(out.indexOf('aria-label="Search notes"')).toBeLessThan(out.indexOf('id="tb"'));
+  });
+  test("N starts a note only without modifiers", () => {
+    const k = (key: string, o: Partial<KeyboardEvent> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
+    expect(isNewNoteKey(k("n"))).toBe(true);
+    expect(isNewNoteKey(k("N", { shiftKey: true }))).toBe(false);
+    expect(isNewNoteKey(k("n", { metaKey: true }))).toBe(false);
+    expect(isNewNoteKey(k("m"))).toBe(false);
   });
 });

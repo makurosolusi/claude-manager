@@ -7,7 +7,12 @@ import { readFileSync } from "node:fs";
 // which never sees a key typed on <body>. Same after clicking a list row. A fix listens for Escape on the document while the
 // panel is open (or puts focus back on the panel after the view switch).
 
-const SRC = readFileSync(new URL("../src/web/components/notes.float.tsx", import.meta.url), "utf8");
+// T-563: Notes now uses the shared FloatPanel frame, whose Esc listener lives in workspace.float.shell.tsx.
+const SRC = readFileSync(new URL("../src/web/components/workspace.float.shell.tsx", import.meta.url), "utf8");
+
+test("the Notes panel is the shared FloatPanel frame", () => {
+  expect(readFileSync(new URL("../src/web/components/notes.float.tsx", import.meta.url), "utf8")).toMatch(/<FloatPanel\b/);
+});
 
 describe("Notes panel: Esc closes it even when focus fell to the page", () => {
   test("Escape is handled at document level, not only by the panel element", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { NOTE_TEMPLATES } from "../src/notes/notes.types.ts";
 import { templateBody } from "../src/notes/notes.templates.ts";
-import { actionItems, ago, parseTags, projectOf, scopeOf, sortNotes, tagCounts, TEMPLATE_CHOICES } from "../src/web/lib/notes.view.ts";
+import { actionItems, ago, EMPTY_NOTE, groupNotes, parseTags, previewOf, projectOf, scopeOf, sortNotes, tagCounts, TEMPLATE_CHOICES, timesTitle, titleOf } from "../src/web/lib/notes.view.ts";
 import { cwdFor } from "../src/web/pages/notes.page.tsx";
 import { activeChat } from "../src/web/lib/notes.actions.use.ts";
 
@@ -34,6 +34,34 @@ describe("dates", () => {
     expect(ago2("2026-12-18T09:00:00Z")).toBe("3 h ago");
     expect(ago2("2026-12-17T08:00:00Z")).toBe("Yesterday");
     expect(ago2("not a date")).toBe("");
+  });
+});
+
+describe("row title, preview and sections", () => {
+  test("a note without its own title is named by its first line; one with no text says Empty note", () => {
+    expect(titleOf({ title: "Sprint", excerpt: "body" })).toBe("Sprint");
+    expect(titleOf({ title: "Untitled note", excerpt: "\n## **Call** the [bank](https://x.y)\nthen pay" })).toBe("Call the bank");
+    expect(titleOf({ title: "  ", excerpt: "- [ ] buy milk" })).toBe("buy milk");
+    expect(titleOf({ title: "Untitled note" })).toBe(EMPTY_NOTE);
+    expect(titleOf({ title: "", excerpt: "---\n\n" })).toBe(EMPTY_NOTE);
+  });
+  test("the preview is the plain text after the title, headings left out", () => {
+    expect(previewOf({ title: "Meeting", excerpt: "## Attendees\n\n- Ana and `Bo`\n## Agenda\n1. ship it" })).toBe("Ana and Bo ship it");
+    expect(previewOf({ title: "Untitled note", excerpt: "First line\nsecond *line*" })).toBe("second line");
+    expect(previewOf({ title: "Meeting", excerpt: templateBody("meeting") })).toBe("");
+    expect(previewOf({ title: "x" })).toBe("");
+  });
+  test("one relative time; both full times in its tooltip", () => {
+    const t = timesTitle({ created: "2026-12-10T08:00:00Z", updated: "2026-12-18T11:00:00Z" });
+    expect(t).toStartWith("Updated ");
+    expect(t).toContain("\nCreated ");
+  });
+  test("Pinned, Today, This week, Earlier; empty sections are left out", () => {
+    const local = new Date(NOW);
+    const at = (daysBack: number, h: number) => new Date(local.getFullYear(), local.getMonth(), local.getDate() - daysBack, h).toISOString();
+    const g = groupNotes([n("old", false, at(30, 9)), n("week", false, at(3, 9)), n("pin", true, at(40, 9)), n("today", false, at(0, 0)), n("today2", false, at(0, 1))], NOW);
+    expect(g.map((s) => [s.group, s.items.map((x) => x.id)])).toEqual([["Pinned", ["pin"]], ["Today", ["today2", "today"]], ["This week", ["week"]], ["Earlier", ["old"]]]);
+    expect(groupNotes([n("a", false, at(0, 1))], NOW).map((s) => s.group)).toEqual(["Today"]);
   });
 });
 

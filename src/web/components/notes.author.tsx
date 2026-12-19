@@ -31,8 +31,12 @@ export function useManagerNames(): ManagerNameOf {
 
 const ICON = { me: User, managers: Bot, workers: Users } as const;
 
-/** One author as a small chip: an icon for the kind and the name ("You", "parrot", "coder of parrot", "Phone (device)", "Unknown"). */
+/**
+ * One author as a small chip: an icon for the kind and the name ("You", "parrot", "coder of parrot", "Phone (device)").
+ * Nothing for a note from before authors were kept: "Unknown" on every old note says nothing (most are the owner's own).
+ */
 export function AuthorChip({ author, nameOf, className }: { author: string | undefined; nameOf: ManagerNameOf; className?: string }) {
+  if (!author) return null;
   const kind = authorKind(author);
   const Icon = kind ? (kind === "me" && author && actorOf(author).startsWith("device:") ? Laptop : ICON[kind]) : UserRound;
   const name = authorName(author, nameOf);

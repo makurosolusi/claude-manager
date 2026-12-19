@@ -67,6 +67,10 @@ describe("notes routes", () => {
     expect((await send(mod, "POST", `/api/notes/${a.note.id}/pin`, {})).status).toBe(400);
     const list = async (q: string) => ((await (await get(mod, `/api/notes?${q}`)).json()) as { items: { title: string }[]; total: number });
     expect((await list("pinned=true")).items.map((i) => i.title)).toEqual(["Alpha"]);
+    // The list keeps its fields and adds the start of the body as `excerpt` (T-563); the full body stays out.
+    const row = (await list("pinned=true")).items[0] as Record<string, unknown>;
+    expect(row).toMatchObject({ id: a.note.id, title: "Alpha", pinned: true, tags: ["home", "x"], excerpt: "searchable words" });
+    expect(row).not.toHaveProperty("body");
     expect((await list("tag=home")).total).toBe(1);
     expect((await list("q=searchable")).total).toBe(1);
     expect((await list("limit=1")).items).toHaveLength(1);
