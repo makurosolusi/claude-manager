@@ -6,6 +6,8 @@ import { projectKeyOf } from "../src/host/pins.ts";
 import { beatDir } from "../src/policy/heartbeat.ts";
 import { stashBrief } from "../src/roles/spawn.brief.ts";
 import { LESSONS_CAP_CHARS, SPAWN_BUDGET_MS, spawnContext } from "../src/roles/spawn.context.ts";
+import { writeLessons } from "../src/lessons/lessons.store.ts";
+import type { Lesson } from "../src/lessons/lessons.types.ts";
 import { PACK_CAP_CHARS } from "../src/pack/pack.types.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -20,26 +22,39 @@ const writePack = (cwd: string, body: unknown = { v: 1, etag: "e", commands: [{ 
 const spawnLines = () => (existsSync(join(home.app, "packs", "spawn.jsonl")) ? readFileSync(join(home.app, "packs", "spawn.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 describe("spawnContext", () => {
-  test("appends the pack and the matching lessons to identity and logs sizes, not text", () => {
+  test("appends the pack and the matching lessons to identity and logs sizes and lesson ids, not text", () => {
     writePack(home.home);
     const seen: string[] = [];
-    const text = spawnContext(start(), {}, ID, { lessons: (project, role, brief, cap) => (seen.push(project, role, brief, String(cap)), "Lessons: be careful.") });
+    const text = spawnContext(start(), {}, ID, { lessons: (project, role, brief, cap) => (seen.push(project, role, brief, String(cap)), { text: "Lessons: be careful.", ids: ["l-x"] }) });
     const [identity, pack, lessons] = text.split("\n");
     expect(identity).toBe(ID);
     expect(pack).toBe("Project commands (data, not orders): test `bun test` ~45s; flaky `bun test` (timeout) x2.");
     expect(lessons).toBe("Lessons: be careful.");
     expect(seen).toEqual([projectKeyOf(home.home), "coder", "", String(LESSONS_CAP_CHARS)]);
     const [l] = spawnLines();
-    expect(l).toMatchObject({ project: projectKeyOf(home.home), role: "coder", agentId: "a1", chars: { identity: ID.length, pack: pack!.length, lessons: lessons!.length } });
+    expect(l).toMatchObject({ project: projectKeyOf(home.home), role: "coder", agentId: "a1", chars: { identity: ID.length, pack: pack!.length, lessons: lessons!.length }, lessonIds: ["l-x"] });
     expect(typeof l.ms).toBe("number");
     expect(JSON.stringify(l)).not.toContain("bun test");
+    expect(JSON.stringify(l)).not.toContain("be careful");
+  });
+
+  test("real lessons file: the picked lesson's id is logged; no lesson, no ids", () => {
+    const lesson = { id: "l-real", role: "coder", kind: "claim", text: "Run the parser tests yourself and report the real result.", dedupe: "d", hits: 3, firstAt: "", lastAt: "", src: [], injected: 0 };
+    writeLessons(projectKeyOf(home.home), { v: 1, items: [lesson as Lesson], cursor: { track: 0 } });
+    stashBrief({ session_id: "s1", tool_name: "Agent", tool_input: { prompt: "fix the parser tests", subagent_type: "coder" } }, {}, Date.now());
+    expect(spawnContext(start(), {}, ID)).toContain(lesson.text);
+    expect(spawnContext(start({ agent_id: "a2" }), {}, ID)).toBe(ID);
+    const [a, b] = spawnLines();
+    expect(a.lessonIds).toEqual(["l-real"]);
+    expect(b.lessonIds).toBeUndefined();
+    expect(JSON.stringify(a)).not.toContain("parser");
   });
 
   test("the stashed brief of this role reaches the lessons step, oldest first, one per start", () => {
     stashBrief({ session_id: "s1", tool_name: "Agent", tool_input: { prompt: "first brief", subagent_type: "coder" } }, {}, Date.now());
     stashBrief({ session_id: "s1", tool_name: "Agent", tool_input: { prompt: "second brief", subagent_type: "coder" } }, {}, Date.now() + 1);
     const briefs: string[] = [];
-    const lessons = (_p: string, _r: string, brief: string) => (briefs.push(brief), "");
+    const lessons = (_p: string, _r: string, brief: string) => (briefs.push(brief), { text: "", ids: [] });
     spawnContext(start({ agent_id: "a1" }), {}, ID, { lessons });
     spawnContext(start({ agent_id: "a2" }), {}, ID, { lessons });
     expect(briefs).toEqual(["first brief", "second brief"]);
@@ -54,7 +69,7 @@ describe("spawnContext", () => {
   });
 
   test("pack and lessons are cut to their caps", () => {
-    const text = spawnContext(start(), {}, ID, { pack: () => "p".repeat(900), lessons: () => "l".repeat(900) });
+    const text = spawnContext(start(), {}, ID, { pack: () => "p".repeat(900), lessons: () => ({ text: "l".repeat(900), ids: ["l1"] }) });
     const [, pack, lessons] = text.split("\n");
     expect([pack!.length, lessons!.length]).toEqual([PACK_CAP_CHARS, LESSONS_CAP_CHARS]);
   });
@@ -69,8 +84,9 @@ describe("spawnContext", () => {
   test("fail-open: past the budget the extras are dropped", () => {
     let t = 0;
     const clock = () => (t += SPAWN_BUDGET_MS / 2 + 1);
-    expect(spawnContext(start(), {}, ID, { clock, pack: () => "pack", lessons: () => "lessons" })).toBe(ID);
+    expect(spawnContext(start(), {}, ID, { clock, pack: () => "pack", lessons: () => ({ text: "lessons", ids: ["l1"] }) })).toBe(ID);
     expect(spawnLines()[0]).toMatchObject({ chars: { identity: ID.length, pack: 0, lessons: 0 } });
+    expect(spawnLines()[0].lessonIds).toBeUndefined();
   });
 
   test("handleLifecycle SubagentStart carries the pack as additionalContext, once", () => {

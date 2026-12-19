@@ -1,10 +1,10 @@
 import { appendFileSync, closeSync, constants, mkdirSync, openSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { beatDir, beatKey, validBeatId } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
-import { lessonsBlock } from "../lessons/lessons.inject.ts";
+import { lessonsPicked } from "../lessons/lessons.inject.ts";
 import { readLessons } from "../lessons/lessons.store.ts";
 import { packBlock } from "../pack/pack.inject.ts";
 import { PACK_CAP_CHARS } from "../pack/pack.types.ts";
@@ -24,11 +24,11 @@ const LOG_MAX_BYTES = 1024 * 1024;
 export interface SpawnDeps {
   clock?: () => number;
   pack?: (file: string, cap: number) => string;
-  lessons?: (project: string, role: string, brief: string, cap: number) => string;
+  lessons?: (project: string, role: string, brief: string, cap: number) => { text: string; ids: string[] };
 }
 
-/** The lessons of this project that fit the brief, within `cap` chars. */
-const lessonsSection = (project: string, role: string, brief: string, cap: number): string => lessonsBlock(readLessons(project), role, brief, cap);
+/** The lessons of this project that fit the brief, within `cap` chars, and their ids. */
+const lessonsSection = (project: string, role: string, brief: string, cap: number) => lessonsPicked(readLessons(project), role, brief, cap);
 
 /** Creates the per-agent marker; false when this agent already started (a second SubagentStart adds nothing). */
 function claimFirstStart(key: string, agentId: string): boolean {
@@ -50,12 +50,14 @@ function claimFirstStart(key: string, agentId: string): boolean {
   }
 }
 
-/** One line per spawn to `<appDir>/packs/spawn.jsonl` (sizes only, no text); rolled once at LOG_MAX_BYTES. */
+/** `<appDir>/packs/spawn.jsonl`; the previous one is `<path>.1`. */
+export const spawnLogPath = (): string => join(appDir(), "packs", "spawn.jsonl");
+
+/** One line per spawn to the spawn log (sizes and lesson ids, no text); rolled once at LOG_MAX_BYTES. */
 function logSpawn(line: Record<string, unknown>): void {
-  const dir = join(appDir(), "packs");
-  const path = join(dir, "spawn.jsonl");
+  const path = spawnLogPath();
   assertTestWriteSafe(path);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   try {
     if (statSync(path).size > LOG_MAX_BYTES) renameSync(path, `${path}.1`);
   } catch (err) {
@@ -74,6 +76,7 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
   const role = typeof input.agent_type === "string" ? input.agent_type : "";
   let pack = "";
   let lessons = "";
+  let lessonIds: string[] = [];
   try {
     if (!claimFirstStart(key, agentId)) return identity;
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
@@ -82,11 +85,17 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
     if (project) {
       pack = (deps.pack ?? packBlock)(join(appDir(), "packs", `${project}.json`), PACK_CAP_CHARS).slice(0, PACK_CAP_CHARS);
       const brief = over() ? "" : popBrief(key, role) ?? "";
-      lessons = over() ? "" : (deps.lessons ?? lessonsSection)(project, role, brief, LESSONS_CAP_CHARS).slice(0, LESSONS_CAP_CHARS);
+      const picked = over() ? { text: "", ids: [] } : (deps.lessons ?? lessonsSection)(project, role, brief, LESSONS_CAP_CHARS);
+      lessons = picked.text.slice(0, LESSONS_CAP_CHARS);
+      lessonIds = lessons ? picked.ids : [];
     }
     const ms = Math.round(clock() - t0);
-    if (over()) pack = lessons = "";
-    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, pack: pack.length, lessons: lessons.length }, ms });
+    if (over()) {
+      pack = lessons = "";
+      lessonIds = [];
+    }
+    // Lesson ids only (never text): the host tick folds them into each lesson's `injected` (lessons.spawn).
+    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, pack: pack.length, lessons: lessons.length }, ...(lessonIds.length ? { lessonIds } : {}), ms });
   } catch (err) {
     process.stderr.write(`claude-manager hook subagent-start: context pack left out (${(err as Error).message.slice(0, 300)})\n`);
     return identity;

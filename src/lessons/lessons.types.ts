@@ -1,7 +1,7 @@
 // Shapes of the per-role, per-project lessons memory (`<appDir>/lessons/<projectKey>.json`). Types and constants only.
 
-/** `claim` = a report contradicted by the transcript or a failing manager check; `loop` is reserved for R3 episodes. */
-export type LessonKind = "claim" | "loop" | "owner";
+/** `claim` = a report contradicted by the transcript or a failing manager check; `loop` and `watch` = watchdog episodes. */
+export type LessonKind = "claim" | "loop" | "watch" | "owner";
 
 export interface Lesson {
   id: string;
@@ -18,15 +18,19 @@ export interface Lesson {
   lastAt: string;
   /** What proved it (track line report ids, or `owner`); a source seen twice counts once. */
   src: { type: "track" | "episode" | "owner"; ref: string }[];
+  /** Spawns that got it (folded from spawn.jsonl), and when it was first injected. */
   injected: number;
+  injectedAt?: string;
+  /** Hits seen after `injectedAt`: the mistake came back although the lesson was given. */
+  hitsAfter?: number;
   pinned?: true;
 }
 
 export interface LessonsFile {
   v: 1;
   items: Lesson[];
-  /** Newest track line time (ms) already learned from. */
-  cursor: { track: number };
+  /** Newest track line and spawn log line times (ms) already folded in. */
+  cursor: { track: number; spawn?: number };
 }
 
 export const LESSON_TEXT_MAX = 200;

@@ -1,6 +1,9 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
+import { modelFamily } from "../verify/verify.risk.ts";
+import { readTrack, type TrackLevel, trackLevel } from "../verify/verify.track.ts";
+import type { TrackLine } from "../verify/verify.types.ts";
 
 // Typical worker run time per role, measured from Claude Code's own subagent transcripts
 // (`<config>/projects/<project>/<session>/subagents/agent-*.jsonl` + `.meta.json`). Those exist for every worker of every
@@ -85,6 +88,24 @@ export function hostRoleStats(opts: StatsOpts = {}): RoleStats[] {
   }
   return roleStats(all);
 }
+
+export interface TrackStats { role: string; model: string; level: TrackLevel; acc: number | null; n: number }
+
+/** Report accuracy (`trackLevel`) per role and model family over the verify track, most reports first. */
+export function trackStats(lines: TrackLine[] = readTrack()): TrackStats[] {
+  const pairs = new Map<string, { role: string; model: string }>();
+  for (const t of lines) {
+    const model = modelFamily(t.model);
+    pairs.set(`${t.role}\0${model}`, { role: t.role, model });
+  }
+  return [...pairs.values()]
+    .map((p) => ({ ...p, ...trackLevel(p.role, p.model, lines) }))
+    .filter((s) => s.n > 0)
+    .sort((a, b) => b.n - a.n || a.role.localeCompare(b.role) || a.model.localeCompare(b.model));
+}
+
+/** "coder sonnet: 82% right of 14 reports (high)", or "too few reports" before TRACK_MIN_SAMPLES. */
+export const trackText = (s: TrackStats): string => `${s.role} ${s.model}: ${s.acc === null ? `${s.n} reports, too few to rate` : `${Math.round(s.acc * 100)}% right of ${s.n} reports (${s.level})`}`;
 
 /** "median 3 min, p90 8 min" for one role. */
 export function rangeText(s: RoleStats): string {

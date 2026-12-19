@@ -172,9 +172,14 @@ Also `list`, `shot`, `profiles` and `install`. Only http and https pages open; e
 
 ```bash
 claude-manager workers status [--session <id>] [--json]   # state, idle time and last tool per worker
+claude-manager workers stats [--project <dir>] [--json]   # run time per role, and report accuracy per role and model
 ```
 
 `workers status` is read-only and reads the worker heartbeat files, so it needs no host. Managers with shell may run it. States are `working`, `waiting-shell` (inside a foreground Bash call), `stalled` and `done`. See [Stalled workers](managers.md#stalled-workers).
+
+`workers stats` needs no host either. It prints the median and p90 run time per role over the finished runs of the last 14 days. Below that it shows report accuracy per role and model (opus, sonnet, haiku): the share of its last 50 checked reports with no wrong claim, and the level (`high`, `mid`, `low`) that sets how often its reports are spot-checked. Under 10 reports it says "too few to rate". `--json` prints `{"runs": [...], "track": [...]}`; before this change it printed only the runs array.
+
+Lessons (`claude-manager lessons`) are learned from proven mistakes: wrong claims, loops, and watchdog alerts for overtime, a full test run, re-reading, polling and long commands. Each comes from a fixed template, never from a worker's own text. A lesson counts once per report and can be given to a worker whose brief fits it only after two different reports showed it. A worker gets at most 400 characters of lessons. The spawn log (`~/.claude-manager/packs/spawn.jsonl`) records only the ids of the lessons a worker got. The host adds them to each lesson's `injected` count and first `injectedAt` time. A hit after `injectedAt` adds to `hitsAfter`, so you can tell whether a lesson stopped the mistake.
 
 The hooks that `install` writes into Claude Code settings are internal: `claude-manager hook <name>`. Two groups are new in 2.1.0: `hook subagent-beat` (SubagentStart) and `hook subagent-stop` (SubagentStop). They record worker heartbeats, are installed automatically and are removed by `uninstall`.
 

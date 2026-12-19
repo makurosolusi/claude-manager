@@ -3,8 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runWorkersStats } from "../src/commands/workers.stats.ts";
-import { hostRoleStats, rangeText, roleStats } from "../src/workers/workers.stats.ts";
+import { appendTrack } from "../src/verify/verify.track.ts";
+import type { TrackLine } from "../src/verify/verify.types.ts";
+import { hostRoleStats, rangeText, roleStats, trackStats, trackText } from "../src/workers/workers.stats.ts";
+import { useTempHome } from "./test.home.ts";
 
+useTempHome();
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const MIN = 60_000;
 
@@ -65,7 +69,38 @@ describe("workers stats", () => {
       expect(out).toEqual(["coder: median 3 min, p90 8 min (2 runs)", "reviewer: median 1 min, p90 1 min (1 runs)"]);
       out.length = 0;
       runWorkersStats(["--json", "--project", "/p/app"], { out: (t) => out.push(t), now: NOW, root });
-      expect(JSON.parse(out[0]!)[0]).toMatchObject({ role: "coder", runs: 2 });
+      expect(JSON.parse(out[0]!).runs[0]).toMatchObject({ role: "coder", runs: 2 });
+      expect(JSON.parse(out[0]!).track).toEqual([]);
       expect(roleStats(new Map())).toEqual([]);
+    }));
+});
+
+describe("workers stats: report accuracy", () => {
+  const line = (i: number, role: string, model: string, o: Partial<TrackLine> = {}): TrackLine => ({ at: new Date(NOW + i).toISOString(), role, model, rid: `r-${role}-${model}-${i}`, briefHash: "0", outcome: "ok", source: "claims", ...o });
+
+  test("accuracy per role and model family; too few reports are not rated; status lines do not count", () => {
+    const lines = [
+      ...Array.from({ length: 10 }, (_, i) => line(i, "coder", "claude-sonnet-5-5", { outcome: i < 2 ? "wrong" : "ok" })),
+      line(20, "coder", "claude-opus-5-5"),
+      line(21, "coder", "claude-opus-5-5", { rid: "r-st", source: "status" }),
+      line(22, "writer", "x", { source: "status" }),
+    ];
+    expect(trackStats(lines)).toEqual([
+      { role: "coder", model: "sonnet", level: "mid", acc: 0.8, n: 10 },
+      { role: "coder", model: "opus", level: "new", acc: null, n: 1 },
+    ]);
+    expect(trackText(trackStats(lines)[0]!)).toBe("coder sonnet: 80% right of 10 reports (mid)");
+    expect(trackText(trackStats(lines)[1]!)).toBe("coder opus: 1 reports, too few to rate");
+  });
+
+  test("the CLI prints the accuracy rows from the real track, text and json", () =>
+    withRoot((root) => {
+      for (let i = 0; i < 10; i++) appendTrack(line(i, "coder", "claude-sonnet-5-5"));
+      const out: string[] = [];
+      runWorkersStats([], { out: (t) => out.push(t), now: NOW, root });
+      expect(out.slice(1)).toEqual([expect.stringContaining("Report accuracy"), "  coder sonnet: 100% right of 10 reports (high)"]);
+      out.length = 0;
+      runWorkersStats(["--json"], { out: (t) => out.push(t), now: NOW, root });
+      expect(JSON.parse(out[0]!).track).toEqual([{ role: "coder", model: "sonnet", level: "high", acc: 1, n: 10 }]);
     }));
 });
