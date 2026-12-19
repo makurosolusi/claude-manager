@@ -74,9 +74,9 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   };
   return (
     <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
-      className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm focus-ring">
+      className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5 text-sm focus-ring">
       <p className={cn("text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</p>
-      <a href={href} className="break-words hover:underline focus-ring max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
+      <a href={href} className="[overflow-wrap:anywhere] hover:underline focus-ring max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
       {!readOnly && back === null && (
         <div className="flex flex-wrap gap-2">
           {a.kind === "review" && <>
@@ -152,7 +152,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, inProgress,
       {toasts}
       {signals.length === 0
         ? <p className="text-xs text-muted-foreground">Nothing needs you{inProgress > 0 ? ` · ${inProgress} in progress` : ""}</p>
-        : <ul className="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
+        : <ul className="grid gap-2 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3">
             {shown.map((a) => a.kind === "inbox"
               ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
               : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}
