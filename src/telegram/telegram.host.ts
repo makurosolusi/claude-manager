@@ -330,6 +330,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
       milestones.dispose();
       relay.dispose();
       await stopLoops().catch((err: unknown) => d.log(`telegram: stopping failed: ${msg(err)}`));
+      svc.history?.close();
     },
   };
 }
