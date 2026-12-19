@@ -79,7 +79,7 @@ function PeerText({ file, head }: { file: PeerFileView; head: string }) {
   };
   return (
     <details className="rounded-md border px-2 py-1 text-sm" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) open(); }}>
-      <summary className="cursor-pointer text-xs text-muted-foreground">{head}</summary>
+      <summary className="cursor-pointer text-xs text-muted-foreground max-sm:flex max-sm:min-h-11 max-sm:items-center">{head}</summary>
       {error ? <p className="text-xs text-tone-danger-fg">{error}</p> : <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{text ?? "Loading…"}</pre>}
     </details>
   );

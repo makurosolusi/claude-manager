@@ -48,7 +48,10 @@ export function managerTitle(db: Database, me: string, threadId: string, title: 
 
 export const heldLine =(n: number): string => `(${n} message${n === 1 ? "" : "s"} waiting for owner review)`;
 
-/** A thread as a manager may read it: the visible messages (only those are marked read) and how many are held back. */
+/**
+ * A thread as a manager may read it: the visible messages (only those are marked read) and how many hidden ones still wait for
+ * the owner. One already decided against (rejected, expired, rate-limited, redirected to another manager) is neither shown nor counted.
+ */
 export function readThreadAsManager(db: Database, id: string, me: string, viewer?: string): { messages: ThreadMessage[]; held: number } {
   const since = reviewSince(db);
   const all = readThread(db, id, me, false);
@@ -56,5 +59,6 @@ export function readThreadAsManager(db: Database, id: string, me: string, viewer
   const mark = db.query("UPDATE messages SET read_at = ? WHERE from_device = ? AND id = ? AND read_at IS NULL");
   const now = Date.now();
   for (const m of messages) if (!m.read) mark.run(now, m.device, m.id);
-  return { messages, held: all.length - messages.length };
+  const waiting = (m: ThreadMessage) => { const state = getReview(db, m.device, m.id)?.state; return state === undefined || state === "waiting"; };
+  return { messages, held: all.filter((m) => !messages.includes(m) && waiting(m)).length };
 }

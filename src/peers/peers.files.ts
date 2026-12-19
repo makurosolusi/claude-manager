@@ -194,6 +194,6 @@ export function pruneFiles(keep: ReadonlySet<string>, dir = appDir(), now = Date
   return n;
 }
 
-/** What a manager is told about a file in a message it is woken for: that it exists, not what it holds. */
-export const attachmentNote = (ref: FileRef): string =>
-  `[attached file "${ref.name}" (${ref.type}, ${ref.size} bytes) from another device; it is not opened for you. Ask the owner if you need it.]`;
+/** What a manager is told about a file in a message it is woken for: that it exists, not what it holds. `foreign`: it came from another device. */
+export const attachmentNote = (ref: FileRef, foreign = true): string =>
+  `[attached file "${ref.name}" (${ref.type}, ${ref.size} bytes)${foreign ? " from another device" : ""}; it is not opened for you. Ask the owner if you need it.]`;

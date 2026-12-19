@@ -46,17 +46,20 @@ describe("a manager's read of a thread", () => {
     expect(readThread(s.dev.db, s.thread, s.me, false).find((x) => x.id === m.id)?.read).toBe(false);
   });
 
-  test("forwarded is visible; rejected stays hidden", async () => {
+  test("forwarded is visible; rejected stays hidden and is not counted as waiting", async () => {
     const s = await setup();
     const a = s.send(FRIEND, "let me in");
     const b = s.send(FRIEND, "turn me away");
+    const c = s.send(FRIEND, "still waiting");
     forward(s.dev.db, FRIEND, a.id);
-    // b arrived before the forward, so it still waits; reject it
     reject(s.dev.db, FRIEND, b.id);
     const out = await s.read();
     expect(out).toContain("let me in");
     expect(out).not.toContain("turn me away");
-    expect(out).toContain(heldLine(1));
+    expect(out).not.toContain("still waiting");
+    expect(out).toContain(heldLine(1)); // c only: the rejected b is decided, not waiting
+    reject(s.dev.db, FRIEND, c.id);
+    expect(await s.read()).not.toContain("waiting for owner review");
   });
 
   test("redirected is visible to the manager it was sent to, not to others or an unknown reader", async () => {

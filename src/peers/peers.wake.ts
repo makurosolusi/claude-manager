@@ -78,7 +78,7 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
       const msg = JSON.parse(row.body) as ChatMsg;
       const label = senderLabel(db, me.deviceId, j.from_device, msg.from.handle, msg.from.human === true);
       const file = fileOf(msg); // the manager is told a file exists, never given it
-      const body = [msg.text ?? "", file ? attachmentNote(file) : ""].filter(Boolean).join("\n");
+      const body = [msg.text ?? "", file ? attachmentNote(file, j.from_device !== me.deviceId) : ""].filter(Boolean).join("\n");
       byThread.set(j.thread_id, [...(byThread.get(j.thread_id) ?? []), { label, text: body, reviewed: j.from_device !== me.deviceId && reviewed(j) }]);
     }
     // A friend's title reaches the manager only once a message of that thread is visible to it (peers.thread.gate.ts).
