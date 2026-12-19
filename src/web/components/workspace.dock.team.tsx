@@ -57,7 +57,7 @@ export function TeamCard(props: TeamProps) {
               <span className="flex min-w-0 flex-col">{lines.map((l) => <span key={l} className="min-w-0 break-words">{l}</span>)}</span>
             </span>
           </summary>
-          <div className="-mx-3 mt-2 border-t"><TeamView {...props} className="w-full" /></div>
+          <div className="-mx-3 mt-2 border-t"><TeamView {...props} botCap={SHOW_MORE_WIDGET} className="w-full" /></div>
         </details>
       )}
       <ShowMore left={left} onMore={more} />

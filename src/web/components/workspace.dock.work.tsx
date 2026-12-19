@@ -95,8 +95,11 @@ function RowList({ label, rows }: { label: string; rows: Row[] }) {
 
 const ID = "dock-work";
 
+/** The Tasks `status` filter each tab's "See all work" link opens. */
+export const WORK_STATUSES: Record<WorkTab, string> = { todo: "todo,review,blocked", doing: "in_progress", done: "done,cancelled" };
+
 /** Work: tabs To do (what needs the owner, then what waits), In progress and Done, a few rows each with "Show more", and a button for the full board. */
-export function WorkBody({ board, onOpenBoard }: { board: Board | null; onOpenBoard: () => void }) {
+export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => void }) {
   const [tab, setTab] = useState<WorkTab>(loadWorkTab);
   const tasksLink = useTasksLink();
   const w = board && workSummary(board);
@@ -127,7 +130,7 @@ export function WorkBody({ board, onOpenBoard }: { board: Board | null; onOpenBo
       <div role="tabpanel" id={`${ID}-panel-${tab}`} aria-labelledby={`${ID}-tab-${tab}`} className="flex min-w-0 flex-col gap-0.5">
         {rows[tab].length ? <RowList key={tab} label={label} rows={rows[tab]} /> : empty[tab]}
       </div>
-      <button type="button" onClick={onOpenBoard} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>See all work</button>
+      <a href={tasksLink({ status: WORK_STATUSES[tab] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>See all work</a>
     </>
   );
 }
