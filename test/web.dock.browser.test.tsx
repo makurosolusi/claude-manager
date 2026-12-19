@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
@@ -50,8 +50,17 @@ describe("Browser widget", () => {
   test("a detected browser with a 200-character folder keeps its text rows bounded", () => {
     const long = "d".repeat(200);
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ starter: { agentType: "claude", cwd: `/work/${long}` } }), now: 61_000, onStopped: () => {} }));
-    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground"[^>]*>Started by claude · d+/);
-    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground tabular-nums" title="Not started here, so it is never closed automatically.">Seen for /);
+    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground tabular-nums" title="Started by claude · d+ · seen 1:00\. Not started here, so it is never closed automatically\.">Started by claude · d+ · seen 1:00</);
+  });
+  test("a detected row matches the compact layout: bounded page-shaped thumbnail, two text lines, Take over and a Stop icon in one row", () => {
+    expect(seenMeta(seen(), 61_000)).toBe("Started outside claude-manager · seen 1:00");
+    const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
+    expect(out).toContain('<li class="@container/brow min-w-0 p-2"><div class="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">');
+    expect(out).toMatch(/style="aspect-ratio:16 \/ 10" class="[^"]*max-h-40 w-32[^"]*self-start[^"]*@max-\[22.5rem\]\/brow:max-h-\[140px\] @max-\[22.5rem\]\/brow:w-full"><div class="relative size-full">/);
+    expect(out).toContain(">Browser</span>");
+    expect(out).toMatch(/<div class="mt-1 flex min-w-0 items-center gap-1.5"><button[^>]*data-size="sm"[^>]*disabled[^>]*>Take over<\/button><button[^>]*data-size="icon-sm"[^>]*title="Stop" aria-label="Stop detected browser \(outside claude-manager\)"/);
+    expect(out).toContain("lucide-square");
+    expect(out).not.toContain("Seen for");
   });
   test("a known starter shows its agent and folder", () => {
     expect(seenStarterText(seen({ starter: { agentType: "claude", cwd: "/work/site" } }))).toBe("claude · site");
@@ -93,7 +102,7 @@ describe("Browser widget", () => {
     expect(err).toContain('role="alert"');
     expect(err).toContain("Try again</button>");
     const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2", kind: "chrome-debug-pipe" })] } });
-    expect(rows.match(/title="Not started here, so it is never closed automatically\."/g)?.length).toBe(2); // once per row, on hover
+    expect(rows.match(/title="[^"]*\. Not started here, so it is never closed automatically\."/g)?.length).toBe(2); // once per row, on hover
     expect(rows.match(/aria-label="Live view of the page"/g)?.length).toBe(1); // only the one with a port
     expect(rows).not.toContain("Show more");
     expect(rows).toContain(">See all</a>");
