@@ -63,6 +63,7 @@ export function openPeersDb(dir = appDir()): Database {
 /** Columns added after the first release. contacts: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer), muted_until; threads: mute and review marks. */
 const ADDED_COLUMNS: readonly [string, readonly [string, string][]][] = [
   ["contacts", [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"], ["muted_until", "INTEGER"]]],
+  ["review_approvals", [["target", "TEXT"]]],
   ["threads", [["muted_until", "INTEGER"], ["approved_at", "INTEGER"], ["rejected_at", "INTEGER"]]],
 ];
 

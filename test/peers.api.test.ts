@@ -270,6 +270,7 @@ describe("friends' messages in review", () => {
   test("forward wakes a local manager once; redirect to another handle wakes that one; a second decision is a conflict", async () => {
     const { otherId } = await linkedPair();
     const me = (await ensureIdentity(mine.dir)).deviceId;
+    peersApiDeps.managers = () => [{ id: "m1", label: "laptop · kambing", project: "app", status: "waiting" }, { id: "m2", label: "laptop · rusa", project: "app", status: "waiting" }];
     arrive(mine.db, otherId, "MSG0000000000001", `${me}/kambing`);
     arrive(mine.db, otherId, "MSG0000000000002", `${me}/kambing`);
     const f = await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000001") }));

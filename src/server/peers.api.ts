@@ -175,7 +175,7 @@ export const peersModule: ApiModule = {
     const verb = ROUTE.exec(trim(pathname))?.[3] ?? reviewVerbOf(pathname);
     const refused = refusePeers(req, port, verb);
     if (refused) return refused;
-    if (verb && isReviewWrite(req.method, pathname)) return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => reviewWrite(ctx, db, verb, obj(checked.body)));
+    if (verb && isReviewWrite(req.method, pathname)) return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => reviewWrite({ ...ctx, managers: peersApiDeps.managers }, db, verb, obj(checked.body)));
     if (!verb || !(PEERS_VERBS as readonly string[]).includes(verb)) return fail(HTTP.notFound, "not found");
     return withPeers(`POST ${PEERS_ROOT}/${verb}`, (ctx, db) => applyPeers(ctx, db, verb, obj(checked.body), peersApiDeps.managers()));
   },

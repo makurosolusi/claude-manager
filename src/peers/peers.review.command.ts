@@ -4,13 +4,15 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listAudit, writeAudit, type AuditEntry } from "./peers.audit.ts";
 import { canonicalId, showId } from "./peers.crypto.ts";
-import { findContact } from "./peers.contacts.ts";
+import type { ChatCtx } from "./peers.chat.types.ts";
+import { findContact, getContact } from "./peers.contacts.ts";
+import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { blockDevice, type RelayStep } from "./peers.link.ts";
 import { expireWaiting, forward, getReview, listReview, messageSettings, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
-import { deliverReviewed } from "./peers.thread.ts";
+import { deliverReviewed, isHuman } from "./peers.thread.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
 // The dashboard's /api/peers/{review,forward,redirect,reject,reject-block,message-settings,audit} call the same functions here, so
@@ -63,14 +65,31 @@ export const parseReviewId = (db: Database, id: string, sep = REF_SEP): ReviewRe
 
 export interface ReviewResult { item: ReviewRow; delivered: boolean; relay?: RelayStep }
 
+/**
+ * A target on this device must be a real manager whose project the sender may reach (not hidden from friends, not denied to it); otherwise
+ * the wake would drop the message after the owner was told it was woken. A redirect to a manager that does not exist is refused too.
+ * A target on another device is not checked here: that device decides.
+ */
+async function checkLocalTarget(ctx: ChatCtx, db: Database, verb: ReviewVerb, from: string, target: string): Promise<void> {
+  const me = await ensureIdentity(ctxDir(ctx));
+  if (deviceOfHandle(target) !== me.deviceId || isHuman(target)) return;
+  const m = (ctx.managers?.() ?? stateManagers()).find((x) => managerHandle(me.deviceId, x.label) === target);
+  if (!m) {
+    if (verb === "redirect") throw new CliError(`${target} is not a manager on this device`, 1, "invalid");
+    return;
+  }
+  if (me.hiddenProjects.includes(m.project) || getContact(db, from)?.perms?.deny?.includes(m.project)) throw new CliError(`${target} is in a project this device may not reach: it would not be woken`, 1, "conflict");
+}
+
 /** Moves one waiting message. Forward and redirect then wake the manager (when it lives here); reject-block also blocks the device on the relay. */
-export async function reviewAct(ctx: PeersCtx, db: Database, verb: ReviewVerb, ref: ReviewRef, to?: string): Promise<ReviewResult> {
+export async function reviewAct(ctx: ChatCtx, db: Database, verb: ReviewVerb, ref: ReviewRef, to?: string): Promise<ReviewResult> {
   const now = Date.now();
   const cur = getReview(db, ref.device, ref.msg);
   if (!cur) throw new CliError(`no message ${showId(ref.device)}/${ref.msg} in the review list`, 1, "not_found");
   if (cur.state !== "waiting") throw new CliError(`${showId(ref.device)}/${ref.msg} was already ${cur.state}`, 1, "conflict");
   const handle = to?.trim() ?? "";
   if (verb === "redirect" && (handle.length > MAX_HANDLE || !/^[^/\s]+\/\S/.test(handle) || /[\x00-\x1f\x7f]/.test(handle))) throw new CliError("redirect needs --to <device>/<manager>", 1, "invalid");
+  if (verb === "forward" || verb === "redirect") await checkLocalTarget(ctx, db, verb, cur.fromDevice, verb === "redirect" ? handle : cur.target);
   const item = verb === "forward" ? forward(db, ref.device, ref.msg, now)
     : verb === "redirect" ? redirect(db, ref.device, ref.msg, handle, now)
     : verb === "reject" ? reject(db, ref.device, ref.msg, now)
@@ -124,7 +143,7 @@ const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r
 const settingsText = (s: MessageSettings): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`;
 
 /** Runs one review verb (owner only: a manager session is refused here and by the policy hook). */
-export async function runReview(verb: string, args: string[], ctx: PeersCtx = {}): Promise<number> {
+export async function runReview(verb: string, args: string[], ctx: ChatCtx = {}): Promise<number> {
   if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict");
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
   const out = (data: unknown, text: string) => console.log(values.json ? JSON.stringify(data) : text);

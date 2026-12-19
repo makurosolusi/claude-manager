@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
 import { messageSettings, type ReviewRow, type ReviewState } from "../peers/peers.review.ts";
-import type { PeersCtx } from "../peers/peers.relay.ts";
+import type { ChatCtx } from "../peers/peers.chat.types.ts";
 import { fail, trim } from "./policy.api.ts";
 
 // The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
@@ -40,7 +40,7 @@ export function reviewRead(db: Database, verb: string, url: URL): Response {
     const raw = url.searchParams.get("before");
     const before = raw === null ? undefined : Number(raw);
     if (before !== undefined && !Number.isSafeInteger(before)) return fail(BAD_REQUEST, "before must be the seq of the last row you saw");
-    return Response.json({ entries: auditPage(db, before) });
+    return Response.json({ untrusted: true, entries: auditPage(db, before) });
   }
   const state = url.searchParams.get("state") ?? "waiting";
   if (!(REVIEW_STATES as readonly string[]).includes(state)) return fail(BAD_REQUEST, `state is one of ${REVIEW_STATES.join(", ")}`);
@@ -48,7 +48,7 @@ export function reviewRead(db: Database, verb: string, url: URL): Response {
   return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(r, names)), settings: messageSettings(db) });
 }
 
-export async function reviewWrite(ctx: PeersCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {
+export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {
   if (verb === "message-settings") return Response.json(changeSettings(db, body));
   const block = verb === "reject-block" || (verb === "reject" && body.block === true);
   const ref = parseReviewId(db, str(body.id)); // a CliError becomes a plain answer in withPeers

@@ -191,7 +191,7 @@ describe("upgrading an older peers database", () => {
     expect(enqueue(db, { from: A, id: "M2", thread: "T1", target: "x/web", perms: null })).toBe("forwarded");
     db.close();
     const again = openPeersDb(dir); // a second open changes nothing
-    expect(cols("review_approvals", again)).toEqual(["thread_id", "device", "at"]);
+    expect(cols("review_approvals", again)).toEqual(["thread_id", "device", "at", "target"]);
     expect(cols("threads", again).filter((n) => n === "approved_at")).toHaveLength(1);
     again.close();
   });
