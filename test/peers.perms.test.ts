@@ -212,7 +212,8 @@ describe("a friend with a grant", () => {
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: true, project: "shop" });
     cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false));
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toEqual({ found: false, device: expect.any(Object) });
-    expect(await wakeFrom(s, "shop")).toEqual(["ms"]);
+    // A friend's message waits for the owner's review before any wake, grant or not (peers.review.ts); the owner's forward wakes it.
+    expect(await wakeFrom(s, "shop")).toEqual([]);
     expect(await wakeFrom(s, "secret")).toEqual([]);
 
     await setHiddenProjects(["shop"], s.A.dev.dir);
