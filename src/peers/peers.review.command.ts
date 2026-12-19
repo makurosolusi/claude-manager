@@ -10,8 +10,9 @@ import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { blockDevice, type RelayStep } from "./peers.link.ts";
-import { expireWaiting, forward, getReview, listReview, messageSettings, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
+import { expireWaiting, forward, getReview, listReview, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
+import { setTalk, settingsView, type SettingsView } from "./peers.settings.ts";
 import { deliverReviewed, isHuman } from "./peers.thread.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
@@ -29,6 +30,8 @@ export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirecte
                                       (owner only) Turn a waiting message away; --block also blocks that device.
   peers messages settings [--talk on|off] [--stop-all on|off] [--expiry-days N]
                                       (owner only) Show or change: managers may talk to friends, stop all manager messages, days a message waits.
+  peers messages settings --talk on|off --device <device> | --manager <device>/<name>
+                                      (owner only) Let one device's managers, or one manager, talk with other managers, or not.
   peers audit [--before <cursor>] [--json]
                                       (owner only) Who let which message through, turned it away or let it expire (ids and codes only); <cursor> is the number at the start of the last row you saw.`;
 
@@ -101,8 +104,23 @@ export async function reviewAct(ctx: ChatCtx, db: Database, verb: ReviewVerb, re
   return { item, delivered: false, relay };
 }
 
+/** Turns manager talk on or off for one device or one manager (`talk` with `device` or `manager`, nothing else), audited as the owner's. */
+function changeTalkOf(db: Database, patch: Record<string, unknown>): SettingsView {
+  const { device, manager, talk } = patch;
+  if ((device === undefined) === (manager === undefined)) throw new CliError("give device or manager, not both", 1, "invalid");
+  const name = device ?? manager;
+  if (typeof name !== "string" || !name.trim()) throw new CliError(`${device === undefined ? "manager" : "device"} must be a name or id`, 1, "invalid");
+  if (typeof talk !== "boolean") throw new CliError("talk must be true or false", 1, "invalid");
+  if (patch.stopAll !== undefined || patch.expiryDays !== undefined) throw new CliError("with a device or manager, only talk can change", 1, "invalid");
+  const changed = setTalk(db, talk, device === undefined ? { manager: name } : { device: name });
+  const at = changed.device ?? deviceOfHandle(changed.manager!);
+  writeAudit(db, { actor: "owner", action: "settings", device: at, detail: `talk-${changed.device ? "device" : "manager"}-${talk ? "on" : "off"}` });
+  return settingsView(db);
+}
+
 /** Changes the message settings; each field is checked, and the change is audited as the owner's. */
-export function changeSettings(db: Database, patch: Record<string, unknown>): MessageSettings {
+export function changeSettings(db: Database, patch: Record<string, unknown>): SettingsView {
+  if (patch.device !== undefined || patch.manager !== undefined) return changeTalkOf(db, patch);
   const next: Partial<MessageSettings> = {};
   for (const k of ["talk", "stopAll"] as const) {
     if (patch[k] === undefined) continue;
@@ -115,9 +133,9 @@ export function changeSettings(db: Database, patch: Record<string, unknown>): Me
     next.expiryDays = d;
   }
   if (!Object.keys(next).length) throw new CliError("give talk, stopAll and/or expiryDays", 1, "invalid");
-  const saved = saveMessageSettings(db, next);
+  saveMessageSettings(db, next);
   writeAudit(db, { actor: "owner", action: "settings", detail: Object.keys(next).sort().join(",") });
-  return saved;
+  return settingsView(db);
 }
 
 /** The list the owner sees: overdue items first become "expired". */
@@ -130,7 +148,7 @@ export const auditPage = (db: Database, before?: number): AuditEntry[] => listAu
 
 const OPTIONS = {
   json: { type: "boolean", default: false }, state: { type: "string" }, to: { type: "string" }, block: { type: "boolean", default: false }, before: { type: "string" },
-  talk: { type: "string" }, "stop-all": { type: "string" }, "expiry-days": { type: "string" },
+  talk: { type: "string" }, "stop-all": { type: "string" }, "expiry-days": { type: "string" }, device: { type: "string" }, manager: { type: "string" },
 } as const;
 const need = (v: string | undefined, what: string): string => v ?? (() => { throw new CliError(`peers: expected ${what}\n${REVIEW_USAGE}`); })();
 const onOff = (v: string | undefined, flag: string): boolean | undefined => {
@@ -140,7 +158,8 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
 };
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
 const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}`;
-const settingsText = (s: MessageSettings): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`;
+const settingsText = (s: SettingsView): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`
+  + `\ndevices whose managers may not talk: ${s.devicesOff.map(showId).join(", ") || "none"}\nmanagers turned off: ${s.managersOff.join(", ") || "none"}`;
 
 /** Runs one review verb (owner only: a manager session is refused here and by the policy hook). */
 export async function runReview(verb: string, args: string[], ctx: ChatCtx = {}): Promise<number> {
@@ -164,9 +183,9 @@ export async function runReview(verb: string, args: string[], ctx: ChatCtx = {})
     }
     if (verb === "messages") {
       if (positionals[0] !== "settings") throw new CliError(`peers messages: expected "settings"\n${REVIEW_USAGE}`);
-      const patch: Record<string, unknown> = { talk: onOff(values.talk, "talk"), stopAll: onOff(values["stop-all"], "stop-all"), expiryDays: values["expiry-days"] === undefined ? undefined : Number(values["expiry-days"]) };
+      const patch: Record<string, unknown> = { talk: onOff(values.talk, "talk"), stopAll: onOff(values["stop-all"], "stop-all"), expiryDays: values["expiry-days"] === undefined ? undefined : Number(values["expiry-days"]), device: values.device, manager: values.manager };
       const changed = Object.values(patch).some((v) => v !== undefined);
-      const s = changed ? changeSettings(db, patch) : messageSettings(db);
+      const s = changed ? changeSettings(db, patch) : settingsView(db);
       return out(s, settingsText(s)), 0;
     }
     const ref = need(positionals[0], "<device>/<msg>");

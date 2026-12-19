@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
-import { messageSettings, type ReviewRow, type ReviewState } from "../peers/peers.review.ts";
+import type { ReviewRow, ReviewState } from "../peers/peers.review.ts";
+import { settingsView } from "../peers/peers.settings.ts";
 import type { ChatCtx } from "../peers/peers.chat.types.ts";
 import { fail, trim } from "./policy.api.ts";
 
@@ -9,7 +10,7 @@ import { fail, trim } from "./policy.api.ts";
 // the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
 //   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired")
 //   POST  /api/peers/{forward,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
-//   GET | PATCH /api/peers/message-settings   { talk, stopAll, expiryDays }
+//   GET | PATCH /api/peers/message-settings   { talk, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
 //   GET   /api/peers/audit?before=<seq>      { entries }   (ids and reason codes, never message text)
 
 const REVIEW_ROUTE = /^\/api\/peers\/(review|audit|message-settings|forward|redirect|reject|reject-block)$/;
@@ -35,7 +36,7 @@ function itemOf(r: ReviewRow, names: Map<string, string>) {
 }
 
 export function reviewRead(db: Database, verb: string, url: URL): Response {
-  if (verb === "message-settings") return Response.json(messageSettings(db));
+  if (verb === "message-settings") return Response.json(settingsView(db));
   if (verb === "audit") {
     const raw = url.searchParams.get("before");
     const before = raw === null ? undefined : Number(raw);
@@ -45,7 +46,7 @@ export function reviewRead(db: Database, verb: string, url: URL): Response {
   const state = url.searchParams.get("state") ?? "waiting";
   if (!(REVIEW_STATES as readonly string[]).includes(state)) return fail(BAD_REQUEST, `state is one of ${REVIEW_STATES.join(", ")}`);
   const names = new Map(listContacts(db).map((c) => [c.deviceId, c.name]));
-  return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(r, names)), settings: messageSettings(db) });
+  return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(r, names)), settings: settingsView(db) });
 }
 
 export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {

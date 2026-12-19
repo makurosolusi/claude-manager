@@ -17,6 +17,12 @@ test("a manager gets contacts, find, call, open, send and read, and nothing that
   for (const owner of ["post", "invite", "join", "block", "unlink", "hide"]) expect(names.some((n) => n.includes(owner))).toBe(false);
 });
 
+test("open and send tell the manager that the owner's switches may refuse them", () => {
+  openPeersDb().close();
+  const byName = new Map(peerTools(deps).map((t) => [t.name, t.description]));
+  for (const n of ["peer_open", "peer_send"]) expect(byName.get(n)).toContain("The owner can turn manager messages off");
+});
+
 test("a session the host does not know as a manager cannot send or open", async () => {
   openPeersDb().close();
   const byName = new Map(peerTools(deps).map((t) => [t.name, t]));

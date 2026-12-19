@@ -5,10 +5,11 @@ import { callPeer, humanSender, managerSender, openAndSend, postMessage, refresh
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, findEntries, quoted, senderLabel, type Entry } from "./peers.directory.ts";
+import { allEntries, findEntries, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
+import { assertMayTalk } from "./peers.settings.ts";
 import { getThread, listThreads, readThread } from "./peers.thread.ts";
 
 // The words of each chat action, shared by the CLI verbs and the MCP tools so a manager sees the same thing either way.
@@ -58,7 +59,10 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
 }
 
 export async function openText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, specs: readonly string[], text: string, title: string): Promise<string> {
-  const r = await openAndSend(ctx, db, managers, from, specs, text, title);
+  // The owner's switches are checked before the thread exists, so a refused open leaves no empty thread (sending checks them again).
+  const all = allEntries(db, await ensureIdentity(ctxDir(ctx)), managers);
+  assertMayTalk(db, from, specs.map((s) => resolveEntry(all, s, from.handle).handle));
+  const r =await openAndSend(ctx, db, managers, from, specs, text, title);
   return `Thread ${r.thread.id} opened and your message sent.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }
 

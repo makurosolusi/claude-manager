@@ -7,6 +7,7 @@ import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
+import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -127,8 +128,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
     wake = false;
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
-  const targets = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
   const contact = remote ? getContact(db, fromDevice) : null;
+  // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
+  const targets = wakeTargets(db, contact, human, t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)));
   if (remote && contact?.trust !== "mine") {
     // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work. One review
     // row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
@@ -168,6 +170,7 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   if (!from.human && t.autoTurns >= AUTO_TURN_LIMIT) {
     throw new CliError(`thread ${threadId} paused after ${AUTO_TURN_LIMIT} automatic turns: it waits for a person to post (the owner can run \`peers post ${threadId} --text ...\`)`, 1, "conflict");
   }
+  assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
   return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}) };
 }

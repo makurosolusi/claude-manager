@@ -1,0 +1,1 @@
+You can now stop managers from messaging each other: for all of them, with friends' devices, with one linked device, or for one manager, using `claude-manager peers messages settings --talk off --device <device>` or `--manager <device>/<name>`. A manager that is refused is told why and nothing is sent.
