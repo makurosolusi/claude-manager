@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
@@ -26,8 +26,8 @@ export const pairText = (pair: string): string =>
   pair.split(" ⇄ ").map((m) => { const at = m.indexOf("@"); return at > 0 ? `${m.slice(0, at)} on ${m.slice(at + 1)}` : m; }).join(" and ");
 
 /** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused; 5 at a time, then "See all" on Contacts. */
-export function ThreadRows({ threads, openId, onOpen }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void }) {
-  const { visible, left, more } = useShowMore(threads, { initial: SHOW_MORE_WIDGET });
+export function ThreadRows({ threads, openId, onOpen, panel = false }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void; panel?: boolean }) {
+  const { visible, left, more } = useShowMore(threads, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   return (
     <>
       <ul aria-label="Manager chats" className="flex flex-col divide-y rounded-md border">
@@ -48,7 +48,7 @@ export function ThreadRows({ threads, openId, onOpen }: { threads: readonly Mana
           </li>
         ))}
       </ul>
-      {left > 0 && <ShowMore left={left} onMore={more} seeAll={{ href: "#/contacts" }} />}
+      {left > 0 && <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/contacts" }} />}
     </>
   );
 }
@@ -103,7 +103,7 @@ function OpenThread({ id, onPosted }: { id: string; onPosted: () => void }) {
 }
 
 /** What the Manager chats card shows: the threads between managers, and how many friends' messages wait for review. */
-export function ThreadsBody({ dataVersion = 0 }: { dataVersion?: number }) {
+export function ThreadsBody({ dataVersion = 0, panel = false }: { dataVersion?: number; panel?: boolean }) {
   const [threads, setThreads] = useState<ManagerThread[] | null>(null);
   const [inReview, setInReview] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +137,7 @@ export function ThreadsBody({ dataVersion = 0 }: { dataVersion?: number }) {
         <EmptyState size="compact" icon={MessagesSquare} title="No manager chats yet"
           line="They appear when a manager writes to another one, or when you press Call on a manager in Contacts." action={{ label: "Open Contacts", href: "#/contacts" }} />
       )}
-      {threads && threads.length > 0 && <ThreadRows threads={threads} openId={openId} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />}
+      {threads && threads.length > 0 && <ThreadRows panel={panel} threads={threads} openId={openId} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />}
       {openId && <OpenThread id={openId} onPosted={() => void load()} />}
     </div>
   );

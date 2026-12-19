@@ -25,12 +25,12 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
   const run = { ...data.run, onOpenShell: leave(data.run.onOpenShell), onOpenWorker: leave(data.run.onOpenWorker) };
   switch (id) {
     case "team": return data.team ? <TeamView {...data.team} onOpenWorker={leave(data.team.onOpenWorker)} onJump={leave(data.team.onJump)} className="w-full" /> : null;
-    case "running": return <RunningBody run={run} />;
+    case "running": return <RunningBody run={run} panel />;
     case "browser": return <BrowserPanel />;
     case "session": return <SessionBody session={data.session} />;
     case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} roomy />;
-    case "threads": return <ThreadsBody />;
-    case "contacts": return <ContactsBody />;
+    case "threads": return <ThreadsBody panel />;
+    case "contacts": return <ContactsBody panel />;
     case "reminders": return <RemindersPanel />;
     case "jobs": return <JobsPanel />;
     case "learning": return <LearningPanel />;
