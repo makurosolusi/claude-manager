@@ -140,6 +140,16 @@ describe("hook pre-tool-use: failures are silence", () => {
     expect(await call(worker("Bash", { command: "ls" }))).toEqual(SILENT);
   });
 
+  test("tests stay on the changed feature: a broad run and a tester brief without Scope are denied, protection off too", async () => {
+    e = hookEnv(true, { protect: "off", matrix: {} });
+    const reasonOf = async (stdin: string) => JSON.parse((await call(stdin)).stdout).hookSpecificOutput.permissionDecisionReason as string;
+    expect(await reasonOf(worker("Bash", { command: "bun test ./test" }))).toContain("Broad test run refused");
+    const launch = (prompt: string) => JSON.stringify({ session_id: "s-1", tool_name: "Agent", tool_input: { subagent_type: "tester", prompt }, cwd: e.project });
+    expect(await reasonOf(launch("Check the app."))).toContain("Add `Scope: <features/pages under test>`");
+    expect((await call(launch("Check the export.\nScope: export page"))).stdout).not.toContain("Scope: <features");
+    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["test:scope", "test:brief-scope"]);
+  });
+
   test("concurrent invocations append exactly one well-formed line each", async () => {
     e = hookEnv();
     const n = 20;

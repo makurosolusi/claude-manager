@@ -1,0 +1,1 @@
+Tests stay on the changed feature: broad runs are refused. Managers and workers can no longer run a whole test folder, `**`, or more than 60 test files outside CI, and a tester or QC/E2E/visual testing brief must name its `Scope:` (the changed feature or the bug).
