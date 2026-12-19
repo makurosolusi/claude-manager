@@ -29,12 +29,16 @@ export interface PaletteItem {
   icon?: LucideIcon;
   /** Division colour key, tinting the division icon. */
   color?: string | null;
+  /** Shortcut that opens the thing this row acts on, shown beside the row on wide screens. */
+  shortcut?: string;
 }
 /** Agents and divisions for the palette, from one /api/divisions read. */
 export type PaletteTeam = Pick<DivisionsResponse, "items" | "pool">;
 
 /** Rows shown per group; sessions are capped by the request's pageSize. */
 const GROUP_MAX: Record<PaletteGroup, number> = { Actions: 4, Pages: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
+/** Typed-verb rows shown (palette.verbs.ts), ahead of the other Actions. */
+const VERB_MAX = 6;
 /** Wait after the last keystroke before asking the server for sessions. */
 export const SESSION_DEBOUNCE_MS = 200;
 
@@ -89,9 +93,10 @@ const rank = (q: string, items: PaletteItem[]) => q.replace(/\s+/g, "") === "" ?
   .sort((a, b) => b.s - a.s)
   .map((x) => x.it);
 
-/** Merges the sources into one flat list in PALETTE_GROUPS order. Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
-export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam, actions: PaletteItem[] = []): PaletteItem[] {
+/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
+export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam, actions: PaletteItem[] = [], verbs: PaletteItem[] = []): PaletteItem[] {
   return [
+    ...verbs.slice(0, VERB_MAX),
     ...rank(q, actions).slice(0, GROUP_MAX.Actions),
     ...rank(q, pageItems()).slice(0, GROUP_MAX.Pages),
     ...rank(q, managerItems(managers)).slice(0, GROUP_MAX.Managers),
