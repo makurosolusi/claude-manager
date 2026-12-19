@@ -129,6 +129,24 @@ export function readBeats(key: string): Map<string, Beat> {
   return out;
 }
 
+/**
+ * Writes a stop beat for each of these workers that has a beat and no stop yet. The host calls it for workers it knows
+ * ended (stopped, completed, failed): a worker the CLI never reported as stopped (session or host gone) would else keep its
+ * last tool beat and read as stalled, and count as running, for hours. Returns the agent ids closed.
+ */
+export function closeBeats(key: string, agentIds: readonly string[]): string[] {
+  if (!agentIds.length) return [];
+  const beats = readBeats(key);
+  const closed: string[] = [];
+  for (const id of agentIds) {
+    const b = beats.get(id);
+    if (!b || b.ev === "stop") continue;
+    writeBeat(key, id, { v: 1, ts: b.ts, ev: "stop", type: b.type, ...(b.cwd ? { cwd: b.cwd } : {}) });
+    closed.push(id);
+  }
+  return closed;
+}
+
 /** One worker's state from its last beat. */
 export function workerHealth(b: Beat, now: number): { state: WorkerState; idleMs: number } {
   const idleMs = Math.max(0, now - b.ts);

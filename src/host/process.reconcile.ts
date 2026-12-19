@@ -25,6 +25,7 @@ export function reconcileProcesses(entries: readonly ProcessEntry[], now: number
   for (const { id, workers, cliPid } of entries) {
     if (!workers) continue;
     try {
+      workers.closeBeats(true); // an ended worker whose beat still says working or stalled (old records too)
       const gone = cliPid === null || !probe.alive(cliPid);
       let n = 0;
       if (gone) {
