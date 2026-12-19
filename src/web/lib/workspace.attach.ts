@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
@@ -23,6 +23,13 @@ export interface Attachment {
   id?: string;
   /** Project-relative path (other files, mentioned in the message text). */
   path?: string;
+  /** Object URL of the picked image, for the chip thumbnail; revoked by `revokePreviews` when the chip goes away. */
+  preview?: string;
+}
+
+/** Frees the object URLs of these attachments' previews. */
+export function revokePreviews(items: readonly Pick<Attachment, "preview">[]): void {
+  for (const a of items) if (a.preview) URL.revokeObjectURL(a.preview);
 }
 
 export const isImage = (f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f.type);
@@ -78,6 +85,9 @@ export function useAttachments(rootId: string | undefined) {
   const [items, setItems] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const count = useRef(0);
+  const live = useRef(items);
+  live.current = items;
+  useEffect(() => () => revokePreviews(live.current), []); // leaving the composer frees what is still attached
   const patch = (key: string, p: Partial<Attachment>) => setItems((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
   const add = async (files: readonly File[]) => {
@@ -89,7 +99,7 @@ export function useAttachments(rootId: string | undefined) {
       if (why) { refused.push(why); continue; }
       const key = `a${++count.current}`;
       if (isImage(file)) images++;
-      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0 }]);
+      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(isImage(file) ? { preview: URL.createObjectURL(file) } : {}) }]);
       uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress })).then(
         (r) => patch(key, { status: "done", progress: 100, ...r }),
         (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),
@@ -102,8 +112,8 @@ export function useAttachments(rootId: string | undefined) {
     items,
     notice,
     add,
-    remove: (key: string) => setItems((l) => l.filter((x) => x.key !== key)),
-    clear: () => { setItems([]); setNotice(null); },
+    remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); setItems((l) => l.filter((x) => x.key !== key)); },
+    clear: () => { revokePreviews(live.current); setItems([]); setNotice(null); },
     /** Puts back the images of a send that failed (still staged), unless already there. */
     restore: (images: readonly { id: string; name?: string }[]) => setItems((l) => restoredItems(l, images, () => `a${++count.current}`)),
     /** Sending waits while any file is still going up. */
