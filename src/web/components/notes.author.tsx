@@ -76,7 +76,7 @@ export function NoteAuthorFilter({ by, author, authors, onBy, onAuthor }: {
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Author">
       {KINDS.map((k) => (
         <button key={k.label} type="button" aria-pressed={k.id === by} onClick={() => onBy(k.id)}
-          className={cn("focus-ring rounded-full border px-2 py-0.5 text-meta max-sm:min-h-touch", k.id === by ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-hover")}>
+          className={cn("focus-ring rounded-full border px-2 py-0.5 text-meta max-sm:min-h-touch max-sm:min-w-touch", k.id === by ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-hover")}>
           {k.label}
         </button>
       ))}

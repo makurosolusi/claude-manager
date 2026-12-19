@@ -45,8 +45,9 @@ function Next({ j }: { j: JobView }) {
   return <time dateTime={j.nextDueAt} title={j.nextDueAt} className="whitespace-nowrap tabular-nums">{j.status === "active" ? fmtNext(j.nextDueAt, now) : "—"}</time>;
 }
 
-/** The job cell: who and when, its last run, and a History toggle that shows its newest runs right below. */
-function JobCell({ j, highlight }: { j: JobView; highlight?: string | null }) {
+/** The job cell: who and when, its last run, and a History toggle that shows its newest runs right below.
+ *  Below sm the row is a stacked card: the Status and actions columns hide and show here, under the name. */
+function JobCell({ j, highlight, canWrite, onAct }: { j: JobView; highlight?: string | null; canWrite: boolean; onAct: (a: JobAction, j: JobView) => void }) {
   const [open, setOpen] = useState(false);
   const now = useNow();
   return (
@@ -58,11 +59,13 @@ function JobCell({ j, highlight }: { j: JobView; highlight?: string | null }) {
           <span className="truncate text-xs text-muted-foreground" title={j.brief}>{kindLabel(j)}</span>
         </span>
       </span>
-      <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <span className="tabular-nums">{j.lastRun ? lastRunText(j.lastRun, now) : "No runs yet"}</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className="sm:hidden"><JobStatus j={j} canWrite={canWrite} onAct={onAct} /></span>
+        <span className="min-w-0 whitespace-normal break-words tabular-nums">{j.lastRun ? lastRunText(j.lastRun, now) : "No runs yet"}</span>
         <Button size="xs" variant="ghost" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} the runs of job ${j.id}`} onClick={() => setOpen((o) => !o)}>
           <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />History
         </Button>
+        <span className="ml-auto sm:hidden"><JobActions j={j} canWrite={canWrite} onAct={onAct} /></span>
       </span>
       {open && <JobHistory j={j} pageSize={RUNS_PAGE} version={j.runs} />}
     </span>
@@ -83,21 +86,26 @@ export function JobStatus({ j, canWrite, onAct }: { j: JobView; canWrite: boolea
 /** Columns of the jobs table; `onAct` and `canWrite` feed the status cell and the row menu; `highlight` marks a just-created job. */
 export function jobColumns(canWrite: boolean, onAct: (a: JobAction, j: JobView) => void, highlight?: string | null): Column<JobView>[] {
   return [
-    { id: "job", header: "Job", primary: true, fill: true, hideable: false, cell: (j) => <JobCell j={j} highlight={highlight} /> },
+    { id: "job", header: "Job", primary: true, fill: true, hideable: false, width: "min-w-44", cell: (j) => <JobCell j={j} highlight={highlight} canWrite={canWrite} onAct={onAct} /> },
     { id: "project", header: "Project", hideBelow: "sm", cell: (j) => <span title={j.project} className="block max-w-40 truncate">{fmtProject(j.project)}</span> },
     { id: "next", header: "Next run", hideBelow: "sm", width: "w-24", cell: (j) => <Next j={j} /> },
     { id: "last", header: "Last result", hideBelow: "lg", cell: (j) => <span title={j.lastResult} className="block max-w-56 truncate">{j.lastResult ?? "—"}</span> },
     { id: "spend", header: "Spend today", align: "right", hideBelow: "md", cell: (j) => <span className="whitespace-nowrap tabular-nums">{spendText(j)}</span> },
-    { id: "status", header: "Status", cell: (j) => <JobStatus j={j} canWrite={canWrite} onAct={onAct} /> },
-    { id: "actions", header: <span className="sr-only">Actions</span>, align: "right", width: "w-24", hideable: false, cell: (j) => (
-      <span className="flex items-center justify-end gap-1">
-        {canWrite && j.status === "active" && (
-          <Button size="icon-sm" variant="ghost" aria-label={`${runNowLabel(j)}: job ${j.id}`} title={runNowLabel(j)} disabled={j.lastRun?.status === "running"} className="max-sm:size-11" onClick={() => onAct("run", j)}>
-            {j.type === "telegram" ? <Send aria-hidden /> : <Zap aria-hidden />}
-          </Button>
-        )}
-        <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} />
-      </span>
-    ) },
+    { id: "status", header: "Status", hideBelow: "sm", cell: (j) => <JobStatus j={j} canWrite={canWrite} onAct={onAct} /> },
+    { id: "actions", header: <span className="sr-only">Actions</span>, align: "right", width: "w-24", hideBelow: "sm", hideable: false, cell: (j) => <JobActions j={j} canWrite={canWrite} onAct={onAct} /> },
   ];
+}
+
+/** Run now (active jobs, owner only) and the More actions menu. */
+function JobActions({ j, canWrite, onAct }: { j: JobView; canWrite: boolean; onAct: (a: JobAction, j: JobView) => void }) {
+  return (
+    <span className="flex items-center justify-end gap-1">
+      {canWrite && j.status === "active" && (
+        <Button size="icon-sm" variant="ghost" aria-label={`${runNowLabel(j)}: job ${j.id}`} title={runNowLabel(j)} disabled={j.lastRun?.status === "running"} className="max-sm:size-11" onClick={() => onAct("run", j)}>
+          {j.type === "telegram" ? <Send aria-hidden /> : <Zap aria-hidden />}
+        </Button>
+      )}
+      <JobRowMenu j={j} canWrite={canWrite} onAct={onAct} />
+    </span>
+  );
 }

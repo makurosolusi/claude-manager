@@ -126,6 +126,7 @@ describe("Telegram states and composer", () => {
     const off = html(createElement(TelegramComposer, { disabledReason: "Link Telegram in Settings to send notes.", onSent: noop }));
     expect(off).toMatch(/<textarea[^>]*disabled/);
     expect(off).toContain("Link Telegram in Settings to send notes.</p>");
+    expect(off).toContain('placeholder="Message to your phone"');
     const on = html(createElement(TelegramComposer, { disabledReason: null, onSent: noop }));
     expect(on).not.toMatch(/<textarea[^>]*disabled=""/);
     expect(on).toContain('placeholder="Note to your phone (sent by the bot)"');

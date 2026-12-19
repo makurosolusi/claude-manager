@@ -17,7 +17,7 @@ export function DueBanner({ count, canWrite, busy, onSnooze, onDone }: { count: 
       <BellRing aria-hidden className="size-4 shrink-0" />
       <p className="min-w-0 flex-1 text-sm font-medium">{count === 1 ? "1 reminder is due" : `${count} reminders are due`}</p>
       {canWrite && (
-        <div className="flex gap-2 max-sm:w-full">
+        <div className="flex gap-2 max-sm:w-full max-sm:flex-wrap">
           <SnoozeMenu label="Snooze all due" onPick={onSnooze}
             trigger={(t) => <Button size="sm" variant="outline" disabled={busy} className="max-sm:min-h-11 max-sm:flex-1" {...t}><AlarmClock aria-hidden />Snooze all</Button>} />
           <Button size="sm" disabled={busy} className="max-sm:min-h-11 max-sm:flex-1" onClick={onDone}><Check aria-hidden />Mark all done</Button>
