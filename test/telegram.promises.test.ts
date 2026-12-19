@@ -6,13 +6,14 @@ import type { HostArgs, HostResult, HostVerb } from "../src/host/host.types.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { reminderTools } from "../src/mcp/mcp.reminders.ts";
 import { capsule } from "../src/policy/resume.capsule.ts";
-import { sweepDue } from "../src/reminders/reminder.store.ts";
+import { addReminder, doneReminder, markNextSession, snoozeReminder, sweepDue } from "../src/reminders/reminder.store.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { readOpenSnapshot } from "../src/tasks/tasks.open.ts";
 import { chatRefOf, createFollow, originOrNull, turnOriginFor } from "../src/telegram/telegram.follow.ts";
 import { STATUS_HEAD } from "../src/telegram/telegram.label.ts";
 import { channelMemory } from "../src/telegram/telegram.memory.ts";
-import { createPromises } from "../src/telegram/telegram.promises.ts";
+import { createPromises, reminderText } from "../src/telegram/telegram.promises.ts";
+import { createReminded } from "../src/telegram/telegram.reminded.ts";
 import { TELEGRAM_REMIND_DEFAULT_MS, type OutItem } from "../src/telegram/telegram.types.ts";
 import { callLine, fakeReg, MID, resultLine, worker } from "./tasks.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -46,11 +47,15 @@ function setup() {
     if (verb === "workers.list") return { workers: reg.workerList((args as { managerId: string }).managerId) } as HostResult<V>;
     return (tasks.handlers[verb] as (a: unknown, c: HandlerContext) => Promise<HostResult<V>>)(args, CTX);
   };
-  const promises = createPromises({ call, push: (i) => void pushed.push(i), followUp: (managerId, text, dedupe, keys) => void (notices.push({ text, dedupe }), follow.sent(managerId, keys)) /* as the notifier does once it went out */, follow, chatRef: () => chatRefOf(CHAT), now: () => clock.now });
+  const remindedPath = join(dir, "reminded.json");
+  const flags = { remindAll: true, paired: true };
+  const make = () => createPromises({ call, push: (i) => void pushed.push(i), followUp: (managerId, text, dedupe, keys) => void (notices.push({ text, dedupe }), follow.sent(managerId, keys)) /* as the notifier does once it went out */, follow,
+    reminded: createReminded(() => undefined, remindedPath), remindAll: () => flags.remindAll, chatRef: () => (flags.paired ? chatRefOf(CHAT) : null), now: () => clock.now });
+  const promises = make();
   const remind = async (text: string, at?: string) =>
     JSON.parse((await reminderTools({ managerId: MID, project: dir }).find((t) => t.name === "remind_add")!.handler({ text, ...(at ? { at } : {}) })).content[0]!.text);
   const list = async () => (await tasks.handlers["tasks.list"]!({}, CTX) as HostResult<"tasks.list">).items;
-  return { dir, transcript, follow, reg, tasks, pushed, notices, promises, remind, clock, list };
+  return { dir, transcript, follow, reg, tasks, pushed, notices, promises, remind, clock, list, make, flags };
 }
 
 describe("promises made on Telegram", () => {
@@ -97,6 +102,60 @@ describe("promises made on Telegram", () => {
     await s.promises.tick();
     await s.promises.tick();
     expect(s.pushed.map((p) => [p.text, p.urgent])).toEqual([[`Reminder the manager set for you (${r.id}): "send the conclusion"`, true]]);
+    s.tasks.dispose();
+  });
+
+  test("a reminder set anywhere (owner or manager, no Telegram origin) goes to the chat once when due, also after a restart; a snooze sends it again at its new time", async () => {
+    const s = setup();
+    const mine = (t: string) => s.pushed.filter((p) => p.text.includes(t));
+    const at = new Date(s.clock.now + HOUR).toISOString();
+    const owner = await addReminder({ text: "call the bank", due: at, scope: "global" }, "owner");
+    const mgr = await addReminder({ text: "check the deploy", due: at, scope: "global" }, `manager:${MID}`);
+    await s.promises.tick();
+    expect(mine("call the bank")).toEqual([]);
+    s.clock.now += HOUR;
+    await s.promises.tick();
+    await s.promises.tick();
+    expect(mine("call the bank").map((p) => [p.text, p.urgent, p.kind])).toEqual([[reminderText(owner), true, "other"]]);
+    expect(reminderText(owner)).toMatch(/^Reminder: "call the bank"\nDue \d{4}-\d\d-\d\d \d\d:\d\d\. Open Reminders in the dashboard/);
+    expect(mine("check the deploy")).toHaveLength(1);
+    await s.make().tick(); // a host restart: the sent record is on disk
+    expect(mine("call the bank")).toHaveLength(1);
+    const later = await snoozeReminder(owner.id, new Date(s.clock.now + HOUR).toISOString(), "owner");
+    await s.promises.tick();
+    expect(mine("call the bank")).toHaveLength(1);
+    s.clock.now += HOUR;
+    await s.promises.tick();
+    expect(mine("call the bank").map((p) => p.text)).toEqual([reminderText(owner), reminderText(later)]);
+    await doneReminder(mgr.id, `manager:${MID}`);
+    s.tasks.dispose();
+  });
+
+  test("not sent: telegram false, next-session, more than 24 h late, done, the setting off, or no paired chat", async () => {
+    const s = setup();
+    const mine = () => s.pushed.filter((p) => p.text.includes("quiet one"));
+    const past = new Date(s.clock.now - 60_000).toISOString();
+    await addReminder({ text: "quiet one: opted out", due: past, scope: "global", telegram: false }, "owner");
+    await addReminder({ text: "quiet one: two days late", due: new Date(s.clock.now - 48 * HOUR).toISOString(), scope: "global" }, "owner");
+    const done = await addReminder({ text: "quiet one: done", due: past, scope: "global" }, "owner");
+    await doneReminder(done.id, "owner");
+    await addReminder({ text: "quiet one: next session", due: "next-session", scope: "global" }, "owner");
+    await markNextSession(s.dir, new Date(s.clock.now - 1000));
+    await sweepDue(new Date(s.clock.now));
+    await s.promises.tick();
+    expect(mine()).toEqual([]);
+
+    const later = await addReminder({ text: "quiet one: setting off", due: past, scope: "global" }, "owner");
+    s.flags.remindAll = false;
+    await s.promises.tick();
+    s.flags.paired = false;
+    s.flags.remindAll = true;
+    await s.promises.tick();
+    expect(mine()).toEqual([]);
+    s.flags.paired = true;
+    await s.promises.tick();
+    expect(mine().map((p) => p.text)).toEqual([reminderText(later)]);
+    await doneReminder(later.id, "owner");
     s.tasks.dispose();
   });
 

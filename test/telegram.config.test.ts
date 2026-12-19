@@ -32,6 +32,7 @@ describe("telegram settings", () => {
     expect(telegramSettings(chosen).screenshots).toBe("ask");
     expect(telegramSettings(withTelegram({ screenshotDefaults: false })).screenshotDefaults).toBe(false);
     expect(telegramSettings(withTelegram({ screenshotDefaults: "no" })).screenshotDefaults).toBe(true);
+    expect([TELEGRAM_DEFAULTS.reminders, telegramSettings(withTelegram({ reminders: false })).reminders, telegramSettings(withTelegram({ reminders: "no" })).reminders]).toEqual([true, false, true]);
     const dirs = ["/a", "rel/b", 3, "~/shots", ...Array.from({ length: 12 }, (_, i) => `/d${i}`)];
     const s = telegramSettings(withTelegram({ screenshots: "send", screenshotDirs: dirs }));
     expect(s.screenshots).toBe("send");
@@ -41,7 +42,7 @@ describe("telegram settings", () => {
   });
 
   test("every telegram.* row is owner-only and has no apiUrl (H1)", () => {
-    expect(TELEGRAM_SETTINGS.map((s) => s.key)).toEqual(["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots", "telegram.screenshotDirs", "telegram.screenshotDefaults"]);
+    expect(TELEGRAM_SETTINGS.map((s) => s.key)).toEqual(["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots", "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders"]);
     for (const s of TELEGRAM_SETTINGS) expect([s.key, typeof s.ownerOnly]).toEqual([s.key, "string"]);
     expect(findSetting("telegram.apiUrl")).toBeUndefined();
     expect(findSetting("telegram.kinds")).toBeDefined();

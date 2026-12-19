@@ -81,8 +81,8 @@ export function draftBody(d: ReminderDraft, editing?: Pick<Reminder, "due" | "sc
 }
 
 /** The POST body of a quick add: the page's project filter (as the API showed it, so a privacy-mode name the API resolves), else Global. */
-export const quickBody = (text: string, due: string, project?: string): Record<string, unknown> =>
-  ({ text, ...(due === NEXT_SESSION ? { nextSession: true } : { at: due }), ...(project ? { project } : { global: true }) });
+export const quickBody = (text: string, due: string, project?: string, telegram = true): Record<string, unknown> =>
+  ({ text, ...(due === NEXT_SESSION ? { nextSession: true } : { at: due }), ...(project ? { project } : { global: true }), ...(telegram ? {} : { telegram: false }) });
 
 /** Quick-add examples for the empty state; each one reads as a task plus a time. */
 export const QUICK_EXAMPLES = ["Review the release notes tomorrow 9am", "Check the deploy in 2h", "Rotate the API keys next mon", "Ask about the budget next session"];

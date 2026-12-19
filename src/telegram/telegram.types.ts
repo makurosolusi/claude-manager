@@ -63,6 +63,8 @@ export interface TelegramSettings {
   screenshotDirs: string[];
   /** Also allow the default folders: ~/.claude-manager/screenshots, the browser's shots and the project folders. */
   screenshotDefaults: boolean;
+  /** Every reminder with a time goes to the chat when due (off: only those made in a Telegram conversation). */
+  reminders: boolean;
 }
 
 /** Epoch-ms clock, injected so tests control time. */

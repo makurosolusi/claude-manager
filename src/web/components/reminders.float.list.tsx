@@ -15,10 +15,14 @@ export function readWhen(when: string, now: Date): { due: string } | { error: st
   try { return { due: parseDue(when, now) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
 }
 
-/** Text plus "when" (in 2h, tomorrow 9am, next mon, next session); `onAdd` gets the text and the parsed time. */
-export function ReminderAddForm({ onAdd, busy }: { onAdd: (text: string, due: string) => Promise<boolean>; busy: boolean }) {
+/**
+ * Text plus "when" (in 2h, tomorrow 9am, next mon, next session) and "Send to Telegram" (on by default); `onAdd` gets the
+ * text, the parsed time and that choice. `linked` false (no paired Telegram chat) adds a "Telegram not linked" hint.
+ */
+export function ReminderAddForm({ onAdd, busy, linked }: { onAdd: (text: string, due: string, telegram: boolean) => Promise<boolean>; busy: boolean; linked?: boolean }) {
   const [text, setText] = useState("");
   const [when, setWhen] = useState("");
+  const [telegram, setTelegram] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -28,7 +32,7 @@ export function ReminderAddForm({ onAdd, busy }: { onAdd: (text: string, due: st
     const r = readWhen(when, new Date());
     if ("error" in r) return setError(r.error);
     setError(null);
-    if (await onAdd(t, r.due)) { setText(""); setWhen(""); }
+    if (await onAdd(t, r.due, telegram)) { setText(""); setWhen(""); }
   };
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="New reminder" className="flex flex-col gap-2 rounded-lg border bg-card p-2">
@@ -36,6 +40,13 @@ export function ReminderAddForm({ onAdd, busy }: { onAdd: (text: string, due: st
       <div className="flex items-center gap-2">
         <input value={when} onChange={(e) => { setWhen(e.target.value); setError(null); }} placeholder="When: in 2h, tomorrow 9am" aria-label="When (empty: next session)" aria-invalid={!!error || undefined} autoComplete="off" className={FIELD} />
         <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!text.trim() || busy}><Plus aria-hidden />Add</Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm">
+        <label className="flex min-h-11 items-center gap-2 sm:min-h-0">
+          <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
+          Send to Telegram when due
+        </label>
+        {linked === false && <span className="text-xs text-muted-foreground">Telegram not linked</span>}
       </div>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
     </form>

@@ -44,6 +44,13 @@ describe("reminders API", () => {
     expect(p.reminder).toMatchObject({ scope: "project", project: PROJ });
   });
 
+  test("telegram: false keeps a reminder off Telegram; absent or true means sent; anything else is a 400", async () => {
+    expect((await add({ text: "Quiet", at: FUTURE, telegram: false })).reminder.telegram).toBe(false);
+    expect((await add({ text: "Loud", at: FUTURE, telegram: true })).reminder.telegram).toBeUndefined();
+    expect((await add({ text: "Default", at: FUTURE })).reminder.telegram).toBeUndefined();
+    expect((await send("POST", "/api/reminders", { global: true, text: "x", at: FUTURE, telegram: "no" })).status).toBe(400);
+  });
+
   test("400 with a clear message, 404 unknown, 403 read-only", async () => {
     const r = await send("POST", "/api/reminders", { global: true, text: "x", at: "someday" });
     expect(r.status).toBe(400);

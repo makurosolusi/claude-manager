@@ -12,6 +12,7 @@ import { useNow } from "@/lib/now.ts";
 import { quickBody } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, writeReminder, type ReminderList } from "@/lib/reminders.client.ts";
+import { useTelegram } from "@/lib/telegram.client.ts";
 import { altShiftLabel, remindersInOrder } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
 
@@ -41,11 +42,12 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   const acts = useReminderActions(changed);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const tg = useTelegram(tick).data;
   const { due, upcoming } = remindersInOrder(list.data?.items ?? [], now);
-  const add = async (text: string, at: string): Promise<boolean> => {
+  const add = async (text: string, at: string, telegram: boolean): Promise<boolean> => {
     setAdding(true); setAddError(null);
     try {
-      await writeReminder("POST", REMINDERS_PATH, quickBody(text, at));
+      await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
       changed();
       return true;
     } catch (e) {
@@ -55,7 +57,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   };
   return (
     <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
-      <ReminderAddForm onAdd={add} busy={adding} />
+      <ReminderAddForm onAdd={add} busy={adding} linked={tg?.status ? !!tg.status.owner : undefined} />
       {addError && <p role="alert" className="text-sm text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-sm text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
