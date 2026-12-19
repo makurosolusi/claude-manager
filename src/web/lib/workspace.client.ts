@@ -29,8 +29,8 @@ export async function listHistory(root: string, before?: string): Promise<{ item
 }
 
 /** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid and the stored images' refs. `now`: the host interrupts the running turn first. */
-export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false, question = false): Promise<{ uuid: string; images?: AttachmentRef[] }> {
-  const uuid = crypto.randomUUID();
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false, question = false, uuid: string = crypto.randomUUID()): Promise<{ uuid: string; images?: AttachmentRef[] }> {
+  // `uuid`: a caller that may have to ask again keeps it, so the host answers the second ask from the first send.
   // `question`: the owner is only asking, so the host does not put the message in the task inbox.
   const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}), ...(question ? { question } : {}) });
   return { uuid, ...(r?.images?.length ? { images: r.images } : {}) };
