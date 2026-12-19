@@ -11,7 +11,7 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { assertMayTalk } from "./peers.settings.ts";
 import { getThread, listThreads } from "./peers.thread.ts";
-import { heldLine, readThreadAsManager } from "./peers.thread.gate.ts";
+import { heldLine, managerTitle, readThreadAsManager } from "./peers.thread.gate.ts";
 import { attachmentNote } from "./peers.files.ts";
 
 // The words of each chat action, shared by the CLI verbs and the MCP tools so a manager sees the same thing either way.
@@ -82,12 +82,13 @@ export async function readText(ctx: PeersCtx, db: Database, threadId: string, vi
   const me = await ensureIdentity(ctxDir(ctx));
   if (!threadId) {
     const all = listThreads(db);
-    return all.length ? all.map((t) => `${t.id}  ${show(t.title, 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
+    return all.length ? all.map((t) => `${t.id}  ${show(managerTitle(db, me.deviceId, t.id, t.title, viewer), 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
   }
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits)", 1, "not_found");
   const { messages: msgs, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
-  const head = `Thread ${t.id} ${show(t.title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
+  const title = msgs.length ? t.title : managerTitle(db, me.deviceId, t.id, t.title, viewer);
+  const head = `Thread ${t.id} ${show(title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
   const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file) : ""].filter(Boolean).join("\n"))}`;
   const body = [...msgs.map(one), ...(held ? [heldLine(held)] : [])].join("\n");
   return `${head}\n${body || "(no messages)"}`;

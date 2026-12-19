@@ -38,7 +38,15 @@ export function managerMaySee(db: Database, me: string, m: Pick<ThreadMessage, "
   return r.state === "redirected" && viewer !== undefined && r.toHandle === viewer;
 }
 
-export const heldLine = (n: number): string => `(${n} message${n === 1 ? "" : "s"} waiting for owner review)`;
+export const TITLE_HELD = "(title held for owner review)";
+
+/** A thread's title as manager `viewer` may see it: a friend chose it, so it shows only once some message of the thread is visible to that reader. */
+export function managerTitle(db: Database, me: string, threadId: string, title: string, viewer: string | undefined): string {
+  const since = reviewSince(db);
+  return readThread(db, threadId, me, false).some((m) => managerMaySee(db, me, m, viewer, since)) ? title : TITLE_HELD;
+}
+
+export const heldLine =(n: number): string => `(${n} message${n === 1 ? "" : "s"} waiting for owner review)`;
 
 /** A thread as a manager may read it: the visible messages (only those are marked read) and how many are held back. */
 export function readThreadAsManager(db: Database, id: string, me: string, viewer?: string): { messages: ThreadMessage[]; held: number } {

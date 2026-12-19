@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readText } from "../src/peers/peers.chat.actions.ts";
@@ -12,6 +12,15 @@ import { chatTick } from "../src/peers/peers.wake.ts";
 import { applyPeers } from "../src/server/peers.api.write.ts";
 import { PeerFileBlock, readPeerFile, safeImageSrc } from "../src/web/components/peers.chat.file.tsx";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
+import { peersApiDeps } from "../src/server/peers.api.ts";
+import { call, h, req, TOKEN } from "./managers.api.fixture.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const realDeps = { ...peersApiDeps };
+beforeEach(() => { h.db = openDb(); });
+afterEach(() => h.db.close());
 
 // A file travels inside a message: the owner attaches it, every device keeps it under peers/files after checking it again, the
 // owner's view shows it, and a manager is only told it exists.
@@ -71,6 +80,21 @@ describe("POST /api/peers/post with a file", () => {
     expect((await post({ text: "x", file: { name: "big.txt", b64: "A".repeat(50_000) } })).status).toBe(400);
     expect((await post({ text: "x", file: "nope" })).status).toBe(400);
     expect((await post({ text: "" })).status).toBe(400);
+    const max = { name: "max.txt", b64: b64(enc("a".repeat(32 * 1024))) };
+    await expect(post({ text: "ü".repeat(4000), file: max })).rejects.toThrow("too large to send"); // a CliError: withPeers answers 400
+  });
+
+  test("through the route, a message too large for the relay is a 400 naming the limit", async () => {
+    const s = await setup();
+    const dev = s.dev;
+    peersApiDeps.ctx = () => dev.ctx;
+    try {
+      const r = await call(req("POST", "/api/peers/post", { thread: s.thread.id, text: "ü".repeat(4000), file: { name: "max.txt", b64: b64(enc("a".repeat(32 * 1024))) } }, { "x-cm-token": TOKEN }));
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.body)).toContain("too large to send");
+    } finally {
+      Object.assign(peersApiDeps, realDeps);
+    }
   });
 });
 

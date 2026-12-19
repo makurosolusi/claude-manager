@@ -6,7 +6,7 @@ import { recordMessage } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { forward, redirect, reject } from "../src/peers/peers.review.ts";
 import { saveMessageSettings } from "../src/peers/peers.review.ts";
-import { heldLine, REVIEW_SINCE_KEY, reviewSince } from "../src/peers/peers.thread.gate.ts";
+import { heldLine, REVIEW_SINCE_KEY, reviewSince, TITLE_HELD } from "../src/peers/peers.thread.gate.ts";
 import { newId, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
 
@@ -102,6 +102,21 @@ describe("a manager's read of a thread", () => {
     const at = Date.now() - 5000;
     s.send(FRIEND, "first", at);
     expect(reviewSince(s.dev.db)).toBeLessThanOrEqual(at);
+  });
+});
+
+describe("a friend's thread title", () => {
+  test("is held in the list and the head line until a message of the thread is let through", async () => {
+    const s = await setup();
+    const m = s.send(FRIEND, "hi");
+    s.dev.db.query("UPDATE threads SET title = 'SECRET TITLE' WHERE id = ?").run(s.thread); // as the friend's first message set it
+    const list = () => readText(s.dev.ctx, s.dev.db, "", s.web);
+    expect(await list()).not.toContain("SECRET TITLE");
+    expect(await list()).toContain(TITLE_HELD);
+    expect(await s.read()).not.toContain("SECRET TITLE");
+    forward(s.dev.db, FRIEND, m.id);
+    expect(await list()).toContain("SECRET TITLE");
+    expect(await s.read()).toContain("SECRET TITLE");
   });
 });
 

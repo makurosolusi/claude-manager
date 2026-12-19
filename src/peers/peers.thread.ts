@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REMOTE_TURNS_PER_HOUR, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
@@ -177,7 +177,11 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   }
   assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
-  return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}), ...(file ? { data: { file } } : {}) };
+  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}), ...(file ? { data: { file } } : {}) };
+  // The relay refuses a bigger one for good ("too-large"): say so now instead of keeping a message that is never delivered.
+  const size = sealedSize(JSON.stringify(msg));
+  if (size > RELAY_MESSAGE_MAX) throw new CliError(`the message is too large to send: ${size} bytes once encrypted, the limit is ${RELAY_MESSAGE_MAX} (send a smaller file or a shorter text)`, 1, "invalid");
+  return msg;
 }
 
 /** `file` is a checked attachment (peers.files.ts); only its reference, never its bytes, is handed on from a read. */

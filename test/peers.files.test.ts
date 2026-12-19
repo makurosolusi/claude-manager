@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INCOMING_MAX, TEXT_MAX, type ChatMsg } from "../src/peers/peers.chat.types.ts";
+import { RELAY_MESSAGE_MAX, sealedSize, TEXT_MAX } from "../src/peers/peers.chat.types.ts";
+import { seal } from "../src/peers/peers.crypto.ts";
+import { openPeersDb } from "../src/peers/peers.db.ts";
+import { ensureIdentity } from "../src/peers/peers.identity.ts";
+import { composeMessage, openThread } from "../src/peers/peers.thread.ts";
 import {
   attachment, attachmentNote, checkFile, cleanFileName, FILE_MAX, filePath, imageDataUrl, parseAttachment, readStoredFile, sha256Hex, sniff, storeFile,
 } from "../src/peers/peers.files.ts";
@@ -83,10 +87,25 @@ describe("files from another device", () => {
     expect(() => attachment("run.sh", text("rm -rf /"))).toThrow("only png, jpg, txt, md and json");
   });
 
-  test("a full file and a full text still fit the 64 KiB envelope", () => {
+  test("sealedSize is what the relay counts: base64 nonce plus base64 ciphertext of a real sealed envelope", async () => {
+    const a = await ensureIdentity(tempDir());
+    const b = await ensureIdentity(tempDir());
+    for (const plain of ["x", "é".repeat(1000), "a".repeat(40_001)]) {
+      const env = await seal(a, b.deviceId, b.boxPub, "A".repeat(16), plain);
+      expect(env.n.length + env.ct.length).toBe(sealedSize(plain));
+    }
+  });
+
+  test("a full file with a full ASCII text fits the relay; with 4000 non-ASCII characters it is refused before sending", async () => {
+    const dev = tempDir();
+    const db = openPeersDb(dev);
+    const t = openThread(db, "C".repeat(16) + "/x", ["D".repeat(16) + "/y"], "t");
+    const from = { handle: "C".repeat(16) + "/x", name: "x" };
     const file = attachment("max.txt", text("a".repeat(FILE_MAX)));
-    const msg: ChatMsg = { v: 1, k: "msg", id: "A".repeat(16), thread: "B".repeat(16), members: ["C".repeat(16) + "/x", "D".repeat(16) + "/y"], from: { handle: "C".repeat(16) + "/x", name: "x" }, text: "t".repeat(TEXT_MAX), data: { file } };
-    expect(new TextEncoder().encode(JSON.stringify(msg)).length).toBeLessThan(INCOMING_MAX);
+    const msg = composeMessage(db, t.id, from, "t".repeat(TEXT_MAX), file);
+    expect(sealedSize(JSON.stringify(msg))).toBeLessThanOrEqual(RELAY_MESSAGE_MAX);
+    expect(() => composeMessage(db, t.id, from, "ü".repeat(TEXT_MAX), file)).toThrow("too large to send");
+    db.close();
   });
 
   test("only real images become a data URL; text never does", () => {
