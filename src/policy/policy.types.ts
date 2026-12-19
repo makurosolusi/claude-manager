@@ -146,6 +146,8 @@ export interface PolicyEnv {
   CLAUDE_MANAGER_HOST_SESSION?: string;
   /** "1" on a manager the host started for a scheduled job run: an Ask for push is then a deny (`applyUnattended`). */
   CLAUDE_MANAGER_UNATTENDED?: string;
+  /** "true" or "1" in CI: a raw full test run is then allowed (`fullSuiteDeny`). */
+  CI?: string;
 }
 
 /** Told when the overlays or orders file can't be read; it then lifts nothing. */

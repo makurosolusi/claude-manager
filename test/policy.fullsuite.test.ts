@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import { FULL_SUITE_REASON, FULL_SUITE_RULE, fullSuiteDeny } from "../src/policy/policy.fullsuite.ts";
+import type { HookInput, PolicyEnv } from "../src/policy/policy.types.ts";
+import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// The owner's rule: the full test suite runs only in CI or on their order (`claude-manager test --full`). The hook denies a
+// raw full run for the manager and its workers; targeted tests and type checks stay allowed.
+useTempHome();
+const { ctx, write } = useProject();
+
+const run = (command: string, worker: boolean, env: PolicyEnv = {}, protect: "off" | "ask" | "manager" = "off") => {
+  const input: HookInput = { tool_name: "Bash", tool_input: { command }, cwd: ctx.project, session_id: "s-1", ...(worker ? { agent_id: "a1", agent_type: "coder" } : {}) };
+  return decide(input, snapshotFor(protect), nodePolicyFs, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project, ...env });
+};
+const pkg = (dir: string, test: string) => write(join(dir, "package.json"), JSON.stringify({ scripts: { test } }));
+
+const FULL = [
+  "bun test", "bun test --timeout 5000", "bun test 2>&1 | tail -40", "bun test --bail --timeout=9000", "cd feedback-server && bun test",
+  "to.sh 280 bun test", "timeout 300 bun test", "gtimeout -k 5 300 bun test 2>&1 | tail", "FOO=1 bun test", "CI=true bun test",
+  "echo x | bun test", "git status; bun test --coverage", "bash -c 'bun test'", "/opt/bun/bin/bun test",
+];
+const SCRIPT_FULL = ["bun run test", "npm test", "npm t", "npm run test", "pnpm test", "yarn test", "bun run test --timeout 5000", "npm test -- --bail"];
+const TARGETED = [
+  "bun test test/peers*", "bun test ./x.test.ts", "bun test test/policy.fullsuite.test.ts --timeout 5000", "bun test -t 'full suite'",
+  "echo x | bun test test/policy.*", "to.sh 280 bun test test/a.test.ts", "bun run test test/a.test.ts", "npm test -- test/a.test.ts",
+  "claude-manager test --changed", "claude-manager test --full", "bunx tsc --noEmit", "bun run typecheck", "bun run build", "echo bun test",
+  "grep -rn 'bun test' src", "git log --oneline -3",
+];
+
+describe("full test suite", () => {
+  for (const worker of [false, true]) {
+    const who = worker ? "a worker" : "the manager";
+    test(`${who}: a raw full run is denied with the owner's message`, () => {
+      pkg(ctx.project, "bun test");
+      for (const command of [...FULL, ...SCRIPT_FULL]) {
+        const r = run(command, worker);
+        expect([command, r.decision, r.rule, r.reason]).toEqual([command, "deny", FULL_SUITE_RULE, FULL_SUITE_REASON]);
+      }
+    });
+
+    test(`${who}: targeted tests and type checks stay allowed`, () => {
+      pkg(ctx.project, "bun test");
+      for (const protect of ["off", "ask", "manager"] as const) {
+        for (const command of TARGETED) expect([command, run(command, worker, {}, protect).rule]).not.toEqual([command, FULL_SUITE_RULE]);
+      }
+    });
+  }
+
+  test("CI=true or CI=1 in the hook's environment allows it", () => {
+    pkg(ctx.project, "bun test");
+    for (const CI of ["true", "1"]) for (const command of [...FULL, ...SCRIPT_FULL]) expect(run(command, true, { CI }).rule).not.toBe(FULL_SUITE_RULE);
+    expect(run("bun test", true, { CI: "false" }).rule).toBe(FULL_SUITE_RULE);
+  });
+
+  test("a test script is judged by what it runs, read from the folder the command cds into", () => {
+    pkg(ctx.project, "bun test test/unit");
+    for (const command of SCRIPT_FULL) expect(run(command, true).rule).not.toBe(FULL_SUITE_RULE);
+    pkg(join(ctx.project, "sub"), "bun test --timeout 9000");
+    expect(run("cd sub && bun run test", true).rule).toBe(FULL_SUITE_RULE);
+    pkg(ctx.project, "npm run test:all");
+    expect(run("npm test", true).rule).not.toBe(FULL_SUITE_RULE);
+    pkg(ctx.project, "tsc --noEmit && bun test");
+    expect(run("bun run test", true).rule).toBe(FULL_SUITE_RULE);
+  });
+
+  test("no package.json, or a broken one, decides nothing for a script run", () => {
+    expect(run("bun run test", true).rule).not.toBe(FULL_SUITE_RULE);
+    write(join(ctx.project, "package.json"), "{not json");
+    expect(run("npm test", true).rule).not.toBe(FULL_SUITE_RULE);
+  });
+
+  // The rule alone: `decide`'s other guards have their own timing tests.
+  test("hostile input stays fast", () => {
+    pkg(ctx.project, "bun test");
+    const cases: [string, boolean][] = [
+      ["bun test ".repeat(20_000), false], [`${"cd a && ".repeat(20_000)}bun test`, true], [`to.sh ${"1 ".repeat(30_000)}bun test`, true],
+      ["npm test; ".repeat(10_000), true], ["bun run test && ".repeat(10_000), true], [`bun test ${"--timeout ".repeat(30_000)}`, true],
+    ];
+    for (const [command, denied] of cases) {
+      const t = performance.now();
+      const r = fullSuiteDeny({ tool_name: "Bash", tool_input: { command }, cwd: ctx.project }, "coder", nodePolicyFs, {});
+      expect(performance.now() - t).toBeLessThan(1000);
+      expect(r?.rule === FULL_SUITE_RULE).toBe(denied);
+    }
+  });
+});
