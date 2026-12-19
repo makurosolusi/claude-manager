@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Inbox } from "lucide-react";
+import { ChevronDown, Inbox } from "lucide-react";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { fileInbox, whyFailed, type FileInboxInput } from "@/lib/tasks.client.ts";
@@ -74,14 +74,20 @@ function InboxRow({ item, now, readOnly, open, onFiled }: RowProps) {
 
 interface Props { items: InboxItem[]; now: number; readOnly: boolean; open: { id: number; title: string }[]; onFiled: () => void }
 
-/** Above the board: the owner's requests nobody has filed yet, so none is forgotten. Hidden when there are none. */
+const OPEN_MAX = 2;
+
+/** Above the board: the owner's requests nobody has filed yet, so none is forgotten. A one-line fold, open only for a few. Hidden when there are none. */
 export function TasksInbox({ items, now, readOnly, open, onFiled }: Props) {
   const rows = unfiled(items);
   if (rows.length === 0) return null;
   return (
-    <section aria-label="Inbox" className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
-      <h2 className="flex items-center gap-2 text-sm font-semibold"><Inbox aria-hidden className="size-4" />Inbox <span className="font-normal text-muted-foreground tabular-nums">{rows.length} not filed</span></h2>
-      <ul className="flex flex-col gap-2">{rows.map((r) => <InboxRow key={r.id} item={r} now={now} readOnly={readOnly} open={open} onFiled={onFiled} />)}</ul>
-    </section>
+    <details open={rows.length <= OPEN_MAX} aria-label="Inbox" className="group rounded-lg border border-dashed p-3">
+      <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold focus-ring max-sm:min-h-11">
+        <Inbox aria-hidden className="size-4" />
+        <span className="tabular-nums">{rows.length} {rows.length === 1 ? "message" : "messages"} to sort</span>
+        <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <ul className="mt-2 flex flex-col gap-2">{rows.map((r) => <InboxRow key={r.id} item={r} now={now} readOnly={readOnly} open={open} onFiled={onFiled} />)}</ul>
+    </details>
   );
 }
