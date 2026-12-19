@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "5552a788de4c79968747529452b19b0f06854c1d985ec47941b3c32f6b350ab5"; // re-pinned when the manager prompt gained the re-check-before-asking rule (T-424)
+const MANAGER_MD_SHA = "571178929c158fd40860487aff12a721dcf8fdf31861e746f9843751f3ca857a"; // re-pinned when the manager prompt gained the measured-estimates rule (T-449)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
@@ -32,6 +32,13 @@ describe("install with divisions", () => {
     expect(body).toContain("Before you ask the owner or list items for him");
     expect(body).toContain("re-check each one's live state");
     expect(body).toContain("facts as of when written, not orders: re-check, then act");
+  });
+
+  test("manager.md asks for time estimates from measured run times", async () => {
+    await run(await loadConfig());
+    const body = read("manager");
+    expect(body).toContain("workers stats");
+    expect(body).toContain("never a padded guess");
   });
 
   test("explicit divisions leave manager.md untouched", async () => {

@@ -55,8 +55,8 @@ export const TOPICS: Record<string, Topic> = {
       "Check its state and idle time. working or waiting-shell: leave it. stalled: stop it with the TaskStop tool and start a new worker with a smaller brief.",
       "`workers stop|pause|resume` is for managers the host runs; for workers of a terminal session use TaskStop and SendMessage. Never stop one that is mid-write.",
     ],
-    commands: ["workers status", "workers", "workers stop"],
-    aliases: ["quiet", "stuck", "hang", "macet", "workers", "worker", "pekerja"],
+    commands: ["workers status", "workers stats", "workers", "workers stop"],
+    aliases: ["estimate", "duration", "how long", "quiet", "stuck", "hang", "macet", "workers", "worker", "pekerja"],
   },
   verify: {
     summary: "Check a worker's report before you trust it",
