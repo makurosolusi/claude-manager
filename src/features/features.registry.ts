@@ -56,7 +56,7 @@ export const FEATURES: Feature[] = [
   { id: "reminders", words: ["ingatkan", "pengingat", "reminder", "remind", "remind me"], commands: ["remind"], pages: ["/reminders"],
     line: () => "Reminders: `claude-manager remind add \"<text>\" --at \"tomorrow 9am\"`." },
   { id: "notes", words: ["catat", "catatan", "tulis", "note", "notes"], commands: [], pages: ["/notes"],
-    line: () => "Notes (catat): `claude-manager app change notes.create --title \"<t>\"`." },
+    line: () => "Notes (catat = brain+copy): `claude-manager app change notes.create --title \"<t>\"`." },
   { id: "brain", words: ["brain", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory"],
     line: () => "Brain: `claude-manager brain add \"<text>\"`." },
   { id: "secrets", words: ["password", "sandi", "kata sandi", "secret", "rahasia", "api key", "kunci"], commands: ["secret"], pages: [],
