@@ -84,3 +84,6 @@ Run: `bun test <the task's tests>` and `bunx tsc --noEmit`.
 ## Owner questions: manager decisions (2026-12-19)
 1. Reminder Repeat: yes. It creates a telegram job, the only repeat mechanism today, labelled as a repeating reminder.
 2. Next up: pinned above the widgets, with a collapse toggle; hidden when there is nothing to do.
+
+## Owner addition (2026-12-19): long lists are capped
+Every widget and panel list that can grow (Work, Reminders, Jobs, Notes, Manager chats, Contacts, Threads, Files/Images, Running, Team, Browser, run history, Telegram) shows at most N items (widgets 5, panels 20). Below them is a "Show more (N left)" button that loads the next page in place; in a widget, a "See all" link opens the full page. The cap is shared in Wave 0 as `useShowMore`/`<ShowMore>`; each Wave 1-2 task applies it to its own lists, with a test of the cap and the button.
