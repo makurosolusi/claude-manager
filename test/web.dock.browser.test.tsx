@@ -28,18 +28,28 @@ describe("Browser widget", () => {
     expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "running", "browser", "session", "threads", "contacts"]);
   });
   test("the header counts browsers of the server's cap, and drops the 'of' part without one", () => {
-    expect(browserMeta(2, 4)).toBe("2 of 4");
-    expect(browserMeta(0, 8)).toBe("0 of 8");
-    expect(browserMeta(3)).toBe("3");
+    expect(browserMeta(2, 4)).toBe("2 open");
+    expect(browserMeta(4, 4)).toBe("4 open (max 4)");
+    expect(browserMeta(0, 8)).toBe("");
+    expect(browserMeta(3)).toBe("3 open");
   });
-  test("a detected browser with no starter says Unknown, has Take over disabled and a Stop button", () => {
+  test("a detected browser with no starter says it started outside claude-manager, has Take over disabled and a Stop button", () => {
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
-    expect(seenStarterText(seen())).toBe("Unknown");
-    expect(out).toContain("Started by Unknown");
-    expect(out).toContain("Detected");
-    expect(out).toMatch(/<button[^>]*disabled[^>]*aria-label="Take over detected browser \(Unknown\)"|<button[^>]*aria-label="Take over detected browser \(Unknown\)"[^>]*disabled/);
-    expect(out).toContain('aria-label="Stop detected browser (Unknown)"');
+    expect(seenStarterText(seen())).toBe("outside claude-manager");
+    expect(out).toContain("Started outside claude-manager");
+    expect(out).toContain("Not started here, so it is never closed automatically.");
+    expect(out).not.toContain("Unknown");
+    expect(out).not.toContain(">Detected<");
+    const name = "detected browser \\(outside claude-manager\\)";
+    expect(out).toMatch(new RegExp(`<button[^>]*disabled[^>]*aria-label="Take over ${name}"|<button[^>]*aria-label="Take over ${name}"[^>]*disabled`));
+    expect(out).toContain('aria-label="Stop detected browser (outside claude-manager)"');
     expect(out).toContain("max-sm:min-h-11");
+  });
+  test("a detected browser with a 200-character folder keeps its text rows bounded", () => {
+    const long = "d".repeat(200);
+    const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ starter: { agentType: "claude", cwd: `/work/${long}` } }), now: 61_000, onStopped: () => {} }));
+    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground"[^>]*>Started by claude · d+/);
+    expect(out).toMatch(/<p class="min-w-0 break-words text-muted-foreground">Not started here/);
   });
   test("a known starter shows its agent and folder", () => {
     expect(seenStarterText(seen({ starter: { agentType: "claude", cwd: "/work/site" } }))).toBe("claude · site");
@@ -76,7 +86,7 @@ describe("Browser widget", () => {
     expect(err).toContain('role="alert"');
     expect(err).toContain("Try again</button>");
     const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2" })] } });
-    expect(rows.match(/Detected<\/span>/g)?.length).toBe(2);
+    expect(rows.match(/never closed automatically/g)?.length).toBe(2);
     expect(rows).not.toContain("<canvas");
   });
 });

@@ -20,17 +20,16 @@ export const BROWSER_POLL_MS = 5_000;
 const SESSIONS = "/api/browser/sessions";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const TARGET = "max-sm:min-h-11";
-const UNKNOWN_HINT = "Not started by claude-manager and no known starter. It is never closed automatically.";
 
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[]; /** Most browsers at once on the server (its memory sets it); absent from an older server. */ cap?: number }
 
-/** The header summary: how many browsers there are, "of <cap>" when the server told its cap. */
-export const browserMeta = (count: number, cap?: number): string => (typeof cap === "number" ? `${count} of ${cap}` : String(count));
+/** The header summary: "" when none are open, "2 open", and "2 open (max 5)" at or over the server's cap. */
+export const browserMeta = (count: number, cap?: number): string => (count <= 0 ? "" : typeof cap === "number" && count >= cap ? `${count} open (max ${cap})` : `${count} open`);
 
-/** The detected browser's starter as text: the agent kind and folder, or "Unknown" (never closed automatically). */
+/** The detected browser's starter as text: the agent kind and folder, or "outside claude-manager" (never closed automatically). */
 export function seenStarterText(s: Pick<SeenView, "starter">): string {
-  if (!s.starter) return "Unknown";
+  if (!s.starter) return "outside claude-manager";
   const dir = s.starter.cwd?.split("/").filter(Boolean).pop();
   return [s.starter.agentType ?? "Agent", dir].filter(Boolean).join(" · ");
 }
@@ -122,10 +121,10 @@ export function SeenRow({ seen: b, now, onStopped }: { seen: SeenView; now: numb
   return (
     <li className="flex min-w-0 flex-col gap-1 p-2 text-xs">
       <p className="flex flex-wrap items-center gap-1.5">
-        <span className="text-sm font-medium">{b.starter ? "Browser" : "Unknown browser"}</span>
-        <span title="Detected: this browser was not started through claude-manager." className="rounded-full border px-1.5 text-[11px] text-muted-foreground">Detected</span>
+        <span className="min-w-0 truncate text-sm font-medium">Browser</span>
       </p>
-      <p className="truncate text-muted-foreground" title={b.starter ? undefined : UNKNOWN_HINT}>Started by {starter}</p>
+      <p className="min-w-0 truncate text-muted-foreground" title={starter}>Started {b.starter ? "by " : ""}{starter}</p>
+      <p className="min-w-0 break-words text-muted-foreground">Not started here, so it is never closed automatically.</p>
       <p className="text-muted-foreground tabular-nums">Seen for {elapsedText(now - b.firstSeen)}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" className={TARGET} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>

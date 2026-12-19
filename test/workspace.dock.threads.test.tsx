@@ -18,11 +18,19 @@ describe("Manager chats widget", () => {
   test("a row shows the pair, the scope chip, an unread dot and Paused", () => {
     const out = rows([thread({ unread: 2, paused: true }), thread({ id: "T2", scope: "project", pair: "a ⇄ b" })]);
     expect(out).toContain("kambing ⇄ rusa@office");
-    expect(out).toContain("Cross-device");
-    expect(out).toContain("Cross-project");
+    expect(out).toContain("Another computer");
+    expect(out).toContain("Another project");
+    expect(out).not.toContain("Cross-");
     expect(out).toContain('aria-label="2 unread"');
-    expect(out).toContain("Paused (20 turns)");
-    expect(scopeText({ scope: "project" })).toBe("Cross-project");
+    expect(out).toContain("Paused after 20 messages");
+    expect(out).not.toContain("turns");
+    expect(scopeText({ scope: "project" })).toBe("Another project");
+  });
+  test("a 200-character title and pair stay bounded by width", () => {
+    const long = "x".repeat(200);
+    const out = rows([thread({ pair: long, title: long })]);
+    expect(out.match(new RegExp(`<span class="min-w-0 truncate[^"]*">${long}</span>`))).not.toBeNull();
+    expect(out).toMatch(new RegExp(`<span class="w-full min-w-0 truncate">${long}</span>`));
   });
   test("a row is a 44 px target under sm, and a thread without a pair falls back to its title", () => {
     const out = rows([thread({ pair: undefined, title: "Plan" })]);

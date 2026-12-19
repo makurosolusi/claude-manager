@@ -24,13 +24,15 @@ describe("Contacts widget", () => {
   test("has its title in the registry", () => {
     expect(DOCK_CARD_TITLES.contacts).toBe("Contacts");
   });
-  test("a row shows name, Friend, counts and Allow; a granted one shows Revoke", () => {
+  test("a row shows name, Friend, counts and Allow messages; a granted one shows Stop messages", () => {
     const out = rows([contact()]);
     expect(out).toContain("budi-mbp");
     expect(out).toContain("Friend");
+    expect(out).toContain(">Allow messages<");
+    expect(out).not.toContain("Mine");
     expect(out).toContain("2 projects · 3 managers");
     expect(out).toContain('aria-label="Allow budi-mbp to message my managers"');
-    expect(rows([contact({ trust: "mine", perms: { directory: true, call: true, projects: null } })])).toMatch(/Mine.*Revoke/s);
+    expect(rows([contact({ trust: "mine", perms: { directory: true, call: true, projects: null } })])).toMatch(/Your device.*Stop messages/s);
     expect(countsText({ projects: [] })).toBe("No projects shared yet");
   });
   test("a request shows Accept and Decline first, and never the project ticks", () => {
