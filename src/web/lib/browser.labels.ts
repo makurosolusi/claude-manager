@@ -1,7 +1,7 @@
 import type { HistoryOutcome } from "../../browser/browser.history.ts";
 import type { LedgerRow } from "../../browser/browser.ledger.ts";
 
-// Plain words for the Browser page: where a session is ("local app :5895/login", "example.com/pay"), what a history
+// Plain words for the Browser page: where a session is ("This computer (port 5895)/login", "example.com/pay"), what a history
 // step did ("Clicked 'Sign in'", "Waited for text 'Login' — timed out after 25 s") and how a session ended. Old rows
 // without `to`, `arg` or `timeoutMs` still read, with the generic wording.
 
@@ -10,9 +10,9 @@ export const PLACE_PATH_MAX = 24;
 const ELLIPSIS = "…";
 const DASH = " — ";
 const MS_PER_S = 1000;
-/** Hosts that are this machine: shown as "local app". */
+/** Hosts that are this machine: shown as "This computer". */
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "0.0.0.0", "[::1]", "::1"]);
-const LOCAL_APP = "local app";
+const LOCAL_APP = "This computer";
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -27,13 +27,13 @@ function partsOf(target: string): { host: string; port: string; path: string } {
   return { host: (m?.[1] ?? hostPort).toLowerCase(), port: m?.[2] ?? "", path };
 }
 
-/** Where a page is, for people: this machine reads "local app :5895/login", any other place its host plus a short path. Empty for none. */
+/** Where a page is, for people: this machine reads "This computer (port 5895)/login", any other place its host plus a short path. Empty for none. */
 export function placeLabel(target: string | null | undefined): string {
   if (!target) return "";
   const { host, port, path } = partsOf(target);
   if (!host) return "";
   const short = cut(path, PLACE_PATH_MAX);
-  if (LOCAL_HOSTS.has(host) || /^127\./.test(host)) return `${LOCAL_APP}${port ? ` :${port}` : ""}${short}`;
+  if (LOCAL_HOSTS.has(host) || /^127\./.test(host)) return `${LOCAL_APP}${port ? ` (port ${port})` : ""}${short}`;
   return `${host}${port ? `:${port}` : ""}${short}`;
 }
 

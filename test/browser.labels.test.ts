@@ -8,12 +8,12 @@ const step = (over: Partial<LedgerRow>): LedgerRow =>
   ({ ts: 1, session: "b-aaaa-1", agent: "manager", profile: "admin", target: "example.com", verb: "click", decision: "allow", result: "ok", ...over });
 
 describe("placeLabel", () => {
-  test("this machine reads as the local app with its port and path", () => {
-    expect(placeLabel("127.0.0.1:5895")).toBe("local app :5895");
-    expect(placeLabel("127.0.0.1:5895/login")).toBe("local app :5895/login");
-    expect(placeLabel("localhost:5895/")).toBe("local app :5895");
-    expect(placeLabel("localhost")).toBe("local app");
-    expect(placeLabel("http://[::1]:3000/x?token=1")).toBe("local app :3000/x");
+  test("this machine reads as This computer with its port and path", () => {
+    expect(placeLabel("127.0.0.1:5895")).toBe("This computer (port 5895)");
+    expect(placeLabel("127.0.0.1:5895/login")).toBe("This computer (port 5895)/login");
+    expect(placeLabel("localhost:5895/")).toBe("This computer (port 5895)");
+    expect(placeLabel("localhost")).toBe("This computer");
+    expect(placeLabel("http://[::1]:3000/x?token=1")).toBe("This computer (port 3000)/x");
   });
 
   test("another place is its host plus a short path; no query, no scheme", () => {
@@ -35,7 +35,7 @@ describe("placeLabel", () => {
 describe("stepLabel", () => {
   test("open names the page after the step, else (old rows) the row's target", () => {
     expect(stepLabel(step({ verb: "open", target: "old.com/x", to: "example.com" }))).toBe("Opened example.com");
-    expect(stepLabel(step({ verb: "open", target: "127.0.0.1:5895/login" }))).toBe("Opened local app :5895/login");
+    expect(stepLabel(step({ verb: "open", target: "127.0.0.1:5895/login" }))).toBe("Opened This computer (port 5895)/login");
     expect(stepLabel(step({ verb: "goto", target: "" }))).toBe("Opened a page");
   });
 
