@@ -27,6 +27,10 @@ export interface Attachment {
   preview?: string;
 }
 
+/** Names a paste or screenshot gets by default ("image.png", "image-1.png", "Pasted image…", "Screenshot 2026-…"): they say nothing, so the chip hides them. */
+const GENERIC_NAME = /^(?:(?:image|img|photo|picture|clipboard|untitled|pasted)(?:[ _-]?\(?\d+\)?)?|(?:pasted[ _-]?image|screen[ _-]?shot)\b.*)(?:\.\w{2,5})?$/i;
+export const isGenericName = (name: string): boolean => GENERIC_NAME.test(name.trim());
+
 /** Frees the object URLs of these attachments' previews. */
 export function revokePreviews(items: readonly Pick<Attachment, "preview">[]): void {
   for (const a of items) if (a.preview) URL.revokeObjectURL(a.preview);

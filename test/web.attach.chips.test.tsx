@@ -1,18 +1,32 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AttachmentChips } from "../src/web/components/workspace.attach.chips.tsx";
-import { revokePreviews, type Attachment } from "../src/web/lib/workspace.attach.ts";
+import { isGenericName, revokePreviews, type Attachment } from "../src/web/lib/workspace.attach.ts";
 
 const chip = (p: Partial<Attachment>): Attachment => ({ key: "a1", name: "image.png", image: true, status: "done", progress: 100, ...p });
 const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} />);
 
 describe("attachment chip preview", () => {
-  test("an image with a preview shows the thumbnail with its alt text", () => {
-    const out = html([chip({ preview: "blob:test-preview" })]);
+  test("an image with a preview shows an 80px thumbnail with empty alt, and hides a generic name", () => {
+    const out = html([chip({ preview: "blob:test-preview" }), chip({ key: "a2", name: "image-1.png", preview: "blob:p2" })]);
     expect(out).toContain('src="blob:test-preview"');
-    expect(out).toContain('alt=""'); // the name sits next to it; a described thumbnail would be read twice
-    expect(out).toContain("image.png");
-    expect(out).toContain('aria-label="Remove image.png"');
+    expect(out).toContain('alt=""'); // a described thumbnail would be read twice
+    expect(out).toContain("size-20");
+    expect(out).not.toContain("image.png");
+    expect(out).not.toContain("image-1.png");
+    expect(out).toContain('aria-label="Remove image 1"');
+    expect(out).toContain('aria-label="Remove image 2"');
+  });
+
+  test("a real file name stays", () => {
+    const out = html([chip({ name: "laporan-q4.png", preview: "blob:x" })]);
+    expect(out).toContain(">laporan-q4.png<");
+    expect(out).toContain('aria-label="Remove laporan-q4.png"');
+  });
+
+  test("generic names are told from real ones", () => {
+    for (const n of ["image.png", "image-1.png", "Pasted image.png", "Pasted image 2026-12-19.png", "Screenshot 2026-12-19 at 10.00.png", "Screen Shot 2026-12-19.png"]) expect(isGenericName(n)).toBe(true);
+    for (const n of ["laporan-q4.png", "image-of-cat.png", "screenshots-q4.png"]) expect(isGenericName(n)).toBe(false);
   });
 
   test("a file, an image without a preview, and a failed image keep the icon, no <img>", () => {
