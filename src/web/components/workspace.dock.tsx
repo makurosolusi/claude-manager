@@ -11,7 +11,8 @@ import { ViewToggle } from "@/components/files.toolbar.tsx";
 import type { TeamProps } from "@/components/workspace.team.tsx";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { useFilesPrefs } from "@/lib/files.view.ts";
-import { CHAT_MIN_PX, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
+import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
+import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
 export interface DockData {
@@ -36,11 +37,8 @@ export function focusRunningCard(): void {
 /** An explicit request to focus the Running card, and the callback once it is done. */
 interface DockFocus { focus?: boolean; onFocused?: () => void }
 
-/** The title each card carries (also the name of its expanded layer). */
-const TITLES: Record<DockCardId, string> = { team: "Team", running: "Running", session: "Session", work: "Work", files: "Files" };
-
 /**
- * The cards, collapsible one by one (the choice is remembered); each can expand into a large layer (docked only: the drawer is modal already).
+ * The Overview's title row with Customize widgets, then the widgets (cards) the owner did not hide, collapsible one by one (the choice is remembered); each can expand into a large layer (docked only: the drawer is modal already).
  * `focus` (an explicit request) moves the focus to the Running card once.
  */
 function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {
@@ -59,8 +57,9 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     writeCollapsed(next);
     return next;
   });
-  const { order, reorderFor, reset, changed } = useDockOrder();
-  const shown = order.filter((id) => (id === "team" ? !!team : id === "files" ? !!files : true));
+  const { order, hidden, reorderFor, step, show, reset, changed } = useDockOrder();
+  const available = order.filter((id) => (id === "team" ? !!team : id === "files" ? !!files : true));
+  const shown = available.filter((id) => !hidden.includes(id));
   const card = (id: DockCardId) => ({ id, collapsed: collapsed.includes(id), onToggle: toggle, onExpand: docked ? () => setExpanded(id) : undefined, reorder: reorderFor(id, shown) });
   const viewToggle = <ViewToggle view={filesPrefs.view} onChange={filesPrefs.setView} />;
   const cards: Record<DockCardId, ReactNode> = {
@@ -72,8 +71,9 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
   };
   return (
     <>
+      <OverviewHeader widgets={available} hidden={hidden} onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
       {shown.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
-      {changed && <button type="button" onClick={reset} className="self-start rounded px-1 text-xs text-muted-foreground underline-offset-2 hover:underline">Reset order</button>}
+      {shown.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
       {expanded && (
         <ExpandedOverlay id={expanded} title={TITLES[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? viewToggle : undefined}>
           <ExpandedBody id={expanded} data={{ team, run, session, board, onOpenBoard, files }} files={filesPrefs} />
@@ -94,7 +94,7 @@ export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockF
   if (!docked) return <div id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
   return (
     <div style={{ width: size.width, maxWidth: `calc(100% - ${CHAT_MIN_PX}px)` }} className="relative flex min-h-0 flex-none">
-      <aside id={DOCK_ID} aria-label="Team and status" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
+      <aside id={DOCK_ID} aria-label="Overview" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
       <DockResizeHandle width={size.width} onChange={size.set} onReset={size.reset} />
     </div>
   );

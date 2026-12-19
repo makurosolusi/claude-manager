@@ -37,7 +37,7 @@ export interface CardReorder {
 /** The grip of a card: drag it, or focus it and press ↑/↓ (Alt not needed) to move the card. */
 function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   return (
-    <button type="button" draggable aria-label={`Move ${title} card. Drag, or press Up or Down arrow`} title="Drag to reorder"
+    <button type="button" draggable aria-label={`Move ${title} widget. Drag, or press Up or Down arrow`} title="Drag to reorder"
       onDragStart={r.onDragStart} onDragEnd={r.onDragEnd}
       onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); r.onMove(e.key === "ArrowUp" ? -1 : 1); } }}
       className={cn("inline-flex size-7 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>

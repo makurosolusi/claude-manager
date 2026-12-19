@@ -34,3 +34,28 @@ export function writeOrder(order: readonly DockCardId[]): void {
     else localStorage.setItem(DOCK_ORDER_KEY, order.join(","));
   } catch { /* storage blocked: the order holds for this page view */ }
 }
+
+/** localStorage key of the widgets the owner hid in Customize widgets (comma-separated card ids). */
+export const DOCK_HIDDEN_KEY = "cm-workspace-dock-hidden";
+
+/** The hidden widgets: known, unique ids in registry order (an id a later version dropped is ignored). */
+export function parseHidden(saved: readonly string[], all: readonly DockCardId[] = DOCK_CARD_IDS): DockCardId[] {
+  return all.filter((id) => saved.includes(id));
+}
+
+/** `hidden` with `id` shown again (`show`) or hidden; the result keeps registry order. */
+export function setShown(hidden: readonly DockCardId[], id: DockCardId, show: boolean): DockCardId[] {
+  return parseHidden(show ? hidden.filter((x) => x !== id) : [...hidden, id]);
+}
+
+export function readHidden(): DockCardId[] {
+  try { return parseHidden((localStorage.getItem(DOCK_HIDDEN_KEY) ?? "").split(",")); } catch { return []; } // storage blocked: every widget shows
+}
+
+/** Saves the hidden widgets; none hidden removes the key. */
+export function writeHidden(hidden: readonly DockCardId[]): void {
+  try {
+    if (hidden.length === 0) localStorage.removeItem(DOCK_HIDDEN_KEY);
+    else localStorage.setItem(DOCK_HIDDEN_KEY, hidden.join(","));
+  } catch { /* storage blocked: the choice holds for this page view */ }
+}
