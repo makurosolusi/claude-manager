@@ -97,7 +97,7 @@ export interface TeamProps {
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
 export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, botCap, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
-  const list = useShowMore(workingFirst(bots), { initial: botCap ?? Math.max(bots.length, 1) });
+  const list = useShowMore(workingFirst(bots), { initial: botCap ?? Infinity });
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
   return (

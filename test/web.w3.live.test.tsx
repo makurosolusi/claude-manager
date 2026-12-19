@@ -5,6 +5,7 @@ import type { DivisionView } from "../src/server/divisions.types.ts";
 import { JobsFloat } from "../src/web/components/jobs.float.tsx";
 import { WORK_STATUSES, WorkBody } from "../src/web/components/workspace.dock.work.tsx";
 import { TeamCard } from "../src/web/components/workspace.dock.team.tsx";
+import { TeamView } from "../src/web/components/workspace.team.tsx";
 import type { JobsData } from "../src/web/lib/workspace.floats.use.ts";
 import type { Bot } from "../src/web/lib/workspace.team.ts";
 
@@ -43,5 +44,10 @@ describe("Team widget", () => {
     const list = html.slice(html.indexOf('aria-label="Bots"'));
     expect(list.match(/>bot\d</g)?.length).toBe(5);
     expect(html).toContain("Show more (3 left)");
+  });
+  test("the uncapped team view lists every bot and never offers Show more", () => {
+    const html = renderToStaticMarkup(<TeamView team={team} bots={bots(8)} managerId="m1" workers={null} readOnly />);
+    expect(html.match(/>bot\d</g)?.length).toBe(8);
+    expect(html).not.toContain("Show more");
   });
 });
