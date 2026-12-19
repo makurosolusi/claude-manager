@@ -1,6 +1,6 @@
 import { ChevronRight, Minus, Plus, ShieldCheck } from "lucide-react";
 import { Field, INPUT, Section } from "@/components/job.field.tsx";
-import { LIMITS, limitsSummary, worstCase, type FieldErrors, type JobForm, type LimitKey } from "@/lib/job.form.model.ts";
+import { limitsFor, limitsSummary, worstCase, type FieldErrors, type JobForm, type LimitKey } from "@/lib/job.form.model.ts";
 
 const STEP_BTN = "inline-flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 sm:size-9";
 
@@ -18,7 +18,8 @@ interface Props { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]
 /** Section 3: the host-enforced caps, collapsed to one line until opened. */
 export function LimitsSection({ f, set, errors, open, onToggle }: Props) {
   const worst = worstCase(f);
-  const bad = LIMITS.some((l) => errors[l.key]);
+  const shown = limitsFor(f.type);
+  const bad = shown.some((l) => errors[l.key]);
   return (
     <Section n={3} title="Limits" id="job-limits-h" className="gap-3">
       <button type="button" aria-expanded={open} aria-controls="job-limits" onClick={() => onToggle(!open)}
@@ -30,7 +31,7 @@ export function LimitsSection({ f, set, errors, open, onToggle }: Props) {
       </button>
       <div id="job-limits" hidden={!open} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {LIMITS.map((l) => {
+          {shown.map((l) => {
             const id = `job-${l.key}`;
             const v = f[l.key as LimitKey];
             return (
@@ -51,7 +52,7 @@ export function LimitsSection({ f, set, errors, open, onToggle }: Props) {
           })}
         </div>
         <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-          {worst !== null && <>Worst case: <strong className="font-medium text-foreground">${f.usdPerDay}/day</strong>, at most <strong className="font-medium text-foreground tabular-nums">${worst.toFixed(2)}</strong> over the {f.expiresDays} days until the job expires. </>}
+          {worst !== null && f.type !== "telegram" && <>Worst case: <strong className="font-medium text-foreground">${f.usdPerDay}/day</strong>, at most <strong className="font-medium text-foreground tabular-nums">${worst.toFixed(2)}</strong> over the {f.expiresDays} days until the job expires. </>}
           The host pauses the job when a limit is hit. Runs never push or deploy.
         </p>
       </div>

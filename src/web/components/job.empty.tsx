@@ -1,8 +1,8 @@
-import { ArrowRight, CalendarClock, Plus, Repeat } from "lucide-react";
+import { ArrowRight, CalendarClock, Plus, Repeat, Send } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
 
-const ICONS = [CalendarClock, Repeat];
+const ICONS = [CalendarClock, Send, Repeat];
 
 /** The Jobs page with no jobs: what a job is, a Create button, and two examples that open the form filled in. */
 export function JobsEmpty({ canWrite, onStart }: { canWrite: boolean; onStart: (initial?: Partial<JobForm>) => void }) {

@@ -66,6 +66,10 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
       ? [{ value: editing.project, label: editing.project.split("/").filter(Boolean).at(-1) ?? editing.project, hint: editing.project, search: editing.project, group: "Recent" }, ...list] : list;
   }, [projectsApi.data, usedProjects, editing]);
 
+  // A Telegram message needs a project only to be filed under: take the one your jobs use most recently, else the newest folder.
+  const fallbackProject = projects[0]?.value;
+  useEffect(() => { if (f.type === "telegram" && !f.project && fallbackProject) setF((x) => ({ ...x, project: fallbackProject })); }, [f.type, f.project, fallbackProject]);
+
   const all = validateForm(f);
   const errors: FieldErrors = { ...Object.fromEntries(Object.entries(all).filter(([k]) => submitted || touched.has(k as FieldKey))), ...server };
   const dirty = isDirty(f, start);
@@ -126,7 +130,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     <>
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
-          <WhatSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} submitHint={editing ? "saves your changes" : "creates the job"} />
+          <WhatSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} submitHint={editing ? "saves your changes" : "creates the job"} editing={!!editing} />
           <WhenSection f={f} set={set} errors={errors} tz={tz} now={now} editing={!!editing} />
           <LimitsSection f={f} set={set} errors={errors} open={limitsOpen} onToggle={setLimitsOpen} />
         </div>
@@ -155,7 +159,7 @@ export function JobSheet({ open, initial, editing, usedProjects, onDone, onClose
   const relay = useMemo(closeRelay, []);
   return (
     <Sheet open={open} title={editing ? `Edit job ${editing.id}` : "New job"} onClose={() => relay.request(onClose)}
-      description={editing ? "Changes apply from the next run; a new schedule moves the next run." : "An agent that runs on its own, on a schedule or in a loop, within limits you set."}>
+      description={editing ? "Changes apply from the next run; a new schedule moves the next run." : "An agent that runs on its own, on a schedule or in a loop, within limits you set; or a Telegram message sent on a schedule."}>
       <Form initial={initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay} />
     </Sheet>
   );

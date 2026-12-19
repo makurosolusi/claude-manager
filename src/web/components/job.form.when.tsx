@@ -53,11 +53,13 @@ export function WhenSection({ f, set, errors, tz, now, editing }: Props) {
   return (
     <Section n={2} title="When" id="job-when-h">
       <div className="flex flex-col gap-1.5">
-        <Segmented name="job-type" label="Job type" value={f.type} onChange={(v) => set("type", v)}
-          options={[{ id: "schedule", label: "Schedule", icon: <CalendarClock aria-hidden className="size-4" /> }, { id: "loop", label: "Loop", icon: <Repeat aria-hidden className="size-4" /> }]} />
+        {f.type !== "telegram" && (
+          <Segmented name="job-type" label="Job type" value={f.type} onChange={(v) => set("type", v)}
+            options={[{ id: "schedule", label: "Schedule", icon: <CalendarClock aria-hidden className="size-4" /> }, { id: "loop", label: "Loop", icon: <Repeat aria-hidden className="size-4" /> }]} />
+        )}
         <p className="text-xs text-muted-foreground">{TYPE_HELP[f.type]}</p>
       </div>
-      {f.type === "schedule" ? (
+      {f.type !== "loop" ? (
         <>
           <Segmented name="job-preset" label="Repeat" value={f.preset} onChange={(v) => set("preset", v)} options={PRESETS} />
           {f.preset === "weekly" && (

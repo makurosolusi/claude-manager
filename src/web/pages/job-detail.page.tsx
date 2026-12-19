@@ -58,7 +58,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{jobSubject(j)}. {kindLabel(j)}</span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
-          {j.status !== "done" && j.type !== "telegram" && btn("edit", "Edit")}
+          {j.status !== "done" && btn("edit", "Edit")}
           {j.status === "active" && btn("run", busy && running ? runNowBusy(j) : runNowLabel(j))}
           {j.status === "active" && btn("pause", "Pause")}
           {j.status === "paused" && btn("resume", "Resume")}
