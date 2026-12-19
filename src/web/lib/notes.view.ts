@@ -1,4 +1,5 @@
 // What the Notes page shows, as plain functions: the list order, the dates, the tag counts, the templates and the action items of a body.
+import { defaultTitle } from "../../notes/notes.templates.ts";
 import { GLOBAL_PROJECT, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
 import { parseChecklist, type ChecklistItem } from "../../tasks/tasks.docs.parse.ts";
 
@@ -57,5 +58,51 @@ export const parseTags = (text: string): string[] => [...new Set(text.split(/[\s
 /** The checklist lines of a note body (the action items), each with its `(T-n)` once it is a task. */
 export const actionItems = (body: string): ChecklistItem[] => parseChecklist(body.split("\n"));
 
-/** What the list shows for a note that has no title yet. */
-export const titleOf = (n: Pick<NoteMeta, "title">): string => n.title.trim() || "Untitled note";
+/** The title a blank note is created with: shown as no title, so the first line of the body names it instead. */
+const UNTITLED = defaultTitle("none", "");
+/** What the list shows for a note with neither a title nor any text. */
+export const EMPTY_NOTE = "Empty note";
+
+/** One markdown line as plain text: no heading marks, bullets, checkboxes, quotes, emphasis, code ticks or link targets. */
+const plain = (line: string): string => line
+  .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s*)?|\d+[.)]\s+)/, "")
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/[*_`~]{1,3}/g, "")
+  .trim();
+
+/** The non-empty lines of an excerpt as plain text, each marked when it was a heading. */
+function lines(excerpt: string | undefined): { text: string; heading: boolean }[] {
+  return (excerpt ?? "").split("\n").filter((l) => !/^\s*([-*_]\s*){3,}$/.test(l))
+    .map((l) => ({ text: plain(l), heading: /^\s*#{1,6}\s/.test(l) })).filter((l) => l.text);
+}
+
+/** True when the note has a title of its own (not empty, not the blank-note default). */
+const ownTitle = (n: Pick<NoteMeta, "title">): boolean => !!n.title.trim() && n.title.trim() !== UNTITLED;
+
+/** What the list shows as a note's name: its title, else the first line of its text, else "Empty note". */
+export const titleOf = (n: Pick<NoteMeta, "title" | "excerpt">): string => (ownTitle(n) ? n.title.trim() : lines(n.excerpt)[0]?.text ?? EMPTY_NOTE);
+
+/** The row preview: the text lines (headings left out, and the line already used as the title), joined; "" when nothing is left. */
+export function previewOf(n: Pick<NoteMeta, "title" | "excerpt">): string {
+  const all = lines(n.excerpt);
+  return (ownTitle(n) ? all : all.slice(1)).filter((l) => !l.heading).map((l) => l.text).join(" ");
+}
+
+/** The tooltip of a row's time: when it changed and when it was written, in full. */
+export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`;
+
+export type NoteGroup = "Pinned" | "Today" | "This week" | "Earlier";
+const GROUPS: readonly NoteGroup[] = ["Pinned", "Today", "This week", "Earlier"];
+
+/** The list in sections: Pinned, then by last change (Today since local midnight, This week the 6 days before, Earlier); empty sections are left out. */
+export function groupNotes<T extends Pick<NoteMeta, "pinned" | "updated">>(items: readonly T[], now: number): { group: NoteGroup; items: T[] }[] {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const of = (n: T): NoteGroup => {
+    if (n.pinned) return "Pinned";
+    const t = Date.parse(n.updated);
+    return t >= midnight ? "Today" : t >= midnight - 6 * DAY ? "This week" : "Earlier";
+  };
+  const sorted = sortNotes(items);
+  return GROUPS.map((group) => ({ group, items: sorted.filter((n) => of(n) === group) })).filter((g) => g.items.length > 0);
+}

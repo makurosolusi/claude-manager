@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ExternalLink, PanelRight, PictureInPicture2, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, PanelRight, PictureInPicture2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
@@ -28,10 +28,23 @@ export function HeaderBadge({ mark }: { mark: BadgeMark }) {
   return <span aria-hidden data-badge={mark.tone} className={cn("pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background", BADGE_TONE[mark.tone])}>{mark.text}</span>;
 }
 
-interface PanelProps { id: string; label: string; fullHref: string; close: () => void; children: ReactNode }
+interface PanelProps {
+  id: string;
+  /** The panel's name (the dialog's label and, without `title`, the heading). */
+  label: string;
+  fullHref: string;
+  close: () => void;
+  /** A back arrow before the heading (Notes: from one note to the list). */
+  back?: { label: string; onClick: () => void };
+  /** The heading when it differs from `label` (the open note's title). */
+  title?: string;
+  /** Children fill the body as they are, without the padded scroll box (a view that scrolls itself). */
+  bare?: boolean;
+  children: ReactNode;
+}
 
 /** A floating panel like Notes: header (drag to move), Open full page, Dock right / Float, Close (Esc); a sheet below 640 px. */
-export function FloatPanel({ id, label, fullHref, close, children }: PanelProps) {
+export function FloatPanel({ id, label, fullHref, close, back, title, bare, children }: PanelProps) {
   const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
   const box = useRef<HTMLElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
@@ -53,12 +66,13 @@ export function FloatPanel({ id, label, fullHref, close, children }: PanelProps)
       className={cn(`fixed ${Z.overlay} flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-2xl outline-hidden`, place, active && "select-none")}>
       <header onPointerDown={(e) => !sheet && !docked && begin(e, "move")} data-active={active === "move" ? "" : undefined}
         className={cn("flex h-11 flex-none items-center gap-1 border-b bg-muted/40 px-2", !sheet && !docked && GRIP)}>
-        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{label}</h2>
+        {back && <IconButton label={back.label} onClick={back.onClick}><ArrowLeft aria-hidden className="size-4" /></IconButton>}
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title ?? label}</h2>
         <a href={fullHref} className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch"><ExternalLink aria-hidden className="size-3.5" />Open full page</a>
         {!sheet && <IconButton label={docked ? "Float" : "Dock right"} pressed={docked} onClick={toggleDock}>{docked ? <PictureInPicture2 aria-hidden className="size-4" /> : <PanelRight aria-hidden className="size-4" />}</IconButton>}
         <IconButton label="Close" kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</div>
+      {bare ? children : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</div>}
       {!sheet && !docked && <div role="separator" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute right-0 bottom-0 size-5 cursor-nwse-resize touch-none after:absolute after:right-1 after:bottom-1 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground/60" />}
       {!sheet && docked && <div role="separator" aria-orientation="vertical" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize touch-none hover:bg-primary/30" />}
     </section>

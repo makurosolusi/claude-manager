@@ -12,14 +12,15 @@ const noop = () => undefined;
 const listProps = { total: 2, loading: false, error: null, selectedId: null, query: "", tag: null, now: NOW, onQuery: noop, onTag: noop, onOpen: noop, empty: "None." };
 
 describe("note authors on the page", () => {
-  test("each row shows its writer, Unknown for an old note, and who edited it last when that is someone else", () => {
+  test("each row shows its writer, no chip for an old note, and who edited it last when that is someone else", () => {
     const out = renderToStaticMarkup(createElement(NotesList, { ...listProps, items: [
       meta({ id: "id000001", title: "Mine", createdBy: "owner", updatedBy: "manager:abcdef123456" }),
       meta({ id: "id000002", title: "Old" }),
     ] }));
     expect(out).toContain("Written by You");
     expect(out).toContain("edited by manager abcdef12");
-    expect(out).toContain("Written by Unknown");
+    expect(out).not.toContain("Unknown");
+    expect(out.match(/Written by /g)).toHaveLength(1);
   });
   test("the header says edited by X and when, only when the last editor differs", () => {
     const other = renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "device:0a1b Phone", updatedBy: "worker:coder@abcdef123456", updated: "2026-12-18T11:55:00Z" }, now: NOW }));

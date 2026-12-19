@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dropNote, locate, notesDbPath, openNotesIndex, putNote, queryNotes, rebuild, refresh, type NotesIndex } from "../src/notes/notes.index.ts";
+import { dropNote, locate, NOTE_EXCERPT_CHARS, notesDbPath, openNotesIndex, putNote, queryNotes, rebuild, refresh, type NotesIndex } from "../src/notes/notes.index.ts";
 import { createNote, saveNote, statOf } from "../src/notes/notes.store.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -85,6 +85,19 @@ test("a file edited outside the host is picked up by refresh; a file that went i
   rmSync(abs);
   refresh(ix);
   expect(queryNotes(ix, {}).total).toBe(2);
+});
+
+test("list rows carry the start of the body as excerpt, and none for an empty body", () => {
+  const ix = openNotesIndex({ fts: false });
+  const { a } = seed(ix);
+  const long = createNote({ title: "Long", body: `${"x".repeat(NOTE_EXCERPT_CHARS)}TAIL` }, NOW);
+  const blank = createNote({ title: "Blank", body: "" }, NOW);
+  refresh(ix);
+  const byId = new Map(queryNotes(ix, {}).items.map((i) => [i.id, i]));
+  expect(byId.get(a.id)!.excerpt).toBe("We agreed to ship the parser on Friday.\n");
+  expect(byId.get(long.id)!.excerpt).toBe("x".repeat(NOTE_EXCERPT_CHARS));
+  expect(byId.get(blank.id)).not.toHaveProperty("excerpt");
+  expect(byId.get(a.id)).not.toHaveProperty("body");
 });
 
 test("a file with no front matter is skipped with a log line, not indexed", () => {

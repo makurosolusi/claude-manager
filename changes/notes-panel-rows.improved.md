@@ -1,0 +1,1 @@
+Notes rows now show a short preview, name untitled notes by their first line, show one time (full dates on hover), group into Pinned, Today, This week and Earlier, and offer Pin, Copy link and Trash with Undo on hover; tags work as filters and long lists show 20 at a time ([Open Notes](#/notes)).

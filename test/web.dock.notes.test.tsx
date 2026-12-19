@@ -25,10 +25,12 @@ describe("the Notes widget", () => {
     expect(notesMeta(1, 0)).toBe("1 note");
     expect(notesMeta(0, 0)).toBe("");
   });
-  test("no notes says how to start one", () => {
-    expect(text(view([]))).toContain("No notes yet. Start one with New note.");
+  test("no notes: an empty state that says what goes here, with New note", () => {
+    const out = renderToStaticMarkup(createElement(NotesView, { items: [], now: NOW, onOpen: () => {}, onNew: () => {} }));
+    expect(out).toContain('aria-label="No notes yet"');
+    expect(out).toMatch(/<button[^>]*>New note<\/button>/);
   });
-  test("pinned first, then newest; each row says who wrote it and when", () => {
+  test("pinned first, then newest; each row says who wrote it (when known) and when, once", () => {
     const out = view([
       note("n1", { updated: "2026-12-19T09:55:00.000Z" }),
       note("n2", { pinned: true, updated: "2026-12-10T10:00:00.000Z" }),
@@ -38,7 +40,15 @@ describe("the Notes widget", () => {
     expect(out.indexOf("Note n1")).toBeLessThan(out.indexOf("Note n3"));
     expect(out).toContain('aria-label="Pinned"');
     expect(text(out)).toContain("You");
-    expect(text(out)).toContain("Unknown");
+    expect(text(out)).not.toContain("Unknown");
+    expect(out.match(/<time /g)).toHaveLength(3);
+    expect(out).toMatch(/title="Updated [^"]*&#10;Created [^"]*"|title="Updated [^"]*\nCreated [^"]*"/);
+  });
+  test("an untitled note is named by its first line and previews the rest", () => {
+    const out = text(view([note("n1", { title: "Untitled note", excerpt: "# Call the bank\nask about the **fee**" })]));
+    expect(out).toContain("Call the bank");
+    expect(out).toContain("ask about the fee");
+    expect(out).not.toContain("Untitled");
   });
   test("a 200-character title wraps to 2 lines with the full title on hover; only the first few show", () => {
     const long = `${"Plan for the overview widgets and more ".repeat(6).slice(0, 199)}.`;
@@ -48,5 +58,8 @@ describe("the Notes widget", () => {
     expect(out).toMatch(/class="line-clamp-2 min-w-0[^"]*" title=/);
     expect(out).toContain("max-sm:min-h-11");
     expect(out.match(/<li /g)?.length).toBe(NOTES_SHOWN);
+    expect(NOTES_SHOWN).toBe(5);
+    expect(text(out)).toContain(`Show more (${items.length - NOTES_SHOWN} left)`);
+    expect(out).toMatch(/<a href="#\/notes"[^>]*>See all<\/a>/);
   });
 });
