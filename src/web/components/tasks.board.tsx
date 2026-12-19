@@ -132,7 +132,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
   const tabId = focusId != null && byId(focusId) ? focusId : cols.find((c) => c.length)?.[0]?.id;
 
   return (
-    <div ref={root} className="flex min-h-80 flex-1 flex-col gap-3" onKeyDown={onKey}>
+    <div ref={root} className="flex min-h-[max(20rem,75dvh)] flex-1 flex-col gap-3" onKeyDown={onKey}>
       <p role="status" aria-live="polite" className="sr-only">{said}</p>
       {notice && <p role="alert" className="text-xs text-tone-danger-fg">{notice}</p>}
       <div ref={scroller} role="list" aria-label="Task board" aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}

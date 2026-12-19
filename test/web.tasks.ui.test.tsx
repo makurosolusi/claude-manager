@@ -3,10 +3,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TasksBoard } from "../src/web/components/tasks.board.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
+import { TasksInbox } from "../src/web/components/tasks.inbox.tsx";
 import { RemoteTasks, TasksList } from "../src/web/components/tasks.list.tsx";
 import { createTask, fetchTasks, setPriority, setStatus, addComment } from "../src/web/lib/tasks.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { emptyCounts, REVIEW_STALE_MS, type TaskHistory, type TaskListItem } from "../src/tasks/tasks.types.ts";
+import { emptyCounts, REVIEW_STALE_MS, type InboxItem, type TaskHistory, type TaskListItem } from "../src/tasks/tasks.types.ts";
 
 const NOW = 100 * REVIEW_STALE_MS;
 const item = (id: number, over: Partial<TaskListItem> = {}): TaskListItem => ({
@@ -121,4 +122,21 @@ test("the tab renders its controls with accessible names, and hides New task whe
   for (const label of ["Search tasks", "Project", "Manager", "Agent"]) expect(rw).toContain(`aria-label="${label}"`);
   for (const text of ["Board", "List", "This machine", "All machines", "New task", "Backlog"]) expect(rw).toContain(text);
   expect(html(true)).not.toContain("New task");
+});
+
+const inboxRow = (id: number): InboxItem => ({ id, managerId: "m1", project: "/p", cwd: "/p", channel: "web", msgUuid: `u${id}`, text: `Please do thing ${id}`, at: NOW - 60_000, state: "open", taskId: null, nudgedAt: null, filedAt: null, filedBy: null });
+const inboxHtml = (n: number) => render(createElement(TasksInbox, { items: Array.from({ length: n }, (_, i) => inboxRow(i + 1)), now: NOW, readOnly: false, open: [], onFiled: () => {} }));
+
+test("the inbox folds to one line when 3+ messages wait, and stays open for 1", () => {
+  const many = inboxHtml(3);
+  expect(many).toContain("3 messages to sort");
+  expect(many).not.toMatch(/<details[^>]* open/);
+  expect(many).toContain("Just a question");
+  const one = inboxHtml(1);
+  expect(one).toContain("1 message to sort");
+  expect(one).toMatch(/<details[^>]* open/);
+});
+
+test("the board keeps most of the viewport height whatever sits above it", () => {
+  expect(render(createElement(TasksBoard, { now: NOW, href, items: [item(1)], counts: emptyCounts() }))).toContain("min-h-[max(20rem,75dvh)]");
 });
