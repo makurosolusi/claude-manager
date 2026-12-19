@@ -218,7 +218,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           <UserBubble images={p.images}><MentionText text={p.text} known={crew.known} /></UserBubble>
           {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">{p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}<button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
+            {p.error ? <span className="text-tone-danger-fg">{p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}<button type="button" className="ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
           </p>
         </li>
       ))}
