@@ -69,7 +69,7 @@ export interface ToastProps {
 
 /** Classes of the toast's own box: in the stack it takes clicks; in the panel it lets them through to what is under it, except on its buttons. */
 export const toastBoxClass = (wide: boolean | undefined, placement: ToastProps["placement"]): string =>
-  `${placement === "panel" ? `pointer-events-none absolute inset-x-3 bottom-3 ${Z.toast} sm:left-auto [&_button]:pointer-events-auto` : "pointer-events-auto"} w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
+  `${placement === "panel" ? `pointer-events-none absolute inset-x-3 bottom-3 max-w-[calc(100%-1.5rem)] ${Z.toast} sm:left-auto [&_button]:pointer-events-auto` : "pointer-events-auto w-full"} rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
 
 /** A floating notice in the shared top-right stack (under the app header) (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
 export function Toast({ tone, onClose, autoDismissMs, action, children, wide, placement }: ToastProps) {

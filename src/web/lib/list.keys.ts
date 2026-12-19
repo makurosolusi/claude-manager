@@ -12,6 +12,19 @@ export const keysHint = (...pairs: [key: string, what: string][]): string =>
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
 
+/**
+ * After a row key acted the row may be gone (done) or moved (pinned) and focus falls to <body>, so J/K stop. Once the re-render
+ * settled, if focus left the list, move it to the row now at the same index (the next one), or the previous when it was last.
+ */
+function keepFocus(list: HTMLElement, acted: HTMLElement, at: number): void {
+  setTimeout(() => {
+    if (typeof document !== "undefined" && list.contains(document.activeElement)) return;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>(`[${ROW}]`));
+    const next = rows[at] && rows[at] !== acted ? rows[at] : rows[at + 1] ?? rows[at - 1];
+    next?.focus();
+  }, 0);
+}
+
 export interface ListKeys {
   /** Spread on the element that wraps the rows. */
   listProps: { onKeyDown: (e: KeyboardEvent<HTMLElement>) => void };
@@ -50,7 +63,12 @@ export function useListKeys(opts: { enter?: (id: string) => void; keys?: Record<
       return;
     }
     const act = opts.keys?.[key];
-    if (act) { e.preventDefault(); act(id); }
+    if (act) {
+      e.preventDefault();
+      const list = e.currentTarget;
+      act(id);
+      keepFocus(list, here!, at);
+    }
   };
   return { listProps: { onKeyDown }, rowProps: (id) => ({ tabIndex: -1, [ROW]: id }) };
 }
