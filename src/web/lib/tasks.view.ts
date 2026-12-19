@@ -1,9 +1,8 @@
 // Pure helpers of the Workspace Tasks tab: URL <-> filters, columns, tones, the remote merge and formatting. No React, no fetch.
 import { nameUrl } from "../../nodes/remotes.label.ts";
-import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskCounts, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtTokens } from "./format.ts";
-import { isDocCard } from "./tasks.docs.ts";
 
 export type TasksMode = "board" | "list";
 /** The view tabs: what needs the owner, open work, all work, or the research/plan documents. */
@@ -41,13 +40,6 @@ export function mergeFirstPage(prev: readonly TaskListItem[], first: readonly Ta
   return [...first, ...prev.slice(limit).filter((t) => !ids.has(t.id))];
 }
 
-/** The Tasks summary line: "3 tasks · 1 blocked · review T-1" (cancelled tasks do not count; the review part names the first task waiting for a look). */
-export function tasksSummary(items: readonly Pick<Task, "id" | "status">[], counts: TaskCounts | undefined): string {
-  const of = (s: TaskStatus) => counts?.[s] ?? items.filter((i) => i.status === s).length;
-  const total = TASK_STATUSES.filter((s) => s !== "cancelled").reduce((n, s) => n + of(s), 0);
-  const review = items.find((i) => i.status === "review");
-  return [`${total} ${total === 1 ? "task" : "tasks"}`, of("blocked") > 0 && `${of("blocked")} blocked`, review && `review ${taskRef(review.id)}`].filter(Boolean).join(" · ");
-}
 export const PRIORITY_TONE: Readonly<Record<TaskPriority, ToneKey>> = { 0: "danger", 1: "warning", 2: "neutral", 3: "neutral" };
 
 export const DEFAULT_FILTERS: TaskFilters = { tab: "all", mode: "board", thisProject: true, allMachines: false, manager: "", agent: "", statuses: [], q: "" };
@@ -84,9 +76,9 @@ export function paramsOf(f: TaskFilters, task?: string | null): Record<string, s
   return out;
 }
 
-/** The query of GET /api/tasks for `f`; `project` is the open project's id (the API filters on it). */
+/** The query of GET /api/tasks for `f` (the Docs tab reads only research/plan documents, every other tab none of them); `project` is the open project's id (the API filters on it). */
 export function queryOf(f: TaskFilters, project: string | undefined, limit: number, cursor?: string): Record<string, string | number | undefined> {
-  return { project: f.thisProject ? project : undefined, manager: f.manager, agent: f.agent, status: f.statuses.join(","), q: f.q.trim(), limit, cursor };
+  return { project: f.thisProject ? project : undefined, manager: f.manager, agent: f.agent, status: f.statuses.join(","), q: f.q.trim(), docs: f.tab === "docs" ? "only" : "hide", limit, cursor };
 }
 
 /** The filters the host is asked with: the Active tab reads only the open statuses unless a status filter is set. */
@@ -96,17 +88,6 @@ export const readFilters = (f: TaskFilters): TaskFilters =>
 /** The board columns of a tab: Active shows only the open ones. */
 export const tabColumns = (tab: TasksTab): readonly TaskStatus[] => (tab === "active" ? ACTIVE_STATUSES : BOARD_COLUMNS);
 
-/** The rows a tab shows: Docs only research/plan cards, every other tab none of them. */
-export const inTab = <T extends Pick<TaskListItem, "kind">>(items: readonly T[], tab: TasksTab): T[] => items.filter((t) => isDocCard(t) === (tab === "docs"));
-
-/** Column counts without the loaded rows the tab hides (exact while a column is fully loaded). */
-export function tabCounts(counts: TaskCounts | undefined, all: readonly Pick<TaskListItem, "status">[], shown: readonly unknown[]): TaskCounts | undefined {
-  if (!counts || shown.length === all.length) return counts;
-  const kept = new Set(shown);
-  const out = { ...counts };
-  for (const t of all) if (!kept.has(t)) out[t.status] = Math.max(0, out[t.status] - 1);
-  return out;
-}
 
 /** Stable key of a filter set, for effects. */
 export const filterKey = (f: TaskFilters, project: string | undefined): string => JSON.stringify([queryOf(f, project, 0), f.allMachines]);

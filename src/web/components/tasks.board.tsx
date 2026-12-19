@@ -3,7 +3,7 @@ import { GitMerge, ShieldQuestion, User } from "lucide-react";
 import { TASK_DRAG_TYPE, TaskCard } from "@/components/tasks.board.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { boardColumns, boardKey, columnOrder, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
+import { boardColumns, boardKey, columnOrder, doneGroups, dropAction, type BoardAction } from "@/lib/tasks.board.keys.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import { BOARD_COLUMNS, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
@@ -151,7 +151,11 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
                 <span className="text-muted-foreground tabular-nums" aria-label={`${n} task${n === 1 ? "" : "s"}`}>{n}</span>
               </h3>
               {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p>
-                : all.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
+                : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
+                  <div key={g.label ?? s} role="group" aria-label={g.label ?? undefined} className="flex flex-col gap-2">
+                    {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{g.label}</h4>}
+                    {g.cards.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
+                  </div>))}
               {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">Show more ({Math.max(n - all.length, 0)} left)</button>}
             </section>
           );

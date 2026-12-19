@@ -90,6 +90,26 @@ export function pageKey(key: string, e: { tag: string; editable: boolean; mod: b
   return key === "/" ? "search" : key === "n" ? "new" : null;
 }
 
+/** What `a` and `b` do on the focused review item of "Needs you": accept it, or send it back. Never while typing or with a modifier. */
+export function reviewKey(key: string, e: { tag: string; editable: boolean; mod: boolean }): "accept" | "back" | null {
+  if (e.mod || e.editable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.tag)) return null;
+  return key === "a" ? "accept" : key === "b" ? "back" : null;
+}
+
+/** Done cards under Today / This week / Older by `doneAt` (a day is the local calendar day; the week is the last 7 days); empty groups are left out. */
+export const DONE_GROUPS = ["Today", "This week", "Older"] as const;
+const WEEK_DAYS = 7;
+export function doneGroups<T extends Pick<Card, "doneAt">>(cards: readonly T[], now: number): { label: (typeof DONE_GROUPS)[number]; cards: T[] }[] {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  const today = day.getTime();
+  day.setDate(day.getDate() - (WEEK_DAYS - 1));
+  const week = day.getTime();
+  const out = DONE_GROUPS.map((label) => ({ label, cards: [] as T[] }));
+  for (const c of cards) out[(c.doneAt ?? 0) >= today ? 0 : (c.doneAt ?? 0) >= week ? 1 : 2]!.cards.push(c);
+  return out.filter((g) => g.cards.length);
+}
+
 /**
  * A card dropped in a column, before card `beforeId` (null: at the end). Another column: a status move. The same column:
  * the priority of the card it now sits next to (the one it lands before, else the last one), so the stable order puts it

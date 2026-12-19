@@ -1,11 +1,10 @@
-import { useRef, useState } from "react";
-import { ChevronDown, Inbox } from "lucide-react";
+import { useState } from "react";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { fileInbox, whyFailed, type FileInboxInput } from "@/lib/tasks.client.ts";
-import { CHANNEL_LABEL, excerpt, inboxAge, suggestTitle, titleProblem, unfiled } from "@/lib/tasks.inbox.ts";
+import { CHANNEL_LABEL, excerpt, inboxAge, suggestTitle, titleProblem } from "@/lib/tasks.inbox.ts";
 import type { InboxSuggestion } from "@/lib/tasks.signals.ts";
 import { REQUEST_TITLE_MAX, taskRef, type InboxItem } from "../../tasks/tasks.types.ts";
 
@@ -95,27 +94,5 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
       )}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </li>
-  );
-}
-
-interface Props { items: InboxItem[]; now: number; readOnly: boolean; open: { id: number; title: string }[]; onFiled: () => void }
-
-const OPEN_MAX = 2;
-
-/** Above the board: the owner's requests nobody has filed yet, so none is forgotten. A one-line fold, open only for a few. Hidden when there are none. */
-export function TasksInbox({ items, now, readOnly, open, onFiled }: Props) {
-  const rows = unfiled(items);
-  const openAtFirst = useRef<boolean | null>(null); // decided once, when messages first show; later count changes leave the owner's toggle alone
-  if (rows.length === 0) return null;
-  openAtFirst.current ??= rows.length <= OPEN_MAX;
-  return (
-    <section aria-label="Inbox"><details open={openAtFirst.current} className="group rounded-lg border border-dashed p-3">
-      <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold focus-ring max-sm:min-h-11">
-        <Inbox aria-hidden className="size-4" />
-        <span className="tabular-nums">{rows.length} {rows.length === 1 ? "message" : "messages"} to sort</span>
-        <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      <ul className="mt-2 flex flex-col gap-2">{rows.map((r) => <InboxRow key={r.id} item={r} now={now} readOnly={readOnly} open={open} onFiled={onFiled} />)}</ul>
-    </details></section>
   );
 }

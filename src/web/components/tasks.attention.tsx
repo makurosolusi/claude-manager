@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { BellRing, CircleCheck } from "lucide-react";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { reviewKey } from "@/lib/tasks.board.keys.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { addComment, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import type { Attention } from "@/lib/tasks.signals.ts";
@@ -36,8 +37,19 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
     const text = back?.trim();
     if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => setBack(null));
   };
+  // `a` accepts and `b` opens Send back on the focused review item; ignored while typing (the Send back note) and while busy.
+  const onKey = (e: KeyboardEvent<HTMLLIElement>) => {
+    if (a.kind !== "review" || readOnly || busy || back !== null) return;
+    const el = e.target as HTMLElement;
+    const what = reviewKey(e.key, { tag: el.tagName, editable: el.isContentEditable, mod: e.ctrlKey || e.metaKey || e.altKey });
+    if (!what) return;
+    e.preventDefault();
+    if (what === "accept") void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t));
+    else setBack("");
+  };
   return (
-    <li className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm">
+    <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
+      className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm focus-ring">
       <p className={cn("text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</p>
       <a href={href} className="break-words hover:underline focus-ring"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
       {!readOnly && back === null && (

@@ -62,6 +62,13 @@ export function summaryOf(a: TaskAnalytics): AnalyticsSummary {
   };
 }
 
+/** The task the owner sent back most often in the window (the first on a tie), or null when none was sent back. */
+export function mostBounced(a: Pick<TaskAnalytics, "tasks">): { id: number; bounces: number } | null {
+  let best: { id: number; bounces: number } | null = null;
+  for (const t of a.tasks) if (t.bounces > 0 && (!best || t.bounces > best.bounces)) best = { id: t.id, bounces: t.bounces };
+  return best;
+}
+
 /** "1 of 2 runs passed": the runs a person can count, not a percentage over a handful of them. */
 export const passedText = (successPct: number, runs: number): string => `${Math.round((successPct * runs) / 100)} of ${runs} ${runs === 1 ? "run" : "runs"} passed`;
 

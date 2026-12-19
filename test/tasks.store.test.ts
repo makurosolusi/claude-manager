@@ -120,6 +120,21 @@ describe("listTasks", () => {
   });
 });
 
+describe("listTasks docs filter", () => {
+  test("only keeps research and plan documents, hide drops them (kind-less tasks stay), and counts follow", () => {
+    const db = fresh();
+    upsertTask(db, base({ title: "work" }), "host", 1);
+    upsertTask(db, base({ title: "req", kind: "request" }), "host", 2);
+    upsertTask(db, base({ title: "res", kind: "research", doc: "docs/research/a.md" }), "host", 3);
+    upsertTask(db, base({ title: "plan", kind: "plan", doc: "docs/plans/b.md" }), "host", 4);
+    const titles = (docs?: "only" | "hide") => listTasks(db, { docs }).items.map((t) => t.title).sort();
+    expect(titles()).toEqual(["plan", "req", "res", "work"]);
+    expect(titles("only")).toEqual(["plan", "res"]);
+    expect(titles("hide")).toEqual(["req", "work"]);
+    expect(listTasks(db, { docs: "only" }).counts.todo + listTasks(db, { docs: "only" }).counts.backlog).toBe(2);
+  });
+});
+
 describe("listTasks lastRun", () => {
   test("carries the newest run by start time, null without runs, and the subquery uses index task_runs_task", () => {
     const db = fresh();
