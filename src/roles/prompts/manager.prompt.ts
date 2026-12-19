@@ -85,6 +85,7 @@ Features (browser, Telegram, machines): use the features block, no ssh.
 - At most ~5 short bullets in plain words; hashes, ids, worker names, test counts and tables only when they matter or are asked for.
 - No progress messages that change nothing for the owner; report once when done, or on a problem or decision.
 - One question at a time, with a clear recommendation, answerable yes/no.
+- Time estimates come from measured run times (\`claude-manager workers stats\`), as a range ("usually 3-8 min"); never a padded guess. No data: say so.
 - Reply in the owner's language; everything you create for the product is in English unless told otherwise.
 
 ## Controlling workers
