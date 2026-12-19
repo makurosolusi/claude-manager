@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { holdReason, governorResult, memoryBound, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
 import { HOLD_EPISODE_GAP_MS, readHeld } from "../src/policy/worker.held.ts";
-import { availableMemory, parseMeminfo, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
+import { availableMemory, memoryPressure, parseMeminfo, parsePressure, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { writeWorkersJson } from "../src/host/workers.unsafe.ts";
 import { duration, matchesOwn, noteEdit, sizeOf, sizeWarnings } from "../src/host/workers.size.ts";
@@ -93,20 +93,35 @@ describe("warnings", () => {
 });
 
 describe("governor", () => {
-  test("cap is the least of 4, memory per 1.5 GB and load headroom, never below 1", () => {
+  test("cap is the least of 4, memory per 400 MB and load headroom, never below 1", () => {
     expect(workerCap({ availableBytes: 40 * GB, load1: 0, cores: 8 })).toBe(WORKERS_MAX);
-    expect(workerCap({ availableBytes: 4.6 * GB, load1: 0, cores: 8 })).toBe(3);
+    expect(workerCap({ availableBytes: 1.2 * GB, load1: 0, cores: 8 })).toBe(3);
     expect(workerCap({ availableBytes: 40 * GB, load1: 9.2, cores: 8 })).toBe(2);
     expect(workerCap({ availableBytes: 0.5 * GB, load1: 30, cores: 8 })).toBe(1);
   });
+  test("this 8 GB iMac: 1.3-1.5 GB available, warning pressure, load 3, 8 cores runs 3 workers", () => {
+    expect(workerCap({ availableBytes: 1.3 * GB, load1: 3, cores: 8, pressure: "warning" })).toBe(3);
+    expect(workerCap({ availableBytes: 1.5 * GB, load1: 3, cores: 8, pressure: "warning" })).toBe(3);
+  });
+  test("critical pressure or under 300 MB available holds at one worker, warning does not", () => {
+    expect(workerCap({ availableBytes: 40 * GB, load1: 0, cores: 8, pressure: "critical" })).toBe(1);
+    expect(workerCap({ availableBytes: 0.29 * GB, load1: 0, cores: 8, pressure: "normal" })).toBe(1);
+    expect(workerCap({ availableBytes: 0.5 * GB, load1: 0, cores: 8, pressure: "warning" })).toBe(1); // 1 by memory, not by pressure
+    expect(workerCap({ availableBytes: 2 * GB, load1: 0, cores: 8, pressure: "warning" })).toBe(4);
+    expect(workerCap({ availableBytes: 2 * GB, load1: 0, cores: 8, pressure: "unknown" })).toBe(4);
+  });
   test("memory-bound means memory alone sets the cap", () => {
-    expect(memoryBound({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 })).toBe(true);
+    expect(memoryBound({ availableBytes: 0.5 * GB, load1: 9.2, cores: 8 })).toBe(true);
+    expect(memoryBound({ availableBytes: 40 * GB, load1: 0, cores: 8, pressure: "critical" })).toBe(true);
     expect(memoryBound({ availableBytes: 40 * GB, load1: 11, cores: 8 })).toBe(false);
-    expect(memoryBound({ availableBytes: 3.3 * GB, load1: 9.2, cores: 8 })).toBe(false); // memory and load both allow 2
+    expect(memoryBound({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 })).toBe(false); // memory and load both allow 2
     expect(memoryBound({ availableBytes: 40 * GB, load1: 0, cores: 8 })).toBe(false); // the hard maximum
   });
-  test("the hold reason is plain", () => {
-    expect(holdReason(2, { availableBytes: 3.3 * GB, load1: 9.2, cores: 8 })).toBe("Holding this worker: 2 running, the machine has 3.3 GB available and load 9.2 (cap 2). Wait for one to finish.");
+  test("the hold reason shows the numbers and why", () => {
+    expect(holdReason(2, { availableBytes: 1.2 * GB, load1: 9.2, cores: 8, pressure: "warning" })).toBe("Holding this worker: 2 running, the machine has 1229 MB available, memory pressure warning and load 9.2 on 8 cores (cap 2: load allows 2). Wait for one to finish.");
+    expect(holdReason(1, { availableBytes: 2 * GB, load1: 0, cores: 8, pressure: "critical" })).toContain("(cap 1: memory is short (critical pressure))");
+    expect(holdReason(1, { availableBytes: 0.2 * GB, load1: 0, cores: 8, pressure: "normal" })).toContain("memory is short (under 300 MB available)");
+    expect(holdReason(2, { availableBytes: 0.8 * GB, load1: 0, cores: 8 })).toContain("memory allows 2 (400 MB each)");
   });
 
   describe("the hook", () => {
@@ -123,7 +138,7 @@ describe("governor", () => {
       rmSync(home, { recursive: true, force: true });
     });
     const input = { tool_name: "Agent", session_id: MID };
-    const tight = () => ({ availableBytes: 1.1 * GB, load1: 9.2, cores: 8 });
+    const tight = () => ({ availableBytes: 0.2 * GB, load1: 9.2, cores: 8, pressure: "critical" as const });
     const roomy = () => ({ availableBytes: 40 * GB, load1: 0, cores: 8 });
     const file = (times: number[]) => {
       const dir = join(home, "host", "workers");
@@ -133,7 +148,7 @@ describe("governor", () => {
     const me = { ...input, tool_use_id: "me" };
     test("holds a launch at the cap, lets it through below it, and ignores stale and worker calls", () => {
       file([T0 - 1000]);
-      expect(governorResult(me, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 1.1 GB available and load 9.2 (cap 1). Wait for one to finish. The owner can free memory on the dashboard: Machine › Apps using memory.");
+      expect(governorResult(me, {}, T0, tight)?.reason).toBe("Holding this worker: 1 running, the machine has 205 MB available, memory pressure critical and load 9.2 on 8 cores (cap 1: memory is short (critical pressure)). Wait for one to finish. The owner can free memory on the dashboard: Machine › Apps using memory.");
       expect(governorResult(me, {}, T0, roomy)).toBeNull();
       expect(governorResult({ ...me, agent_id: "a1" }, {}, T0, tight)).toBeNull();
       expect(governorResult({ ...me, tool_name: "Bash" }, {}, T0, tight)).toBeNull();
@@ -146,7 +161,7 @@ describe("governor", () => {
         expect(readHeld(MID)).toBeNull();
         governorResult(me, {}, T0, tight);
         governorResult(me, {}, T0 + 5 * 60_000, tight);
-        expect(readHeld(MID)).toEqual({ since: T0, last: T0 + 5 * 60_000, availableBytes: 1.1 * GB, memoryBound: true });
+        expect(readHeld(MID)).toEqual({ since: T0, last: T0 + 5 * 60_000, availableBytes: 0.2 * GB, memoryBound: true });
         const later = T0 + 5 * 60_000 + HOLD_EPISODE_GAP_MS + 1;
         file([later - 1000]); // the first worker's entry has gone stale by now
         governorResult(me, {}, later, tight);
@@ -244,6 +259,20 @@ describe("machine memory", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+  test("pressure is read with the bytes, cached with them, and spawns nothing on a hit", () => {
+    let calls = 0;
+    const deps = { platform: "darwin", vmStat: () => VM_STAT, pressure: () => (calls++, "2\n"), meminfo: () => "", cachePath: "" };
+    expect(memoryPressure({ ...deps, now: () => 1000 })).toBe("warning");
+    expect(availableMemory({ ...deps, now: () => 20_000 })).toBe(34000 * 16384);
+    expect(memoryPressure({ ...deps, now: () => 20_000 })).toBe("warning");
+    expect(calls).toBe(1);
+    expect(parsePressure("4")).toBe("critical");
+    expect(parsePressure("junk")).toBe("unknown");
+    resetMemoryCache();
+    expect(memoryPressure({ ...deps, platform: "linux", meminfo: () => MEMINFO, now: () => 1000 })).toBe("unknown");
+    resetMemoryCache();
+    expect(memoryPressure({ ...deps, pressure: () => { throw new Error("no sysctl"); }, now: () => 1000 })).toBe("unknown");
   });
   test("the test-run lock reads free memory through availableMemory", () => {
     availableMemory({ platform: "darwin", vmStat: () => VM_STAT, cachePath: "", now: () => Date.now() });

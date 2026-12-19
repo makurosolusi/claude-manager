@@ -3,7 +3,8 @@ import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
-import { availableMemory } from "../storage/machine.memory.ts";
+import type { Pressure } from "../server/machine.types.ts";
+import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { noteHold } from "./worker.held.ts";
 
@@ -13,38 +14,50 @@ import { noteHold } from "./worker.held.ts";
 
 /** Most workers one manager runs at once, however big the machine. */
 export const WORKERS_MAX = 4;
-/** Bytes of available memory each running worker is assumed to need. */
-export const BYTES_PER_WORKER = 1.5 * 1024 ** 3;
+/** Bytes of available memory each running worker is assumed to need. Measured on an 8 GB iMac: workers run inside the manager's own process (about 196 MB in all), so a worker adds little; its cost is the short-lived test runs it spawns (bun test, 200-400 MB). */
+export const BYTES_PER_WORKER = 400 * 1024 ** 2;
+/** Below this much available memory the machine is truly short: one worker at most, whatever the pressure level says. */
+export const LOW_MEMORY_BYTES = 300 * 1024 ** 2;
 /** Load per CPU the machine may carry before workers are held back. */
 export const LOAD_PER_CPU = 1.5;
 /** A "running" worker whose last event or heartbeat is older than this is not counted: stale data never blocks work. */
 export const RUNNING_FRESH_MS = 10 * 60_000;
 export const GOVERNOR_RULE = "worker:governor";
 
-export interface MachineLoad { availableBytes: number; load1: number; cores: number }
+/** `pressure` is the OS memory-pressure level; absent or "unknown" it brakes nothing (the available bytes still do). */
+export interface MachineLoad { availableBytes: number; load1: number; cores: number; pressure?: Pressure }
 
-/** How many workers the machine can run: min(4, 1 per 1.5 GB available, cores x 1.5 - load), never below 1. */
+/** True when memory is truly short: critical pressure, or less than `LOW_MEMORY_BYTES` available. Only then is the cap 1. */
+export const memoryShort = (m: MachineLoad): boolean => m.pressure === "critical" || m.availableBytes < LOW_MEMORY_BYTES;
+
+/** How many workers the machine can run: 1 when memory is short; else min(4, 1 per 400 MB available, cores x 1.5 - load), never below 1. */
 export function workerCap(m: MachineLoad): number {
+  if (memoryShort(m)) return 1;
   const byMemory = Math.floor(m.availableBytes / BYTES_PER_WORKER);
   const byLoad = Math.floor(m.cores * LOAD_PER_CPU - m.load1);
   return Math.max(1, Math.min(WORKERS_MAX, byMemory, byLoad));
 }
 
-/** True when memory alone sets the cap: strictly below both the load term and the hard maximum, so freeing memory would let more workers run. */
+/** True when memory alone sets the cap: memory is short, or strictly below both the load term and the hard maximum, so freeing memory would let more workers run. */
 export function memoryBound(m: MachineLoad): boolean {
+  if (memoryShort(m)) return true;
   const byMemory = Math.floor(m.availableBytes / BYTES_PER_WORKER);
   return byMemory < Math.floor(m.cores * LOAD_PER_CPU - m.load1) && byMemory < WORKERS_MAX;
 }
 
 const FREE_MEMORY_HINT = " The owner can free memory on the dashboard: Machine › Apps using memory.";
 
-/** The plain reason a launch is held. */
+/** The plain reason a launch is held: the real numbers, and which limit set the cap. */
 export function holdReason(running: number, m: MachineLoad): string {
-  const gb = (m.availableBytes / 1024 ** 3).toFixed(1);
-  return `Holding this worker: ${running} running, the machine has ${gb} GB available and load ${m.load1.toFixed(1)} (cap ${workerCap(m)}). Wait for one to finish.${memoryBound(m) ? FREE_MEMORY_HINT : ""}`;
+  const mb = Math.round(m.availableBytes / 1024 ** 2);
+  const pressure = m.pressure ?? "unknown";
+  const why = memoryShort(m)
+    ? `memory is short (${pressure === "critical" ? "critical pressure" : `under ${LOW_MEMORY_BYTES / 1024 ** 2} MB available`})`
+    : memoryBound(m) ? `memory allows ${Math.floor(m.availableBytes / BYTES_PER_WORKER)} (${BYTES_PER_WORKER / 1024 ** 2} MB each)` : `load allows ${Math.floor(m.cores * LOAD_PER_CPU - m.load1)}`;
+  return `Holding this worker: ${running} running, the machine has ${mb} MB available, memory pressure ${pressure} and load ${m.load1.toFixed(1)} on ${m.cores} cores (cap ${workerCap(m)}: ${why}). Wait for one to finish.${memoryBound(m) ? FREE_MEMORY_HINT : ""}`;
 }
 
-const readMachine = (): MachineLoad => ({ availableBytes: availableMemory(), load1: loadavg()[0] ?? 0, cores: cpus().length || 1 });
+const readMachine = (): MachineLoad => ({ availableBytes: availableMemory(), pressure: memoryPressure(), load1: loadavg()[0] ?? 0, cores: cpus().length || 1 });
 
 /** `host/workers/<managerId>.running.json` (written by src/host/workers.running.ts): `{ running: { id, t }[] }`: Agent tool_use id and last-seen time in ms. */
 export const runningFilePath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.running.json`);
@@ -81,7 +94,7 @@ export function governorResult(input: HookInput, env: Record<string, string | un
   }
   if (!running) return null; // "refuse only when running > cap" without an id is the same as running - 1 >= cap
   const m = machine();
-  if (running < workerCap(m)) return null;
+  if (running < workerCap(m)) return null; // a short-memory cap is 1, so even the second launch is held
   noteHold(managerId, now, m.availableBytes, memoryBound(m)); // never throws: the host reads this to tell the owner about a long memory hold
   return { decision: "deny", row: "unknown", cap: null, rule: GOVERNOR_RULE, reason: holdReason(running, m) };
 }
