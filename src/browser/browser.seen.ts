@@ -25,6 +25,20 @@ const NOTE_SLACK_MS = 10 * 60_000;
 const START_SLACK_MS = 2000;
 /** A seen file not refreshed for this long is stale (the server that scans is gone): it no longer counts. */
 export const SEEN_FRESH_MS = 30_000;
+/** A Chrome debug address that keeps the port on this machine (the default when none is given). */
+const ADDRESS_RE = /--remote-debugging-address[= ](\S+)/;
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
+
+/** True for an id the scan gives a detected browser (b-seen-N). */
+export const isSeenId = (id: string): boolean => /^b-seen-\d+$/.test(id);
+
+/** The debugging port in a command line, only when it listens on this machine alone; null otherwise. */
+export function loopbackPortOf(command: string): number | null {
+  const address = ADDRESS_RE.exec(command)?.[1];
+  if (address !== undefined && !LOOPBACK_HOSTS.includes(address)) return null;
+  const port = Number(PORT_RE.exec(command)?.[1]);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+}
 
 export type SeenKind = "chrome-debug-port" | "chrome-debug-pipe" | "firefox-juggler" | "webkit-inspector";
 

@@ -11,11 +11,19 @@ import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { DriverName, type HistoryManager } from "@/components/browser.history.list.tsx";
 import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
-import { placeLabel } from "@/lib/browser.labels.ts";
-import { browserName, COPY_HINT, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { browserName, browserSummary, COPY_HINT, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
 import { liveDriver } from "@/lib/browser.who.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
+import { cardPlace, SeenTile } from "@/components/browser.seen.tile.tsx";
+import type { SeenView } from "../../server/browser.seen.hub.ts";
+
+/** The page header line: browserSummary, with browsers started outside claude-manager counted as live and named, e.g. "2 live · 1 started outside". */
+export function livePageSummary(sessions: Parameters<typeof browserSummary>[0], seen: number, profiles: number): string {
+  const parts = browserSummary(sessions, profiles).split(" · ");
+  if (seen > 0) parts.splice(0, 1, `${sessions.length + seen} live`, `${seen} started outside`);
+  return parts.join(" · ");
+}
 
 /** Props of one grid tile. */
 export interface BrowserTileProps {
@@ -57,8 +65,8 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
   }, [feed, s.id, watch, mode]);
   const status = statusOf(s, now);
   const needs = needsYouReason(s);
-  const title = liveTitle(s);
-  const place = placeLabel(s.url);
+  const place = cardPlace(s.url);
+  const title = s.title?.trim() || place || liveTitle(s);
   const driver = liveDriver(s, managers);
   const name = browserName(s, driver?.call);
   const takeOver = () => { feed?.control(s.id, true); onOpen(s.id); };
@@ -102,6 +110,8 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
 /** Props of the tile grid. */
 export interface BrowserGridProps {
   sessions: BrowserSession[];
+  /** Browsers started outside claude-manager: watch-only tiles after ours. */
+  seen?: SeenView[];
   loading: boolean;
   feed: BrowserFeed | null;
   connected?: boolean;
@@ -118,11 +128,12 @@ const GRID = "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3";
 const SKELETON_CARDS = 3;
 
 /** The tiles in a grid; before the first answer grey cards, with no sessions a New browser button. */
-export function BrowserGrid({ sessions, loading, feed, connected, stageId, onOpen, onNew, now, onEnd, managers }: BrowserGridProps) {
-  if (sessions.length > 0) {
+export function BrowserGrid({ sessions, seen = [], loading, feed, connected, stageId, onOpen, onNew, now, onEnd, managers }: BrowserGridProps) {
+  if (sessions.length + seen.length > 0) {
     return (
       <div className={GRID}>
         {sessions.map((s) => <BrowserTile key={s.id} session={s} feed={feed} connected={connected} staged={s.id === stageId} onOpen={onOpen} now={now} onEnd={onEnd} managers={managers} />)}
+        {seen.map((b) => <SeenTile key={b.id} seen={b} feed={feed} connected={connected ?? feed?.connected ?? false} now={now ?? Date.now()} />)}
       </div>
     );
   }

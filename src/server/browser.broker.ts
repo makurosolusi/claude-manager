@@ -73,6 +73,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
   // Read-only process scan; `seen: false` turns it off (tests that must not see this machine's own browsers).
   const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
+  const seenIds = () => new Set(seenHub?.state().seen.map((s) => s.id) ?? []);
   const chime = opts.chime === false ? null : createBrowserChime(opts.chime ?? realChimeDeps());
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
@@ -95,7 +96,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     const m = (mode ?? "thumb") as ViewMode;
     if (!MODES.includes(m)) return refuse(ws, id, STATUS.badRequest, 'bsub: mode must be "thumb" or "stage"');
     if (maxFps !== undefined && !(Number.isInteger(maxFps) && (maxFps as number) >= 1 && (maxFps as number) <= STAGE_FPS)) return refuse(ws, id, STATUS.badRequest, `bsub: maxFps must be an integer 1-${STAGE_FPS}`);
-    const rec = readSession(id);
+    // A browser the scan detected may be watched too, read-only (browser.seen.view.ts); gate() refuses it any input.
+    const rec = readSession(id) ?? (seenIds().has(id) ? { url: "" } : null);
     if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
     // One stage per socket: a new stage turns this socket's other one into a thumb (amendment 12).
     for (const [other, f] of feeds) {

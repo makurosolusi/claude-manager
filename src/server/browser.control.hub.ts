@@ -126,7 +126,10 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
   function push() {
     const live = readSessions();
     const ids = new Set(live.map((s) => s.id));
-    for (const { id } of [...o.feeds()]) if (!ids.has(id)) o.gone(id);
+    const found = o.seen?.();
+    // A detected browser's live view lasts while the scan still finds it.
+    const watchable = new Set([...ids, ...(found?.seen.map((s) => s.id) ?? [])]);
+    for (const { id } of [...o.feeds()]) if (!watchable.has(id)) o.gone(id);
     for (const id of [...owners.keys(), ...handBacks.keys()]) if (!ids.has(id)) (owners.delete(id), cancelHandBack(id));
     // The owner took over from a dashboard that has since restarted or lost every tab: count down from now.
     // The owner is there while a tab of theirs took control or watches with input rights (an owner-started session is
@@ -153,7 +156,6 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       const anomalies = anomaliesOf(signals, { now, control: s.control, needsYou: !!(s.attention && s.needsYouAt), createdAt: s.createdAt });
       return sessionView(s, handBacks.get(s.id)?.at ?? null, { signals, anomalies });
     });
-    const found = o.seen?.();
     const frame: ServerFrame = { type: "bevent", sessions, ...(found && { seen: found.seen, seenError: found.error }), ...(o.cap && { cap: o.cap() }) };
     o.onList?.(live, found?.seen ?? []);
     const json = JSON.stringify(frame);
