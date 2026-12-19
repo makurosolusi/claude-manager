@@ -6,8 +6,8 @@ import { answerWork } from "./peers.answer.ts";
 import { isThreadId, WAKE_GAP_MS, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
 import { localManagers, managerHandle, quoted, senderLabel } from "./peers.directory.ts";
-import { mayReach } from "./peers.perms.ts";
-import { getReview, messageSettings } from "./peers.review.ts";
+import { effectivePerms, mayReach } from "./peers.perms.ts";
+import { getReview, isApproved, messageSettings } from "./peers.review.ts";
 import { pruneDaily } from "./peers.prune.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
@@ -52,13 +52,18 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
     // A project hidden from other devices is not reachable from them either, nor one the sending contact may not call (a friend by
     // default): their messages stay readable in the thread but never wake the manager.
     const hidden = me.hiddenProjects.includes(m.project);
-    // A reviewed message skips the call grant. A project hidden from friends, or denied to this contact, stays closed to it
-    // absolutely: only the owner's own Forward or Redirect on that very message opens a hidden one (a rule's never does).
+    // A reviewed message skips the call grant, never the contact itself: a device gone, blocked or not accepted wakes nobody. A
+    // project hidden from friends, or denied to this contact, stays closed to it absolutely: only the owner's own Forward or Redirect
+    // on that very message opens a hidden one (a rule's never does). A rule-passed message also keeps to the contact's project
+    // allow-list, unless the owner approved this device in this thread.
     const fits = mine.filter((j) => {
       if (j.from_device === me.deviceId) return true;
-      if (!reviewed(j)) return !hidden && mayReach(getContact(db, j.from_device), m.project, "call");
-      if (getContact(db, j.from_device)?.perms?.deny?.includes(m.project)) return false;
-      return !hidden || getReview(db, j.from_device, j.msg_id)?.decidedBy === "owner";
+      const c = getContact(db, j.from_device);
+      if (!reviewed(j)) return !hidden && mayReach(c, m.project, "call");
+      if (!c || c.blocked || c.state !== "active" || c.perms?.deny?.includes(m.project)) return false;
+      if (getReview(db, j.from_device, j.msg_id)?.decidedBy === "owner") return true;
+      const { projects } = effectivePerms(c);
+      return !hidden && (projects === null || projects.includes(m.project) || isApproved(db, j.thread_id, j.from_device));
     });
     done(mine.filter((j) => !fits.includes(j)));
     // Stop-all, or talking off: nothing from another device wakes a manager; it stays queued until the owner turns them back on.

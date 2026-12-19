@@ -53,21 +53,22 @@ export function onReviewArrival(fn: (e: ReviewArrival) => void): () => void {
   return () => { const i = arrivalListeners.indexOf(fn); if (i >= 0) arrivalListeners.splice(i, 1); };
 }
 
-const insertWake = (db: Database, fromDevice: string, msgId: string, target: string, threadId: string, now: number): void => {
-  db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(fromDevice, msgId, target, threadId, now);
-};
+/** Queues one wake for `target`; false when that message already has one for it (a second deliver or a replay adds nothing). */
+const insertWake = (db: Database, fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
+  db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT 'wake', ?1, ?2, ?3, ?4, ?5
+    WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = 'wake' AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now).changes === 1;
 
 /**
  * Delivers a message the owner let through (forward: its target; redirect: the new handle): one wake for that manager, when it lives
- * here. The wake text then says the words came from outside and were let through. False when the item is not forwarded or redirected.
+ * here. The wake text then says the words came from outside and were let through. False when the item is not forwarded or redirected,
+ * or its wake was already queued (calling it again wakes nobody twice).
  */
 export function deliverReviewed(db: Database, me: string, fromDevice: string, msgId: string, now = Date.now()): boolean {
   const r = getReview(db, fromDevice, msgId);
   if (!r || (r.state !== "forwarded" && r.state !== "redirected")) return false;
   const to = r.state === "redirected" ? r.toHandle : r.target;
   if (!to || deviceOfHandle(to) !== me || isHuman(to)) return false;
-  insertWake(db, fromDevice, msgId, to, r.threadId, now);
-  return true;
+  return insertWake(db, fromDevice, msgId, to, r.threadId, now);
 }
 
 /** Handle of a manager or person: "<device id>/<name>", one clean line. */
@@ -107,8 +108,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   // "Human" is only believed for a person posting on this very device: a remote device's claim is just a manager's message.
   const human = from.human === true && !remote;
   const known = getThread(db, msg.thread);
-  // A stranger cannot write into someone's thread; a device already in it may bring its own other managers in (a redirect needs this).
-  if (known && !known.members.includes(from.handle) && !human && !known.members.some((h) => deviceOfHandle(h) === fromDevice)) return false;
+  // A stranger cannot write into someone's thread; another device already in it may bring its own other managers in (a redirect
+  // needs this). A manager on this device must be a member itself.
+  if (known && !known.members.includes(from.handle) && !human && !(remote && known.members.some((h) => deviceOfHandle(h) === fromDevice))) return false;
   // Per sender (each local manager too) and, for another device, per device as well so changing handles gains nothing.
   if (!known && !human && (!allow(db, `thread:${from.handle}`, NEW_THREADS_PER_HOUR, now) || (remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)))) return false; // a new thread id is not a fresh 20-turn budget
   upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : members, now);
@@ -124,7 +126,8 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   const targets = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
   const contact = remote ? getContact(db, fromDevice) : null;
   if (remote && contact?.trust !== "mine") {
-    // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work.
+    // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work. One review
+    // row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
     const target = targets[0];
     if (target) {
       const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);

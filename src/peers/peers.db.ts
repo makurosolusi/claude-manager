@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS review (
   from_device TEXT NOT NULL, msg_id TEXT NOT NULL, thread_id TEXT NOT NULL, target TEXT NOT NULL, to_handle TEXT,
   state TEXT NOT NULL, at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, PRIMARY KEY (from_device, msg_id));
 CREATE INDEX IF NOT EXISTS review_state ON review(state, at);
+CREATE TABLE IF NOT EXISTS review_approvals (
+  thread_id TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread_id, device));
 CREATE TABLE IF NOT EXISTS audit (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, device TEXT, thread TEXT, msg TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
