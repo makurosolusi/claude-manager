@@ -9,6 +9,9 @@ import { BrowserGrid, endLabel, livePageSummary } from "@/components/browser.til
 import type { SeenView } from "../../server/browser.seen.hub.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
+import { Toast } from "@/components/toaster.tsx";
+import { ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ManagersList } from "../../server/managers.types.ts";
@@ -44,7 +47,7 @@ function useLinkedSession(): string | null {
   }, []);
   return linked;
 }
-type Notice = { tone: "success" | "danger"; text: string } | null;
+type Notice = { tone: "success" | "danger"; text: string; retry?: () => void } | null;
 /** The New browser form: closed, open, or open as "Log in to <profile>". */
 type NewForm = { loginTo: string | null } | null;
 const enc = encodeURIComponent;
@@ -55,6 +58,16 @@ const seenOf = (body: unknown): SeenView[] => {
 };
 type BrowserTab = "live" | "history";
 const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", label: "Live" }, { id: "history", label: "History" }];
+
+/** A load failure with its reason and a Retry. */
+function LoadError({ what, message, onRetry }: { what: string; message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
+      <span className="min-w-0 break-words">Couldn't load {what}. {message}</span>
+      <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>Retry</Button>
+    </div>
+  );
+}
 
 /** `#/browser`: a live tile per browser, one enlarged stage, New browser, and the named profiles. Updates are pushed over the hub; the lists are fetched once and again after a reconnect or a write. */
 export function BrowserPage() {
@@ -101,9 +114,11 @@ export function BrowserPage() {
   // A window popped out of the Workspace panel (`pop=1`) has nothing behind the view: Close closes the window.
   const closeStage = useCallback(() => { if (typeof location !== "undefined" && parseHash(location.hash).params.get(POP_PARAM) === "1") window.close(); else setStageId(null); }, []);
 
+  const closeNotice = useCallback(() => setNotice(null), []);
+  // A failure says why and offers Retry, which runs the same action again.
   const act = async (fn: () => Promise<string>) => {
     setBusy(true);
-    try { setNotice({ tone: "success", text: await fn() }); } catch (e) { setNotice({ tone: "danger", text: whyOf(e) }); } finally { setBusy(false); reload(); }
+    try { setNotice({ tone: "success", text: await fn() }); } catch (e) { setNotice({ tone: "danger", text: whyOf(e), retry: () => void act(fn) }); } finally { setBusy(false); reload(); }
   };
   const openNew = (loginTo: string | null) => { setStartError(null); setNewForm({ loginTo }); };
   const start = async (req: OpenRequest) => {
@@ -137,6 +152,11 @@ export function BrowserPage() {
     if (name) void act(async () => { await call("DELETE", `${PROFILES}/${enc(name)}`); return `Deleted profile ${name}.`; });
   };
   const profileList = profilesOf(profiles.data);
+  // Long lists show 20 tiles, then "Show more"; our sessions come before the ones started outside.
+  const { left, more } = useShowMore<unknown>([...sessions, ...seen]);
+  const shownCount = sessions.length + seen.length - left;
+  const shownSessions = sessions.slice(0, shownCount);
+  const shownSeen = seen.slice(0, Math.max(0, shownCount - sessions.length));
 
   return (
     <div className="flex flex-col gap-4">
@@ -144,12 +164,14 @@ export function BrowserPage() {
       <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label="Browser views" idBase="browser" />
       {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory managers={managers} now={now} /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
-      {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
+      {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.retry ? { label: "Retry", onClick: notice.retry } : undefined}>{notice.text}</Toast>}
       {error && !staged && error.id !== endedId && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
-      {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}
-      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} seen={seen} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
+      {fetched.error && pushed === null && <LoadError what="browser sessions" message={fetched.error.message} onRetry={reload} />}
+      {!(fetched.error && pushed === null) && <BrowserGrid sessions={shownSessions} seen={shownSeen} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
+      <ShowMore left={left} onMore={more} />
       {profiles.error && profiles.data === undefined
-        ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
+        ? <LoadError what="profiles" message={profiles.error.message} onRetry={reload} />
+        : profiles.loading ? <Skeleton label="Loading profiles" rows={3} className="rounded-lg border" />
         : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
       {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} managers={managers} />}
       <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd, liveCallName(askEnd, managers))}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BrowserProfiles } from "../src/web/components/browser.profiles.tsx";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile, livePageSummary } from "../src/web/components/browser.tile.tsx";
+import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { NewBrowserDialog } from "../src/web/components/browser.new.tsx";
@@ -175,5 +176,16 @@ describe("route", () => {
     const html = renderToStaticMarkup(renderPage({ path: "/browser", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 }) as never);
     expect(html).toContain("Browser");
     expect(html).not.toContain("Page not found");
+    // Before the first answer both lists are grey placeholders, not bare text or a false "No profiles yet".
+    expect(html).toContain("Loading browser sessions");
+    expect(html).toContain("Loading profiles");
+    expect(html).not.toContain("No profiles yet");
+  });
+
+  test("a list past 20 shows 20 and Show more with the rest counted", () => {
+    const all = Array.from({ length: 25 }, (_, i) => i);
+    const { visible, left } = showMoreSlice(all, SHOW_MORE_PANEL);
+    expect(visible).toHaveLength(20);
+    expect(renderToStaticMarkup(<ShowMore left={left} onMore={noop} />)).toContain("Show more (5 left)");
   });
 });
