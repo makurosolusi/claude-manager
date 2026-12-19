@@ -70,6 +70,7 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
     } catch (err) {
       if (!(err instanceof CliError)) throw err;
       notes.push(`device ${dev}: ${err.message}`);
+      setDelivery(db, msg.id, dev, "failed", Date.now(), err.message);
     }
   }
   return { id: msg.id, delivery, notes };

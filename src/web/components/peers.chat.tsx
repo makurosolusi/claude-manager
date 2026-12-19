@@ -13,7 +13,7 @@ const TITLE_MAX = 120;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
-export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined"; retry?: number; needsNewer?: boolean }
+export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined" | "failed"; retry?: number; needsNewer?: boolean; reason?: string }
 /** A message still only "sent" after this long, to a device that never sent a receipt, gets the version hint. */
 export const RECEIPT_HINT_AFTER_MS = 60_000;
 export const NEEDS_NEWER = "Needs 3.28+ on their side";
@@ -32,6 +32,7 @@ export function tickText(d: DeliveryView, age: number): string {
     case "review": return "In review";
     case "read": return "Read";
     case "declined": return "Declined";
+    case "failed": return d.reason ? `Not delivered: ${d.reason}` : "Not delivered";
   }
 }
 

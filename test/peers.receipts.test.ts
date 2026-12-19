@@ -13,6 +13,7 @@ import {
   applyReceipts, deliveryOf, dueReceipts, hostSender, markTold, mayMove, parseReceipts, RECEIPT_BATCH, receiptFor, receiptMsg, setDelivery,
 } from "../src/peers/peers.receipts.ts";
 import { forward, reject } from "../src/peers/peers.review.ts";
+import { exchangeReceipts, flushOutbox } from "../src/peers/peers.send.ts";
 import { newId, openThread, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { cleanDirs, makeDevice, startRelay } from "./peers.link.helpers.ts";
 
@@ -170,5 +171,54 @@ describe("two own devices through the relay", () => {
     readThread(b.db, sent.thread.id, idB.deviceId);
     await round();
     expect(stateOf(a.db, sent.id, idB.deviceId)).toBe("read");
+  });
+});
+
+describe("when the relay refuses for good", () => {
+  async function linked() {
+    const r = startRelay();
+    closers.push(r.close);
+    const a = await makeDevice("alpha", r.url, dirs);
+    const b = await makeDevice("beta", r.url, dirs);
+    const { link } = await createInvite(a.ctx, a.db, "mine");
+    await joinLink(b.ctx, b.db, link, { mine: true });
+    await pollOnce(a.ctx, a.db);
+    return { a, b, idB: await ensureIdentity(b.dir) };
+  }
+
+  test("a queued message the relay will never take is marked failed with the reason, not left waiting", async () => {
+    const { a } = await linked();
+    const id = newId();
+    setDelivery(a.db, id, OTHER, "queued");
+    const env = { v: 1, id, from: "x", to: OTHER, n: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAA" };
+    a.db.query("INSERT INTO outbox (id, to_device, envelope, created_at) VALUES (?, ?, ?, ?)").run(id, OTHER, JSON.stringify(env), Date.now());
+    await flushOutbox(a.ctx, a.db);
+    expect(deliveryOf(a.db, [id]).get(id)).toEqual({ state: "failed", reason: "not-linked" });
+    expect(a.db.query("SELECT 1 FROM outbox WHERE id = ?").get(id)).toBeNull();
+    expect(mayMove("failed", "delivered")).toBe(false);
+    expect(parseReceipts({ items: [{ id, s: "failed" }] })).toEqual([]); // a peer can't mark ours failed
+  });
+
+  test("receipts to a device the relay no longer links are dropped once, not retried or logged every round", async () => {
+    const { a, idB } = await linked();
+    const me = (await ensureIdentity(a.dir)).deviceId;
+    saveContact(a.db, { deviceId: FRIEND, name: "gone", signPub: "s", boxPub: idB.boxPub, trust: "mine" });
+    const m = newId();
+    recordMessage(a.db, { id: m, thread: newId(), from: FRIEND, body: JSON.stringify({ k: "msg" }), at: Date.now() });
+    const logs: string[] = [];
+    const ctx = { ...a.ctx, log: (l: string) => logs.push(l) };
+    await exchangeReceipts(ctx, a.db);
+    await exchangeReceipts(ctx, a.db);
+    expect(logs.filter((l) => l.includes("receipts to"))).toHaveLength(1);
+    expect(dueReceipts(a.db, me).size).toBe(0);
+  });
+
+  test("the tick line shows a failed copy over the others, with why", async () => {
+    const dev = await makeDevice("fail", "http://127.0.0.1:1", dirs);
+    const id = newId();
+    setDelivery(dev.db, id, FRIEND, "read");
+    setDelivery(dev.db, id, OTHER, "queued");
+    setDelivery(dev.db, id, OTHER, "failed", Date.now(), "not-linked");
+    expect(deliveryOf(dev.db, [id]).get(id)).toEqual({ state: "failed", reason: "not-linked" });
   });
 });

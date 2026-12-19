@@ -85,6 +85,7 @@ const ADDED_COLUMNS: readonly [string, readonly [string, string][]][] = [
   ["contacts", [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"], ["muted_until", "INTEGER"]]],
   ["review_approvals", [["target", "TEXT"]]],
   ["threads", [["muted_until", "INTEGER"], ["approved_at", "INTEGER"], ["rejected_at", "INTEGER"]]],
+  ["delivery", [["reason", "TEXT"]]],
 ];
 
 /**

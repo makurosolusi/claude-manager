@@ -6,7 +6,8 @@ import { isThreadId, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 // batch fits the relay's 64 KiB envelope. An older device stores a "rcpt" and ignores it (routeMessage refuses the kind), and never
 // sends one: its messages stay "sent".
 
-export type DeliveryState = "queued" | "sent" | "delivered" | "review" | "read" | "declined";
+/** "failed": the relay refused the message for good (never set by a receipt: only this device's own send sets it). */
+export type DeliveryState = "queued" | "sent" | "delivered" | "review" | "read" | "declined" | "failed";
 export type ReceiptState = "delivered" | "review" | "read" | "declined";
 export interface Receipt { id: string; s: ReceiptState }
 const RECEIPT_STATES: readonly string[] = ["delivered", "review", "read", "declined"] satisfies ReceiptState[];
@@ -23,12 +24,13 @@ export const RECEIPTS_SINCE = "3.28";
  * declined; once delivered it never goes back to review, and read and declined are final. An out-of-order receipt is dropped.
  */
 const NEXT: Record<DeliveryState, readonly DeliveryState[]> = {
-  queued: ["sent", "delivered", "review", "read", "declined"],
+  queued: ["sent", "delivered", "review", "read", "declined", "failed"],
   sent: ["delivered", "review", "read", "declined"],
   review: ["delivered", "read", "declined"],
   delivered: ["read"],
   read: [],
   declined: [],
+  failed: [],
 };
 export const mayMove = (from: DeliveryState | null, to: DeliveryState): boolean => from === null || NEXT[from].includes(to);
 
@@ -39,11 +41,14 @@ export const ensureReceiptsOut = (db: Database): void => void db.run(RECEIPTS_OU
 const deliveryState = (db: Database, msgId: string, device: string): DeliveryState | null =>
   (db.query("SELECT state FROM delivery WHERE msg_id = ? AND to_device = ?").get(msgId, device) as { state: DeliveryState } | null)?.state ?? null;
 
+/** Why a send failed, as shown under the message: a relay code or a short sentence. */
+const REASON_MAX = 120;
+
 /** Records `state` for our message `msgId` to `device` when the move is allowed; false when it is not (stale or out of order). */
-export function setDelivery(db: Database, msgId: string, device: string, state: DeliveryState, now = Date.now()): boolean {
+export function setDelivery(db: Database, msgId: string, device: string, state: DeliveryState, now = Date.now(), reason?: string): boolean {
   if (!mayMove(deliveryState(db, msgId, device), state)) return false;
-  db.query("INSERT INTO delivery (msg_id, to_device, state, at) VALUES (?, ?, ?, ?) ON CONFLICT(msg_id, to_device) DO UPDATE SET state = excluded.state, at = excluded.at")
-    .run(msgId, device, state, now);
+  db.query("INSERT INTO delivery (msg_id, to_device, state, at, reason) VALUES (?, ?, ?, ?, ?) ON CONFLICT(msg_id, to_device) DO UPDATE SET state = excluded.state, at = excluded.at, reason = excluded.reason")
+    .run(msgId, device, state, now, reason ? reason.slice(0, REASON_MAX) : null);
   return true;
 }
 
@@ -126,27 +131,31 @@ export const hostSender = (deviceId: string): Sender => ({ handle: `${deviceId}/
 export const receiptMsg = (from: Sender, id: string, items: readonly Receipt[]): ChatMsg =>
   ({ v: 1, k: "rcpt", id, thread: id, members: [from.handle], from, data: { items } });
 
-export interface DeliveryView { state: DeliveryState; retry?: number; needsNewer?: boolean }
+export interface DeliveryView { state: DeliveryState; retry?: number; needsNewer?: boolean; reason?: string }
 /** How far a state has come, for the one line shown under a message sent to several devices: the least advanced copy wins. */
-const SHOW_RANK: Record<DeliveryState, number> = { queued: 0, sent: 1, review: 2, delivered: 3, read: 4, declined: 5 };
+const SHOW_RANK: Record<DeliveryState, number> = { queued: 0, sent: 1, review: 2, delivered: 3, read: 4, declined: 5, failed: 6 };
+/** Final bad outcomes: one copy in such a state is what the line shows (failed before declined). */
+const OUTCOME_RANK: Partial<Record<DeliveryState, number>> = { declined: 1, failed: 2 };
 
 /**
- * The tick line of each of our messages in `msgIds`: any declined copy shows Declined, else the least advanced copy (a message in
- * review never shows as delivered). Queued carries its retry count; "sent" to devices that never sent a receipt carries needsNewer.
+ * The tick line of each of our messages in `msgIds`: a copy that failed shows Failed (with why), else one that was declined
+ * shows Declined, else the least advanced copy (a message in review never shows as delivered). Queued carries its retry count;
+ * "sent" to devices that never sent a receipt carries needsNewer.
  */
 export function deliveryOf(db: Database, msgIds: readonly string[]): Map<string, DeliveryView> {
   const out = new Map<string, DeliveryView>();
   if (!msgIds.length) return out;
-  const rows = db.query(`SELECT d.msg_id, d.to_device, d.state, o.tries,
+  const rows = db.query(`SELECT d.msg_id, d.to_device, d.state, d.reason, o.tries,
       EXISTS (SELECT 1 FROM delivery x WHERE x.to_device = d.to_device AND x.state IN ('delivered', 'review', 'read', 'declined')) AS answers
     FROM delivery d LEFT JOIN outbox o ON o.id = d.msg_id AND o.to_device = d.to_device
-    WHERE d.msg_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(msgIds)) as { msg_id: string; state: DeliveryState; tries: number | null; answers: number }[];
+    WHERE d.msg_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(msgIds)) as { msg_id: string; state: DeliveryState; reason: string | null; tries: number | null; answers: number }[];
   for (const r of rows) {
     const cur = out.get(r.msg_id);
-    const declined = r.state === "declined" || cur?.state === "declined";
-    if (cur && !declined && SHOW_RANK[cur.state] <= SHOW_RANK[r.state]) continue;
-    if (declined) { out.set(r.msg_id, { state: "declined" }); continue; }
-    out.set(r.msg_id, { state: r.state, ...(r.state === "queued" ? { retry: r.tries ?? 0 } : {}), ...(r.state === "sent" && !r.answers ? { needsNewer: true } : {}) });
+    const mine = OUTCOME_RANK[r.state] ?? 0;
+    const theirs = cur ? OUTCOME_RANK[cur.state] ?? 0 : 0;
+    if (cur && (theirs > mine || (theirs === mine && (mine > 0 || SHOW_RANK[cur.state] <= SHOW_RANK[r.state])))) continue;
+    out.set(r.msg_id, { state: r.state, ...(r.state === "queued" ? { retry: r.tries ?? 0 } : {}), ...(r.state === "sent" && !r.answers ? { needsNewer: true } : {}),
+      ...(r.state === "failed" && r.reason ? { reason: r.reason } : {}) });
   }
   return out;
 }

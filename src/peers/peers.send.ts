@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { getContact } from "./peers.contacts.ts";
 import { base32, seal } from "./peers.crypto.ts";
 import { ensureIdentity } from "./peers.identity.ts";
-import { applyReceipts, dueReceipts, hostSender, markSent, markTold, receiptMsg } from "./peers.receipts.ts";
+import { applyReceipts, dueReceipts, hostSender, markSent, markTold, receiptMsg, setDelivery } from "./peers.receipts.ts";
 import { ctxDir, expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
 import type { Envelope } from "./peers.types.ts";
 
@@ -48,21 +48,23 @@ export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext:
 }
 
 /**
- * Applies the receipts that arrived and sends the ones this device owes, one "rcpt" message per batch. A device that can't be
- * reached now (blocked, unlinked) is skipped and asked again next round; a relay that is down leaves the batch in the outbox.
+ * Applies the receipts that arrived and sends the ones this device owes, one "rcpt" message per batch. A relay that is down leaves
+ * a batch in the outbox. Receipts the device can never get (blocked, unlinked, refused for good) are dropped with one log line, so
+ * they are not retried or logged every round.
  */
 export async function exchangeReceipts(ctx: PeersCtx, db: Database): Promise<void> {
   const me = await ensureIdentity(ctxDir(ctx));
   applyReceipts(db, me.deviceId);
   const from = hostSender(me.deviceId);
   for (const [device, batches] of dueReceipts(db, me.deviceId)) {
-    for (const items of batches) {
+    for (const [i, items] of batches.entries()) {
       const id = base32(crypto.getRandomValues(new Uint8Array(10)));
       try {
         await sendTo(ctx, db, device, JSON.stringify(receiptMsg(from, id, items)), id);
       } catch (err) {
         if (!(err instanceof CliError)) throw err;
-        ctx.log?.(`peers: receipts to ${device} not sent: ${err.message}`);
+        for (const rest of batches.slice(i)) markTold(db, device, rest);
+        ctx.log?.(`peers: receipts to ${device} dropped: ${err.message}`);
         break;
       }
       markTold(db, device, items);
@@ -86,6 +88,7 @@ export async function flushOutbox(ctx: PeersCtx, db: Database): Promise<number> 
       sent++;
       markSent(db, row.id, row.to_device);
     }
+    if (!r.ok && NEVER.has(r.error ?? "")) setDelivery(db, row.id, row.to_device, "failed", Date.now(), r.error); // never "Waiting to send" forever
     if (r.ok || NEVER.has(r.error ?? "")) db.query("DELETE FROM outbox WHERE id = ? AND to_device = ?").run(row.id, row.to_device);
     else db.query("UPDATE outbox SET tries = tries + 1 WHERE id = ? AND to_device = ?").run(row.id, row.to_device);
   });
