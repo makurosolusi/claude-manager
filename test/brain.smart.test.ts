@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { annotate } from "../src/brain/brain.context.ts";
 import { contradictions } from "../src/brain/brain.contradict.ts";
 import { brainWarnings } from "../src/brain/brain.health.ts";
 import { hygieneOf } from "../src/brain/brain.hygiene.ts";
 import { summaryFor } from "../src/brain/brain.inject.ts";
-import { addNote, listNotes, searchNotes } from "../src/brain/brain.memory.ts";
+import { readGlobal, touchNotes } from "../src/brain/brain.global.store.ts";
+import { addNote, listNotes, searchNotes, searchPage } from "../src/brain/brain.memory.ts";
+import { brainTools } from "../src/mcp/mcp.brain.ts";
 import { applyOps } from "../src/brain/brain.ops.ts";
 import { brainDir } from "../src/brain/brain.paths.ts";
 import { blobHash, buildRefs, splitRefArgs, staleIds } from "../src/brain/brain.refs.ts";
@@ -16,6 +18,7 @@ import { scoreOf } from "../src/brain/brain.score.ts";
 import { defaultMeta, readBrain, readHistory, undo, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainView } from "../src/brain/brain.types.ts";
 import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
+import { openSnapshotPath } from "../src/tasks/tasks.open.ts";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -103,11 +106,11 @@ describe("hygiene", () => {
     writeFileSync(join(cwd, "src/a.ts"), "export const a = 3; // changed\n");
     const day = 86_400_000;
     const t0 = Date.parse("2026-12-01T00:00:00Z");
-    expect(await hygieneOf(KEY, t0)).toEqual({ archived: 0, merged: 0 });
-    expect(await hygieneOf(KEY, t0 + 13 * day)).toEqual({ archived: 0, merged: 0 });
-    expect(await hygieneOf(KEY, t0 + 15 * day, true)).toEqual({ archived: 1, merged: 0 });
+    expect(await hygieneOf(KEY, t0)).toEqual({ archived: 0, merged: 0, closed: 0 });
+    expect(await hygieneOf(KEY, t0 + 13 * day)).toEqual({ archived: 0, merged: 0, closed: 0 });
+    expect(await hygieneOf(KEY, t0 + 15 * day, true)).toEqual({ archived: 1, merged: 0, closed: 0 });
     expect(listNotes({ scope: "project", key: KEY })).toHaveLength(2); // dry run wrote nothing
-    expect(await hygieneOf(KEY, t0 + 15 * day)).toEqual({ archived: 1, merged: 0 });
+    expect(await hygieneOf(KEY, t0 + 15 * day)).toEqual({ archived: 1, merged: 0, closed: 0 });
     const left = listNotes({ scope: "project", key: KEY });
     expect(left.map((n) => n.text)).toEqual(["owner says a.ts is sacred"]);
     const hit = (await searchNotes("holds the constant", { key: KEY })).find((n) => n.archived);
@@ -131,8 +134,57 @@ describe("hygiene", () => {
       { id: "b3", text: "Run the tests with bun test before pushing", src: "update", at: T0 }, // other refs: kept
     ];
     writeBrain(KEY, b, readBrain(KEY).etag);
-    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 1 });
+    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 1, closed: 0 });
     expect(readBrain(KEY).sections.conventions.map((i) => i.id)).toEqual(["b1", "b3"]);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("an open-task note is marked done once every task it names is closed; undo puts it back", async () => {
+    const b = emptyBrain();
+    b.seq = 5;
+    b.sections.tasks = [
+      { id: "b1", text: "Finish T-10 and T-11", src: "update", at: T0 }, // T-11 still open: kept
+      { id: "b2", text: "Ship T-10", src: "update", at: T0 }, // all closed: done
+      { id: "b3", text: "Owner asked for T-12", src: "owner", at: T0 }, // the owner's: done is allowed
+      { id: "b4", text: "Pinned T-12 follow-up", src: "update", at: T0, pinned: true }, // pinned: kept
+      { id: "b5", text: "Write the docs", src: "update", at: T0 }, // no T-ref: kept
+    ];
+    writeBrain(KEY, b, readBrain(KEY).etag);
+    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 0, closed: 0 }); // no snapshot: nothing proves a task closed
+    mkdirSync(dirname(openSnapshotPath()), { recursive: true });
+    writeFileSync(openSnapshotPath(), JSON.stringify({ v: 1, managers: {}, projects: { p: [{ id: 11, title: "x", status: "open", priority: "normal" }] } }));
+    expect(await hygieneOf(KEY, Date.parse(T0), true)).toEqual({ archived: 0, merged: 0, closed: 2 });
+    expect(readBrain(KEY).sections.tasks).toHaveLength(5); // dry run wrote nothing
+    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 0, closed: 2 });
+    expect(readBrain(KEY).sections.tasks.map((i) => i.id)).toEqual(["b1", "b4", "b5"]);
+    const line = readHistory(KEY, 1)[0]!;
+    expect(line).toMatchObject({ session: "hygiene", trigger: "hygiene" });
+    undo(KEY, line.ts);
+    expect(readBrain(KEY).sections.tasks.map((i) => i.id).sort()).toEqual(["b1", "b2", "b3", "b4", "b5"]);
+    rmSync(openSnapshotPath(), { force: true });
+  });
+});
+
+describe("on-demand lookups", () => {
+  test("search returns the best 10 by default, at most 30, and counts the rest; MCP rows are slim", async () => {
+    const now = new Date(T0);
+    for (let i = 1; i <= 35; i++) await addNote({ scope: "global", text: `alpha rule ${i}`, actor: "owner", now });
+    const top = readGlobal().brain.items.find((n) => n.text === "alpha rule 35")!.id;
+    for (let i = 0; i < 5; i++) await touchNotes([top], null, T0); // most used ranks first
+    const page = await searchPage("alpha", { scope: "global" }, now);
+    expect(page.notes).toHaveLength(10);
+    expect(page.more).toBe(25);
+    expect(page.notes[0]!.text).toBe("alpha rule 35");
+    expect(await searchPage("alpha", { scope: "global", limit: 99 }, now)).toMatchObject({ more: 5 });
+    const cwd = project();
+    const by = Object.fromEntries(brainTools({ managerId: "abc12345", project: cwd }).map((t) => [t.name, t]));
+    const list = JSON.parse((await by.brain_list!.handler({ scope: "global", limit: 2 })).content[0]!.text);
+    expect(list.more).toBe("+33 more");
+    expect(list.notes).toHaveLength(2);
+    expect(Object.keys(list.notes[0]).sort()).toEqual(["id", "scope", "text"]);
+    const hits = JSON.parse((await by.brain_search!.handler({ query: "alpha rule", scope: "global" })).content[0]!.text);
+    expect(hits).toMatchObject({ more: "+25 more" });
+    expect(hits.notes).toHaveLength(10);
     rmSync(cwd, { recursive: true, force: true });
   });
 });
@@ -148,7 +200,7 @@ describe("guards", () => {
     ];
     writeBrain(KEY, b, readBrain(KEY).etag);
     const before = readHistory(KEY, 100).length;
-    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 0 });
+    expect(await hygieneOf(KEY, Date.parse(T0))).toEqual({ archived: 0, merged: 0, closed: 0 });
     expect(readBrain(KEY).sections.conventions.map((i) => i.id)).toEqual(["b1", "b2"]);
     expect(readHistory(KEY, 100)).toHaveLength(before);
     rmSync(cwd, { recursive: true, force: true });

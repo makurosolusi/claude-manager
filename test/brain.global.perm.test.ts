@@ -74,7 +74,7 @@ describe("global notes: injection cap, move, usage, etag", () => {
     await moveNote("project", p.id, "owner", KEY);
     expect(listNotes({ scope: "project", key: KEY })).toEqual([]);
     expect(readGlobal().brain.items).toHaveLength(GLOBAL_ITEMS_MAX);
-    expect(await searchNotes("filler 1", { scope: "global" }).then((l) => l.filter((n) => n.archived).map((n) => n.id))).toEqual(["g2"]);
+    expect(readGlobal().brain.archived?.map((n) => n.id)).toEqual(["g2"]); // "filler 1" hits more live notes than a search returns
     const full = readGlobal().brain.items;
     const one = await addNote({ scope: "global", text: "One more", actor: MGR });
     expect(one.pending).toBe(true); // a manager's add never reaches the active list, so it never rolls an owner note

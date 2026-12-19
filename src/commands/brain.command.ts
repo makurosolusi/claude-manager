@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
+import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, NOTES_LIMIT_MAX, removeNote, searchPage, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
 import { splitRefArgs } from "../brain/brain.refs.ts";
 import { exportNotes, importNotes, parseExport, withStructure } from "../brain/brain.transfer.ts";
@@ -13,7 +13,8 @@ import type { Command } from "./command.types.ts";
 const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <dir>]
 
   brain list [--json]                    Notes for every project, then this project's
-  brain search <words...> [--json]       Notes holding every word (archive included); counts as a use
+  brain search <words...> [--limit <n>] [--json]
+                                         Best notes holding every word (archive included; default 10, max 30); counts as a use
   brain add "<text>" [--section <s>] [--why "<why>"] [--pin] [--ref role:coder]
                                          Add a project note (default section: conventions), or a global one with --global
   brain edit <id> "<text>"               Change a note (g<n> = global, b<n> = project)
@@ -30,7 +31,7 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
 
 const OPTIONS = {
   global: { type: "boolean", default: false }, project: { type: "string" }, json: { type: "boolean", default: false },
-  "dry-run": { type: "boolean", default: false }, section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, ref: { type: "string", multiple: true }, off: { type: "boolean", default: false },
+  "dry-run": { type: "boolean", default: false }, section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, ref: { type: "string", multiple: true }, off: { type: "boolean", default: false }, limit: { type: "string" },
 } as const;
 
 /** The writer, as every control command sees it. */
@@ -74,8 +75,12 @@ async function run(args: string[]): Promise<number> {
   switch (sub) {
     case "list":
       return print(listNotes({ scope, key }), v.json, "No notes yet. Add one with: claude-manager brain add \"<text>\"");
-    case "search":
-      return print(await searchNotes(pos.join(" "), { scope, key }), v.json, "No notes match.");
+    case "search": {
+      const page = await searchPage(pos.join(" "), { scope, key, limit: v.limit === undefined ? undefined : Number(v.limit) });
+      print(page.notes, v.json, "No notes match.");
+      if (page.more && !v.json) console.log(`+${page.more} more (narrow the words or use --limit, max ${NOTES_LIMIT_MAX})`);
+      return 0;
+    }
     case "add": {
       const { by, refs } = splitRefArgs(v.ref);
       const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, cwd: resolve(v.project ?? process.cwd()), section: sectionOf(v.section), why: v.why, pinned: v.pin, ...(by ? { by } : {}), refs });

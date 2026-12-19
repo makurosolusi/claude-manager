@@ -58,7 +58,7 @@ describe("global store", () => {
     await addNote({ scope: "global", text: "Never force push a shared branch", actor: "owner" });
     await addNote({ scope: "project", key: KEY, text: "Force push only your own feature branch", actor: "owner" });
     const hits = await searchNotes("force BRANCH", { key: KEY }, new Date(NOW));
-    expect(hits.map((h) => h.scope)).toEqual(["global", "project"]);
+    expect(hits.map((h) => h.scope).sort()).toEqual(["global", "project"]); // ranked by score, not by layer
     expect(readGlobal().brain.items[0]).toMatchObject({ uses: 1, lastUsedAt: new Date(NOW).toISOString() });
     expect(readUsage(KEY)).toEqual({ b1: { uses: 1, lastUsedAt: new Date(NOW).toISOString() } });
     expect(existsSync(usageFile(KEY))).toBe(true);
@@ -211,8 +211,8 @@ describe("brain MCP tools", () => {
     expect(JSON.parse(added.content[0]!.text)).toMatchObject({ status: "pending", id: "g2" });
     expect(readGlobal().brain.candidates).toMatchObject([{ id: "g2", evidence: "owner said so", source: { by: `manager:${MANAGER}` } }]);
     expect((await by.brain_add!.handler({ text: "x", scope: "nope" })).isError).toBe(true);
-    expect(JSON.parse((await by.brain_search!.handler({ query: "deleting" })).content[0]!.text)).toHaveLength(1);
-    expect(JSON.parse((await by.brain_search!.handler({ query: "overwriting" })).content[0]!.text)).toHaveLength(0); // pending notes are not searched
+    expect(JSON.parse((await by.brain_search!.handler({ query: "deleting" })).content[0]!.text)).toEqual({ notes: [{ id: "g1", scope: "global", text: "Ask before deleting data" }] });
+    expect(JSON.parse((await by.brain_search!.handler({ query: "overwriting" })).content[0]!.text).notes).toHaveLength(0); // pending notes are not searched
     const edited = JSON.parse((await by.brain_edit!.handler({ id: "g1", text: "Ask before deleting any data" })).content[0]!.text);
     expect(edited).toMatchObject({ text: "Ask before deleting any data", replaces: "g1" });
     expect(readGlobal().brain.items[0]!.text).toBe("Ask before deleting data");

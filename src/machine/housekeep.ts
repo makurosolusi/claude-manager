@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { gitRoot } from "../claude/claude.paths.ts";
 import { openDb } from "../db/db.schema.ts";
 import { cursorDir } from "../events/events.deliver.ts";
+import { consolidateAll, type ConsolidateResult } from "../brain/brain.consolidate.ts";
 import { hygieneAll } from "../brain/brain.hygiene.ts";
 import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import type { ClaudeProject } from "../server/claude.types.ts";
@@ -33,8 +34,10 @@ export interface HousekeepResult {
   backups: { moved: number; kept: number };
   cleanup: { moved: number; bytes: number };
   cursors: { removed: number };
-  /** Brain notes archived (stale 14 days) and merged (same note, same refs). */
-  brain: { archived: number; merged: number };
+  /** Brain notes archived (stale 14 days), merged (same note, same refs) and closed (open tasks whose T-refs are all closed). */
+  brain: { archived: number; merged: number; closed: number };
+  /** The weekly brain consolidation: projects that got a call, notes it updated and removed, and what it cost. */
+  consolidate: ConsolidateResult;
   /** The one-line summary that was (or, for a dry run, would be) recorded; "" when nothing was done. */
   summary: string;
 }
@@ -42,7 +45,8 @@ export interface HousekeepResult {
 export interface HousekeepOptions { dryRun?: boolean; force?: boolean; now?: number; projects?: () => ClaudeProject[] }
 
 const empty = (skipped: HousekeepResult["skipped"], dryRun: boolean): HousekeepResult => ({
-  skipped, dryRun, worktrees: { removed: 0, kept: 0, bytes: 0, branches: 0, keptIgnored: 0 }, backups: { moved: 0, kept: 0 }, cleanup: { moved: 0, bytes: 0 }, cursors: { removed: 0 }, brain: { archived: 0, merged: 0 }, summary: "",
+  skipped, dryRun, worktrees: { removed: 0, kept: 0, bytes: 0, branches: 0, keptIgnored: 0 }, backups: { moved: 0, kept: 0 }, cleanup: { moved: 0, bytes: 0 }, cursors: { removed: 0 }, brain: { archived: 0, merged: 0, closed: 0 },
+  consolidate: { projects: 0, updated: 0, removed: 0, costUsd: 0 }, summary: "",
 });
 
 /** Recent project cwds from the usage db, unmasked (the dashboard's privacy mode must not change which folders we look at). */
@@ -121,6 +125,8 @@ export function summarize(r: HousekeepResult): string {
     r.cursors.removed && `${r.cursors.removed} old event cursors`,
     r.brain.archived && `${r.brain.archived} stale brain notes archived`,
     r.brain.merged && `${r.brain.merged} duplicate brain notes merged`,
+    r.brain.closed && `${r.brain.closed} finished brain tasks closed`,
+    (r.consolidate.updated || r.consolidate.removed) && `brain consolidated (${r.consolidate.updated} notes rewritten, ${r.consolidate.removed} removed)`,
   ].filter(Boolean);
   return parts.join(", ");
 }
@@ -155,6 +161,7 @@ export async function housekeep(opts: HousekeepOptions = {}): Promise<HousekeepR
     r.backups = await step("backups", () => trimBackups(nowMs, dryRun), r.backups);
     r.cleanup = await step("cleanup items", () => runItems(dryRun, () => list), r.cleanup);
     r.brain = await step("brain hygiene", () => hygieneAll(nowMs, dryRun), r.brain);
+    r.consolidate = await step("brain consolidate", () => consolidateAll(nowMs, dryRun), r.consolidate);
     r.cursors.removed = await step("event cursors", () => sweep(cursorDir(), CURSORS_KEEP_DAYS, nowMs, dryRun, (n) => n.endsWith(".json")), 0);
     r.summary = summarize(r);
     if (r.summary && !dryRun) await recordAutopilot("cleaned", null, r.summary);
