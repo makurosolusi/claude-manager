@@ -4,7 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listAudit, writeAudit, type AuditEntry } from "./peers.audit.ts";
 import { canonicalId, showId } from "./peers.crypto.ts";
-import type { ChatCtx } from "./peers.chat.types.ts";
+import { isThreadId, type ChatCtx } from "./peers.chat.types.ts";
 import { findContact, getContact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
@@ -13,13 +13,13 @@ import { blockDevice, type RelayStep } from "./peers.link.ts";
 import { expireWaiting, forward, getReview, listReview, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { setTalk, settingsView, type SettingsView } from "./peers.settings.ts";
-import { deliverReviewed, isHuman } from "./peers.thread.ts";
+import { deliverReviewed, getThread, isHuman } from "./peers.thread.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
 // The dashboard's /api/peers/{review,forward,redirect,reject,reject-block,message-settings,audit} call the same functions here, so
 // the two cannot differ. Owner only: a manager must not approve its own incoming messages.
 
-export const REVIEW_VERBS = new Set(["review", "forward", "redirect", "reject", "messages", "audit"]);
+export const REVIEW_VERBS = new Set(["review", "forward", "redirect", "reject", "messages", "audit", "mute"]);
 
 export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirected|rejected|expired|limited] [--json]
                                       (owner only) Messages from friends' devices that wait for your OK; each shows as <device>/<id>.
@@ -32,6 +32,8 @@ export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirecte
                                       (owner only) Show or change: managers may talk to friends, stop all manager messages, days a message waits.
   peers messages settings --talk on|off --device <device> | --manager <device>/<name>
                                       (owner only) Let one device's managers, or one manager, talk with other managers, or not.
+  peers mute <device|thread> [--for 1h|8h|1d|forever] | --off
+                                      (owner only) No sound and no Telegram for that device's or thread's arriving messages; they still wait for review. Default --for 8h.
   peers audit [--before <cursor>] [--json]
                                       (owner only) Who let which message through, turned it away or let it expire (ids and codes only); <cursor> is the number at the start of the last row you saw.`;
 
@@ -138,6 +140,40 @@ export function changeSettings(db: Database, patch: Record<string, unknown>): Se
   return settingsView(db);
 }
 
+export const MUTE_FOREVER = Number.MAX_SAFE_INTEGER;
+const MUTE_SPANS: Record<string, number> = { "1h": 3_600_000, "8h": 8 * 3_600_000, "1d": 86_400_000 };
+/** The words `mute` takes for how long ("off" lifts it); the dashboard offers the same ones. */
+export const MUTE_FOR = [...Object.keys(MUTE_SPANS), "forever", "off"] as const;
+
+/** Mutes one contact (`device`) or one thread (`thread`) for a while, or lifts it ("off"). Muted: no sound and no Telegram; the review still queues. */
+export function changeMute(db: Database, body: Record<string, unknown>, now = Date.now()): { device?: string; thread?: string; mutedUntil: number | null } {
+  const { device, thread } = body;
+  const span = body.for === undefined ? "8h" : body.for;
+  if ((device === undefined) === (thread === undefined)) throw new CliError("give device or thread, not both", 1, "invalid");
+  if (typeof span !== "string" || !(MUTE_FOR as readonly string[]).includes(span)) throw new CliError(`for is one of ${MUTE_FOR.join(", ")}`, 1, "invalid");
+  const until = span === "off" ? null : span === "forever" ? MUTE_FOREVER : now + MUTE_SPANS[span]!;
+  if (thread !== undefined) {
+    if (typeof thread !== "string" || !isThreadId(thread) || !getThread(db, thread)) throw new CliError("no such thread", 1, "not_found");
+    db.query("UPDATE threads SET muted_until = ? WHERE id = ?").run(until, thread);
+    writeAudit(db, { actor: "owner", action: "mute", thread, detail: span });
+    return { thread, mutedUntil: until };
+  }
+  if (typeof device !== "string" || !device.trim()) throw new CliError("device must be a name or id", 1, "invalid");
+  const id = findContact(db, device).deviceId;
+  db.query("UPDATE contacts SET muted_until = ? WHERE device_id = ?").run(until, id);
+  writeAudit(db, { actor: "owner", action: "mute", device: id, detail: span });
+  return { device: id, mutedUntil: until };
+}
+
+/** Who is muted now: device ids of contacts and ids of threads, with the time each mute ends. */
+export function mutedNow(db: Database, now = Date.now()): { contacts: Map<string, number>; threads: Map<string, number> } {
+  const rows = (sql: string) => new Map((db.query(sql).all(now) as { id: string; until: number }[]).map((r) => [r.id, r.until]));
+  return {
+    contacts: rows("SELECT device_id AS id, muted_until AS until FROM contacts WHERE muted_until > ?"),
+    threads: rows("SELECT id, muted_until AS until FROM threads WHERE muted_until > ?"),
+  };
+}
+
 /** The list the owner sees: overdue items first become "expired". */
 export function reviewList(db: Database, state: ReviewState = "waiting"): ReviewRow[] {
   expireWaiting(db);
@@ -148,7 +184,7 @@ export const auditPage = (db: Database, before?: number): AuditEntry[] => listAu
 
 const OPTIONS = {
   json: { type: "boolean", default: false }, state: { type: "string" }, to: { type: "string" }, block: { type: "boolean", default: false }, before: { type: "string" },
-  talk: { type: "string" }, "stop-all": { type: "string" }, "expiry-days": { type: "string" }, device: { type: "string" }, manager: { type: "string" },
+  talk: { type: "string" }, "stop-all": { type: "string" }, "expiry-days": { type: "string" }, device: { type: "string" }, manager: { type: "string" }, for: { type: "string" }, off: { type: "boolean", default: false },
 } as const;
 const need = (v: string | undefined, what: string): string => v ?? (() => { throw new CliError(`peers: expected ${what}\n${REVIEW_USAGE}`); })();
 const onOff = (v: string | undefined, flag: string): boolean | undefined => {
@@ -180,6 +216,13 @@ export async function runReview(verb: string, args: string[], ctx: ChatCtx = {})
       if (before !== undefined && !Number.isSafeInteger(before)) throw new CliError("--before takes the seq of the last row you saw");
       const rows = auditPage(db, before);
       return out(rows, rows.length ? rows.map((e) => `${e.seq}  ${new Date(e.at).toISOString()}  ${e.actor}  ${e.action}${e.device ? `  ${showId(e.device)}` : ""}${e.msg ? `/${e.msg}` : ""}${e.detail ? `  (${e.detail})` : ""}`).join("\n") : "The audit is empty."), 0;
+    }
+    if (verb === "mute") {
+      const target = need(positionals[0], "<device|thread>");
+      if (values.off && values.for !== undefined) throw new CliError("peers mute: give --for or --off, not both");
+      const id = target.toUpperCase();
+      const r = changeMute(db, { ...(isThreadId(id) && getThread(db, id) ? { thread: id } : { device: target }), for: values.off ? "off" : values.for }, now);
+      return out(r, r.mutedUntil === null ? `Unmuted ${target}.` : `Muted ${target} ${r.mutedUntil === MUTE_FOREVER ? "for good" : `until ${new Date(r.mutedUntil).toISOString()}`}: no sound or Telegram; messages still wait for review.`), 0;
     }
     if (verb === "messages") {
       if (positionals[0] !== "settings") throw new CliError(`peers messages: expected "settings"\n${REVIEW_USAGE}`);

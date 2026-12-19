@@ -10,10 +10,13 @@ export interface ReviewItem {
   id: string; fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState;
   at: number; expiresAt: number; decidedAt: number | null; decidedBy: string | null; tag: string; name: string | null;
 }
-export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[] }
+/** `devicesOff`: device ids whose managers may not talk with ours (the server's settingsView). */
+export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; devicesOff?: string[] }
+/** One change to the settings: the global ones, or talk for one device or one manager (peers.review.command.ts changeSettings). */
+export type SettingsPatch = Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays">> & { device?: string; manager?: string };
 export interface AuditEntry { seq: number; at: number; actor: string; action: string; device: string | null; thread: string | null; msg: string | null; detail: string | null }
 /** One waiting item with what the page shows next to it: the thread's title and the message text (null when not stored here). */
-export interface ReviewRow extends ReviewItem { title: string | null; text: string | null }
+export interface ReviewRow extends ReviewItem { title: string | null; text: string | null; /** When the thread's mute ends. */ mutedUntil?: number | null }
 export type ReviewAction = "forward" | "redirect" | "reject" | "reject-block";
 
 /** The days a message may wait, as the server checks them (peers.review.command.ts MAX_EXPIRY_DAYS). */
@@ -33,17 +36,18 @@ export const fetchAudit = (before?: number) =>
   apiJson<{ entries: AuditEntry[] }>("GET", `${PEERS_PATH}/audit${before === undefined ? "" : `?before=${before}`}`);
 export const actOn = (action: ReviewAction, id: string, to?: string) =>
   write<{ item: ReviewItem; delivered: boolean; relay?: string }>("POST", action, to === undefined ? { id } : { id, to });
-export const saveSettings = (patch: Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays">>) =>
+export const saveSettings = (patch: SettingsPatch) =>
   write<MessageSettings>("PATCH", "message-settings", patch);
 
 /** The waiting list with each thread's title and each message's text, read from the threads it belongs to. */
 export async function loadReview(): Promise<{ rows: ReviewRow[]; settings: MessageSettings; overview: PeersOverview }> {
   const [review, list, overview] = await Promise.all([fetchReview(), fetchThreads(), fetchPeers()]);
   const titles = new Map(list.threads.map((t) => [t.id, t.title]));
+  const muted = new Map(list.threads.map((t) => [t.id, t.mutedUntil ?? null]));
   const ids = [...new Set(review.items.map((i) => i.threadId))].slice(0, TEXT_THREADS_MAX);
   const views = await Promise.all(ids.map((id) => fetchThread(id).catch(() => null)));
   const texts = new Map(views.flatMap((v) => v?.messages.map((m) => [`${v.thread.id}:${m.id}`, m.text] as const) ?? []));
-  const rows = review.items.map((i) => ({ ...i, title: titles.get(i.threadId) ?? null, text: texts.get(`${i.threadId}:${i.msgId}`) ?? null }));
+  const rows = review.items.map((i) => ({ ...i, title: titles.get(i.threadId) ?? null, text: texts.get(`${i.threadId}:${i.msgId}`) ?? null, mutedUntil: muted.get(i.threadId) ?? null }));
   return { rows, settings: review.settings, overview };
 }
 
@@ -67,7 +71,7 @@ export const senderLabel = (r: Pick<ReviewItem, "name" | "tag">): string => `${r
 export const handleName = (h: string): string => h.slice(h.indexOf("/") + 1) || h;
 
 const ACTION_TEXT: Record<string, string> = {
-  forward: "Let through", redirect: "Redirected", reject: "Rejected", "reject-block": "Rejected and blocked", expire: "Expired", settings: "Changed settings",
+  forward: "Let through", redirect: "Redirected", reject: "Rejected", "reject-block": "Rejected and blocked", expire: "Expired", settings: "Changed settings", mute: "Changed a mute",
   "arrive-waiting": "Arrived, waits for review", "arrive-forwarded": "Arrived, let through by a rule", "arrive-rejected": "Arrived, turned away",
   "arrive-limited": "Arrived too fast, held back",
 };

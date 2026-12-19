@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { MuteControl } from "@/components/messages.mute.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { ageLine, handleName, senderLabel, type ReviewAction, type ReviewRow } from "@/lib/messages.client.ts";
+import type { MuteFor } from "@/lib/peers.client.ts";
 
 export const REVIEW_EMPTY = "Nothing waits for review.";
 export const REVIEW_EMPTY_LINE = "Messages from friends' devices land here first.";
@@ -19,10 +21,12 @@ interface RowProps {
   manageHint?: string;
   busy: boolean;
   onAct: (action: ReviewAction, row: ReviewRow, to?: string) => void;
+  /** Mutes or unmutes the row's thread; without it the control is not shown. */
+  onMute?: (row: ReviewRow, span: MuteFor) => void;
 }
 
 /** One waiting message. Its text and thread title come from another device: plain text only, under a "From outside" chip. */
-export function ReviewItemRow({ row, now, managers, manageHint, busy, onAct }: RowProps) {
+export function ReviewItemRow({ row, now, managers, manageHint, busy, onAct, onMute }: RowProps) {
   const [picking, setPicking] = useState(false);
   const [to, setTo] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -44,6 +48,7 @@ export function ReviewItemRow({ row, now, managers, manageHint, busy, onAct }: R
         <Button size="sm" variant="outline" disabled={off} onClick={() => onAct("reject", row)}>Reject</Button>
         <Button size="sm" variant="destructive" disabled={off} onClick={() => setConfirming(true)}>Reject and block</Button>
       </div>
+      {onMute && <MuteControl name={row.title ?? senderLabel(row)} mutedUntil={row.mutedUntil} now={now} hint={manageHint} busy={busy} onMute={(span) => onMute(row, span)} />}
       {picking && (
         <div className="flex flex-wrap items-center gap-2">
           <Select label="Send to manager" className="min-w-0 flex-1 sm:max-w-xs" value={to} onChange={(e) => setTo(e.target.value)}>

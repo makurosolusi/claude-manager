@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/page.header.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
+import { MessageSwitches } from "@/components/messages.switches.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { actOn, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, loadReview, managerChoices, saveSettings, senderLabel, type MessageSettings, type ReviewAction, type ReviewRow } from "@/lib/messages.client.ts";
-import { PHONE_MANAGE_HINT } from "@/lib/peers.client.ts";
+import { actOn, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, loadReview, managerChoices, saveSettings, senderLabel, type MessageSettings, type ReviewAction, type ReviewRow, type SettingsPatch } from "@/lib/messages.client.ts";
+import { muteTarget, PHONE_MANAGE_HINT, type MuteFor } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { AuditTab } from "./messages.audit.tsx";
@@ -23,10 +24,10 @@ const isPhoneRefusal = (e: unknown): boolean => (e as { code?: unknown } | null)
 const DONE: Record<ReviewAction, string> = { forward: "Let through", redirect: "Redirected", reject: "Rejected", "reject-block": "Rejected and blocked" };
 
 type Tab = "review" | "audit";
-interface Data { rows: ReviewRow[]; settings: MessageSettings; managers: { handle: string; label: string }[] }
+interface Data { rows: ReviewRow[]; settings: MessageSettings; managers: { handle: string; label: string }[]; devices: { deviceId: string; name: string }[] }
 
-/** Talk on/off, Stop all and the days a message waits. On a phone they show but are off. */
-export function SettingsBar({ settings, manageHint, busy, onSave }: { settings: MessageSettings; manageHint?: string; busy: boolean; onSave: (p: Partial<MessageSettings>) => void }) {
+/** Stop all and the days a message waits (the talk switches are MessageSwitches). On a phone they show but are off. */
+export function SettingsBar({ settings, manageHint, busy, onSave }: { settings: MessageSettings; manageHint?: string; busy: boolean; onSave: (p: SettingsPatch) => void }) {
   const [days, setDays] = useState(String(settings.expiryDays));
   useEffect(() => setDays(String(settings.expiryDays)), [settings.expiryDays]);
   const off = busy || manageHint !== undefined;
@@ -41,10 +42,6 @@ export function SettingsBar({ settings, manageHint, busy, onSave }: { settings: 
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={settings.talk} disabled={off} onChange={(e) => onSave({ talk: e.target.checked })} />
-          Managers may talk to friends' managers
-        </label>
         <label className="flex items-center gap-2">
           Messages wait
           <Input type="number" min={EXPIRY_DAYS_MIN} max={EXPIRY_DAYS_MAX} value={days} disabled={off} className="w-20" aria-invalid={!valid}
@@ -79,7 +76,8 @@ export function MessagesPage({ dataVersion }: { dataVersion: number }) {
   const load = useCallback(async () => {
     try {
       const r = await loadReview();
-      setData({ rows: r.rows, settings: r.settings, managers: managerChoices(r.overview) });
+      setData({ rows: r.rows, settings: r.settings, managers: managerChoices(r.overview),
+        devices: r.overview.contacts.filter((c) => !c.blocked && c.state === "active").map((c) => ({ deviceId: c.deviceId, name: c.name })) });
       setError(null);
     } catch (e) {
       failed("load messages", e);
@@ -104,9 +102,13 @@ export function MessagesPage({ dataVersion }: { dataVersion: number }) {
     const relay = r.relay === "local-only" ? " The relay could not be told now; messages wait here and are sent when it's back." : "";
     return `${DONE[action]}: ${senderLabel(row)}.${relay}`;
   });
-  const save = (patch: Partial<MessageSettings>) => void run("save the settings", async () => {
+  const mute = (row: ReviewRow, span: MuteFor) => void run("mute this thread", async () => {
+    await muteTarget({ thread: row.threadId }, span);
+    return span === "off" ? "Thread unmuted." : "Thread muted: no sound or Telegram; its messages still wait here.";
+  });
+  const save = (patch: SettingsPatch) => void run("save the settings", async () => {
     const s = await saveSettings(patch);
-    setData((d) => (d ? { ...d, settings: s } : d));
+    setData((d) => (d ? { ...d, settings: { ...s, devicesOff: s.devicesOff ?? d.settings.devicesOff } } : d));
     return null;
   });
 
@@ -127,7 +129,8 @@ export function MessagesPage({ dataVersion }: { dataVersion: number }) {
         {tab === "review" && !data && !error && <p role="status" className="text-sm text-muted-foreground">Loading messages…</p>}
         {tab === "review" && data && <>
           <SettingsBar settings={data.settings} manageHint={manageHint} busy={busy} onSave={save} />
-          <ReviewList rows={data.rows} now={Date.now()} managers={data.managers} manageHint={manageHint} busy={busy} onAct={act} />
+          <MessageSwitches settings={data.settings} devices={data.devices} managers={data.managers} manageHint={manageHint} busy={busy} onSave={save} />
+          <ReviewList rows={data.rows} now={Date.now()} managers={data.managers} manageHint={manageHint} busy={busy} onAct={act} onMute={mute} />
         </>}
         {tab === "audit" && <AuditTab dataVersion={dataVersion} />}
       </div>
