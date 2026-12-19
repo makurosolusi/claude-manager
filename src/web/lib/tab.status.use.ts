@@ -4,6 +4,7 @@ import { useManagerRows } from "./managers.list.store.ts";
 import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
 import { tabState, tabStatus } from "./tab.status.ts";
 import { useInbox } from "./use.managers.ts";
+import { useWaitingMessages } from "./use.nav.live.ts";
 
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -24,10 +25,11 @@ function useReducedMotion(): boolean {
 export function useTabStatus(): void {
   const inbox = useInbox();
   const rows = useManagerRows();
+  const messages = useWaitingMessages();
   const next = useMemo(() => {
     const list = rows ?? [];
-    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now()));
-  }, [inbox, rows]);
+    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now(), messages));
+  }, [inbox, rows, messages]);
   // Keyed on primitives: a poll that changes nothing must not restart the animation.
   const status = useMemo(() => next, [next.mode, next.count, next.severity]); // eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
   const reduced = useReducedMotion();

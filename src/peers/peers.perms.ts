@@ -1,7 +1,9 @@
 import type { Contact } from "./peers.contacts.ts";
 
-// What a linked device may do with this device's managers. Own devices ("mine") may do everything; a friend ("contact") may only
-// chat unless the owner grants more, and then only for the projects listed. Projects hidden by the owner stay hidden from everyone.
+// What a linked device may do with this device's managers. By default every linked device, own ("mine") or a friend's ("contact"),
+// sees and may message the managers of every project, except projects the owner denies it (`deny`) or hides from everyone. A friend's
+// messages still wait for the owner's review (peers.review.ts). Grants the owner stored stay as they are; only a contact with no stored
+// value for a field gets these defaults (owner decision 2026-12-19, reversing 3.27.0's chat-only default). No row is rewritten.
 
 /**
  * What the owner granted a contact; a field left out takes the trust level's default. `projects` limits directory and calls;
@@ -15,8 +17,10 @@ export type Reach = "dir" | "call";
 
 const DEFAULTS: Record<Contact["trust"], Effective> = {
   mine: { directory: true, call: true, projects: null },
-  contact: { directory: false, call: false, projects: [] },
+  contact: { directory: true, call: true, projects: null },
 };
+/** What a damaged stored value grants: nothing, so a broken row never opens more than the owner set (fail closed). */
+const DAMAGED: Perms = { directory: false, call: false, projects: [] };
 
 /** The contact's stored grants over its trust level's defaults (an unknown trust gets a friend's). */
 export function effectivePerms(c: Pick<Contact, "trust" | "perms">): Effective {
@@ -46,13 +50,13 @@ export function mayReach(c: Asker, project: string, what: Reach): boolean {
   return projects === null || projects.includes(project);
 }
 
-/** Perms read from the stored JSON; anything malformed counts as none (the defaults apply). */
+/** Perms read from the stored JSON: none stored is null (the defaults apply); anything malformed grants nothing. */
 export function parsePerms(raw: string | null): Perms | null {
   if (!raw) return null;
   try {
     const o = JSON.parse(raw) as unknown;
-    return o && typeof o === "object" && !Array.isArray(o) ? (o as Perms) : null;
+    return o && typeof o === "object" && !Array.isArray(o) ? (o as Perms) : { ...DAMAGED };
   } catch {
-    return null; // a damaged value falls back to the safe defaults of the trust level
+    return { ...DAMAGED }; // the defaults now open every project, so a damaged value must not fall back to them
   }
 }

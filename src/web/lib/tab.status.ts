@@ -9,8 +9,8 @@ export type TabMode = "idle" | "working" | "needs";
 export type TabSeverity = "amber" | "red";
 export interface TabStatus { mode: TabMode; count: number; severity?: TabSeverity }
 
-/** Counts the tab is derived from. */
-export interface TabState { working: number; approvals: number; questions: number; errors: number }
+/** Counts the tab is derived from; `messages` are friends' messages waiting for review (none when left out). */
+export interface TabState { working: number; approvals: number; questions: number; errors: number; messages?: number }
 
 /** A crash older than this no longer turns the tab red (the managers page still lists it). */
 export const RECENT_CRASH_MS = 24 * 3_600_000;
@@ -24,16 +24,16 @@ export function isTabError(m: ManagerRow, now: number): boolean {
   return Number.isFinite(at) && now - at <= RECENT_CRASH_MS;
 }
 
-/** Pure mapping: needs (approvals + questions + errors) beats working beats idle; any error makes the badge red. */
+/** Pure mapping: needs (approvals + questions + errors + messages waiting for review) beats working beats idle; any error makes the badge red. */
 export function tabStatus(s: TabState): TabStatus {
-  const needs = s.approvals + s.questions + s.errors;
+  const needs = s.approvals + s.questions + s.errors + (s.messages ?? 0);
   if (needs > 0) return { mode: "needs", count: needs, severity: s.errors > 0 ? "red" : "amber" };
   if (s.working > 0) return { mode: "working", count: s.working };
   return { mode: "idle", count: 0 };
 }
 
-/** Counts from the Needs-you inbox items and the manager rows (`isWorking` is the sidebar spinner test). A manager counts once: an erroring one is not also working, nor an approval or question. */
-export function tabState(inbox: readonly InboxItem[], managers: readonly ManagerRow[], now: number): TabState {
+/** Counts from the Needs-you inbox items, the manager rows (`isWorking` is the sidebar spinner test) and the messages waiting for review. A manager counts once: an erroring one is not also working, nor an approval or question. */
+export function tabState(inbox: readonly InboxItem[], managers: readonly ManagerRow[], now: number, messages = 0): TabState {
   const errored = new Set(managers.filter((m) => isTabError(m, now)).map((m) => m.id));
   const open = inbox.filter((i) => !(i.managerId && errored.has(i.managerId)));
   return {
@@ -41,6 +41,7 @@ export function tabState(inbox: readonly InboxItem[], managers: readonly Manager
     approvals: open.filter((i) => i.kind !== "manager").length,
     questions: open.filter((i) => i.kind === "manager").length,
     errors: errored.size,
+    ...(messages > 0 ? { messages } : {}),
   };
 }
 

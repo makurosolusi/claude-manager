@@ -171,16 +171,16 @@ describe("contacts", () => {
     const otherId = (await ensureIdentity(other.dir)).deviceId;
     await pollOnce(mine.ctx, mine.db);
     const c = ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as Record<string, unknown>[])[0]!;
-    expect(c).toMatchObject({ deviceId: otherId, state: "pending", via: null, online: false, perms: { directory: false, call: false, projects: [] } });
+    expect(c).toMatchObject({ deviceId: otherId, state: "pending", via: null, online: false, perms: { directory: true, call: true, projects: null } }); // nothing stored: every project by default
     expect((await call(req("POST", "/api/peers/perms", { device: otherId }))).status).toBe(400); // nothing to change
     expect((await call(req("POST", "/api/peers/perms", { device: otherId, call: "yes" }))).status).toBe(400);
     expect((await call(req("POST", "/api/peers/perms", { device: otherId, projects: [1] }))).status).toBe(400);
-    const set = await call(req("POST", "/api/peers/perms", { device: otherId, directory: true, projects: ["app"] }));
+    const set = await call(req("POST", "/api/peers/perms", { device: otherId, call: false, projects: ["app"] }));
     expect(set.body).toMatchObject({ contact: { deviceId: otherId, perms: { directory: true, call: false, projects: ["app"] } } });
     expect((await call(req("POST", "/api/peers/perms", { device: otherId, call: true }))).body).toMatchObject({ contact: { perms: { directory: true, call: true, projects: ["app"] } } });
     expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).body).toMatchObject({ contact: { deviceId: otherId, state: "active" } });
     expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).status).toBe(409);
-    expect(getContact(mine.db, otherId)).toMatchObject({ state: "active", perms: { directory: true, call: true, projects: ["app"] } });
+    expect(getContact(mine.db, otherId)).toMatchObject({ state: "active", perms: { call: true, projects: ["app"] } });
   });
 
   test("block, unblock and unlink change the contact; a missing device is 400", async () => {

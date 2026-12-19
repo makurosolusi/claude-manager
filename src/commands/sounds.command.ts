@@ -11,8 +11,9 @@ const USAGE = `Usage: claude-manager sounds [subcommand]
 
 Notification sounds, played on this computer by the hooks claude-manager installs.
 Events: confirm (Claude asks for confirmation), turn_end (a turn ends while workers still run),
-all_done (a turn ends and no worker is left running; with none set it plays the turn_end sound).
-Every event starts off.
+all_done (a turn ends and no worker is left running; with none set it plays the turn_end sound),
+message (a friend's message waits for your review in Messages; played by the host).
+On a desktop confirm and message start with a system sound; every other event starts off.
 
   sounds                         The sound of each event, the volume
   sounds list                    Sounds you can pick (the system's and your own)

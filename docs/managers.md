@@ -89,8 +89,8 @@ The Contacts page (`#/contacts`) lists the devices your managers can talk to, in
 - **Conversations tab.** Your threads with other managers; the tab shows how many messages are unread.
 - **Add device.** **My device** or **Friend** makes a code that works once and ends in 24 hours, shown as a QR code, the code itself and a `#/contacts?join=<code>` link. Opening that link on the other dashboard fills in **Join**.
 - **Detail panel.** Click a row (a full-screen sheet on a phone):
-  - **Permissions.** "Chat with me" is always on. "See shared projects" lets the device list your managers, and "Talk to my managers" lets it call them, which uses your tokens. Your own devices get both; a friend gets neither until you tick them.
-  - **Shared projects.** Which of your projects a friend may see and call. A project you hide from everyone (on this device's panel) stays hidden.
+  - **Permissions.** "Chat with me" is always on. "See my projects" lets the device list your managers, and "Message my managers" lets it call and message them, which uses your tokens. Every linked device gets both by default, your own and friends'. A friend's message never wakes a manager by itself: it waits on the Messages page (`#/messages`) until you forward it. A permission you set yourself stays as you set it.
+  - **Shared projects.** Which of your projects the device may see and message: all by default. Untick a project to keep it from that device. A project you hide from everyone (on this device's panel) stays hidden.
   - **Managers.** The device's managers with **Call**.
   - **Danger zone.** **Block** stops everything from the device. **Unlink** removes it after a confirm, and it needs a new invite to link again.
 - **On a paired phone** you can read and chat. Add device, Accept, Decline, Cancel, the permission toggles, Block and Unlink are off for now, with the tooltip "Inviting and unlinking work on your computer for now."

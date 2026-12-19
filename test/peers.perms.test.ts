@@ -17,7 +17,8 @@ import { newId, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
 
-// What a linked device may do with this device's managers: own devices everything, a friend only chat unless granted.
+// What a linked device may do with this device's managers: every project by default, own device or friend, less what the owner
+// denies or hides; a friend's message still waits for review.
 
 const dirs: string[] = [];
 const closers: (() => void)[] = [];
@@ -28,20 +29,27 @@ const friend = { trust: "contact" as const, perms: null, blocked: false, state: 
 const mine = { ...friend, trust: "mine" as const };
 
 describe("effective perms", () => {
-  test("own devices reach everything; a friend only chats; a grant counts for the listed projects only", () => {
+  test("own devices and friends with no stored perms reach every project; stored grants and deny still limit", () => {
     expect(effectivePerms(mine)).toEqual({ directory: true, call: true, projects: null });
-    expect(effectivePerms(friend)).toEqual({ directory: false, call: false, projects: [] });
+    expect(effectivePerms(friend)).toEqual({ directory: true, call: true, projects: null });
     for (const what of ["dir", "call"] as const) {
       expect(mayReach(mine, "shop", what)).toBe(true);
-      expect(mayReach(friend, "shop", what)).toBe(false);
+      expect(mayReach(friend, "shop", what)).toBe(true);
     }
+    // A grant the owner stored under 3.27.0's chat-only default stays exactly as stored: no data rewrite.
     const granted = { ...friend, perms: { directory: true, call: true, projects: ["shop"] } };
     expect(mayReach(granted, "shop", "call")).toBe(true);
     expect(mayReach(granted, "secret", "call")).toBe(false);
-    expect(mayReach({ ...friend, perms: { call: true } }, "shop", "call")).toBe(false); // a grant without projects opens none
-    const open = { ...mine, perms: { deny: ["secret"] } }; // deny wins even over "every project"
-    expect(mayReach(open, "secret", "dir")).toBe(false);
-    expect(mayReach(open, "shop", "dir")).toBe(true);
+    const turnedOff = { ...friend, perms: { directory: false, call: false } };
+    expect(mayReach(turnedOff, "shop", "dir")).toBe(false);
+    expect(mayReach(turnedOff, "shop", "call")).toBe(false);
+    expect(mayReach({ ...friend, perms: { call: true } }, "shop", "call")).toBe(true); // fields left out take the new default: every project
+    for (const who of [mine, friend]) {
+      const open = { ...who, perms: { deny: ["secret"] } }; // deny wins even over "every project"
+      expect(mayReach(open, "secret", "dir")).toBe(false);
+      expect(mayReach(open, "secret", "call")).toBe(false);
+      expect(mayReach(open, "shop", "dir")).toBe(true);
+    }
     expect(effectivePerms({ ...friend, perms: { talk: true, autoForward: ["*"], ratePerHour: 5 } })).toEqual(effectivePerms(friend)); // the new fields don't change the grants
   });
 
@@ -152,31 +160,50 @@ async function wakeFrom(s: Awaited<ReturnType<typeof owner>>, target: string): P
   return [...s.A.wakes];
 }
 
-describe("a friend by default: chat only", () => {
-  test("no directory, a call is refused without naming anything, and no manager is woken", async () => {
+describe("a friend by default: every project, messages wait for review", () => {
+  test("with no stored perms it finds and calls every project, but its message wakes no manager until the owner forwards it", async () => {
     const s = await owner();
+    expect(getContact(s.A.dev.db, s.idB.deviceId)?.perms).toBeNull(); // nothing stored: the default applies
+    const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
+    expect(found).toContain("work on shop");
+    expect(found).toContain("work on secret");
+    expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: true, project: "secret" });
+    expect(await wakeFrom(s, "shop")).toEqual([]);
+  });
+
+  test("a friend the owner turned off is refused politely, without naming anything", async () => {
+    const s = await owner();
+    setPerms(s.A.dev.db, s.idB.deviceId, { directory: false, call: false });
     expect(await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "shop", true, 5000), s.A, s.B)).toContain("No manager matches");
     cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false)); // handles known anyway
     const call = await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 5000, 10), s.A, s.B);
     expect(call.card).toMatchObject({ found: false, refused: true });
     expect(JSON.stringify(call.card)).not.toMatch(/shop|secret|work on/);
-    expect(await wakeFrom(s, "shop")).toEqual([]);
-  });
-
-  test("the refusal reads politely to the caller", async () => {
-    const s = await owner();
     const text = await pump(callText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000), s.A, s.B);
     expect(text).toContain("has not allowed calls to its managers");
+  });
+
+  test("a denied project is refused while the others answer", async () => {
+    const s = await owner();
+    setPerms(s.A.dev.db, s.idB.deviceId, { deny: ["secret"] });
+    const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
+    expect(found).toContain("work on shop");
+    expect(found).not.toContain("secret");
+    cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false));
+    expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: false });
   });
 });
 
 describe("fail closed", () => {
   test("a damaged perms value gives a friend nothing: no directory, no call, no wake", async () => {
-    expect(parsePerms("{bad")).toBeNull();
-    expect(mayReach({ ...friend, perms: parsePerms("{bad") }, "shop", "call")).toBe(false);
+    expect(parsePerms(null)).toBeNull(); // nothing stored: the defaults
+    for (const bad of ["{bad", "[]", "7"]) {
+      expect(parsePerms(bad)).toEqual({ directory: false, call: false, projects: [] }); // damaged: nothing, never the open defaults
+      expect(mayReach({ ...friend, perms: parsePerms(bad) }, "shop", "call")).toBe(false);
+    }
     const s = await owner();
     s.A.dev.db.query("UPDATE contacts SET perms = ? WHERE device_id = ?").run('{"directory": true, "call": tr', s.idB.deviceId); // cut off mid-write
-    expect(getContact(s.A.dev.db, s.idB.deviceId)).toMatchObject({ trust: "contact", perms: null });
+    expect(getContact(s.A.dev.db, s.idB.deviceId)).toMatchObject({ trust: "contact", perms: { directory: false, call: false, projects: [] } });
     expect(await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "shop", true, 5000), s.A, s.B)).toContain("No manager matches");
     cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false));
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: false, refused: true });

@@ -135,6 +135,10 @@ const inSleepProject = (snap: PolicySnapshot, roots: string[]) =>
 export const asleepAt = (snap: PolicySnapshot, now: Date, roots: string[]): boolean =>
   inSleepProject(snap, roots) && now.getTime() < Date.parse(snap.sleep!.until);
 
+/** The owner sleeps now, whatever the project: for notices that belong to no project (a friend's message waiting for review). */
+export const sleepingNow = (snap: Pick<PolicySnapshot, "sleep"> | null | undefined, now: Date): boolean =>
+  !!snap?.sleep && now.getTime() < Date.parse(snap.sleep.until);
+
 /** What `applySleep` needs from `decide`: asleep or not, and the window end. */
 export interface SleepCtx { asleep: boolean; until: string }
 

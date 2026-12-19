@@ -54,6 +54,10 @@ import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
 import { hostChat } from "../peers/peers.wake.ts";
+import { onReviewArrival } from "../peers/peers.thread.ts";
+import { sleepingNow } from "../policy/policy.sleep.ts";
+import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
+import { previewSound } from "../sounds/sounds.preview.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
@@ -281,7 +285,20 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
   const folders = hostProjects();
-  tg = startTelegram({ reg, projects: folders.folders,handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  const sleeping = () => sleepingNow(loadSnapshot(), new Date());
+  // A friend's message that waits for review: a Telegram notice and the "message" sound, neither while the owner muted it. During
+  // sleep mode there is no sound and the notice waits for the digest (telegram.notify.ts).
+  const offArrival = onReviewArrival((a) => {
+    if (a.state !== "waiting" || a.muted) return;
+    tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text });
+    try {
+      if (sleeping() || !soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, "message")) return;
+    } catch (err) {
+      return log(`peers: no message sound for ${a.fromDevice}:${a.msgId}, config unreadable: ${msg(err)}`); // a listener must not throw
+    }
+    void previewSound({ event: "message" }).catch((err: unknown) => log(`peers: the message sound for ${a.fromDevice}:${a.msgId} did not play: ${msg(err)}`));
+  });
+  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   return {
     handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
@@ -293,7 +310,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onStopping: () => {
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
-      claude.dispose(); fs.dispose(); offFsAlert();
+      claude.dispose(); fs.dispose(); offFsAlert(); offArrival();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose();

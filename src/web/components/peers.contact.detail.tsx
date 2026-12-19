@@ -67,8 +67,9 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
         )}
         <Section title="Permissions">
           <Toggle label="Chat with me (always)" checked disabled />
-          <Toggle label="See shared projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
-          <Toggle label="Talk to my managers (uses your tokens)" checked={c.perms.call} hint={manageHint} onChange={(on) => perm({ call: on })} />
+          <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
+          <Toggle label={c.trust === "mine" ? "Message my managers (uses your tokens)" : "Message my managers (each message waits for your review in Messages)"}
+            checked={c.perms.call} hint={manageHint} onChange={(on) => perm({ call: on })} />
         </Section>
         <Section title="Shared projects">
           {myProjects.length === 0 ? <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p> : (
