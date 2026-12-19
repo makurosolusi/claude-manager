@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, List } from "lucide-react";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
 import { AnalyticsStrip } from "@/components/tasks.analytics.tsx";
+import { LastActivity } from "@/components/tasks.activity.tsx";
 import { AttentionStrip } from "@/components/tasks.attention.tsx";
 import { TasksBoard } from "@/components/tasks.board.tsx";
 import { TaskDrawer } from "@/components/tasks.drawer.tsx";
@@ -13,10 +14,11 @@ import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { pageKey } from "@/lib/tasks.board.keys.ts";
+import { useLastActivity } from "@/lib/tasks.activity.ts";
 import { useInbox, useTasks } from "@/lib/tasks.client.ts";
 import { attention } from "@/lib/tasks.signals.ts";
 import { tasksHref } from "@/lib/tasks.route.ts";
-import { distinct, filtersOf, inTab, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, tabCounts, type TaskFilters } from "@/lib/tasks.view.ts";
+import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
@@ -36,9 +38,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const inbox = useInbox(f.thisProject ? root?.id : undefined);
   const openTasks = useMemo(() => t.items.filter((i) => i.status !== "done" && i.status !== "cancelled" && i.kind !== "step").map((i) => ({ id: i.id, title: i.title })), [t.items]);
   const now = Date.now();
-  const shown = useMemo(() => inTab(t.items, f.tab), [t.items, f.tab]);
-  const work = useMemo(() => inTab(t.items, "all"), [t.items]);
-  const signals = useMemo(() => attention(work, inbox.items, now), [work, inbox.items, Math.floor(now / 60_000)]);
+  const signals = useMemo(() => attention(t.items, inbox.items, now), [t.items, inbox.items, Math.floor(now / 60_000)]);
   // Filters and closing a task replace the history entry, so browser Back leaves Tasks instead of stepping through filter changes.
   const go = (next: TaskFilters, task: number | null = taskId) => location.replace(tasksHref(params, paramsOf(next, task == null ? null : taskRef(task))));
   const taskHref = (id: number) => tasksHref(params, paramsOf(f, taskRef(id)));
@@ -65,7 +65,8 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [canCreate, taskId, creating]);
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
-  const labelOf = (id: string) => managers.find((m) => m.id === id)?.label ?? `Manager ${id.slice(0, 8)} (removed)`;
+  const activity = useLastActivity(managers, t.items.length);
+  const labelOf =(id: string) => managers.find((m) => m.id === id)?.label ?? `Manager ${id.slice(0, 8)} (removed)`;
   const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
@@ -75,8 +76,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const toggle = (s: TaskStatus) => go({ ...f, statuses: f.statuses.includes(s) ? f.statuses.filter((x) => x !== s) : [...f.statuses, s] });
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const reload = () => { inbox.reload(); t.reload(); };
-  const empty = !needs && !t.loading && !t.error && shown.length === 0 && remote.length === 0;
-  const counts = tabCounts(t.counts, t.items, shown);
+  const empty = !needs && !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
       <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={f.tab === "docs" ? null : signals.length} projectName={root ? root.name : "This project"}
@@ -85,24 +85,26 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
         <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
           <div role="group" aria-label="Status" className="flex w-max gap-1.5">
             {TASK_STATUSES.map((s) => (
-              <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{counts ? ` ${counts[s]}` : ""}</button>
+              <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
             ))}
           </div>
         </ScrollFade>
       )}
       {f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload}
-          inProgress={work.filter((i) => i.status === "in_progress").length} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : tasksHref(params, paramsOf({ ...f, tab: "needs" }))} />
+          inProgress={t.items.filter((i) => i.status === "in_progress").length} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : tasksHref(params, paramsOf({ ...f, tab: "needs" }))} />
       )}
-      {!needs && <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length} />}
+      {f.tab !== "docs" && <LastActivity rows={activity} />}
+      {!needs && <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
+        links={{ list: tasksHref(params, paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />}
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {empty && (f.tab === "docs"
         ? <EmptyState size="compact" icon={FileText} title="No documents here" line="Research and plan documents of the project show up here." />
         : <EmptyState size="compact" icon={List} title="No tasks here" line={f.q || f.statuses.length || f.manager || f.agent ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."} />)}
-      {!needs && shown.length > 0 && (f.mode === "board"
-        ? <TasksBoard items={shown} counts={counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} />
-        : <TasksList items={shown} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
+      {!needs && t.items.length > 0 && (f.mode === "board"
+        ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} />
+        : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}

@@ -61,8 +61,10 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   if (manager && !isSafeSessionId(manager)) return fail("invalid manager id");
   const cursor = q.get("cursor");
   if (cursor && !/^\d{1,16}:\d{1,9}$/.test(cursor)) return fail("cursor must be the next value of the previous page");
+  const docs = q.get("docs");
+  if (docs && docs !== "only" && docs !== "hide") return fail("docs must be only or hide");
   const pick = (k: string) => q.get(k)?.slice(0, ID_MAX) || undefined;
-  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), cursor: cursor || undefined };
+  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined };
 }
 
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {

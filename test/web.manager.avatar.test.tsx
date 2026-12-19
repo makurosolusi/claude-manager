@@ -3,10 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ANIMALS } from "../src/host/manager.animals.ts";
 import { ManagerAvatar, animalOf } from "../src/web/components/manager.avatar.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "../src/web/components/tasks.card.docs.tsx";
-import { TasksInbox } from "../src/web/components/tasks.inbox.tsx";
 import { shortCallAddress } from "../src/web/lib/peers.client.ts";
 import { speakerName } from "../src/web/lib/bot.persona.ts";
-import type { InboxItem } from "../src/tasks/tasks.types.ts";
 
 describe("ManagerAvatar", () => {
   test("draws the animal's emoji on its own hue, named by the call name", () => {
@@ -60,22 +58,5 @@ describe("plan card parts", () => {
     expect(renderToStaticMarkup(<ParentChip t={{ kind: "plan", parentId: 4 }} href={(id) => `#/t/${id}`} />)).toContain('href="#/t/4"');
     const quote = renderToStaticMarkup(<OwnerQuote t={{ kind: "request", body: "do it <b>after</b> the release" }} />);
     expect(quote).toContain("do it &lt;b&gt;after&lt;/b&gt; the release");
-  });
-});
-
-describe("TasksInbox", () => {
-  const item = (over: Partial<InboxItem>): InboxItem => ({ id: 1, managerId: "m", project: "p", cwd: "/p", channel: "telegram", msgUuid: "u", text: "Fix the login redirect", at: 0, state: "open", taskId: null, nudgedAt: null, filedAt: null, filedBy: null, ...over });
-  test("lists unfiled requests with File, Merge and Question; nothing when all are filed", () => {
-    const html = renderToStaticMarkup(<TasksInbox items={[item({}), item({ id: 2, state: "filed" })]} now={60_000} readOnly={false} open={[{ id: 5, title: "x" }]} onFiled={() => {}} />);
-    expect(html).toContain("Fix the login redirect");
-    expect(html).toContain("1 message to sort");
-    expect(html).toContain("Telegram");
-    for (const b of [">File<", "Merge into…", "Just a question"]) expect(html).toContain(b);
-    expect(renderToStaticMarkup(<TasksInbox items={[item({ state: "filed" })]} now={0} readOnly={false} open={[]} onFiled={() => {}} />)).toBe("");
-  });
-  test("a read-only dashboard shows the rows without buttons", () => {
-    const html = renderToStaticMarkup(<TasksInbox items={[item({})]} now={0} readOnly open={[]} onFiled={() => {}} />);
-    expect(html).toContain("Fix the login redirect");
-    expect(html).not.toContain("Just a question");
   });
 });

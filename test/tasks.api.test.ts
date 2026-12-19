@@ -44,9 +44,15 @@ describe("GET /api/tasks", () => {
     expect(res.status).toBe(200);
     expect(sent[0]).toEqual({ verb: "tasks.list", args: { limit: 50, project: "p", managerId: MID, agent: "coder", status: ["review", "blocked"], q: "x", cursor: "10:3" } });
   });
+  test("docs=only|hide passes to the host", async () => {
+    const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
+    await get(mod, "/api/tasks?docs=only");
+    await get(mod, "/api/tasks?docs=hide");
+    expect(sent.map((s) => s.args.docs)).toEqual(["only", "hide"]);
+  });
   test("limit, status, cursor and manager are validated before the host", async () => {
     const { sent, mod } = fakeHost();
-    for (const q of ["limit=0", "limit=201", "limit=x", "status=bogus", "cursor=abc", "manager=..%2Fx"]) expect([q, (await get(mod, `/api/tasks?${q}`)).status]).toEqual([q, 400]);
+    for (const q of ["limit=0", "limit=201", "limit=x", "status=bogus", "cursor=abc", "manager=..%2Fx", "docs=all"]) expect([q, (await get(mod, `/api/tasks?${q}`)).status]).toEqual([q, 400]);
     expect(sent).toEqual([]);
   });
   test("get passes the id and historyBefore; an unknown subpath is 404", async () => {

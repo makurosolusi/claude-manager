@@ -4,9 +4,9 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { CostlyTable, RolesTable } from "@/components/tasks.analytics.table.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchAnalytics, whyFailed } from "@/lib/tasks.client.ts";
-import { groupRoles, humanMin, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
+import { groupRoles, humanMin, mostBounced, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
 import { tokensText } from "@/lib/tasks.view.ts";
-import type { TaskAnalytics } from "../../tasks/tasks.types.ts";
+import { taskRef, type TaskAnalytics } from "../../tasks/tasks.types.ts";
 
 /** Analytics window: the last week. */
 export const ANALYTICS_DAYS = 7;
@@ -38,28 +38,35 @@ function AnalyticsDrawer({ a, open, onClose }: { a: TaskAnalytics; open: boolean
   );
 }
 
+/** Where the strip's numbers lead: the list view of the tasks, and one task's drawer. Absent: plain text. */
+export interface AnalyticsLinks { list: string; task: (id: number) => string }
+
 /** The analytics strip: one summary line (tasks, sent back, success, work time, tokens) and Details, which opens the tables. */
-export function AnalyticsSummaryLine({ a, onDetails }: { a: TaskAnalytics; onDetails: () => void }) {
+export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics; onDetails: () => void; links?: AnalyticsLinks }) {
   const s = summaryOf(a);
-  const parts = [
-    `${s.tasks} task${s.tasks === 1 ? "" : "s"}`,
-    `${s.bounces} sent back`,
-    ...(s.successPct == null ? [] : [passedText(s.successPct, s.runs)]),
-    ...(s.workMin == null ? [] : [`${humanMin(s.workMin)} work`]),
-    ...(s.tokens == null ? [] : [`${tokensText(s.tokens)} tokens`]),
+  const worst = mostBounced(a);
+  const parts: { text: string; href?: string; label?: string; onClick?: () => void }[] = [
+    { text: `${s.tasks} task${s.tasks === 1 ? "" : "s"}`, href: links?.list, label: "Show these tasks as a list" },
+    { text: `${s.bounces} sent back`, href: worst && links ? links.task(worst.id) : undefined, label: worst ? `Open ${taskRef(worst.id)}, sent back ${worst.bounces} time${worst.bounces === 1 ? "" : "s"}` : undefined },
+    ...(s.successPct == null ? [] : [{ text: passedText(s.successPct, s.runs), onClick: links ? onDetails : undefined, label: "Show the runs by role" }]),
+    ...(s.workMin == null ? [] : [{ text: `${humanMin(s.workMin)} work` }]),
+    ...(s.tokens == null ? [] : [{ text: `${tokensText(s.tokens)} tokens` }]),
   ];
+  const linkCls = "inline-flex items-center text-muted-foreground tabular-nums underline-offset-2 hover:text-foreground hover:underline focus-ring max-sm:min-h-11";
   return (
     <div role="group" aria-label="Analytics" className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs">
       <ChartColumn aria-hidden className="size-3.5 text-muted-foreground" />
       <span className="font-semibold">Last {ANALYTICS_DAYS} days</span>
-      {parts.map((p) => <span key={p} className="text-muted-foreground tabular-nums">{p}</span>)}
+      {parts.map((p) => p.href ? <a key={p.text} href={p.href} aria-label={p.label} className={linkCls}>{p.text}</a>
+        : p.onClick ? <button key={p.text} type="button" onClick={p.onClick} aria-label={p.label} className={linkCls}>{p.text}</button>
+        : <span key={p.text} className="text-muted-foreground tabular-nums">{p.text}</span>)}
       <button type="button" onClick={onDetails} className="ml-auto inline-flex h-7 items-center rounded-md px-2 font-medium underline-offset-2 hover:bg-accent hover:underline max-sm:min-h-11">Details</button>
     </div>
   );
 }
 
 /** Collapsed analytics above the board: a one-line summary; the tables open in a drawer, so the board stays in view. */
-export function AnalyticsStrip({ project, now, rev }: { project: string | undefined; now: number; rev: number }) {
+export function AnalyticsStrip({ project, now, rev, links }: { project: string | undefined; now: number; rev: number; links?: AnalyticsLinks }) {
   const [a, setA] = useState<TaskAnalytics | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -74,7 +81,7 @@ export function AnalyticsStrip({ project, now, rev }: { project: string | undefi
   if (!a || (a.roles.length === 0 && a.tasks.length === 0)) return null;
   return (
     <>
-      <AnalyticsSummaryLine a={a} onDetails={() => setOpen(true)} />
+      <AnalyticsSummaryLine a={a} onDetails={() => setOpen(true)} links={links} />
       <AnalyticsDrawer a={a} open={open} onClose={() => setOpen(false)} />
     </>
   );

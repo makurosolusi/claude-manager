@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_FILTERS, fmtMin, filtersOf, inTab, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, readFilters, remoteHref, remoteRows, tabColumns, tabCounts, type RemoteSource } from "../src/web/lib/tasks.view.ts";
+import { DEFAULT_FILTERS, fmtMin, filtersOf, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, readFilters, remoteHref, remoteRows, tabColumns, type RemoteSource } from "../src/web/lib/tasks.view.ts";
+import { placeHref } from "../src/web/lib/tasks.route.ts";
 import { REVIEW_STALE_MS } from "../src/tasks/tasks.types.ts";
 import type { TaskDigest } from "../src/tasks/tasks.types.ts";
 
@@ -66,15 +67,13 @@ test("tabs: an unknown tab falls back to All, Active reads open statuses only, D
   expect(readFilters({ ...DEFAULT_FILTERS, tab: "active", statuses: ["done"] }).statuses).toEqual(["done"]);
   expect(readFilters(DEFAULT_FILTERS).statuses).toEqual([]);
   expect(tabColumns("active")).not.toContain("backlog");
-  const items = [{ kind: "plan" }, { kind: null }, { kind: "research" }, { kind: "request" }] as const;
-  expect(inTab(items, "docs").map((t) => t.kind)).toEqual(["plan", "research"]);
-  expect(inTab(items, "all").map((t) => t.kind)).toEqual([null, "request"]);
+  // The server filters documents: Docs asks for only them, every other tab for none.
+  expect(queryOf({ ...DEFAULT_FILTERS, tab: "docs" }, "/p", 50).docs).toBe("only");
+  for (const tab of ["needs", "active", "all"] as const) expect(queryOf({ ...DEFAULT_FILTERS, tab }, "/p", 50).docs).toBe("hide");
 });
 
-test("column counts drop the loaded rows the tab hides", () => {
-  const counts = { backlog: 5, todo: 1, in_progress: 0, review: 0, done: 0, blocked: 0, cancelled: 0 };
-  const all = [{ status: "backlog" as const }, { status: "backlog" as const }, { status: "todo" as const }];
-  expect(tabCounts(counts, all, [all[2]])).toMatchObject({ backlog: 3, todo: 1 });
-  expect(tabCounts(counts, all, all)).toBe(counts);
-  expect(tabCounts(undefined, all, [])).toBeUndefined();
+test("the tab survives a panel/full switch (it is one of the view's own URL params)", () => {
+  const href = placeHref(p("tasks=1&tab=docs&mode=list"), "full");
+  expect(href).toContain("tab=docs");
+  expect(href).toContain("mode=list");
 });

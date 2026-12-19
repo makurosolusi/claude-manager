@@ -5,7 +5,7 @@ import { hashHref } from "./hash.route.ts";
 export type TasksPlace = "off" | "panel" | "full";
 
 /** The params the Tasks view owns (its filters, open task and where it shows); closing drops them all. */
-const TASK_KEYS = ["view", "tasks", "mode", "scope", "machines", "manager", "agent", "status", "q", "task"] as const;
+const TASK_KEYS = ["view", "tasks", "tab", "mode", "scope", "machines", "manager", "agent", "status", "q", "task"] as const;
 const FILTER_KEYS = TASK_KEYS.filter((k) => k !== "view" && k !== "tasks");
 
 /** Where Tasks shows for these page params. */

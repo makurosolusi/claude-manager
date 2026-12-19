@@ -7,6 +7,8 @@ export interface TasksListArgs {
   agent?: string;
   status?: TaskStatus[];
   q?: string;
+  /** `only`: research and plan documents; `hide`: everything else. Absent: both. */
+  docs?: "only" | "hide";
   /** 1-200, default 50. */
   limit?: number;
   /** `"<updatedAt>:<id>"` from the previous page's `next`. */

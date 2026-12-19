@@ -133,6 +133,8 @@ function filters(a: TasksListArgs, withStatus: boolean): { sql: string; binds: S
   if (a.managerId) { w.push("t.manager_id = ?"); binds.push(a.managerId); }
   if (a.agent) { w.push("(t.assignee_name = ? OR t.assignee_role = ?)"); binds.push(a.agent, a.agent); }
   if (a.q) { w.push("t.title LIKE ? ESCAPE '\\'"); binds.push(`%${a.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
+  if (a.docs === "only") w.push("t.kind IN ('research','plan')");
+  else if (a.docs === "hide") w.push("(t.kind IS NULL OR t.kind NOT IN ('research','plan'))");
   if (withStatus && a.status?.length) { w.push(`t.status IN (${a.status.map(() => "?").join(",")})`); binds.push(...a.status); }
   return { sql: w.length ? w.join(" AND ") : "1", binds };
 }
