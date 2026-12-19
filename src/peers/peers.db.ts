@@ -30,6 +30,15 @@ CREATE INDEX IF NOT EXISTS work_open ON work(done, kind);
 CREATE TABLE IF NOT EXISTS rate (key TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_key ON rate(key, at);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS review (
+  from_device TEXT NOT NULL, msg_id TEXT NOT NULL, thread_id TEXT NOT NULL, target TEXT NOT NULL, to_handle TEXT,
+  state TEXT NOT NULL, at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, PRIMARY KEY (from_device, msg_id));
+CREATE INDEX IF NOT EXISTS review_state ON review(state, at);
+CREATE TABLE IF NOT EXISTS audit (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, device TEXT, thread TEXT, msg TEXT, detail TEXT);
+CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
+CREATE TABLE IF NOT EXISTS delivery (
+  msg_id TEXT NOT NULL, to_device TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (msg_id, to_device));
 `;
 
 export const peersDbPath = (dir = appDir()): string => join(dir, "peers", "peers.db");
@@ -49,21 +58,26 @@ export function openPeersDb(dir = appDir()): Database {
   return db;
 }
 
-/** Columns added after the first release: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer). */
-const CONTACT_COLUMNS: readonly [string, string][] = [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"]];
+/** Columns added after the first release. contacts: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer), muted_until; threads: mute and review marks. */
+const ADDED_COLUMNS: readonly [string, readonly [string, string][]][] = [
+  ["contacts", [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"], ["muted_until", "INTEGER"]]],
+  ["threads", [["muted_until", "INTEGER"], ["approved_at", "INTEGER"], ["rejected_at", "INTEGER"]]],
+];
 
 /**
- * Adds the newer contacts columns an older database lacks; running it again changes nothing. Safe when another process opens the same
+ * Adds the newer columns an older database lacks; running it again changes nothing. Safe when another process opens the same
  * old database at once: if it added a column between our read and our ALTER, that one "duplicate column name" is the goal reached, not a failure.
  */
 export function addMissingColumns(db: Database): void {
-  const have = new Set((db.query("PRAGMA table_info(contacts)").all() as { name: string }[]).map((c) => c.name));
-  for (const [name, type] of CONTACT_COLUMNS) {
-    if (have.has(name)) continue;
-    try {
-      db.run(`ALTER TABLE contacts ADD COLUMN ${name} ${type}`);
-    } catch (err) {
-      if (!(err instanceof Error && err.message.toLowerCase().includes("duplicate column name"))) throw err; // anything else is a real failure
+  for (const [table, columns] of ADDED_COLUMNS) {
+    const have = new Set((db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+    for (const [name, type] of columns) {
+      if (have.has(name)) continue;
+      try {
+        db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      } catch (err) {
+        if (!(err instanceof Error && err.message.toLowerCase().includes("duplicate column name"))) throw err; // anything else is a real failure
+      }
     }
   }
 }
