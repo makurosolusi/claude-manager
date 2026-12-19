@@ -2,6 +2,8 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, sessionMeta, workMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
+import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
+import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
 import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
@@ -68,6 +70,8 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     session: <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>,
     work: <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>,
     files: files && <DockCard {...card("files")} title="Files" actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
+    threads: <DockCard {...card("threads")} title="Manager chats"><ThreadsBody /></DockCard>,
+    contacts: <DockCard {...card("contacts")} title="Contacts"><ContactsBody /></DockCard>,
   };
   return (
     <>

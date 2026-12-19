@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { fetchReview } from "@/lib/messages.client.ts";
+import { fetchThread, fetchThreads, postToThread, type PeerThread, type PeerThreadView } from "@/lib/peers.client.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
+
+/** The card is read again this often while the tab is visible. */
+export const THREADS_POLL_MS = 15_000;
+/** A thread between managers: the list entry plus who talks to whom and where they live. Pair and title come from other devices: text only. */
+export type ManagerThread = PeerThread & { scope?: "device" | "project"; pair?: string };
+/** The label the server gives the owner's own post. */
+const OWNER_LABEL = "this device's owner";
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/** "Cross-device" or "Cross-project", by where the thread's managers live. */
+export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope === "device" ? "Cross-device" : "Cross-project");
+
+/** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused. */
+export function ThreadRows({ threads, openId, onOpen }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void }) {
+  return (
+    <ul aria-label="Manager chats" className="flex flex-col divide-y rounded-md border">
+      {threads.map((t) => (
+        <li key={t.id}>
+          <button type="button" aria-expanded={openId === t.id} onClick={() => onOpen(t.id)}
+            className={cn("flex min-h-9 w-full flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+            <span className="flex w-full items-center gap-1.5">
+              {t.unread > 0 && <span role="img" aria-label={`${t.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
+              <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair || t.title || "(no title)"}</span>
+            </span>
+            <span className="flex flex-wrap gap-1 text-[11px] text-muted-foreground">
+              <span className="rounded-full border px-1.5">{scopeText(t)}</span>
+              {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused (20 turns)</span>}
+              {t.pair && t.title && <span className="min-w-0 truncate">{t.title}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One thread's messages as plain text; the owner's own posts carry an Owner chip. */
+export function ThreadMessages({ view }: { view: PeerThreadView }) {
+  if (view.messages.length === 0) return <p className="text-xs text-muted-foreground">Nothing was said yet.</p>;
+  return (
+    <ol aria-label="Messages" className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+      {view.messages.map((m) => (
+        <li key={m.id} className="rounded-md bg-muted/40 px-2 py-1 text-xs">
+          <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            {m.label === OWNER_LABEL ? <span className="rounded-full bg-primary px-1.5 text-primary-foreground">Owner</span> : <span className="min-w-0 truncate">{m.label}</span>}
+          </span>
+          <span className="whitespace-pre-wrap break-words">{m.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The thread with a "Post as Owner" composer. */
+function OpenThread({ id, onPosted }: { id: string; onPosted: () => void }) {
+  const [view, setView] = useState<PeerThreadView | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => fetchThread(id).then((v) => { setView(v); setError(null); }, (e: unknown) => setError(couldnt("open this chat", msg(e)))), [id]);
+  useEffect(() => { void load(); }, [load]);
+  const post = async () => {
+    setBusy(true);
+    try {
+      await postToThread(id, text.trim());
+      setText("");
+      await load();
+      onPosted();
+    } catch (e) {
+      setError(couldnt("post", msg(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-md border p-2">
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      {view ? <ThreadMessages view={view} /> : !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+      <textarea aria-label="Post as Owner" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Say something in this chat"
+        className={cn("w-full resize-none rounded-md border bg-background px-2 py-1 text-xs", FOCUS)} />
+      <Button size="sm" className="self-end max-sm:h-11" disabled={busy || !text.trim()} onClick={() => void post()}>Post as Owner</Button>
+    </div>
+  );
+}
+
+/** What the Manager chats card shows: the threads between managers, and how many friends' messages wait for review. */
+export function ThreadsBody({ dataVersion = 0 }: { dataVersion?: number }) {
+  const [threads, setThreads] = useState<ManagerThread[] | null>(null);
+  const [inReview, setInReview] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const [list, review] = await Promise.all([fetchThreads(), fetchReview().catch(() => null)]);
+      setThreads(list.threads as ManagerThread[]);
+      setInReview(review?.items.length ?? 0);
+      setError(null);
+    } catch (e) {
+      setError(couldnt("load manager chats", msg(e)));
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load, dataVersion]);
+  useEffect(() => startVisiblePoll(load, THREADS_POLL_MS), [load]);
+  return (
+    <div className="flex flex-col gap-2">
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
+          {error}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => void load()}>Try again</Button>
+        </div>
+      )}
+      {inReview > 0 && (
+        <a href="#/messages" className={cn("flex min-h-9 items-center rounded-md border border-tone-warning-border px-2 text-xs max-sm:min-h-11", FOCUS)}>
+          {inReview} friend message{inReview === 1 ? "" : "s"} in review. Open Messages
+        </a>
+      )}
+      {!threads && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+      {threads?.length === 0 && <p className="text-xs text-muted-foreground">No manager chats yet. They appear when a manager writes to another one, or when you press Call on a manager in Contacts.</p>}
+      {threads && threads.length > 0 && <ThreadRows threads={threads} openId={openId} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />}
+      {openId && <OpenThread id={openId} onPosted={() => void load()} />}
+    </div>
+  );
+}
