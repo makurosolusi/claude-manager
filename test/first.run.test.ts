@@ -37,7 +37,7 @@ const ORDINARY: Call[] = [
   sh("git branch"), sh("git status"), sh("git diff HEAD~1 -- .env.example"), sh("git log --oneline -5"), sh("git add -A"), sh("git commit -m 'feat: git push docs; rm -rf x'"),
   sh("git commit -q -m \"$(cat <<'EOF'\nfix: cat .env; git push origin main\n\nrm -rf node_modules\nEOF\n)\""), sh("git checkout -b feature/push"), sh("git merge main"), sh("git stash"),
   sh("git rm --cached .env"), sh("git show HEAD:README.md"), sh("git remote -v"), sh("git fetch origin && git rebase origin/main"), sh("gh pr view 1"), sh("gh release list"), sh("gh release view v1"),
-  sh("bun test"), sh("bun run build && npm test"), sh("pytest -q"), sh("cargo test"), sh("npm run build 2>&1 | tail -5"), sh("bun install"), sh("docker build ."), sh("vercel dev"), sh("npm publish --dry-run"),
+  sh("bun test test/a.test.ts"), sh("bunx tsc --noEmit"), sh("bun run build && npm test"), sh("pytest -q"), sh("cargo test"), sh("npm run build 2>&1 | tail -5"), sh("bun install"), sh("docker build ."), sh("vercel dev"), sh("npm publish --dry-run"),
   sh("curl -s https://example.com | jq .version"), sh("curl -s http://127.0.0.1:5757/api/policy"), sh("cat > /tmp/s.sh <<'EOF'\ngit push\nrm -rf x\ncat .env\nEOF"), sh("python3 scripts/x.py --env prod"),
   sh("python3 - <<'PY'\nprint('git push; rm -rf /; cat ~/.ssh/id_rsa')\nPY"), sh("sh ./scripts/deploy.sh --help"), sh("rm file.txt && rm -f a.log"), sh("mkdir -p a/b && cp a.ts b.ts && mv b.ts c.ts"),
   sh("for f in *.ts; do wc -l \"$f\"; done"), sh("sed -n '/.env/p' README.md"), sh("cat .env.example"), sh("test -f .env && echo yes"), sh("ls ~/.ssh .env"), sh("chmod 600 .env"), sh("env | grep -c PATH"),

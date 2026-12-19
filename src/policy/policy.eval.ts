@@ -13,6 +13,7 @@ import { sendsToOwner, workerChannelDeny } from "./policy.telegram.photo.ts";
 import { togglesSleep } from "./policy.sleep.worker.ts";
 import { workerWriteDeny, writesByShell } from "./policy.worker.writes.ts";
 import { connectionGuard } from "./policy.connection.ts";
+import { fullSuiteDeny } from "./policy.fullsuite.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
 import { answersApproval, changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
@@ -158,6 +159,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   }
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
+  const full = fullSuiteDeny(input, row, fs, env); // the owner's rule: the full suite runs only in CI or on their order (test --full)
+  if (full) return full;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
   let caps: Capability[];
   try {
