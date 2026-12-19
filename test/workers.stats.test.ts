@@ -1,51 +1,71 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runWorkersStats } from "../src/commands/workers.stats.ts";
-import { hostRoleStats, rangeText, roleStats, runDurations } from "../src/host/workers.stats.ts";
-import type { LedgerLine } from "../src/host/workers.ledger.ts";
+import { hostRoleStats, rangeText, roleStats } from "../src/host/workers.stats.ts";
 
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const MIN = 60_000;
-const at = (min: number) => new Date(NOW - min * MIN).toISOString();
-const run = (id: string, type: string, startMin: number, lenMin: number): LedgerLine[] => [
-  { ts: at(startMin), ev: "subagent_start", agent_id: id, agent_type: type },
-  { ts: at(startMin - lenMin), ev: "subagent_stop", agent_id: id, agent_type: type },
-];
+
+/** Writes one subagent transcript that started `startMin` minutes ago and was last written `lenMin` minutes later. */
+function agent(root: string, id: string, type: string, startMin: number, lenMin: number, cwd = "/p/app", finished = true) {
+  const dir = join(root, "-p-app", "sess1", "subagents");
+  mkdirSync(dir, { recursive: true });
+  const first = { type: "user", timestamp: new Date(NOW - startMin * MIN).toISOString(), cwd, message: { content: "x".repeat(5000) } };
+  writeFileSync(join(dir, `agent-${id}.jsonl`), JSON.stringify(first) + '\n{"type":"assistant"}\n');
+  writeFileSync(join(dir, `agent-${id}.meta.json`), JSON.stringify({ agentType: type, finished }));
+  const end = new Date(NOW - (startMin - lenMin) * MIN);
+  utimesSync(join(dir, `agent-${id}.jsonl`), end, end);
+}
+
+const withRoot = (fn: (root: string) => void) => {
+  const root = mkdtempSync(join(tmpdir(), "wstats-"));
+  try {
+    fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
 
 describe("workers stats", () => {
-  test("median and p90 per role from start/stop pairs", () => {
-    const lines = [3, 4, 5, 6, 20].flatMap((len, i) => run(`a${i}`, "coder", 100 - i * 10, len));
-    const [s] = roleStats(runDurations(lines, NOW));
-    expect(s).toEqual({ role: "coder", runs: 5, medianMs: 5 * MIN, p90Ms: 20 * MIN });
-    expect(rangeText(s!)).toBe("median 5 min, p90 20 min");
-  });
+  test("median and p90 per role from transcript start and last write", () =>
+    withRoot((root) => {
+      [3, 4, 5, 6, 20].forEach((len, i) => agent(root, `c${i}`, "coder", 100 - i * 10, len));
+      const [s] = hostRoleStats({ now: NOW, root });
+      expect(s).toEqual({ role: "coder", runs: 5, medianMs: 5 * MIN, p90Ms: 20 * MIN });
+      expect(rangeText(s!)).toBe("median 5 min, p90 20 min");
+    }));
 
-  test("ignores runs older than 14 days, unfinished runs and stops without a start", () => {
-    const old = run("old", "coder", 15 * 24 * 60, 5);
-    const open: LedgerLine[] = [{ ts: at(10), ev: "subagent_start", agent_id: "o", agent_type: "coder" }];
-    const orphan: LedgerLine[] = [{ ts: at(5), ev: "subagent_stop", agent_id: "x", agent_type: "coder" }];
-    expect(runDurations([...old, ...open, ...orphan], NOW).size).toBe(0);
-  });
+  test("ignores runs older than 14 days, unfinished runs and other projects", () =>
+    withRoot((root) => {
+      agent(root, "old", "coder", 15 * 24 * 60, 5);
+      agent(root, "run", "coder", 30, 5, "/p/app", false);
+      agent(root, "other", "coder", 30, 5, "/q/other");
+      agent(root, "ok", "coder", 30, 7, "/p/app/.claude/worktrees/w1");
+      expect(hostRoleStats({ now: NOW, root, project: "/p/app" })).toEqual([{ role: "coder", runs: 1, medianMs: 7 * MIN, p90Ms: 7 * MIN }]);
+      expect(hostRoleStats({ now: NOW, root })[0]!.runs).toBe(2);
+    }));
 
-  test("reads every ledger in the dir and the CLI prints a range or says no data", () => {
-    const dir = mkdtempSync(join(tmpdir(), "wstats-"));
-    try {
-      expect(hostRoleStats(NOW, join(dir, "missing"))).toEqual([]);
+  test("CLI prints a range per role, json, or says no data; a broken run is logged and skipped", () =>
+    withRoot((root) => {
       const out: string[] = [];
-      runWorkersStats([], { out: (t) => out.push(t), now: NOW, dir });
+      expect(hostRoleStats({ now: NOW, root: join(root, "missing") })).toEqual([]);
+      runWorkersStats([], { out: (t) => out.push(t), now: NOW, root });
       expect(out[0]).toContain("no data");
-      writeFileSync(join(dir, "m1.jsonl"), [...run("a", "coder", 30, 3), ...run("b", "verifier", 20, 1)].map((l) => JSON.stringify(l)).join("\n") + "\nnot json\n");
-      writeFileSync(join(dir, "m2.jsonl"), run("c", "coder", 10, 8).map((l) => JSON.stringify(l)).join("\n") + "\n");
+      agent(root, "a", "coder", 30, 3);
+      agent(root, "b", "coder", 20, 8);
+      agent(root, "c", "reviewer", 20, 1);
+      writeFileSync(join(root, "-p-app", "sess1", "subagents", "agent-bad.jsonl"), "not json\n");
+      const logs: string[] = [];
+      hostRoleStats({ now: NOW, root, log: (l) => logs.push(l) });
+      expect(logs[0]).toContain("agent-bad.jsonl skipped");
       out.length = 0;
-      runWorkersStats([], { out: (t) => out.push(t), now: NOW, dir });
-      expect(out).toEqual(["coder: median 3 min, p90 8 min (2 runs)", "verifier: median 1 min, p90 1 min (1 runs)"]);
+      runWorkersStats([], { out: (t) => out.push(t), now: NOW, root });
+      expect(out).toEqual(["coder: median 3 min, p90 8 min (2 runs)", "reviewer: median 1 min, p90 1 min (1 runs)"]);
       out.length = 0;
-      runWorkersStats(["--json"], { out: (t) => out.push(t), now: NOW, dir });
+      runWorkersStats(["--json", "--project", "/p/app"], { out: (t) => out.push(t), now: NOW, root });
       expect(JSON.parse(out[0]!)[0]).toMatchObject({ role: "coder", runs: 2 });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+      expect(roleStats(new Map())).toEqual([]);
+    }));
 });

@@ -1,37 +1,25 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { hostDir } from "./host.paths.ts";
-import { ledgerTime, type LedgerLine } from "./workers.ledger.ts";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, sep } from "node:path";
 
-// Typical worker run time per role, measured from the terminal ledgers (`host/term/*.jsonl`): the gap between a
-// worker's SubagentStart and its SubagentStop. Plain file reads (no host), so a CLI call can use it.
+// Typical worker run time per role, measured from Claude Code's own subagent transcripts
+// (`<config>/projects/<project>/<session>/subagents/agent-*.jsonl` + `.meta.json`). Those exist for every worker of every
+// manager (terminal, chat or host session), unlike the terminal ledgers. Start = first event timestamp, end = the
+// transcript's last write. Plain file reads (no host), so a CLI call can use it.
 
 /** Only runs that ended within this window count. */
 export const STATS_WINDOW_MS = 14 * 86_400_000;
+/** Bytes read from the transcript head to find the first event's timestamp and cwd. */
+const HEAD_BYTES = 256 * 1024;
 
 export interface RoleStats { role: string; runs: number; medianMs: number; p90Ms: number }
+export interface StatsOpts { now?: number; root?: string; project?: string; log?: (line: string) => void }
 
 /** Nearest-rank percentile of an ascending list. */
 const pct = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
 
-/** Durations (ms) per role from ledger lines: a start opens a run, the next stop of that agent closes it. */
-export function runDurations(lines: LedgerLine[], now: number, windowMs = STATS_WINDOW_MS): Map<string, number[]> {
-  const open = new Map<string, number>();
-  const out = new Map<string, number[]>();
-  for (const l of lines) {
-    const id = l.agent_id;
-    if (!id) continue;
-    const t = ledgerTime(l);
-    if (l.ev === "subagent_start") open.set(id, t);
-    else if (l.ev === "subagent_stop" && l.agent_type) {
-      const from = open.get(id);
-      open.delete(id);
-      if (!from || !t || t < from || now - t > windowMs) continue;
-      out.set(l.agent_type, [...(out.get(l.agent_type) ?? []), t - from]);
-    }
-  }
-  return out;
-}
+/** Where Claude Code keeps its project transcripts. */
+export const claudeProjectsDir = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects");
 
 /** Median and p90 per role, most runs first. */
 export function roleStats(durations: Map<string, number[]>): RoleStats[] {
@@ -43,32 +31,57 @@ export function roleStats(durations: Map<string, number[]>): RoleStats[] {
     .sort((a, b) => b.runs - a.runs || a.role.localeCompare(b.role));
 }
 
-/** Stats over every terminal ledger of this host; an unreadable ledger is skipped and reported through `log`. */
-export function hostRoleStats(now = Date.now(), dir = join(hostDir(), "term"), log: (line: string) => void = () => {}): RoleStats[] {
-  let files: string[];
+const subdirs = (dir: string): string[] => {
   try {
-    files = readdirSync(dir).filter((f) => f.endsWith(".jsonl"));
+    return readdirSync(dir);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw new Error(`list terminal ledgers ${dir}: ${(err as Error).message}`, { cause: err });
+    // ENOTDIR: a session's top-level `<id>.jsonl` file sits next to the session directories.
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return [];
+    throw new Error(`list ${dir}: ${(err as Error).message}`, { cause: err });
   }
+};
+
+/** First event's start time and cwd of a transcript (the first line can hold a long brief, so read a chunk). */
+function transcriptHead(path: string): { start: number; cwd: string } | null {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const text = buf.toString("utf8", 0, readSync(fd, buf, 0, HEAD_BYTES, 0));
+    const line = text.split("\n", 1)[0]!;
+    const ts = /"timestamp":"([^"]+)"/.exec(line)?.[1];
+    const start = ts ? Date.parse(ts) : NaN;
+    if (Number.isNaN(start)) return null;
+    return { start, cwd: /"cwd":"([^"]*)"/.exec(line)?.[1] ?? "" };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const inProject = (cwd: string, project: string) => cwd === project || cwd.startsWith(project.endsWith(sep) ? project : project + sep);
+
+/** Role stats over the finished subagent runs of the window; `project` keeps runs whose cwd is that dir or below it. An unreadable run is skipped and reported through `log`. */
+export function hostRoleStats(opts: StatsOpts = {}): RoleStats[] {
+  const { now = Date.now(), root = claudeProjectsDir(), project, log = () => {} } = opts;
   const all = new Map<string, number[]>();
-  for (const f of files) {
-    const lines: LedgerLine[] = [];
-    try {
-      for (const raw of readFileSync(join(dir, f), "utf8").split("\n")) {
-        if (!raw) continue;
+  for (const proj of subdirs(root)) {
+    for (const session of subdirs(join(root, proj))) {
+      const dir = join(root, proj, session, "subagents");
+      for (const f of subdirs(dir)) {
+        if (!f.endsWith(".jsonl")) continue;
         try {
-          lines.push(JSON.parse(raw) as LedgerLine);
+          const path = join(dir, f);
+          const end = statSync(path).mtimeMs;
+          if (now - end > STATS_WINDOW_MS) continue;
+          const meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, ".meta.json"), "utf8")) as { agentType?: string; finished?: boolean };
+          if (!meta.agentType || meta.finished === false) continue;
+          const head = transcriptHead(path);
+          if (!head || end < head.start || (project && !inProject(head.cwd, project))) continue;
+          all.set(meta.agentType, [...(all.get(meta.agentType) ?? []), end - head.start]);
         } catch (err) {
-          log(`worker stats: ${f} line skipped: ${(err as Error).message}`);
+          log(`worker stats: ${join(proj, session, f)} skipped: ${(err as Error).message}`);
         }
       }
-    } catch (err) {
-      log(`worker stats: ledger ${f} skipped: ${(err as Error).message}`);
-      continue;
     }
-    for (const [role, ds] of runDurations(lines, now)) all.set(role, [...(all.get(role) ?? []), ...ds]);
   }
   return roleStats(all);
 }
