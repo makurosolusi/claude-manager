@@ -111,7 +111,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
         <li key={p.key}>
           <UserBubble><MessageText text={p.text} /></UserBubble>
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "sending…"}
+            {p.error ? <span className="text-tone-danger-fg">{p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}<button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "sending…"}
           </p>
         </li>
       ))}

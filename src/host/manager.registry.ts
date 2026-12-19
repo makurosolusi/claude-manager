@@ -27,6 +27,8 @@ export const SWITCHING_MODE_MESSAGE = "switching mode, ask again";
 /** `setMode` refusal while a turn or a worker runs, and the note a forced switch leaves. */
 export const MID_TURN_MESSAGE = "manager is working; switch anyway?";
 export const MODE_SWITCH_NOTE = "Switched mode mid-turn; check the last step.";
+/** How many (manager, uuid) sends the registry remembers to answer a resend. */
+const SEND_LEDGER_MAX = 500;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -71,6 +73,26 @@ export class ManagerRegistry extends RegistrySwitch {
    * `o.ownerTry`: the owner's own message (dashboard, owner CLI, Telegram), which may try an exhausted connection (`ownerTries`).
    */
   async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean } = {}): Promise<void> {
+    this.get(id); // 404 for a forgotten manager, even for a uuid the ledger knows
+    // A resend under the same uuid (the client got no answer and asked again) joins the first send, even a slow one still running: one turn, never two.
+    const key = `${id}:${uuid}`;
+    const known = this.sendLedger.get(key);
+    if (known) return known;
+    const run = this.sendOnce(id, text, uuid, from, imageIds, by, o);
+    this.sendLedger.set(key, run);
+    for (const old of this.sendLedger.keys()) { if (this.sendLedger.size <= SEND_LEDGER_MAX) break; this.sendLedger.delete(old); }
+    try {
+      await run;
+    } catch (err) {
+      this.sendLedger.delete(key); // refused: the same uuid may try again
+      throw err;
+    }
+  }
+
+  /** `send`, once per uuid: the sends this host took, in flight or done (the oldest drop out past SEND_LEDGER_MAX). */
+  private readonly sendLedger = new Map<string, Promise<void>>();
+
+  private async sendOnce(id: string, text: string, uuid: string, from: TurnFrom, imageIds: readonly string[], by: string, o: { ownerTry?: boolean }): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
     const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);

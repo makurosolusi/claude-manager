@@ -77,10 +77,40 @@ export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?
 export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean; workspace?: boolean; confirmNew?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
 /** Divisions a manager can start for, and the one set as default for `cwd` (`default` = the implicit Default). */
 export const getDivisionChoices = (cwd?: string) => call<DivisionChoices>("GET", `${BASE}/divisions${cwd ? `?cwd=${enc(cwd)}` : ""}`);
-/** Sends a chat message with a fresh uuid (the host dedupes retries by it); resolves with the uuid used. */
-export async function sendMessage(id: string, text: string): Promise<{ accepted: true; uuid: string }> {
-  const uuid = crypto.randomUUID();
+/** Sends a chat message under `uuid` (a fresh one unless the caller keeps it: the host answers a resend of one uuid without a second turn); resolves with the uuid used. */
+export async function sendMessage(id: string, text: string, uuid: string = crypto.randomUUID()): Promise<{ accepted: true; uuid: string }> {
   return { ...(await call<{ accepted: true }>("POST", `${BASE}/${enc(id)}/messages`, { text, uuid })), uuid };
+}
+
+/** The request may have reached the host though no answer came back: no reply at all, or the dashboard's timeout statuses. A refusal (4xx, "Start host") is not. */
+export const outcomeUnknown = (e: unknown): boolean => e instanceof ManagersApiError && !e.startHost && [0, 502, 503, 504].includes(e.status);
+
+/** Asks to see whether the message landed: `go` is a send under the same uuid, so the host answers it from its ledger when the first one arrived. */
+export const ASK_AGAIN_MS: readonly number[] = [1000, 3000, 6000];
+
+/** An unknown outcome that stayed unknown: the message may or may not have arrived, so it is never called "Not sent". */
+export class NotConfirmedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("the dashboard did not answer, so it may still have arrived. Check the chat before sending it again.", options);
+    this.name = "NotConfirmedError";
+  }
+}
+
+/**
+ * Runs `go`; on an unknown outcome runs it again after each wait in `waits` (`go` must send under the same uuid, so a
+ * message that did land is answered, not sent twice). Resolves with the first answer; a refusal throws as it is; an outcome
+ * still unknown at the end throws NotConfirmedError.
+ */
+export async function sendUntilLanded<T>(go: () => Promise<T>, waits: readonly number[] = ASK_AGAIN_MS, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await go();
+    } catch (err) {
+      if (!outcomeUnknown(err)) throw err;
+      if (i >= waits.length) throw new NotConfirmedError({ cause: err });
+    }
+    await sleep(waits[i]!);
+  }
 }
 export const interrupt = (id: string) => call<{ accepted: true }>("POST", `${BASE}/${enc(id)}/interrupt`, {});
 export const stop = (id: string) => call("POST", `${BASE}/${enc(id)}/stop`, {});

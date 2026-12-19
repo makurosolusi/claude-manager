@@ -4,7 +4,7 @@ import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, restartConnection, restartText, type ContinueMode, type RestartOutcome } from "@/lib/health.action.ts";
-import { fetchTranscript, forget, interrupt, ManagersApiError, pin, recover, rename, sendMessage, stop, whyOf } from "@/lib/managers.client.ts";
+import { fetchTranscript, forget, interrupt, ManagersApiError, NotConfirmedError, pin, recover, rename, sendMessage, sendUntilLanded, stop, whyOf } from "@/lib/managers.client.ts";
 import { setMode, type Mode } from "@/lib/managers.term.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
@@ -13,6 +13,8 @@ export interface PendingSend {
   text: string;
   uuid?: string;
   error?: string;
+  /** The send's outcome is unknown (nobody answered, even when asked again): the list says "Not confirmed", not "Not sent". */
+  unconfirmed?: boolean;
   /** How many images go with it (shown until the host answers) and, once it did, their stored refs (names included). */
   imageCount?: number;
   images?: AttachmentRef[];
@@ -126,9 +128,10 @@ export function useSessionActions(id: string) {
     send: (text) => {
       const key = crypto.randomUUID();
       setPending((list) => [...list, { key, text }]);
-      sendMessage(id, text).then(
+      const uuid = crypto.randomUUID(); // kept across asks: a send nobody answered is asked again under it, never sent twice
+      sendUntilLanded(() => sendMessage(id, text, uuid)).then(
         (r) => patch(key, { uuid: r.uuid }),
-        (e: unknown) => patch(key, { error: whyOf(e) }),
+        (e: unknown) => patch(key, e instanceof NotConfirmedError ? { uuid, error: whyOf(e), unconfirmed: true } : { error: whyOf(e) }),
       );
     },
     dismissPending: (key) => setPending((list) => list.filter((x) => x.key !== key)),
