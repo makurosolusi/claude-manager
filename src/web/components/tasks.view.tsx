@@ -8,7 +8,8 @@ import { TasksBoard } from "@/components/tasks.board.tsx";
 import { TaskDrawer } from "@/components/tasks.drawer.tsx";
 import { RemoteTasks, TasksList } from "@/components/tasks.list.tsx";
 import { TasksToolbar } from "@/components/tasks.toolbar.tsx";
-import { EmptyState } from "@/components/empty.state.tsx";
+import { EmptyState, type EmptyAction } from "@/components/empty.state.tsx";
+import { PanelSection } from "@/components/panel.section.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -19,7 +20,7 @@ import { useInbox, useTasks } from "@/lib/tasks.client.ts";
 import { attention } from "@/lib/tasks.signals.ts";
 import { tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
-import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
+import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 
@@ -27,9 +28,18 @@ const SEARCH_DEBOUNCE_MS = 300;
 /** "Needs you" cards shown above the board on the other tabs; the Needs you tab shows them all. */
 const STRIP_MAX = 3;
 
+const isFiltered = (f: TaskFilters) => !!(f.q || f.statuses.length || f.manager || f.agent);
+
+/** Actions of the "No tasks here" state: "Clear filters" first when a filter hides tasks, and "New task" when the owner can create one. */
+export function emptyActions(f: TaskFilters, go: (next: TaskFilters) => void, onNew?: () => void): { action?: EmptyAction; secondary?: EmptyAction } {
+  const create = onNew ? { label: "New task", onClick: onNew } : undefined;
+  if (!isFiltered(f)) return { action: create };
+  return { action: { label: "Clear filters", onClick: () => go({ ...f, q: "", statuses: [], manager: "", agent: "" }) }, secondary: create };
+}
+
 interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean }
 
-/** The Workspace Tasks tab: view tabs, what needs the owner, Board or List, analytics, the New task form and the task drawer. */
+/** The Workspace Tasks tab: view tabs, what needs the owner, Board or List, Insights (activity and analytics), the New task form and the task drawer. */
 export function TasksView({ params, root, recents, readOnly }: Props) {
   const f = filtersOf(params);
   const taskId = parseTaskRef(params.get("task") ?? "");
@@ -77,6 +87,10 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const reload = () => { inbox.reload(); t.reload(); };
   const empty = !needs && !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
+  const filtered = isFiltered(f);
+  const acts = emptyActions(f, go, canCreate ? () => setCreating(true) : undefined);
+  // Insights (Last activity, Analytics) is one closed line below lg, so the list comes first on small screens; open from lg.
+  const wide = useWide();
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
       <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={f.tab === "docs" ? null : signals.length} projectName={root ? root.name : "This project"}
@@ -92,16 +106,21 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
       )}
       {f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload}
-          inProgress={t.items.filter((i) => i.status === "in_progress").length} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : tasksHref(params, paramsOf({ ...f, tab: "needs" }))} />
+          inProgress={t.items.filter((i) => i.status === "in_progress").length} limit={needs ? undefined : STRIP_MAX} hideEmpty={!needs} allHref={needs ? undefined : tasksHref(params, paramsOf({ ...f, tab: "needs" }))} />
       )}
-      {f.tab !== "docs" && <LastActivity rows={activity} />}
-      {!needs && <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
-        links={{ list: tasksHref(params, paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />}
+      {!needs && f.tab !== "docs" && t.items.length > 0 && (
+        <PanelSection title="Insights" collapsible defaultOpen={wide} className="shrink-0">
+          <LastActivity rows={activity} />
+          <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
+            links={{ list: tasksHref(params, paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
+        </PanelSection>
+      )}
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
       {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {empty && (f.tab === "docs"
         ? <EmptyState size="compact" icon={FileText} title="No documents here" line="Research and plan documents of the project show up here." />
-        : <EmptyState size="compact" icon={List} title="No tasks here" line={f.q || f.statuses.length || f.manager || f.agent ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."} />)}
+        : <EmptyState size="compact" icon={List} title="No tasks here" line={filtered ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."}
+            {...acts} />)}
       {!needs && t.items.length > 0 && (f.mode === "board"
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} />
         : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}

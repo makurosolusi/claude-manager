@@ -160,6 +160,19 @@ test("an empty strip says nothing needs you and how much is moving", () => {
   expect(strip([])).toContain("Nothing needs you · 3 in progress");
 });
 
+test("off the Needs you tab, an empty strip takes no room so the list moves up", () => {
+  expect(render(createElement(AttentionStrip, { signals: [], now: NOW, readOnly: false, href, open: [], inProgress: 3, hideEmpty: true, onChanged: () => {} }))).toBe("");
+});
+
+test("the full Needs you list shows 20 cards, then Show more with how many are left", () => {
+  const signals = attention(Array.from({ length: 25 }, (_, i) => item(i + 1, { status: "review" })), [], NOW);
+  expect(signals).toHaveLength(25);
+  const html = strip(signals);
+  expect(html.match(/Ready for your review/g)).toHaveLength(20);
+  expect(html).toContain("Show more (5 left)");
+  expect(strip(signals, { limit: 3, allHref: "#/needs" })).not.toContain("Show more");
+});
+
 test("a doc card titled by its path shows its file name in words", () => {
   const html = render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "backlog", kind: "plan", title: "docs/plans/tasks-ux.md", doc: "docs/plans/tasks-ux.md" })] }));
   expect(html).toContain(">Tasks ux<");
