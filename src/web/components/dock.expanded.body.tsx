@@ -37,6 +37,7 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
     case "learning": return <LearningPanel />;
     case "telegram": return <TelegramPanel />;
     case "notes": return <NotesPanel onOpen={leave(openNotesPanel)} />;
+    case "nextup": return null; // no Expand button on this card
     case "files": return data.files ? <ChatAttachments managerId={data.files.managerId} refresh={data.files.refresh} onLocate={data.files.onLocate} prefs={files} /> : null;
   }
 }
