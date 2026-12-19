@@ -1,0 +1,1 @@
+Browsers that agents open outside `claude-manager browser` (a Playwright test run, a debug-port Chrome) are now detected and count toward the browser limit; one with no agent behind it shows as Unknown and is never closed automatically, and a browser you only see as a thumbnail now closes when idle.

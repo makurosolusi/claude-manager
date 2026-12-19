@@ -156,6 +156,9 @@ test("hook module graph does not include bun:sqlite, react or the registry", asy
   expect(res.success).toBe(true);
   const code = await res.outputs[0]!.text();
   for (const heavy of ["bun:sqlite", "react-dom", "commands.registry", "Bun.serve"]) expect(code).not.toContain(heavy);
+  // The browser note is node:fs only: the scan, the session registry and the seen hub stay out of the hook.
+  expect(code).toContain("src/browser/browser.seen.note.ts");
+  for (const scan of ["src/browser/browser.seen.ts", "src/browser/browser.registry.ts", "src/machine/process.scan.ts", "src/server/browser."]) expect(code).not.toContain(scan);
 });
 
 test("unknown hook event is a usage error; one 2.x installed answers nothing", () => {

@@ -12,6 +12,8 @@ export const browserDir = () => join(appDir(), "browser");
 export const binDir = () => join(browserDir(), "bin");
 /** One JSON file per session lives here. */
 export const sessionsDir = () => join(browserDir(), "sessions");
+/** Browsers we did not start, found by the process scan (browser.seen.ts); kept out of sessions/ so reap never closes them. */
+export const seenDir = () => join(browserDir(), "seen");
 /** Named Chrome profile directories. */
 export const profilesDir = () => join(browserDir(), "profiles");
 /** Clones of busy profiles, deleted on close. */

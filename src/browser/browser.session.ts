@@ -9,6 +9,7 @@ import type { BrowserDeps } from "./browser.deps.ts";
 import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
 import { openedTitle } from "./browser.observe.ts";
+import { freshSeen } from "./browser.seen.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
 const DEFAULT_PROFILE = "default";
@@ -56,6 +57,9 @@ export function checkUrl(raw: string): URL {
 
 const sameOwner = (a: StoredSession, callerId: string | null) => (a.owner.callerId ?? null) === callerId;
 
+/** Every open browser's id: our sessions, then the detected ones (browser.seen.ts) the scan saw lately. */
+const openIds = (now: number) => [...readSessions().map((s) => s.id), ...freshSeen(now).map((s) => s.id)];
+
 /** Makes room under the cap: closes the caller's longest-idle eligible session, or refuses and lists the ids. */
 async function makeRoom(callerId: string | null, cap: number, deps: BrowserDeps): Promise<void> {
   const live = readSessions();
@@ -63,7 +67,8 @@ async function makeRoom(callerId: string | null, cap: number, deps: BrowserDeps)
   const idle = live
     .filter((s) => sameOwner(s, callerId) && s.control !== "owner" && now - s.lastBeat > AUTO_CLOSE_IDLE_MS)
     .sort((a, b) => a.lastBeat - b.lastBeat)[0];
-  if (!idle) throw new CliError(`At most ${cap} browsers at once and none of yours is idle: ${live.map((s) => s.id).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
+  // Closing one of ours only helps while detected browsers leave a slot for it; they themselves are never closed here.
+  if (!idle || live.length - 1 >= cap) throw new CliError(`At most ${sessionCap(deps.totalMem())} browsers at once and none of yours is idle: ${openIds(now).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
   await closeSession(idle, deps);
   auditBrowser({ verb: "close", decision: "allow", session: idle.id, profile: idle.profile, agent: idle.owner.agent, target: idle.url, callerId, by: driverOf(idle), note: "cap" });
 }
@@ -95,13 +100,15 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   });
   // The cap check and the claim are one locked step; if full, make room (a slow close, outside the lock) and claim again.
   // The owner's open never closes an agent's browser to make room: it is refused with the open ids instead.
+  // Detected browsers we did not start take slots too (they are never closed to make room).
   const key = o.owner ? OWNER_KEY : caller.id;
-  let rec = claimSession(key, make, cap);
+  const room = Math.max(0, cap - freshSeen(now).length);
+  let rec = claimSession(key, make, room);
   if (!rec && !o.owner) {
-    await makeRoom(caller.id, cap, deps);
-    rec = claimSession(key, make, cap);
+    await makeRoom(caller.id, room, deps);
+    rec = claimSession(key, make, room);
   }
-  if (!rec) throw new CliError(`At most ${cap} browsers at once: ${readSessions().map((s) => s.id).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
+  if (!rec) throw new CliError(`At most ${cap} browsers at once: ${openIds(now).join(", ")}. Close one with \`claude-manager browser close <id>\`.`, 1, "conflict");
   const sid = rec.id;
   let held: Awaited<ReturnType<BrowserDeps["profiles"]["acquireProfile"]>>;
   try {

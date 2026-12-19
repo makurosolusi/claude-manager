@@ -285,7 +285,7 @@ test("an owner-started session nobody is attached to is not handed back; a watch
   updateSession(s.id, (r) => Object.assign(r, { startedBy: "owner", attached: null, lastBeat: stale }));
   const port = hub({ handBackMs: 100, reapMs: 100 });
   const owner = await client(port);
-  owner.send({ type: "bsub", id: s.id, mode: "thumb" });
+  owner.send({ type: "bsub", id: s.id, mode: "stage" });
   owner.send({ type: "bcontrol", id: s.id, take: true });
   await until(() => readSession(s.id)?.control === "owner" && readSession(s.id)!.lastBeat > stale + 20_000);
   const watcher = await client(port);
@@ -293,6 +293,20 @@ test("an owner-started session nobody is attached to is not handed back; a watch
   await Bun.sleep(400);
   expect(readSession(s.id)).toMatchObject({ control: "owner", controlBy: "dashboard:loopback" });
   expect(of(watcher.frames, "bevent").every((f) => (f.sessions as Frame[])[0]?.handBackAt === null)).toBe(true); // no countdown pushed either
+});
+
+test("a thumbnail viewer does not keep a session active: only a stage view refreshes lastBeat", async () => {
+  const s = await open();
+  const stale = Date.now() - 60_000; // test-only: well short of the idle close
+  updateSession(s.id, (r) => void (r.lastBeat = stale));
+  const port = hub({ reapMs: 50 });
+  const c = await client(port);
+  c.send({ type: "bsub", id: s.id, mode: "thumb" });
+  await c.wait("bstate");
+  await Bun.sleep(300); // several reap ticks
+  expect(readSession(s.id)!.lastBeat).toBe(stale);
+  c.send({ type: "bsub", id: s.id, mode: "stage" });
+  await until(() => readSession(s.id)!.lastBeat > stale);
 });
 
 test("an owner-started session with an agent attached stays with the owner while their tab watches; handed back once it is gone", async () => {

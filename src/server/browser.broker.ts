@@ -9,6 +9,7 @@ import { watchCdp } from "./browser.cdp.ts";
 import { createNav } from "./browser.nav.ts";
 import { toUpstream } from "./browser.input.ts";
 import { createOps } from "./browser.ops.ts";
+import { createSeenHub, type SeenHubOptions } from "./browser.seen.hub.ts";
 import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, type ViewMode } from "./browser.pacing.ts";
 import { cdpUrlOf, followPopup, tabAction } from "./browser.tabs.ts";
 import { createUpstreams } from "./browser.upstream.ts";
@@ -47,6 +48,8 @@ export interface BrokerOptions {
   downloadsMs?: number;
   /** The CDP watcher and tab calls (tests stub them). */
   owner?: Partial<typeof OWNER_DEPS>;
+  /** The detected-browser scan's wiring (tests), or false for none. */
+  seen?: false | Omit<SeenHubOptions, "onChange">;
 }
 
 const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
@@ -64,6 +67,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const canDrive = (ws: TermWs) => inputRefusal(readOnly, ws.data.by, o.terminalInput) === null;
   const drivers = (id: string) => [...(feeds.get(id)?.viewers.keys() ?? [])].filter(canDrive);
   const { feeds, feedOf, sendState, setState, retune, endViews, sync } = createUpstreams({ send, refuse, canDrive, deps: o.deps });
+  // Read-only process scan; `seen: false` turns it off (tests that must not see this machine's own browsers).
+  const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
     readOnly,
@@ -71,7 +76,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     handBackMs: opts.handBackMs,
     reapMs: opts.reapMs,
     scanMs: opts.scanMs,
-    feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size })),
+    feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size, stage: [...f.viewers.values()].filter((v) => v.mode === "stage").length })),
+    seen: seenHub ? seenHub.state : undefined,
     viewersOf: (id) => feeds.get(id)?.viewers.keys() ?? [],
     gone,
     present: (id) => drivers(id).length > 0,
@@ -204,6 +210,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     settled: () => Promise.all([...feeds.values()].map((f) => f.chain)).then(() => undefined),
     stop() {
       hub.stop();
+      seenHub?.stop();
       watch.stopAll();
       ops.stop();
       files.stop();
