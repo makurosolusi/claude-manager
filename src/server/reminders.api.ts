@@ -94,7 +94,8 @@ async function add(b: Record<string, unknown>): Promise<Reminder> {
   if (typeof b.text !== "string") throw new CliError("text: expected a string");
   const scope = scopeOf(b.global === true ? { global: true } : b); // Global wins over a project left in the form
   if (!scope.scope) throw new CliError("pick a project, or tick Global to remind in every project");
-  return addReminder({ text: b.text, due: b.nextSession === true ? NEXT_SESSION : dueOf(b.at, "at"), scope: scope.scope, project: scope.project }, OWNER);
+  if (b.telegram !== undefined && typeof b.telegram !== "boolean") throw new CliError("telegram: expected true or false");
+  return addReminder({ text: b.text, due: b.nextSession === true ? NEXT_SESSION : dueOf(b.at, "at"), scope: scope.scope, project: scope.project, telegram: b.telegram !== false }, OWNER);
 }
 
 /** PATCH: edit text, time and scope, mark done, or reopen (keeps its time unless that has passed: then next session). */

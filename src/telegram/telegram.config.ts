@@ -19,6 +19,7 @@ export const TELEGRAM_DEFAULTS: TelegramSettings = {
   screenshots: "send",
   screenshotDirs: [],
   screenshotDefaults: true,
+  reminders: true,
 };
 
 /** Most screenshot folders kept; more are dropped on read. */
@@ -49,6 +50,7 @@ export function telegramSettings(c: Config): TelegramSettings {
     screenshots: isMode(raw.screenshots) ? raw.screenshots : D.screenshots,
     screenshotDirs: Array.isArray(raw.screenshotDirs) ? raw.screenshotDirs.map((d) => expandHome(d)).filter((d): d is string => !!d && isAbsolute(d)).slice(0, SCREENSHOT_DIRS_MAX) : D.screenshotDirs,
     screenshotDefaults: typeof raw.screenshotDefaults === "boolean" ? raw.screenshotDefaults : D.screenshotDefaults,
+    reminders: typeof raw.reminders === "boolean" ? raw.reminders : D.reminders,
   };
 }
 
@@ -77,4 +79,5 @@ export const TELEGRAM_SETTINGS: readonly Setting[] = [
   { key: "telegram.screenshots", type: "text", values: SCREENSHOT_MODES, default: TELEGRAM_DEFAULTS.screenshots, summary: "Screenshots a manager sends you: send (the default: the picture arrives at once), ask (you tap Send first) or off", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshots },
   { key: "telegram.screenshotDirs", type: "list", default: TELEGRAM_DEFAULTS.screenshotDirs, summary: `Extra folders a screenshot may be sent from (absolute, up to ${SCREENSHOT_DIRS_MAX})`, applies: "now", ownerOnly: OWNER, check: async (d) => void checkScreenshotDir(d), get: (c) => telegramSettings(c).screenshotDirs },
   { key: "telegram.screenshotDefaults", type: "bool", default: TELEGRAM_DEFAULTS.screenshotDefaults, summary: "Allow screenshots from ~/.claude-manager/screenshots, the browser's shots and your project folders (off = only your own folders)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshotDefaults },
+  { key: "telegram.reminders", type: "bool", default: TELEGRAM_DEFAULTS.reminders, summary: "Send each reminder with a time to Telegram when it comes due (off = only reminders made in a Telegram chat)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).reminders },
 ];

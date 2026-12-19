@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readWhen, RemindersFloatList } from "../src/web/components/reminders.float.list.tsx";
+import { readWhen, ReminderAddForm, RemindersFloatList } from "../src/web/components/reminders.float.list.tsx";
+import { quickBody } from "../src/web/lib/reminder.form.model.ts";
 import { remindersLabel } from "../src/web/components/reminders.float.tsx";
 import { notesLabel } from "../src/web/components/notes.float.tsx";
 import { panelsLabel } from "../src/web/components/workspace.floats.tsx";
@@ -46,6 +47,15 @@ describe("reminders list render", () => {
     expect(html).toContain("Mark done: text r3");
     expect(html).toContain("Snooze: text r1");
     expect(html.indexOf("text r3")).toBeLessThan(html.indexOf("text r1"));
+  });
+  test("the add form has Send to Telegram ticked; Telegram not linked shows only when no chat is paired", () => {
+    const form = (linked?: boolean) => renderToStaticMarkup(<ReminderAddForm onAdd={async () => true} busy={false} linked={linked} />);
+    expect(form()).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Send to Telegram when due/);
+    expect(form(false)).toContain("Telegram not linked");
+    expect(form(true)).not.toContain("Telegram not linked");
+    expect(form()).not.toContain("Telegram not linked");
+    expect(quickBody("x", "2026-12-20T09:00:00Z", undefined, false)).toEqual({ text: "x", at: "2026-12-20T09:00:00Z", global: true, telegram: false });
+    expect(quickBody("x", NEXT_SESSION)).toEqual({ text: "x", nextSession: true, global: true });
   });
   test("says so when nothing is open", () => {
     expect(renderToStaticMarkup(<RemindersFloatList due={[]} upcoming={[]} now={NOW} busy={false} onDone={noop} onSnooze={noop} />)).toContain("No open reminders.");

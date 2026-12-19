@@ -28,7 +28,7 @@ export const remindersFile = () => join(remindersDir(), "reminders.json");
 export const reminderHistoryFile = () => join(remindersDir(), "history.jsonl");
 const lockFile = () => join(remindersDir(), "reminders.lock");
 
-export interface ReminderInput { text: string; due: string; scope: "project" | "global"; project?: string; origin?: ChannelOrigin | null }
+export interface ReminderInput { text: string; due: string; scope: "project" | "global"; project?: string; origin?: ChannelOrigin | null; telegram?: boolean }
 export interface ReminderPatch { text?: string; due?: string; scope?: "project" | "global"; project?: string }
 
 /** Owner can change anything; a manager only the reminders it authored (it may read all of them). */
@@ -103,6 +103,7 @@ export async function addReminder(input: ReminderInput, by: Actor, now: Date = n
     const r: Reminder = {
       id: `r${d.nextId++}`, text, due, scope: input.scope, ...(input.scope === "project" ? { project: rootOf(input.project!) } : {}),
       author: by, status: "open", createdAt: at, updatedAt: at, ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.telegram === false ? { telegram: false as const } : {}),
     };
     d.items.push(r);
     history(by, "add", r.id, now, undefined, r);
@@ -125,7 +126,10 @@ export async function editReminder(id: string, patch: ReminderPatch, by: Actor, 
     if (patch.text !== undefined) r.text = cleanText(patch.text);
     if (patch.due !== undefined) {
       const due = checkDue(patch.due);
-      if (due !== r.due && Date.parse(due) !== Date.parse(r.due)) delete r.notifiedAt; // same instant in another ISO spelling = unchanged
+      if (due !== r.due && Date.parse(due) !== Date.parse(r.due)) { // same instant in another ISO spelling = unchanged
+        delete r.notifiedAt;
+        delete r.fromNextSession;
+      }
       r.due = due;
       r.status = "open";
     }
@@ -147,6 +151,7 @@ export async function snoozeReminder(id: string, due: string, by: Actor, now: Da
     const before = { ...r };
     Object.assign(r, { due: newDue, status: "snoozed" as const, updatedAt: now.toISOString() });
     delete r.notifiedAt;
+    delete r.fromNextSession;
     history(by, "snooze", id, now, before, r);
     return { save: true, result: r };
   });
@@ -245,6 +250,7 @@ export async function markNextSession(project: string, now: Date = new Date()): 
       const before = { ...r };
       r.due = now.toISOString();
       r.updatedAt = r.due;
+      r.fromNextSession = true;
       history("system", "edit", r.id, now, before, r);
     }
     return { save: hit.length > 0, result: hit };

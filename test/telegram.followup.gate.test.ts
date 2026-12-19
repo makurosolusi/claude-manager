@@ -108,6 +108,7 @@ describe("telegram follow-up gate (owner rule 2026-12-15)", () => {
       call: (async (verb: string) => (verb === "tasks.list" ? { items: [task] } : { workers: [] })) as Parameters<typeof createPromises>[0]["call"],
       push: (i) => void p.sent.push(i), followUp: (id, text, dedupe, keys) => p.n.followUp({ managerId: id, text, dedupe, keys }),
       follow: p.follow, chatRef: () => chatRefOf(CHAT), now: () => p.clock.now, reminders: async () => [],
+      reminded: { seen: () => false, add: () => undefined }, remindAll: () => true,
     });
     p.follow.start("m1", "send me the export result when done");
     await promises.tick();

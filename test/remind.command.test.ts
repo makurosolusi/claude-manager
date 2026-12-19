@@ -36,6 +36,13 @@ test("add --at prints the due time; --global is listed as global", async () => {
   expect(await remind("list")).toMatch(/^r1\s+open\s+2030-01-15 09:00\s+global\s+owner\s+Rotate key$/);
 });
 
+test("add --no-telegram stores telegram: false; without it the reminder goes to Telegram (no field)", async () => {
+  await remind("add", "Loud", "--at", "2030-01-15 09:00");
+  await remind("add", "Quiet", "--at", "2030-01-15 09:00", "--no-telegram");
+  const items = JSON.parse(await remind("list", "--json")) as { text: string; telegram?: boolean }[];
+  expect(items.map((r) => [r.text, r.telegram])).toEqual([["Quiet", false], ["Loud", undefined]]);
+});
+
 test("list prints one line per open reminder, --all adds done ones, --json prints JSON", async () => {
   await remind("add", "one");
   await remind("add", "two");

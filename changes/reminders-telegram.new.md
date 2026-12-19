@@ -1,0 +1,1 @@
+Every reminder with a time now also reaches your paired Telegram chat when it comes due, wherever you set it (Reminders panel, Reminders page, `remind add`, or a manager); untick "Send to Telegram" or use `--no-telegram` for one reminder, or turn it off in [Open Settings › Telegram](#/settings).

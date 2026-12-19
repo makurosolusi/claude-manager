@@ -163,6 +163,16 @@ describe("markNextSession", () => {
     expect((await markNextSession(resolve("/work/a"), at(6)))).toEqual([]);
     await appendEvent("sleep.on", null, "", at(7)); // events log is shared and still appendable
   });
+
+  test("marks the reminder as timed by a session start (kept off Telegram) until a snooze or a new time", async () => {
+    const r = await add("session only", { due: "next-session" });
+    const [marked] = await markNextSession(resolve("/work/a"), at(5));
+    expect(marked!.fromNextSession).toBe(true);
+    expect((await snoozeReminder(r.id, at(50).toISOString(), "owner", at(6))).fromNextSession).toBeUndefined();
+    const s = await add("edited", { due: "next-session" });
+    await markNextSession(resolve("/work/a"), at(7));
+    expect((await editReminder(s.id, { due: at(60).toISOString() }, "owner", at(8))).fromNextSession).toBeUndefined();
+  });
 });
 
 describe("project root", () => {

@@ -9,7 +9,7 @@ import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager remind <subcommand> [--global] [--project <dir>]
 
-  remind add "<text>" [--at <when>|--next-session]   Raise something later (default: at the next session start)
+  remind add "<text>" [--at <when>|--next-session] [--no-telegram]  Raise something later (default: at the next session start)
   remind list [--all] [--json]                       Open reminders for this project and global ones
   remind done <id>                                   Mark a reminder handled
   remind rm <id>                                     Delete a reminder
@@ -21,12 +21,15 @@ const USAGE = `Usage: claude-manager remind <subcommand> [--global] [--project <
   --global       a reminder for every project
   --project <dir> the project (default: this directory)
   --all          include done reminders too (default: open and snoozed)
+  --no-telegram  do not send it to your paired Telegram chat when it comes due
 
-Reminders you wrote as the owner can only be changed by the owner. A due reminder shows up as a context line in the session.`;
+Reminders you wrote as the owner can only be changed by the owner. A due reminder shows up as a context line in the session;
+one with a time is also sent to your paired Telegram chat (setting telegram.reminders, on by default).`;
 
 const OPTIONS = {
   at: { type: "string" }, "next-session": { type: "boolean", default: false }, global: { type: "boolean", default: false },
   project: { type: "string" }, json: { type: "boolean", default: false }, all: { type: "boolean", default: false },
+  "no-telegram": { type: "boolean", default: false },
 } as const;
 
 const SHOW_CHARS = 100;
@@ -71,7 +74,7 @@ async function run(args: string[]): Promise<number> {
   const actor = actorOfBy(callerOf().by);
   switch (sub) {
     case "add": {
-      const r = await addReminder({ text: textOf(pos), due: dueOf(v.at, v["next-session"]) ?? NEXT_SESSION, scope: v.global ? "global" : "project", project }, actor);
+      const r = await addReminder({ text: textOf(pos), due: dueOf(v.at, v["next-session"]) ?? NEXT_SESSION, scope: v.global ? "global" : "project", project, telegram: !v["no-telegram"] }, actor);
       said(`added ${brief(r)}`);
       return 0;
     }

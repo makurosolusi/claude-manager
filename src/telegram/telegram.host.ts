@@ -32,6 +32,7 @@ export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
 import { ownerAlert, startMilestones } from "./telegram.milestone.ts";
 import { createPromises } from "./telegram.promises.ts";
+import { createReminded } from "./telegram.reminded.ts";
 import { createRedactor } from "./telegram.redact.ts";
 import { configuredLanguage } from "./telegram.lang.ts";
 import { createPending, recoverPending } from "./telegram.pending.ts";
@@ -215,7 +216,8 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     language: () => configuredLanguage(d.log), now, log: d.log, persist: pending, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
   });
   const watchdog = createWatchdog({ pending: () => relay.pending(), push: (i) => void push(i), nameOf, lang: () => relay.lang(), doing: (id) => relay.doing(id), managers: () => d.reg.list(), now, log: d.log });
-  const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow, chatRef, now });
+  const promises = createPromises({ call, push: (i) => void push(i), followUp: (id, text, dedupe, keys) => notifier.followUp({ managerId: id, text, dedupe, keys }), follow,
+    reminded: createReminded(d.log), remindAll: () => settings().reminders, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,

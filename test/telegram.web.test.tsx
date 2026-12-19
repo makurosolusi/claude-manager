@@ -129,11 +129,12 @@ describe("wizard render", () => {
   });
 
   test("the settings: target, kinds, quiet hours, AFK switch, Replace token and Unpair", () => {
-    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null, screenshots: "ask" as const, screenshotDirs: [], screenshotDefaults: true };
+    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null, screenshots: "ask" as const, screenshotDirs: [], screenshotDefaults: true, reminders: true };
     const out = html(createElement(TelegramPrefs, { status: { ...base, owner: OWNER, afk: true }, settings, disabled: false, onChange: noop, onReplaceToken: noop }));
     expect(out).toContain(">Messages go to</label>");
     expect(out).toContain("<legend");
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Approvals waiting for you/);
+    expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Reminders when they come due/);
     expect(out).toContain('value="22:00"');
     expect(out).toMatch(/role="switch"[^>]*checked=""/);
     expect(out).toContain(">Replace token</button>");

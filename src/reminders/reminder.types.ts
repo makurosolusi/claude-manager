@@ -22,6 +22,10 @@ export interface Reminder {
   notifiedAt?: string;
   /** The Telegram chat it was promised in (added during a Telegram-followed turn); it is sent there when due. */
   origin?: ChannelOrigin;
+  /** false: not sent to the owner's Telegram when due (absent: sent, while the setting `telegram.reminders` is on). */
+  telegram?: false;
+  /** Its time was set by a session start (a next-session reminder): it fires in that session, never on Telegram. */
+  fromNextSession?: true;
 }
 
 export type HistoryOp = "add" | "edit" | "snooze" | "done" | "rm" | "due";
