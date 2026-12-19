@@ -1,5 +1,5 @@
 // Hooks of the Workspace floating panels: open state shared between Notes, Reminders and Jobs, and the trigger badges (polled).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NOTES_PAGE_MAX, type NoteMeta } from "../../notes/notes.types.ts";
 import type { JobListResponse, JobRunsResponse } from "../../server/jobs.types.ts";
 import { useApi, useApiMany, withQuery } from "./api.client.ts";
@@ -55,10 +55,14 @@ export function useFloatOpen(name: FloatName, letter: string, triggerId: string)
   return { open, toggle, close };
 }
 
-/** "Last looked at" for a panel: moves to now when the panel opens and again when it closes. */
-function useSeen(key: string, open: boolean): number {
+/** "Last looked at" for a panel: moves to now when the panel opens and again when it closes; a page load with the panel closed leaves it alone. */
+export function useSeen(key: string, open: boolean): number {
   const [seen, setSeen] = useState(() => readSeen(key, Date.now()));
+  const wasOpen = useRef(open);
   useEffect(() => {
+    const was = wasOpen.current;
+    wasOpen.current = open;
+    if (!open && !was) return;
     const now = Date.now();
     markSeen(key, now);
     setSeen(now);
