@@ -39,6 +39,10 @@ describe("effective perms", () => {
     expect(mayReach(granted, "shop", "call")).toBe(true);
     expect(mayReach(granted, "secret", "call")).toBe(false);
     expect(mayReach({ ...friend, perms: { call: true } }, "shop", "call")).toBe(false); // a grant without projects opens none
+    const open = { ...mine, perms: { deny: ["secret"] } }; // deny wins even over "every project"
+    expect(mayReach(open, "secret", "dir")).toBe(false);
+    expect(mayReach(open, "shop", "dir")).toBe(true);
+    expect(effectivePerms({ ...friend, perms: { talk: true, autoForward: ["*"], ratePerHour: 5 } })).toEqual(effectivePerms(friend)); // the new fields don't change the grants
   });
 
   test("no contact, a blocked one and a pending one reach nothing, own device or not", () => {
@@ -94,6 +98,8 @@ describe("migration", () => {
     once.close();
     const twice = openPeersDb(dev.dir);
     expect(cols(twice).filter((c) => c === "state")).toHaveLength(1);
+    expect(cols(twice)).toContain("muted_until");
+    expect((twice.query("PRAGMA table_info(threads)").all() as { name: string }[]).map((c) => c.name)).toEqual(expect.arrayContaining(["muted_until", "approved_at", "rejected_at"]));
     twice.close();
   });
 });

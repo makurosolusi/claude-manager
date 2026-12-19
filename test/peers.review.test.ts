@@ -1,0 +1,154 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { AUDIT_KEEP_MS, listAudit } from "../src/peers/peers.audit.ts";
+import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
+import { addMissingColumns } from "../src/peers/peers.db.ts";
+import { pruneChat } from "../src/peers/peers.prune.ts";
+import {
+  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, redirect, reject, rejectAndBlock, rejectWaitingOf, ruleMatches,
+  saveMessageSettings,
+} from "../src/peers/peers.review.ts";
+import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
+
+// The review queue: arrival decision, the moves out of "waiting", the audit rows they write, expiry and pruning.
+
+const dirs: string[] = [];
+afterEach(() => cleanDirs(dirs));
+
+const FRIEND = "AAAAAAAAAAAAAAAA";
+const T0 = 1_000_000_000_000;
+const SECRET = "the launch code is 1234";
+
+async function store(): Promise<Database> {
+  const dev = await makeDevice("rv", "http://127.0.0.1:1", dirs);
+  saveContact(dev.db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact" });
+  dev.db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(T0);
+  return dev.db;
+}
+const arrive = (db: Database, id: string, extra: Partial<Parameters<typeof enqueue>[1]> = {}, now = T0) =>
+  enqueue(db, { from: FRIEND, id, thread: "T1", target: "kambing@shop", perms: null, ...extra }, now);
+
+describe("pure decisions", () => {
+  const none = { overLimit: false, threadRejected: false, threadApproved: false, ruleMatches: false };
+  test("arrival: limited, then rejected thread, then approved thread or rule, else waiting", () => {
+    expect(decideArrival(none).state).toBe("waiting");
+    expect(decideArrival({ ...none, ruleMatches: true })).toMatchObject({ state: "forwarded", by: "rule" });
+    expect(decideArrival({ ...none, threadApproved: true })).toMatchObject({ state: "forwarded", by: "rule" });
+    expect(decideArrival({ ...none, threadApproved: true, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
+    expect(decideArrival({ ...none, ruleMatches: true, threadRejected: true, overLimit: true })).toMatchObject({ state: "limited", by: "system" });
+  });
+  test("rules match the handle or *; only a waiting item can move", () => {
+    expect(ruleMatches({ autoForward: ["kambing@shop"] }, "kambing@shop")).toBe(true);
+    expect(ruleMatches({ autoForward: ["*"] }, "rusa@x")).toBe(true);
+    expect(ruleMatches({ autoForward: ["rusa@x"] }, "kambing@shop")).toBe(false);
+    expect(ruleMatches(null, "kambing@shop")).toBe(false);
+    expect(nextState("waiting", "forward")).toBe("forwarded");
+    expect(nextState("waiting", "expire")).toBe("expired");
+    expect(nextState("forwarded", "reject")).toBeNull();
+  });
+});
+
+describe("migration", () => {
+  test("new tables and columns exist, and running the migration again changes nothing", async () => {
+    const db = await store();
+    addMissingColumns(db);
+    const names = (t: string) => (db.query(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    expect(names("contacts").filter((n) => n === "muted_until")).toHaveLength(1);
+    expect(names("threads")).toEqual(expect.arrayContaining(["muted_until", "approved_at", "rejected_at"]));
+    for (const t of ["review", "audit", "delivery"]) expect(names(t).length).toBeGreaterThan(3);
+  });
+});
+
+describe("settings", () => {
+  test("a missing row means the defaults; saving changes only what is given; a damaged row falls back", async () => {
+    const db = await store();
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+    expect(DEFAULT_SETTINGS.managersOff).toEqual([]);
+    expect(saveMessageSettings(db, { stopAll: true })).toEqual({ talk: true, stopAll: true, expiryDays: 7, managersOff: [] });
+    expect(messageSettings(db).stopAll).toBe(true);
+    db.query("UPDATE meta SET value = '{bad' WHERE key = 'messages:settings'").run();
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+  });
+});
+
+describe("queue", () => {
+  test("a new message waits with an expiry from the settings; a replay returns the stored state and writes nothing", async () => {
+    const db = await store();
+    saveMessageSettings(db, { expiryDays: 2 });
+    expect(arrive(db, "M1")).toBe("waiting");
+    expect(listReview(db)).toMatchObject([{ fromDevice: FRIEND, msgId: "M1", target: "kambing@shop", expiresAt: T0 + 2 * DAY_MS, decidedBy: null }]);
+    const rows = listAudit(db).length;
+    expect(arrive(db, "M1")).toBe("waiting");
+    expect(listAudit(db)).toHaveLength(rows);
+  });
+
+  test("over the limit is limited; an always-allow rule forwards by rule; both are audited", async () => {
+    const db = await store();
+    expect(arrive(db, "M1", { overLimit: true })).toBe("limited");
+    expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("forwarded");
+    expect(listReview(db)).toHaveLength(0);
+    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["rule", "arrive-forwarded", "always-allow"]]);
+  });
+
+  test("forward lets it through, approves the thread, and later messages of the thread pass", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    expect(forward(db, FRIEND, "M1", T0 + 5)).toMatchObject({ state: "forwarded", decidedBy: "owner", decidedAt: T0 + 5 });
+    expect(arrive(db, "M2")).toBe("forwarded");
+    expect(forward(db, FRIEND, "M1")).toBeNull(); // already decided
+    expect(forward(db, FRIEND, "nope")).toBeNull();
+  });
+
+  test("redirect names the other manager and adds it to the thread", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    expect(redirect(db, FRIEND, "M1", "rusa@office", T0 + 1)).toMatchObject({ state: "redirected", toHandle: "rusa@office", target: "kambing@shop" });
+    expect(db.query("SELECT handle FROM members WHERE thread_id = 'T1'").all()).toEqual([{ handle: "rusa@office" }]);
+  });
+
+  test("reject marks the thread so its next message is rejected by the system; block also blocks the device", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    expect(reject(db, FRIEND, "M1", T0 + 1)).toMatchObject({ state: "rejected", decidedBy: "owner" });
+    expect(arrive(db, "M2")).toBe("rejected");
+    expect(getContact(db, FRIEND)?.blocked).toBe(false);
+    db.query("INSERT INTO threads (id, created_at) VALUES ('T2', ?)").run(T0);
+    enqueue(db, { from: FRIEND, id: "M3", thread: "T2", target: "kambing@shop", perms: null }, T0);
+    expect(rejectAndBlock(db, FRIEND, "M3", T0 + 2)).toMatchObject({ state: "rejected" });
+    expect(getContact(db, FRIEND)?.blocked).toBe(true);
+    expect(listAudit(db).map((a) => a.action)).toContain("reject-block");
+  });
+
+  test("unlinking or blocking rejects everything of that device still waiting, by the system", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    arrive(db, "M2");
+    expect(rejectWaitingOf(db, FRIEND, T0 + 1)).toBe(2);
+    expect(listReview(db, "rejected").every((r) => r.decidedBy === "system")).toBe(true);
+  });
+
+  test("expiry moves only waiting items past their time; prune does it too and keeps audit rows for 180 days", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    expect(expireWaiting(db, T0 + 6 * DAY_MS)).toBe(0);
+    expect(expireWaiting(db, T0 + 7 * DAY_MS)).toBe(1);
+    expect(listReview(db, "expired")).toMatchObject([{ msgId: "M1", decidedBy: "system" }]);
+    arrive(db, "M5", {}, T0 + 8 * DAY_MS);
+    pruneChat(db, T0 + 16 * DAY_MS);
+    expect(listReview(db, "expired").map((r) => r.msgId)).toContain("M5");
+    expect(listAudit(db).length).toBeGreaterThan(0);
+    pruneChat(db, T0 + 7 * DAY_MS + AUDIT_KEEP_MS + 1); // every M1 row is now older than 180 days, the M5 rows are not
+    const left = listAudit(db).map((a) => a.msg);
+    expect(left).not.toContain("M1");
+    expect(left).toContain("M5");
+  });
+
+  test("the audit never holds message text, and its detail is cut short", async () => {
+    const db = await store();
+    db.query("INSERT INTO messages (id, thread_id, from_device, body, at) VALUES ('M1', 'T1', ?, ?, ?)").run(FRIEND, JSON.stringify({ text: SECRET }), T0);
+    arrive(db, "M1");
+    forward(db, FRIEND, "M1");
+    expect(JSON.stringify(db.query("SELECT * FROM audit").all())).not.toContain("launch");
+    expect(JSON.stringify(db.query("SELECT * FROM review").all())).not.toContain("launch");
+  });
+});
