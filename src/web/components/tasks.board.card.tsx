@@ -1,5 +1,6 @@
 import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { RunLine } from "@/components/tasks.card.run.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -57,6 +58,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
           {t.assigneeRole && <ToneBadge className="ml-auto">{t.assigneeRole}</ToneBadge>}
         </span>
       )}
+      <RunLine t={t} now={now} />
       {(t.unverified || mergeNotDetected(t, now)) && (
         <span className="flex flex-wrap gap-1">
           {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>unverified</ToneBadge>}

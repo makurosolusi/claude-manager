@@ -126,6 +126,9 @@ export interface TaskHistory {
   ref: string | null;
 }
 
+/** The newest run of a task (latest start), for the live line on its card. */
+export type TaskLastRun = Pick<TaskRun, "name" | "role" | "model" | "wstatus" | "startedAt" | "endedAt" | "outcome">;
+
 /** A list row: the task plus its aggregates. */
 export interface TaskListItem extends Task {
   runs: number;
@@ -137,6 +140,8 @@ export interface TaskListItem extends Task {
   agentIds?: string[];
   /** USD of every request of the task's runs, from the usage pricing; null when a run is unpriced or not ingested yet. */
   costUsd?: number | null;
+  /** The newest run; null when the task has none. */
+  lastRun?: TaskLastRun | null;
 }
 
 export type TaskCounts = Record<TaskStatus, number>;

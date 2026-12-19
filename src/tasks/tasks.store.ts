@@ -139,7 +139,7 @@ function filters(a: TasksListArgs, withStatus: boolean): { sql: string; binds: S
 
 /**
  * One page of tasks, newest update first, keyset-paginated on (updated_at, id) so inserts never shift a page. Run and subtask
- * aggregates come from one join over the page; counts per status ignore the status filter. A malformed cursor throws.
+ * aggregates come from one join over the page and the newest run from one subquery per row on index task_runs_task; counts per status ignore the status filter. A malformed cursor throws.
  */
 export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   const limit = Math.min(TASKS_PAGE_MAX, Math.max(1, a.limit ?? TASKS_PAGE_DEFAULT));
@@ -148,15 +148,17 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);
   const keyset = cur ? " AND (t.updated_at < ? OR (t.updated_at = ? AND t.id < ?))" : "";
   const rows = db.query<Row, SQLQueryBindings[]>(`WITH page AS (SELECT ${TASK_COLS} FROM tasks t WHERE ${f.sql}${keyset} ORDER BY t.updated_at DESC, t.id DESC LIMIT ?)
-    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, r.agents, COALESCE(s.n, 0) AS subtasks, COALESCE(s.done, 0) AS subtasksDone FROM page p
+    SELECT p.*, COALESCE(r.n, 0) AS runs, r.tokens, r.agents, COALESCE(s.n, 0) AS subtasks, COALESCE(s.done, 0) AS subtasksDone,
+      (SELECT json_object('name', name, 'role', role, 'model', model, 'wstatus', wstatus, 'startedAt', started_at, 'endedAt', ended_at, 'outcome', outcome)
+        FROM task_runs WHERE task_id = p.id ORDER BY started_at DESC, run_key DESC LIMIT 1) AS lastRun FROM page p
     LEFT JOIN (SELECT task_id, COUNT(*) AS n, SUM(tokens) AS tokens, group_concat(agent_id) AS agents FROM task_runs WHERE task_id IN (SELECT id FROM page) GROUP BY task_id) r ON r.task_id = p.id
     LEFT JOIN (SELECT parent_id, COUNT(*) AS n, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT id FROM page) GROUP BY parent_id) s ON s.parent_id = p.id
     ORDER BY p.updatedAt DESC, p.id DESC`).all(...f.binds, ...(cur ? [cur.at, cur.at, cur.id] : []), limit + 1);
   const shared = sharedAgents(db, rows.slice(0, limit).flatMap((r) => (r.agents ? String(r.agents).split(",") : [])));
   // A worker that ran on several tasks: its requests cannot be split between them, so none of them gets its agent ids (no $).
-  const items = rows.slice(0, limit).map(({ agents, ...r }) => {
+  const items = rows.slice(0, limit).map(({ agents, lastRun, ...r }) => {
     const ids: string[] = agents ? String(agents).split(",") : [];
-    return { ...rowTask(r), agentIds: ids.some((id) => shared.has(id)) ? [] : ids } as TaskListItem;
+    return { ...rowTask(r), agentIds: ids.some((id) => shared.has(id)) ? [] : ids, lastRun: lastRun ? JSON.parse(lastRun) : null } as TaskListItem;
   });
   const last = items.at(-1);
   const c = filters(a, false);

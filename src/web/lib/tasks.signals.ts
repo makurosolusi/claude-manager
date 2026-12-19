@@ -7,8 +7,10 @@ import { stripTaskId } from "./task.title.ts";
 import { suggestTitle, unfiled } from "./tasks.inbox.ts";
 import { mergeNotDetected } from "./tasks.view.ts";
 
-/** In progress with no worker run for this long: the manager gets a nudge. */
+/** In progress with no live worker (none ever, or the last run ended) and no task change for this long: the manager gets a nudge. */
 export const STUCK_MS = 15 * 60_000;
+/** In progress with a live worker but no task change for this long: the worker is running and silent. */
+export const STUCK_LIVE_MS = 60 * 60_000;
 /** Elapsed time over this many times the estimate counts as over estimate. */
 export const OVER_EST_FACTOR = 1.5;
 const MINUTE_MS = 60_000;
@@ -37,8 +39,21 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
   (t.startedAt == null ? null : Math.max(0, Math.floor((now - t.startedAt) / MINUTE_MS)));
 
 /**
+ * Why an in-progress task looks stuck, or null. "No task change" is `updatedAt` (the board has no per-worker activity time):
+ * - no live worker (no run, or the newest run ended) and idle over STUCK_MS;
+ * - a live worker (newest run not ended) and idle over STUCK_LIVE_MS.
+ */
+export function stuckReason(t: Pick<TaskListItem, "runs" | "updatedAt" | "lastRun">, now: number): string | null {
+  const idle = now - t.updatedAt;
+  const live = t.lastRun ? t.lastRun.endedAt == null : t.lastRun === undefined && t.runs > 0; // a list without lastRun: any run counts as live
+  if (!live && idle > STUCK_MS) return `In progress, no worker running for ${Math.round(idle / MINUTE_MS)} min`;
+  if (live && idle > STUCK_LIVE_MS) return `Worker running, no update for ${Math.round(idle / MINUTE_MS)} min`;
+  return null;
+}
+
+/**
  * What needs the owner, most urgent first: reviews (oldest first; a stale one says the merge was not seen), inbox messages,
- * in-progress tasks no worker ever ran for STUCK_MS, tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
+ * stuck in-progress tasks (`stuckReason`), tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
  */
 export function attention(items: readonly TaskListItem[], inbox: readonly InboxItem[], now: number): Attention[] {
   const work = items.filter((t) => isWork(t) && isOpen(t.status));
@@ -56,7 +71,8 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
   for (const t of work.filter((x) => x.status === "in_progress").sort(byAge)) {
     const est = t.estMin;
     const el = elapsedMin(t, now);
-    if (t.runs === 0 && now - t.updatedAt > STUCK_MS && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: `In progress, no worker for ${Math.round(STUCK_MS / MINUTE_MS)} min` });
+    const stuck = stuckReason(t, now);
+    if (stuck && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: stuck });
     else if (est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: `Over estimate: ${el} min of ${est} min` });
   }
   for (const t of work.filter((x) => !x.managerId && (x.status === "todo" || x.status === "in_progress")).sort(byAge)) {

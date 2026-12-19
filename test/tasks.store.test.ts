@@ -120,6 +120,25 @@ describe("listTasks", () => {
   });
 });
 
+describe("listTasks lastRun", () => {
+  test("carries the newest run by start time, null without runs, and the subquery uses index task_runs_task", () => {
+    const db = fresh();
+    upsertTask(db, base({ title: "a" }), "host", 1);
+    upsertTask(db, base({ title: "b" }), "host", 2);
+    const run = { managerId: "m1", taskId: 1, agentId: "a", name: "w1", role: "coder", model: "opus", wstatus: "running", link: "auto" as const, rid: null };
+    upsertRun(db, { ...run, runKey: "k1", startedAt: 10 });
+    upsertRun(db, { ...run, runKey: "k2", name: "w2", role: "tester", model: null, startedAt: 20 });
+    endRun(db, "m1", "k1", { outcome: "failed", endedAt: 15, tokens: 1 });
+    const byId = new Map(listTasks(db, {}).items.map((t) => [t.id, t]));
+    expect(byId.get(1)!.lastRun).toEqual({ name: "w2", role: "tester", model: null, wstatus: "running", startedAt: 20, endedAt: null, outcome: null });
+    expect(byId.get(2)!.lastRun).toBeNull();
+    endRun(db, "m1", "k2", { outcome: "verified", endedAt: 30, tokens: 1 });
+    expect(listTasks(db, { q: "a" }).items[0]!.lastRun).toMatchObject({ name: "w2", endedAt: 30, outcome: "verified" });
+    const plan = db.query("EXPLAIN QUERY PLAN SELECT name FROM task_runs WHERE task_id = 1 ORDER BY started_at DESC, run_key DESC LIMIT 1").all().map((r: any) => r.detail).join(" ");
+    expect(plan).toContain("task_runs_task");
+  });
+});
+
 describe("runs and history", () => {
   test("a resumed run reopens; an ended run's evidence stays frozen", () => {
     const db = fresh();
