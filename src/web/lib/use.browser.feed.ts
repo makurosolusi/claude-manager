@@ -2,6 +2,7 @@ import { WS_CLOSE } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, WS_PATH, type SocketLike } from "./managers.socket.ts";
 import type { StepRow } from "../../server/browser.steps.ts";
+import type { SeenView } from "../../server/browser.seen.hub.ts";
 import type { BrowserChooserMsg, BrowserClip, BrowserDialogMsg, BrowserDownloadsMsg, BrowserError, BrowserFrame, BrowserNavResult, BrowserOpResult, BrowserSession, BrowserState, NavAction, StageInput, TabAction, ViewMode } from "./browser.view.ts";
 
 const OPEN = 1;
@@ -14,7 +15,10 @@ export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
 /** One `bstep`: new ledger rows of a watched session, at position `from`; `reset` says to load the list again. */
 export interface BrowserStepFrame { id: string; from: number; rows: StepRow[]; reset?: true }
 
-interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; steps: BrowserStepFrame; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
+/** The detected browsers a `bevent` carried (browsers we did not start) and the last process scan's failure. */
+export interface BrowserSeenPush { seen: SeenView[]; error: string | null }
+
+interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; seen: BrowserSeenPush;steps: BrowserStepFrame; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
 
 export interface FeedOptions {
@@ -44,7 +48,7 @@ export class BrowserFeed {
   private tokenRetried = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly wanted = new Map<string, Want>();
-  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), steps: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
+  private readonly listeners: { [K in keyof Events]: Set<Listener<K>> } = { frame: new Set(), state: new Set(), sessions: new Set(), seen: new Set(), steps: new Set(), error: new Set(), navres: new Set(), clip: new Set(), dialog: new Set(), chooser: new Set(), downloads: new Set(), opres: new Set(), connection: new Set() };
   private readonly states = new Map<string, BrowserState>();
   /** True while the dashboard socket is up and said ready. */
   get connected(): boolean { return this.ready; }
@@ -164,7 +168,10 @@ export class BrowserFeed {
       this.states.set(s.id, s);
       this.emit("state", s);
     }
-    else if (f.type === "bevent" && Array.isArray(f.sessions)) this.emit("sessions", f.sessions as BrowserSession[]);
+    else if (f.type === "bevent" && Array.isArray(f.sessions)) {
+      this.emit("sessions", f.sessions as BrowserSession[]);
+      if (Array.isArray(f.seen)) this.emit("seen", { seen: f.seen as SeenView[], error: typeof f.seenError === "string" ? f.seenError : null });
+    }
     else if (f.type === "bstep" && typeof f.id === "string" && Array.isArray(f.rows)) this.emit("steps", f as unknown as BrowserStepFrame);
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);
     else if (f.type === "bclip" && typeof f.id === "string" && typeof f.text === "string") this.emit("clip", f as unknown as BrowserClip);

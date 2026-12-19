@@ -1,14 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, SeenRow, browserMeta, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, SeenRow, browserMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
+import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
-const body = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserBody, { state: { list: null, error: null, reload: async () => {}, ...s } }));
+const body = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserBody, { state: { list: null, error: null, seenError: null, reload: async () => {}, feed: null, connected: false, ...s } }));
+class FakeSock {
+  readyState = 1;
+  onopen: ((ev: unknown) => void) | null = null;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
+  send() {}
+  close() {}
+  push(frame: object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+}
 
 describe("Browser widget", () => {
   test("joins the registry after Running, and an older saved order still loads", () => {
@@ -31,6 +42,31 @@ describe("Browser widget", () => {
   });
   test("a known starter shows its agent and folder", () => {
     expect(seenStarterText(seen({ starter: { agentType: "claude", cwd: "/work/site" } }))).toBe("claude · site");
+  });
+  test("Stop: a 409 refusal shows the server's reason; success answers null; the DELETE goes to the id", async () => {
+    const calls: string[] = [];
+    const refuse = (async (m: string, p: string) => { calls.push(`${m} ${p}`); throw new ManagersApiError(m, p, 409, "refused: the process is not the browser we recorded"); }) as unknown as typeof call;
+    const out = await requestStop("b-seen-1", "detected browser (Unknown)", refuse);
+    expect(calls).toEqual(["DELETE /api/browser/sessions/b-seen-1"]);
+    expect(out).toBe("Couldn't stop detected browser (Unknown). refused: the process is not the browser we recorded. Try again.");
+    expect(await requestStop("b-1", "x", (async () => ({})) as unknown as typeof call)).toBeNull();
+  });
+  test("the feed hands detected browsers and the scan error from a bevent to the widget", async () => {
+    const sock = new FakeSock();
+    const feed = new BrowserFeed({ url: "ws://test/ws", createSocket: () => sock as never, getToken: async () => "tok" });
+    await Promise.resolve();
+    const got: unknown[] = [];
+    feed.on("seen", (p) => got.push(p));
+    sock.push({ type: "bevent", sessions: [], seen: [seen()], seenError: "ps failed" });
+    sock.push({ type: "bevent", sessions: [], seen: [] });
+    sock.push({ type: "bevent", sessions: [] });
+    expect(got).toEqual([{ seen: [seen()], error: "ps failed" }, { seen: [], error: null }]);
+    feed.close();
+  });
+  test("a scan error shows quietly, not as an alert", () => {
+    const out = body({ list: { sessions: [], seen: [] }, seenError: "detected browsers: ps failed" });
+    expect(out).toContain("Detected browsers may be out of date. detected browsers: ps failed");
+    expect(out).not.toContain('role="alert"');
   });
   test("states: loading, empty, error with Try again, and detected rows without a thumbnail", () => {
     expect(body({})).toContain("Loading…");

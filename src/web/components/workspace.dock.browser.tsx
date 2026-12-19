@@ -17,7 +17,7 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
-/** Browsers the dashboard expects at most; the header reads "N of 5". */
+/** The owner's "N of 5". The real cap (browser.session.ts `sessionCap`) depends on the server's memory (2 to 8) and is not sent to the page. */
 export const BROWSER_LIMIT = 5;
 const SESSIONS = "/api/browser/sessions";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -53,6 +53,16 @@ function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session
   );
 }
 
+/** Stops one browser (ours or detected); null when it worked, else the owner's words, e.g. a 409 refusal with the server's reason. */
+export async function requestStop(id: string, name: string, send: typeof call = call): Promise<string | null> {
+  try {
+    await send("DELETE", `${SESSIONS}/${encodeURIComponent(id)}`);
+    return null;
+  } catch (e) {
+    return couldnt(`stop ${name}`, whyOf(e));
+  }
+}
+
 /** Stop with an inline question; a refusal (409) shows its reason as the server wrote it. */
 function StopButton({ id, name, onStopped }: { id: string; name: string; onStopped: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -60,15 +70,12 @@ function StopButton({ id, name, onStopped }: { id: string; name: string; onStopp
   const [error, setError] = useState<string | null>(null);
   const stop = async () => {
     setBusy(true);
-    try {
-      await call("DELETE", `${SESSIONS}/${encodeURIComponent(id)}`);
+    const failed = await requestStop(id, name);
+    setBusy(false);
+    setError(failed);
+    if (!failed) {
       setAsking(false);
-      setError(null);
       onStopped();
-    } catch (e) {
-      setError(couldnt(`stop ${name}`, whyOf(e)));
-    } finally {
-      setBusy(false);
     }
   };
   if (!asking) return <Button size="sm" variant="outline" className={TARGET} aria-label={`Stop ${name}`} onClick={() => setAsking(true)}>Stop</Button>;
@@ -130,10 +137,17 @@ export function SeenRow({ seen: b, now, onStopped }: { seen: SeenView; now: numb
   );
 }
 
-/** The browser list, read now and again while the tab is visible; `error` is the last failure, `reload` tries again. */
+/**
+ * The browser list: read now, then pushed over the dashboard socket (`bevent`: sessions, detected browsers, the scan's failure).
+ * While the socket is down it is read every few seconds instead, only while the tab is visible. `error` is the last read failure, `reload` tries again.
+ */
 export function useBrowserList(dataVersion = 0) {
   const [list, setList] = useState<BrowserList | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [seenError, setSeenError] = useState<string | null>(null);
+  const { feed, connected } = useBrowserFeed();
+  const live = useRef(false);
+  live.current = connected;
   const load = useCallback(async () => {
     try {
       const body = await call<Partial<BrowserList>>("GET", SESSIONS);
@@ -144,21 +158,28 @@ export function useBrowserList(dataVersion = 0) {
     }
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
-  useEffect(() => startVisiblePoll(load, BROWSER_POLL_MS), [load]);
-  return { list, error, reload: load };
+  useEffect(() => startVisiblePoll(() => (live.current ? undefined : load()), BROWSER_POLL_MS), [load]);
+  useEffect(() => {
+    if (!feed) return;
+    const stops = [
+      feed.on("sessions", (sessions) => { setList((l) => ({ seen: l?.seen ?? [], sessions })); setError(null); }),
+      feed.on("seen", (p) => { setList((l) => ({ sessions: l?.sessions ?? [], seen: p.seen })); setSeenError(p.error); }),
+    ];
+    return () => stops.forEach((s) => s());
+  }, [feed]);
+  return { list, error, seenError, reload: load, feed, connected };
 }
 export type BrowserListState = ReturnType<typeof useBrowserList>;
 
 /** What the Browser card shows: every browser we started and every one we detected. */
-export function BrowserBody({ state: { list, error, reload } }: { state: BrowserListState }) {
-  const owned = list?.sessions ?? [];
-  const { feed, connected, sessions: pushed } = useBrowserFeed(undefined, owned.length > 0);
+export function BrowserBody({ state: { list, error, seenError, reload, feed, connected } }: { state: BrowserListState }) {
   const now = useNow(SECOND_TICK_MS);
-  const sessions = pushed ?? owned;
+  const sessions = list?.sessions ?? [];
   const seen = list?.seen ?? [];
   const again = () => void reload();
   return (
     <div className="flex flex-col gap-2">
+      {seenError && <p className="text-xs text-muted-foreground">Detected browsers may be out of date. {seenError}</p>}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
           {error}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={again}>Try again</Button>

@@ -89,8 +89,9 @@ describe("Expand", () => {
   test("every docked card has one; the drawer has none", () => {
     const data: DockData = { run: { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true }, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] }, session: { usedPct: 10, costUsd: 0 }, board: null, onOpenBoard: noop, files: { managerId: "m1", refresh: 0 } };
     const docked = renderToStaticMarkup(createElement(ChatDock, { docked: true, ...data }));
-    for (const id of ["running", "session", "work", "files"]) expect(docked).toContain(`id="dock-${id}-expand"`);
-    expect(renderToStaticMarkup(createElement(ChatDock, { docked: false, ...data }))).not.toContain("-expand");
+    for (const id of ["running", "browser", "session", "work", "files"]) expect(docked).toContain(`id="dock-${id}-expand"`);
+    // The button ids end in "-expand"; the Customize button's aria-expanded must not count.
+    expect(renderToStaticMarkup(createElement(ChatDock, { docked: false, ...data }))).not.toMatch(/id="dock-[a-z]+-expand"/);
   });
   test("the expanded layer is one dialog, and the viewer inside it is not a second one", () => {
     const html = renderToStaticMarkup(<OverlayFrame id="files" title="Files" onClose={noop}><Lightbox images={images} start={0} onClose={noop} embedded /></OverlayFrame>);
