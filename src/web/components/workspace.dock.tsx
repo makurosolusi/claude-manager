@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import type { Board } from "../../board/board.types.ts";
-import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, sessionMeta, workMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
+import { DockCard, RunningBody, SessionBody, dockCardDomId, runMeta, sessionMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
+import { WorkBody, workMeta } from "@/components/workspace.dock.work.tsx";
 import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
 import { BrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
