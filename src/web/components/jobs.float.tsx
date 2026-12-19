@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
-import { JobsFloatList, type FloatAction } from "@/components/jobs.float.list.tsx";
+import { JobSheet } from "@/components/job.form.tsx";
+import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type StartJob } from "@/components/jobs.float.list.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
+import { useWriteStatus } from "@/lib/agent.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobAction, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { altShiftLabel, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
@@ -18,17 +21,21 @@ export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined"
 /** Header button plus the floating Jobs panel; the badge counts running jobs, or with none running shows a red "!" for a failed run since Jobs was last opened. */
 export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]; data: JobsData; refresh: () => void }) {
   const { open, toggle, close } = useFloatOpen("jobs", "J", TRIGGER_ID);
+  const canWrite = useWriteStatus().status === "write";
+  const [sheet, setSheet] = useState<Partial<JobForm> | null>(null);
+  const start: StartJob = (initial) => { close(); setSheet(initial); }; // the form takes the screen; the panel steps aside
   return (
     <>
       <IconButton id={TRIGGER_ID} label={jobsWords(badge)} kbd={JOBS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
         <Timer aria-hidden className="size-4" /><HeaderBadge mark={jobsMark(badge)} />
       </IconButton>
-      {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} />, document.body)}
+      {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} onStart={canWrite ? start : undefined} />, document.body)}
+      {sheet && <JobSheet open initial={sheet} usedProjects={data.jobs.map((j) => j.project)} onDone={() => { setSheet(null); refresh(); }} onClose={() => setSheet(null)} />}
     </>
   );
 }
 
-function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => void; close: () => void }) {
+function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed: () => void; close: () => void; onStart?: StartJob }) {
   const now = useNow();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -51,10 +58,10 @@ function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => vo
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {told && <p role="status" className="break-words text-sm text-tone-success-fg">{told}</p>}
       {data.error && !data.jobs.length
-        ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the jobs", data.error.message)}</p>
+        ? <JobsLoadError message={data.error.message} retry={changed} />
         : data.loading && !data.jobs.length
-          ? <p className="px-1 text-sm text-muted-foreground">Loading jobs…</p>
-          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} version={version} onAct={(a, j) => void act(a, j)} />}
+          ? <JobsLoading />
+          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} version={version} onAct={(a, j) => void act(a, j)} onStart={onStart} />}
     </FloatPanel>
   );
 }

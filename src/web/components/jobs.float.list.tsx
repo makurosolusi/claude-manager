@@ -1,13 +1,42 @@
 import { useState } from "react";
-import { ChevronDown, Pause, Play, Send, Zap } from "lucide-react";
+import { ChevronDown, Pause, Play, Send, Timer, Zap } from "lucide-react";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
+import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { fmtNext, jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
+import { jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
 export type FloatAction = "pause" | "resume" | "run";
+/** Opens the New job form filled in (an example), or empty. */
+export type StartJob = (initial: Partial<JobForm>) => void;
+
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+/** A span in plain units: "under 1m", "45m", "1h 20m", "2d 3h". */
+export function spanText(ms: number): string {
+  if (ms < MIN) return "under 1m";
+  if (ms < HOUR) return `${Math.floor(ms / MIN)}m`;
+  const [big, unit, small, smallUnit] = ms < DAY ? [HOUR, "h", MIN, "m"] as const : [DAY, "d", HOUR, "h"] as const;
+  const a = Math.floor(ms / big), b = Math.floor((ms % big) / small);
+  return b ? `${a}${unit} ${b}${smallUnit}` : `${a}${unit}`;
+}
+
+/** Countdown to the next run: "in 1h 20m"; "due now" once the time has come; "—" with none. */
+export function countdown(iso: string | undefined, now: number): string {
+  if (!iso) return "—";
+  const ahead = Date.parse(iso) - now;
+  return ahead <= 0 ? "due now" : `in ${spanText(ahead)}`;
+}
+
+/** How long a running run has been going: "Running now · 3m". */
+export const runningFor = (r: JobRun, now: number): string => `Running now · ${spanText(Math.max(0, now - Date.parse(r.startedAt)))}`;
 
 interface ListProps {
   jobs: readonly JobView[];
@@ -17,11 +46,24 @@ interface ListProps {
   /** Bumped after each action, so an open history reads again. */
   version?: number;
   onAct: (a: FloatAction, j: JobView) => void;
+  /** With write access: the empty state's New job button and example chips open the form. */
+  onStart?: StartJob;
 }
 
 const RUN_TONE: Record<JobRun["status"], "info" | "success" | "danger" | "neutral"> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
-function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "lastRun"> & { j: JobView; run: JobRun | undefined }) {
+/** The last run at a glance: a coloured dot and its result, or a live dot and how long it has been running. */
+export function LastRun({ run, now }: { run: JobRun; now: number }) {
+  const live = run.status === "running";
+  return (
+    <ToneBadge tone={RUN_TONE[run.status]}>
+      <LiveDot tone={RUN_TONE[run.status]} pulse={live} label={live ? "Live:" : ""} className="mr-1" />
+      <span className="tabular-nums">{live ? runningFor(run, now) : lastRunText(run, now)}</span>
+    </ToneBadge>
+  );
+}
+
+function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "lastRun" | "onStart"> & { j: JobView; run: JobRun | undefined }) {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false); // the last action on this row was Run now / Send now
   const sending = busy === j.id && asked;
@@ -38,10 +80,10 @@ function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "la
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
-            {run && <ToneBadge tone={RUN_TONE[run.status]}>{lastRunText(run, now)}</ToneBadge>}
-            <span>Next: <time dateTime={j.nextDueAt} className="tabular-nums">{active ? fmtNext(j.nextDueAt, now) : "—"}</time></span>
+            {run && <LastRun run={run} now={now} />}
+            <span>Next: <time dateTime={j.nextDueAt} className="tabular-nums">{active ? countdown(j.nextDueAt, now) : "—"}</time></span>
           </div>
           {j.lastResult && <p className="truncate text-xs text-muted-foreground" title={j.lastResult}>{j.lastResult}</p>}
         </div>
@@ -50,10 +92,10 @@ function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "la
           : <Button size="icon-sm" variant="ghost" aria-label={`Resume job ${j.id}`} title="Resume" disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("resume")}><Play aria-hidden /></Button>}
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="xs" variant="ghost" aria-expanded={open} aria-controls={`job-history-${j.id}`} onClick={() => setOpen((o) => !o)}>
-          <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />History
+        <Button size="xs" variant="ghost" aria-expanded={open} aria-controls={`job-history-${j.id}`} className="max-sm:min-h-11" onClick={() => setOpen((o) => !o)}>
+          <ChevronDown aria-hidden className={cn("motion-safe:transition-transform", open && "rotate-180")} />History
         </Button>
-        {active && <Button size="xs" variant="outline" aria-label={`${runNowLabel(j)}: job ${j.id}`} disabled={busy === j.id || run?.status === "running"} aria-busy={sending} onClick={() => act("run")}>
+        {active && <Button size="xs" variant="outline" aria-label={`${runNowLabel(j)}: job ${j.id}`} disabled={busy === j.id || run?.status === "running"} aria-busy={sending} className="max-sm:min-h-11" onClick={() => act("run")}>
           <RunIcon aria-hidden />{sending ? runNowBusy(j) : runNowLabel(j)}
         </Button>}
       </div>
@@ -62,8 +104,37 @@ function Row({ j, run, now, busy, version, onAct }: Omit<ListProps, "jobs" | "la
   );
 }
 
-/** Active and paused jobs with next run, last run and status; Pause or Resume, Run now (Send now) and the run history on each. */
-export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct }: ListProps) {
-  if (!jobs.length) return <p className="px-1 text-sm text-muted-foreground">No active or paused jobs.</p>;
-  return <ul aria-label="Jobs" className="flex flex-col">{jobs.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} />)}</ul>;
+/** No jobs yet: what a job is, New job, and the example jobs as one-click chips that open the form filled in. */
+export function JobsEmptyState({ onStart }: { onStart?: StartJob }) {
+  return (
+    <EmptyState size="compact" icon={Timer} title="No jobs yet"
+      line="A job runs an agent on a schedule or in a loop, on its own, within limits you set."
+      action={onStart ? { label: "New job", onClick: () => onStart({}) } : { label: "Open Jobs", href: hashHref("/jobs") }}
+      examples={onStart ? EXAMPLE_JOBS.map((x) => ({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
+  );
+}
+
+/** Grey rows while the jobs load. */
+export const JobsLoading = ({ rows = 4 }: { rows?: number }) => <Skeleton label="Loading jobs" rows={rows} className="px-1" />;
+
+/** The jobs could not be read: why, and Retry. */
+export function JobsLoadError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 px-1 text-sm text-tone-danger-fg">
+      <span className="min-w-0 break-words">{couldnt("load the jobs", message)}</span>
+      <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={retry}>Retry</Button>
+    </div>
+  );
+}
+
+/** Active and paused jobs with next run, last run and status, capped at SHOW_MORE_PANEL with Show more; Pause or Resume, Run now (Send now) and the run history on each. */
+export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct, onStart }: ListProps) {
+  const { visible, left, more } = useShowMore(jobs, { initial: SHOW_MORE_PANEL });
+  if (!jobs.length) return <JobsEmptyState onStart={onStart} />;
+  return (
+    <>
+      <ul aria-label="Jobs" className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} />)}</ul>
+      <ShowMore left={left} onMore={more} />
+    </>
+  );
 }

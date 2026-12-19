@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JOBS_SHOWN, JobsView, jobsForWidget, jobsMeta, nextText } from "../src/web/components/workspace.dock.jobs.tsx";
+import { EXAMPLE_JOBS } from "../src/web/lib/job.form.model.ts";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
@@ -47,10 +48,22 @@ describe("the Scheduled jobs widget", () => {
     expect(nextText("2026-12-19T09:00:00.000Z", NOW)).toBe("Starting soon");
     expect(nextText(undefined, NOW)).toBe("No next run");
   });
-  test("no jobs says how to add one", () => {
+  test("no jobs: an empty state that says what a job is; with write access, New job and the example chips", () => {
     const out = view([]);
-    expect(text(out)).toContain("No scheduled jobs. Ask a manager to run something on a schedule, or add one on the Jobs page");
+    expect(text(out)).toContain("No jobs yet");
+    expect(text(out)).toContain("A job runs an agent on a schedule or in a loop");
     expect(out).toContain('href="#/jobs"');
+    const started: unknown[] = [];
+    const writable = renderToStaticMarkup(createElement(JobsView, { jobs: [], lastRun: runsOf({}), now: NOW, onStart: (f) => started.push(f) }));
+    for (const x of EXAMPLE_JOBS) expect(writable).toContain(`>${x.title}</button>`);
+    expect(text(writable)).toContain("New job");
+  });
+  test("a running job shows a live dot and how long it has run; an active one counts down to its next run and shows the last result", () => {
+    const out = text(view([job("j1"), job("j2")], { j1: "running", j2: "ok" }));
+    expect(out).toContain("Running now · 1h");
+    expect(out).toContain("in 3h");
+    expect(out).toMatch(/Last run: OK · /);
+    expect(view([job("j1")], { j1: "running" })).toContain("motion-safe:animate-ping");
   });
   test("a 200-character brief wraps to 2 lines with the full text on hover; only the first few show", () => {
     const long = "Summarise the open issues and mail them ".repeat(6).slice(0, 200);
@@ -60,6 +73,8 @@ describe("the Scheduled jobs widget", () => {
     expect(out).toMatch(/class="line-clamp-2 min-w-0[^"]*" title=/);
     expect(out).toContain("max-sm:min-h-11");
     expect(out).not.toContain(`Brief number ${JOBS_SHOWN + 1}`);
-    expect(text(out)).toContain(`See ${jobs.length - JOBS_SHOWN} more on the Jobs page`);
+    expect(JOBS_SHOWN).toBe(5);
+    expect(text(out)).toContain(`Show more (${jobs.length - JOBS_SHOWN} left)`);
+    expect(text(out)).toContain("See all jobs");
   });
 });
