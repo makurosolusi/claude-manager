@@ -1,0 +1,1 @@
+[Open Telegram](#/telegram) to read your conversation with the bot as Telegram shows it (photos, videos, replies and search included) and send a note to your phone; the new Telegram widget beside the chat shows the last 3 messages.

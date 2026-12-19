@@ -27,7 +27,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/machine", "/machine"], ["/remotes", "/remotes"], ["/nodes", "/remotes"], ["/nope", undefined],
+  ["/machine", "/machine"], ["/remotes", "/remotes"], ["/nodes", "/remotes"], ["/telegram", "/telegram"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
@@ -51,7 +51,7 @@ test("nav groups put Home first, then Team and Activity, Analytics, System; Mana
     ["Team", ["Managers", "Agents", "Divisions", "Market"]],
     ["Activity", ["Logs", "Reminders", "Jobs", "Memory"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Machine", "Remotes", "Contacts", "Messages"]],
+    ["System", ["Machine", "Remotes", "Contacts", "Messages", "Telegram"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
 });

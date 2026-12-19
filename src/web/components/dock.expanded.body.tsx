@@ -9,6 +9,7 @@ import { RemindersPanel } from "@/components/workspace.dock.reminders.tsx";
 import { JobsPanel } from "@/components/workspace.dock.jobs.tsx";
 import { NotesPanel } from "@/components/workspace.dock.notes.tsx";
 import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
+import { TelegramPanel } from "@/components/workspace.dock.telegram.tsx";
 import { openNotesPanel } from "@/lib/notes.float.ts";
 import { TeamView } from "@/components/workspace.team.tsx";
 import { BoardBody } from "@/components/work.board.tsx";
@@ -34,6 +35,7 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
     case "reminders": return <RemindersPanel />;
     case "jobs": return <JobsPanel />;
     case "learning": return <LearningPanel />;
+    case "telegram": return <TelegramPanel />;
     case "notes": return <NotesPanel onOpen={leave(openNotesPanel)} />;
     case "files": return data.files ? <ChatAttachments managerId={data.files.managerId} refresh={data.files.refresh} onLocate={data.files.onLocate} prefs={files} /> : null;
   }

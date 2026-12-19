@@ -25,12 +25,12 @@ export const WORK_BOARD_ID = "work-board";
  * Work first (only it says what needs the owner), Reminders next (what is due), then what happens now, then reference, then the
  * rare ones. A saved order wins; a widget it lacks joins at the end (workspace.dock.order.ts).
  */
-export const DOCK_CARD_IDS = ["work", "reminders", "running", "browser", "team", "session", "files", "notes", "jobs", "learning", "threads", "contacts"] as const;
+export const DOCK_CARD_IDS = ["work", "reminders", "running", "browser", "team", "session", "files", "notes", "jobs", "learning", "threads", "telegram", "contacts"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const DOCK_CARD_TITLES: Record<DockCardId, string> = {
   team: "Team", running: "Running", browser: "Browser", session: "This chat", work: "Work", files: "Images", threads: "Manager chats", contacts: "Contacts",
-  reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", learning: "Learning",
+  reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", learning: "Learning", telegram: "Telegram",
 };
 
 /** True when the chat area (px) is wide enough to put the dock beside the chat. */
