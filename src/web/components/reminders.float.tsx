@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell } from "lucide-react";
 import { ReminderAddForm, RemindersFloatList } from "@/components/reminders.float.list.tsx";
+import { EarlierToday } from "@/components/reminders.recent.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
@@ -39,7 +40,9 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   const acts = useReminderActions(changed);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [seed, setSeed] = useState({ key: 0, text: "", when: "" });
   const tg = useTelegram(tick).data;
+  const linked = tg?.status ? !!tg.status.owner : undefined;
   const { due, upcoming } = remindersInOrder(list.data?.items ?? [], now);
   const add = async (text: string, at: string, telegram: boolean): Promise<boolean> => {
     setAdding(true); setAddError(null);
@@ -54,14 +57,16 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   };
   return (
     <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
-      <ReminderAddForm onAdd={add} busy={adding} linked={tg?.status ? !!tg.status.owner : undefined} />
-      {addError && <p role="alert" className="text-sm text-tone-danger-fg">{addError}</p>}
-      {acts.problem && <p role="alert" className="text-sm text-tone-danger-fg">{acts.problem}</p>}
+      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} />
+      {addError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{addError}</p>}
+      {acts.problem && <p role="alert" className="text-sm break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
-        ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
+        ? <p role="alert" className="text-sm break-words text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
         : list.loading && !list.data
           ? <p className="px-1 text-sm text-muted-foreground">Loading reminders…</p>
-          : <RemindersFloatList due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)} />}
+          : <RemindersFloatList due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
+              onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
+      <EarlierToday tick={tick} linked={linked} />
       {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
       {acts.toast && <Toast tone="success" placement="panel" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </FloatPanel>

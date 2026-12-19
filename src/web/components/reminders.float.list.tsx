@@ -1,9 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { AlarmClock, Check, Plus } from "lucide-react";
 import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
-import { SnoozeMenu } from "@/components/reminder.snooze.menu.tsx";
+import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
+import { Countdown, QuickTimes, RemindersEmpty } from "@/components/reminders.recent.tsx";
+import { PanelSection } from "@/components/panel.section.tsx";
+import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import type { Reminder } from "@/lib/reminders.client.ts";
+import { useNow } from "@/lib/now.ts";
+import { presetDue, snoozePresets } from "@/lib/reminder.form.model.ts";
+import { isDueNow, type Reminder } from "@/lib/reminders.client.ts";
+import { quickTimes } from "@/lib/reminders.recent.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
 import { parseDue } from "../../reminders/reminder.time.ts";
 
@@ -15,15 +22,27 @@ export function readWhen(when: string, now: Date): { due: string } | { error: st
   try { return { due: parseDue(when, now) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
 }
 
+interface AddFormProps {
+  onAdd: (text: string, due: string, telegram: boolean) => Promise<boolean>;
+  busy: boolean;
+  /** false: no Telegram chat is paired, so the form offers "Link Telegram" instead of the checkbox. */
+  linked?: boolean;
+  /** Text and time to start with (an empty-state example); remount with a new `key` to apply another. */
+  initial?: { text: string; when: string };
+}
+
 /**
- * Text plus "when" (in 2h, tomorrow 9am, next mon, next session) and "Send to Telegram" (on by default); `onAdd` gets the
- * text, the parsed time and that choice. `linked` false (no paired Telegram chat) adds a "Telegram not linked" hint.
+ * Text plus "when" (typed, or a quick-time chip) with a live preview of the time it reads, and "Send to Telegram" (on when a
+ * chat is linked). `onAdd` gets the text, the parsed time and that choice.
  */
-export function ReminderAddForm({ onAdd, busy, linked }: { onAdd: (text: string, due: string, telegram: boolean) => Promise<boolean>; busy: boolean; linked?: boolean }) {
-  const [text, setText] = useState("");
-  const [when, setWhen] = useState("");
+export function ReminderAddForm({ onAdd, busy, linked, initial }: AddFormProps) {
+  const [text, setText] = useState(initial?.text ?? "");
+  const [when, setWhen] = useState(initial?.when ?? "");
   const [telegram, setTelegram] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const now = useNow();
+  const sendTelegram = linked !== false && telegram;
+  const read = readWhen(when, new Date(now));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
@@ -32,23 +51,33 @@ export function ReminderAddForm({ onAdd, busy, linked }: { onAdd: (text: string,
     const r = readWhen(when, new Date());
     if ("error" in r) return setError(r.error);
     setError(null);
-    if (await onAdd(t, r.due, telegram)) { setText(""); setWhen(""); }
+    if (await onAdd(t, r.due, sendTelegram)) { setText(""); setWhen(""); }
   };
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="New reminder" className="flex flex-col gap-2 rounded-lg border bg-card p-2">
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Remind me to…" aria-label="Reminder text" maxLength={REMINDER_TEXT_MAX + 1} autoComplete="off" className={FIELD} />
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Remind me to…" aria-label="Reminder text" maxLength={REMINDER_TEXT_MAX + 1} autoComplete="off" autoFocus={!!initial} className={FIELD} />
       <div className="flex items-center gap-2">
-        <input value={when} onChange={(e) => { setWhen(e.target.value); setError(null); }} placeholder="When: in 2h, tomorrow 9am" aria-label="When (empty: next session)" aria-invalid={!!error || undefined} autoComplete="off" className={FIELD} />
+        <input value={when} onChange={(e) => { setWhen(e.target.value); setError(null); }} placeholder="When: in 2h, tomorrow 9am" aria-label="When (empty: next session)" aria-describedby="reminder-when-preview" aria-invalid={!!error || undefined} autoComplete="off" className={FIELD} />
         <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!text.trim() || busy}><Plus aria-hidden />Add</Button>
       </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm">
-        <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
-          <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
-          Send to Telegram when due
-        </label>
-        {linked === false && <span className="text-xs text-muted-foreground">Telegram not linked</span>}
+      <QuickTimes presets={quickTimes(new Date(now))} active={when} onPick={(p) => { setWhen(p); setError(null); }} />
+      <div id="reminder-when-preview" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
+        {"due" in read
+          ? <><span>Reminds you</span><DueChip r={{ due: read.due, status: "open" }} now={now} />{read.due === NEXT_SESSION && <span>(no time given)</span>}</>
+          : <span>Can't read that time yet.</span>}
       </div>
-      {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm">
+        {linked === false
+          ? <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">Telegram not linked.
+              <a href={settingsHref("managers", { focus: "telegram" })} className="inline-flex items-center underline max-sm:min-h-touch">Link Telegram</a> to get reminders on your phone.</span>
+          : (
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
+              <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
+              Send to Telegram when due
+            </label>
+          )}
+      </div>
+      {error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{error}</p>}
     </form>
   );
 }
@@ -62,29 +91,52 @@ interface ListProps {
   onSnooze: (r: Reminder, at: string, label: string) => void;
 }
 
-/** One reminder with Mark done and Snooze; `clamp` keeps the text to 2 lines with the full text on hover (the narrow Overview widget). */
+/** Snooze by one hour from now, the overdue row's one-tap choice. */
+function snoozeHour(r: Reminder, onSnooze: ListProps["onSnooze"]) {
+  const at = presetDue(snoozePresets()[0]!);
+  onSnooze(r, at, snoozeLabel(at, Date.now()));
+}
+
+/**
+ * One reminder. An overdue one shows "Done" and "Snooze 1h" as words; others Mark done and Snooze icons plus a live
+ * countdown. `clamp` keeps the text to 2 lines with the full text on hover (the narrow Overview widget).
+ */
 export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp }: Omit<ListProps, "due" | "upcoming"> & { r: Reminder; clamp?: boolean }) {
+  const overdue = isDueNow(r, now);
   return (
-    <li data-reminder={r.id} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
+    <li data-reminder={r.id} data-overdue={overdue || undefined} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className={clamp ? "line-clamp-2 text-sm break-words" : "text-sm break-words"} title={clamp ? r.text : undefined}>{r.text}</p>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><DueChip r={r} now={now} /><ScopeChip r={r} /></div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><DueChip r={r} now={now} />{!overdue && <Countdown due={r.due} />}<ScopeChip r={r} /></div>
+        {overdue && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <Button size="xs" variant="outline" aria-label={`Mark done: ${r.text}`} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />Done</Button>
+            <Button size="xs" variant="outline" aria-label={`Snooze 1 hour: ${r.text}`} disabled={busy} onClick={() => snoozeHour(r, onSnooze)}><AlarmClock aria-hidden />Snooze 1h</Button>
+          </div>
+        )}
       </div>
-      <Button size="icon-sm" variant="ghost" aria-label={`Mark done: ${r.text}`} title="Mark done" disabled={busy} className="max-sm:size-11" onClick={() => onDone(r)}><Check aria-hidden /></Button>
+      {!overdue && <Button size="icon-sm" variant="ghost" aria-label={`Mark done: ${r.text}`} title="Mark done" disabled={busy} className="max-sm:size-11" onClick={() => onDone(r)}><Check aria-hidden /></Button>}
       <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}
-        trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`Snooze: ${r.text}`} title="Snooze" disabled={busy} className="max-sm:size-11" {...t}><AlarmClock aria-hidden /></Button>} />
+        trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`Snooze: ${r.text}`} title="Snooze until…" disabled={busy} className="max-sm:size-11" {...t}><AlarmClock aria-hidden /></Button>} />
     </li>
   );
 }
 
-/** Open reminders: the due ones first, then upcoming; each with Mark done and Snooze. */
-export function RemindersFloatList(p: ListProps) {
-  if (!p.due.length && !p.upcoming.length) return <p className="px-1 text-sm text-muted-foreground">No open reminders.</p>;
-  const group = (title: string, rows: readonly Reminder[]) => rows.length > 0 && (
-    <section aria-label={title} className="flex flex-col gap-1">
-      <h3 className="px-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{title} · {rows.length}</h3>
+/** Open reminders: the due ones first, then upcoming, capped at SHOW_MORE_PANEL with "Show more"; empty teaches with examples. */
+export function RemindersFloatList(p: ListProps & { onExample: (text: string, when: string) => void }) {
+  const all = [...p.due, ...p.upcoming];
+  const { visible, left, more } = useShowMore(all, { initial: SHOW_MORE_PANEL });
+  if (!all.length) return <RemindersEmpty onExample={p.onExample} />;
+  const group = (title: string, rows: readonly Reminder[], count: number) => rows.length > 0 && (
+    <PanelSection title={title} count={count}>
       <ul className="flex flex-col">{rows.map((r) => <ReminderRow key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} />)}</ul>
-    </section>
+    </PanelSection>
   );
-  return <>{group("Due", p.due)}{group("Upcoming", p.upcoming)}</>;
+  return (
+    <>
+      {group("Due", visible.slice(0, p.due.length), p.due.length)}
+      {group("Upcoming", visible.slice(p.due.length), p.upcoming.length)}
+      <ShowMore left={left} onMore={more} />
+    </>
+  );
 }

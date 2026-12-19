@@ -1,6 +1,8 @@
 import { useState, type ComponentProps } from "react";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { ReminderAddForm, ReminderRow } from "@/components/reminders.float.list.tsx";
+import { RemindersEmpty } from "@/components/reminders.recent.tsx";
+import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -11,9 +13,6 @@ import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { BADGE_POLL_MS, remindersInOrder } from "@/lib/workspace.floats.ts";
-
-/** Upcoming reminders the widget lists below the due ones; the rest are one link away. */
-export const UPCOMING_SHOWN = 3;
 
 /** The header: "1 due · 3 upcoming"; a part with nothing in it is left out, nothing at all is "". */
 export function remindersMeta(due: number, upcoming: number): string {
@@ -40,19 +39,21 @@ interface ViewProps {
   busy: boolean;
   onDone: (r: Reminder) => void;
   onSnooze: (r: Reminder, at: string, label: string) => void;
+  /** An empty-state example was tapped: fill the add form with it. */
+  onExample: (text: string, when: string) => void;
 }
 
-/** The rows: every due reminder first, then the next UPCOMING_SHOWN, and a link to the rest. */
-export function RemindersView({ due, upcoming, now, busy, onDone, onSnooze }: ViewProps) {
-  if (!due.length && !upcoming.length) return <p className="px-1 text-xs text-muted-foreground">No reminders. Add one above.</p>;
-  const shown = [...due, ...upcoming.slice(0, UPCOMING_SHOWN)];
-  const more = upcoming.length - UPCOMING_SHOWN;
+/** The rows: due ones first, then upcoming, capped at SHOW_MORE_WIDGET with "Show more" and "See all"; empty teaches with examples. */
+export function RemindersView({ due, upcoming, now, busy, onDone, onSnooze, onExample }: ViewProps) {
+  const all = [...due, ...upcoming];
+  const { visible, left, more } = useShowMore(all, { initial: SHOW_MORE_WIDGET });
+  if (!all.length) return <RemindersEmpty onExample={onExample} />;
   return (
     <>
       <ul aria-label="Reminders" className="flex min-w-0 flex-col">
-        {shown.map((r) => <ReminderRow key={r.id} r={r} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} clamp />)}
+        {visible.map((r) => <ReminderRow key={r.id} r={r} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} clamp />)}
       </ul>
-      {more > 0 && <a href={hashHref("/reminders")} className="flex min-h-8 items-center px-1 text-xs text-muted-foreground underline max-sm:min-h-11">See {more} more on the Reminders page</a>}
+      <ShowMore left={left} onMore={more} seeAll={{ href: hashHref("/reminders"), label: "See all reminders" }} />
     </>
   );
 }
@@ -63,7 +64,8 @@ function RemindersBody({ state }: { state: RemindersState }) {
   const acts = useReminderActions(changed);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const add = async (text: string, at: string, telegram: boolean): Promise<boolean> => {
+  const [seed, setSeed] = useState({ key: 0, text: "", when: "" });
+  const add =async (text: string, at: string, telegram: boolean): Promise<boolean> => {
     setAdding(true); setAddError(null);
     try {
       await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
@@ -76,14 +78,15 @@ function RemindersBody({ state }: { state: RemindersState }) {
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ReminderAddForm onAdd={add} busy={adding} linked={linked} />
+      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} />
       {addError && <p role="alert" className="text-xs break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
         ? <p role="alert" className="text-xs break-words text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
         : list.loading && !list.data
           ? <p role="status" className="px-1 text-xs text-muted-foreground">Loading reminders…</p>
-          : <RemindersView due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)} />}
+          : <RemindersView due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
+              onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
       {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </div>
   );
