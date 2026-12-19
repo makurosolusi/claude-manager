@@ -230,6 +230,6 @@ describe("telegram history: verbs", () => {
     await expect(v.call("telegram.note", { key: KEY, text: "  " })).rejects.toThrow(/empty/);
     await expect(v.call("telegram.note", { key: KEY, text: "x".repeat(SEND_TEXT_MAX + 1) })).rejects.toThrow(/limit is 3500/);
     expect(await verbs({ linked: false }).call("telegram.note", { key: KEY, text: "hi" })).toEqual({ status: "not-linked" });
-    await expect(verbs({ push: false }).call("telegram.note", { key: KEY, text: "hi" })).rejects.toThrow(/queue is full/);
+    await expect(verbs({ push: false }).call("telegram.note", { key: KEY, text: "hi" })).rejects.toThrow(/queue has no room/);
   });
 });

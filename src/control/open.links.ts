@@ -20,6 +20,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
   "/reminders": { what: "Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
   "/contacts": { what: "Contacts: linked devices with their projects and managers, call a manager, read and post in conversations, invite, rename, block", command: "peers list" },
+  "/telegram": { what: "Telegram: the linked chat, what was sent to it and what came back", command: "telegram send" },
   "/messages": { what: "Messages: friends' messages that wait for review, forward, redirect, reject or block, message settings and the audit", command: "peers review" },
   "/remotes": { what: "Remotes: other machines with their dashboard one click away over a managed ssh tunnel, online status, reports to read and ack, add and remove", command: "remotes list" },
   "/nodes": { what: "Nodes: other machines that run managers, online status, reports to read and ack, attended or unattended, add and remove", command: "nodes list" },
