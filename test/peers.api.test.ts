@@ -181,6 +181,12 @@ describe("contacts", () => {
     expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).body).toMatchObject({ contact: { deviceId: otherId, state: "active" } });
     expect((await call(req("POST", "/api/peers/accept", { device: otherId }))).status).toBe(409);
     expect(getContact(mine.db, otherId)).toMatchObject({ state: "active", perms: { call: true, projects: ["app"] } });
+    for (const deny of ["secret", [1], [null]]) expect((await call(req("POST", "/api/peers/perms", { device: otherId, deny }))).status).toBe(400);
+    const denied = await call(req("POST", "/api/peers/perms", { device: otherId, deny: ["secret"] }));
+    expect(denied.body).toMatchObject({ contact: { perms: { projects: ["app"], deny: ["secret"] } } }); // the allow-list stays as stored
+    const many = Array.from({ length: 150 }, (_, i) => `p${i}`);
+    await call(req("POST", "/api/peers/perms", { device: otherId, deny: many }));
+    expect(getContact(mine.db, otherId)?.perms?.deny).toHaveLength(100); // capped like hide
   });
 
   test("block, unblock and unlink change the contact; a missing device is 400", async () => {

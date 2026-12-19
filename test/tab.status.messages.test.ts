@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import { arrivalNotice } from "../src/host/review.notice.ts";
 import { sleepingNow } from "../src/policy/policy.sleep.ts";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { tabState, tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
@@ -32,12 +33,37 @@ describe("sidebar", () => {
   });
 });
 
+describe("what an arrival sets off on the host", () => {
+  const on = { asleep: () => false, soundOn: () => true };
+  test("a waiting, unmuted message: Telegram and the sound", () => {
+    expect(arrivalNotice({ state: "waiting", muted: false }, on)).toEqual({ telegram: true, sound: true });
+  });
+  test("muted, or not waiting: nothing, and neither sleep nor config is read", () => {
+    const untouched = { asleep: () => { throw new Error("read"); }, soundOn: () => { throw new Error("read"); } };
+    expect(arrivalNotice({ state: "waiting", muted: true }, untouched)).toEqual({ telegram: false, sound: false });
+    for (const state of ["forwarded", "limited", "rejected"] as const) expect(arrivalNotice({ state, muted: false }, untouched)).toEqual({ telegram: false, sound: false });
+  });
+  test("asleep or sound off: Telegram only (the notifier holds it for the digest while asleep)", () => {
+    expect(arrivalNotice({ state: "waiting", muted: false }, { ...on, asleep: () => true })).toEqual({ telegram: true, sound: false });
+    expect(arrivalNotice({ state: "waiting", muted: false }, { ...on, soundOn: () => false })).toEqual({ telegram: true, sound: false });
+  });
+});
+
 describe("sleepingNow", () => {
-  const sleep = (until: string) => ({ sleep: { since: "2026-12-19T08:00:00Z", until, projectDir: "/work/shop", maxContinues: 3 } });
-  test("true before the sleep's end in any project, false after it or with no sleep", () => {
-    expect(sleepingNow(sleep("2026-12-19T12:00:00Z"), new Date(NOW))).toBe(true);
-    expect(sleepingNow(sleep("2026-12-19T09:00:00Z"), new Date(NOW))).toBe(false);
-    expect(sleepingNow({ sleep: undefined }, new Date(NOW))).toBe(false);
-    expect(sleepingNow(null, new Date(NOW))).toBe(false);
+  const LATER = "2026-12-19T12:00:00Z";
+  const at = new Date(NOW);
+  test("true before the end of the owner's sleep, false after it or with no sleep", () => {
+    expect(sleepingNow({ until: LATER }, at)).toBe(true); // an older build's sleep: the owner's, every session
+    expect(sleepingNow({ until: "2026-12-19T09:00:00Z" }, at)).toBe(false);
+    expect(sleepingNow(undefined, at)).toBe(false);
+    expect(sleepingNow(null, at)).toBe(false);
+  });
+
+  test("only the owner's sleep counts: a manager's sleep for its project's managers does not silence the owner", () => {
+    expect(sleepingNow({ until: LATER, scope: "managers", by: "manager:m1" }, at)).toBe(false);
+    expect(sleepingNow({ until: LATER, scope: "managers", by: "dashboard" }, at)).toBe(true);
+    expect(sleepingNow({ until: LATER, scope: "managers", by: "cli" }, at)).toBe(true);
+    expect(sleepingNow({ until: LATER, scope: "managers" }, at)).toBe(true);
+    expect(sleepingNow({ until: LATER, scope: "all", by: "cli" }, at)).toBe(true);
   });
 });

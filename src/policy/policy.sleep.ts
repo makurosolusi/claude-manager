@@ -135,9 +135,13 @@ const inSleepProject = (snap: PolicySnapshot, roots: string[]) =>
 export const asleepAt = (snap: PolicySnapshot, now: Date, roots: string[]): boolean =>
   inSleepProject(snap, roots) && now.getTime() < Date.parse(snap.sleep!.until);
 
-/** The owner sleeps now, whatever the project: for notices that belong to no project (a friend's message waiting for review). */
-export const sleepingNow = (snap: Pick<PolicySnapshot, "sleep"> | null | undefined, now: Date): boolean =>
-  !!snap?.sleep && now.getTime() < Date.parse(snap.sleep.until);
+/**
+ * The owner sleeps now, whatever the project: for notices that belong to no project (a friend's message waiting for review). Only a
+ * sleep that is the owner's counts: one covering every session, or one the owner started (`by` absent, "cli" or "dashboard"). A
+ * manager's sleep for its own project's managers does not silence the owner's notices.
+ */
+export const sleepingNow = (sleep: Pick<SleepConfig, "until" | "scope" | "by"> | null | undefined, now: Date): boolean =>
+  !!sleep && now.getTime() < Date.parse(sleep.until) && ((sleep.scope ?? "all") === "all" || !sleep.by?.startsWith("manager:"));
 
 /** What `applySleep` needs from `decide`: asleep or not, and the window end. */
 export interface SleepCtx { asleep: boolean; until: string }

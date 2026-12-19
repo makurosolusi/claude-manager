@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
-import { acceptDevice, deviceLine, setBlocked, setPerms, toggleProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
+import { acceptDevice, deviceLine, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
 
 // The detail of one linked device, in the side panel (a full-screen sheet on a phone): what it may do here, which of this
 // device's projects it shares, its managers with Call, and Block / Unlink. Its name and managers are its own text: plain text only.
@@ -52,7 +52,6 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
   const kind = c.trust === "mine" ? "Your device" : "Friend";
   const pending = c.state === "pending";
   const description = `#${c.tag} · ${pending ? `${kind} · waits for your Accept` : deviceLine(c, now)}${c.via ? ` · via ${c.via}` : ""}`;
-  const shared = c.perms.projects;
   return (
     <SidePanel open title={c.name} description={description} onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -76,7 +75,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
             <div className="flex flex-col">
               {myProjects.map((p) => hidden.includes(p)
                 ? <Toggle key={p} label={`${p} (hidden from everyone)`} checked={false} disabled />
-                : <Toggle key={p} label={p} checked={shared === null || shared.includes(p)} hint={manageHint} onChange={() => perm({ projects: toggleProject(c.perms, myProjects, p) })} />)}
+                : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
             </div>
           )}
         </Section>

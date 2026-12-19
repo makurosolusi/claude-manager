@@ -117,6 +117,24 @@ describe("a friend's message waiting for review", () => {
     expect(sent[0]!.text).toStartWith("While quiet hours were on:\n• [from outside, unverified]");
   });
 
+  test("an emoji at the cut is kept whole: the preview counts code points", () => {
+    const { n, sent } = setup();
+    n.onMessageWaiting(msg("m3", `${"a".repeat(198)}😀😀tail`));
+    expect(sent[0]!.text).toContain(`${"a".repeat(198)}😀… Review in Messages.`);
+    expect(sent[0]!.text).not.toContain("\ud83d…");
+  });
+
+  test("with the summary kind off the sleep digest still goes out, as a question notice", () => {
+    const { n, sent, state } = setup({ settings: { kinds: ["questions"] }, asleep: true });
+    n.onMessageWaiting(msg("m1"));
+    n.tick(() => null);
+    state.asleep = false;
+    n.tick(() => null);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "questions", urgent: true });
+    expect(sent[0]!.text).toStartWith("While you slept:\n• [from outside, unverified]");
+  });
+
   test("Telegram off or the questions kind off: nothing, now or in the digest", () => {
     for (const settings of [{ enabled: false }, { kinds: ["done" as const, "summary" as const] }]) {
       const { n, sent, state } = setup({ settings, asleep: true });

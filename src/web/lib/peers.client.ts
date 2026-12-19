@@ -19,7 +19,7 @@ export function shortCallAddress(m: Pick<PeerManager, "address" | "callAddress">
 }
 export interface PeerProject { project: string; managers: PeerManager[] }
 /** What a contact may do here, after the trust level's defaults: `projects` null means every project that is not hidden. */
-export interface PeerPerms { directory: boolean; call: boolean; projects: string[] | null }
+export interface PeerPerms { directory: boolean; call: boolean; projects: string[] | null; deny?: string[] }
 export interface PeerContact {
   deviceId: string; tag: string; name: string; trust: "mine" | "contact"; blocked: boolean; lastSeen: number | null; online: boolean; projects: PeerProject[];
   /** "pending": a friend who joined and waits for the owner's Accept. */ state: "active" | "pending";
@@ -75,12 +75,26 @@ export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 export const acceptDevice = (device: string) => post<unknown>("accept", { device });
 export const cancelInvite = (invite: string) => post<{ cancelled: string }>("cancel", { invite });
 /** One permission change; only the fields given are sent (the server keeps the rest). */
-export type PermsPatch = Partial<{ directory: boolean; call: boolean; projects: string[] }>;
+export type PermsPatch = Partial<{ directory: boolean; call: boolean; projects: string[]; deny: string[] }>;
 export const permsBody = (device: string, patch: PermsPatch) => ({ device, ...patch });
+/** True when the device may reach `project`: in its allow-list (null = every project) and not denied. */
+export const sharesProject = (p: PeerPerms, project: string): boolean =>
+  (p.projects === null || p.projects.includes(project)) && !(p.deny ?? []).includes(project);
 /** The shared-projects list after ticking or unticking `project`; `all` stands in for "every project" (perms.projects null). */
 export function toggleProject(p: PeerPerms, all: string[], project: string): string[] {
   const shared = p.projects ?? all;
   return shared.includes(project) ? shared.filter((x) => x !== project) : [...shared, project];
+}
+/**
+ * The change for ticking or unticking `project`. Unticking adds it to `deny`, so projects made later stay open; ticking takes it out
+ * of `deny` and, under an older allow-list, adds it there too.
+ */
+export function projectPatch(p: PeerPerms, project: string): PermsPatch {
+  const deny = p.deny ?? [];
+  if (sharesProject(p, project)) return { deny: [...deny, project] };
+  const patch: PermsPatch = { deny: deny.filter((x) => x !== project) };
+  if (p.projects !== null && !p.projects.includes(project)) patch.projects = [...p.projects, project];
+  return patch;
 }
 export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { perms: PeerPerms } }>("perms", permsBody(device, patch));
 

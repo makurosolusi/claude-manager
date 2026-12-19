@@ -30,8 +30,9 @@ const mine = { ...friend, trust: "mine" as const };
 
 describe("effective perms", () => {
   test("own devices and friends with no stored perms reach every project; stored grants and deny still limit", () => {
-    expect(effectivePerms(mine)).toEqual({ directory: true, call: true, projects: null });
-    expect(effectivePerms(friend)).toEqual({ directory: true, call: true, projects: null });
+    expect(effectivePerms(mine)).toEqual({ directory: true, call: true, projects: null, deny: [] });
+    expect(effectivePerms(friend)).toEqual({ directory: true, call: true, projects: null, deny: [] });
+    expect(effectivePerms({ ...friend, perms: { deny: ["secret"] } }).deny).toEqual(["secret"]);
     for (const what of ["dir", "call"] as const) {
       expect(mayReach(mine, "shop", what)).toBe(true);
       expect(mayReach(friend, "shop", what)).toBe(true);
@@ -197,9 +198,10 @@ describe("a friend by default: every project, messages wait for review", () => {
 describe("fail closed", () => {
   test("a damaged perms value gives a friend nothing: no directory, no call, no wake", async () => {
     expect(parsePerms(null)).toBeNull(); // nothing stored: the defaults
-    for (const bad of ["{bad", "[]", "7"]) {
+    // A known field of the wrong type is damage too, not "left out" (which would open every project).
+    for (const bad of ["{bad", "[]", "7", '{"deny":"secret"}', '{"projects":"a"}', '{"directory":"no"}', '{"call":1}', '{"deny":[1]}']) {
       expect(parsePerms(bad)).toEqual({ directory: false, call: false, projects: [] }); // damaged: nothing, never the open defaults
-      expect(mayReach({ ...friend, perms: parsePerms(bad) }, "shop", "call")).toBe(false);
+      for (const p of ["shop", "secret"]) for (const what of ["dir", "call"] as const) expect(mayReach({ ...friend, perms: parsePerms(bad) }, p, what)).toBe(false);
     }
     const s = await owner();
     s.A.dev.db.query("UPDATE contacts SET perms = ? WHERE device_id = ?").run('{"directory": true, "call": tr', s.idB.deviceId); // cut off mid-write

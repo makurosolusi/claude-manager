@@ -220,7 +220,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       // A friend's words: labelled unverified, one line, no buttons (it is answered on the Messages page); the outbox redacts it.
       if (!wanted("questions", null)) return;
       const words = m.text.replace(/\s+/g, " ").trim();
-      const preview = words.length <= MESSAGE_PREVIEW_MAX ? words : `${words.slice(0, MESSAGE_PREVIEW_MAX - 1)}…`;
+      const chars = Array.from(words); // code points: an emoji is never cut in half
+      const preview = chars.length <= MESSAGE_PREVIEW_MAX ? words : `${chars.slice(0, MESSAGE_PREVIEW_MAX - 1).join("")}…`;
       const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview} Review in Messages.`;
       if (d.sleeping?.()) {
         heldAsleep = true;
@@ -236,7 +237,10 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       if (wasQuiet && !quiet && (held.length || heldDropped)) {
         const more = heldDropped ? `\n• and ${heldDropped} more` : "";
         const head = heldAsleep ? "While you slept:" : "While quiet hours were on:";
-        send("summary", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
+        // Every held item passed its own kind's check, so the owner wants it: with the summary kind off the digest goes as a question
+        // notice instead of being dropped. Held items live in memory only: a host restart in quiet hours or sleep loses them (the
+        // Messages page and the dashboard still list what waits).
+        send(wanted("summary", null) ? "summary" : "questions", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
         held.length = 0;
         heldDropped = 0;
       }

@@ -27,8 +27,9 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers unblock <device>              (owner only) Let it write again.
   peers unlink <device>               (owner only) Remove the link on both sides (also declines a friend request).
   peers accept <device>               (owner only) Accept a friend who joined with your invite; until then their messages are dropped.
-  peers allow <device> [--directory] [--call] [--projects a,b]
-                                      (owner only) Let a friend see your managers (--directory), call them (--call), only for these projects.
+  peers allow <device> [--directory] [--call] [--projects a,b] [--deny a,b]
+                                      (owner only) Let a device see your managers (--directory), call them (--call), only for these projects;
+                                      --deny keeps these projects from it (replaces the list; "" clears it). Every project is open by default.
   peers cancel <id>                   (owner only) Cancel an open invite by its id (shown on the Contacts page).
   peers hide [project...]             (owner only) Linked devices cannot see, call or message these projects (none = show all).
   <device> is its id, the start of its id, or its name.
@@ -36,7 +37,7 @@ ${CHAT_USAGE}
 ${REVIEW_USAGE}
 Needs the feedback server at version 0.6.0 or newer; the address is the one feedback already uses.`;
 
-const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false }, directory: { type: "boolean", default: false }, call: { type: "boolean", default: false }, projects: { type: "string" } } as const;
+const OPTIONS = { json: { type: "boolean", default: false }, mine: { type: "boolean", default: false }, directory: { type: "boolean", default: false }, call: { type: "boolean", default: false }, projects: { type: "string" }, deny: { type: "string" } } as const;
 const OWNER_VERBS = new Set(["name", "invite", "join", "block", "unblock", "unlink", "post", "hide", "accept", "allow", "cancel"]);
 const VERBS = new Set(["whoami", "list", ...OWNER_VERBS, ...CHAT_VERBS, ...REVIEW_VERBS]);
 
@@ -92,18 +93,23 @@ async function run(args: string[]): Promise<number> {
       }
       if (verb === "accept") {
         const c = acceptDevice(db, one(positionals, verb, "<device>"));
-        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: their messages now arrive. \`peers allow ${showId(c.deviceId)}\` lets them see or call your managers.`), 0;
+        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: they see and may message your managers in every project you don't hide; each message waits for your review in Messages. \`peers allow ${showId(c.deviceId)} --deny a,b\` keeps projects from them.`), 0;
       }
       if (verb === "cancel") {
         cancelInvite(db, one(positionals, verb, "<invite>"));
         return out({ cancelled: positionals[0] }, "Invite cancelled: anyone who joins with it is unlinked."), 0;
       }
       if (verb === "allow") {
-        const grant: Perms = { ...(values.directory && { directory: true }), ...(values.call && { call: true }), ...(values.projects !== undefined && { projects: values.projects.split(",").map((p) => p.trim()).filter(Boolean) }) };
-        if (!Object.keys(grant).length) throw new CliError(`peers allow: give --directory, --call and/or --projects a,b\n${USAGE}`);
+        const list = (s: string) => s.split(",").map((p) => p.trim()).filter(Boolean);
+        const grant: Perms = {
+          ...(values.directory && { directory: true }), ...(values.call && { call: true }),
+          ...(values.projects !== undefined && { projects: list(values.projects) }), ...(values.deny !== undefined && { deny: list(values.deny) }),
+        };
+        if (!Object.keys(grant).length) throw new CliError(`peers allow: give --directory, --call, --projects a,b and/or --deny a,b\n${USAGE}`);
         const c = allowDevice(db, one(positionals, verb, "<device>"), grant);
         const e = effectivePerms(c);
-        return out({ contact: { deviceId: c.deviceId, name: c.name, perms: e } }, `${c.name} may now: directory ${e.directory ? "yes" : "no"}, call ${e.call ? "yes" : "no"}, projects ${e.projects ? e.projects.join(", ") || "none" : "all"}.`), 0;
+        const kept = e.deny.length ? `, except ${e.deny.join(", ")}` : "";
+        return out({ contact: { deviceId: c.deviceId, name: c.name, perms: e } }, `${c.name} may now: directory ${e.directory ? "yes" : "no"}, call ${e.call ? "yes" : "no"}, projects ${e.projects ? e.projects.join(", ") || "none" : "all"}${kept}.`), 0;
       }
       const act = verb === "block" ? blockDevice : verb === "unblock" ? unblockDevice : unlinkDevice;
       const r = await act(ctx, db, one(positionals, verb, "<device>"));

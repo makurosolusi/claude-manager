@@ -252,4 +252,14 @@ describe("hook sound", () => {
     expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn }))).toBe(0);
     expect(f.played).toEqual([]);
   });
+
+  test("with every hook sound off the hook stops at once, even when the host's message sound is on", async () => {
+    const f = fx();
+    const lines: string[] = [];
+    f.config({ soundConfirm: null, soundMessage: "system:Glass" });
+    // Bad stdin is never even read as JSON: the early return comes first, so nothing is warned or played.
+    expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn: (l) => void lines.push(l), stdin: async () => "not json {" }))).toBe(0);
+    expect(lines).toEqual([]);
+    expect(f.played).toEqual([]);
+  });
 });
