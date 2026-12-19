@@ -20,11 +20,14 @@ export const DOCK_CARDS_KEY = "cm-workspace-dock-cards";
 export const DOCK_ID = "chat-dock";
 /** DOM id of the overlay Work board. */
 export const WORK_BOARD_ID = "work-board";
-/** The Overview's widgets (the dock's cards), top to bottom: the registry a new widget joins. */
-export const DOCK_CARD_IDS = ["team", "running", "browser", "session", "work", "files", "threads", "contacts"] as const;
+/**
+ * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins.
+ * Work first (only it says what needs the owner), then what happens now, then reference, then the rare ones. A saved order wins.
+ */
+export const DOCK_CARD_IDS = ["work", "running", "browser", "team", "session", "files", "threads", "contacts"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
-export const DOCK_CARD_TITLES: Record<DockCardId, string> = { team: "Team", running: "Running", browser: "Browser", session: "Session", work: "Work", files: "Files", threads: "Manager chats", contacts: "Contacts" };
+export const DOCK_CARD_TITLES: Record<DockCardId, string> = { team: "Team", running: "Running", browser: "Browser", session: "This chat", work: "Work", files: "Images", threads: "Manager chats", contacts: "Contacts" };
 
 /** True when the chat area (px) is wide enough to put the dock beside the chat. */
 export const dockFits = (areaWidth: number) => areaWidth >= DOCK_MIN_AREA;

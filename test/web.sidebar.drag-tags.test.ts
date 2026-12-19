@@ -92,9 +92,9 @@ describe("activity panel card order", () => {
 
   test("default order without a saved one", () => withStorage(() => { expect(readOrder()).toEqual([...DOCK_CARD_IDS]); }));
   test("persists a moved order, then reset restores the default and drops the key", () => withStorage(() => {
-    const next = moveCard([...DOCK_CARD_IDS], "work", { before: "team" });
+    const next = moveCard([...DOCK_CARD_IDS], "team", { before: "work" });
     writeOrder(next);
-    expect(store.get(DOCK_ORDER_KEY)).toBe("work,team,running,browser,session,files,threads,contacts");
+    expect(store.get(DOCK_ORDER_KEY)).toBe("team,work,running,browser,session,files,threads,contacts");
     expect(readOrder()).toEqual(next);
     writeOrder([...DOCK_CARD_IDS]); // Reset order
     expect(store.has(DOCK_ORDER_KEY)).toBe(false);
@@ -108,9 +108,9 @@ describe("activity panel card order", () => {
   test("moveCard steps and drops before/after, clamped at the ends", () => {
     const o = [...DOCK_CARD_IDS];
     expect(moveCard(o, "running", -1)[0]).toBe("running");
-    expect(moveCard(o, "team", -1)).toEqual(o);
+    expect(moveCard(o, "work", -1)).toEqual(o);
     expect(moveCard(o, "contacts", 1)).toEqual(o);
-    expect(moveCard(o, "team", { after: "work" })).toEqual(["running", "browser", "session", "work", "team", "files", "threads", "contacts"]);
+    expect(moveCard(o, "team", { after: "files" })).toEqual(["work", "running", "browser", "session", "files", "team", "threads", "contacts"]);
     expect(isDefaultOrder(moveCard(o, "team", 1))).toBe(false);
   });
 });

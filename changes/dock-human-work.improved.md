@@ -1,0 +1,1 @@
+The Overview now starts with Work, which shows what needs you (tasks to check, stuck tasks, questions), what is in progress and how many come next, in plain words; Session is now "This chat" and Files is "Images". A widget order you saved stays; Reset to default applies the new one.

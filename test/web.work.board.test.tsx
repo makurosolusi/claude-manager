@@ -202,6 +202,13 @@ test("the panel lists Now, Tasks linked to the Tasks tab, Debt with its verify c
   expect(html).not.toContain("Checklist");
 });
 
+test("the board's Debt list reads each cleanup item as a labelled sentence", () => {
+  const debt: Board["debt"] = [{ kind: "unreleased", text: "177 unreleased changes" }, { kind: "unpushed", text: "2 commits on fix/x" }, { kind: "skipped", text: "2 skipped tests" }, { kind: "todo", text: "3 in src/a.ts" }, { kind: "question", text: "waits on you: Bash" }];
+  const html = renderToStaticMarkup(createElement(WorkBoard, { board: board({ debt }), loading: false, error: null, onClose: () => {} }));
+  for (const line of ["Not in a release yet: 177 unreleased changes", "Not pushed: 2 commits on fix/x", "Tests skipped: 2 skipped tests", "TODO notes added: 3 in src/a.ts", "Waiting for you: Bash"]) expect(html).toContain(line);
+  for (const old of ["Not released", "TODO left", "Skipped checks", "Waits on you"]) expect(html).not.toContain(old);
+});
+
 test("the panel says so when it is empty, loading or failed", () => {
   const html = (p: Parameters<typeof WorkBoard>[0]) => renderToStaticMarkup(createElement(WorkBoard, p));
   expect(html({ board: board(), loading: false, error: null, onClose: () => {} })).toContain("Nothing is running.");

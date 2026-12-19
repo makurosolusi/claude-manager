@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
 import type { Board, Debt, NowRow, Step, StepState } from "../../board/board.types.ts";
 import { WorkCard } from "@/components/work.card.tsx";
-import { DebtLine } from "@/components/work.card.debt.tsx";
+import { DebtLine, debtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -20,8 +20,10 @@ const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
 };
 /** Plain label of a debt kind. */
 export const DEBT_LABEL: Record<Debt["kind"], string> = {
-  unverified: "Unverified", unpushed: "Not pushed", unreleased: "Not released", skipped: "Skipped checks", todo: "TODO left", question: "Waits on you",
+  unverified: "Not checked yet", unpushed: "Not pushed", unreleased: "Not in a release yet", skipped: "Tests skipped", todo: "TODO notes added", question: "Waiting for you",
 };
+/** A board debt line as a sentence: its label, then its plain words ("Not in a release yet: 177 unreleased changes"). */
+const labelled = (d: Debt) => { const text = debtLine(d.text.replace(/^waits on you:\s*/i, "")); return text ? `${DEBT_LABEL[d.kind]}: ${text}` : DEBT_LABEL[d.kind]; };
 
 /** The Tasks tab, opened on one task (`?view=tasks&task=T-n`), keeping the open project and chat so Back returns to that chat. */
 export const useTaskHref = (): ((stepId: string) => string) => {
@@ -125,7 +127,7 @@ export function BoardBody({ board, loading, error, shells = [], onOpenShell, roo
             <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
           </div>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
-            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => <DebtLine key={i} debt={d} at={board.at} />)}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
+            <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>
             <Section title="Last card">{board.card ? <WorkCard card={board.card} /> : <p className="text-sm text-muted-foreground">No closing card yet.</p>}</Section>
           </div>
         </div>
