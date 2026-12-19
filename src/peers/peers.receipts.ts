@@ -35,8 +35,7 @@ export const mayMove = (from: DeliveryState | null, to: DeliveryState): boolean 
 const RECEIPTS_OUT = `CREATE TABLE IF NOT EXISTS receipts_out (
   from_device TEXT NOT NULL, msg_id TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (from_device, msg_id))`;
 /** What this device last told each sender about each of its messages (the receiver's side of `delivery`). */
-const ensureOut = (db: Database): void => void db.run(RECEIPTS_OUT);
-
+export const ensureReceiptsOut = (db: Database): void => void db.run(RECEIPTS_OUT);
 const deliveryState = (db: Database, msgId: string, device: string): DeliveryState | null =>
   (db.query("SELECT state FROM delivery WHERE msg_id = ? AND to_device = ?").get(msgId, device) as { state: DeliveryState } | null)?.state ?? null;
 
@@ -91,7 +90,7 @@ export function receiptFor(review: string | null, read: boolean): ReceiptState |
 
 /** The receipts this device owes, per sender device (active, unblocked contacts only), in batches of RECEIPT_BATCH. */
 export function dueReceipts(db: Database, me: string, now = Date.now()): Map<string, Receipt[][]> {
-  ensureOut(db);
+  ensureReceiptsOut(db);
   const rows = db.query(`SELECT m.from_device AS dev, m.id, m.read_at, rv.state AS review, o.state AS told FROM messages m
     JOIN contacts c ON c.device_id = m.from_device AND c.blocked = 0 AND c.state = 'active'
     LEFT JOIN review rv ON rv.from_device = m.from_device AND rv.msg_id = m.id
@@ -115,7 +114,7 @@ export function dueReceipts(db: Database, me: string, now = Date.now()): Map<str
 
 /** Remembers that `device` was told `items`, so the next round sends only what changed. */
 export function markTold(db: Database, device: string, items: readonly Receipt[], now = Date.now()): void {
-  ensureOut(db);
+  ensureReceiptsOut(db);
   const q = db.query("INSERT INTO receipts_out (from_device, msg_id, state, at) VALUES (?, ?, ?, ?) ON CONFLICT(from_device, msg_id) DO UPDATE SET state = excluded.state, at = excluded.at");
   db.transaction(() => { for (const r of items) q.run(device, r.id, r.s, now); })();
 }

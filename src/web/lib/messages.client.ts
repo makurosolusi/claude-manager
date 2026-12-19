@@ -1,5 +1,5 @@
 import { sendJson } from "./api.write.ts";
-import { fetchPeers, fetchThread, fetchThreads, PEERS_PATH, type PeersOverview } from "./peers.client.ts";
+import { fetchPeers, fetchThread, fetchThreads, PEERS_PATH, type PeerMessage, type PeersOverview } from "./peers.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
 // The Messages page's calls: the review queue of friends' messages (server: peers.api.review.ts). Everything here except the
@@ -16,7 +16,9 @@ export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: 
 export type SettingsPatch = Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays">> & { device?: string; manager?: string };
 export interface AuditEntry { seq: number; at: number; actor: string; action: string; device: string | null; thread: string | null; msg: string | null; detail: string | null }
 /** One waiting item with what the page shows next to it: the thread's title and the message text (null when not stored here). */
-export interface ReviewRow extends ReviewItem { title: string | null; text: string | null; /** When the thread's mute ends. */ mutedUntil?: number | null }
+/** The file a waiting message carries: name (the sender chose it), type and size as checked here. */
+export interface ReviewFile { name: string; type: string; size: number; sha256: string }
+export interface ReviewRow extends ReviewItem { title: string | null; text: string | null; file?: ReviewFile | null; /** When the thread's mute ends. */ mutedUntil?: number | null }
 export type ReviewAction = "forward" | "redirect" | "reject" | "reject-block";
 
 /** The days a message may wait, as the server checks them (peers.review.command.ts MAX_EXPIRY_DAYS). */
@@ -46,8 +48,11 @@ export async function loadReview(): Promise<{ rows: ReviewRow[]; settings: Messa
   const muted = new Map(list.threads.map((t) => [t.id, t.mutedUntil ?? null]));
   const ids = [...new Set(review.items.map((i) => i.threadId))].slice(0, TEXT_THREADS_MAX);
   const views = await Promise.all(ids.map((id) => fetchThread(id).catch(() => null)));
-  const texts = new Map(views.flatMap((v) => v?.messages.map((m) => [`${v.thread.id}:${m.id}`, m.text] as const) ?? []));
-  const rows = review.items.map((i) => ({ ...i, title: titles.get(i.threadId) ?? null, text: texts.get(`${i.threadId}:${i.msgId}`) ?? null, mutedUntil: muted.get(i.threadId) ?? null }));
+  const byId = new Map(views.flatMap((v) => (v?.messages as (PeerMessage & { file?: ReviewFile | null })[] | undefined)?.map((m) => [`${v!.thread.id}:${m.id}`, m] as const) ?? []));
+  const rows = review.items.map((i) => {
+    const m = byId.get(`${i.threadId}:${i.msgId}`);
+    return { ...i, title: titles.get(i.threadId) ?? null, text: m?.text ?? null, file: m?.file ?? null, mutedUntil: muted.get(i.threadId) ?? null };
+  });
   return { rows, settings: review.settings, overview };
 }
 

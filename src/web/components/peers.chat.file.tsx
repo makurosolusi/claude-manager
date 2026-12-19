@@ -1,18 +1,22 @@
-import { sendJson } from "@/lib/api.write.ts";
+import { useEffect, useState } from "react";
+import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { PEERS_PATH } from "@/lib/peers.client.ts";
 
 // Files in a conversation with another device (server: peers.files.ts checks every byte again). The owner attaches one small
-// png, jpg, txt, md or json file; a file from another device shows as plain text, or as an image only through a data URL that
-// passed the server's byte check and the check here. Nothing is ever rendered as HTML.
+// png, jpg, txt, md or json file. A thread lists only each file's reference; its bytes are fetched once, by hash, from
+// GET /api/peers/files/<sha256>: an image is shown through a blob URL after its type and first bytes are checked here too, a text
+// file only when the owner opens it, as plain text. Nothing is ever rendered as HTML.
 
 export const PEER_FILE_MAX = 32 * 1024;
 export const PEER_FILE_ACCEPT = ".png,.jpg,.jpeg,.txt,.md,.json";
 const EXT_RE = /\.(png|jpe?g|txt|md|json)$/i;
-const DATA_URL_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+const SHA_RE = /^[0-9a-f]{64}$/;
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47];
+const JPEG_SIG = [0xff, 0xd8, 0xff];
 
 export interface PeerFileUpload { name: string; b64: string }
-/** A file in a thread as the server shows it to the owner. */
-export interface PeerFileView { name: string; type: string; size: number; image?: string; text?: string; missing?: boolean }
+/** A file in a thread as the server lists it: a reference, no bytes. */
+export interface PeerFileView { name: string; type: string; size: number; sha256: string }
 
 /** Reads a picked file for sending; throws with the reason when it is too big or not an allowed kind (the server checks the content). */
 export async function readPeerFile(f: Pick<File, "name" | "size" | "arrayBuffer">): Promise<PeerFileUpload> {
@@ -24,24 +28,69 @@ export async function readPeerFile(f: Pick<File, "name" | "size" | "arrayBuffer"
   return { name: f.name, b64: btoa(bin) };
 }
 
-/** The image source only when it is a png or jpeg data URL and nothing else; null otherwise. */
-export const safeImageSrc = (s: unknown): string | null => (typeof s === "string" && DATA_URL_RE.test(s) ? s : null);
+/** True when the bytes really are a png or jpeg, as `type` says; the only way a peer's file becomes an <img>. */
+export function isSafeImage(type: string, bytes: Uint8Array): boolean {
+  const sig = type === "image/png" ? PNG_SIG : type === "image/jpeg" ? JPEG_SIG : null;
+  return !!sig && bytes.length <= PEER_FILE_MAX && sig.every((v, i) => bytes[i] === v);
+}
 
 export const postWithFile = (thread: string, text: string, file?: PeerFileUpload) =>
   sendJson<{ id: string; notes: string[] }>("POST", `${PEERS_PATH}/post`, file ? { thread, text, file } : { thread, text }, "*");
 
-/** One file under a message: an image, a collapsed plain-text body, or a note that it is gone. */
-export function PeerFileBlock({ file }: { file: PeerFileView }) {
-  const src = safeImageSrc(file.image);
-  const head = `${file.name} · ${Math.max(1, Math.round(file.size / 1024))} KiB`;
-  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={file.name} className="max-h-60 max-w-full rounded-md border object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
-  if (typeof file.text === "string") {
-    return (
-      <details className="rounded-md border px-2 py-1 text-sm">
-        <summary className="cursor-pointer text-xs text-muted-foreground">{head}</summary>
-        <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{file.text}</pre>
-      </details>
-    );
-  }
-  return <p className="text-xs text-muted-foreground">{head} · {file.missing ? "no longer stored here" : "can't be shown"}</p>;
+/** A stored file's bytes and the type the server read from them. */
+export async function fetchPeerFile(sha: string): Promise<{ type: string; bytes: Uint8Array }> {
+  if (!SHA_RE.test(sha)) throw new Error("not a file hash");
+  const token = (getSession() ?? (await loadSession())).token;
+  const res = await fetch(`${PEERS_PATH}/files/${sha}`, { headers: token ? { "X-CM-Token": token } : {} });
+  if (!res.ok) throw new Error(res.status === 404 ? "no longer stored here" : `the dashboard answered ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > PEER_FILE_MAX) throw new Error("too large");
+  return { type: (res.headers.get("content-type") ?? "").split(";")[0]!.trim(), bytes };
 }
+
+const sizeText = (n: number) => `${Math.max(1, Math.round(n / 1024))} KiB`;
+
+/** An image file: fetched once, shown through a blob URL only after the check; the URL is revoked when it goes. */
+function PeerImage({ file, head }: { file: PeerFileView; head: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let alive = true;
+    fetchPeerFile(file.sha256).then((f) => {
+      if (!alive) return;
+      if (!isSafeImage(f.type, f.bytes) || f.type !== file.type) return setError("can't be shown");
+      url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.type }));
+      setSrc(url);
+    }, (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [file.sha256, file.type]);
+  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={file.name} className="max-h-60 max-w-full rounded-md border object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
+  return <p className="text-xs text-muted-foreground">{head}{error ? ` · ${error}` : ""}</p>;
+}
+
+/** A text file: its bytes are fetched only when the owner opens it, and shown as plain text. */
+function PeerText({ file, head }: { file: PeerFileView; head: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const open = () => {
+    if (text !== null) return;
+    fetchPeerFile(file.sha256).then((f) => setText(new TextDecoder().decode(f.bytes)), (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <details className="rounded-md border px-2 py-1 text-sm" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) open(); }}>
+      <summary className="cursor-pointer text-xs text-muted-foreground">{head}</summary>
+      {error ? <p className="text-xs text-tone-danger-fg">{error}</p> : <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{text ?? "Loading…"}</pre>}
+    </details>
+  );
+}
+
+/** One file under a message. */
+export function PeerFileBlock({ file }: { file: PeerFileView }) {
+  const head = `${file.name} · ${sizeText(file.size)}`;
+  if (file.type === "image/png" || file.type === "image/jpeg") return <PeerImage file={file} head={head} />;
+  return <PeerText file={file} head={head} />;
+}
+
+/** "plan.md · text/markdown · 3 KiB": what the owner sees of a file before letting a message through. */
+export const fileLine = (f: Pick<PeerFileView, "name" | "type" | "size">): string => `${f.name} · ${f.type} · ${sizeText(f.size)}`;

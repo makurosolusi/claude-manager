@@ -2,7 +2,9 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { callText, contactsText, findText, ownerSender, readText, sendText } from "./peers.chat.actions.ts";
 import { terminalSender } from "./peers.chat.ts";
-import { stateManagers } from "./peers.directory.ts";
+import { HOST_SESSION_ENV } from "../host/host.owned.ts";
+import type { LocalManager } from "./peers.chat.types.ts";
+import { managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
@@ -30,6 +32,17 @@ export const MANAGER_ONLY = new Set(["open", "send"]);
 const OPTIONS = { text: { type: "string" }, "no-refresh": { type: "boolean", default: false } } as const;
 const need = (v: string | undefined, what: string): string => v ?? (() => { throw new CliError(`peers: expected ${what}\n${CHAT_USAGE}`); })();
 
+/**
+ * The handle of the manager running `peers read`, so a message the owner redirected to it shows (the wake text points managers
+ * here). It comes from the session's environment, which a session could set to another manager's id: at worst it then reads a
+ * message the owner already let through to a manager of this same device. Every other gate (waiting, rejected, never queued) holds.
+ */
+export async function cliReader(ctx: PeersCtx, managers: readonly LocalManager[], env: Record<string, string | undefined> = process.env): Promise<string | undefined> {
+  const id = env[HOST_SESSION_ENV];
+  const m = id ? managers.find((x) => x.id === id) : undefined;
+  return m ? managerHandle((await ensureIdentity(ctxDir(ctx))).deviceId, m.label) : undefined;
+}
+
 /** Runs one chat verb; a relay that is down becomes a plain sentence. */
 export async function runChat(verb: string, args: string[], ctx: PeersCtx = {}): Promise<number> {
   if (MANAGER_ONLY.has(verb)) throw new CliError(`peers ${verb} is for managers and runs only as their tool (peer_${verb}): a command cannot tell which manager runs it. The owner writes with \`peers post\`.`, 1, "conflict");
@@ -43,7 +56,7 @@ export async function runChat(verb: string, args: string[], ctx: PeersCtx = {}):
     else if (verb === "find") out = await findText(ctx, db, managers, await asker(), positionals.join(" "), !values["no-refresh"]);
     else if (verb === "call") out = await callText(ctx, db, managers, await asker(), need(positionals.join(" ") || undefined, "<manager>"));
     else if (verb === "post") out = await sendText(ctx, db, await ownerSender(ctx), need(positionals[0], "<id>"), need(values.text, "--text"));
-    else out = await readText(ctx, db, positionals[0] ?? "");
+    else out = await readText(ctx, db, positionals[0] ?? "", await cliReader(ctx, managers));
     console.log(out);
     return 0;
   } catch (err) {

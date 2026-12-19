@@ -100,7 +100,7 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
 
 /** One round of host chat work: answers first (no model), then wakes. */
 export async function chatTick(ctx: ChatCtx, db: Database, now = Date.now()): Promise<void> {
-  pruneDaily(db, now);
+  pruneDaily(db, now, ctxDir(ctx));
   await answerWork(ctx, db);
   await wakeWork(ctx, db, now);
 }

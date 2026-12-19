@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { PEER_FILE_ACCEPT, PEER_FILE_MAX, PeerFileBlock, postWithFile, readPeerFile, type PeerFileUpload, type PeerFileView } from "@/components/peers.chat.file.tsx";
-import { fetchThread, openThread, type PeerManager, type PeerThreadView } from "@/lib/peers.client.ts";
+import { openThread, PEERS_PATH, type PeerManager, type PeerThreadView } from "@/lib/peers.client.ts";
+import { apiJson } from "@/lib/workspace.files.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 
 /** How often an open thread is read again while the tab is visible. */
@@ -17,7 +18,10 @@ export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review
 export const RECEIPT_HINT_AFTER_MS = 60_000;
 export const NEEDS_NEWER = "Needs 3.28+ on their side";
 /** The thread as the server sends it: each of the owner's messages carries its delivery (null for older ones). */
-type TickedView = Omit<PeerThreadView, "messages"> & { messages: (PeerThreadView["messages"][number] & { delivery?: DeliveryView | null; file?: PeerFileView | null })[] };
+type TickedView = Omit<PeerThreadView, "messages"> & { more?: boolean; messages: (PeerThreadView["messages"][number] & { delivery?: DeliveryView | null; file?: PeerFileView | null })[] };
+/** Messages one page of the thread view holds (server: peers.api.ts THREAD_PAGE); "Load older" asks for one more page. */
+export const THREAD_PAGE = 100;
+const fetchThreadPage = (id: string, limit: number) => apiJson<TickedView>("GET", `${PEERS_PATH}/threads/${encodeURIComponent(id)}?limit=${limit}`);
 
 /** The tick line under one of the owner's messages. A friend's message in review says so, never "delivered". */
 export function tickText(d: DeliveryView, age: number): string {
@@ -100,16 +104,19 @@ export function NewThread({ target, onOpened, onCancel }: { target: PeerManager;
 export function ThreadView({ id, onClose }: { id: string; onClose: () => void }) {
   const [view, setView] = useState<TickedView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [limit, setLimit] = useState(THREAD_PAGE);
   const end = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
     try {
-      setView(await fetchThread(id) as TickedView);
+      setView(await fetchThreadPage(id, limit));
       setError(null);
     } catch (e) {
       setError(couldnt("load this conversation", msg(e)));
     }
-  }, [id]);
-  useEffect(() => { setView(null); void load(); return startVisiblePoll(load, THREAD_POLL_MS); }, [load]);
+  }, [id, limit]);
+  useEffect(() => setLimit(THREAD_PAGE), [id]);
+  useEffect(() => { void load(); return startVisiblePoll(load, THREAD_POLL_MS); }, [load]);
+  useEffect(() => setView(null), [id]);
   const count = view?.messages.length ?? 0;
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [count]);
   return (
@@ -122,6 +129,7 @@ export function ThreadView({ id, onClose }: { id: string; onClose: () => void })
       {view?.thread.paused && <p className="text-sm text-tone-warning-fg">Paused: the managers talked 20 turns without you. Your next message resumes it.</p>}
       {view && (
         <ul className="flex max-h-96 flex-col gap-3 overflow-y-auto" aria-label="Messages">
+          {view.more && <li><Button variant="ghost" size="xs" onClick={() => setLimit((n) => n + THREAD_PAGE)}>Load older</Button></li>}
           {view.messages.length === 0 && <li className="text-sm text-muted-foreground">No messages yet.</li>}
           {view.messages.map((m) => (
             <li key={m.id} className={m.mine ? "text-foreground" : "text-foreground/90"}>

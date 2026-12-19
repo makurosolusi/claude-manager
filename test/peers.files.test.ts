@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RELAY_MESSAGE_MAX, sealedSize, TEXT_MAX } from "../src/peers/peers.chat.types.ts";
@@ -8,7 +8,7 @@ import { openPeersDb } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { composeMessage, openThread } from "../src/peers/peers.thread.ts";
 import {
-  attachment, attachmentNote, checkFile, cleanFileName, FILE_MAX, filePath, imageDataUrl, parseAttachment, readStoredFile, sha256Hex, sniff, storeFile,
+  attachment, attachmentNote, attachmentRef, checkFile, cleanFileName, FILE_MAX, filePath, parseAttachment, pruneFiles, readStoredFile, serveFile, sha256Hex, sniff, storeFile,
 } from "../src/peers/peers.files.ts";
 
 const dirs: string[] = [];
@@ -49,6 +49,8 @@ describe("checkFile: only small png, jpg, txt, md and json, judged by content", 
   test("names lose folders and control characters", () => {
     expect(cleanFileName("../../etc/passwd.txt")).toBe("passwd.txt");
     expect(cleanFileName("C:\\x\\a\nb.md")).toBe("a b.md");
+    expect(cleanFileName("invoice\u202Egnp.exe")).toBe("invoice gnp.exe"); // right-to-left override gone: it can't read as "exe.png"
+    expect(cleanFileName("a\u200B\u2066b\uFEFF.txt")).toBe("a b .txt");
     expect(sniff(PNG)).toBe("png");
   });
 });
@@ -68,6 +70,9 @@ describe("store under peers/files/<sha256>", () => {
     expect(readStoredFile({ ...ref, type: "image/jpeg" }, dir)).toBeNull();
     writeFileSync(path, text("<script>"));
     expect(readStoredFile(ref, dir)).toBeNull(); // changed on disk: no longer what the hash says
+    storeFile(PNG, dir); // a broken copy under the hash is replaced whole, not kept forever
+    expect(readStoredFile(ref, dir)).toEqual(PNG);
+    expect(readdirSync(join(dir, "peers", "files")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
   test("a peer's hash can't point outside the folder", () => {
@@ -108,10 +113,30 @@ describe("files from another device", () => {
     db.close();
   });
 
-  test("only real images become a data URL; text never does", () => {
-    expect(imageDataUrl("image/png", PNG)).toStartWith("data:image/png;base64,");
-    expect(imageDataUrl("image/png", JPG)).toBeNull();
-    expect(imageDataUrl("text/plain", text("hi"))).toBeNull();
+  test("served by hash only while the bytes match it, typed by content", () => {
+    const dir = tempDir();
+    const sha = storeFile(PNG, dir);
+    expect(serveFile(sha, dir)?.type).toBe("image/png");
+    expect(serveFile(storeFile(text("hi"), dir), dir)?.type).toBe("text/plain; charset=utf-8");
+    writeFileSync(filePath(sha, dir), JPG);
+    expect(serveFile(sha, dir)).toBeNull();
+    expect(serveFile("0".repeat(64), dir)).toBeNull();
+  });
+
+  test("the reference of a message's file is checked once, and a changed file part is checked again", () => {
+    const a = attachment("n.md", text("# hi"));
+    expect(attachmentRef(a)?.sha256).toBe(a.sha256);
+    expect(attachmentRef(a)?.sha256).toBe(a.sha256);
+    expect(attachmentRef({ ...a, b64: Buffer.from("# ho").toString("base64") })).toBeNull(); // same hash claimed, other bytes
+  });
+
+  test("pruneFiles keeps referenced hashes and drops the rest", () => {
+    const dir = tempDir();
+    const keep = storeFile(PNG, dir);
+    const drop = storeFile(JPG, dir);
+    expect(pruneFiles(new Set([keep]), dir)).toBe(1);
+    expect(existsSync(filePath(keep, dir))).toBe(true);
+    expect(existsSync(filePath(drop, dir))).toBe(false);
   });
 
   test("a manager is told a file exists, not what it holds", () => {

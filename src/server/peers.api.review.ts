@@ -37,9 +37,10 @@ function itemOf(r: ReviewRow, names: Map<string, string>) {
   return { id: reviewId(r), ...r, tag: r.fromDevice.slice(0, 4), name: names.get(r.fromDevice) ?? null };
 }
 
-export function reviewRead(db: Database, verb: string, url: URL): Response {
+/** `me` (this device's id) is needed by search only, to label each sender as this device knows it. */
+export function reviewRead(db: Database, verb: string, url: URL, me = ""): Response {
   if (verb === "message-settings") return Response.json(settingsView(db));
-  if (verb === "search") return Response.json({ untrusted: true, hits: searchMessages(db, url.searchParams.get("q") ?? "") });
+  if (verb === "search") return Response.json({ untrusted: true, hits: searchMessages(db, me, url.searchParams.get("q") ?? "") });
   if (verb === "audit") {
     const raw = url.searchParams.get("before");
     const before = raw === null ? undefined : Number(raw);

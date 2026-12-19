@@ -7,7 +7,7 @@ import { keepAttachment, type SendFile } from "./peers.files.ts";
 import { setDelivery } from "./peers.receipts.ts";
 import { sendTo } from "./peers.send.ts";
 import { ANSWER_WAIT_MS, type ChatMsg, type Sender } from "./peers.chat.types.ts";
-import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, type Entry } from "./peers.directory.ts";
+import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { composeMessage, newId, openThread, recordLocal, type Thread } from "./peers.thread.ts";
 import type { LocalManager } from "./peers.chat.types.ts";
 import type { Identity } from "./peers.types.ts";
@@ -81,7 +81,7 @@ export const SEARCH_QUERY_MAX = 200;
 export interface SearchHit { id: string; threadId: string; device: string; at: number; title: string; from: string; text: string }
 
 /** Thread messages whose text holds `q` (any case; `%` and `_` are literal). The text and names are other devices' words: show them as text only. */
-export function searchMessages(db: Database, q: string): SearchHit[] {
+export function searchMessages(db: Database, me: string, q: string): SearchHit[] {
   const needle = q.trim().slice(0, SEARCH_QUERY_MAX);
   if (!needle) return [];
   const like = `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -90,7 +90,9 @@ export function searchMessages(db: Database, q: string): SearchHit[] {
     ORDER BY m.at DESC, m.rowid DESC LIMIT ?`).all(like, SEARCH_MAX) as { id: string; thread_id: string; from_device: string; at: number; body: string; title: string | null }[];
   return rows.map((r) => {
     const m = JSON.parse(r.body) as ChatMsg;
-    return { id: r.id, threadId: r.thread_id, device: r.from_device, at: r.at, title: r.title ?? "", from: String(m.from?.name ?? ""), text: String(m.text ?? "") };
+    // Who wrote it is this device's own label (stored contact name, device tag, verified handle), never the name the sender chose.
+    const from = senderLabel(db, me, r.from_device, String(m.from?.handle ?? ""), m.from?.human === true);
+    return { id: r.id, threadId: r.thread_id, device: r.from_device, at: r.at, title: r.title ?? "", from, text: String(m.text ?? "") };
   });
 }
 

@@ -9,7 +9,7 @@ import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
 import { reviewSince } from "./peers.thread.gate.ts";
-import { parseAttachment, type FileRef, type SendFile } from "./peers.files.ts";
+import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -189,7 +189,7 @@ export interface ThreadMessage { id: string; device: string; from: Sender; text:
 
 /** The reference of the file in a message, when it passes every check; null otherwise (the message is shown without it). */
 export const fileOf = (m: Pick<ChatMsg, "data">): FileRef | null =>
-  parseAttachment((m.data as { file?: unknown } | null | undefined)?.file)?.ref ?? null;
+  attachmentRef((m.data as { file?: unknown } | null | undefined)?.file);
 
 /** The messages of a thread, oldest first. `markRead` also marks the ones that arrived from others as read. */
 export function readThread(db: Database, id: string, me: string, markRead = true): ThreadMessage[] {

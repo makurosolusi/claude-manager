@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { MuteControl } from "@/components/messages.mute.tsx";
+import { fileLine } from "@/components/peers.chat.file.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -42,6 +43,7 @@ export function ReviewItemRow({ row, now, managers, manageHint, busy, onAct, onM
       </div>
       {row.title !== null && <p className="text-sm font-medium break-words">{row.title}</p>}
       <p className="text-sm whitespace-pre-wrap break-words rounded-md bg-muted/40 px-2 py-1.5">{row.text ?? <span className="text-muted-foreground">{NO_TEXT}</span>}</p>
+      {row.file && <p className="text-xs text-muted-foreground break-all" aria-label="Attached file">Attached: {fileLine(row.file)} (not opened for the manager; it only learns the file exists)</p>}
       <div className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1" title={manageHint}>
         <Button size="sm" disabled={off} onClick={() => onAct("forward", row)}>Forward</Button>
         <Button size="sm" variant="outline" disabled={off || !choices.length} onClick={() => setPicking((p) => !p)} aria-expanded={picking}>Redirect…</Button>

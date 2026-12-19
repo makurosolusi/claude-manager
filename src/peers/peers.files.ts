@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { b64, unb64 } from "./peers.crypto.ts";
@@ -7,14 +7,13 @@ import { ensurePeersDir, peersDir } from "./peers.identity.ts";
 // Small files sent inside a chat message (inline, so the relay and its 64 KiB envelope stay as they are). Only png, jpg, txt, md
 // and json up to 32 KiB, and the content must be what the name says: a ".png" that is not a PNG is refused. Received files are
 // kept under <app dir>/peers/files/<sha256> (file 0600, folder 0700). Everything here came from another device: a manager is told
-// a file exists, never handed its bytes unasked, and nothing is ever rendered as HTML; an image is shown only as a data URL after
-// its bytes were checked.
+// a file exists, never handed its bytes unasked, and nothing is ever rendered as HTML; the owner's page fetches a file by its hash
+// (serveFile), typed by its bytes, and shows an image only through a blob URL after checking it again.
 
 export const FILE_MAX = 32 * 1024;
 export const FILE_NAME_MAX = 120;
 export type FileType = "image/png" | "image/jpeg" | "text/plain" | "text/markdown" | "application/json";
 export const TYPE_OF_EXT: Readonly<Record<string, FileType>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", txt: "text/plain", md: "text/markdown", json: "application/json" };
-const IMAGE_TYPES: readonly FileType[] = ["image/png", "image/jpeg"];
 const SHA_RE = /^[0-9a-f]{64}$/;
 
 /** A file as it travels in ChatMsg.data.file and as the store keeps it. */
@@ -44,9 +43,11 @@ export function sniff(bytes: Uint8Array): "png" | "jpeg" | "text" | null {
   return asText(bytes) === null ? null : "text";
 }
 
-/** One clean line for a file name: no folders, no control characters, at most FILE_NAME_MAX characters. */
+/** Control characters, and the bidi and zero-width marks that can make "gnp.exe" read as "exe.png". */
+const UNSAFE_NAME_CHARS = /[\x00-\x1f\x7f-\x9f؜​-‏‪-‮⁠-⁩﻿]/g;
+/** One clean line for a file name: no folders, no control or bidi characters, at most FILE_NAME_MAX characters. */
 export const cleanFileName = (name: string): string =>
-  (name.split(/[\\/]/).pop() ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(-FILE_NAME_MAX);
+  (name.split(/[\\/]/).pop() ?? "").replace(UNSAFE_NAME_CHARS, " ").replace(/\s+/g, " ").trim().slice(-FILE_NAME_MAX);
 
 /** Checks a file before it is sent or kept: size, an allowed extension, and content that matches it. */
 export function checkFile(rawName: string, bytes: Uint8Array): FileCheck {
@@ -87,7 +88,11 @@ export function storeFile(bytes: Uint8Array, dir = appDir()): string {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   chmodSync(folder, 0o700);
   const path = filePath(sha, dir);
-  if (!existsSync(path)) writeFileSync(path, bytes, { mode: 0o600 });
+  if (existsSync(path) && sha256Hex(new Uint8Array(readFileSync(path))) === sha) return sha;
+  // Written whole or not at all: a crash mid-write leaves only a temp file, never a broken one under the hash.
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, bytes, { mode: 0o600 });
+  renameSync(tmp, path);
   return sha;
 }
 
@@ -141,22 +146,47 @@ export function attachmentFromBody(raw: unknown): SendFile {
   return attachment(f.name, unb64(f.b64));
 }
 
-/** An image as a data URL for an <img>: only png or jpeg bytes that really are one. Never for text, never for anything else. */
-export function imageDataUrl(type: FileType, bytes: Uint8Array): string | null {
-  if (!IMAGE_TYPES.includes(type)) return null;
+/** What the owner's GET by hash answers with: the content type comes from the bytes, never from a name a peer chose. */
+export type ServedType = "image/png" | "image/jpeg" | "text/plain; charset=utf-8";
+/** A stored file for the owner's GET by hash: only while its bytes still match the hash, are at most FILE_MAX, and are a png, jpeg or text. */
+export function serveFile(sha: string, dir = appDir()): { bytes: Uint8Array; type: ServedType } | null {
+  const path = filePath(sha, dir);
+  if (!existsSync(path)) return null;
+  const bytes = new Uint8Array(readFileSync(path));
+  if (bytes.length > FILE_MAX || sha256Hex(bytes) !== sha) return null;
   const kind = sniff(bytes);
-  if ((type === "image/png" && kind !== "png") || (type === "image/jpeg" && kind !== "jpeg")) return null;
-  return `data:${type};base64,${b64(bytes)}`;
+  return kind === "png" ? { bytes, type: "image/png" } : kind === "jpeg" ? { bytes, type: "image/jpeg" } : kind === "text" ? { bytes, type: "text/plain; charset=utf-8" } : null;
 }
 
-/** A file as the owner's thread view shows it: an image as a checked data URL, a text file as plain text; null bytes when the stored copy is gone or changed. */
-export interface FileView { name: string; type: FileType; size: number; image?: string; text?: string; missing?: boolean }
-export function fileView(ref: FileRef, dir = appDir()): FileView {
-  const base = { name: ref.name, type: ref.type, size: ref.size };
-  const bytes = readStoredFile(ref, dir);
-  if (!bytes) return { ...base, missing: true };
-  const image = imageDataUrl(ref.type, bytes);
-  return image ? { ...base, image } : { ...base, text: new TextDecoder().decode(bytes) };
+/** Checked references, keyed by the whole file part: a thread re-read every few seconds decodes and sha256-checks each file once. */
+const REF_CACHE_MAX = 500;
+const refCache = new Map<string, FileRef | null>();
+/** parseAttachment's reference, remembered: the same file part is checked once per process (a fast hash of all of it is the key). */
+export function attachmentRef(raw: unknown): FileRef | null {
+  const f = raw as Partial<FileRef & { b64: string }> | null;
+  if (!f || typeof f !== "object" || typeof f.b64 !== "string") return null;
+  const key = `${String(f.sha256)}\0${String(f.name)}\0${String(f.type)}\0${Bun.hash(f.b64).toString(36)}`;
+  if (refCache.has(key)) return refCache.get(key)!;
+  const ref = parseAttachment(f)?.ref ?? null;
+  if (refCache.size >= REF_CACHE_MAX) refCache.delete(refCache.keys().next().value!);
+  refCache.set(key, ref);
+  return ref;
+}
+
+/**
+ * Deletes stored files no kept message points to any more (their messages were pruned or never stored); `keep` lists the hashes
+ * still referenced. Returns how many went.
+ */
+export function pruneFiles(keep: ReadonlySet<string>, dir = appDir()): number {
+  const folder = filesDir(dir);
+  if (!existsSync(folder)) return 0;
+  let n = 0;
+  for (const name of readdirSync(folder)) {
+    if (keep.has(name)) continue;
+    rmSync(join(folder, name), { force: true });
+    n++;
+  }
+  return n;
 }
 
 /** What a manager is told about a file in a message it is woken for: that it exists, not what it holds. */

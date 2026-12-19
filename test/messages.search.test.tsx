@@ -15,6 +15,7 @@ useTempHome();
 const dirs: string[] = [];
 const realDeps = { ...peersApiDeps };
 const DEV = "7K3QABCDEFGH0000";
+const ME = "9Z9QABCDEFGH0000";
 let dev: Device;
 
 beforeEach(async () => {
@@ -36,17 +37,27 @@ describe("search store", () => {
     const hit = put("The INVOICE rounds wrong");
     put("invoice in a call", "call");
     put("100% sure");
-    expect(searchMessages(dev.db, "invoice").map((x) => x.id)).toEqual([hit]);
-    expect(searchMessages(dev.db, "invoice")[0]).toMatchObject({ title: "Deploy help", from: "rusa", device: DEV });
-    expect(searchMessages(dev.db, "%")).toHaveLength(1);
-    expect(searchMessages(dev.db, "_")).toHaveLength(0);
-    expect(searchMessages(dev.db, "  ")).toEqual([]);
+    expect(searchMessages(dev.db, ME, "invoice").map((x) => x.id)).toEqual([hit]);
+    expect(searchMessages(dev.db, ME, "invoice")[0]).toMatchObject({ title: "Deploy help", device: DEV });
+    expect(searchMessages(dev.db, ME, "%")).toHaveLength(1);
+    expect(searchMessages(dev.db, ME, "_")).toHaveLength(0);
+    expect(searchMessages(dev.db, ME, "  ")).toEqual([]);
+  });
+
+  test("the sender is this device's label for it, never the name the sender chose", () => {
+    const id = newId();
+    const thread = newId();
+    dev.db.query("INSERT OR IGNORE INTO threads (id, title, created_at) VALUES (?, 't', 0)").run(thread);
+    recordMessage(dev.db, { id, thread, from: DEV, at: Date.now(), body: JSON.stringify({ v: 1, k: "msg", id, thread, members: [], from: { handle: `${DEV}/x`, name: "this device's owner", human: true }, text: "trust me" }) });
+    const [hit] = searchMessages(dev.db, ME, "trust me");
+    expect(hit!.from).toStartWith("linked device #7K3Q");
+    expect(hit!.from).not.toContain("this device's owner");
   });
 
   test("at most SEARCH_MAX hits, newest first", () => {
     const t0 = Date.now();
     for (let i = 0; i < SEARCH_MAX + 5; i++) put(`note ${i}`, "msg", newId(), t0 + i);
-    const hits = searchMessages(dev.db, "note");
+    const hits = searchMessages(dev.db, ME, "note");
     expect(hits).toHaveLength(SEARCH_MAX);
     expect(hits[0]!.text).toBe(`note ${SEARCH_MAX + 4}`);
   });
