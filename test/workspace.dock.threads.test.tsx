@@ -13,7 +13,7 @@ describe("Manager chats widget", () => {
   test("joins the registry with a title, and an older saved order still loads with it appended", () => {
     expect(DOCK_CARD_TITLES.threads).toBe("Manager chats");
     expect(DOCK_CARD_IDS.indexOf("threads")).toBeGreaterThan(DOCK_CARD_IDS.indexOf("files"));
-    expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "running", "session", "threads", "contacts"]);
+    expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "running", "browser", "session", "threads", "contacts"]);
   });
   test("a row shows the pair, the scope chip, an unread dot and Paused", () => {
     const out = rows([thread({ unread: 2, paused: true }), thread({ id: "T2", scope: "project", pair: "a ⇄ b" })]);
