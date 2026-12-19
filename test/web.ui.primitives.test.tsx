@@ -14,6 +14,7 @@ import { PageHeader, PageTabs } from "../src/web/components/page.header.tsx";
 import { SidePanel } from "../src/web/components/side.panel.tsx";
 import { StatusPill } from "../src/web/components/status.pill.tsx";
 import { Toast } from "../src/web/components/toaster.tsx";
+import { cn } from "../src/web/lib/cn.ts";
 import { botName, PRESENCE, presenceOf, personaFor } from "../src/web/lib/bot.persona.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { HOST_STATUS_WORDS, modelWords, TIER_WORDS } from "../src/web/lib/plain.words.ts";
@@ -250,6 +251,15 @@ describe("ShowMore", () => {
     expect([got!.visible.length, got!.left]).toEqual([20, 10]);
     html(<Probe initial={SHOW_MORE_WIDGET} />);
     expect([got!.visible.length, got!.left]).toEqual([5, 25]);
+  });
+});
+
+describe("cn knows the T-563 tokens", () => {
+  test("text-eyebrow is a size, not a colour; the new shadows override each other", () => {
+    expect(cn("text-eyebrow text-muted-foreground")).toBe("text-eyebrow text-muted-foreground");
+    expect(cn("text-ui text-eyebrow")).toBe("text-eyebrow");
+    expect(cn("shadow-lg shadow-floating")).toBe("shadow-floating");
+    expect(cn("shadow-raised shadow-overlay")).toBe("shadow-overlay");
   });
 });
 

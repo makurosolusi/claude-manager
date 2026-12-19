@@ -17,7 +17,6 @@ export interface PanelSectionProps {
   className?: string;
 }
 
-// Plain string, not cn(): tailwind-merge does not know text-eyebrow yet and would drop it as a colour clash.
 const EYEBROW = "flex min-w-0 items-center gap-1.5 text-eyebrow font-medium uppercase tracking-wide text-muted-foreground";
 
 function Heading({ title, count }: { title: string; count?: number }) {
