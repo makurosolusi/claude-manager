@@ -1,0 +1,1 @@
+**"catat" now saves to the brain and puts a copy in Notes.** When you say "catat", the manager keeps the note in its memory and also adds it to your Notes so you can look back and review it, and tells you both places with the Notes link.
