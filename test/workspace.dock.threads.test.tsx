@@ -17,7 +17,7 @@ describe("Manager chats widget", () => {
   });
   test("a row shows the pair, the scope chip, an unread dot and Paused", () => {
     const out = rows([thread({ unread: 2, paused: true }), thread({ id: "T2", scope: "project", pair: "a ⇄ b" })]);
-    expect(out).toContain("kambing ⇄ rusa@office");
+    expect(out).toContain("kambing and rusa on office");
     expect(out).toContain("Another computer");
     expect(out).toContain("Another project");
     expect(out).not.toContain("Cross-");

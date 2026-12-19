@@ -10,6 +10,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { leftTone } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtModel, fmtUsd } from "@/lib/format.ts";
+import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
@@ -123,6 +124,14 @@ export function RunningBody({ run: r }: { run: RunData }) {
 /** What the Cost row measures: the CLI's running `total_cost_usd` for this chat's Claude process, priced from tokens (not a bill). */
 const COST_TIP = "Estimated from token prices: the total for this chat since its Claude process started, workers included. Not your bill.";
 
+/** "claude-opus-4-7-20260101" → "Opus 4.7"; a model outside the known families keeps its short id. */
+export function modelName(model: string | undefined): string {
+  const family = model ? modelFamily(model) : "other";
+  if (!model || family === "other") return fmtModel(model);
+  const version = fmtModel(model).match(/(\d+)-(\d+)\s*$|(\d+)\s*$/);
+  return [FAMILY_LABEL[family], version ? (version[3] ?? `${version[1]}.${version[2]}`) : ""].filter(Boolean).join(" ");
+}
+
 /** What the Session card shows. */
 export interface SessionData { model?: string; usedPct: number | null; costUsd: number }
 
@@ -141,7 +150,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
   const row = "flex min-w-0 items-center justify-between gap-3";
   return (
     <dl className="flex flex-col gap-3 text-sm">
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate">{fmtModel(s.model)}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate">{modelName(s.model)}</dd></div>
       {left === null ? (
         <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className="text-muted-foreground" title={MEMORY_TIP}>not reported yet</dd></div>
       ) : (
