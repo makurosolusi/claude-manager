@@ -23,17 +23,17 @@ export function ThreadRows({ threads, openId, onOpen }: { threads: readonly Mana
   return (
     <ul aria-label="Manager chats" className="flex flex-col divide-y rounded-md border">
       {threads.map((t) => (
-        <li key={t.id}>
+        <li key={t.id} className="min-w-0">
           <button type="button" aria-expanded={openId === t.id} onClick={() => onOpen(t.id)}
-            className={cn("flex min-h-9 w-full flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
-            <span className="flex w-full items-center gap-1.5">
+            className={cn("flex min-h-9 w-full min-w-0 max-w-full flex-col items-start gap-0.5 overflow-hidden px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+            <span className="flex w-full min-w-0 items-center gap-1.5">
               {t.unread > 0 && <span role="img" aria-label={`${t.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
               <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair || t.title || "(no title)"}</span>
             </span>
-            <span className="flex flex-wrap gap-1 text-[11px] text-muted-foreground">
+            <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
               <span className="rounded-full border px-1.5">{scopeText(t)}</span>
               {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused (20 turns)</span>}
-              {t.pair && t.title && <span className="min-w-0 truncate">{t.title}</span>}
+              {t.pair && t.title && <span className="w-full min-w-0 truncate">{t.title}</span>}
             </span>
           </button>
         </li>
@@ -48,7 +48,7 @@ export function ThreadMessages({ view }: { view: PeerThreadView }) {
   return (
     <ol aria-label="Messages" className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
       {view.messages.map((m) => (
-        <li key={m.id} className="rounded-md bg-muted/40 px-2 py-1 text-xs">
+        <li key={m.id} className="min-w-0 rounded-md bg-muted/40 px-2 py-1 text-xs">
           <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
             {m.label === OWNER_LABEL ? <span className="rounded-full bg-primary px-1.5 text-primary-foreground">Owner</span> : <span className="min-w-0 truncate">{m.label}</span>}
           </span>

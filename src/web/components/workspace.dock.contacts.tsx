@@ -26,7 +26,7 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
   const all = c.projects.map((p) => p.project);
   const pending = c.state === "pending";
   return (
-    <li className="flex flex-col gap-1 px-2 py-1.5 text-xs">
+    <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span role="img" aria-label={c.online ? "Online" : "Offline"} className={cn("size-2 shrink-0 rounded-full", c.online ? "bg-tone-success-fg" : "bg-muted-foreground/40")} />
         <button type="button" aria-expanded={open} onClick={onToggleOpen} className={cn("min-h-9 min-w-0 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
@@ -41,10 +41,10 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
             onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Revoke" : "Allow"}</Button>
         )}
       </div>
-      <p className="text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{countsText(c)}</p>
+      <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{countsText(c)}</p>
       {open && !pending && (
-        <fieldset className="flex flex-col gap-0.5 border-t pt-1" disabled={busy}>
-          <legend className="text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
+        <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
+          <legend className="max-w-full break-words text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
           {all.length === 0 && <p className="text-[11px] text-muted-foreground">They have not shared a project yet.</p>}
           {all.map((p) => (
             <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
