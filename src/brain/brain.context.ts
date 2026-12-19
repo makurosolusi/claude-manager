@@ -56,7 +56,7 @@ export function taskWords(s: NoteScope): Set<string> {
 }
 
 /** Ids of every open task in the host's snapshot; null without one or when a list is cut short (a missing id then proves nothing). */
-function openTaskIds(): Set<string> | null {
+export function openTaskIds(): Set<string> | null {
   const snap = readOpenSnapshot();
   if (!snap) return null;
   const lists = [...Object.values(snap.managers), ...Object.values(snap.projects)];

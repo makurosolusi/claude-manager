@@ -7,7 +7,7 @@ import { approve, checkProposal, confirm, conflictsOf, expireCandidates, ownerWo
 import { freshLookup } from "./brain.provenance.ts";
 import { projectNotes, toNote } from "./brain.notes.project.ts";
 import { buildRefs } from "./brain.refs.ts";
-import { normalizeText } from "./brain.score.ts";
+import { byId, normalizeText, scoreOf } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
 import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
 import type { MemoryItem, MemoryScope, MemorySource, UsageMap } from "./brain.memory.types.ts";
@@ -39,17 +39,37 @@ function archivedNotes({ scope, key }: { scope?: MemoryScope; key?: string }): M
   return out.map((i) => ({ ...i, archived: true }));
 }
 
-/** Notes holding every word of `query` (case and punctuation ignored), the archive last; each live hit gets one use. */
-export async function searchNotes(query: string, o: { scope?: MemoryScope; key?: string }, now = new Date()): Promise<MemoryItem[]> {
+/** How many notes a search or list returns by default, and at most. */
+export const NOTES_LIMIT = 10;
+export const NOTES_LIMIT_MAX = 30;
+/** `limit` clamped to 1..NOTES_LIMIT_MAX; anything not a positive number is the default. */
+export const clampLimit = (limit: unknown): number => (typeof limit === "number" && limit >= 1 ? Math.min(Math.floor(limit), NOTES_LIMIT_MAX) : NOTES_LIMIT);
+
+/** The first `limit` of `notes`, live before archived, each group by score (pinned first) then id, and how many were left out. */
+export function rankNotes(notes: MemoryItem[], limit: unknown, now = Date.now()): { notes: MemoryItem[]; more: number } {
+  const n = clampLimit(limit);
+  const ranked = [...notes].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || scoreOf(b, now) - scoreOf(a, now) || byId(a, b));
+  return { notes: ranked.slice(0, n), more: Math.max(0, ranked.length - n) };
+}
+
+/**
+ * Notes holding every word of `query` (case and punctuation ignored), ranked (see `rankNotes`), at most `limit`
+ * (default NOTES_LIMIT, max NOTES_LIMIT_MAX); `more` = hits left out. Each live hit returned gets one use.
+ */
+export async function searchPage(query: string, o: { scope?: MemoryScope; key?: string; limit?: number }, now = new Date()): Promise<{ notes: MemoryItem[]; more: number }> {
   const words = normalizeText(query).split(" ").filter(Boolean);
   if (!words.length) throw new CliError("search needs at least one word");
-  const hits = [...listNotes(o), ...archivedNotes(o)].filter((n) => words.every((w) => normalizeText(n.text).includes(w)));
-  const live = hits.filter((n) => !n.archived);
+  const page = rankNotes([...listNotes(o), ...archivedNotes(o)].filter((n) => words.every((w) => normalizeText(n.text).includes(w))), o.limit, now.getTime());
+  const live = page.notes.filter((n) => !n.archived);
   const g = live.filter((n) => n.scope === "global").map((n) => n.id);
   const p = live.filter((n) => n.scope === "project").map((n) => n.id);
   if (live.length) await touchNotes(g, o.key && p.length ? { key: o.key, ids: p } : null, now.toISOString());
-  return hits;
+  return page;
 }
+
+/** `searchPage` without the count of hits left out. */
+export const searchNotes = async (query: string, o: { scope?: MemoryScope; key?: string; limit?: number }, now = new Date()): Promise<MemoryItem[]> =>
+  (await searchPage(query, o, now)).notes;
 
 /** The actor of a `by` ("manager:<id>" is an agent, anything else the owner's terminal, page or phone). */
 export const actorOfBy = (by: unknown): Actor => (typeof by === "string" && by.startsWith("manager:") ? (by as Actor) : "owner");

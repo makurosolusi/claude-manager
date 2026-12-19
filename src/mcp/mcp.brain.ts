@@ -1,5 +1,5 @@
-import { addNote, editNote, listNotes, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
-import { PROFILE_EVIDENCE_MAX, type MemoryScope } from "../brain/brain.memory.types.ts";
+import { addNote, clampLimit, editNote, listNotes, NOTES_LIMIT, NOTES_LIMIT_MAX, rankNotes, removeNote, searchPage, type Actor } from "../brain/brain.memory.ts";
+import { PROFILE_EVIDENCE_MAX, type MemoryItem, type MemoryScope } from "../brain/brain.memory.types.ts";
 import { splitRefArgs } from "../brain/brain.refs.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -15,7 +15,13 @@ export interface BrainToolDeps {
 
 const SCOPE = { enum: ["global", "project"], description: "global = every project; project = this one. Omit for both." };
 const ID = { type: "string", description: "note id: g<n> global, b<n> project" };
-const scopeArg = (v: unknown): MemoryScope | undefined => (v === "global" || v === "project" ? v : undefined);
+const LIMIT = { type: "integer", minimum: 1, maximum: NOTES_LIMIT_MAX, description: `how many notes to return (default ${NOTES_LIMIT})` };
+/** Only what a manager needs to read a note; "+N more" when the limit left some out. */
+const slim = ({ notes, more }: { notes: MemoryItem[]; more: number }) => ({
+  notes: notes.map((n) => ({ id: n.id, scope: n.scope, ...(n.section ? { section: n.section } : {}), text: n.text, ...(n.archived ? { archived: true } : {}) })),
+  ...(more ? { more: `+${more} more` } : {}),
+});
+const scopeArg =(v: unknown): MemoryScope | undefined => (v === "global" || v === "project" ? v : undefined);
 const idScope = (id: unknown): MemoryScope | null => (typeof id === "string" && /^[gb]\d+$/.test(id) ? (id.startsWith("g") ? "global" : "project") : null);
 
 /** Runs a store call; its error (bad text, unknown id, pinned rules) becomes the tool's error text. */
@@ -42,15 +48,15 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
   return [
     {
       name: "brain_list",
-      description: "List brain notes: rules for every project (global) and this project's notes, with id, pin, uses and source.",
-      inputSchema: { type: "object", properties: { scope: SCOPE } },
-      handler: (args) => guarded("brain_list", () => listNotes({ scope: scopeArg(args.scope), key: key() })),
+      description: `List brain notes, best first: rules for every project (global) and this project's notes as {id, scope, section, text}, plus how many more there are. Default ${NOTES_LIMIT}, max ${NOTES_LIMIT_MAX}.`,
+      inputSchema: { type: "object", properties: { scope: SCOPE, limit: LIMIT } },
+      handler: (args) => guarded("brain_list", () => slim(rankNotes(listNotes({ scope: scopeArg(args.scope), key: key() }), args.limit))),
     },
     {
       name: "brain_search",
-      description: "Search brain notes, the archive included, for notes holding every word. Use it before deciding something the brain may already cover.",
-      inputSchema: { type: "object", properties: { query: { type: "string" }, scope: SCOPE }, required: ["query"] },
-      handler: (args) => guarded("brain_search", () => searchNotes(String(args.query ?? ""), { scope: scopeArg(args.scope), key: key() })),
+      description: `Search brain notes, the archive included, for notes holding every word; best first as {id, scope, section, text, archived?}, plus how many more matched. Default ${NOTES_LIMIT}, max ${NOTES_LIMIT_MAX}. Use it before deciding something the brain may already cover.`,
+      inputSchema: { type: "object", properties: { query: { type: "string" }, scope: SCOPE, limit: LIMIT }, required: ["query"] },
+      handler: (args) => guarded("brain_search", async () => slim(await searchPage(String(args.query ?? ""), { scope: scopeArg(args.scope), key: key(), limit: clampLimit(args.limit) }))),
     },
     {
       name: "brain_add",
