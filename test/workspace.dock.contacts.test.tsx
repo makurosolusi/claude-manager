@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ContactRow, ContactRows, ContactsBody, countsText } from "../src/web/components/workspace.dock.contacts.tsx";
@@ -14,6 +14,11 @@ const contact = (over: Partial<PeerContact> = {}): PeerContact => ({
 });
 const rows = (contacts: PeerContact[], openId: string | null = null) =>
   renderToStaticMarkup(createElement(ContactRows, { contacts, busy: false, openId, onOpen: () => {}, onAct: () => {} }));
+
+const realFetch = globalThis.fetch;
+// The fetch stub below must not outlive its test: left in place, a later file in the same process gets a token for the
+// managers socket, the socket goes on to connect, and `location` (no DOM here) throws inside that test.
+afterEach(() => { globalThis.fetch = realFetch; });
 
 describe("Contacts widget", () => {
   test("has its title in the registry", () => {
