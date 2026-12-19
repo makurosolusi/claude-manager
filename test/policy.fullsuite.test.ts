@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { FULL_SUITE_REASON, FULL_SUITE_RULE, fullSuiteDeny } from "../src/policy/policy.fullsuite.ts";
+import { MAX_TEST_FILES, TEST_SCOPE_REASON, TEST_SCOPE_RULE } from "../src/policy/policy.testscope.ts";
 import type { HookInput, PolicyEnv } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -70,6 +71,77 @@ describe("full test suite", () => {
     expect(run("bun run test", true).rule).not.toBe(FULL_SUITE_RULE);
     write(join(ctx.project, "package.json"), "{not json");
     expect(run("npm test", true).rule).not.toBe(FULL_SUITE_RULE);
+  });
+
+  describe("broad runs (tests stay on the changed feature)", () => {
+    /** `n` test files under test/ named `<prefix>.<i>.test.ts`. */
+    const files = (prefix: string, n: number) => {
+      for (let i = 0; i < n; i++) write(join(ctx.project, "test", `${prefix}.${i}.test.ts`), "");
+    };
+    const BROAD = [
+      "bun test test", "bun test test/", "bun test ./test", "bun test .", "bun test ./", "bun test src", "bun test '**/*.test.ts'",
+      "bun test test/** --timeout 5000", "bun test ..", "bun scripts/test.shard.ts 1 3", "bun run scripts/test.shard.ts 2 3",
+      "echo x | bun test test", "cd sub && bun test .", "bun test --timeout 5000 ./test/",
+    ];
+
+    for (const worker of [false, true]) {
+      test(`${worker ? "a worker" : "the manager"}: a whole folder, a catch-all or the shard runner is denied with the scope message`, () => {
+        for (const command of BROAD) {
+          const r = run(command, worker);
+          expect([command, r.decision, r.rule, r.reason]).toEqual([command, "deny", TEST_SCOPE_RULE, TEST_SCOPE_REASON]);
+        }
+        expect(TEST_SCOPE_REASON).toContain("Name the test files of the feature you changed, or the bug's test");
+      });
+    }
+
+    test(`more than ${MAX_TEST_FILES} test files is denied; a narrow prefix or explicit files are allowed`, () => {
+      files("web.dock", 3);
+      files("policy.a", 40);
+      files("policy.b", 40);
+      const denied = ["bun test test/policy.", "bun test test/policy.*", "bun test policy -t foo", "bun test -t 'full suite'", "bun test test/policy.a test/policy.b"];
+      for (const command of denied) expect([command, run(command, true).rule]).toEqual([command, TEST_SCOPE_RULE]);
+      const allowed = [
+        "bun test test/web.dock", "bun test test/policy.a", "bun test test/policy.a.*", "bun test test/web.dock.0.test.ts test/policy.b.1.test.ts",
+        "bun test ./test/policy.a.1.test.ts --timeout 5000", "echo x | bun test test/policy.b.*",
+      ];
+      for (const command of allowed) expect([command, run(command, true).decision]).not.toEqual([command, "deny"]);
+    });
+
+    test("a brace list, variable or command substitution is broad in a repo past the cap, narrow in a small one", () => {
+      const unseen = ["bun test test/{a,b}.test.ts", "bun test $FILES", "bun test \"$(git diff --name-only)\"", "bun test `cat list.txt`"];
+      files("a", 3);
+      for (const command of unseen) expect([command, run(command, true).rule]).not.toEqual([command, TEST_SCOPE_RULE]);
+      files("b", MAX_TEST_FILES);
+      for (const command of unseen) expect([command, run(command, true).rule]).toEqual([command, TEST_SCOPE_RULE]);
+    });
+
+    test("explicit existing test files are allowed without counting the folder; a missing one is counted", () => {
+      files("big", MAX_TEST_FILES + 5);
+      expect(run(`bun test test/big.0.test.ts ${join(ctx.project, "test", "big.1.test.ts")}`, true).rule).not.toBe(TEST_SCOPE_RULE);
+      expect(run("bun test test/big.1.test.ts", true).rule).not.toBe(TEST_SCOPE_RULE);
+      expect(run("bun test big.1", true).rule).not.toBe(TEST_SCOPE_RULE); // a prefix, counted: matches big.1 and big.10-19
+      const many = Array.from({ length: MAX_TEST_FILES + 1 }, (_, i) => `test/big.${i}.test.ts`).join(" ");
+      expect(run(`bun test ${many}`, true).rule).toBe(TEST_SCOPE_RULE);
+    });
+
+    test(`exactly ${MAX_TEST_FILES} files is allowed`, () => {
+      files("x", MAX_TEST_FILES);
+      expect(run("bun test test/x.", true).rule).not.toBe(TEST_SCOPE_RULE);
+      files("y", 1);
+      expect(run("bun test test/x. test/y.", true).rule).toBe(TEST_SCOPE_RULE);
+    });
+
+    test("a test script is judged by what it runs; one with no `bun test` and no arguments is broad", () => {
+      pkg(ctx.project, "bun test test");
+      expect(run("bun run test", true).rule).toBe(TEST_SCOPE_RULE);
+      pkg(ctx.project, "vitest run");
+      for (const command of ["npm test", "bun run test", "pnpm test"]) expect([command, run(command, true).rule]).toEqual([command, TEST_SCOPE_RULE]);
+      expect(run("npm test -- src/a.test.ts", true).rule).not.toBe(TEST_SCOPE_RULE);
+    });
+
+    test("CI allows a broad run", () => {
+      for (const command of BROAD) expect(run(command, true, { CI: "1" }).rule).not.toBe(TEST_SCOPE_RULE);
+    });
   });
 
   // The rule alone: `decide`'s other guards have their own timing tests.

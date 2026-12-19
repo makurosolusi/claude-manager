@@ -1,5 +1,5 @@
 import { agentCli } from "./policy.cli.command.ts";
-import { inHostManager, isCmTool } from "./policy.agents.ts";
+import { briefScopeDeny, inHostManager, isCmTool } from "./policy.agents.ts";
 import { basename, dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { absDir, isSecretPath, nodePolicyFs } from "./policy.eval.paths.ts";
@@ -161,6 +161,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (conn) return conn;
   const full = fullSuiteDeny(input, row, fs, env); // the owner's rule: the full suite runs only in CI or on their order (test --full)
   if (full) return full;
+  const scope = briefScopeDeny(input, row); // the owner's rule: a testing brief names its scope (tests stay on the changed feature)
+  if (scope) return scope;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
   let caps: Capability[];
   try {
