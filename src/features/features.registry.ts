@@ -55,8 +55,10 @@ export const FEATURES: Feature[] = [
     line: () => "Cost, tokens: `claude-manager usage --since 7d`." },
   { id: "reminders", words: ["ingatkan", "pengingat", "reminder", "remind", "remind me"], commands: ["remind"], pages: ["/reminders"],
     line: () => "Reminders: `claude-manager remind add \"<text>\" --at \"tomorrow 9am\"`." },
-  { id: "brain", words: ["catatan", "catat", "brain", "notes", "note", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory", "/notes"],
-    line: () => "Notes: `claude-manager brain add \"<text>\" --section tasks`." },
+  { id: "notes", words: ["catat", "catatan", "tulis", "note", "notes"], commands: [], pages: ["/notes"],
+    line: () => "Notes (catat): `claude-manager app change notes.create --title \"<t>\"`." },
+  { id: "brain", words: ["brain", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory"],
+    line: () => "Brain: `claude-manager brain add \"<text>\"`." },
   { id: "secrets", words: ["password", "sandi", "kata sandi", "secret", "rahasia", "api key", "kunci"], commands: ["secret"], pages: [],
     line: () => "Secrets: the owner runs `secret set`; you `claude-manager secret exec <name> -- <cmd>`." },
   { id: "jobs", words: ["jadwal", "tiap pagi", "setiap hari", "otomatis", "jobs", "job", "schedule", "every morning", "cron"], commands: ["jobs"], pages: ["/jobs"],
@@ -74,7 +76,7 @@ export const FEATURES: Feature[] = [
   { id: "devices", words: ["hp", "phone", "ponsel", "pairing", "pasangkan", "device", "perangkat", "qr"], commands: ["devices"], pages: [],
     line: () => "Phone: `claude-manager devices pair`." },
   { id: "dashboard", words: ["dashboard", "dasbor", "buka halaman", "halaman", "alamat", "address", "url", "buka", "settings", "pengaturan"], commands: ["dashboard", "open"], pages: ["/settings"],
-    line: () => "Dashboard address: `claude-manager open --print`; a page: `claude-manager open <page> --print`." },
+    line: () => "Dashboard URL: `claude-manager open --print`." },
 ];
 
 const owner = "owner's own setup or maintenance, not something to offer";

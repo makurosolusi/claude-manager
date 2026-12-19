@@ -17,13 +17,21 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "571178929c158fd40860487aff12a721dcf8fdf31861e746f9843751f3ca857a"; // re-pinned when the manager prompt gained the measured-estimates rule (T-449)
+const MANAGER_MD_SHA = "e14c22e4784528e4ed79590016ae4ecb0fdbc96b3376a8b59c99fadf38bdadd3"; // re-pinned when the manager prompt gained the owner-words routing line: catat to Notes (T-454)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
     expect(readdirSync(agentsDir())).toHaveLength(11);
+  });
+
+  test("manager.md routes the owner's catat to Notes, ingatkan to a reminder, brain to the brain", async () => {
+    await run(await loadConfig());
+    const body = read("manager");
+    expect(body).toContain("go to his Notes (`claude-manager app change notes.create");
+    expect(body).toContain("to a reminder (`claude-manager remind add");
+    expect(body).toContain("open_link page notes");
   });
 
   test("manager.md tells the manager to re-check live state before asking the owner", async () => {
