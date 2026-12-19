@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronDown, Pause, Play, Send, Timer, Zap } from "lucide-react";
+import { isRepeating } from "@/components/repeat.chip.tsx";
+import { ChevronDown, Pause, Play, Repeat, Send, Timer, Zap } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -83,6 +84,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
           <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
+            {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />Repeating reminder</span>}
             {run && <LastRun run={run} now={now} />}
             <span>Next: <time dateTime={j.nextDueAt} className="tabular-nums">{active ? countdown(j.nextDueAt, now) : "—"}</time></span>
           </div>

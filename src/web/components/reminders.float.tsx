@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Bell } from "lucide-react";
 import { ReminderAddForm, RemindersFloatList } from "@/components/reminders.float.list.tsx";
 import { EarlierToday } from "@/components/reminders.recent.tsx";
+import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
@@ -44,20 +45,23 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   const tg = useTelegram(tick).data;
   const linked = tg?.status ? !!tg.status.owner : undefined;
   const { due, upcoming } = remindersInOrder(list.data?.items ?? [], now);
-  const add = async (text: string, at: string, telegram: boolean): Promise<boolean> => {
-    setAdding(true); setAddError(null);
+  const rep = useRepeatJob();
+  const [note, setNote] = useState<string | null>(null);
+  const add = async (text: string, at: string, telegram: boolean, repeat: Repeat): Promise<boolean> => {
+    setAdding(true); setAddError(null); setNote(null);
     try {
-      await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
+      if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
+      else setNote(await rep.create(repeat, text, at));
       changed();
       return true;
     } catch (e) {
-      setAddError(couldnt("add the reminder", e instanceof Error ? e.message : String(e)));
+      setAddError(couldnt(repeat === "once" ? "add the reminder" : "set up the repeating reminder", e instanceof Error ? e.message : String(e)));
       return false;
     } finally { setAdding(false); }
   };
   return (
     <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
-      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} />
+      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} />
       {addError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-sm break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
@@ -68,6 +72,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
               onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
       <EarlierToday tick={tick} />
       {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
+      {note && <Toast tone="success" placement="panel" onClose={() => setNote(null)}>{note}</Toast>}
       {acts.toast && <Toast tone="success" placement="panel" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </FloatPanel>
   );

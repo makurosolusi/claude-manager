@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { ReminderAddForm, ReminderRow } from "@/components/reminders.float.list.tsx";
 import { RemindersEmpty } from "@/components/reminders.recent.tsx";
+import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -65,20 +66,23 @@ function RemindersBody({ state }: { state: RemindersState }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [seed, setSeed] = useState({ key: 0, text: "", when: "" });
-  const add =async (text: string, at: string, telegram: boolean): Promise<boolean> => {
-    setAdding(true); setAddError(null);
+  const rep = useRepeatJob();
+  const [note, setNote] = useState<string | null>(null);
+  const add = async (text: string, at: string, telegram: boolean, repeat: Repeat): Promise<boolean> => {
+    setAdding(true); setAddError(null); setNote(null);
     try {
-      await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
+      if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
+      else setNote(await rep.create(repeat, text, at));
       changed();
       return true;
     } catch (e) {
-      setAddError(couldnt("add the reminder", e instanceof Error ? e.message : String(e)));
+      setAddError(couldnt(repeat === "once" ? "add the reminder" : "set up the repeating reminder", e instanceof Error ? e.message : String(e)));
       return false;
     } finally { setAdding(false); }
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} />
+      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} />
       {addError && <p role="alert" className="text-xs break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
@@ -87,6 +91,7 @@ function RemindersBody({ state }: { state: RemindersState }) {
           ? <p role="status" className="px-1 text-xs text-muted-foreground">Loading reminders…</p>
           : <RemindersView due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
               onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
+      {note && <Toast tone="success" onClose={() => setNote(null)}>{note}</Toast>}
       {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </div>
   );
