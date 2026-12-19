@@ -84,7 +84,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           <option value="">All agents</option>{agents.map((a) => <option key={a} value={a}>{a}</option>)}
         </Select>
       </div>
-      <ScrollFade className="-mx-1 px-1 py-0.5">
+      <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
         <div role="group" aria-label="Status" className="flex w-max gap-1.5">
           {TASK_STATUSES.map((s) => (
             <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
