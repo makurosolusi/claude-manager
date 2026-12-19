@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { Globe } from "lucide-react";
-import { Button } from "@/components/ui/button.tsx";
+import { Ellipsis, Globe, Square } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { Truncate } from "@/components/ui/truncate.tsx";
+import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -35,17 +39,37 @@ export const browserMeta = (count: number, cap?: number): string => (count <= 0 
 
 export { seenStarterText };
 
+/** Page shape before the first frame: a desktop page. */
+const DEFAULT_RATIO = "16 / 10";
+
+/**
+ * A row's thumbnail box: the page's shape up to a height cap, cropped from the top, so a phone-shaped page stays short;
+ * beside the text, and full width on top when the row (`@container/brow`) is under 22.5rem.
+ */
+const THUMB_BOX = "relative max-h-40 w-32 shrink-0 self-start overflow-hidden rounded-md border bg-muted @max-[22.5rem]/brow:max-h-[140px] @max-[22.5rem]/brow:w-full";
+
+/** The page's shape ("w / h") from the session's frames while `on`; a desktop shape until the first frame. */
+function usePageRatio(feed: BrowserFeed | null, id: string, on: boolean): string {
+  const [ratio, setRatio] = useState(DEFAULT_RATIO);
+  useEffect(() => {
+    if (!feed || !on) return;
+    return feed.on("frame", (f) => { if (f.id === id && f.w > 0 && f.h > 0) setRatio(`${f.w} / ${f.h}`); });
+  }, [feed, id, on]);
+  return ratio;
+}
+
 /** The thumbnail of an owned session: subscribes only while on screen. */
 function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session: BrowserSession; connected: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const visible = useOnScreen(ref);
+  const ratio = usePageRatio(feed, session.id, visible);
   useEffect(() => {
     if (!feed || !visible) return;
     feed.subscribe(session.id, "thumb");
     return () => feed.unsubscribe(session.id);
   }, [feed, session.id, visible]);
   return (
-    <div ref={ref} className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md border bg-muted max-sm:w-full">
+    <div ref={ref} style={{ aspectRatio: ratio }} className={THUMB_BOX}>
       <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={`Live view of ${cardPlace(session.url) || "the page"}`} placeholder={session.url ? "Waiting…" : "Blank"} />
     </div>
   );
@@ -61,9 +85,8 @@ export async function requestStop(id: string, name: string, send: typeof call = 
   }
 }
 
-/** Stop with an inline question; a refusal (409) shows its reason as the server wrote it. */
-function StopButton({ id, name, onStopped }: { id: string; name: string; onStopped: () => void }) {
-  const [asking, setAsking] = useState(false);
+/** The inline "Stop X?" question; a refusal (409) shows its reason as the server wrote it. */
+function StopConfirm({ id, name, onStopped, onCancel }: { id: string; name: string; onStopped: () => void; onCancel: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stop = async () => {
@@ -71,19 +94,15 @@ function StopButton({ id, name, onStopped }: { id: string; name: string; onStopp
     const failed = await requestStop(id, name);
     setBusy(false);
     setError(failed);
-    if (!failed) {
-      setAsking(false);
-      onStopped();
-    }
+    if (!failed) onStopped();
   };
-  if (!asking) return <Button size="sm" variant="outline" className={TARGET} aria-label={`Stop ${name}`} onClick={() => setAsking(true)}>Stop</Button>;
   return (
     <div className="flex w-full flex-col gap-1.5">
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span>Stop {name}?</span>
+        <span className="min-w-0 break-words">Stop {name}?</span>
         <Button size="sm" variant="destructive" className={TARGET} disabled={busy} onClick={() => void stop()}>{error ? "Try again" : "Stop"}</Button>
-        <Button size="sm" variant="outline" className={TARGET} disabled={busy} onClick={() => { setAsking(false); setError(null); }}>Cancel</Button>
+        <Button size="sm" variant="outline" className={TARGET} disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   );
@@ -91,55 +110,103 @@ function StopButton({ id, name, onStopped }: { id: string; name: string; onStopp
 
 const watchHref = (id: string) => `#/browser?session=${encodeURIComponent(id)}`;
 
-/** A browser we started: live thumbnail, title and place, who started it, the task, the last step and elapsed time; Watch, Take over, Stop. */
+/** Text buttons: 32 px with a mouse, 44 px on touch (coarse pointer or a phone). */
+const TOUCH = "max-sm:min-h-11 pointer-coarse:min-h-11";
+const TOUCH_ICON = "max-sm:size-11 pointer-coarse:size-11";
+
+/** Stop as a square icon that turns to the danger tone on hover; it opens the inline question. */
+function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
+  return (
+    <Button size="icon-sm" variant="ghost" title="Stop" aria-label={`Stop ${name}`} onClick={onClick}
+      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TOUCH_ICON)}><Square aria-hidden /></Button>
+  );
+}
+
+/** First line of an owned row: "claude-manager · This computer (port 5981)" (the page title, then the site without its path). */
+export function ownedHead(s: Pick<BrowserSession, "title" | "url">): string {
+  const place = cardPlace(s.url).split("/")[0] ?? "";
+  const title = s.title?.trim();
+  return title && place ? `${title} · ${place}` : liveTitle(s);
+}
+
+/** Meta line of an owned row: "manager · QC batch 7 · 10:04 open" (who started it, the task, how long it is open). */
+export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number): string {
+  const who = startedByText(s).replace(/^Started by /, "");
+  return [who, s.startedBy === "owner" ? "" : s.owner.task?.trim(), `${elapsedText(now - s.createdAt)} open`].filter(Boolean).join(" · ");
+}
+
+/**
+ * A browser we started: a live thumbnail in the page's shape (height-capped), "title · place", "who · task · time open",
+ * the last step, then one row of actions: Watch, Take over and a Stop icon; when the text column is under 13rem,
+ * Take over and Stop move into a "More actions" menu instead of wrapping.
+ */
 export function OwnedRow({ session: s, feed, connected, now, onStopped }: { session: BrowserSession; feed: BrowserFeed | null; connected: boolean; now: number; onStopped: () => void }) {
   const name = browserName(s);
+  const [asking, setAsking] = useState(false);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
   return (
-    <li className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
-      <Thumb feed={feed} session={s} connected={connected} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-        <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-          <LiveDot label="Open" />
-          <span className="min-w-0 truncate" title={s.title || undefined}>{s.title?.trim() || cardPlace(s.url) || liveTitle(s)}</span>
-        </p>
-        <p className="truncate text-muted-foreground" title={s.url || undefined}>{cardPlace(s.url) || "about:blank"}</p>
-        <p className="truncate text-muted-foreground">{startedByText(s)}</p>
-        {s.startedBy !== "owner" && <p className="line-clamp-2 break-words">{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
-        {s.lastAction && <p className="truncate text-fg-subtle">Last: {lastStepText(s, now)}</p>}
-        <p className="text-muted-foreground tabular-nums">Open for {elapsedText(now - s.createdAt)}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={watchHref(s.id)} aria-label={`Watch ${name}`} className={cn("focus-ring inline-flex min-h-9 items-center rounded-md border px-3 hover:bg-accent/50", TARGET)}>Watch</a>
-          <Button size="sm" variant="secondary" className={TARGET} aria-label={`Take over ${name}`} onClick={takeOver}>Take over</Button>
-          <StopButton id={s.id} name={name} onStopped={onStopped} />
+    <li className="@container/brow min-w-0 p-2">
+      <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
+        <Thumb feed={feed} session={s} connected={connected} />
+        <div className="@container/act flex min-w-0 flex-1 flex-col gap-1 text-xs">
+          <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+            <LiveDot label="Open" />
+            <Truncate className="min-w-0 flex-1">{ownedHead(s)}</Truncate>
+          </p>
+          <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, now)}</Truncate>
+          {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{`Last: ${lastStepText(s, now)}`}</Truncate>}
+          {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
+            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+              <a href={watchHref(s.id)} aria-label={`Watch ${name}`} className={cn(buttonVariants({ size: "sm" }), "focus-ring", TOUCH)}>Watch</a>
+              <Button size="sm" variant="secondary" className={cn(TOUCH, "@max-[13rem]/act:hidden")} aria-label={`Take over ${name}`} onClick={takeOver}>Take over</Button>
+              <StopIcon name={name} onClick={() => setAsking(true)} className="@max-[13rem]/act:hidden" />
+              <span className="hidden @max-[13rem]/act:inline-flex">
+                <Popover label={`Actions for ${name}`} align="end"
+                  trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${name}`} className={TOUCH_ICON} {...t}><Ellipsis aria-hidden /></Button>}>
+                  <div role="menu" className="flex w-56 flex-col py-1">
+                    <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, takeOver)}>Take over</button>
+                    <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>Stop</button>
+                  </div>
+                </Popover>
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </li>
   );
 }
 
+/** Meta line of a detected row: "Started outside claude-manager · seen 1:00". */
+export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number): string => `${seenStartedText(b)} · seen ${elapsedText(now - b.firstSeen)}`;
+
 /**
- * A browser we only detected: a read-only live thumbnail with its page title and place when it has a debugging port,
- * else a sentence saying why there is none; its starter, Take over disabled; Stop may be refused.
+ * A browser we only detected, laid out like OwnedRow: a read-only live thumbnail (page-shaped, height-capped) when it has a
+ * debugging port, else a sentence saying why there is none; "title · place", "starter · seen time" (why it is never closed
+ * on hover); then Take over (disabled) and a Stop icon in one row. Stop may be refused.
  */
 export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
-  const starter = seenStarterText(b);
-  const name = `detected browser (${starter})`;
+  const name = `detected browser (${seenStarterText(b)})`;
   const ref = useRef<HTMLLIElement>(null);
   const page = useSeenWatch(feed, b, ref);
   const watchable = seenCanWatch(b);
+  const ratio = usePageRatio(feed, b.id, watchable);
+  const [asking, setAsking] = useState(false);
+  const meta = seenMeta(b, now);
   return (
-    <li ref={ref} className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
-      {watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md border bg-muted max-sm:w-full" />}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-        <p className="min-w-0 truncate text-sm font-medium" title={page.title || undefined}>{page.title || "Browser"}</p>
-        {page.url && <p className="min-w-0 truncate text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
-        <p className="min-w-0 truncate text-muted-foreground" title={starter}>{seenStartedText(b)}</p>
-        {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
-        <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={NOT_OURS}>Seen for {elapsedText(now - b.firstSeen)}<span className="sr-only">. {NOT_OURS}</span></p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" className={TARGET} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
-          <StopButton id={b.id} name={name} onStopped={onStopped} />
+    <li ref={ref} className="@container/brow min-w-0 p-2">
+      <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
+        {watchable && <div style={{ aspectRatio: ratio }} className={THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
+        <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : "Browser"}</Truncate>
+          <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${NOT_OURS}`}>{meta}<span className="sr-only">. {NOT_OURS}</span></p>
+          {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
+          {asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
+            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+              <Button size="sm" variant="secondary" className={TOUCH} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
+              <StopIcon name={name} onClick={() => setAsking(true)} />
+            </div>
+          )}
         </div>
       </div>
     </li>
