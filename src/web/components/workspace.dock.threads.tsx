@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
@@ -22,27 +25,31 @@ export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope =
 export const pairText = (pair: string): string =>
   pair.split(" ⇄ ").map((m) => { const at = m.indexOf("@"); return at > 0 ? `${m.slice(0, at)} on ${m.slice(at + 1)}` : m; }).join(" and ");
 
-/** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused. */
+/** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused; 5 at a time, then "See all" on Contacts. */
 export function ThreadRows({ threads, openId, onOpen }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void }) {
+  const { visible, left, more } = useShowMore(threads, { initial: SHOW_MORE_WIDGET });
   return (
-    <ul aria-label="Manager chats" className="flex flex-col divide-y rounded-md border">
-      {threads.map((t) => (
-        <li key={t.id} className="min-w-0">
-          <button type="button" aria-expanded={openId === t.id} onClick={() => onOpen(t.id)}
-            className={cn("flex min-h-9 w-full min-w-0 max-w-full flex-col items-start gap-0.5 overflow-hidden px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
-            <span className="flex w-full min-w-0 items-center gap-1.5">
-              {t.unread > 0 && <span role="img" aria-label={`${t.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
-              <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair ? pairText(t.pair) : t.title || "(no title)"}</span>
-            </span>
-            <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
-              <span className="rounded-full border px-1.5">{scopeText(t)}</span>
-              {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused after 20 messages</span>}
-              {t.pair && t.title && <span className="w-full min-w-0 truncate">{t.title}</span>}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul aria-label="Manager chats" className="flex flex-col divide-y rounded-md border">
+        {visible.map((t) => (
+          <li key={t.id} className="min-w-0">
+            <button type="button" aria-expanded={openId === t.id} onClick={() => onOpen(t.id)}
+              className={cn("flex min-h-9 w-full min-w-0 max-w-full flex-col items-start gap-0.5 overflow-hidden px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+              <span className="flex w-full min-w-0 items-center gap-1.5">
+                {t.unread > 0 && <span role="img" aria-label={`${t.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
+                <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair ? pairText(t.pair) : t.title || "(no title)"}</span>
+              </span>
+              <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
+                <span className="rounded-full border px-1.5">{scopeText(t)}</span>
+                {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused after 20 messages</span>}
+                {t.pair && t.title && <span className="w-full min-w-0 truncate">{t.title}</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {left > 0 && <ShowMore left={left} onMore={more} seeAll={{ href: "#/contacts" }} />}
+    </>
   );
 }
 
@@ -126,7 +133,10 @@ export function ThreadsBody({ dataVersion = 0 }: { dataVersion?: number }) {
         </a>
       )}
       {!threads && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
-      {threads?.length === 0 && <p className="text-xs text-muted-foreground">No manager chats yet. They appear when a manager writes to another one, or when you press Call on a manager in Contacts.</p>}
+      {threads?.length === 0 && (
+        <EmptyState size="compact" icon={MessagesSquare} title="No manager chats yet"
+          line="They appear when a manager writes to another one, or when you press Call on a manager in Contacts." action={{ label: "Open Contacts", href: "#/contacts" }} />
+      )}
       {threads && threads.length > 0 && <ThreadRows threads={threads} openId={openId} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />}
       {openId && <OpenThread id={openId} onPosted={() => void load()} />}
     </div>

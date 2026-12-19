@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { Globe } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
@@ -18,8 +23,9 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
 const SESSIONS = "/api/browser/sessions";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const TARGET = "max-sm:min-h-11";
+/** Why a detected browser is left alone: on hover of its "Seen for" line, not repeated on every row. */
+const NOT_OURS = "Not started here, so it is never closed automatically.";
 
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[]; /** Most browsers at once on the server (its memory sets it); absent from an older server. */ cap?: number }
@@ -93,14 +99,17 @@ export function OwnedRow({ session: s, feed, connected, now, onStopped }: { sess
     <li className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
       <Thumb feed={feed} session={s} connected={connected} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-        <p className="truncate text-sm font-medium" title={s.title || undefined}>{s.title?.trim() || cardPlace(s.url) || liveTitle(s)}</p>
+        <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+          <LiveDot label="Open" />
+          <span className="min-w-0 truncate" title={s.title || undefined}>{s.title?.trim() || cardPlace(s.url) || liveTitle(s)}</span>
+        </p>
         <p className="truncate text-muted-foreground" title={s.url || undefined}>{cardPlace(s.url) || "about:blank"}</p>
         <p className="truncate text-muted-foreground">{startedByText(s)}</p>
         {s.startedBy !== "owner" && <p className="line-clamp-2 break-words">{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
         {s.lastAction && <p className="truncate text-fg-subtle">Last: {lastStepText(s, now)}</p>}
         <p className="text-muted-foreground tabular-nums">Open for {elapsedText(now - s.createdAt)}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <a href={watchHref(s.id)} aria-label={`Watch ${name}`} className={cn("inline-flex min-h-9 items-center rounded-md border px-3 hover:bg-accent/50", TARGET, FOCUS)}>Watch</a>
+          <a href={watchHref(s.id)} aria-label={`Watch ${name}`} className={cn("focus-ring inline-flex min-h-9 items-center rounded-md border px-3 hover:bg-accent/50", TARGET)}>Watch</a>
           <Button size="sm" variant="secondary" className={TARGET} aria-label={`Take over ${name}`} onClick={takeOver}>Take over</Button>
           <StopButton id={s.id} name={name} onStopped={onStopped} />
         </div>
@@ -127,8 +136,7 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
         {page.url && <p className="min-w-0 truncate text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
         <p className="min-w-0 truncate text-muted-foreground" title={starter}>{seenStartedText(b)}</p>
         {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
-        <p className="min-w-0 break-words text-muted-foreground">Not started here, so it is never closed automatically.</p>
-        <p className="text-muted-foreground tabular-nums">Seen for {elapsedText(now - b.firstSeen)}</p>
+        <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={NOT_OURS}>Seen for {elapsedText(now - b.firstSeen)}<span className="sr-only">. {NOT_OURS}</span></p>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" className={TARGET} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
           <StopButton id={b.id} name={name} onStopped={onStopped} />
@@ -172,11 +180,13 @@ export function useBrowserList(dataVersion = 0) {
 }
 export type BrowserListState = ReturnType<typeof useBrowserList>;
 
-/** What the Browser card shows: every browser we started and every one we detected. */
-export function BrowserBody({ state: { list, error, seenError, reload, feed, connected } }: { state: BrowserListState }) {
+type BrowserRow = { owned: BrowserSession } | { seen: SeenView };
+
+/** What the Browser card shows: the browsers we started, then the ones we detected, 5 at a time with "See all" (`panel`: 20, no "See all"). */
+export function BrowserBody({ state: { list, error, seenError, reload, feed, connected }, panel = false }: { state: BrowserListState; panel?: boolean }) {
   const now = useNow(SECOND_TICK_MS);
-  const sessions = list?.sessions ?? [];
-  const seen = list?.seen ?? [];
+  const rows: BrowserRow[] = [...(list?.sessions ?? []).map((owned) => ({ owned })), ...(list?.seen ?? []).map((seen) => ({ seen }))];
+  const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   const again = () => void reload();
   return (
     <div className="flex flex-col gap-2">
@@ -186,13 +196,20 @@ export function BrowserBody({ state: { list, error, seenError, reload, feed, con
           {error}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={again}>Try again</Button>
         </div>
       )}
-      {!list && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
-      {list && sessions.length + seen.length === 0 && <p className="text-xs text-muted-foreground">No browsers open. When an agent opens one, it shows here.</p>}
-      {list && sessions.length + seen.length > 0 && (
-        <ul aria-label="Browsers" className="flex flex-col divide-y rounded-md border">
-          {sessions.map((s) => <OwnedRow key={s.id} session={s} feed={feed} connected={connected} now={now} onStopped={again} />)}
-          {seen.map((b) => <SeenRow key={b.id} seen={b} feed={feed} connected={connected} now={now} onStopped={again} />)}
-        </ul>
+      {!list && !error && <Skeleton label="Loading browsers" rows={3} className="p-0" />}
+      {list && rows.length === 0 && (
+        <EmptyState size="compact" icon={Globe} title="No browsers open" line="When an agent opens one, it shows here."
+          action={panel ? undefined : { label: "Open Browser page", href: "#/browser" }} />
+      )}
+      {rows.length > 0 && (
+        <>
+          <ul aria-label="Browsers" className="flex flex-col divide-y rounded-md border">
+            {visible.map((r) => ("owned" in r
+              ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} onStopped={again} />
+              : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}
+          </ul>
+          <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/browser" }} />
+        </>
       )}
     </div>
   );
@@ -206,5 +223,5 @@ export function BrowserCard(props: Omit<ComponentProps<typeof DockCard>, "title"
 
 /** The expanded layer: the same list, with its own reading. */
 export function BrowserPanel() {
-  return <BrowserBody state={useBrowserList()} />;
+  return <BrowserBody state={useBrowserList()} panel />;
 }
