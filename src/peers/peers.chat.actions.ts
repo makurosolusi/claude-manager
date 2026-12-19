@@ -89,7 +89,7 @@ export async function readText(ctx: PeersCtx, db: Database, threadId: string, vi
   const { messages: msgs, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
   const title = msgs.length ? t.title : managerTitle(db, me.deviceId, t.id, t.title, viewer);
   const head = `Thread ${t.id} ${show(title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
-  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file) : ""].filter(Boolean).join("\n"))}`;
+  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file, m.device !== me.deviceId) : ""].filter(Boolean).join("\n"))}`;
   const body = [...msgs.map(one), ...(held ? [heldLine(held)] : [])].join("\n");
   return `${head}\n${body || "(no messages)"}`;
 }

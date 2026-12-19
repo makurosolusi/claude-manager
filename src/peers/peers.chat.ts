@@ -68,9 +68,10 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
       delivery[dev] = await sendRaw(ctx, db, me, dev, msg);
       setDelivery(db, msg.id, dev, delivery[dev] === "sent" ? "sent" : "queued");
     } catch (err) {
-      if (!(err instanceof CliError)) throw err;
-      notes.push(`device ${dev}: ${err.message}`);
-      setDelivery(db, msg.id, dev, "failed", Date.now(), err.message);
+      // Any failure (a refusal, or an unusable stored key) marks the stored message failed for that device, with the reason.
+      const reason = err instanceof CliError ? err.message : `could not send: ${err instanceof Error ? err.message : String(err)}`;
+      notes.push(`device ${dev}: ${reason}`);
+      setDelivery(db, msg.id, dev, "failed", Date.now(), reason);
     }
   }
   return { id: msg.id, delivery, notes };

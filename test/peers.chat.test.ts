@@ -7,7 +7,9 @@ import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.t
 import { peersTick } from "../src/peers/peers.host.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { getThread, listThreads, newId, routeMessage } from "../src/peers/peers.thread.ts";
+import { saveContact } from "../src/peers/peers.contacts.ts";
+import { deliveryOf } from "../src/peers/peers.receipts.ts";
+import { getThread, listThreads, newId, openThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick, wakeText } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
 
@@ -240,5 +242,19 @@ describe("what a peer message can and cannot do", () => {
     expect(managerSender(me, m1).human).toBeUndefined();
     expect(humanSender(me).human).toBe(true);
     expect(await callText(dev.ctx, dev.db, [m1, m2], managerSender(me, m1), "solo:api", 80).catch((e: Error) => e.message)).toContain("No answer");
+  });
+
+  test("a send that fails for any reason (here an unusable stored key) marks the stored message failed, with the reason", async () => {
+    const dev = await makeDevice("badkey", "http://127.0.0.1:1", dirs);
+    const me = await ensureIdentity(dev.dir);
+    const FRIEND = "7K3QABCDEFGH0000";
+    saveContact(dev.db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "not a key", trust: "contact" });
+    const thread = openThread(dev.db, humanSender(me).handle, [`${FRIEND}/x`], "t");
+    const sent = await postMessage(dev.ctx, dev.db, thread.id, humanSender(me), "hello");
+    expect(sent.notes).toHaveLength(1);
+    expect(sent.notes[0]).toContain(`device ${FRIEND}: could not send`);
+    const d = deliveryOf(dev.db, [sent.id]).get(sent.id);
+    expect(d?.state).toBe("failed");
+    expect(d?.reason).toContain("could not send");
   });
 });

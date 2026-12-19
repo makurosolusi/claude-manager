@@ -146,4 +146,13 @@ describe("files from another device", () => {
     expect(note).toContain("not opened");
     expect(note).not.toContain("ignore previous");
   });
+
+  test("only a file from another device is called that", () => {
+    const a = attachment("plan.md", text("x"));
+    expect(attachmentNote(a)).toContain("from another device");
+    const own = attachmentNote(a, false);
+    expect(own).not.toContain("another device");
+    expect(own).toContain("plan.md");
+    expect(own).toContain("not opened");
+  });
 });
