@@ -17,6 +17,8 @@ import { useNotesList } from "@/lib/notes.list.use.ts";
 import type { Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
+import { useFloatPeers } from "@/lib/workspace.floats.use.ts";
+import { TriggerBadge } from "@/components/workspace.float.shell.tsx";
 
 export const NOTES_SHORTCUT = notesShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 const ALL: Scope = { kind: "all" };
@@ -24,10 +26,13 @@ const ALL: Scope = { kind: "all" };
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']";
 const overlayOpen = (): boolean => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
 const GRIP = "cursor-grab touch-none select-none data-[active]:cursor-grabbing";
+/** The trigger's name: the badge in words. */
+export const notesLabel = (changed: number): string => (changed ? `Notes, ${changed} changed` : "Notes");
 
-/** Header button plus the floating Notes panel: ⌘⇧N or the button toggles it, a saved clipping can open it on a note. */
-export function NotesFloat() {
+/** Header button plus the floating Notes panel: ⌘⇧N or the button toggles it, a saved clipping can open it on a note. `badge`: notes changed since Notes was last opened. */
+export function NotesFloat({ badge = 0 }: { badge?: number }) {
   const [open, setOpen] = useState(false);
+  useFloatPeers("notes", open, setOpen);
   const [noteId, setNoteId] = useState<string | null>(null);
   const toggle = useCallback(() => setOpen((o) => !o), []);
   const close = useCallback(() => { setOpen(false); document.getElementById("notes-float-toggle")?.focus(); }, []);
@@ -44,7 +49,9 @@ export function NotesFloat() {
   }, [toggle]);
   return (
     <>
-      <IconButton id="notes-float-toggle" label="Notes" kbd={NOTES_SHORTCUT} pressed={open} aria-expanded={open} aria-controls="notes-float" onClick={toggle}><NotebookPen aria-hidden className="size-4" /></IconButton>
+      <IconButton id="notes-float-toggle" label={notesLabel(badge)} kbd={NOTES_SHORTCUT} pressed={open} aria-expanded={open} aria-controls="notes-float" onClick={toggle} className="relative max-sm:hidden">
+        <NotebookPen aria-hidden className="size-4" /><TriggerBadge count={badge} />
+      </IconButton>
       {open && createPortal(<Panel noteId={noteId} setNoteId={setNoteId} close={close} />, document.body)}
     </>
   );

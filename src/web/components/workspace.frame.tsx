@@ -3,7 +3,7 @@ import { ChevronRight, Menu, Minimize2, PanelLeft, PanelRight, X } from "lucide-
 import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
-import { NotesFloat } from "@/components/notes.float.tsx";
+import { WorkspaceFloats } from "@/components/workspace.floats.tsx";
 import { PresencePill } from "@/components/presence.pill.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
@@ -117,7 +117,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
               {/* The app hides its top bar here, so the working menu (and ⌥⇧W) lives in this header. */}
               <PresencePill compact />
               <SleepToggle />
-              <NotesFloat />
+              <WorkspaceFloats />
               {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
               {panel && (
                 <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
