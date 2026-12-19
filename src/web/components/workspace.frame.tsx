@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
+import { ChatMenu, EditableTitle, FOCUS, HEADER_ACTIONS_SLOT_ID, HEADER_MENU_SLOT_ID, HeaderSlot, IconButton, MENU_ITEM, closeMenu } from "@/components/workspace.header.tsx";
 import { WorkspaceFloats } from "@/components/workspace.floats.tsx";
 import { PresencePill } from "@/components/presence.pill.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
@@ -26,7 +26,9 @@ const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
 /** One group of the header's right-hand icons; an empty group (no sleep state yet, read-only page) takes no room. */
 const GROUP = "flex items-center gap-1 empty:hidden";
 /** The thin line before a group, centered in the same gap the buttons keep. */
-const DIVIDED = "before:mr-1 before:h-5 before:w-px before:bg-border before:content-['']";
+/** A ⋯ menu item that stands in for a header icon on phones (the icon shows from sm up). */
+const PHONE_ITEM = `${MENU_ITEM} sm:hidden`;
+const DIVIDED ="before:mr-1 before:h-5 before:w-px before:bg-border before:content-['']";
 
 function useRailPref(): [boolean, () => void] {
   const [shown, setShown] = useState(() => { try { return localStorage.getItem(RAIL_KEY) !== "hidden"; } catch { return true; } });
@@ -133,13 +135,27 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
                 <SleepToggle />
               </div>
               <div role="group" aria-label="Layout" data-header-group="layout" className={cn(GROUP, DIVIDED)}>
-                {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
-                {panel && (
-                  <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
-                    <PanelRight aria-hidden className="size-4" />
-                  </IconButton>
+                {/* Below sm, Minimize and Files move into the ⋯ menu (PHONE_ITEM) so the phone row fits at 280 px. */}
+                <div className="contents max-sm:hidden">
+                  {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
+                  {panel && (
+                    <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+                      <PanelRight aria-hidden className="size-4" />
+                    </IconButton>
+                  )}
+                </div>
+                {(details || onRename || onDelete || minimize || panel) && (
+                  // With only the phone items, the menu has nothing to show from sm up.
+                  <div className={cn("contents", !(details || onRename || onDelete) && "sm:hidden")}>
+                    <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />
+                  </div>
                 )}
-                {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+                {(minimize || panel) && (
+                  <HeaderSlot target={HEADER_MENU_SLOT_ID}>
+                    {minimize && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, minimize)}><Minimize2 aria-hidden className="size-4 text-muted-foreground" />Minimize chat</button>}
+                    {panel && <button type="button" role="menuitem" className={PHONE_ITEM} onClick={(e) => closeMenu(e, panel.toggle)}><PanelRight aria-hidden className="size-4 text-muted-foreground" />{panel.open ? "Hide files" : "Show files"}</button>}
+                  </HeaderSlot>
+                )}
               </div>
             </div>
           </ScrollFade>
