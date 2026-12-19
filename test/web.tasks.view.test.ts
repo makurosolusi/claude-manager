@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_FILTERS, fmtMin, filtersOf, mergeFirstPage, mergeNotDetected, minVsEst, paramsOf, queryOf, readFilters, remoteHref, remoteRows, tabColumns, type RemoteSource } from "../src/web/lib/tasks.view.ts";
+import type { TaskFilters } from "../src/web/lib/tasks.view.ts";
 import { placeHref } from "../src/web/lib/tasks.route.ts";
+import { emptyActions } from "../src/web/components/tasks.view.tsx";
 import { REVIEW_STALE_MS } from "../src/tasks/tasks.types.ts";
 import type { TaskDigest } from "../src/tasks/tasks.types.ts";
 
@@ -70,6 +72,19 @@ test("tabs: an unknown tab falls back to All, Active reads open statuses only, D
   // The server filters documents: Docs asks for only them, every other tab for none.
   expect(queryOf({ ...DEFAULT_FILTERS, tab: "docs" }, "/p", 50).docs).toBe("only");
   for (const tab of ["needs", "active", "all"] as const) expect(queryOf({ ...DEFAULT_FILTERS, tab }, "/p", 50).docs).toBe("hide");
+});
+
+test("an empty filtered list offers Clear filters, then New task; unfiltered only New task", () => {
+  const seen: TaskFilters[] = [];
+  const onNew = () => {};
+  const f = { ...DEFAULT_FILTERS, tab: "all" as const, q: "x", statuses: ["review" as const], manager: "m1", agent: "ann" };
+  const a = emptyActions(f, (n) => seen.push(n), onNew);
+  expect([a.action?.label, a.secondary?.label]).toEqual(["Clear filters", "New task"]);
+  a.action!.onClick!();
+  expect(seen).toEqual([{ ...f, q: "", statuses: [], manager: "", agent: "" }]);
+  expect(emptyActions(DEFAULT_FILTERS, () => {}, onNew)).toEqual({ action: { label: "New task", onClick: onNew } });
+  expect(emptyActions(DEFAULT_FILTERS, () => {})).toEqual({ action: undefined });
+  expect(emptyActions(f, () => {}).secondary).toBeUndefined();
 });
 
 test("the tab survives a panel/full switch (it is one of the view's own URL params)", () => {

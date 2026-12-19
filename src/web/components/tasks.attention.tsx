@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { BellRing, CircleCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { BellRing } from "lucide-react";
+import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { reviewKey } from "@/lib/tasks.board.keys.ts";
@@ -113,43 +115,49 @@ interface Props {
   open: { id: number; title: string }[];
   /** Tasks in progress, for the empty state. */
   inProgress: number;
-  /** Cards shown; the rest sit behind "See all", which links to the Needs you tab. Absent: all. */
+  /** Cards shown; the rest sit behind "See all", which links to the Needs you tab. Absent: the panel cap, then "Show more". */
   limit?: number;
   allHref?: string;
+  /** Show nothing (but an Undo toast) when nothing needs the owner, so the list moves up. */
+  hideEmpty?: boolean;
   onChanged: () => void;
 }
 
 /** The "Needs you" strip: what needs the owner, most urgent first, each with one reason and one main action. */
-export function AttentionStrip({ signals, now, readOnly, href, open, inProgress, limit, allHref, onChanged }: Props) {
-  const [undo, setUndo] = useState<{ t: TaskListItem; error: string | null } | null>(null);
-  useEffect(() => {
-    if (!undo || undo.error) return;
-    const h = setTimeout(() => setUndo(null), UNDO_MS);
-    return () => clearTimeout(h);
-  }, [undo]);
+export function AttentionStrip({ signals, now, readOnly, href, open, inProgress, limit, allHref, hideEmpty, onChanged }: Props) {
+  // The Accept just made, offered for Undo in a toast; an Undo that failed shows its own error toast.
+  const [accepted, setAccepted] = useState<TaskListItem | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const closeAccepted = useCallback(() => setAccepted(null), []);
+  const closeError = useCallback(() => setUndoError(null), []);
   const undoAccept = async (t: TaskListItem) => {
-    try { await setStatus(t.id, "review", "done"); setUndo(null); onChanged(); } catch (e) { setUndo({ t, error: `Could not undo ${taskRef(t.id)}: ${whyFailed(e)}` }); }
+    try { await setStatus(t.id, "review", "done"); onChanged(); } catch (e) { setUndoError(`Could not undo ${taskRef(t.id)}: ${whyFailed(e)}`); }
   };
-  const shown = limit == null ? signals : signals.slice(0, limit);
+  const cap = useShowMore(signals);
+  const shown = limit == null ? cap.visible : signals.slice(0, limit);
+  const toasts = <>
+    {accepted && (
+      <Toast tone="success" onClose={closeAccepted} autoDismissMs={UNDO_MS} action={{ label: "Undo", onClick: () => void undoAccept(accepted) }}>
+        Accepted {taskRef(accepted.id)}.
+      </Toast>
+    )}
+    {undoError && <Toast tone="danger" onClose={closeError}>{undoError}</Toast>}
+  </>;
+  if (hideEmpty && signals.length === 0) return toasts;
   return (
     <section aria-label="Needs you" className="@container flex flex-col gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you <span className="text-muted-foreground tabular-nums">{signals.length}</span>
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {signals.length}</a>}
       </h2>
-      {undo && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-xs">
-          <CircleCheck aria-hidden className="size-4 text-tone-success-fg" />Accepted {taskRef(undo.t.id)}.
-          <Button size="sm" variant="outline" onClick={() => void undoAccept(undo.t)}>Undo</Button>
-          {undo.error && <span role="alert" className="text-tone-danger-fg">{undo.error}</span>}
-        </p>
-      )}
+      {toasts}
       {signals.length === 0
         ? <p className="text-xs text-muted-foreground">Nothing needs you{inProgress > 0 ? ` · ${inProgress} in progress` : ""}</p>
         : <ul className="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
             {shown.map((a) => a.kind === "inbox"
               ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
-              : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => setUndo({ t, error: null })} />)}
+              : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}
           </ul>}
+      {limit == null && <ShowMore left={cap.left} onMore={cap.more} />}
     </section>
   );
 }
