@@ -1,4 +1,7 @@
-import { useEffect, useId, useMemo, useRef, type Dispatch, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
+import { Toast } from "@/components/toaster.tsx";
+import { useSleep } from "@/lib/sleep.live.ts";
+import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
@@ -35,11 +38,14 @@ function Lead({ item }: { item: PaletteItem }) {
 
 const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
 
-function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
+function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Dispatch<PaletteAction>; notify: (t: VerbToast) => void }) {
   const id = useId();
   const { managers, sessions, team, failed } = usePaletteData(state.query);
   const actions = useMemo(paletteActions, []);
-  const items = useMemo(() => mergeItems(state.query, managers, sessions, team, actions), [state.query, managers, sessions, team, actions]);
+  const lists = useVerbLists(state.query);
+  const sleep = useSleep().state;
+  const verbs = useMemo(() => verbItems(state.query, { now: new Date(), ...lists, sleep, mac: isMac(), notify }), [state.query, lists, sleep, notify]);
+  const items = useMemo(() => mergeItems(state.query, managers, sessions, team, actions, verbs), [state.query, managers, sessions, team, actions, verbs]);
   const active = Math.min(state.active, items.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
   const optId = (i: number) => `${id}-opt-${i}`;
@@ -80,7 +86,10 @@ function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<Pal
                   className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover")}
                 >
                   <span className="flex min-w-0 items-center gap-2.5"><Lead item={item} /><span className="truncate">{item.label}</span></span>
-                  {item.hint && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.hint}</span>}
+                  <span className="flex min-w-0 shrink-0 items-center gap-2">
+                    {item.hint && <span className="max-w-32 min-w-0 truncate text-xs text-muted-foreground sm:max-w-48">{item.hint}</span>}
+                    {item.shortcut && <kbd aria-hidden className="shrink-0 rounded-sm border bg-muted px-1 font-mono text-[11px] text-muted-foreground max-sm:hidden">{item.shortcut}</kbd>}
+                  </span>
                 </div>
               ))}
             </div>
@@ -103,6 +112,8 @@ function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<Pal
 /** ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, managers, agents (by nickname), divisions and sessions in one fuzzy list. The body mounts only while open, so data loads on open. */
 export function CommandPalette({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [toast, setToast] = useState<VerbToast | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
   useEffect(() => {
     const on = (e: globalThis.KeyboardEvent) => { if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
     addEventListener("keydown", on);
@@ -115,6 +126,7 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
     else if (!state.open && d.open) d.close();
   }, [state.open]);
   return (
+    <>
     <dialog
       ref={ref}
       aria-label="Search"
@@ -122,7 +134,9 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
       onClick={(e) => { if (e.target === e.currentTarget) dispatch({ type: "close" }); }}
       className="m-auto mt-[12dvh] w-[min(36rem,calc(100vw-2rem))] overflow-hidden rounded-lg border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50"
     >
-      {state.open && <Body state={state} dispatch={dispatch} />}
+      {state.open && <Body state={state} dispatch={dispatch} notify={setToast} />}
     </dialog>
+    {toast && <Toast tone={toast.tone} onClose={closeToast}>{toast.text}</Toast>}
+    </>
   );
 }
