@@ -7,7 +7,7 @@ function Chip({ a, onRemove }: { a: Attachment; onRemove: (key: string) => void 
   return (
     <li className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background py-1 pr-1 pl-2 text-xs" data-status={a.status}>
       {a.preview && a.status !== "error"
-        ? <img src={a.preview} alt={`Preview of ${a.name}`} className="size-10 shrink-0 rounded-md object-cover" />
+        ? <img src={a.preview} alt="" className="size-10 shrink-0 rounded-md object-cover" />
         : <Icon aria-hidden className={a.status === "error" ? "size-4 shrink-0 text-destructive" : "size-4 shrink-0 text-muted-foreground"} />}
       <span className="flex min-w-0 flex-col">
         <span className="max-w-40 truncate font-medium">{a.name}</span>

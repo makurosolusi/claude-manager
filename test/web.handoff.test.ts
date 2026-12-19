@@ -10,7 +10,7 @@ import { TerminalCard } from "../src/web/components/handoff.card.tsx";
 import { SessionMenu } from "../src/web/components/manager.session.menu.tsx";
 import { RowMenu } from "../src/web/components/managers.row.menu.tsx";
 import { createHandoff, gateFor, REASON_APPROVALS, REASON_UNTRUSTED, REASON_WORKING, resumeCommand, stateOf, switchingPlaceholder, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
-import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
 
 // test-only fixtures
@@ -54,7 +54,7 @@ describe("wait then switch", () => {
   const setup = (run: () => Promise<unknown> | void = () => {}) => {
     const phases: Phase[] = [];
     const calls: string[] = [];
-    const h = createHandoff("chat", () => { calls.push("switch"); return run(); }, (p) => phases.push(p));
+    const h = createHandoff("chat", () => { calls.push("switch"); return run(); }, (p) => phases.push(p), whyOf);
     return { h, phases, calls };
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));

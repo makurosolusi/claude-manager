@@ -99,7 +99,8 @@ export function useAttachments(rootId: string | undefined) {
       if (why) { refused.push(why); continue; }
       const key = `a${++count.current}`;
       if (isImage(file)) images++;
-      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(isImage(file) ? { preview: URL.createObjectURL(file) } : {}) }]);
+      const preview = isImage(file) ? URL.createObjectURL(file) : undefined; // outside the updater: StrictMode runs updaters twice
+      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview } : {}) }]);
       uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress })).then(
         (r) => patch(key, { status: "done", progress: 100, ...r }),
         (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),

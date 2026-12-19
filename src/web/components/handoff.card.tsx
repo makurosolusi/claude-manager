@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleAlert, SquareTerminal } from "lucide-react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -26,18 +26,27 @@ const HELD_HINT = "Another claude process still holds this session. Copy it into
  */
 export function TerminalCard({ sessionId, session, note }: { sessionId: string; session: (Pick<OutsideSession, "status" | "workers"> & Partial<Pick<OutsideSession, "continueOptions">>) | undefined; note: string }) {
   const [asking, setAsking] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null); // the host's 409 reason
+  const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
-  const held = refused || (session?.continueOptions !== undefined && !session.continueOptions.includes("resume"));
+  const resumable = session?.continueOptions?.includes("resume");
+  const held = refused !== null || (session?.continueOptions !== undefined && !resumable);
+  // The poll says resume is allowed again (e.g. the session went quiet): drop the earlier refusal.
+  useEffect(() => { if (resumable) setRefused(null); }, [resumable]);
   const resume = async () => {
     try {
       await continueInWeb(sessionId, "resume");
     } catch (e) {
-      if (e instanceof ManagersApiError && e.status === 409) setRefused(true);
+      if (e instanceof ManagersApiError && e.status === 409) setRefused(e.serverMessage);
       throw e;
     }
   };
-  const fork = () => { setForkError(null); continueInWeb(sessionId, "fork").catch((e: unknown) => setForkError(whyOf(e))); };
+  const fork = () => {
+    if (forking) return;
+    setForking(true);
+    setForkError(null);
+    continueInWeb(sessionId, "fork").catch((e: unknown) => setForkError(whyOf(e))).finally(() => setForking(false));
+  };
   const { phase, gate, request, cancel } = useHandoff("chat", terminalHandoffState(session), resume);
   const switching = phase.name === "switching";
   const waiting = phase.name === "waiting";
@@ -48,7 +57,7 @@ export function TerminalCard({ sessionId, session, note }: { sessionId: string; 
     request();
   };
   const action = held ? (
-    <Button size="sm" variant="outline" onClick={fork} className="max-sm:min-h-11">{FORK_LABEL}</Button>
+    <Button size="sm" variant="outline" disabled={forking} onClick={fork} className="max-sm:min-h-11">{FORK_LABEL}</Button>
   ) : (
     <span title={blocked ?? undefined}>
       <Button size="sm" variant="outline" disabled={switching || blocked !== null} onClick={click} className="max-sm:min-h-11">
@@ -61,7 +70,7 @@ export function TerminalCard({ sessionId, session, note }: { sessionId: string; 
       <Strip tone="info" icon={SquareTerminal} action={action}>{note}</Strip>
       {blocked && <p className="px-1 text-xs text-muted-foreground">{blocked}</p>}
       {waiting && <p role="status" className="px-1 text-xs text-muted-foreground">{HANDOFF_WAITING}</p>}
-      {held && phase.name !== "error" && <p className="px-1 text-xs text-muted-foreground">{HELD_HINT}</p>}
+      {held && phase.name !== "error" && <p className="px-1 text-xs text-muted-foreground">{refused ?? HELD_HINT}</p>}
       {phase.name === "error" && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={cancel}>Dismiss</Button>}>Could not continue in the web: {phase.message}</Strip>}
       {forkError && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setForkError(null)}>Dismiss</Button>}>Could not copy to a new manager: {forkError}</Strip>}
       <ConfirmDialog open={asking} title={HANDOFF_WAIT_TITLE} body={HANDOFF_WAIT_BODY} confirmLabel={HANDOFF_WAIT_CONFIRM} onConfirm={() => { setAsking(false); request(); }} onCancel={() => setAsking(false)} />

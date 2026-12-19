@@ -10,7 +10,7 @@ describe("attachment chip preview", () => {
   test("an image with a preview shows the thumbnail with its alt text", () => {
     const out = html([chip({ preview: "blob:test-preview" })]);
     expect(out).toContain('src="blob:test-preview"');
-    expect(out).toContain('alt="Preview of image.png"');
+    expect(out).toContain('alt=""'); // the name sits next to it; a described thumbnail would be read twice
     expect(out).toContain("image.png");
     expect(out).toContain('aria-label="Remove image.png"');
   });

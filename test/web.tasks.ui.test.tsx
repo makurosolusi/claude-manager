@@ -135,6 +135,7 @@ test("the inbox folds to one line when 3+ messages wait, and stays open for 1", 
   const one = inboxHtml(1);
   expect(one).toContain("1 message to sort");
   expect(one).toMatch(/<details[^>]* open/);
+  expect(one).toContain('<section aria-label="Inbox">'); // the landmark survives the fold
 });
 
 test("the board keeps most of the viewport height whatever sits above it", () => {
