@@ -65,6 +65,14 @@ describe("GET /api/browser/ledger", () => {
     put("open", { session: "b-bbbb-2", agent: "tester", profile: "demo" }, T0 + 20_000);
   };
 
+  test("rows of the same millisecond come newest first by the order they were written", async () => {
+    put("open", {}, T0);
+    put("wait", {}, T0);
+    put("close", {}, T0);
+    const { rows } = await readLedger({});
+    expect(rows.map((r) => r.verb)).toEqual(["close", "wait", "open"]);
+  });
+
   test("is newest first and paginated with a total", async () => {
     seed();
     const first = await get("/api/browser/ledger?limit=3");
