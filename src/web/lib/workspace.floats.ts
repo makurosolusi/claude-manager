@@ -22,8 +22,26 @@ export const isAltShift = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "
   e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === `Key${letter.toUpperCase()}` || (!e.code && e.key.toLowerCase() === letter.toLowerCase()));
 export const altShiftLabel = (letter: string, mac: boolean): string => (mac ? `⌥⇧${letter}` : `Alt+Shift+${letter}`);
 
-/** "99+" past 99. */
-export const badgeText = (n: number): string => (n > 99 ? "99+" : String(n));
+/** Highest count a header badge spells out; past it the badge reads "9+" so it stays one small pill. */
+export const BADGE_CAP = 9;
+/** "9+" past BADGE_CAP. */
+export const badgeText = (n: number): string => (n > BADGE_CAP ? `${BADGE_CAP}+` : String(n));
+
+/** What a header trigger's badge shows: a count (amber when something needs the owner), a red "!" for a failed run, or nothing. */
+export type BadgeMark = { text: string; tone: "neutral" | "warning" | "danger" } | null;
+
+/** Notes: new or changed since last seen; nothing at 0 (there are many notes). */
+export const notesMark = (changed: number): BadgeMark => (changed > 0 ? { text: badgeText(changed), tone: "neutral" } : null);
+/** Reminders: every open one, amber when any is due. */
+export const remindersMark = (r: { open: number; due: number }): BadgeMark => (r.open > 0 ? { text: badgeText(r.open), tone: r.due > 0 ? "warning" : "neutral" } : null);
+/** Jobs: the running ones; with none running, a red "!" only when a run failed. */
+export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
+  j.running > 0 ? { text: badgeText(j.running), tone: "neutral" } : j.failed ? { text: "!", tone: "danger" } : null;
+
+/** The triggers' names and tooltips: the totals in words. */
+export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
+export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
+export const jobsWords = (j: { running: number; failed: boolean }): string => `Jobs: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
 
 /** When the owner last looked at a panel (ms); on first use it starts now, so old items are not all "new". */
 export function readSeen(key: string, now: number, store?: Pick<Storage, "getItem" | "setItem">): number {

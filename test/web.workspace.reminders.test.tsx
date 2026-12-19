@@ -63,16 +63,16 @@ describe("reminders list render", () => {
 });
 
 describe("trigger badges", () => {
-  test("a count shows, 99+ past 99, nothing at zero", () => {
+  test("a count shows, 9+ past 9, nothing at zero", () => {
     expect(renderToStaticMarkup(<TriggerBadge count={3} tone="warning" />)).toContain(">3<");
-    expect(badgeText(150)).toBe("99+");
+    expect(badgeText(150)).toBe("9+");
     expect(renderToStaticMarkup(<TriggerBadge count={0} />)).toBe("");
   });
   test("names carry the counts in words", () => {
     expect(remindersLabel(2)).toBe("Reminders, 2 due");
     expect(remindersLabel(0)).toBe("Reminders");
     expect(notesLabel(4)).toBe("Notes, 4 changed");
-    expect(panelsLabel({ notes: 1, due: 2, jobs: { running: 0, failed: true } })).toBe("Notes, reminders and jobs: 1 notes changed, 2 reminders due, a job run failed");
+    expect(panelsLabel({ notes: 1, due: 2, open: 3, jobs: { running: 0, failed: true } })).toBe("Notes: 1 new or changed; Reminders: 3 open, 2 due; Jobs: none running, last run failed");
   });
   test("notes badge counts notes changed after the last look", () => {
     const seen = Date.parse("2026-12-19T09:00:00Z");

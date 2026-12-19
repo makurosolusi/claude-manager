@@ -1,0 +1,1 @@
+**Tidier Workspace header icons.** The icons on the right of the [Workspace](#/workspace) header now sit in groups (status, your Notes/Reminders/Jobs, sleep, layout) with a thin line between them, are a little larger, and on phones the Panels button counts open reminders, new notes and running jobs.
