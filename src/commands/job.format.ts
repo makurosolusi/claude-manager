@@ -55,7 +55,27 @@ export function statusLabel(j: Job): string {
 }
 
 export const clip = (t: string, n = SHOW_CHARS) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
-const when = (iso?: string) => (iso ? iso.slice(0, 16).replace("T", " ") : "-");
+/** The zone a job's times are shown in: its schedule's, else this machine's. */
+export const jobTz = (j: Pick<Job, "schedule">): string => j.schedule?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** "2026-12-19 19:50" in `tz`; "-" without a time. A zone Intl does not know falls back to UTC, which the label then says. */
+export function localWhen(iso: string | undefined, tz: string): string {
+  if (!iso) return "-";
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso));
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+    return `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  }
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+/** A time with its zone label: "2026-12-19 19:50 Asia/Makassar". */
+const when = (iso: string | undefined, tz: string) => {
+  const t = localWhen(iso, tz);
+  return t === "-" || t.endsWith(" UTC") ? t : `${t} ${tz}`;
+};
 
 const NOTICE_BRIEF_CHARS = 120;
 
@@ -70,9 +90,11 @@ export function jobNotice(j: Job, kind: JobNotice): { title: string; body: strin
   };
 }
 
-export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${(j.type === "telegram" ? `telegram ${jobSubject(j)}` : j.agent).padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt)}`;
+export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${(j.type === "telegram" ? `telegram ${jobSubject(j)}` : j.agent).padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt, jobTz(j))}`;
 
-export function jobDetail(j: Job): string {
+/** `jobs show`: every time in the job's zone; `last` is its newest run, when there is one. */
+export function jobDetail(j: Job, last?: JobRun): string {
+  const tz = jobTz(j);
   return [
     `${j.id}  ${j.type}  ${statusLabel(j)}`,
     ...(j.type === "telegram" ? [] : [`agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`]),
@@ -81,15 +103,17 @@ export function jobDetail(j: Job): string {
     j.type === "telegram" ? `text      ${j.brief}  (sent to your paired Telegram; no agent, no tokens)` : `brief     ${j.brief}`,
     `runs      ${j.runs}/${j.caps.maxRuns}, ${j.failStreak} failed in a row (pause at ${j.caps.failPause})`,
     ...(j.type === "telegram" ? [] : [`caps      ${j.caps.maxRuntimeMin} min per run, $${j.caps.usdPerDay} per day`]),
-    `next run  ${when(j.nextDueAt)}`,
-    `expires   ${when(j.expiresAt)}`,
-    `by        ${j.createdBy}, ${when(j.createdAt)}`,
+    `next run  ${when(j.nextDueAt, tz)}`,
+    ...(last ? [`last run  ${last.status}, ${when(last.startedAt, tz)}`] : []),
+    `expires   ${when(j.expiresAt, tz)}`,
+    `by        ${j.createdBy}, ${when(j.createdAt, tz)}`,
     ...(j.lastResult ? [`last      ${clip(j.lastResult, 300)}`] : []),
   ].join("\n");
 }
 
-export function runLine(r: JobRun): string {
+/** One run of `jobs runs`; its start time is in `tz` (the job's zone, named once in the header). */
+export function runLine(r: JobRun, tz: string): string {
   const ms = r.endedAt ? Date.parse(r.endedAt) - Date.parse(r.startedAt) : undefined;
   const took = ms === undefined ? "running" : `${Math.max(1, Math.round(ms / MIN_MS))}m`;
-  return `${r.id.padEnd(6)} #${String(r.n).padEnd(3)} ${r.status.padEnd(8)} ${when(r.startedAt)}  ${took.padEnd(8)} ${r.costUsd === undefined ? "-" : `$${r.costUsd.toFixed(2)}`}  ${r.summary ? clip(r.summary) : ""}`.trimEnd();
+  return `${r.id.padEnd(6)} #${String(r.n).padEnd(3)} ${r.status.padEnd(8)} ${localWhen(r.startedAt, tz)}  ${took.padEnd(8)} ${r.costUsd === undefined ? "-" : `$${r.costUsd.toFixed(2)}`}  ${r.summary ? clip(r.summary) : ""}`.trimEnd();
 }

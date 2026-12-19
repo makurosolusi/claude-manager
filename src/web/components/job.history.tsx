@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { CircleCheck, CircleMinus, CircleX, Loader, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { fetchJobRuns, JOBS_PATH, moreLabel, RUN_WORD, runSummary, runTook, runWhen, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { useNow } from "@/lib/now.ts";
+import type { JobRunsResponse } from "../../server/jobs.types.ts";
+
+/** Runs the panel lists per page. */
+export const HISTORY_SHOWN = 5;
+/** While open, the history is read again this often, so a run started by Send now shows up. */
+const HISTORY_POLL_MS = 15_000;
+export const NO_HISTORY = "No runs yet.";
+
+const ICON: Record<JobRun["status"], { icon: LucideIcon; tone: ToneKey }> = {
+  running: { icon: Loader, tone: "info" }, ok: { icon: CircleCheck, tone: "success" }, failed: { icon: CircleX, tone: "danger" },
+  timeout: { icon: CircleX, tone: "danger" }, skipped: { icon: CircleMinus, tone: "neutral" },
+};
+
+/** A job's runs, newest first, `limit` per page: the first page follows `tick`, `loadMore` appends the next older page. */
+export function useRunPages(id: string, limit: number, tick: number) {
+  const first = useApi<JobRunsResponse>(`${JOBS_PATH}/${id}/runs`, { limit }, tick);
+  const [more, setMore] = useState<{ items: JobRun[]; left: number; next?: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // A re-read first page can overlap a loaded older page once new runs arrive: each run is listed once.
+  const rows = first.data ? [...first.data.items, ...(more?.items ?? [])].filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i) : undefined;
+  const next = more ? more.next : first.data?.next;
+  const left = more ? more.left : first.data?.left ?? 0;
+  const loadMore = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const page = await fetchJobRuns(id, next, limit);
+      setMore({ items: [...(more?.items ?? []), ...page.items], left: page.left, next: page.next });
+    } catch (e) {
+      setProblem(couldnt("load more runs", e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { rows, next, left, busy, problem, loadMore, loading: first.loading, error: first.data ? undefined : first.error };
+}
+
+/** "Show more (N left)" under a run list, with the error of the last try; a 44px target on phones. */
+export function ShowMore({ pages }: { pages: Pick<ReturnType<typeof useRunPages>, "rows" | "next" | "left" | "busy" | "problem" | "loadMore"> }) {
+  return (
+    <>
+      {pages.problem && <p role="alert" className="text-sm text-tone-danger-fg">{pages.problem}</p>}
+      {pages.rows && pages.next !== undefined && (
+        <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={pages.busy} onClick={() => void pages.loadMore()}>{pages.busy ? "Loading…" : moreLabel(pages.left)}</Button></div>
+      )}
+    </>
+  );
+}
+
+/** One run: status icon, local start time, how long it took and what it did (wraps; never wider than the panel). */
+export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRun; now: number }) {
+  const { icon: Icon, tone } = ICON[r.status];
+  const summary = runSummary(j, r);
+  return (
+    <li data-run={r.id} className="flex min-w-0 items-start gap-2 py-1.5 text-xs">
+      <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", TONE_CLASSES[tone].text)} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-muted-foreground tabular-nums"><span className="sr-only">{RUN_WORD[r.status]}, </span><time dateTime={r.startedAt}>{runWhen(r.startedAt, now)}</time> · {runTook(r)}</span>
+        <span title={summary} className="line-clamp-3 break-words">{summary}</span>
+      </div>
+    </li>
+  );
+}
+
+/** The newest runs of one job, shown under its row, `pageSize` at a time with Show more; a link opens the job's page. */
+export function JobHistory({ j, pageSize = HISTORY_SHOWN }: { j: Pick<JobView, "id" | "type">; pageSize?: number }) {
+  const pages = useRunPages(j.id, pageSize, useNow(HISTORY_POLL_MS));
+  const now = useNow();
+  return (
+    <div className="flex min-w-0 flex-col gap-1 border-l-2 pl-2">
+      {pages.error ? <p role="alert" className="text-xs text-tone-danger-fg">{couldnt("load the runs", pages.error.message)}</p>
+        : !pages.rows ? <p className="text-xs text-muted-foreground">Loading runs…</p>
+          : !pages.rows.length ? <p className="text-xs text-muted-foreground">{NO_HISTORY}</p>
+            : <ul aria-label={`Runs of job ${j.id}`} className="flex flex-col">{pages.rows.map((r) => <HistoryRow key={r.id} j={j} r={r} now={now} />)}</ul>}
+      <ShowMore pages={pages} />
+      <a href={hashHref(`/jobs/${j.id}`)} className="inline-flex min-h-11 items-center text-xs underline underline-offset-2 sm:min-h-6">All runs and details</a>
+    </div>
+  );
+}

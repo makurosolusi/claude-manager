@@ -1,6 +1,6 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
-import { listRuns } from "../jobs/job.ledger.ts";
-import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
+import { getRun, listRuns } from "../jobs/job.ledger.ts";
+import { createJob, DEFAULT_LIMIT, editJob, extendJob, getJob, getJobOrRemoved, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
 import { isWaitingForOk, JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -38,7 +38,8 @@ function spentToday(id: string, now = new Date()): number {
 }
 
 function view(j: Job): JobView {
-  return { ...j, project: isPrivacy() ? privatePath(j.project) : j.project, spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j) };
+  const lastRun = j.lastRunId ? getRun(j.lastRunId) : undefined;
+  return { ...j, project: isPrivacy() ? privatePath(j.project) : j.project, spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j), ...(lastRun ? { lastRun } : {}) };
 }
 
 function page(q: URLSearchParams): { limit: number; before?: number } | Response {
@@ -63,7 +64,7 @@ function runs(id: string, q: URLSearchParams): Response {
   if (p instanceof Response) return p;
   const rows = listRuns(id, RUNS_MAX).filter((r: JobRun) => p.before === undefined || num(r.id) < p.before);
   const items = rows.slice(0, p.limit);
-  return Response.json({ items, ...(rows.length > p.limit ? { next: num(items.at(-1)!.id) } : {}) } satisfies JobRunsResponse);
+  return Response.json({ items, left: rows.length - items.length, ...(rows.length > p.limit ? { next: num(items.at(-1)!.id) } : {}) } satisfies JobRunsResponse);
 }
 
 /** Only the fields a job is made of; anything else in the body is ignored. */
@@ -105,7 +106,7 @@ export const jobsModule: ApiModule = {
     try {
       if (one) return Response.json({ job: view(await getJob(one)) });
       if (many) {
-        await getJob(many);
+        await getJobOrRemoved(many); // a removed job's history stays readable
         return runs(many, url.searchParams);
       }
     } catch (err) {

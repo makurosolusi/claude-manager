@@ -12,7 +12,7 @@ import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, lastRunText, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 
 const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -56,7 +56,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{jobSubject(j)}. {kindLabel(j)}</span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
           {j.status !== "done" && j.type !== "telegram" && btn("edit", "Edit")}
-          {j.status === "active" && btn("run", "Run now")}
+          {j.status === "active" && btn("run", runNowLabel(j))}
           {j.status === "active" && btn("pause", "Pause")}
           {j.status === "paused" && btn("resume", "Resume")}
           {(j.status === "active" || j.status === "paused" || j.status === "expired") && btn("extend", "Extend 7 days")}
@@ -67,6 +67,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Fact label="Status"><JobStatus j={j} canWrite={canWrite} onAct={(a, x) => void act(a, x)} /></Fact>
           <Fact label="Next run">{j.status === "active" ? fmtNext(j.nextDueAt, now) : "—"}</Fact>
+          <Fact label="Last run">{j.lastRun ? `${lastRunText(j.lastRun, now).replace(/^Last run: /, "")}. ${runSummary(j, j.lastRun)}` : "No runs yet"}</Fact>
           <Fact label="Project"><span title={j.project}>{fmtProject(j.project)}</span></Fact>
           <Fact label="Runs">{j.runs} of {j.caps.maxRuns}; {j.failStreak} failed in a row (pauses at {j.caps.failPause})</Fact>
           <Fact label="Spend today">{spendText(j)}</Fact>

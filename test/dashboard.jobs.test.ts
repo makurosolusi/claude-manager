@@ -85,9 +85,11 @@ describe("jobs API", () => {
     const page1 = await json(get("/api/jobs/j1/runs?limit=2"));
     expect(page1.items.map((r: { n: number }) => r.n)).toEqual([3, 2]);
     expect(page1.next).toBe(2);
+    expect(page1.left).toBe(1); // "Show more (1 left)"
     const page2 = await json(get(`/api/jobs/j1/runs?limit=2&before=${page1.next}`));
     expect(page2.items.map((r: { n: number }) => r.n)).toEqual([1]);
     expect(page2.next).toBeUndefined();
+    expect(page2.left).toBe(0);
     expect((await json(get("/api/jobs/j1"))).job.spentToday).toBeCloseTo(0.75);
     expect((await get("/api/jobs/j9/runs")).status).toBe(404);
   });

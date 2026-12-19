@@ -72,6 +72,11 @@ export async function getJob(id: string): Promise<Job> {
   return find(await load(), id);
 }
 
+/** One job, also a deleted one: its run history stays readable after `jobs rm`. */
+export async function getJobOrRemoved(id: string): Promise<Job> {
+  return (await load()).items.find((x) => x.id === id) ?? fail(`job ${id} not found`);
+}
+
 export interface JobFilter { status?: JobStatus; project?: string; limit?: number; before?: number }
 const idNum = (j: Job) => Number(j.id.slice(1));
 
