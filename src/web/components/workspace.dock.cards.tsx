@@ -142,7 +142,9 @@ export function SessionBody({ session: s }: { session: SessionData }) {
   return (
     <dl className="flex flex-col gap-3 text-sm">
       <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate">{fmtModel(s.model)}</dd></div>
-      {left !== null && (
+      {left === null ? (
+        <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className="text-muted-foreground" title={MEMORY_TIP}>not reported yet</dd></div>
+      ) : (
         <div className="flex flex-col gap-1">
           <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className={cn("tabular-nums", leftTone(left))} title={MEMORY_TIP}>{left}%</dd></div>
           <div role="meter" aria-label="Memory left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -150,7 +152,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
           </div>
         </div>
       )}
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={COST_TIP}>Cost so far (est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">—</span>}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={COST_TIP}>Cost so far (est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
     </dl>
   );
 }

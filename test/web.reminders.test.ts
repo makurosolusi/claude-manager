@@ -110,12 +110,13 @@ describe("form model", () => {
 
   test("errors per field", () => {
     expect(draftErrors({ ...draftOf(), text: " " }, now)).toEqual({ text: "Write what to be reminded of." });
-    expect(Object.keys(draftErrors({ text: "x".repeat(301), when: PICK, pick: "", global: false, project: "" }, now))).toEqual(["text", "when", "project"]);
+    expect(Object.keys(draftErrors({ text: "x".repeat(301), when: PICK, pick: "", global: false, project: "", telegram: true }, now))).toEqual(["text", "when", "project"]);
     expect(draftErrors({ ...draftOf(), text: "ok" }, now)).toEqual({});
   });
 
   test("the body: add sends the scope and time; an edit sends only what changed", () => {
     expect(draftBody({ ...draftOf(), text: " Ship " }, undefined, now)).toEqual({ text: "Ship", at: at(3), global: true });
+    expect(draftBody({ ...draftOf(), text: "Ship", telegram: false }, undefined, now)).toEqual({ text: "Ship", at: at(3), global: true, telegram: false });
     expect(draftBody({ ...draftOf(), text: "Ship", when: "next", global: false, project: "/w" }, undefined, now)).toEqual({ text: "Ship", nextSession: true, project: "/w" });
     const r = rem({ due: at(5, 14) });
     expect(draftBody({ ...draftOf(r), text: "New text" }, r, now)).toEqual({ text: "New text" });
