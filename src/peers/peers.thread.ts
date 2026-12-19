@@ -8,6 +8,7 @@ import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
+import { reviewSince } from "./peers.thread.gate.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -132,6 +133,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
   const targets = wakeTargets(db, contact, human, t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)));
   if (remote && contact?.trust !== "mine") {
+    // Fixes when review began before this message counts, so a friend's message never queued here stays hidden from managers (peers.thread.gate.ts).
+    const storedAt = (db.query("SELECT at FROM messages WHERE from_device = ? AND id = ?").get(fromDevice, msg.id) as { at: number } | null)?.at ?? now;
+    reviewSince(db, Math.min(now, storedAt));
     // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work. One review
     // row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
     const target = targets[0];
