@@ -83,7 +83,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
       </Field>
       {!editing && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <label className="flex min-h-11 items-center gap-2 sm:min-h-0">
+          <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
             <input type="checkbox" className="size-4 accent-primary" checked={d.telegram} onChange={(e) => set("telegram", e.target.checked)} />
             Send to Telegram when due
           </label>

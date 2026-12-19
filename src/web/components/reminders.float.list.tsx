@@ -42,7 +42,7 @@ export function ReminderAddForm({ onAdd, busy, linked }: { onAdd: (text: string,
         <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!text.trim() || busy}><Plus aria-hidden />Add</Button>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm">
-        <label className="flex min-h-11 items-center gap-2 sm:min-h-0">
+        <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
           <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
           Send to Telegram when due
         </label>

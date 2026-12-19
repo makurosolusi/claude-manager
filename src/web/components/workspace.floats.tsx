@@ -38,7 +38,7 @@ export function PanelsMenu({ badges }: { badges: FloatBadges }) {
   return (
     <span className="sm:hidden">
       <Popover label="Panels" align="end" trigger={(t) => (
-        <Tooltip side="bottom" content={label}>
+        <Tooltip side="bottom" content={label} suppressed={t["aria-expanded"]}>
           <button type="button" aria-label={label} className={cn(ICON_BTN, "relative")} {...t}>
             <LayoutList aria-hidden className="size-4" /><HeaderBadge mark={panelsMark(badges)} />
           </button>
