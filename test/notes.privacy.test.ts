@@ -38,6 +38,7 @@ describe("notes in privacy mode", () => {
     expect(JSON.parse(one).note.etag).toBe(made.note.etag);
     expect(await (await get(mod, "/api/notes")).text()).not.toContain(SECRET);
     expect(await (await get(mod, `/api/notes?q=hello`)).text()).not.toContain(SECRET);
+    expect(await (await get(mod, `/api/notes?q=token`)).text()).not.toContain(SECRET);
     expect(await (await get(mod, `/api/notes/${made.note.id}/history`)).text()).not.toContain(SECRET);
     expect(await (await send(mod, "POST", `/api/notes/${made.note.id}/summarise`, {})).text()).not.toContain(SECRET);
     setPrivacy(false);

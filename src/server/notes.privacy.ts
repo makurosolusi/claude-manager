@@ -7,7 +7,7 @@ import { checkRead, TOKEN_HEADER, type WriteSession } from "./write.guard.ts";
 
 const FORBIDDEN = 403;
 /** The note fields that hold what the owner wrote (the rest is ids, hashes and times, which the mask would damage). */
-const TEXT_KEYS = new Set(["title", "body", "text", "path", "tags"]);
+const TEXT_KEYS = new Set(["title", "body", "text", "path", "tags", "excerpt"]);
 export const PRIVACY_WRITE_REFUSED = "Notes are read-only in privacy mode: turn it off to edit titles, text and tags.";
 
 const mask = (s: string) => maskText(s, { prose: true }).text;
