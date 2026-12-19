@@ -1,0 +1,1 @@
+The Workspace Overview has a Learning widget: see at a glance whether your manager is getting smarter, with what it learned from you, repeated mistakes, how often workers' claims held and how full its memory is, each against the fortnight before. Show, hide or move it in Customize widgets.

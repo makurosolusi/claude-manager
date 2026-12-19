@@ -10,6 +10,7 @@ import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
 import { RemindersCard } from "@/components/workspace.dock.reminders.tsx";
 import { JobsCard } from "@/components/workspace.dock.jobs.tsx";
 import { NotesCard } from "@/components/workspace.dock.notes.tsx";
+import { LearningCard } from "@/components/workspace.dock.learning.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
@@ -81,6 +82,7 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     reminders: <RemindersCard {...card("reminders")} title={TITLES.reminders} />,
     jobs: <JobsCard {...card("jobs")} title={TITLES.jobs} />,
     notes: <NotesCard {...card("notes")} title={TITLES.notes} />,
+    learning: <LearningCard {...card("learning")} title={TITLES.learning} />,
   };
   return (
     <>

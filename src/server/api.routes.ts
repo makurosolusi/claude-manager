@@ -22,6 +22,7 @@ import { configModule } from "./config.api.ts";
 import { claudeSettingsModule } from "./claude.settings.api.ts";
 import { divisionsModule } from "./divisions.api.ts";
 import { decisionsModule } from "./decisions.api.ts";
+import { learningModule } from "./learn.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { machineModule } from "./machine.api.ts";
@@ -120,6 +121,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   storageModule, // /api/storage and /api/storage/{groups,items,clean,delete,restore} (own prefix, no overlap)
   teamSpendModule, // /api/usage/teams (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
+  learningModule, // /api/learning (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
