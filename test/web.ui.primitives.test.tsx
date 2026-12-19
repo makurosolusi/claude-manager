@@ -3,13 +3,18 @@ import { Inbox } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BotIdentity } from "../src/web/components/bot.identity.tsx";
 import { EmptyState } from "../src/web/components/empty.state.tsx";
+import { compile } from "tailwindcss";
 import { FaceStack } from "../src/web/components/face.stack.tsx";
+import { LiveDot } from "../src/web/components/live.dot.tsx";
+import { PanelSection } from "../src/web/components/panel.section.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, showMoreSlice, useShowMore } from "../src/web/components/show.more.tsx";
 import { Sheet } from "../src/web/components/job.sheet.tsx";
 import { StatStrip } from "../src/web/components/kpi.card.tsx";
 import { PageHeader, PageTabs } from "../src/web/components/page.header.tsx";
 import { SidePanel } from "../src/web/components/side.panel.tsx";
 import { StatusPill } from "../src/web/components/status.pill.tsx";
 import { Toast } from "../src/web/components/toaster.tsx";
+import { cn } from "../src/web/lib/cn.ts";
 import { botName, PRESENCE, presenceOf, personaFor } from "../src/web/lib/bot.persona.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { HOST_STATUS_WORDS, modelWords, TIER_WORDS } from "../src/web/lib/plain.words.ts";
@@ -142,6 +147,134 @@ describe("EmptyState", () => {
     const withIcon = html(<EmptyState title="Nothing" icon={Inbox} action={{ label: "Retry", onClick: noop }} size="compact" />);
     expect(withIcon).toContain("lucide-inbox");
     expect(withIcon).toMatch(/<button[^>]*type="button">Retry<\/button>/);
+  });
+  test("a single action keeps its old markup: no wrapper, mt-2 on the button", () => {
+    const out = html(<EmptyState title="Nothing" action={{ label: "Retry", onClick: noop }} />);
+    expect(out).toMatch(/<\/h2><button[^>]*class="[^"]*mt-2[^"]*"[^>]*>Retry<\/button><\/section>/);
+    expect(out).not.toContain("Examples");
+  });
+  test("a secondary action is an outline button next to the primary", () => {
+    const out = html(<EmptyState title="No jobs" action={{ label: "New job", onClick: noop }} secondary={{ label: "Learn more", href: "#/docs" }} />);
+    expect(out).toMatch(/<div class="mt-2 flex[^"]*"><button[^>]*>New job<\/button><a href="#\/docs" class="[^"]*border bg-background[^"]*">Learn more<\/a><\/div>/);
+  });
+  test("example chips are buttons, 44px on phones, and run their action", () => {
+    const calls: string[] = [];
+    const props = { title: "No reminders", line: "Reminders ping you at a time.", examples: [{ label: "In 1 hour", onClick: () => calls.push("1h") }, { label: "Tomorrow 9:00", onClick: () => calls.push("tmr") }] };
+    const out = html(<EmptyState {...props} />);
+    expect(out).toContain('<ul aria-label="Examples"');
+    expect(out).toMatch(/<button type="button" class="[^"]*max-sm:min-h-touch[^"]*">In 1 hour<\/button>/);
+    const chip = findEl(EmptyState(props), (e) => e.type === "button" && e.props.children === "Tomorrow 9:00");
+    chip!.props.onClick!();
+    expect(calls).toEqual(["tmr"]);
+  });
+});
+
+/** Depth-first search through host elements' children (does not render function components). */
+type Node = React.ReactElement<{ children?: unknown; onClick?: () => void }>;
+function findEl(el: unknown, ok: (e: Node) => boolean): Node | null {
+  if (Array.isArray(el)) { for (const c of el) { const f = findEl(c, ok); if (f) return f; } return null; }
+  if (!el || typeof el !== "object" || !("props" in el)) return null;
+  const e = el as Node;
+  return ok(e) ? e : findEl(e.props.children, ok);
+}
+
+describe("PanelSection", () => {
+  test("eyebrow title, count and action", () => {
+    const out = html(<PanelSection title="Upcoming" count={3} action={<a href="#/x">All</a>}><p>row</p></PanelSection>);
+    expect(out).toContain('<section aria-label="Upcoming"');
+    expect(out).toContain("text-eyebrow");
+    expect(out).toContain("uppercase");
+    expect(out).toContain('aria-label="3 items">3</span>');
+    expect(out).toContain('<a href="#/x">All</a>');
+    expect(out).toContain("<p>row</p>");
+  });
+  test("collapsible is a closed details with a 44px summary on phones; defaultOpen opens it", () => {
+    const closed = html(<PanelSection title="Earlier today" count={2} collapsible><p>old</p></PanelSection>);
+    expect(closed).toMatch(/^<details class="/);
+    expect(closed).not.toMatch(/<details[^>]* open/);
+    expect(closed).toMatch(/<summary class="[^"]*max-sm:min-h-touch/);
+    expect(closed).toContain("motion-safe:transition-transform");
+    expect(html(<PanelSection title="Earlier" collapsible defaultOpen>x</PanelSection>)).toMatch(/<details[^>]* open=""/);
+  });
+  test("no count, no count badge", () => {
+    expect(html(<PanelSection title="Now">x</PanelSection>)).not.toContain("tabular-nums");
+  });
+});
+
+describe("LiveDot", () => {
+  test("info pulses by default, behind motion-safe and hidden under reduced motion; text is sr-only", () => {
+    const out = html(<LiveDot label="Running" />);
+    expect(out).toContain("motion-safe:animate-ping");
+    expect(out).toContain("motion-reduce:hidden");
+    expect(out).toContain("bg-tone-info");
+    expect(out).toContain('<span class="sr-only">Running</span>');
+    expect(out).not.toMatch(/(?<!motion-safe:)animate-ping/);
+  });
+  test("other tones are still unless pulse is set", () => {
+    const failed = html(<LiveDot tone="danger" label="Failed" />);
+    expect(failed).toContain("bg-tone-danger");
+    expect(failed).not.toContain("animate-ping");
+    expect(html(<LiveDot tone="warning" label="Due" pulse />)).toContain("animate-ping");
+  });
+});
+
+describe("ShowMore", () => {
+  const items = Array.from({ length: 12 }, (_, i) => i);
+  test("caps are widgets 5 and panels 20", () => {
+    expect(SHOW_MORE_WIDGET).toBe(5);
+    expect(SHOW_MORE_PANEL).toBe(20);
+  });
+  test("showMoreSlice shows the first N and counts the rest", () => {
+    expect(showMoreSlice(items, 5)).toEqual({ visible: [0, 1, 2, 3, 4], left: 7 });
+    expect(showMoreSlice(items, 20)).toEqual({ visible: items, left: 0 });
+    expect(showMoreSlice([], 5)).toEqual({ visible: [], left: 0 });
+  });
+  test("the button says how many are left, is a focusable 44px target on phones, and calls onMore", () => {
+    let more = 0;
+    const out = html(<ShowMore left={7} onMore={() => more++} />);
+    expect(out).toMatch(/<button type="button" class="[^"]*focus-ring[^"]*max-sm:min-h-touch[^"]*">Show more \(7 left\)<\/button>/);
+    const btn = findEl(ShowMore({ left: 7, onMore: () => more++ }), (e) => e.type === "button");
+    btn!.props.onClick!();
+    expect(more).toBe(1);
+  });
+  test("nothing left: no button; a widget's See all link stays", () => {
+    expect(html(<ShowMore left={0} onMore={noop} />)).toBe("");
+    const out = html(<ShowMore left={0} onMore={noop} seeAll={{ href: "#/jobs" }} />);
+    expect(out).not.toContain("Show more");
+    expect(out).toMatch(/<a href="#\/jobs" class="[^"]*max-sm:min-h-touch[^"]*">See all<\/a>/);
+  });
+  test("useShowMore starts at the cap (panel default 20, or initial)", () => {
+    const many = Array.from({ length: 30 }, (_, i) => i);
+    let got: { visible: number[]; left: number } | null = null;
+    const Probe = ({ initial }: { initial?: number }) => { got = useShowMore(many, initial ? { initial } : {}); return null; };
+    html(<Probe />);
+    expect([got!.visible.length, got!.left]).toEqual([20, 10]);
+    html(<Probe initial={SHOW_MORE_WIDGET} />);
+    expect([got!.visible.length, got!.left]).toEqual([5, 25]);
+  });
+});
+
+describe("cn knows the T-563 tokens", () => {
+  test("text-eyebrow is a size, not a colour; the new shadows override each other", () => {
+    expect(cn("text-eyebrow text-muted-foreground")).toBe("text-eyebrow text-muted-foreground");
+    expect(cn("text-ui text-eyebrow")).toBe("text-eyebrow");
+    expect(cn("shadow-lg shadow-floating")).toBe("shadow-floating");
+    expect(cn("shadow-raised shadow-overlay")).toBe("shadow-overlay");
+  });
+});
+
+describe("T-563 tokens", () => {
+  test("eyebrow size, three elevations, easing, and motion durations that drop to 0 under reduced motion", async () => {
+    const tokens = await Bun.file(new URL("../src/web/ui.tokens.css", import.meta.url)).text();
+    const { build } = await compile(`@tailwind utilities;\n${tokens}`);
+    const css = build(["text-eyebrow", "shadow-raised", "shadow-overlay", "shadow-floating", "ease-out-quick", "ease-in-quick", "duration-(--motion-enter)"]);
+    expect(css).toContain("--text-eyebrow: 0.6875rem");
+    expect(css).toMatch(/\.text-eyebrow\s*{[^}]*font-size:\s*var\(--text-eyebrow\)/);
+    for (const s of ["raised", "overlay", "floating"]) expect(css).toMatch(new RegExp(`\\.shadow-${s}\\s*{[^}]*box-shadow:`));
+    expect(css).toContain("--ease-out-quick: cubic-bezier(0.2, 0, 0, 1)");
+    expect(css).toMatch(/transition-duration:\s*var\(--motion-enter\)/);
+    expect(tokens).toMatch(/--motion-press: 120ms;[\s\S]*--motion-enter: 200ms;[\s\S]*--motion-exit: 150ms;[\s\S]*--motion-layout: 250ms;/);
+    expect(tokens).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*{\s*:root\s*{[^}]*--motion-enter: 0ms/);
   });
 });
 

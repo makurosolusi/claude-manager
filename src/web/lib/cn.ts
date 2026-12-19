@@ -6,7 +6,8 @@ const merge = extendTailwindMerge({
   extend: {
     theme: {
       spacing: ["hit", "touch", "bar", "gutter", "gutter-sm", "gap"],
-      text: ["ui", "meta", "title"],
+      text: ["ui", "meta", "title", "eyebrow"],
+      shadow: ["raised", "overlay", "floating"],
     },
   },
 });
