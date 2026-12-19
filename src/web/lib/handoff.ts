@@ -48,15 +48,15 @@ export const resumeCommand = (sessionId: string): string => `claude --resume ${s
 export const switchingPlaceholder = (busy: string | null, from: HandoffTarget): string | undefined =>
   busy === "mode" ? `Switching to ${from === "chat" ? "terminal" : "web"}…` : undefined;
 
-export type Phase = { name: "idle" } | { name: "waiting" } | { name: "switching" } | { name: "error"; message: string };
-
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export type Phase = { name: "idle" } | { name: "waiting" } | { name: "switching" } | { name: "error"; message: string };
 
 /**
  * One handoff to `to`. `request` switches at once when safe, or waits; `feed` takes each new state from the host's events and
  * switches the moment the turn has ended. The switch runs once, so a message is never sent twice or into a half-switched session.
  */
-export function createHandoff(to: HandoffTarget, run: () => Promise<unknown> | void, onPhase: (p: Phase) => void) {
+export function createHandoff(to: HandoffTarget, run: () => Promise<unknown> | void, onPhase: (p: Phase) => void, describe: (e: unknown) => string = why) {
   let phase: Phase = { name: "idle" };
   const set = (p: Phase) => { phase = p; onPhase(p); };
   const go = async () => {
@@ -65,7 +65,7 @@ export function createHandoff(to: HandoffTarget, run: () => Promise<unknown> | v
       await run();
       set({ name: "idle" });
     } catch (e) {
-      set({ name: "error", message: why(e) });
+      set({ name: "error", message: describe(e) });
     }
   };
   return {

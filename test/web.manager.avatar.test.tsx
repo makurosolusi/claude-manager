@@ -68,7 +68,7 @@ describe("TasksInbox", () => {
   test("lists unfiled requests with File, Merge and Question; nothing when all are filed", () => {
     const html = renderToStaticMarkup(<TasksInbox items={[item({}), item({ id: 2, state: "filed" })]} now={60_000} readOnly={false} open={[{ id: 5, title: "x" }]} onFiled={() => {}} />);
     expect(html).toContain("Fix the login redirect");
-    expect(html).toContain("1 not filed");
+    expect(html).toContain("1 message to sort");
     expect(html).toContain("Telegram");
     for (const b of [">File<", "Merge into…", "Just a question"]) expect(html).toContain(b);
     expect(renderToStaticMarkup(<TasksInbox items={[item({ state: "filed" })]} now={0} readOnly={false} open={[]} onFiled={() => {}} />)).toBe("");
