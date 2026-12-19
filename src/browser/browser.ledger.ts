@@ -116,7 +116,9 @@ export async function historyFolders(): Promise<string[]> {
 export async function readLedger(f: LedgerFilter, limit = LEDGER_PAGE_DEFAULT, offset = 0): Promise<{ rows: LedgerRow[]; total: number }> {
   const folders = f.session ? [f.session] : await historyFolders();
   const all = (await Promise.all(folders.map(readSessionRows))).flat().filter((r) => matches(r, f));
-  all.sort((a, b) => b.ts - a.ts);
+  // Rows of one millisecond keep their file order (append order), so the later one is the newer: sort by time, then by position, both descending.
+  const pos = new Map(all.map((r, i) => [r, i] as const));
+  all.sort((a, b) => b.ts - a.ts || pos.get(b)! - pos.get(a)!);
   const size = Math.min(Math.max(1, limit), LEDGER_PAGE_MAX);
   return { rows: all.slice(Math.max(0, offset), Math.max(0, offset) + size), total: all.length };
 }
