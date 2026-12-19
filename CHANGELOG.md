@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.28.1] - 2026-12-19
+
+### Changed
+- Next up is now an optional widget, off by default; turn it on in Customize widgets.
+
+### Fixed
+- **A finished worker no longer keeps a chat spinning.** A worker the host had ended (for example when its session closed) could still show as stalled and keep the sidebar spinner on an idle manager for hours; it now clears on its own.
+
 ## [3.28.0] - 2026-12-19
 
 ### Added

@@ -1,1 +1,0 @@
-**A finished worker no longer keeps a chat spinning.** A worker the host had ended (for example when its session closed) could still show as stalled and keep the sidebar spinner on an idle manager for hours; it now clears on its own.
