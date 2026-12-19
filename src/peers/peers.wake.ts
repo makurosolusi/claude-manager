@@ -52,7 +52,14 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
     // A project hidden from other devices is not reachable from them either, nor one the sending contact may not call (a friend by
     // default): their messages stay readable in the thread but never wake the manager.
     const hidden = me.hiddenProjects.includes(m.project);
-    const fits = mine.filter((j) => j.from_device === me.deviceId || reviewed(j) || (!hidden && mayReach(getContact(db, j.from_device), m.project, "call")));
+    // A reviewed message skips the call grant. A project hidden from friends, or denied to this contact, stays closed to it
+    // absolutely: only the owner's own Forward or Redirect on that very message opens a hidden one (a rule's never does).
+    const fits = mine.filter((j) => {
+      if (j.from_device === me.deviceId) return true;
+      if (!reviewed(j)) return !hidden && mayReach(getContact(db, j.from_device), m.project, "call");
+      if (getContact(db, j.from_device)?.perms?.deny?.includes(m.project)) return false;
+      return !hidden || getReview(db, j.from_device, j.msg_id)?.decidedBy === "owner";
+    });
     done(mine.filter((j) => !fits.includes(j)));
     // Stop-all, or talking off: nothing from another device wakes a manager; it stays queued until the owner turns them back on.
     const live = quiet ? fits.filter((j) => j.from_device === me.deviceId) : fits;

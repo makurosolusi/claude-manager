@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { recordMessage } from "../src/peers/peers.db.ts";
 import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.types.ts";
 import { saveContact } from "../src/peers/peers.contacts.ts";
-import { ensureIdentity } from "../src/peers/peers.identity.ts";
+import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
 import { forward, getReview, redirect, REVIEW_RATE_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { deliverReviewed, getThread, newId, onReviewArrival, routeMessage, type ReviewArrival } from "../src/peers/peers.thread.ts";
 import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
@@ -111,6 +111,32 @@ describe("friend's message", () => {
     expect(await s.tick()).toEqual([]);
     saveMessageSettings(s.dev.db, { talk: true });
     expect((await s.tick()).map((w) => w[0])).toEqual(["m1"]);
+  });
+});
+
+describe("hidden and denied projects", () => {
+  test("rule-forwarded to a hidden project: no wake, job done; owner-forwarded: wakes", async () => {
+    const s = await setup();
+    const first = s.send(FRIEND);
+    forward(s.dev.db, FRIEND, first.id); // approves the thread: later messages are forwarded by rule
+    const later = s.send(FRIEND, { thread: first.thread });
+    expect(getReview(s.dev.db, FRIEND, later.id)).toMatchObject({ state: "forwarded", decidedBy: "rule" });
+    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, first.id);
+    await setHiddenProjects(["web"], s.dev.dir);
+    const woke = await s.tick();
+    expect(woke).toHaveLength(1); // only the owner's explicit Forward wakes
+    expect(woke[0]![1]).toContain("hi");
+    expect(s.dev.db.query("SELECT COUNT(*) AS n FROM work WHERE done = 0 AND kind = 'wake'").get()).toEqual({ n: 0 });
+  });
+
+  test("a project in perms.deny is never woken for that friend, even forwarded by the owner", async () => {
+    const s = await setup();
+    saveContact(s.dev.db, { deviceId: FRIEND, name: "friend", signPub: "s", boxPub: "b", trust: "contact", perms: { deny: ["web"] } });
+    const m = s.send(FRIEND);
+    forward(s.dev.db, FRIEND, m.id);
+    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id);
+    expect(await s.tick()).toEqual([]);
+    expect(s.dev.db.query("SELECT COUNT(*) AS n FROM work WHERE done = 0 AND kind = 'wake'").get()).toEqual({ n: 0 });
   });
 });
 
