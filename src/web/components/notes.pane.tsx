@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
+import { NoteAuthorLine } from "@/components/notes.author.tsx";
 import { NoteConflictBanner } from "@/components/notes.conflict.tsx";
 import { NoteDecisions } from "@/components/notes.decisions.tsx";
 import { NotesEditor } from "@/components/notes.editor.tsx";
@@ -51,6 +52,7 @@ export function NotesPane({ open, actions, taskHref, onBack }: Props) {
       <Input value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value })} aria-label="Title" placeholder="Untitled note" maxLength={200}
         className="h-auto border-0 bg-transparent px-0 text-title font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent md:text-title" />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted-foreground">
+        <NoteAuthorLine note={note} now={Date.now()} />
         <span title={stamp(note.created)}>Created {new Date(note.created).toLocaleDateString()}</span>
         <span title={stamp(note.updated)}>Updated {new Date(note.updated).toLocaleString()}</span>
         <Input value={tagText} readOnly={readOnly} onChange={(e) => setTagText(e.target.value)} onBlur={commitTags} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur())} placeholder="#tags, separated by spaces" aria-label="Tags" className="h-7 max-w-64 flex-1 text-meta md:text-meta" />

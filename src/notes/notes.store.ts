@@ -86,7 +86,8 @@ function checkFields(title: string, body: string): void {
   if (body.length > NOTE_BODY_MAX) throw new CliError(`body must be at most ${NOTE_BODY_MAX} characters`);
 }
 
-export interface NewNote { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[] }
+/** `by`: the author (notes.author.ts), from the caller; none = unknown. */
+export interface NewNote { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[]; by?: string }
 
 /** Creates the file from a template (or a given body); the file name never replaces an existing one. */
 export function createNote(a: NewNote, now: Date): Note {
@@ -98,7 +99,7 @@ export function createNote(a: NewNote, now: Date): Note {
   const body = a.body ?? templateBody(template);
   checkFields(title, body);
   const id = newId();
-  const header: NoteHeader = { id, title, template, tags: cleanTags(a.tags ?? []), pinned: false, created: now.toISOString(), updated: now.toISOString() };
+  const header: NoteHeader = { id, title, template, tags: cleanTags(a.tags ?? []), pinned: false, created: now.toISOString(), updated: now.toISOString(), createdBy: a.by, updatedBy: a.by };
   const text = renderNote(header, body);
   confine(project, [], { create: true, dirLast: true });
   for (let n = 0; ; n++) {
@@ -139,8 +140,11 @@ function snapshot(project: string, id: string, old: string, now: number, force: 
 
 export interface NotePatch { title?: string; body?: string; tags?: string[]; pinned?: boolean }
 
-/** Applies `patch` over the note at `loc`: 409 when `etag` is given and stale; the old text goes to history first. */
-export function saveNote(loc: Loc, patch: NotePatch, o: { etag?: string; now: number; force?: boolean }): Note {
+/**
+ * Applies `patch` over the note at `loc`: 409 when `etag` is given and stale; the old text goes to history first. `by` becomes
+ * updatedBy; without it (a write the host makes itself, such as an item's `(T-n)`) the last editor stays.
+ */
+export function saveNote(loc: Loc, patch: NotePatch, o: { etag?: string; now: number; force?: boolean; by?: string }): Note {
   const text = readText(loc);
   if (o.etag !== undefined && o.etag !== etagOf(text)) throw conflict(`${loc.file} changed since it was read; reload and try again`);
   const cur = parseNote(text);
@@ -149,6 +153,7 @@ export function saveNote(loc: Loc, patch: NotePatch, o: { etag?: string; now: nu
   const body = patch.body ?? cur.body;
   checkFields(title, body);
   const header: NoteHeader = { ...cur.header, title, tags: patch.tags ? cleanTags(patch.tags) : cur.header.tags, pinned: patch.pinned ?? cur.header.pinned, updated: new Date(o.now).toISOString() };
+  if (o.by) header.updatedBy = o.by;
   const next = renderNote(header, body);
   if (next === text) return build(loc, text);
   snapshot(loc.project, cur.header.id, text, o.now, o.force === true);
@@ -157,7 +162,7 @@ export function saveNote(loc: Loc, patch: NotePatch, o: { etag?: string; now: nu
 }
 
 /** Replaces the note's title, body and tags with those of version `ts` (the current text is kept as a version first). */
-export function restoreVersion(loc: Loc, id: string, ts: number, o: { etag?: string; now: number }): Note {
+export function restoreVersion(loc: Loc, id: string, ts: number, o: { etag?: string; now: number; by?: string }): Note {
   let old: string;
   try {
     old = readFileSync(confine(loc.project, [HISTORY, id, `${ts}.md`]), "utf8");

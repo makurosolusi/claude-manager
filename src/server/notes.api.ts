@@ -2,15 +2,17 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { assetPath, stageNoteImage } from "../notes/notes.assets.ts";
-import { NOTE_TEMPLATES, NOTE_IMAGE_MAX_BYTES, NOTES_PAGE_MAX, type NoteTemplate } from "../notes/notes.types.ts";
+import { authorWith, cleanAuthor } from "../notes/notes.author.ts";
+import { NOTE_AUTHOR_KINDS, NOTE_TEMPLATES, NOTE_IMAGE_MAX_BYTES, NOTES_PAGE_MAX, type NoteAuthorKind, type NoteTemplate } from "../notes/notes.types.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { actedBy } from "./devices.store.ts";
+import { actedBy, deviceOf } from "./devices.store.ts";
 import { checkAsset, maskNotes, PRIVACY_WRITE_REFUSED, refusesMaskedWrite } from "./notes.privacy.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 import { cwdOf, fail, isObject, str } from "./tasks.api.write.ts";
 import { hostFailure, projectParam } from "./tasks.api.ts";
 
-// /api/notes: notes as markdown files, written by the host only. GET list (project, tag, pinned, q, limit, offset, trashed), /:id,
+// /api/notes: notes as markdown files, written by the host only. GET list (project, tag, pinned, q, by, author, limit, offset, trashed), /:id,
 // /:id/history; PUT /:id (If-Match: the etag read, 409 when the note changed since); POST create, /:id/{pin,tags,trash,restore,summarise,promote},
 // /:id/versions/:ts/restore, /:id/items/:key/task, /:id/decisions/:key/brain; POST /assets (raw image bytes) and GET /assets/:sha.
 // This layer checks shapes; the host checks lengths and the files.
@@ -29,6 +31,8 @@ const NO_ETAG = 428;
 const NOT_FOUND = 404;
 const IMAGE_TYPES: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 const Q_MAX = 200;
+/** The verbs that write a note's text or header: they carry the caller as `by` (createdBy / updatedBy). */
+const AUTHORED: ReadonlySet<string> = new Set(["notes.create", "notes.update", "notes.version.restore"]);
 const ID_MAX = 128;
 
 export type NotesHostCaller = (req: { verb: string; args: unknown }) => Promise<unknown>;
@@ -54,8 +58,24 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   if (offset !== undefined && Number.isNaN(offset)) return fail("offset must be a whole number");
   const pinned = q.get("pinned");
   if (pinned !== null && pinned !== "true" && pinned !== "false") return fail("pinned must be true or false");
+  const by = q.get("by");
+  if (by !== null && !NOTE_AUTHOR_KINDS.includes(by as NoteAuthorKind)) return fail(`by must be one of ${NOTE_AUTHOR_KINDS.join(", ")}`);
+  const author = q.get("author");
+  if (author !== null && cleanAuthor(author) !== author) return fail("author must be an author from the list's authors");
   return { project: projectParam(q.get("project")), tag: q.get("tag")?.slice(0, ID_MAX) || undefined, pinned: pinned === null ? undefined : pinned === "true", q: q.get("q")?.slice(0, Q_MAX) || undefined,
-    trashed: q.get("trashed") === "true" || undefined, limit, offset };
+    by: by ?? undefined, author: author ?? undefined, trashed: q.get("trashed") === "true" || undefined, limit, offset };
+}
+
+/**
+ * The author of a write, from who sends it and never from the body: a command or MCP call this process marked (the owner's terminal
+ * is the owner, a manager session is `manager:<id>`), else the page: the owner on this computer, a paired device by its id and name.
+ */
+export function noteAuthorOf(req: Request): string | undefined {
+  const caller = callerOfRequest(req);
+  if (caller) return caller.by === "cli" ? "owner" : cleanAuthor(caller.by);
+  if (requestInfo(req).loopback) return "owner";
+  const device = deviceOf(req);
+  return device ? authorWith(`device:${device.id}`, device.name) : undefined;
 }
 
 function createArgs(b: Record<string, unknown>): Plan | Response {
@@ -159,8 +179,9 @@ export function makeNotesModule(call: NotesHostCaller): ApiModule {
         const etag = etagOf(req);
         if (req.method === "PUT" && req.headers.get("if-match") === null) return Response.json({ error: "If-Match: send the etag you read, or * to overwrite" }, { status: NO_ETAG });
         const plan = writePlan(path, isObject(checked.body) ? checked.body : {}, etag, `owner:${actedBy(req)}`);
-        if (!(plan instanceof Response) && refusesMaskedWrite(plan.verb, plan.args)) return Response.json({ error: PRIVACY_WRITE_REFUSED }, { status: 403 });
-        return plan instanceof Response ? plan : send(call, plan);
+        if (plan instanceof Response) return plan;
+        if (refusesMaskedWrite(plan.verb, plan.args)) return Response.json({ error: PRIVACY_WRITE_REFUSED }, { status: 403 });
+        return send(call, AUTHORED.has(plan.verb) ? { ...plan, args: { ...(plan.args as object), by: noteAuthorOf(req) } } : plan);
       } catch (err) {
         if (err instanceof CliError) return Response.json({ error: err.message }, { status: REASON_STATUS[err.reason] });
         throw err;

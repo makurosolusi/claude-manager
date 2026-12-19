@@ -1,7 +1,9 @@
 import { slugOf } from "../tasks/tasks.docs.parse.ts";
+import { cleanAuthor } from "./notes.author.ts";
 import { NOTE_TAG_MAX, NOTE_TAGS_MAX, NOTE_TEMPLATES, type NoteTemplate } from "./notes.types.ts";
 
-// A note file: `key: value` front matter between `---` lines (id, title, template, tags, pinned, created, updated), then markdown.
+// A note file: `key: value` front matter between `---` lines (id, title, template, tags, pinned, created, updated,
+// created_by, updated_by), then markdown.
 // Pure and node-free. The checklist and decision lines are read out of the body here.
 
 export interface NoteHeader {
@@ -12,6 +14,9 @@ export interface NoteHeader {
   pinned: boolean;
   created: string;
   updated: string;
+  /** `created_by` / `updated_by` in the file (notes.author.ts); written only when known. */
+  createdBy?: string;
+  updatedBy?: string;
 }
 
 const KEY_RE = /^([a-z][a-z0-9_-]*):[ \t]*(.*)$/;
@@ -26,6 +31,10 @@ export function cleanTags(tags: readonly string[]): string[] {
 /** The file text for a header and a body. */
 export function renderNote(h: NoteHeader, body: string): string {
   const lines = [`id: ${h.id}`, `title: ${one(h.title)}`, `template: ${h.template}`, `tags: ${h.tags.join(", ")}`, `pinned: ${h.pinned}`, `created: ${h.created}`, `updated: ${h.updated}`];
+  const createdBy = cleanAuthor(h.createdBy);
+  const updatedBy = cleanAuthor(h.updatedBy);
+  if (createdBy) lines.push(`created_by: ${createdBy}`);
+  if (updatedBy) lines.push(`updated_by: ${updatedBy}`);
   return `---\n${lines.join("\n")}\n---\n${body}`;
 }
 
@@ -46,6 +55,10 @@ export function parseNote(text: string): { header: NoteHeader; body: string } | 
     id: raw.id, title: raw.title ?? "", template, tags: cleanTags((raw.tags ?? "").split(",")), pinned: raw.pinned === "true",
     created: raw.created ?? "", updated: raw.updated ?? raw.created ?? "",
   };
+  const createdBy = cleanAuthor(raw.created_by);
+  const updatedBy = cleanAuthor(raw.updated_by);
+  if (createdBy) header.createdBy = createdBy;
+  if (updatedBy) header.updatedBy = updatedBy;
   return { header, body: lines.slice(end + 1).join("\n") };
 }
 
