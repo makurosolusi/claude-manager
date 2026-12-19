@@ -11,6 +11,7 @@ import { RemindersCard } from "@/components/workspace.dock.reminders.tsx";
 import { JobsCard } from "@/components/workspace.dock.jobs.tsx";
 import { NotesCard } from "@/components/workspace.dock.notes.tsx";
 import { LearningCard } from "@/components/workspace.dock.learning.tsx";
+import { TelegramCard } from "@/components/workspace.dock.telegram.tsx";
 import { NextUpCard } from "@/components/workspace.dock.next.tsx";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
@@ -84,6 +85,7 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
     jobs: <JobsCard {...card("jobs")} title={TITLES.jobs} />,
     notes: <NotesCard {...card("notes")} title={TITLES.notes} />,
     learning: <LearningCard {...card("learning")} title={TITLES.learning} />,
+    telegram: <TelegramCard {...card("telegram")} title={TITLES.telegram} />,
   };
   return (
     <>

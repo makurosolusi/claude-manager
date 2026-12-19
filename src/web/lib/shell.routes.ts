@@ -36,6 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/remotes", label: "Remotes", icon: NAV_ICON.nodes },
     { path: "/contacts", label: "Contacts", icon: NAV_ICON.contacts },
     { path: "/messages", label: "Messages", icon: NAV_ICON.messages },
+    { path: "/telegram", label: "Telegram", icon: NAV_ICON.telegram },
   ] },
 ];
 

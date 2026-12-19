@@ -1,0 +1,166 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TgHistoryItem, TgHistoryMedia, TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
+import { FilesError, apiJson, whyFailed } from "./workspace.files.ts";
+import { withQuery } from "./api.client.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
+
+// The Telegram page's calls and pure helpers (server: telegram.history.api.ts; plan docs/plans/telegram-page-t565.md §4).
+// Message text came from Telegram: render it as text only, never as markdown or HTML.
+
+export const MESSAGES_PATH = "/api/telegram/messages";
+const MEDIA_PATH = "/api/telegram/media/";
+/** The page and the expanded widget read new messages this often while the tab is visible. */
+export const TELEGRAM_POLL_MS = 5_000;
+/** One page of history (the server allows 1-100). */
+export const PAGE_LIMIT = 50;
+/** The most messages the list keeps in the DOM; past it, search reaches older ones. */
+export const LIST_MAX = 400;
+/** A note's longest text: the server's SEND_TEXT_MAX (telegram.send.ts), which checks it again. */
+export const NOTE_MAX = 3_500;
+/** The composer shows its counter from this many characters. */
+export const NOTE_COUNTER_FROM = 3_000;
+/** Messages from one sender this close together form a run (closer, one tail). */
+export const RUN_GAP_MS = 5 * 60_000;
+/** Further than this from the bottom, the list shows "Jump to newest". */
+export const JUMP_PX = 300;
+const DAY_MS = 86_400_000;
+
+/** A row of the list: a kept message, or one still waiting in the outbox (`status: "queued"`, id `q<n>`). */
+export type ChatMsg = Omit<TgHistoryItem, "id" | "status"> & { id: number | string; status: TgHistoryItem["status"] | "queued" };
+export type HistoryQuery = { before?: number; after?: number; limit?: number; q?: string };
+
+const HOST_DOWN: TgHistoryPage = { hostDown: true, messages: [], queued: [], linked: false, bot: null, more: false };
+
+/** One page; a stopped host is an answer (`hostDown`), not an error. */
+export async function fetchPage(query: HistoryQuery): Promise<TgHistoryPage> {
+  try {
+    return await apiJson<TgHistoryPage>("GET", withQuery(MESSAGES_PATH, query));
+  } catch (err) {
+    if (err instanceof FilesError && err.code === "host-down") return HOST_DOWN;
+    throw err;
+  }
+}
+
+/** A note to the owner's phone, sent by the bot. */
+export const sendNote = (text: string) => apiJson<{ status: "queued" | "not-linked" }>("POST", MESSAGES_PATH, { json: { text } });
+
+/** The kept copy's address, or null when it was not kept. */
+export const mediaUrl = (m: Pick<TgHistoryMedia, "file">): string | null => (m.file ? `${MEDIA_PATH}${encodeURIComponent(m.file)}` : null);
+
+/** A media item in words, for the widget and a missing copy. */
+export function mediaLabel(m: TgHistoryMedia): string {
+  if (m.type === "document") return m.name || "File";
+  return m.type === "photo" ? "Photo" : m.type === "video" ? "Video" : "GIF";
+}
+
+const localDay = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+/** `YYYY-MM-DD` in local time: the key of a day group. */
+export const dayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** The day pill: Today, Yesterday, then the local date (the year only when it is not this year). */
+export function dayLabel(iso: string, now: number): string {
+  const days = Math.round((localDay(now) - localDay(Date.parse(iso))) / DAY_MS);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+}
+
+/** "14:05", local time. */
+export const timeLabel = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+export interface RunRow { msg: ChatMsg; /** Same sender just before, within RUN_GAP_MS: sits closer. */ tight: boolean; /** Last of its run: carries the tail. */ tail: boolean }
+export interface DayGroup { key: string; label: string; rows: RunRow[] }
+
+/** Messages (ascending) in day groups, each row marked as a run member and as the run's tail. */
+export function groupRuns(msgs: readonly ChatMsg[], now: number): DayGroup[] {
+  const days: DayGroup[] = [];
+  const joins = (a: ChatMsg | undefined, b: ChatMsg | undefined) =>
+    !!a && !!b && a.from === b.from && dayKey(a.at) === dayKey(b.at) && Math.abs(Date.parse(b.at) - Date.parse(a.at)) <= RUN_GAP_MS;
+  msgs.forEach((msg, i) => {
+    const key = dayKey(msg.at);
+    if (days.at(-1)?.key !== key) days.push({ key, label: dayLabel(msg.at, now), rows: [] });
+    days.at(-1)!.rows.push({ msg, tight: joins(msgs[i - 1], msg), tail: !joins(msg, msgs[i + 1]) });
+  });
+  return days;
+}
+
+/** True when the scroll box is within `px` of its bottom. */
+export const nearBottom = (el: { scrollHeight: number; scrollTop: number; clientHeight: number }, px = JUMP_PX) =>
+  el.scrollHeight - el.scrollTop - el.clientHeight <= px;
+
+/** `text` cut into parts, the ones matching `q` (any case) marked. */
+export function matchParts(text: string, q: string): { text: string; hit: boolean }[] {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return [{ text, hit: false }];
+  const parts: { text: string; hit: boolean }[] = [];
+  const lower = text.toLowerCase();
+  let at = 0;
+  for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, at)) {
+    if (i > at) parts.push({ text: text.slice(at, i), hit: false });
+    parts.push({ text: text.slice(i, i + needle.length), hit: true });
+    at = i + needle.length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), hit: false });
+  return parts;
+}
+
+/** Kept messages and the outbox as one ascending list, without duplicates, capped at the newest `max`. */
+export function mergeMessages(old: readonly TgHistoryItem[], incoming: readonly TgHistoryItem[], max = LIST_MAX): TgHistoryItem[] {
+  const byId = new Map(old.map((m) => [m.id, m]));
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => a.id - b.id).slice(-max);
+}
+
+/** The rows to show: the kept messages, then what still waits in the outbox. */
+export const chatRows = (page: Pick<TgHistoryPage, "messages" | "queued">): ChatMsg[] => [
+  ...page.messages,
+  ...page.queued.map((q): ChatMsg => ({ ...q, from: "bot", replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "queued" })),
+];
+
+/** The widget's collapsed line: "14:05 · <snippet>", "Not linked", or nothing. */
+export function widgetMeta(page: TgHistoryPage | null): string {
+  if (!page || page.hostDown) return "";
+  if (!page.linked) return "Not linked";
+  const last = chatRows(page).at(-1);
+  if (!last) return "";
+  const text = (last.text || (last.media ? mediaLabel(last.media) : "")).replace(/\s+/g, " ").trim();
+  return `${timeLabel(last.at)} · ${text.length > 40 ? `${text.slice(0, 39)}…` : text}`;
+}
+
+/** True when one more older page would pass LIST_MAX: the list stops there and search reaches the rest. */
+export const atCap = (msgs: readonly unknown[]) => msgs.length + PAGE_LIMIT > LIST_MAX;
+
+export interface HistoryState { page: TgHistoryPage | null; messages: TgHistoryItem[]; error: string | null; loading: boolean; older: boolean }
+
+/** The conversation: the newest page (or the search results for `q`), new ones every `pollMs` (`after=<id>`), older pages on `loadOlder`. */
+export function useTelegramHistory(q: string, limit = PAGE_LIMIT, pollMs = TELEGRAM_POLL_MS) {
+  const [state, setState] = useState<HistoryState>({ page: null, messages: [], error: null, loading: true, older: false });
+  const last = useRef<TgHistoryItem[]>([]);
+  last.current = state.messages;
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true }));
+    try {
+      const page = await fetchPage({ limit, q: q || undefined });
+      setState({ page, messages: page.messages, error: null, loading: false, older: false });
+    } catch (err) { setState((s) => ({ ...s, error: whyFailed(err), loading: false })); }
+  }, [q, limit]);
+  const poll = useCallback(async () => {
+    if (q) return; // search results stay put until the query changes
+    const after = last.current.at(-1)?.id;
+    if (after === undefined) return load();
+    const page = await fetchPage({ after, limit: PAGE_LIMIT });
+    setState((s) => ({ ...s, page: { ...page, more: s.page?.more ?? false }, messages: mergeMessages(s.messages, page.messages), error: null }));
+  }, [q, load]);
+  const loadOlder = useCallback(async () => {
+    const before = last.current[0]?.id;
+    if (before === undefined || atCap(last.current)) return;
+    setState((s) => ({ ...s, older: true }));
+    try {
+      const page = await fetchPage({ before, limit: PAGE_LIMIT, q: q || undefined });
+      setState((s) => ({ ...s, older: false, page: s.page && { ...s.page, more: page.more }, messages: mergeMessages(s.messages, page.messages) }));
+    } catch (err) { setState((s) => ({ ...s, older: false, error: whyFailed(err) })); }
+  }, [q]);
+  useEffect(() => { void load(); return startVisiblePoll(poll, pollMs); }, [load, poll, pollMs]);
+  return { ...state, reload: load, poll, loadOlder };
+}
