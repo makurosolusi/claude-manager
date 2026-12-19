@@ -79,8 +79,16 @@ export interface RunData {
   onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
 }
 
-/** The one-line summary of the Running card while it is closed. */
-export const runMeta = (r: Pick<RunData, "live" | "label" | "bots" | "shells">) => (r.live ? r.label : "Idle") + (r.bots.length + r.shells.length ? ` · ${r.bots.length + r.shells.length} running` : "");
+/** The manager's line in plain words: "Max is planning", "Max is waiting on 2 bots"; not live: "Max is not working right now". */
+const managerLine = (r: Pick<RunData, "speaker" | "live" | "label">) =>
+  `${speakerName(r.speaker)} is ${r.live ? r.label.replace(/…$/, "").replace(/^./, (c) => c.toLowerCase()) : "not working right now"}`;
+
+/** The one-line summary of the Running card while it is closed: "Max is planning · 2 running"; with nothing running only "Max is free". */
+export const runMeta = (r: Pick<RunData, "speaker" | "live" | "label" | "bots" | "shells">) => {
+  const n = r.bots.length + r.shells.length;
+  const line = r.live ? managerLine(r) : `${speakerName(r.speaker)} is free`;
+  return n ? `${line} · ${n} running` : line;
+};
 
 /** Running: the manager's line, then its working bots and background commands, each one a button that opens its drawer. */
 export function RunningBody({ run: r }: { run: RunData }) {
@@ -90,8 +98,7 @@ export function RunningBody({ run: r }: { run: RunData }) {
       {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
       <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
         <SpeakerFace speaker={r.speaker} size={22} mood={r.live ? r.mood : undefined} />
-        <span className="shrink-0 font-medium">{speakerName(r.speaker)}</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.live ? r.label : "Idle"}</span>
+        <span className="min-w-0 flex-1 break-words">{managerLine(r)}</span>
       </p>
       {r.shells.length > 0 && (
         <ul aria-label="Background commands" className="flex flex-col gap-2">
@@ -108,7 +115,7 @@ export function RunningBody({ run: r }: { run: RunData }) {
           {r.bots.map((b) => <li key={b.taskId} className="min-w-0"><WorkerChip bot={b} onOpenWorker={r.onOpenWorker} layout="row" /></li>)}
         </ul>
       )}
-      {none && <p className="text-xs text-muted-foreground">Nothing is running.</p>}
+      {none && <p className="text-xs text-muted-foreground">Nothing else is running.</p>}
     </>
   );
 }
@@ -119,28 +126,31 @@ const COST_TIP = "Estimated from token prices: the total for this chat since its
 /** What the Session card shows. */
 export interface SessionData { model?: string; usedPct: number | null; costUsd: number }
 
-/** The one-line summary of the Session card while it is closed. */
+/** The one-line summary of the "This chat" card while it is closed: "62% memory left · est. $0.42". */
 export function sessionMeta({ usedPct, costUsd }: SessionData): string {
   const left = contextLeft(usedPct);
-  return [left === null ? "" : `${left}% left`, costUsd > 0 ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
+  return [left === null ? "" : `${left}% memory left`, costUsd > 0 ? `est. ${fmtUsd(costUsd)}` : ""].filter(Boolean).join(" · ");
 }
 
-/** Session: the model, the context left as a bar, and what this chat cost so far (workers included). */
+/** What the Memory left row means. */
+const MEMORY_TIP = "How much more this chat can hold before older messages are summarised";
+
+/** This chat: the model, the memory left as a bar, and what this chat cost so far (workers included). */
 export function SessionBody({ session: s }: { session: SessionData }) {
   const left = contextLeft(s.usedPct);
-  const row = "flex items-center justify-between gap-3";
+  const row = "flex min-w-0 items-center justify-between gap-3";
   return (
     <dl className="flex flex-col gap-3 text-sm">
-      <div className={row}><dt className="text-xs text-muted-foreground">Model</dt><dd className="truncate">{fmtModel(s.model)}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate">{fmtModel(s.model)}</dd></div>
       {left !== null && (
         <div className="flex flex-col gap-1">
-          <div className={row}><dt className="text-xs text-muted-foreground">Context</dt><dd className={cn("tabular-nums", leftTone(left))}>{left}% left</dd></div>
-          <div role="meter" aria-label="Context left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className={cn("tabular-nums", leftTone(left))} title={MEMORY_TIP}>{left}%</dd></div>
+          <div role="meter" aria-label="Memory left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
             <div style={{ width: `${left}%` }} className={cn("h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-500", leftTone(left))} />
           </div>
         </div>
       )}
-      <div className={row}><dt className="text-xs text-muted-foreground" title={COST_TIP}>Cost (this chat, est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={COST_TIP}>Cost so far (est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">—</span>}</dd></div>
     </dl>
   );
 }
