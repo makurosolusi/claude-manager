@@ -45,7 +45,7 @@ describe("long text stays inside the dock cards", () => {
     const s = { id: "b1", url: LONG_URL, title: LONG, startedBy: "agent", owner: { task: LONG_URL }, createdAt: 1 } as unknown as BrowserSession;
     const html = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 2000, onStopped: () => {} }));
     expect(html).toMatch(/<li class="[^"]*min-w-0/);
-    expect(html).toMatch(/<p class="truncate text-sm font-medium"/);
+    expect(html).toMatch(/<span class="min-w-0 truncate" title="[^"]*">/);
     expect(html).toMatch(/<p class="line-clamp-2 break-words"/);
   });
 });

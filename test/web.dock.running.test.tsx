@@ -57,7 +57,8 @@ describe("Running, Session, Team and Files cards", () => {
     expect(out).not.toContain("—");
   });
   test("Running says so when nothing else runs, and lists a working bot as a button that opens it", () => {
-    expect(dock(true)).toContain("Nothing else is running.");
+    expect(dock(true)).toContain(">Nothing else is running<");
+    expect(dock(true)).toContain("Bots and background commands show here while they work.");
     expect(dock(true)).toContain("Max is not working right now");
     const bot = { taskId: "t1", name: "coder", nickname: "Rita", step: "Reading files", since: "2026-12-14T10:00:00Z", task: "fix the bug" };
     const out = dock(true, { run: { ...data().run, live: true, mood: "waiting", label: "Waiting on 1 bot", bots: [bot], onOpenWorker: () => {} } });
@@ -65,7 +66,16 @@ describe("Running, Session, Team and Files cards", () => {
     expect(out).toContain("Working on fix the bug");
     expect(out).toContain("(coder)");
     expect(out).toContain("Rita, fix the bug, Reading files. Open its live view");
-    expect(out).not.toContain("Nothing else is running.");
+    expect(out).not.toContain("Nothing else is running");
+    expect(out).toContain('<span class="sr-only">Working</span>');
+    expect(dock(true)).not.toContain('<span class="sr-only">Working</span>');
+  });
+  test("Running lists 5 at a time, with Show more (N left)", () => {
+    const bots = Array.from({ length: 7 }, (_, i) => ({ taskId: `t${i}`, name: "coder", nickname: `Bot${i}`, step: "Reading files", since: "2026-12-14T10:00:00Z", task: `job ${i}` }));
+    const out = dock(true, { run: { ...data().run, live: true, mood: "waiting", label: "Waiting on 7 bots", bots, onOpenWorker: () => {} } });
+    expect(out).toContain("Working on job 4");
+    expect(out).not.toContain("Working on job 5");
+    expect(out).toContain("Show more (2 left)");
   });
   test("a bot with no task shows its step; a 200-character task wraps to two lines and keeps its tooltip", () => {
     const base = { taskId: "t1", name: "coder", nickname: "Rita", step: "Editing files", since: "2026-12-14T10:00:00Z" };

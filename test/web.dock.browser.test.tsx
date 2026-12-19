@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, SeenRow, browserMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, OwnedRow, SeenRow, browserMeta, requestStop, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
+import type { BrowserSession } from "../src/web/lib/browser.view.ts";
 import { cardPlace, NO_LIVE_VIEW } from "../src/web/components/browser.seen.tile.tsx";
 
 // test-only fixtures
@@ -50,7 +51,7 @@ describe("Browser widget", () => {
     const long = "d".repeat(200);
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ starter: { agentType: "claude", cwd: `/work/${long}` } }), now: 61_000, onStopped: () => {} }));
     expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground"[^>]*>Started by claude · d+/);
-    expect(out).toMatch(/<p class="min-w-0 break-words text-muted-foreground">Not started here/);
+    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground tabular-nums" title="Not started here, so it is never closed automatically.">Seen for /);
   });
   test("a known starter shows its agent and folder", () => {
     expect(seenStarterText(seen({ starter: { agentType: "claude", cwd: "/work/site" } }))).toBe("claude · site");
@@ -81,14 +82,38 @@ describe("Browser widget", () => {
     expect(out).not.toContain('role="alert"');
   });
   test("states: loading, empty, error with Try again, and detected rows without a thumbnail", () => {
-    expect(body({})).toContain("Loading…");
-    expect(body({ list: { sessions: [], seen: [] } })).toContain("No browsers open. When an agent opens one, it shows here.");
+    expect(body({})).toContain('aria-busy="true"');
+    expect(body({})).toContain("Loading browsers");
+    const empty = body({ list: { sessions: [], seen: [] } });
+    expect(empty).toContain(">No browsers open<");
+    expect(empty).toContain("When an agent opens one, it shows here.");
+    expect(empty).toContain('href="#/browser"');
+    expect(renderToStaticMarkup(createElement(BrowserBody, { panel: true, state: { list: { sessions: [], seen: [] }, error: null, seenError: null, reload: async () => {}, feed: null, connected: false } }))).not.toContain('href="#/browser"');
     const err = body({ error: "Couldn't load browsers. Try again." });
     expect(err).toContain('role="alert"');
     expect(err).toContain("Try again</button>");
     const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2", kind: "chrome-debug-pipe" })] } });
-    expect(rows.match(/never closed automatically/g)?.length).toBe(2);
+    expect(rows.match(/title="Not started here, so it is never closed automatically\."/g)?.length).toBe(2); // once per row, on hover
     expect(rows.match(/aria-label="Live view of the page"/g)?.length).toBe(1); // only the one with a port
+    expect(rows).not.toContain("Show more");
+    expect(rows).toContain(">See all</a>");
+  });
+  test("the widget shows 5 browsers, then Show more (N left) and See all; the expanded panel shows 20 without See all", () => {
+    const many = (n: number) => ({ sessions: [], seen: Array.from({ length: n }, (_, i) => seen({ id: `b-${i}`, kind: "chrome-debug-pipe" })) });
+    const out = body({ list: many(8) });
+    expect(out.match(/aria-label="Take over detected/g)?.length).toBe(5);
+    expect(out).toContain("Show more (3 left)");
+    expect(out).toMatch(/<a href="#\/browser"[^>]*>See all<\/a>/);
+    const panel = renderToStaticMarkup(createElement(BrowserBody, { panel: true, state: { list: many(22), error: null, seenError: null, reload: async () => {}, feed: null, connected: false } }));
+    expect(panel.match(/aria-label="Take over detected/g)?.length).toBe(20);
+    expect(panel).toContain("Show more (2 left)");
+    expect(panel).not.toContain("See all");
+  });
+  test("a browser we started carries a live dot", () => {
+    const s = { id: "o1", url: "https://example.com", title: "Shop", startedBy: "owner", owner: {}, createdAt: 1 } as unknown as BrowserSession;
+    const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 2000, onStopped: () => {} }));
+    expect(out).toContain("motion-safe:animate-ping motion-reduce:hidden");
+    expect(out).toContain('<span class="sr-only">Open</span>');
   });
   test("a detected browser with a debugging port gets a read-only live picture; one without says why in a sentence", () => {
     const live = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));

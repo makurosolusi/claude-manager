@@ -44,10 +44,17 @@ describe("the Work widget", () => {
     expect(w.needs.map((n) => n.step?.id ?? n.reason)).toEqual(["T-2", "T-1", "Waiting for your answer: Bash"]);
     expect(w.needs.map((n) => n.tone)).toEqual(["warning", "danger", "warning"]);
   });
-  test("5 review tasks show 3 rows and Needs you (5)", () => {
+  test("5 review tasks show 3 rows, Needs you (5) and Show more (2 left)", () => {
     const out = work(board(Array.from({ length: 5 }, (_, i) => step(`T-${i + 1}`, "review"))));
     expect(out).toContain("Needs you (5)");
     expect(out.match(/<a href/g)?.length).toBe(3);
+    expect(out).toContain("Show more (2 left)</button>");
+  });
+  test("in-progress rows carry a live dot and their own Show more; a short list has no Show more", () => {
+    const out = work(board([step("T-1", "doing"), step("T-2", "doing"), step("T-3", "doing")]));
+    expect(out.match(/<span class="sr-only">In progress<\/span>/g)?.length).toBe(2);
+    expect(out).toContain("Show more (1 left)");
+    expect(work(board([step("T-1", "review")]))).not.toContain("Show more");
   });
   test("the heading count shows only when rows are hidden; in progress lists 2 and Up next is a count", () => {
     const out = text(work(board([step("T-1", "review"), step("T-2", "doing", { owner: "coder" }), step("T-3", "doing"), step("T-4", "doing"), step("T-5", "next"), step("T-6", "next")])));
@@ -77,8 +84,8 @@ describe("the Work widget", () => {
     expect(out).not.toContain("Open board");
   });
   test("empty states", () => {
-    expect(text(work(null))).toContain("No tasks yet. They appear when this manager plans work.");
-    expect(text(work(board([step("T-1", "done")])))).toContain("Nothing needs you. No work in progress.");
+    expect(text(work(null))).toContain("No tasks yet They appear when this manager plans work.");
+    expect(text(work(board([step("T-1", "done")])))).toContain("All clear Nothing needs you. No work in progress.");
     expect(text(work(board([step("T-1", "next")])))).not.toContain("Nothing needs you");
   });
   test("the summary line while closed", () => {

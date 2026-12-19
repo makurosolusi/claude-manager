@@ -1,7 +1,10 @@
 import type { DragEvent, ReactNode } from "react";
-import { ChevronRight, GripVertical } from "lucide-react";
+import { ChevronRight, CircleCheck, GripVertical } from "lucide-react";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { ExpandButton } from "@/components/dock.expand.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
@@ -91,32 +94,47 @@ export const runMeta = (r: Pick<RunData, "speaker" | "live" | "label" | "bots" |
   return n ? `${line} · ${n} running` : line;
 };
 
-/** Running: the manager's line, then its working bots and background commands, each one a button that opens its drawer. */
+/** One row of the Running list, in the order shown: background commands, finished commands, then bots. */
+type RunRow = { shell: ShellRun } | { ended: ShellInfo } | { bot: ActiveBot };
+
+/** Running: the manager's line, then its background commands and working bots (5 at a time), each one a button that opens its drawer. */
 export function RunningBody({ run: r }: { run: RunData }) {
-  const none = r.bots.length + r.shells.length + (r.ended?.length ?? 0) === 0;
+  const rows: RunRow[] = [
+    ...r.shells.map((shell) => ({ shell })),
+    ...(r.managerId ? (r.ended ?? []).map((ended) => ({ ended })) : []),
+    ...r.bots.map((bot) => ({ bot })),
+  ];
+  const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
+  const shells = visible.flatMap((v) => ("shell" in v ? [v.shell] : []));
+  const ended = visible.flatMap((v) => ("ended" in v ? [v.ended] : []));
+  const bots = visible.flatMap((v) => ("bot" in v ? [v.bot] : []));
   return (
     <>
       {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
       <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
         <SpeakerFace speaker={r.speaker} size={22} mood={r.live ? r.mood : undefined} />
         <span className="min-w-0 flex-1 break-words">{managerLine(r)}</span>
+        {r.live && <LiveDot label="Working" />}
       </p>
-      {r.shells.length > 0 && (
+      {shells.length > 0 && (
         <ul aria-label="Background commands" className="flex flex-col gap-2">
-          {r.shells.map((s) => <li key={s.taskId}><ShellChip shell={s} info={r.shellInfos.find((i) => i.taskId === s.taskId)} onOpen={r.onOpenShell} layout="row" /></li>)}
+          {shells.map((s) => <li key={s.taskId}><ShellChip shell={s} info={r.shellInfos.find((i) => i.taskId === s.taskId)} onOpen={r.onOpenShell} layout="row" /></li>)}
         </ul>
       )}
-      {!!r.ended?.length && r.managerId && (
+      {ended.length > 0 && (
         <ul aria-label="Finished commands" className="flex flex-col gap-2">
-          {r.ended.map((i) => <li key={i.taskId}><EndedShellRow info={i} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>)}
+          {ended.map((i) => <li key={i.taskId}><EndedShellRow info={i} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>)}
         </ul>
       )}
-      {r.bots.length > 0 && (
+      {bots.length > 0 && (
         <ul aria-label="Bots working" className="flex flex-col gap-2">
-          {r.bots.map((b) => <li key={b.taskId} className="min-w-0"><WorkerChip bot={b} onOpenWorker={r.onOpenWorker} layout="row" /></li>)}
+          {bots.map((b) => <li key={b.taskId} className="min-w-0"><WorkerChip bot={b} onOpenWorker={r.onOpenWorker} layout="row" /></li>)}
         </ul>
       )}
-      {none && <p className="text-xs text-muted-foreground">Nothing else is running.</p>}
+      <ShowMore left={left} onMore={more} />
+      {r.bots.length + r.shells.length + (r.ended?.length ?? 0) === 0 && (
+        <EmptyState size="compact" icon={CircleCheck} title="Nothing else is running" line="Bots and background commands show here while they work." className="py-3" />
+      )}
     </>
   );
 }
