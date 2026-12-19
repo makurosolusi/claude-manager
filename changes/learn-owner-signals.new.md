@@ -1,0 +1,1 @@
+The manager now remembers your lasting rules and repeated corrections from your own chat and Telegram messages ("from now on...", "jangan lagi...", or the same "don't..." twice), as notes in your own words, with no model call.

@@ -160,7 +160,7 @@ export function undoAdd(b: GlobalBrain, p: Placed): void {
 }
 
 /** ponytail: "project-specific" = a path, a file name, backticks or a call; a regex, not a model judgement. */
-const PROJECT_SPECIFIC = /`|(?:^|\s)[.~]?\/\S|\b[\w-]+\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|json|ya?ml|toml|md|sh|css|html)\b|\w\(\)/i;
+export const PROJECT_SPECIFIC = /`|(?:^|\s)[.~]?\/\S|\b[\w-]+\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|json|ya?ml|toml|md|sh|css|html)\b|\w\(\)/i;
 
 /** Texts of applied summarizer decision adds tagged `global` that name no paths or code: the promotion candidates. */
 export const globalCandidates = (ops: BrainOp[]): string[] =>
