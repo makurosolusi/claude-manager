@@ -55,6 +55,17 @@ test("cards show the assignee's avatar and role chip, tokens with ≈ $ only whe
   expect(owner).toContain("Alt+Left or Right moves a card");
 });
 
+test("a card shows its newest run: worker, model, elapsed, and an outcome chip once it ended", () => {
+  const lastRun = { name: "ann", role: "coder", model: "opus", wstatus: "running", startedAt: NOW - 5 * 60_000, endedAt: null, outcome: null };
+  const live = render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "in_progress", runs: 1, lastRun })] }));
+  expect(live).toContain("ann · opus");
+  expect(live).toContain("running 5m");
+  const done = render(createElement(TasksBoard, { now: NOW, href, items: [item(2, { status: "review", runs: 1, lastRun: { ...lastRun, endedAt: NOW - 60_000, outcome: "failed" } })] }));
+  expect(done).toContain("4m");
+  expect(done).toContain(">failed<");
+  expect(render(createElement(TasksBoard, { now: NOW, href, items: [item(3)] }))).not.toContain("running");
+});
+
 test("a fresh Review task shows no merge chip", () => {
   expect(render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "review" })] }))).not.toContain("merge not detected");
 });

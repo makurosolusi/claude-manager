@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { addHistory, applyStep, getTask, updateFields, upsertTask } from "./tasks.store.ts";
-import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
+import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status and comment. Each writes history and
@@ -115,7 +115,9 @@ export function ownerHandlers(d: OwnerDeps) {
     const from = statusOf(a.from);
     if (t.status !== from) throw new CliError(`task ${taskRef(t.id)} is ${t.status} now, not ${from}; reload and try again`, 1, "conflict");
     if (t.status === to) return { task: t };
-    const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to }] };
+    // Review back to In progress is the owner sending the work back: history why = BOUNCE_WHY, so analytics count it as "sent back".
+    const histWhy = t.status === "review" && to === "in_progress" ? BOUNCE_WHY : null;
+    const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to, why: histWhy }] };
     if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
     const task = getTask(d.db, t.id)!;
     if (hasManager(task.managerId)) deliver(task.managerId!, task, statusNote(task, t.status), false);

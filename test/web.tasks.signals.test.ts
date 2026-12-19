@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attention, inboxSuggestion, STUCK_MS } from "../src/web/lib/tasks.signals.ts";
+import { attention, inboxSuggestion, STUCK_LIVE_MS, STUCK_MS } from "../src/web/lib/tasks.signals.ts";
 import { cardTitle, fileWords } from "../src/web/lib/tasks.docs.ts";
 import { boardKey, pageKey } from "../src/web/lib/tasks.board.keys.ts";
 import { REVIEW_STALE_MS, type InboxItem, type TaskListItem } from "../src/tasks/tasks.types.ts";
@@ -41,6 +41,15 @@ test("attention lists reviews, inbox, stuck, over estimate and unassigned, most 
 test("a fresh in-progress task or one a worker ran is not stuck", () => {
   expect(attention([item(1, { status: "in_progress", updatedAt: NOW - MIN })], [], NOW)).toEqual([]);
   expect(attention([item(1, { status: "in_progress", runs: 2, updatedAt: NOW - STUCK_MS - 1 })], [], NOW)).toEqual([]);
+});
+
+test("stuck: no live worker idle over STUCK_MS, or a live worker silent over STUCK_LIVE_MS", () => {
+  const run = (endedAt: number | null) => ({ name: "w", role: "coder", model: "opus", wstatus: "running", startedAt: NOW - 90 * MIN, endedAt, outcome: null });
+  const stuck = (over: Partial<TaskListItem>) => attention([item(1, { status: "in_progress", runs: 1, ...over })], [], NOW).map((a) => a.reason);
+  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, lastRun: run(NOW - STUCK_MS) })).toEqual(["In progress, no worker running for 16 min"]);
+  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, lastRun: run(null) })).toEqual([]); // a live worker gets longer
+  expect(stuck({ updatedAt: NOW - STUCK_LIVE_MS - MIN, lastRun: run(null) })).toEqual(["Worker running, no update for 61 min"]);
+  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, runs: 0, lastRun: null })).toEqual(["In progress, no worker running for 16 min"]);
 });
 
 test("card titles: a doc titled by its path reads as words, a leading task id goes", () => {
