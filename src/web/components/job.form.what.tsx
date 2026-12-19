@@ -1,4 +1,6 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { Bot, Send } from "lucide-react";
+import { Segmented } from "@/components/job.form.when.tsx";
 import { Field, fieldIds, INPUT, Section } from "@/components/job.field.tsx";
 import { Picker, type PickerOption } from "@/components/job.picker.tsx";
 import { TierBadge } from "@/components/tier.badge.tsx";
@@ -38,32 +40,45 @@ interface Props {
   agents: PickerOption[]; projects: PickerOption[]; loading: boolean;
   /** What Cmd/Ctrl+Enter does: "creates the job" or "saves your changes". */
   submitHint: string;
+  /** An edit keeps the job's kind. */
+  editing?: boolean;
 }
 
-/** Section 1: who runs, where, and what they do each time. */
-export function WhatSection({ f, set, errors, agents, projects, loading, submitHint }: Props) {
+/** Section 1: who runs, where, and what they do each time; for a Telegram job, the message. */
+export function WhatSection({ f, set, errors, agents, projects, loading, submitHint, editing }: Props) {
   const len = f.brief.trim().length;
+  const telegram = f.type === "telegram";
   const describe = (id: string, err?: string) => (err ? fieldIds(id).error : fieldIds(id).hint);
   return (
     <Section n={1} title="What" id="job-what">
-      <Field id="job-agent" label="Agent" error={errors.agent} hint="Runs each time on its own, with this agent's model and tools.">
-        <Picker id="job-agent" label="Agent" placeholder="Choose an agent" options={agents} value={f.agent} onChange={(v) => set("agent", v)} loading={loading}
-          invalid={!!errors.agent} describedBy={describe("job-agent", errors.agent)} empty="No enabled agents. Turn one on in Agents." />
-      </Field>
-      <Field id="job-project" label="Project" error={errors.project} hint="The folder the agent works in.">
-        <Picker id="job-project" label="Project" placeholder="Choose a project" options={projects} value={f.project} onChange={(v) => set("project", v)} loading={loading}
-          invalid={!!errors.project} describedBy={describe("job-project", errors.project)} empty="No projects yet. Open a folder in Workspace first." />
-      </Field>
-      <Field id="job-brief" label="Brief" error={errors.brief}
+      {!editing && (
+        <Segmented name="job-kind" label="Kind of job" value={telegram ? "telegram" : "agent"} onChange={(v) => set("type", v === "telegram" ? "telegram" : "schedule")}
+          options={[{ id: "agent", label: "Agent does a task", icon: <Bot aria-hidden className="size-4" /> }, { id: "telegram", label: "Send me a Telegram message", icon: <Send aria-hidden className="size-4" /> }]} />
+      )}
+      {!telegram && (
+        <Field id="job-agent" label="Agent" error={errors.agent} hint="Runs each time on its own, with this agent's model and tools.">
+          <Picker id="job-agent" label="Agent" placeholder="Choose an agent" options={agents} value={f.agent} onChange={(v) => set("agent", v)} loading={loading}
+            invalid={!!errors.agent} describedBy={describe("job-agent", errors.agent)} empty="No enabled agents. Turn one on in Agents." />
+        </Field>
+      )}
+      {(!telegram || !f.project) && (
+        <Field id="job-project" label="Project" error={errors.project} hint={telegram ? "Where the job is filed." : "The folder the agent works in."}>
+          <Picker id="job-project" label="Project" placeholder="Choose a project" options={projects} value={f.project} onChange={(v) => set("project", v)} loading={loading}
+            invalid={!!errors.project} describedBy={describe("job-project", errors.project)} empty="No projects yet. Open a folder in Workspace first." />
+        </Field>
+      )}
+      <Field id="job-brief" label={telegram ? "Message" : "Brief"} error={errors.brief}
         aside={<span aria-live="polite" className={`text-xs tabular-nums ${len > BRIEF_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground"}`}>{len} / {BRIEF_MAX}</span>}
-        hint={<>Be specific: what to look at, what to produce, what not to touch. <kbd className="font-sans">{isMac() ? "⌘" : "Ctrl"}↵</kbd> {submitHint}.</>}>
-        <textarea id="job-brief" value={f.brief} onChange={(e) => set("brief", e.target.value)} rows={4} placeholder="What the agent should do on every run"
+        hint={<>{telegram ? "This exact text is sent to your Telegram each time." : "Be specific: what to look at, what to produce, what not to touch."} <kbd className="font-sans">{isMac() ? "⌘" : "Ctrl"}↵</kbd> {submitHint}.</>}>
+        <textarea id="job-brief" value={f.brief} onChange={(e) => set("brief", e.target.value)} rows={4} placeholder={telegram ? "The message you want to receive" : "What the agent should do on every run"}
           aria-invalid={!!errors.brief || undefined} aria-describedby={describe("job-brief", errors.brief)} className={`${INPUT} resize-y leading-relaxed`} />
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Brief templates">
-          {BRIEF_TEMPLATES.map((t) => (
-            <button key={t.label} type="button" className={CHIP} aria-label={`Add template: ${t.label}`}onClick={() => set("brief", f.brief.trim() ? `${f.brief.trimEnd()}\n\n${t.text}` : t.text)}>{t.label}</button>
-          ))}
-        </div>
+        {!telegram && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Brief templates">
+            {BRIEF_TEMPLATES.map((t) => (
+              <button key={t.label} type="button" className={CHIP} aria-label={`Add template: ${t.label}`}onClick={() => set("brief", f.brief.trim() ? `${f.brief.trimEnd()}\n\n${t.text}` : t.text)}>{t.label}</button>
+            ))}
+          </div>
+        )}
       </Field>
     </Section>
   );

@@ -29,7 +29,7 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
       trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`More actions for job ${j.id}`} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
       <div role="menu" className="flex w-48 flex-col py-1">
         <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>Runs and details</a>
-        {canWrite && j.status !== "done" && j.type !== "telegram" && item("edit", "Edit")}
+        {canWrite && j.status !== "done" && item("edit", "Edit")}
         {canWrite && j.status === "active" && item("run", runNowLabel(j))}
         {canWrite && j.status === "active" && item("pause", "Pause")}
         {canWrite && j.status === "paused" && item("resume", "Resume")}

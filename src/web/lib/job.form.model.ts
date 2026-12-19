@@ -31,6 +31,11 @@ export const LIMITS: { key: LimitKey; label: string; unit: string; min: number; 
   { key: "expiresDays", label: "Expires after", unit: "days", min: 1, max: MAX_EXPIRY_DAYS, step: 1, whole: true },
 ];
 
+/** Limits a Telegram message has no use for: it runs no agent, so no run time and no spend. */
+const AGENT_ONLY_LIMITS: readonly LimitKey[] = ["maxRuntimeMin", "usdPerDay"];
+/** The limits the form shows and checks for a job of this type. */
+export const limitsFor = (type: JobType): typeof LIMITS => (type === "telegram" ? LIMITS.filter((l) => !AGENT_ONLY_LIMITS.includes(l.key)) : LIMITS);
+
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 
 /** Why `v` is not a valid value for the limit, or null. */
@@ -46,11 +51,12 @@ export function limitError(key: LimitKey, v: string): string | null {
 /** Every field's problem, in form order; an empty object means the job can be created. */
 export function validateForm(f: JobForm): FieldErrors {
   const e: FieldErrors = {};
-  if (!f.agent) e.agent = "Choose an agent.";
+  const telegram = f.type === "telegram";
+  if (!telegram && !f.agent) e.agent = "Choose an agent.";
   if (!f.project) e.project = "Choose a project.";
-  if (!f.brief.trim()) e.brief = "Say what the agent should do on each run.";
+  if (!f.brief.trim()) e.brief = telegram ? "Write the message to send." : "Say what the agent should do on each run.";
   else if (f.brief.trim().length > BRIEF_MAX) e.brief = `${f.brief.trim().length} of ${BRIEF_MAX} characters; shorten it.`;
-  if (f.type === "schedule") {
+  if (f.type !== "loop") {
     const s = scheduleOf(f);
     if ("error" in s) e.when = s.error;
   } else {
@@ -58,7 +64,7 @@ export function validateForm(f: JobForm): FieldErrors {
     if (!Number.isInteger(g) || g < MIN_GAP_MIN) e.gap = `Whole minutes, at least ${MIN_GAP_MIN}.`;
     if (f.checkCmd.trim().length > CHECK_CMD_MAX) e.checkCmd = `At most ${CHECK_CMD_MAX} characters.`;
   }
-  for (const l of LIMITS) {
+  for (const l of limitsFor(f.type)) {
     const err = limitError(l.key, f[l.key]);
     if (err) e[l.key] = err;
   }
@@ -77,8 +83,8 @@ export function blockedReason(e: FieldErrors): string | null {
 export function jobBody(f: JobForm, tz: string, now: number = Date.now()): Record<string, unknown> {
   const s = scheduleOf(f);
   return {
-    type: f.type, agent: f.agent, project: f.project, brief: f.brief.trim(),
-    ...(f.type === "schedule" ? { schedule: "schedule" in s ? { ...s.schedule, tz } : {} } : { loop: { ...(f.checkCmd.trim() ? { checkCmd: f.checkCmd.trim() } : {}), gapMin: num(f.gap) } }),
+    type: f.type, ...(f.type === "telegram" ? {} : { agent: f.agent }), project: f.project, brief: f.brief.trim(),
+    ...(f.type !== "loop" ? { schedule: "schedule" in s ? { ...s.schedule, tz } : {} } : { loop: { ...(f.checkCmd.trim() ? { checkCmd: f.checkCmd.trim() } : {}), gapMin: num(f.gap) } }),
     caps: { maxRuns: num(f.maxRuns), maxRuntimeMin: num(f.maxRuntimeMin), usdPerDay: num(f.usdPerDay), failPause: num(f.failPause) },
     expiresAt: new Date(now + num(f.expiresDays) * DAY_MS).toISOString(),
   };
@@ -94,6 +100,7 @@ export const serverField = (message: string): FieldKey | null => SERVER_FIELD.fi
 
 /** "20 runs · 30 min/run · $1/day · pause after 2 failures": the collapsed Limits line. */
 export const limitsSummary = (f: JobForm): string =>
+  f.type === "telegram" ? `${f.maxRuns || "?"} messages · pause after ${f.failPause || "?"} ${f.failPause === "1" ? "failure" : "failures"}` :
   `${f.maxRuns || "?"} runs · ${f.maxRuntimeMin || "?"} min/run · $${f.usdPerDay || "?"}/day · pause after ${f.failPause || "?"} ${f.failPause === "1" ? "failure" : "failures"}`;
 
 /** The most the job can cost over its life: the daily cap times the days until it expires. */
@@ -175,8 +182,9 @@ export const BRIEF_TEMPLATES: { label: string; text: string }[] = [
   { label: "Triage new issues", text: "Read issues opened since the last run, label each by area and severity, and flag any that look urgent." },
 ];
 
-/** Two ready-made jobs for the empty state: each opens the form filled in. */
+/** Ready-made jobs for the empty state: each opens the form filled in. */
 export const EXAMPLE_JOBS: { title: string; text: string; form: Partial<JobForm> }[] = [
   { title: "Morning PR review", text: "A reviewer reads open PRs every weekday at 09:00 and leaves a verdict.", form: { agent: "reviewer", preset: "weekdays", at: "09:00", brief: BRIEF_TEMPLATES[0]!.text } },
+  { title: "Send me a message every hour", text: "A Telegram message with your own text, sent to you every hour. No agent runs.", form: { type: "telegram", preset: "hourly", hours: "1", brief: "Hourly reminder: stand up, stretch and drink some water." } },
   { title: "Fix until the tests pass", text: "A coder loops on a failing suite, stopping as soon as bun test passes.", form: { agent: "coder", type: "loop", checkCmd: "bun test", gap: "5", brief: "Make the failing tests pass with the smallest correct change. Do not push." } },
 ];

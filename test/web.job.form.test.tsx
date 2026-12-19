@@ -7,7 +7,8 @@ import { stepValue } from "../src/web/components/job.form.limits.tsx";
 import { WhenSection } from "../src/web/components/job.form.when.tsx";
 import { filterOptions } from "../src/web/components/job.picker.tsx";
 import { projectOptions } from "../src/web/components/job.form.what.tsx";
-import { blockedReason, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
+import type { Job } from "../src/jobs/job.types.ts";
+import { blockedReason, closeRelay, editBody, EMPTY_FORM, EXAMPLE_JOBS, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
 
 const TZ = "Asia/Jakarta"; // UTC+7, no DST
@@ -151,8 +152,32 @@ test("When shows the summary and next runs, or the cron error inline", () => {
   expect(html(form({ type: "loop" }))).toContain("the loop stops only at its max runs");
 });
 
-test("the empty state invites a first job with two examples", () => {
+test("a Telegram job: no agent, no run time or spend; the body is the text and the schedule", () => {
+  const ex = EXAMPLE_JOBS.find((x) => x.title === "Send me a message every hour")!;
+  const f: JobForm = { ...EMPTY_FORM, project: "/work/app", ...ex.form };
+  expect(f.type).toBe("telegram");
+  expect(validateForm(f)).toEqual({});
+  const body = jobBody(f, TZ, NOW);
+  expect(body).toMatchObject({ type: "telegram", project: "/work/app", brief: ex.form.brief, schedule: { every: 60, tz: TZ } });
+  expect(body).not.toHaveProperty("agent");
+  expect(body).not.toHaveProperty("loop");
+  // Limits the Telegram kind hides are not checked, so a bad one cannot block Create.
+  expect(validateForm({ ...f, usdPerDay: "abc", maxRuntimeMin: "0" })).toEqual({});
+  expect(validateForm({ ...f, maxRuns: "0" })).toHaveProperty("maxRuns");
+  expect(validateForm({ ...f, brief: " " }).brief).toBe("Write the message to send.");
+  expect(validateForm({ ...f, preset: "hourly", hours: "0" })).toHaveProperty("when");
+  expect(validateForm({ ...f, project: "" })).toHaveProperty("project");
+  expect(limitsSummary(f)).toContain("messages");
+  // Edit fills the form from a telegram job and sends the text without an agent.
+  const job = { id: "j9", type: "telegram", agent: "", project: "/work/app", brief: "Stand up", schedule: { every: 60 }, caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 }, status: "active", expiresAt: new Date(NOW + 7 * 86_400_000).toISOString() } as unknown as Job;
+  const start = formOf(job, NOW);
+  expect(start).toMatchObject({ type: "telegram", brief: "Stand up", preset: "hourly", hours: "1" });
+  expect(editBody({ ...start, brief: "Drink water" }, start, job, TZ, NOW)).toEqual({ project: "/work/app", brief: "Drink water", caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 } });
+});
+
+test("the empty state invites a first job with three examples", () => {
   const html = renderToStaticMarkup(createElement(JobsEmpty, { canWrite: true, onStart: () => {} }));
+  expect(html).toContain("Send me a message every hour");
   expect(html).toContain("Create your first job");
   expect(html).toContain("Morning PR review");
   expect(html).toContain("Fix until the tests pass");
