@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
+import { setDelivery } from "./peers.receipts.ts";
 import { sendTo } from "./peers.send.ts";
 import { ANSWER_WAIT_MS, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, type Entry } from "./peers.directory.ts";
@@ -63,6 +64,7 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
     if (dev === me.deviceId) continue;
     try {
       delivery[dev] = await sendRaw(ctx, db, me, dev, msg);
+      setDelivery(db, msg.id, dev, delivery[dev] === "sent" ? "sent" : "queued");
     } catch (err) {
       if (!(err instanceof CliError)) throw err;
       notes.push(`device ${dev}: ${err.message}`);

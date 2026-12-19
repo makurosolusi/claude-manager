@@ -27,7 +27,8 @@ export const RATE_WINDOW_MS = 3_600_000;
 /** Message bodies and finished work are dropped after this long (message ids stay, so an old envelope is still seen as a replay). */
 export const KEEP_MS = 90 * 24 * 3_600_000;
 
-export type ChatKind = "msg" | "call" | "card" | "dir?" | "dir";
+/** "rcpt" carries delivery receipts (peers.receipts.ts); a device older than 3.28 stores and ignores it. */
+export type ChatKind = "msg" | "call" | "card" | "dir?" | "dir" | "rcpt";
 
 /** Who wrote a message: `handle` is "<deviceId>/<label tail>" for a manager, "<deviceId>/human" for a person. */
 export interface Sender { handle: string; name: string; user?: string; human?: boolean }

@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { getContact } from "./peers.contacts.ts";
 import { base32, seal } from "./peers.crypto.ts";
 import { ensureIdentity } from "./peers.identity.ts";
+import { applyReceipts, dueReceipts, hostSender, markSent, markTold, receiptMsg } from "./peers.receipts.ts";
 import { ctxDir, expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
 import type { Envelope } from "./peers.types.ts";
 
@@ -46,15 +47,43 @@ export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext:
   return "queued";
 }
 
+/**
+ * Applies the receipts that arrived and sends the ones this device owes, one "rcpt" message per batch. A device that can't be
+ * reached now (blocked, unlinked) is skipped and asked again next round; a relay that is down leaves the batch in the outbox.
+ */
+export async function exchangeReceipts(ctx: PeersCtx, db: Database): Promise<void> {
+  const me = await ensureIdentity(ctxDir(ctx));
+  applyReceipts(db, me.deviceId);
+  const from = hostSender(me.deviceId);
+  for (const [device, batches] of dueReceipts(db, me.deviceId)) {
+    for (const items of batches) {
+      const id = base32(crypto.getRandomValues(new Uint8Array(10)));
+      try {
+        await sendTo(ctx, db, device, JSON.stringify(receiptMsg(from, id, items)), id);
+      } catch (err) {
+        if (!(err instanceof CliError)) throw err;
+        ctx.log?.(`peers: receipts to ${device} not sent: ${err.message}`);
+        break;
+      }
+      markTold(db, device, items);
+    }
+  }
+}
+
 /** Retries the outbox once: what the relay takes (or refuses for good) leaves it, expired messages go, the rest stays. Returns how many were delivered. */
 export async function flushOutbox(ctx: PeersCtx, db: Database): Promise<number> {
+  await exchangeReceipts(ctx, db);
   db.query("DELETE FROM outbox WHERE created_at <= ?").run(Date.now() - OUTBOX_TTL_MS);
-  const rows = db.query("SELECT id, envelope FROM outbox ORDER BY created_at LIMIT ?").all(FLUSH_BATCH) as { id: string; envelope: string }[];
+  const rows = db.query("SELECT id, to_device, envelope FROM outbox ORDER BY created_at LIMIT ?").all(FLUSH_BATCH) as { id: string; to_device: string; envelope: string }[];
   if (!rows.length) return 0;
   const results = await post(ctx, rows.map((r) => JSON.parse(r.envelope) as Envelope));
+  const to = new Map(rows.map((r) => [r.id, r.to_device]));
   let sent = 0;
   for (const r of results) {
-    if (r.ok) sent++;
+    if (r.ok) {
+      sent++;
+      markSent(db, r.id, to.get(r.id) ?? "");
+    }
     if (r.ok || NEVER.has(r.error ?? "")) db.query("DELETE FROM outbox WHERE id = ?").run(r.id);
     else db.query("UPDATE outbox SET tries = tries + 1 WHERE id = ?").run(r.id);
   }
