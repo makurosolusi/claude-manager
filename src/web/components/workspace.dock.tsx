@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import type { Board } from "../../board/board.types.ts";
-import { DockCard, RunningBody, SessionBody, WorkBody, dockCardDomId, runMeta, sessionMeta, workMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
+import { DockCard, RunningBody, SessionBody, dockCardDomId, runMeta, sessionMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
+import { WorkBody, workMeta } from "@/components/workspace.dock.work.tsx";
 import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
 import { BrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
@@ -66,14 +67,14 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
   const card = (id: DockCardId) => ({ id, collapsed: collapsed.includes(id), onToggle: toggle, onExpand: docked ? () => setExpanded(id) : undefined, reorder: reorderFor(id, shown) });
   const viewToggle = <ViewToggle view={filesPrefs.view} onChange={filesPrefs.setView} />;
   const cards: Record<DockCardId, ReactNode> = {
-    team: team && <DockCard {...card("team")} title="Team" meta={teamMeta(team.bots)} flush><TeamCard {...team} /></DockCard>,
-    running: <DockCard {...card("running")} title="Running" meta={runMeta(run)}><RunningBody run={run} /></DockCard>,
+    team: team && <DockCard {...card("team")} title={TITLES.team} meta={teamMeta(team.bots)} flush><TeamCard {...team} /></DockCard>,
+    running: <DockCard {...card("running")} title={TITLES.running} meta={runMeta(run)}><RunningBody run={run} /></DockCard>,
     browser: <BrowserCard {...card("browser")} />,
-    session: <DockCard {...card("session")} title="Session" meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>,
-    work: <DockCard {...card("work")} title="Work" meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>,
-    files: files && <DockCard {...card("files")} title="Files" actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
-    threads: <DockCard {...card("threads")} title="Manager chats"><ThreadsBody /></DockCard>,
-    contacts: <DockCard {...card("contacts")} title="Contacts"><ContactsBody /></DockCard>,
+    session: <DockCard {...card("session")} title={TITLES.session} meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>,
+    work: <DockCard {...card("work")} title={TITLES.work} meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>,
+    files: files && <DockCard {...card("files")} title={TITLES.files} actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
+    threads: <DockCard {...card("threads")} title={TITLES.threads}><ThreadsBody /></DockCard>,
+    contacts: <DockCard {...card("contacts")} title={TITLES.contacts}><ContactsBody /></DockCard>,
   };
   return (
     <>

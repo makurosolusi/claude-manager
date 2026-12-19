@@ -31,20 +31,20 @@ describe("hidden widgets state", () => {
     for (const id of DOCK_CARD_IDS) expect(DOCK_CARD_TITLES[id]).toBeTruthy();
   });
   test("parseHidden keeps known, unique ids in registry order", () => {
-    expect(parseHidden(["work", "nope", "team", "work", ""])).toEqual(["team", "work"]);
+    expect(parseHidden(["team", "nope", "work", "team", ""])).toEqual(["work", "team"]);
     expect(parseHidden([])).toEqual([]);
   });
   test("setShown hides and shows again without duplicates", () => {
-    const h = setShown(setShown([], "work", false), "session", false);
-    expect(h).toEqual(["session", "work"]);
-    expect(setShown(h, "work", false)).toEqual(["session", "work"]);
-    expect(setShown(h, "work", true)).toEqual(["session"]);
+    const h = setShown(setShown([], "session", false), "work", false);
+    expect(h).toEqual(["work", "session"]);
+    expect(setShown(h, "session", false)).toEqual(["work", "session"]);
+    expect(setShown(h, "session", true)).toEqual(["work"]);
   });
   test("write then read round-trips; none hidden removes the key; blocked storage shows every widget", () => {
     g.localStorage = fake;
-    writeHidden(["work", "team"]);
-    expect(store.get(DOCK_HIDDEN_KEY)).toBe("work,team");
-    expect(readHidden()).toEqual(["team", "work"]);
+    writeHidden(["team", "work"]);
+    expect(store.get(DOCK_HIDDEN_KEY)).toBe("team,work");
+    expect(readHidden()).toEqual(["work", "team"]);
     writeHidden([]);
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     g.localStorage = { getItem: () => { throw new Error("blocked"); } };
@@ -90,8 +90,8 @@ describe("Customize widgets panel", () => {
     expect(out).toContain('aria-label="Customize widgets"');
     expect(out.match(/type="checkbox"/g)?.length).toBe(3);
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Running/);
-    expect(out).toMatch(/<input type="checkbox"[^>]*\/>Session/);
-    expect(out).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Session/);
+    expect(out).toMatch(/<input type="checkbox"[^>]*\/>This chat/);
+    expect(out).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>This chat/);
   });
   test("Up is disabled on the first widget and Down on the last, each with a spoken name", () => {
     const out = panel();
