@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HISTORY_SHOWN, HistoryRow, ShowMore } from "../src/web/components/job.history.tsx";
-import { JobsFloatList } from "../src/web/components/jobs.float.list.tsx";
+import { countdown, JobsFloatList, JobsLoadError, JobsLoading, spanText } from "../src/web/components/jobs.float.list.tsx";
+import { SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
+import { EXAMPLE_JOBS } from "../src/web/lib/job.form.model.ts";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
 import { jobsBadge, jobsInOrder, jobsMark, jobsWords } from "../src/web/lib/workspace.floats.ts";
 import { doneOfRun } from "../src/web/components/job.form.tsx";
@@ -80,8 +82,44 @@ describe("jobs panel rows", () => {
     expect(lastRunText(run("j2", "ok"), Date.parse("2026-12-25T10:00:00Z"))).toMatch(/^Last run: OK · Dec 19, /);
     expect(lastRunText(run("j2", "running"), NOW)).toBe("Running now");
   });
-  test("says so when there are none", () => {
-    expect(renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} />)).toContain("No active or paused jobs.");
+  test("none: an empty state with New job and the example jobs as chips when the owner can write; a link to Jobs when not", () => {
+    const read = renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} />);
+    expect(read).toContain("No jobs yet");
+    expect(read).toContain('href="#/jobs"');
+    expect(read).not.toContain('aria-label="Examples"');
+    const write = renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} onStart={() => {}} />);
+    for (const x of EXAMPLE_JOBS) expect(write).toContain(`>${x.title}</button>`);
+    expect(write).toContain(">New job</button>");
+    expect(write).toContain("max-sm:min-h-touch");
+  });
+  test("a running job: live dot (still under reduced motion) and how long it has run; the next run counts down", () => {
+    const a = job("j2", "active", "2026-12-19T11:20:00Z");
+    const html = renderToStaticMarkup(<JobsFloatList jobs={[a]} lastRun={() => run("j2", "running")} now={NOW} busy={null} onAct={() => {}} />);
+    expect(html).toContain("Running now · 1h");
+    expect(html).toContain("motion-safe:animate-ping motion-reduce:hidden");
+    expect(html).toContain("in 1h 20m");
+    expect(countdown("2026-12-19T09:00:00Z", NOW)).toBe("due now");
+    expect(countdown(undefined, NOW)).toBe("—");
+    expect(spanText(30_000)).toBe("under 1m");
+    expect(spanText(45 * 60_000)).toBe("45m");
+    expect(spanText((2 * 24 + 3) * 3_600_000)).toBe("2d 3h");
+  });
+  test("the panel shows 20 jobs, then Show more (N left)", () => {
+    const jobs = Array.from({ length: 23 }, (_, i) => job(`j${i}`, "active", "2026-12-19T12:00:00Z"));
+    const html = renderToStaticMarkup(<JobsFloatList jobs={jobs} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} />);
+    expect(html.match(/data-job="/g)).toHaveLength(SHOW_MORE_PANEL);
+    expect(html).toContain("Show more (3 left)");
+  });
+  test("a load error says why and offers Retry; loading shows a skeleton", () => {
+    let retried = 0;
+    const err = renderToStaticMarkup(<JobsLoadError message="offline" retry={() => retried++} />);
+    expect(err).toContain('role="alert"');
+    expect(err).toContain("offline");
+    expect(err).toContain(">Retry</button>");
+    expect(retried).toBe(0);
+    const sk = renderToStaticMarkup(<JobsLoading />);
+    expect(sk).toContain('aria-busy="true"');
+    expect(sk).toContain("Loading jobs");
   });
 });
 

@@ -1,0 +1,1 @@
+The Jobs panel and Scheduled jobs widget show running jobs live with how long they have run, a countdown to each next run and the last result at a glance; with no jobs, one click on an example opens the form filled in, and a load error has Retry. [Open Jobs](#/jobs)
