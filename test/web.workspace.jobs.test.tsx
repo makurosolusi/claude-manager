@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JobsFloatList } from "../src/web/components/jobs.float.list.tsx";
-import { jobsLabel } from "../src/web/components/jobs.float.tsx";
-import { TriggerBadge } from "../src/web/components/workspace.float.shell.tsx";
-import { jobsBadge, jobsInOrder } from "../src/web/lib/workspace.floats.ts";
+import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
+import { jobsBadge, jobsInOrder, jobsMark, jobsWords } from "../src/web/lib/workspace.floats.ts";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 
 const NOW = Date.parse("2026-12-19T10:00:00Z"); // test-only clock
@@ -48,11 +47,11 @@ describe("jobs badge", () => {
     expect(jobsBadge([run("a", "failed", "2026-12-19T09:10:00Z")], seen).failed).toBe(false);
     expect(jobsBadge([run("a", "skipped", "2026-12-19T09:30:00Z")], seen).failed).toBe(false);
   });
-  test("the red dot renders with its words; the name says it too", () => {
-    const html = renderToStaticMarkup(<TriggerBadge count={1} tone="info" danger dangerText="A run failed" />);
-    expect(html).toContain("data-failed");
-    expect(html).toContain("A run failed");
-    expect(jobsLabel({ running: 2, failed: true })).toBe("Jobs, 2 running, a run failed");
-    expect(jobsLabel({ running: 0, failed: false })).toBe("Jobs");
+  test("a failed run with none running shows a red !; the name says it in words", () => {
+    const html = renderToStaticMarkup(<HeaderBadge mark={jobsMark({ running: 0, failed: true })} />);
+    expect(html).toContain('data-badge="danger"');
+    expect(html).toContain(">!<");
+    expect(jobsWords({ running: 2, failed: true })).toBe("Jobs: 2 running, last run failed");
+    expect(jobsWords({ running: 0, failed: false })).toBe("Jobs: none running");
   });
 });

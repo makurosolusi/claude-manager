@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
-import { HeaderBadge, PanelsMenu, panelsLabel, panelsMark, panelsTotal } from "../src/web/components/workspace.floats.tsx";
+import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
+import { PanelsMenu, panelsLabel, panelsMark, panelsTotal } from "../src/web/components/workspace.floats.tsx";
 import { badgeText, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords } from "../src/web/lib/workspace.floats.ts";
 import type { FloatBadges } from "../src/web/lib/workspace.floats.use.ts";
 
@@ -70,6 +71,23 @@ describe("badge rules", () => {
     for (const c of ["absolute", "h-4", "min-w-4", "tabular-nums", "bg-tone-warning"]) expect(html).toContain(c);
     expect(html).toContain('aria-hidden="true"');
     expect(renderToStaticMarkup(<HeaderBadge mark={null} />)).toBe("");
+  });
+});
+
+describe("desktop triggers", () => {
+  test("each trigger is named with its totals (no data yet: nothing to count, no badge)", () => {
+    const html = frame();
+    expect(html).toContain('aria-label="Notes: nothing new"');
+    expect(html).toContain('aria-label="Reminders: none open"');
+    expect(html).toContain('aria-label="Jobs: none running"');
+    expect(html).not.toContain("data-badge=");
+  });
+  test("Reminders shows the open count, amber when one is due", async () => {
+    const { RemindersFloat } = await import("../src/web/components/reminders.float.tsx");
+    const html = renderToStaticMarkup(<RemindersFloat badge={{ open: 12, due: 1 }} tick={0} refresh={() => {}} />);
+    expect(html).toContain('aria-label="Reminders: 12 open, 1 due"');
+    expect(html).toContain('data-badge="warning"');
+    expect(html).toContain(">9+<");
   });
 });
 

@@ -7,22 +7,11 @@ import { RemindersFloat } from "@/components/reminders.float.tsx";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { BADGE_TONE, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { ICON_BTN } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { badgeText, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords, type BadgeMark, type FloatName } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
-
-const TONE: Record<NonNullable<BadgeMark>["tone"], string> = {
-  neutral: "bg-muted-foreground text-background",
-  warning: "bg-tone-warning text-white dark:text-background",
-  danger: "bg-tone-danger text-white",
-};
-
-/** A trigger's badge: a 16 px pill pinned to the button's corner (absolute, so the icon never moves), tabular numbers. */
-export function HeaderBadge({ mark }: { mark: BadgeMark }) {
-  if (!mark) return null;
-  return <span aria-hidden data-badge={mark.tone} className={cn("pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background", TONE[mark.tone])}>{mark.text}</span>;
-}
 
 /** The phone menu's sum: notes changed, reminders open, jobs running. */
 export const panelsTotal = (b: FloatBadges): number => b.notes + b.open + b.jobs.running;
@@ -42,7 +31,7 @@ export function PanelsMenu({ badges }: { badges: FloatBadges }) {
   const item = (name: FloatName, Icon: typeof Bell, label: string, words: string, mark: BadgeMark) => (
     <button type="button" role="menuitem" aria-label={words} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => toggleFloat(name))}>
       <Icon aria-hidden className="size-4" /><span className="flex-1">{label}</span>
-      {mark && <span aria-hidden data-badge={mark.tone} className={cn("inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums", TONE[mark.tone])}>{mark.text}</span>}
+      {mark && <span aria-hidden data-badge={mark.tone} className={cn("inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums", BADGE_TONE[mark.tone])}>{mark.text}</span>}
     </button>
   );
   const label = panelsLabel(badges);
@@ -73,7 +62,7 @@ export function WorkspaceFloats() {
   return (
     <>
       <NotesFloat badge={badges.notes} />
-      <RemindersFloat due={badges.due} tick={tick} refresh={refresh} />
+      <RemindersFloat badge={badges} tick={tick} refresh={refresh} />
       <JobsFloat badge={badges.jobs} data={jobs} refresh={refresh} />
       <PanelsMenu badges={badges} />
     </>
