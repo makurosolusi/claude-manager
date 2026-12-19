@@ -132,7 +132,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, inProgress,
   };
   const shown = limit == null ? signals : signals.slice(0, limit);
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-2">
+    <section aria-label="Needs you" className="@container flex flex-col gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you <span className="text-muted-foreground tabular-nums">{signals.length}</span>
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {signals.length}</a>}
       </h2>
@@ -145,7 +145,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, inProgress,
       )}
       {signals.length === 0
         ? <p className="text-xs text-muted-foreground">Nothing needs you{inProgress > 0 ? ` · ${inProgress} in progress` : ""}</p>
-        : <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        : <ul className="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
             {shown.map((a) => a.kind === "inbox"
               ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
               : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => setUndo({ t, error: null })} />)}
