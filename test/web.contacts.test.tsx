@@ -7,7 +7,7 @@ import { PendingInvites, QR_GONE_HINT } from "../src/web/components/peers.invite
 import { DevicesView } from "../src/web/components/peers.sections.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import {
-  clock, groupContacts, joinFromHash, joinHref, linkingLabel, PHONE_MANAGE_HINT, setPerms, splitInvites, toggleProject,
+  clock, groupContacts, joinFromHash, joinHref, linkingLabel, PHONE_MANAGE_HINT, projectPatch, setPerms, sharesProject, splitInvites, toggleProject,
   type PeerContact, type PeerInvite, type PeersOverview,
 } from "../src/web/lib/peers.client.ts";
 
@@ -130,13 +130,26 @@ describe("permissions", () => {
     ]);
   });
 
+  test("the detail panel's ticks write deny, so projects added later stay open", () => {
+    const open = { directory: true, call: true, projects: null };
+    expect(projectPatch(open, "b")).toEqual({ deny: ["b"] });
+    const denied = { ...open, deny: ["b", "c"] };
+    expect(sharesProject(denied, "b")).toBe(false);
+    expect(sharesProject(denied, "new-project")).toBe(true);
+    expect(projectPatch(denied, "b")).toEqual({ deny: ["c"] }); // ticking again opens it, no allow-list appears
+    const allowList = { ...open, projects: ["a"] }; // a grant stored before 3.28
+    expect(sharesProject(allowList, "b")).toBe(false);
+    expect(projectPatch(allowList, "b")).toEqual({ deny: [], projects: ["a", "b"] });
+    expect(projectPatch(allowList, "a")).toEqual({ deny: ["a"] });
+  });
+
   test("unticking a project when all are shared keeps the others", () => {
     expect(toggleProject({ directory: true, call: true, projects: null }, ["a", "b", "c"], "b")).toEqual(["a", "c"]);
   });
 
   test("the panel shows the three permissions, shared projects and the danger zone", () => {
     const html = renderToStaticMarkup(<ContactDetail contact={budi} myProjects={["cm-feedback", "office-app"]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
-    for (const s of ["Chat with me (always)", "See shared projects", "Talk to my managers (uses your tokens)", "Shared projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
+    for (const s of ["Chat with me (always)", "See my projects", "Message my managers (each message waits for your review in Messages)", "Shared projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
     expect(html).toContain("#A1B2 · Friend · Seen 5m ago");
   });
 });

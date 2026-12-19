@@ -34,10 +34,14 @@ const MAIN_FIELD: Record<string, string> = { join: "link", name: "name", post: "
 
 /** The grants a perms body names; null when a field has the wrong type or none is given. */
 function grantsOf(body: Record<string, unknown>): Perms | null {
-  const { directory, call, projects } = body;
+  const { directory, call, projects, deny } = body;
+  const names = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((p) => typeof p === "string"));
   if ((directory !== undefined && typeof directory !== "boolean") || (call !== undefined && typeof call !== "boolean")) return null;
-  if (projects !== undefined && !(Array.isArray(projects) && projects.every((p) => typeof p === "string"))) return null;
-  const grant: Perms = { ...(directory !== undefined && { directory }), ...(call !== undefined && { call }), ...(projects !== undefined && { projects: (projects as string[]).slice(0, MAX_HIDDEN) }) };
+  if (!names(projects) || !names(deny)) return null;
+  const grant: Perms = {
+    ...(directory !== undefined && { directory }), ...(call !== undefined && { call }),
+    ...(projects !== undefined && { projects: (projects as string[]).slice(0, MAX_HIDDEN) }), ...(deny !== undefined && { deny: (deny as string[]).slice(0, MAX_HIDDEN) }),
+  };
   return Object.keys(grant).length ? grant : null;
 }
 
@@ -53,7 +57,7 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   if (verb === "cancel") return cancelInvite(db, text), Response.json({ cancelled: text });
   if (verb === "perms") {
     const grant = grantsOf(body);
-    if (!grant) return fail(BAD_REQUEST, "give directory (true/false), call (true/false) and/or projects (a list of names)");
+    if (!grant) return fail(BAD_REQUEST, "give directory (true/false), call (true/false), projects and/or deny (lists of names)");
     const c = allowDevice(db, text, grant);
     return Response.json({ contact: { ...summary(c), perms: effectivePerms(c) } });
   }

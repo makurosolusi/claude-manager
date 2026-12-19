@@ -19,7 +19,7 @@ import { bootDashboardKey } from "./telegram.dashkey.ts";
 import { telegramVerbs, type VerbContext } from "./telegram.host.verbs.ts";
 import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type TelegramInbound } from "./telegram.inbound.ts";
 import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
-import { createNotifier } from "./telegram.notify.ts";
+import { createNotifier, type MessageNotice } from "./telegram.notify.ts";
 import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
@@ -84,6 +84,8 @@ export interface TelegramHostDeps {
   log: (line: string) => void;
   /** A local OS notification (pairing changes, dead token). */
   osNotify: (title: string) => void;
+  /** Owner sleep mode is on (friends' message notices wait for the digest). Default: never. */
+  sleeping?: () => boolean;
   settings?: () => TelegramSettings;
   /** Registered project folders a screenshot may come from (with the default folders). */
   projects?: () => string[];
@@ -112,6 +114,8 @@ export interface TelegramHost {
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
   /** An agent's browser needs the owner (host verb `browser.needsYou`). */
   onBrowserNeedsYou(note: NeedsYouNote): void;
+  /** A friend's message waits for review (peers.thread.ts `onReviewArrival`). */
+  onMessageWaiting(m: MessageNotice): void;
   ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
@@ -138,7 +142,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, ownerAlert: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -215,7 +219,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
-    inQuiet: (t) => inQuietHours(settings(), new Date(t)), followState, log: d.log,
+    inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, followState, log: d.log,
   });
   const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
@@ -299,6 +303,13 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         notifier.onBrowserNeedsYou(note);
       } catch (err) {
         d.log(`telegram: the needs-you of browser ${note.session} was not sent: ${msg(err)}`);
+      }
+    },
+    onMessageWaiting(m) {
+      try {
+        notifier.onMessageWaiting(m);
+      } catch (err) {
+        d.log(`telegram: the notice of waiting message ${m.id} was not sent: ${msg(err)}`);
       }
     },
     ready,

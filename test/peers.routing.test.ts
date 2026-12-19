@@ -61,6 +61,23 @@ describe("friend's message", () => {
     expect(got[0]![1]).toContain(REVIEWED_NOTE);
   });
 
+  test("the arrival carries this device's label for the sender, the target, the text and whether the owner muted it", async () => {
+    const s = await setup();
+    const heard: ReviewArrival[] = [];
+    const off = onReviewArrival((e) => heard.push(e));
+    const first = s.send(FRIEND, { text: "can you look at the build?" });
+    s.dev.db.query("UPDATE threads SET muted_until = ? WHERE id = ?").run(Date.now() + 60_000, first.thread);
+    s.send(FRIEND, { thread: first.thread });
+    s.dev.db.query("UPDATE threads SET muted_until = NULL").run();
+    s.dev.db.query("UPDATE contacts SET muted_until = ? WHERE device_id = ?").run(Date.now() + 60_000, FRIEND);
+    s.send(FRIEND);
+    s.dev.db.query("UPDATE contacts SET muted_until = ? WHERE device_id = ?").run(Date.now() - 1, FRIEND); // a mute that ended
+    s.send(FRIEND);
+    off();
+    expect(heard[0]).toMatchObject({ from: 'linked device #7K3Q named "friend", manager x', to: "web", text: "can you look at the build?", muted: false });
+    expect(heard.map((h) => h.muted)).toEqual([false, true, true, false]);
+  });
+
   test("forwarded thread: later messages of it wake straight away, with the note", async () => {
     const s = await setup();
     const first = s.send(FRIEND);

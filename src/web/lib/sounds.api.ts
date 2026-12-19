@@ -3,7 +3,7 @@ import { ApiWriteError, getSession, loadSession, sendJson } from "./api.write.ts
 export const SOUNDS_PATH = "/api/sounds";
 const ANY = "*";
 
-export type SoundEvent = "confirm" | "turn_end" | "all_done";
+export type SoundEvent = "confirm" | "turn_end" | "all_done" | "message";
 export interface SoundOption { id: string; label: string; kind: "system" | "custom" }
 export interface LegacyHook { event: "Notification" | "Stop"; file: string; index: number }
 export interface SoundsView {
@@ -13,11 +13,12 @@ export interface SoundsView {
   legacy: LegacyHook[];
 }
 
-/** Label and order of the three events. */
+/** Label and order of the events. */
 export const EVENTS: readonly { id: SoundEvent; label: string }[] = [
   { id: "confirm", label: "Asks for confirmation" },
   { id: "turn_end", label: "Turn ended" },
   { id: "all_done", label: "All tasks done" },
+  { id: "message", label: "A friend's message waits for review" },
 ];
 
 /** Upload limit and accepted extensions, checked here before sending (the server checks again). */

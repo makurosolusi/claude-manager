@@ -8,6 +8,9 @@ import { defaultConfirmSound } from "../src/sounds/sounds.default.ts";
 import { decideSound } from "../src/sounds/sounds.decide.ts";
 import { runSoundHook } from "../src/sounds/sounds.hook.ts";
 import { playerArgv } from "../src/sounds/sounds.play.ts";
+import { soundSettingsOf } from "../src/sounds/sounds.config.ts";
+import { previewSound } from "../src/sounds/sounds.preview.ts";
+import { SOUND_EVENTS, SOUND_KEYS } from "../src/sounds/sounds.types.ts";
 import { makeSnapshot } from "./hook.fixture.ts";
 import { soundsFixture } from "./sounds.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -116,6 +119,27 @@ describe("config keys", () => {
     const bad = managersSettings({ soundTurnEnd: "/etc/passwd", soundAllDone: 3, soundVolume: 2 } as never);
     expect(bad.settings).toMatchObject({ soundTurnEnd: null, soundAllDone: null, soundVolume: 0.7 });
     expect(bad.warnings.map((w) => w.split(":")[0]).sort()).toEqual(["soundAllDone", "soundTurnEnd", "soundVolume"]);
+  });
+
+  test("message: on with the machine's default sound, stored as soundMessage, off with null, a bad id warns", () => {
+    expect(SOUND_EVENTS).toContain("message");
+    expect(SOUND_KEYS.message).toBe("soundMessage");
+    expect(managersSettings({}).settings.soundMessage).toBe(defaultConfirmSound());
+    expect(soundSettingsOf({ soundMessage: "system:Basso" }).events.message).toBe("system:Basso");
+    expect(soundSettingsOf({ soundMessage: null }).events.message).toBeNull();
+    const bad = managersSettings({ soundMessage: "../x" } as never);
+    expect(bad.settings.soundMessage).toBe(defaultConfirmSound());
+    expect(bad.warnings.map((w) => w.split(":")[0])).toEqual(["soundMessage"]);
+  });
+
+  test("the host plays the message sound through the preview path; off, it refuses", async () => {
+    const f = fx();
+    f.config({ soundMessage: "system:Basso", soundVolume: 0.4 });
+    expect(await previewSound({ event: "message" }, { systemDir: f.systemDir, play: f.play })).toEqual({ id: "system:Basso" });
+    expect(f.played).toEqual([{ file: join(f.systemDir, "Basso.aiff"), volume: 0.4 }]);
+    f.config({ soundMessage: null });
+    await expect(previewSound({ event: "message" }, { systemDir: f.systemDir, play: f.play })).rejects.toThrow("message has no sound (off)");
+    expect(f.played).toHaveLength(1);
   });
 });
 
@@ -226,6 +250,16 @@ describe("hook sound", () => {
     mkdirSync(ctx.app, { recursive: true });
     writeFileSync(join(ctx.app, "config.json"), "{broken");
     expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn }))).toBe(0);
+    expect(f.played).toEqual([]);
+  });
+
+  test("with every hook sound off the hook stops at once, even when the host's message sound is on", async () => {
+    const f = fx();
+    const lines: string[] = [];
+    f.config({ soundConfirm: null, soundMessage: "system:Glass" });
+    // Bad stdin is never even read as JSON: the early return comes first, so nothing is warned or played.
+    expect(await runSoundHook(["confirm"], f.hookDeps({}, { warn: (l) => void lines.push(l), stdin: async () => "not json {" }))).toBe(0);
+    expect(lines).toEqual([]);
     expect(f.played).toEqual([]);
   });
 });

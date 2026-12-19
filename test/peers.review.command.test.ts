@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { listAudit } from "../src/peers/peers.audit.ts";
 import type { LocalManager } from "../src/peers/peers.chat.types.ts";
 import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
+import { openPeersDb } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
+import { mayReach } from "../src/peers/peers.perms.ts";
 import { peersCommand } from "../src/peers/peers.command.ts";
 import { runReview } from "../src/peers/peers.review.command.ts";
 import { enqueue, getReview, messageSettings } from "../src/peers/peers.review.ts";
@@ -144,6 +146,28 @@ describe("who may run it", () => {
   test("the policy hook asks about each verb from a session", () => {
     for (const verb of ["review", "forward AAAA/M1", "redirect AAAA/M1 --to x/y", "reject AAAA/M1 --block", "messages settings --talk off", "audit"]) {
       expect([verb, decide({ cwd: "/x", tool_name: "Bash", tool_input: { command: `claude-manager peers ${verb}` } } as HookInput, snapshotFor("ask"), nodePolicyFs, {}, new Date()).decision]).toEqual([verb, "ask"]);
+    }
+  });
+});
+
+describe("peers accept and allow --deny", () => {
+  test("accept says what a friend now reaches; --deny keeps projects from it and leaves the rest open", async () => {
+    const db = openPeersDb(); // the command's own peers.db, in the temp home
+    try {
+      saveContact(db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact", state: "pending" });
+      expect(await peersCommand.run(["accept", "budi"])).toBe(0);
+      expect(lines.at(-1)).toContain("waits for your review in Messages");
+      expect(lines.at(-1)).toContain("--deny a,b");
+      expect(await peersCommand.run(["allow", "budi", "--deny", "secret, ops"])).toBe(0);
+      expect(lines.at(-1)).toBe("budi may now: directory yes, call yes, projects all, except secret, ops.");
+      const c = getContact(db, FRIEND)!;
+      expect(c.perms).toEqual({ deny: ["secret", "ops"] }); // only the change is stored: no allow-list
+      expect(mayReach(c, "secret", "call")).toBe(false);
+      expect(mayReach(c, "made-later", "call")).toBe(true);
+      expect(await peersCommand.run(["allow", "budi", "--deny", ""])).toBe(0);
+      expect(getContact(db, FRIEND)!.perms).toEqual({ deny: [] });
+    } finally {
+      db.close();
     }
   });
 });

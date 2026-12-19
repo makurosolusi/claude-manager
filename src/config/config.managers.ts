@@ -34,6 +34,8 @@ export interface ManagersSettings {
   soundConfirm: string | null;
   soundTurnEnd: string | null;
   soundAllDone: string | null;
+  /** A friend's message waits for review on the Messages page. */
+  soundMessage: string | null;
   /** 0 to 1. */
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
@@ -69,6 +71,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundConfirm: defaultConfirmSound(),
   soundTurnEnd: null,
   soundAllDone: null,
+  soundMessage: defaultConfirmSound(),
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
   managerApprovals: true,

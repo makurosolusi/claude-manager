@@ -63,7 +63,7 @@ test("adopt backs up, copies the files, sets the three events and removes only t
   });
   expect(readdirSync(join(ctx.app, "sounds")).sort()).toEqual(["confirm.mp3", "end-turn.mp3"]);
   const cfg = soundSettingsOf(JSON.parse(readFileSync(join(ctx.app, "config.json"), "utf8")));
-  expect(cfg.events).toEqual({ confirm: "custom:confirm.mp3", turn_end: "custom:end-turn.mp3", all_done: "custom:end-turn.mp3" });
+  expect(cfg.events).toMatchObject({ confirm: "custom:confirm.mp3", turn_end: "custom:end-turn.mp3", all_done: "custom:end-turn.mp3" }); // Notification and Stop hooks only: the message sound is not theirs
   expect(await readLegacy()).toEqual([]);
   expect((await adoptLegacy({ systemDir: f.systemDir })).adopted).toEqual([]); // second run: nothing left
 });

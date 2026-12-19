@@ -3,7 +3,7 @@ import { adoptLegacy } from "../sounds/sounds.legacy.ts";
 import { saveSound } from "../sounds/sounds.catalog.ts";
 import { previewSound, type PreviewOpts } from "../sounds/sounds.preview.ts";
 import { setEventSound, setVolume } from "../sounds/sounds.store.ts";
-import { isSoundEvent, MAX_SOUND_BYTES } from "../sounds/sounds.types.ts";
+import { isSoundEvent, MAX_SOUND_BYTES, SOUND_EVENTS } from "../sounds/sounds.types.ts";
 import { soundsView } from "../sounds/sounds.view.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -64,7 +64,7 @@ export function makeSoundsModule(deps: SoundsApiDeps = {}): ApiModule {
         if ("volume" in body) {
           await setVolume(body.volume);
         } else {
-          if (!isSoundEvent(body.event)) return fail(STATUS.badRequest, "event: expected confirm, turn_end or all_done");
+          if (!isSoundEvent(body.event)) return fail(STATUS.badRequest, `event: expected ${SOUND_EVENTS.join(", ")}`);
           if (body.sound !== null && typeof body.sound !== "string") return fail(STATUS.badRequest, "sound: expected a sound id or null");
           await setEventSound(body.event, body.sound, deps);
         }

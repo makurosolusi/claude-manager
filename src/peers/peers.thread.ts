@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
 import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REMOTE_TURNS_PER_HOUR, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
-import { cacheDirectory, deviceOfHandle, parseDirectory } from "./peers.directory.ts";
+import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
@@ -44,8 +44,12 @@ export function openThread(db: Database, opener: string, others: readonly string
   return getThread(db, id)!;
 }
 
-/** What a friend's message turned into on arrival; P2 notifications listen for it (state "waiting" is the one that needs the owner). */
-export interface ReviewArrival { fromDevice: string; msgId: string; threadId: string; target: string; state: ReviewState }
+/**
+ * What a friend's message turned into on arrival; notifications listen for it (state "waiting" is the one that needs the owner).
+ * `from` is this device's label for the sender (senderLabel), `to` the target's handle tail, `text` the friend's own words, and
+ * `muted` is true while the owner muted the contact or the thread.
+ */
+export interface ReviewArrival { fromDevice: string; msgId: string; threadId: string; target: string; state: ReviewState; from: string; to: string; text: string; muted: boolean }
 const arrivalListeners: ((e: ReviewArrival) => void)[] = [];
 /** Calls `fn` for every friend's message queued on arrival. A listener must not throw. Returns the way to stop listening. */
 export function onReviewArrival(fn: (e: ReviewArrival) => void): () => void {
@@ -133,7 +137,12 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
       const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
       const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over }, now);
       if (state === "forwarded" && wake) insertWake(db, fromDevice, msg.id, target, t.id, now);
-      for (const fn of [...arrivalListeners]) fn({ fromDevice, msgId: msg.id, threadId: t.id, target, state });
+      if (arrivalListeners.length) {
+        const muted = !!db.query("SELECT 1 FROM contacts WHERE device_id = ?1 AND muted_until > ?3 UNION ALL SELECT 1 FROM threads WHERE id = ?2 AND muted_until > ?3").get(fromDevice, t.id, now);
+        const arrival: ReviewArrival = { fromDevice, msgId: msg.id, threadId: t.id, target, state, from: senderLabel(db, me, fromDevice, from.handle, false),
+          to: target.slice(target.indexOf("/") + 1), text: typeof msg.text === "string" ? msg.text : "", muted };
+        for (const fn of [...arrivalListeners]) fn(arrival);
+      }
     }
   } else if (wake && (!remote || mayReachAny(contact, "call"))) {
     // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.

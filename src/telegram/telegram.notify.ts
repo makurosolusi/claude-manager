@@ -43,6 +43,8 @@ export interface NotifyDeps {
   watching: (managerId: string) => boolean;
   nameOf: (managerId: string) => string;
   inQuiet: (now: number) => boolean;
+  /** Owner sleep mode is on: friends' message notices wait for the digest. Default: never. */
+  sleeping?: () => boolean;
   now: () => number;
   /** Persistence and thread checks of autonomous follow-ups (telegram.followup.gate.ts). Default (tests): in memory, always followed. */
   followState?: Pick<FollowUpDeps, "chatRef" | "load" | "save" | "active" | "onSent">;
@@ -63,7 +65,14 @@ export interface TelegramNotifier {
   followUp(item: FollowUpItem): void;
   /** An agent's browser needs the owner (a CAPTCHA, a login wall): one message per session and state. */
   onBrowserNeedsYou(note: NeedsYouNote): void;
+  /** A friend's message waits for review: one notice per message, held for the digest in quiet hours and sleep mode. */
+  onMessageWaiting(m: MessageNotice): void;
 }
+
+/** A friend's message waiting for review. `from` is this device's label for the sender, `text` the friend's own words. */
+export interface MessageNotice { id: string; from: string; to: string; text: string }
+/** Longest preview of a friend's message in its notice. */
+const MESSAGE_PREVIEW_MAX = 200;
 
 type AskQuestion = { question?: unknown; multiSelect?: unknown; options?: { label?: unknown }[] };
 
@@ -90,6 +99,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   const held: string[] = [];
   let heldDropped = 0;
   let wasQuiet = false;
+  /** Something was held while the owner slept: the digest says so. */
+  let heldAsleep = false;
   let lastSummary = d.now();
   let inbox = 0;
   const nodeSent = new Map<string, { at: number[]; moreAt: number }>();
@@ -107,14 +118,16 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     return s.enabled && s.kinds.includes(kind) && !(managerId && !d.afk() && d.watching(managerId));
   }
 
+  /** Keeps the first line of `text` for the digest. */
+  function hold(text: string): void {
+    if (held.length < HELD_MAX) held.push(text.split("\n")[0]!.replace(MD_MARK, "")); // a follow-up's Markdown mark is no digest text
+    else heldDropped++;
+  }
+
   /** Sends `item` when wanted; holds non-urgent items in quiet hours for the digest. */
   function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
     if (!wanted(kind, managerId)) return;
-    if (!item.urgent && d.inQuiet(d.now())) {
-      if (held.length < HELD_MAX) held.push(item.text.split("\n")[0]!.replace(MD_MARK, "")); // a follow-up's Markdown mark is no digest text
-      else heldDropped++;
-      return;
-    }
+    if (!item.urgent && d.inQuiet(d.now())) return hold(item.text);
     d.push({ kind, ...item });
   }
 
@@ -203,16 +216,35 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       // unless AFK. The reason is the agent's words; the outbox redacts it.
       send("questions", n.managerId, { text: `${n.agent}'s browser needs you: ${n.reason}\nOpen the Browser page in the dashboard to take over.`, urgent: true, dedupe: `browser:${n.session}:${n.at}` });
     },
+    onMessageWaiting(m) {
+      // A friend's words: labelled unverified, one line, no buttons (it is answered on the Messages page); the outbox redacts it.
+      if (!wanted("questions", null)) return;
+      const words = m.text.replace(/\s+/g, " ").trim();
+      const chars = Array.from(words); // code points: an emoji is never cut in half
+      const preview = chars.length <= MESSAGE_PREVIEW_MAX ? words : `${chars.slice(0, MESSAGE_PREVIEW_MAX - 1).join("")}…`;
+      const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview} Review in Messages.`;
+      if (d.sleeping?.()) {
+        heldAsleep = true;
+        return hold(text);
+      }
+      send("questions", null, { text, urgent: false, dedupe: `peers:${m.id}` });
+    },
     tick(summary) {
       const now = d.now();
       followUps.flush();
-      const quiet = d.inQuiet(now);
+      const asleep = d.sleeping?.() ?? false;
+      const quiet = d.inQuiet(now) || asleep;
       if (wasQuiet && !quiet && (held.length || heldDropped)) {
         const more = heldDropped ? `\n• and ${heldDropped} more` : "";
-        send("summary", null, { text: `While quiet hours were on:\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
+        const head = heldAsleep ? "While you slept:" : "While quiet hours were on:";
+        // Every held item passed its own kind's check, so the owner wants it: with the summary kind off the digest goes as a question
+        // notice instead of being dropped. Held items live in memory only: a host restart in quiet hours or sleep loses them (the
+        // Messages page and the dashboard still list what waits).
+        send(wanted("summary", null) ? "summary" : "questions", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
         held.length = 0;
         heldDropped = 0;
       }
+      if (!quiet) heldAsleep = false;
       wasQuiet = quiet;
       const every = d.settings().summaryEveryMin;
       // Periodic summaries go out only while AFK is on: off by default, the dashboard shows the same.

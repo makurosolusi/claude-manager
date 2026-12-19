@@ -8,13 +8,14 @@ import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 
 // The one `sleep` host event as a Telegram notice: a manager's change is urgent, the owner's own is a quiet summary line.
 
-function setup(o: { settings?: Partial<TelegramSettings>; quiet?: boolean } = {}) {
+function setup(o: { settings?: Partial<TelegramSettings>; quiet?: boolean; asleep?: boolean } = {}) {
   const sent: OutItem[] = [];
+  const state = { asleep: o.asleep ?? false, quiet: o.quiet ?? false };
   const n = createNotifier({
     push: (i) => (sent.push(i), true), issue: () => "n", settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), afk: () => false,
-    watching: () => true, nameOf: (id) => `chat-${id}`, inQuiet: () => o.quiet ?? false, now: () => 1_000_000,
+    watching: () => true, nameOf: (id) => `chat-${id}`, inQuiet: () => state.quiet, sleeping: () => state.asleep, now: () => 1_000_000,
   });
-  return { n, sent };
+  return { n, sent, state };
 }
 const ev = (p: Partial<SleepEvent> = {}): SleepEvent => ({ id: "e1", at: "2026-12-18T22:00:00.000Z", action: "on", by: "manager:m1", reason: "night work", until: "2026-12-19T06:00:00.000Z", scope: "managers", ...p });
 
@@ -69,6 +70,78 @@ describe("sleep notice", () => {
     for (const settings of [{ enabled: false }, { kinds: ["done" as const] }]) {
       const { n, sent } = setup({ settings });
       n.onEvent({ type: "sleep", event: ev() });
+      expect(sent).toEqual([]);
+    }
+  });
+});
+
+describe("a friend's message waiting for review", () => {
+  const FROM = 'linked device #A1B2 named "budi", manager x';
+  const msg = (id: string, text = "can you look at the build?") => ({ id: `A1B2:${id}`, from: FROM, to: "kambing", text });
+
+  test("goes out at once as an unverified question notice, one line, deduped per message", () => {
+    const { n, sent } = setup();
+    n.onMessageWaiting(msg("m1", "line one\n\nline two"));
+    expect(sent).toEqual([{ kind: "questions", urgent: false, dedupe: "peers:A1B2:m1", text: `[from outside, unverified] ${FROM} → kambing: line one line two Review in Messages.` }]);
+  });
+
+  test("a long message is cut to a preview", () => {
+    const { n, sent } = setup();
+    n.onMessageWaiting(msg("m2", "x".repeat(500)));
+    expect(sent[0]!.text).toContain(`${"x".repeat(199)}…`);
+    expect(sent[0]!.text).not.toContain("x".repeat(200));
+  });
+
+  test("during sleep mode nothing is sent; the notices go out in one digest when sleep ends", () => {
+    const { n, sent, state } = setup({ asleep: true });
+    n.onMessageWaiting(msg("m1"));
+    n.onMessageWaiting(msg("m2", "second"));
+    n.tick(() => null);
+    expect(sent).toEqual([]);
+    state.asleep = false;
+    n.tick(() => null);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "summary", urgent: true });
+    expect(sent[0]!.text).toBe(`While you slept:\n• [from outside, unverified] ${FROM} → kambing: can you look at the build? Review in Messages.\n• [from outside, unverified] ${FROM} → kambing: second Review in Messages.`);
+    n.tick(() => null);
+    expect(sent).toHaveLength(1); // the digest goes once
+  });
+
+  test("quiet hours hold it too, under the quiet-hours digest", () => {
+    const { n, sent, state } = setup({ quiet: true });
+    n.tick(() => null);
+    n.onMessageWaiting(msg("m1"));
+    expect(sent).toEqual([]);
+    state.quiet = false;
+    n.tick(() => null);
+    expect(sent[0]!.text).toStartWith("While quiet hours were on:\n• [from outside, unverified]");
+  });
+
+  test("an emoji at the cut is kept whole: the preview counts code points", () => {
+    const { n, sent } = setup();
+    n.onMessageWaiting(msg("m3", `${"a".repeat(198)}😀😀tail`));
+    expect(sent[0]!.text).toContain(`${"a".repeat(198)}😀… Review in Messages.`);
+    expect(sent[0]!.text).not.toContain("\ud83d…");
+  });
+
+  test("with the summary kind off the sleep digest still goes out, as a question notice", () => {
+    const { n, sent, state } = setup({ settings: { kinds: ["questions"] }, asleep: true });
+    n.onMessageWaiting(msg("m1"));
+    n.tick(() => null);
+    state.asleep = false;
+    n.tick(() => null);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "questions", urgent: true });
+    expect(sent[0]!.text).toStartWith("While you slept:\n• [from outside, unverified]");
+  });
+
+  test("Telegram off or the questions kind off: nothing, now or in the digest", () => {
+    for (const settings of [{ enabled: false }, { kinds: ["done" as const, "summary" as const] }]) {
+      const { n, sent, state } = setup({ settings, asleep: true });
+      n.onMessageWaiting(msg("m1"));
+      n.tick(() => null);
+      state.asleep = false;
+      n.tick(() => null);
       expect(sent).toEqual([]);
     }
   });
