@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { acceptDevice, fetchPeers, groupContacts, projectCount, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact } from "@/lib/peers.client.ts";
@@ -28,7 +32,7 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
   return (
     <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span role="img" aria-label={c.online ? "Online" : "Offline"} className={cn("size-2 shrink-0 rounded-full", c.online ? "bg-tone-success-fg" : "bg-muted-foreground/40")} />
+        {c.online ? <LiveDot tone="success" label="Online" /> : <span role="img" aria-label="Offline" className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
         <button type="button" aria-expanded={open} onClick={onToggleOpen} title={c.name} className={cn("min-h-9 min-w-32 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
         <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Your device" : "Friend"}</span>
         {pending ? (
@@ -59,19 +63,23 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
   );
 }
 
-/** The rows, requests first, then own devices, then friends. */
-export function ContactRows({ contacts, ...rest }: Omit<RowProps, "contact" | "open" | "onToggleOpen"> & { contacts: readonly PeerContact[]; openId: string | null; onOpen: (id: string) => void }) {
+/** The rows, requests first, then own devices, then friends; 5 at a time with "See all" (`panel`: 20, no "See all"). */
+export function ContactRows({ contacts, panel = false, ...rest }: Omit<RowProps, "contact" | "open" | "onToggleOpen"> & { contacts: readonly PeerContact[]; openId: string | null; onOpen: (id: string) => void; panel?: boolean }) {
   const g = groupContacts([...contacts]);
   const { openId, onOpen, ...row } = rest;
+  const { visible, left, more } = useShowMore([...g.requests, ...g.mine, ...g.friends], { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   return (
-    <ul aria-label="Contacts" className="flex flex-col divide-y rounded-md border">
-      {[...g.requests, ...g.mine, ...g.friends].map((c) => <ContactRow key={c.deviceId} contact={c} {...row} open={openId === c.deviceId} onToggleOpen={() => onOpen(openId === c.deviceId ? "" : c.deviceId)} />)}
-    </ul>
+    <>
+      <ul aria-label="Contacts" className="flex flex-col divide-y rounded-md border">
+        {visible.map((c) => <ContactRow key={c.deviceId} contact={c} {...row} open={openId === c.deviceId} onToggleOpen={() => onOpen(openId === c.deviceId ? "" : c.deviceId)} />)}
+      </ul>
+      <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/contacts" }} />
+    </>
   );
 }
 
-/** What the Contacts card shows: the linked devices with their inline controls. */
-export function ContactsBody({ dataVersion = 0 }: { dataVersion?: number }) {
+/** What the Contacts card shows: the linked devices with their inline controls (`panel`: the expanded view). */
+export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?: number; panel?: boolean }) {
   const [contacts, setContacts] = useState<PeerContact[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -106,9 +114,10 @@ export function ContactsBody({ dataVersion = 0 }: { dataVersion?: number }) {
       )}
       {!contacts && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
-        <p className="text-xs text-muted-foreground">No linked devices. <a href="#/contacts" className={cn("underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center", FOCUS)}>Open Contacts</a> to link your other computers or a friend's.</p>
+        <EmptyState size="compact" icon={Users} title="No linked devices" line="Link your other computers or a friend's to message their managers."
+          action={panel ? undefined : { label: "Open Contacts", href: "#/contacts" }} />
       )}
-      {contacts && contacts.length > 0 && <ContactRows contacts={contacts} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
+      {contacts && contacts.length > 0 && <ContactRows contacts={contacts} panel={panel} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import type { ShellInfo } from "../../host/shells.types.ts";
 import { ExpandButton } from "@/components/dock.expand.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
-import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
@@ -98,13 +98,13 @@ export const runMeta = (r: Pick<RunData, "speaker" | "live" | "label" | "bots" |
 type RunRow = { shell: ShellRun } | { ended: ShellInfo } | { bot: ActiveBot };
 
 /** Running: the manager's line, then its background commands and working bots (5 at a time), each one a button that opens its drawer. */
-export function RunningBody({ run: r }: { run: RunData }) {
+export function RunningBody({ run: r, panel = false }: { run: RunData; panel?: boolean }) {
   const rows: RunRow[] = [
     ...r.shells.map((shell) => ({ shell })),
     ...(r.managerId ? (r.ended ?? []).map((ended) => ({ ended })) : []),
     ...r.bots.map((bot) => ({ bot })),
   ];
-  const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
+  const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   const shells = visible.flatMap((v) => ("shell" in v ? [v.shell] : []));
   const ended = visible.flatMap((v) => ("ended" in v ? [v.ended] : []));
   const bots = visible.flatMap((v) => ("bot" in v ? [v.bot] : []));

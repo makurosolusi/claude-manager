@@ -76,6 +76,19 @@ describe("Contacts widget", () => {
     const denied = renderToStaticMarkup(createElement(ContactRows, { contacts: [contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], busy: false, openId: "d1", onOpen: () => {}, onAct: () => {} }));
     expect(denied.match(/checked=""/g)?.length).toBe(1);
   });
+  test("the widget lists 5 contacts, then Show more (N left) and See all; the panel lists 20 with no See all", () => {
+    const many = Array.from({ length: 8 }, (_, i) => contact({ deviceId: `d${i}`, name: `peer-${i}` }));
+    const out = rows(many);
+    expect(out.match(/<li /g)?.length).toBe(5);
+    expect(out).toContain("Show more (3 left)");
+    expect(out).toContain('href="#/contacts"');
+    const panel = renderToStaticMarkup(createElement(ContactRows, { contacts: many, panel: true, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
+    expect(panel.match(/<li /g)?.length).toBe(8);
+    expect(panel).not.toContain("See all");
+  });
+  test("an online contact has a live dot with its spoken state", () => {
+    expect(rows([contact()])).toContain("Online");
+  });
   test("before the first answer it says it is loading", () => {
     expect(renderToStaticMarkup(createElement(ContactsBody))).toContain("Loading…");
   });

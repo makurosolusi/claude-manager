@@ -110,13 +110,13 @@ describe("compact team card", () => {
   const team = { id: "default", name: "Default", implicit: true, manager: "manager", roster: [], purpose: "" } as unknown as NonNullable<DockData["team"]>["team"];
   const teamOf = (bots: ReturnType<typeof bot>[]) => ({ team, bots, managerId: "m1", workers: null, readOnly: false });
   const idle = (n: number, from = 0) => Array.from({ length: n }, (_, i) => bot(`idle${from + i}`, "idle"));
-  test("working bots are one sentence, the free ones a count; faces cap at six plus the rest", () => {
+  test("working bots are one sentence, the free ones a count; faces cap at five, then Show more", () => {
     const out = dock(true, { team: teamOf([bot("coder", "working"), ...idle(9)]) });
     expect(out).toContain("Coder is working.");
     expect(out).toContain("9 are free.");
     expect(out).not.toContain('aria-label="Bots at work"');
     expect(out).not.toContain("9 idle");
-    expect(out).toContain("+4"); // six faces of ten bots
+    expect(out).toContain("Show more (5 left)"); // five faces of ten bots
     expect(out).toContain("max-h-56");
     expect(out).toContain("1 working · 9 free");
   });

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquareShare, Trash2 } from "lucide-react";
+import { Image as ImageIcon, MessageSquareShare, Trash2 } from "lucide-react";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { DeleteFlowView, UndoDeleteBar, useImageDelete, type ImageDelete } from "@/components/chat.attachments.delete.tsx";
 import { itemKey, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
@@ -65,6 +67,8 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const a = useChatAttachments(managerId, filesRefresh(refresh, changed));
   const canWrite = useWriteMode() === true;
   const layer = useExpandedLayer();
+  // The card shows 5 images, the expanded view 20; "Show more" reveals the rest of what is loaded, "Show older" loads more.
+  const { visible, left, more } = useShowMore(a.items, { initial: layer ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   const sel = useImageSelection();
   const flow = useImageDelete(sel.stop);
   // The image the viewer was opened on, by its key (the viewer then follows the image it shows, whatever the list does).
@@ -111,7 +115,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const viewer = open !== null && shown.length > 0 ? <Lightbox images={shown} start={Math.max(0, shown.findIndex((s) => s.id === open))} onClose={() => setOpen(null)} actions={lightboxActions} embedded={layer !== null} /> : null;
   const body = a.loading ? <p className="text-xs text-muted-foreground">Loading…</p>
     : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">Could not list the images: {a.error}</p>
-    : !a.items.length ? <p className="text-xs text-muted-foreground">No images in this chat yet.</p>
+    : !a.items.length ? <EmptyState size="compact" icon={ImageIcon} title="No images in this chat yet" line="Pictures you send, and ones a tool returns, show here." />
     : (
       <>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -119,8 +123,9 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
           {canWrite && <div className="min-w-0 flex-1"><SelectBar on={sel.on} count={sel.picked.size} busy={flow.busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} /></div>}
         </div>
         {prefs.view === "grid"
-          ? <ul aria-label="Images in this chat" style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{a.items.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
-          : <ul aria-label="Images in this chat" className="flex flex-col gap-2">{a.items.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
+          ? <ul aria-label="Images in this chat" style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
+          : <ul aria-label="Images in this chat" className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
+        <ShowMore left={left} onMore={more} />
         {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">Show older</button>}
       </>
     );
