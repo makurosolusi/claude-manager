@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { PairedOwner, TelegramPairing, TelegramStore } from "../src/telegram/telegram.contracts.ts";
 import { openTelegramDb } from "../src/telegram/telegram.db.ts";
-import { MEDIA_KEEP_MS, pruneMedia } from "../src/telegram/telegram.history.media.ts";
+import { dropFiles, MEDIA_KEEP_MS, pruneMedia } from "../src/telegram/telegram.history.media.ts";
 import {
   createHistory, HISTORY_KEEP_MS, HISTORY_MAX_ROWS, HISTORY_MIGRATIONS, HISTORY_TEXT_MAX, historyVerbs, likePattern, REPLY_QUOTE_MAX, type TelegramHistory,
 } from "../src/telegram/telegram.history.ts";
@@ -176,6 +176,17 @@ describe("telegram history: retention", () => {
     expect(s.h.list({}).messages.map((m) => m.media!.file !== null)).toEqual([false, false, true, true]);
     expect(existsSync(join(s.mediaDir, `${s.h.list({}).messages[1]!.id}.png`))).toBe(false);
   });
+
+  test("dropFiles only unlinks copy names; stray copies with no row are swept at open, other files stay", async () => {
+    const s = setup();
+    await s.h.media({ messageId: 1, as: "photo", name: "a.png", bytes: PNG.length, mime: "image/png", data: PNG, caption: "c" });
+    writeFileSync(join(s.mediaDir, "999.png"), PNG);
+    writeFileSync(join(s.mediaDir, "notes.txt"), "keep");
+    dropFiles(s.mediaDir, ["notes.txt", "../escape.png"]);
+    expect(existsSync(join(s.mediaDir, "notes.txt"))).toBe(true);
+    createHistory({ db: s.db, mediaDir: s.mediaDir, redact: (t) => t, now: s.now, log: () => undefined });
+    expect(readdirSync(s.mediaDir).sort()).toEqual(["1.png", "notes.txt"]);
+  });
 });
 
 describe("telegram history: verbs", () => {
@@ -209,6 +220,7 @@ describe("telegram history: verbs", () => {
     });
     expect(JSON.stringify(page)).not.toContain("inner detail");
     expect((await v.call("telegram.history", { key: KEY, before: 5 })).queued).toEqual([]);
+    expect((await v.call("telegram.history", { key: KEY, q: "hello" })).queued).toEqual([]);
   });
 
   test("note: queued as an urgent `other` item with a note: dedupe; empty, too long and not linked are answered", async () => {

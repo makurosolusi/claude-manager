@@ -270,6 +270,16 @@ describe("the telegram state folder (~/.claude-manager/telegram) is closed to ag
     for (const c of calls) for (const input of [MAIN, WORKER]) expect([c.tool_name, hook({ ...c, ...input }, snapshotFor("off")).rule]).toEqual([c.tool_name, RULE]);
   });
 
+  test("Read and Glob on history.db and the media folder are denied", () => {
+    const calls: HookInput[] = [
+      { tool_name: "Read", tool_input: { file_path: join(appDir(), "telegram", "history.db") } },
+      { tool_name: "Read", tool_input: { file_path: join(appDir(), "telegram", "media", "1.png") } },
+      { tool_name: "Glob", tool_input: { pattern: "~/.claude-manager/telegram/media/*" } },
+      { tool_name: "Glob", tool_input: { pattern: "history.db*", path: join(appDir(), "telegram") } },
+    ];
+    for (const c of calls) for (const input of [MAIN, WORKER]) expect([c.tool_name, hook({ ...c, ...input }, snapshotFor("off")).rule]).toEqual([c.tool_name, RULE]);
+  });
+
   test("a project file named telegram is not the state folder", () => {
     for (const c of [{ tool_name: "Read", tool_input: { file_path: join(home.home, "project", "src", "telegram", "telegram.db.ts") } },
       { tool_name: "Grep", tool_input: { pattern: ".claude-manager/telegram", path: "src" } }] as HookInput[]) {

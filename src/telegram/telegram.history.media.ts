@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -26,9 +26,18 @@ export async function keepMedia(dir: string, id: number, mime: string, data: Uin
   return file;
 }
 
-/** Deletes the kept copies named in `files` (already gone is fine). */
+/** The only names a kept copy has: `<history id>.<ext>`. */
+const COPY_NAME = /^\d+\.(png|jpe?g|webp|gif|mp4|webm)$/;
+
+/** Deletes the kept copies named in `files` (already gone is fine); a name that is not a copy's is never touched. */
 export function dropFiles(dir: string, files: readonly (string | null)[]): void {
-  for (const f of files) if (f) rmSync(join(dir, f), { force: true });
+  for (const f of files) if (f && COPY_NAME.test(f)) rmSync(join(dir, f), { force: true });
+}
+
+/** Deletes copies no row names (left by a crash or a failed prune), so they cannot sit outside the size cap. */
+export function sweepOrphans(db: Database, dir: string): void {
+  const named = new Set(db.query<{ file: string }, []>("SELECT json_extract(media, '$.file') AS file FROM tg_messages WHERE json_extract(media, '$.file') IS NOT NULL").all().map((r) => r.file));
+  dropFiles(dir, readdirSync(dir).filter((f) => !named.has(f)));
 }
 
 /** Drops copies older than MEDIA_KEEP_MS or past MEDIA_MAX_BYTES (newest kept first); the row stays, its file becomes null. */

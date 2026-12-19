@@ -7,7 +7,7 @@ import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import type { SentMedia } from "./telegram.contracts.ts";
 import { requireDashboardKey } from "./telegram.dashkey.ts";
 import { openTelegramDb, telegramDir, type Migration } from "./telegram.db.ts";
-import { dropFiles, keepMedia, pruneMedia } from "./telegram.history.media.ts";
+import { dropFiles, keepMedia, pruneMedia, sweepOrphans } from "./telegram.history.media.ts";
 import type { TelegramServices } from "./telegram.host.ts";
 import { OUTBOX_MAX } from "./telegram.outbox.ts";
 import { SEND_TEXT_MAX } from "./telegram.send.ts";
@@ -98,6 +98,11 @@ function inboundMedia(m: TgMessage): Omit<TgHistoryMedia, "file"> | undefined {
 export function createHistory(d: HistoryDeps): TelegramHistory {
   const { db } = d;
   mkdirSync(d.mediaDir, { recursive: true, mode: 0o700 });
+  try {
+    sweepOrphans(db, d.mediaDir);
+  } catch (err) {
+    d.log(`telegram: stray media copies not swept: ${msg(err)}`);
+  }
   const insert = db.query<unknown, (string | number | null)[]>(
     "INSERT INTO tg_messages (at, dir, kind, text, tg_first, tg_last, reply_to, media, buttons, forwarded, via_dashboard, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
@@ -178,8 +183,8 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
         const old = db.query<{ file: string | null }, [number, number]>(
           "SELECT json_extract(media, '$.file') AS file FROM tg_messages WHERE at < ? OR id <= (SELECT id FROM tg_messages ORDER BY id DESC LIMIT 1 OFFSET ?)",
         ).all(now - HISTORY_KEEP_MS, HISTORY_MAX_ROWS);
-        dropFiles(d.mediaDir, old.map((r) => r.file));
         db.query("DELETE FROM tg_messages WHERE at < ? OR id <= (SELECT id FROM tg_messages ORDER BY id DESC LIMIT 1 OFFSET ?)").run(now - HISTORY_KEEP_MS, HISTORY_MAX_ROWS);
+        dropFiles(d.mediaDir, old.map((r) => r.file));
         pruneMedia(db, d.mediaDir, now);
       } catch (err) {
         d.log(`telegram: history retention not applied: ${msg(err)}`);
@@ -209,7 +214,7 @@ export function historyVerbs(c: HistoryVerbContext): HostHandlers {
     requireDashboardKey(c.dashKey, a);
     const page = svc.history?.list(a) ?? { messages: [], more: false };
     // Queued rows, oldest first; last_error is never exposed.
-    const queued = a?.before === undefined ? svc.store.due(Number.MAX_SAFE_INTEGER, OUTBOX_MAX).map((r) => ({ id: `q${r.id}`, at: new Date(r.createdAt).toISOString(), kind: r.kind, text: r.text, attempts: r.attempts })) : [];
+    const queued = a?.before === undefined && !(typeof a?.q === "string" && a.q.trim()) ? svc.store.due(Number.MAX_SAFE_INTEGER, OUTBOX_MAX).map((r) => ({ id: `q${r.id}`, at: new Date(r.createdAt).toISOString(), kind: r.kind, text: r.text, attempts: r.attempts })) : [];
     const botId = Number(svc.store.get("botId"));
     return { ...page, queued, linked: !!svc.pairing.owner(), bot: botId ? { name: svc.store.get("botName") ?? "", username: svc.store.get("botUsername") ?? "" } : null };
   };
