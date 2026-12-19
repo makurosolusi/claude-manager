@@ -128,6 +128,8 @@ function within(dir: string, root: string): boolean {
   const rel = relative(root, dir);
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
+/** True when `dir` (realpath'd) is the sleep project `projectDir` or below it: whom a project-scoped sleep covers. */
+export const inSleepDir = (dir: string, projectDir: string): boolean => within(dir, projectDir);
 const inSleepProject = (snap: PolicySnapshot, roots: string[]) =>
   !!snap.sleep && roots.some((r) => within(r, snap.sleep!.projectDir));
 
