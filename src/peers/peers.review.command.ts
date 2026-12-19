@@ -8,7 +8,7 @@ import { findContact } from "./peers.contacts.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { blockDevice, type RelayStep } from "./peers.link.ts";
-import { expireWaiting, forward, getReview, listReview, messageSettings, redirect, reject, rejectAndBlock, rejectWaitingOf, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
+import { expireWaiting, forward, getReview, listReview, messageSettings, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { deliverReviewed } from "./peers.thread.ts";
 
@@ -78,8 +78,7 @@ export async function reviewAct(ctx: PeersCtx, db: Database, verb: ReviewVerb, r
   if (!item) throw new CliError(`${showId(ref.device)}/${ref.msg} was decided meanwhile`, 1, "conflict");
   if (verb === "forward" || verb === "redirect") return { item, delivered: deliverReviewed(db, (await ensureIdentity(ctxDir(ctx))).deviceId, ref.device, ref.msg, now) };
   if (verb === "reject") return { item, delivered: false };
-  const relay = (await blockDevice(ctx, db, ref.device)).relay; // the local block is already set; this tells the relay
-  rejectWaitingOf(db, ref.device, now);
+  const relay = (await blockDevice(ctx, db, ref.device)).relay; // the local block and cut-off are already done; this tells the relay
   return { item, delivered: false, relay };
 }
 

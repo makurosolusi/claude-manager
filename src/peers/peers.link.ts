@@ -4,6 +4,7 @@ import { deleteContact, findContact, getContact, markUnlinked, saveContact, setB
 import type { Perms } from "./peers.perms.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
+import { cutOffDevice } from "./peers.review.ts";
 
 // Block, unblock, unlink and the refresh of what the relay knows about linked devices. The local change always happens first
 // and holds on its own (a blocked or unlinked device is ignored here); the relay is told so it stops queueing for us too.
@@ -27,6 +28,7 @@ async function tellRelay(ctx: PeersCtx, method: string, path: string, okStatuses
 export async function blockDevice(ctx: PeersCtx, db: Database, text: string): Promise<{ contact: Contact; relay: RelayStep }> {
   const c = findContact(db, text);
   setBlocked(db, c.deviceId, true);
+  cutOffDevice(db, c.deviceId);
   return { contact: { ...c, blocked: true }, relay: await tellRelay(ctx, "POST", `/blocks/${c.deviceId}`, [200]) };
 }
 
@@ -42,6 +44,7 @@ export async function unlinkDevice(ctx: PeersCtx, db: Database, text: string): P
   const relay = await tellRelay(ctx, "DELETE", `/links/${c.deviceId}`, [200, 404]);
   deleteContact(db, c.deviceId);
   markUnlinked(db, c.deviceId);
+  cutOffDevice(db, c.deviceId);
   return { contact: c, relay };
 }
 

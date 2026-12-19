@@ -86,8 +86,8 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
   return db.transaction(() => {
     const seen = getReview(db, a.from, a.id);
     if (seen) return seen.state;
-    const t = db.query("SELECT approved_at, rejected_at FROM threads WHERE id = ?").get(a.thread) as { approved_at: number | null; rejected_at: number | null } | null;
-    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, threadApproved: t?.approved_at != null, ruleMatches: ruleMatches(a.perms, a.target) });
+    const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
+    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, threadApproved: isApproved(db, a.thread, a.from), ruleMatches: ruleMatches(a.perms, a.target) });
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
     const decided = d.state === "waiting";
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -110,10 +110,14 @@ function decide(db: Database, from: string, id: string, action: ReviewAction, by
   })();
 }
 
-/** Lets a waiting message through (the owner's call) and approves its thread, so later messages in it pass. */
+/** True when the owner let a message of `device` through in `thread`: that device's later messages there pass (no other device's). */
+export const isApproved = (db: Database, thread: string, device: string): boolean =>
+  db.query("SELECT 1 FROM review_approvals WHERE thread_id = ? AND device = ?").get(thread, device) !== null;
+
+/** Lets a waiting message through (the owner's call) and approves its thread for that device, so its later messages in it pass. */
 export function forward(db: Database, from: string, id: string, now = Date.now()): ReviewRow | null {
   const r = decide(db, from, id, "forward", "owner", now);
-  if (r) db.query("UPDATE threads SET approved_at = ? WHERE id = ?").run(now, r.threadId);
+  if (r) db.query("INSERT OR IGNORE INTO review_approvals (thread_id, device, at) VALUES (?, ?, ?)").run(r.threadId, from, now);
   return r;
 }
 
@@ -137,8 +141,15 @@ export function rejectAndBlock(db: Database, from: string, id: string, now = Dat
   if (r) {
     db.query("UPDATE threads SET rejected_at = ? WHERE id = ?").run(now, r.threadId);
     setBlocked(db, from, true);
+    cutOffDevice(db, from, now);
   }
   return r;
+}
+
+/** The device was blocked or unlinked: its open wakes are closed and everything of it still waiting is rejected. Returns how many were rejected. */
+export function cutOffDevice(db: Database, from: string, now = Date.now()): number {
+  db.query("UPDATE work SET done = 1 WHERE kind = 'wake' AND done = 0 AND from_device = ?").run(from);
+  return rejectWaitingOf(db, from, now);
 }
 
 /** Waiting items past their expiry become "expired" (system); returns how many. */
