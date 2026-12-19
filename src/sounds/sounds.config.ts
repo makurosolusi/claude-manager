@@ -12,7 +12,7 @@ export interface SoundSettings { events: Record<SoundEvent, string | null>; volu
 export function soundSettingsOf(config: Record<string, unknown>): SoundSettings {
   const { settings } = managersSettings(config);
   return {
-    events: { confirm: settings[SOUND_KEYS.confirm], turn_end: settings[SOUND_KEYS.turn_end], all_done: settings[SOUND_KEYS.all_done], message: settings[SOUND_KEYS.message] },
+    events: { confirm: settings[SOUND_KEYS.confirm], turn_end: settings[SOUND_KEYS.turn_end], all_done: settings[SOUND_KEYS.all_done], message: settings[SOUND_KEYS.message], browser_open: settings[SOUND_KEYS.browser_open] },
     volume: settings.soundVolume,
   };
 }

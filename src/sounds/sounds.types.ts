@@ -1,7 +1,7 @@
-/** The moments a sound can play for, and what each is stored under in config.json. `message`: a friend's message waits for review. */
-export const SOUND_EVENTS = ["confirm", "turn_end", "all_done", "message"] as const;
+/** The moments a sound can play for, and what each is stored under in config.json. `message`: a friend's message waits for review. `browser_open`: an agent opened a browser (or one with a known starter was detected). */
+export const SOUND_EVENTS = ["confirm", "turn_end", "all_done", "message", "browser_open"] as const;
 export type SoundEvent = (typeof SOUND_EVENTS)[number];
-export const SOUND_KEYS = { confirm: "soundConfirm", turn_end: "soundTurnEnd", all_done: "soundAllDone", message: "soundMessage" } as const satisfies Record<SoundEvent, string>;
+export const SOUND_KEYS = { confirm: "soundConfirm", turn_end: "soundTurnEnd", all_done: "soundAllDone", message: "soundMessage", browser_open: "soundBrowserOpen" } as const satisfies Record<SoundEvent, string>;
 export type SoundKey = (typeof SOUND_KEYS)[SoundEvent];
 
 export const isSoundEvent = (v: unknown): v is SoundEvent => typeof v === "string" && (SOUND_EVENTS as readonly string[]).includes(v);

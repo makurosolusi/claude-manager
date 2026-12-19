@@ -16,7 +16,7 @@ export const MAX_FPS: Record<ViewMode, number> = { stage: 30, thumb: 1 };
 export interface BrowserStepFrame { id: string; from: number; rows: StepRow[]; reset?: true }
 
 /** The detected browsers a `bevent` carried (browsers we did not start) and the last process scan's failure. */
-export interface BrowserSeenPush { seen: SeenView[]; error: string | null }
+export interface BrowserSeenPush { seen: SeenView[]; error: string | null; /** The most browsers at once on the server; null from an older one. */ cap: number | null }
 
 interface Events { frame: BrowserFrame; state: BrowserState; sessions: BrowserSession[]; seen: BrowserSeenPush;steps: BrowserStepFrame; error: BrowserError; navres: BrowserNavResult; clip: BrowserClip; dialog: BrowserDialogMsg; chooser: BrowserChooserMsg; downloads: BrowserDownloadsMsg; opres: BrowserOpResult; connection: boolean }
 type Listener<K extends keyof Events> = (value: Events[K]) => void;
@@ -170,7 +170,7 @@ export class BrowserFeed {
     }
     else if (f.type === "bevent" && Array.isArray(f.sessions)) {
       this.emit("sessions", f.sessions as BrowserSession[]);
-      if (Array.isArray(f.seen)) this.emit("seen", { seen: f.seen as SeenView[], error: typeof f.seenError === "string" ? f.seenError : null });
+      if (Array.isArray(f.seen)) this.emit("seen", { seen: f.seen as SeenView[], error: typeof f.seenError === "string" ? f.seenError : null, cap: typeof f.cap === "number" ? f.cap : null });
     }
     else if (f.type === "bstep" && typeof f.id === "string" && Array.isArray(f.rows)) this.emit("steps", f as unknown as BrowserStepFrame);
     else if (f.type === "bnavres" && typeof f.id === "string") this.emit("navres", f as unknown as BrowserNavResult);

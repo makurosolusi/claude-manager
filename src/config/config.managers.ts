@@ -36,6 +36,8 @@ export interface ManagersSettings {
   soundAllDone: string | null;
   /** A friend's message waits for review on the Messages page. */
   soundMessage: string | null;
+  /** An agent opened a browser (or one with a known starter was detected). */
+  soundBrowserOpen: string | null;
   /** 0 to 1. */
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
@@ -72,6 +74,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundTurnEnd: null,
   soundAllDone: null,
   soundMessage: defaultConfirmSound(),
+  soundBrowserOpen: defaultConfirmSound(),
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
   managerApprovals: true,

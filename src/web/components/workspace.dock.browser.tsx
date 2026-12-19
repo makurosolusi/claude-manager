@@ -17,18 +17,16 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
-/** The owner's "N of 5". The real cap (browser.session.ts `sessionCap`) depends on the server's memory (2 to 8) and is not sent to the page. */
-export const BROWSER_LIMIT = 5;
 const SESSIONS = "/api/browser/sessions";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const TARGET = "max-sm:min-h-11";
 const UNKNOWN_HINT = "Not started by claude-manager and no known starter. It is never closed automatically.";
 
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
-export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
+export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[]; /** Most browsers at once on the server (its memory sets it); absent from an older server. */ cap?: number }
 
-/** The header summary: how many detected browsers there are, of the limit. */
-export const browserMeta = (seen: readonly unknown[]): string => `${seen.length} of ${BROWSER_LIMIT}`;
+/** The header summary: how many browsers there are, "of <cap>" when the server told its cap. */
+export const browserMeta = (count: number, cap?: number): string => (typeof cap === "number" ? `${count} of ${cap}` : String(count));
 
 /** The detected browser's starter as text: the agent kind and folder, or "Unknown" (never closed automatically). */
 export function seenStarterText(s: Pick<SeenView, "starter">): string {
@@ -151,7 +149,7 @@ export function useBrowserList(dataVersion = 0) {
   const load = useCallback(async () => {
     try {
       const body = await call<Partial<BrowserList>>("GET", SESSIONS);
-      setList({ sessions: sessionsOf(body), seen: Array.isArray(body.seen) ? body.seen : [] });
+      setList({ sessions: sessionsOf(body), seen: Array.isArray(body.seen) ? body.seen : [], cap: typeof body.cap === "number" ? body.cap : undefined });
       setError(null);
     } catch (e) {
       setError(couldnt("load browsers", whyOf(e)));
@@ -162,8 +160,8 @@ export function useBrowserList(dataVersion = 0) {
   useEffect(() => {
     if (!feed) return;
     const stops = [
-      feed.on("sessions", (sessions) => { setList((l) => ({ seen: l?.seen ?? [], sessions })); setError(null); }),
-      feed.on("seen", (p) => { setList((l) => ({ sessions: l?.sessions ?? [], seen: p.seen })); setSeenError(p.error); }),
+      feed.on("sessions", (sessions) => { setList((l) => ({ seen: [], ...l, sessions })); setError(null); }),
+      feed.on("seen", (p) => { setList((l) => ({ sessions: [], ...l, seen: p.seen, ...(p.cap !== null && { cap: p.cap }) })); setSeenError(p.error); }),
     ];
     return () => stops.forEach((s) => s());
   }, [feed]);
@@ -200,7 +198,7 @@ export function BrowserBody({ state: { list, error, seenError, reload, feed, con
 /** The dock card: its header carries "N of 5" (detected browsers). */
 export function BrowserCard(props: Omit<ComponentProps<typeof DockCard>, "title" | "meta" | "children">) {
   const state = useBrowserList();
-  return <DockCard {...props} title="Browser" meta={browserMeta(state.list?.seen ?? [])}><BrowserBody state={state} /></DockCard>;
+  return <DockCard {...props} title="Browser" meta={browserMeta((state.list?.sessions.length ?? 0) + (state.list?.seen.length ?? 0), state.list?.cap)}><BrowserBody state={state} /></DockCard>;
 }
 
 /** The expanded layer: the same list, with its own reading. */

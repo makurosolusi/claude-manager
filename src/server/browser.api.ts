@@ -3,6 +3,7 @@ import { realDeps } from "../browser/browser.deps.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { listProfiles, removeProfile } from "../browser/browser.profiles.ts";
 import { finishSession } from "../browser/browser.owner.ts";
+import { sessionCap } from "../browser/browser.session.ts";
 import type { Anomaly, SessionSignals } from "../browser/browser.signals.ts";
 import { isSessionId, readSessions, type StoredSession } from "../browser/browser.registry.ts";
 import { freshSeen, readSeen, stopSeen } from "../browser/browser.seen.ts";
@@ -24,7 +25,7 @@ import { LEDGER_PATH, ledgerResponse } from "./browser.ledger.api.ts";
 import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute } from "./browser.downloads.api.ts";
 
 // The Browser page's REST side (the live view is on the hub socket, browser.broker.ts):
-//   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[], seen: SeenView[] } (seen: browsers we did not start)
+//   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[], seen: SeenView[], cap: number } (seen: browsers we did not start; cap: most browsers at once on this machine)
 //   GET    /api/browser/profiles       -> { profiles: ProfileInfo[] }
 //   GET    /api/browser/history[/:id[/thumbs/:name]] -> closed and live sessions with their timeline and thumbnails (browser.history.api.ts)
 //   GET    /api/browser/ledger        -> { rows, total, limit, offset } (one row per agent action; filters agent, profile, session, from, to; browser.ledger.api.ts)
@@ -100,7 +101,7 @@ function read(url: URL, req?: Request, session?: WriteSession): Response | Promi
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return checkRead(req, session) ?? readDownloads(path, url);
   }
-  if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView) });
+  if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView), cap: sessionCap(browserApiDeps.deps().totalMem()) });
   if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
   return fail(STATUS.notFound, `unknown endpoint ${path}`);
 }

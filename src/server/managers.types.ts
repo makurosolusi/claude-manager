@@ -178,9 +178,10 @@ export type ServerFrame =
   | { type: "bstate"; id: string; url: string; tabs: BrowserTab[]; stream: "connecting" | "live" | "ended"; loading: boolean }
   /**
    * Every browser session on this machine, sent to each socket whenever the list changes; `seen` = browsers we did not
-   * start (never closed automatically; starter null = Unknown), `seenError` = the last process scan's failure.
+   * start (never closed automatically; starter null = Unknown), `seenError` = the last process scan's failure,
+   * `cap` = the most browsers at once on this machine.
    */
-  | { type: "bevent"; sessions: BrowserSessionView[]; seen?: SeenView[]; seenError?: string | null }
+  | { type: "bevent"; sessions: BrowserSessionView[]; seen?: SeenView[]; seenError?: string | null; cap?: number }
   /**
    * New ledger rows of a watched session, at most once a second, to its viewers. `from` is the position (`n`) of the first
    * row; a page that has rows up to some other `from`, or gets `reset`, loads the list again (a dropped or oversized batch).

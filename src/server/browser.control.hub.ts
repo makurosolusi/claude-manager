@@ -7,7 +7,7 @@ import type { TerminalInput } from "../config/config.managers.ts";
 import { anomaliesOf, isBlankUrl } from "../browser/browser.signals.ts";
 import { sessionView } from "./browser.api.ts";
 import { sendFrame } from "./browser.frames.ts";
-import type { SeenState } from "./browser.seen.hub.ts";
+import type { SeenState, SeenView } from "./browser.seen.hub.ts";
 import { createStepTail, type StepBatch } from "./browser.steps.ts";
 import { inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ServerFrame } from "./managers.types.ts";
@@ -36,6 +36,10 @@ export interface ControlHubOptions {
   feeds(): Iterable<{ id: string; viewers: number; stage: number }>;
   /** Browsers we did not start (browser.seen.hub.ts), pushed in bevent next to the sessions. */
   seen?(): SeenState;
+  /** The most browsers at once, sent in bevent as `cap`. */
+  cap?(): number;
+  /** Every scan: the sessions and detected browsers as they are now (the new-browser chime watches this). */
+  onList?(sessions: readonly StoredSession[], seen: readonly SeenView[]): void;
   /** The sockets watching this session now (they get its bstep frames). */
   viewersOf(id: string): Iterable<TermWs>;
   /** A session's file is gone: end its views. */
@@ -150,7 +154,8 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       return sessionView(s, handBacks.get(s.id)?.at ?? null, { signals, anomalies });
     });
     const found = o.seen?.();
-    const frame: ServerFrame = { type: "bevent", sessions, ...(found && { seen: found.seen, seenError: found.error }) };
+    const frame: ServerFrame = { type: "bevent", sessions, ...(found && { seen: found.seen, seenError: found.error }), ...(o.cap && { cap: o.cap() }) };
+    o.onList?.(live, found?.seen ?? []);
     const json = JSON.stringify(frame);
     if (json === lastList) return;
     lastList = json;
