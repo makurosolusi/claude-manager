@@ -12,6 +12,7 @@ import { SleepToggle } from "@/components/sleep.toggle.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
@@ -104,19 +105,20 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
         </div>
       )}
       <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Two zones that never overlap: the left one shrinks (the title truncates), the right one keeps its size (Activity, Files, More); the Files button stays at every width. */}
-        <header className="grid h-12 flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
-          <div className="flex min-w-0 items-center gap-1">
+        {/* Two zones that never overlap: the left one keeps the chats button and a few letters of the title (truncated, clipped); the right one
+            takes its full size when it fits, else scrolls its icons sideways inside itself, so the page never scrolls (phones, 280 px). */}
+        <header className="grid h-12 flex-none grid-cols-[minmax(6rem,1fr)_minmax(0,auto)] items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden">
             {wide
               ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
               : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
-            <div className="flex min-w-0 items-center gap-1 px-1">
+            <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}
               <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <ScrollFade>
             {/* Groups, left to right: status, my tools, sleep, layout; a thin line before each group after the first. The row's icon buttons are 36 px (44 px on phones). */}
             <div className="flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
               <div role="group" aria-label="Status" data-header-group="status" className={GROUP}>
@@ -140,7 +142,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
                 {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
               </div>
             </div>
-          </div>
+          </ScrollFade>
         </header>
         <SleepStrip />
         {children}

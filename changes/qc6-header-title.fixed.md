@@ -1,0 +1,1 @@
+On a phone, the chat title in the header no longer slides under the Activity icon: it shortens with "…", and when the icons do not fit they scroll sideways inside the header instead of the whole page.
