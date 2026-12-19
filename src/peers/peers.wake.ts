@@ -13,6 +13,7 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
 import { attachmentNote } from "./peers.files.ts";
 import { fileOf, getThread } from "./peers.thread.ts";
+import { managerTitle } from "./peers.thread.gate.ts";
 
 // Inbound chat messages wake the manager they are for. The text says plainly it is data from another manager, never an owner
 // order: it opens with the app mark (so the owner-step check ignores it) and nothing in it can approve or grant anything.
@@ -80,7 +81,8 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
       const body = [msg.text ?? "", file ? attachmentNote(file) : ""].filter(Boolean).join("\n");
       byThread.set(j.thread_id, [...(byThread.get(j.thread_id) ?? []), { label, text: body, reviewed: j.from_device !== me.deviceId && reviewed(j) }]);
     }
-    const text = [...byThread].map(([t, items]) => wakeText(t, getThread(db, t)?.title ?? "", items)).join("\n\n");
+    // A friend's title reaches the manager only once a message of that thread is visible to it (peers.thread.gate.ts).
+    const text = [...byThread].map(([t, items]) => wakeText(t, managerTitle(db, me.deviceId, t, getThread(db, t)?.title ?? "", handle), items)).join("\n\n");
     let got: Awaited<ReturnType<NonNullable<ChatCtx["inject"]>>>;
     try {
       got = text ? await ctx.inject(m.id, text) : "missing";

@@ -191,6 +191,18 @@ export interface ThreadMessage { id: string; device: string; from: Sender; text:
 export const fileOf = (m: Pick<ChatMsg, "data">): FileRef | null =>
   attachmentRef((m.data as { file?: unknown } | null | undefined)?.file);
 
+/** One stored thread message's text (cleaned to TEXT_MAX) and file reference, by sender and id; null when its body is gone or not a message. */
+export function storedMessage(db: Database, fromDevice: string, id: string): { text: string; file: FileRef | null } | null {
+  const row = db.query("SELECT body FROM messages WHERE from_device = ? AND id = ?").get(fromDevice, id) as { body: string } | null;
+  let m: ChatMsg;
+  try {
+    m = JSON.parse(row?.body ?? "null") as ChatMsg;
+  } catch {
+    return null; // a damaged body: nothing to show
+  }
+  return m?.k === "msg" ? { text: line(m.text, TEXT_MAX), file: fileOf(m) } : null;
+}
+
 /** The messages of a thread, oldest first. `markRead` also marks the ones that arrived from others as read. */
 export function readThread(db: Database, id: string, me: string, markRead = true): ThreadMessage[] {
   const rows = db.query("SELECT id, from_device, body, at, read_at FROM messages WHERE thread_id = ? ORDER BY at, rowid").all(id) as { id: string; from_device: string; body: string; at: number; read_at: number | null }[];

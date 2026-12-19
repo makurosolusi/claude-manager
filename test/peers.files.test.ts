@@ -134,7 +134,7 @@ describe("files from another device", () => {
     const dir = tempDir();
     const keep = storeFile(PNG, dir);
     const drop = storeFile(JPG, dir);
-    expect(pruneFiles(new Set([keep]), dir)).toBe(1);
+    expect(pruneFiles(new Set([keep]), dir, Date.now() + 2 * 3_600_000)).toBe(1);
     expect(existsSync(filePath(keep, dir))).toBe(true);
     expect(existsSync(filePath(drop, dir))).toBe(false);
   });

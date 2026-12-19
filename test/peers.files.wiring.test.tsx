@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { markActor } from "../src/server/access.guard.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openDb } from "../src/db/db.schema.ts";
 import { readText } from "../src/peers/peers.chat.actions.ts";
@@ -9,9 +11,9 @@ import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.typ
 import { saveContact } from "../src/peers/peers.contacts.ts";
 import { recordMessage } from "../src/peers/peers.db.ts";
 import { managerHandle } from "../src/peers/peers.directory.ts";
-import { attachment, filePath, keepAttachment } from "../src/peers/peers.files.ts";
+import { attachment, filePath, keepAttachment, PRUNE_FILE_MIN_AGE_MS, pruneFiles, serveFile } from "../src/peers/peers.files.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
-import { pruneChat } from "../src/peers/peers.prune.ts";
+import { pruneChat, referencedFiles } from "../src/peers/peers.prune.ts";
 import { redirect, reject } from "../src/peers/peers.review.ts";
 import { newId, openThread, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
@@ -82,9 +84,21 @@ describe("the owner's routes", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toBe("image/png");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(new Uint8Array(await r.arrayBuffer())).toEqual(PNG);
     expect((await call(req("GET", `/api/peers/files/${"0".repeat(64)}`, undefined, T))).status).toBe(404);
     expect((await call(req("GET", `/api/peers/files/${img.sha256}`))).status).toBe(403); // no page token
+    const agent = req("GET", `/api/peers/files/${img.sha256}`, undefined, T);
+    markActor(agent, "manager:abc");
+    expect((await call(agent)).status).toBe(403); // an agent holding the page token is refused too
+  });
+
+  test("a stored file bigger than any we keep is refused without being read", async () => {
+    const s = await setup();
+    const sha = "b".repeat(64);
+    keepAttachment({ file: attachment("x.txt", enc("x")) }, s.dev.dir); // makes the folder
+    writeFileSync(filePath(sha, s.dev.dir), new Uint8Array(40_000));
+    expect(serveFile(sha, s.dev.dir)).toBeNull();
   });
 
   test("the thread view holds the newest page and says when there is more", async () => {
@@ -132,10 +146,67 @@ describe("pruning files", () => {
     reject(s.dev.db, FRIEND, m.id);
     s.dev.db.query("INSERT INTO delivery (msg_id, to_device, state, at) VALUES ('GONEGONEGONEGONE', ?, 'sent', 0)").run(FRIEND);
     pruneChat(s.dev.db, Date.now(), s.dev.dir);
+    expect(existsSync(filePath(orphan.sha256, s.dev.dir))).toBe(true); // younger than an hour: its message may still be on its way
+    pruneChat(s.dev.db, Date.now() + 2 * PRUNE_FILE_MIN_AGE_MS, s.dev.dir);
     expect(existsSync(filePath(kept.sha256, s.dev.dir))).toBe(true);
     expect(existsSync(filePath(bad.sha256, s.dev.dir))).toBe(false);
     expect(existsSync(filePath(orphan.sha256, s.dev.dir))).toBe(false);
     expect(s.dev.db.query("SELECT 1 FROM delivery WHERE msg_id = 'GONEGONEGONEGONE'").get()).toBeNull();
+  });
+
+  test("referencedFiles: an own sent file is kept; a rejected, limited or emptied message's file is not", async () => {
+    const s = await setup();
+    saveContact(s.dev.db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact" });
+    const own = attachment("own.txt", enc("own"));
+    await postMessage(s.ctx, s.dev.db, s.thread.id, managerSender(s.me, s.m1), "mine", own);
+    const friend = (name: string) => {
+      const file = attachment(name, enc(name));
+      const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [`${FRIEND}/x`, managerHandle(s.me.deviceId, s.m1.label)], text: "hi", from: { handle: `${FRIEND}/x`, name: "x" }, data: { file } };
+      recordMessage(s.dev.db, { id: m.id, thread: m.thread, from: FRIEND, body: JSON.stringify(m), at: Date.now() });
+      routeMessage(s.dev.db, s.me.deviceId, FRIEND, m);
+      return { m, file };
+    };
+    const waiting = friend("waiting.txt");
+    const rejected = friend("rejected.txt");
+    reject(s.dev.db, FRIEND, rejected.m.id);
+    const limited = friend("limited.txt");
+    s.dev.db.query("UPDATE review SET state = 'limited' WHERE msg_id = ?").run(limited.m.id);
+    const emptied = friend("emptied.txt");
+    s.dev.db.query("UPDATE messages SET body = '{}' WHERE id = ?").run(emptied.m.id);
+    const refs = referencedFiles(s.dev.db);
+    expect(refs.has(own.sha256)).toBe(true);
+    expect(refs.has(waiting.file.sha256)).toBe(true); // still waiting: the owner may yet forward it
+    expect(refs.has(rejected.file.sha256)).toBe(false);
+    expect(refs.has(limited.file.sha256)).toBe(false);
+    expect(refs.has(emptied.file.sha256)).toBe(false);
+  });
+
+  test("pruneFiles leaves writes in flight and young files alone", async () => {
+    const s = await setup();
+    const folder = join(s.dev.dir, "peers", "files");
+    const young = attachment("young.txt", enc("young"));
+    keepAttachment({ file: young }, s.dev.dir);
+    writeFileSync(join(folder, `${young.sha256}.1.2.tmp`), "partial");
+    expect(pruneFiles(new Set(), s.dev.dir)).toBe(0);
+    expect(pruneFiles(new Set(), s.dev.dir, Date.now() + 2 * PRUNE_FILE_MIN_AGE_MS)).toBe(1);
+    expect(existsSync(join(folder, `${young.sha256}.1.2.tmp`))).toBe(true);
+  });
+});
+
+describe("the review list", () => {
+  test("each item carries its message's text and file, however deep it sits in a busy thread", async () => {
+    const s = await setup();
+    saveContact(s.dev.db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact" });
+    const file = attachment("plan.md", enc("# plan"));
+    const thread = newId();
+    const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread, members: [`${FRIEND}/x`, managerHandle(s.me.deviceId, s.m1.label)], text: "old ask", from: { handle: `${FRIEND}/x`, name: "x" }, data: { file } };
+    recordMessage(s.dev.db, { id: m.id, thread, from: FRIEND, body: JSON.stringify(m), at: Date.now() - 1000 });
+    routeMessage(s.dev.db, s.me.deviceId, FRIEND, m);
+    const later = s.dev.db.query("INSERT INTO messages (id, thread_id, from_device, body, at) VALUES (?, ?, ?, ?, ?)");
+    for (let i = 0; i < THREAD_PAGE + 20; i++) later.run(newId(), thread, s.me.deviceId, JSON.stringify({ k: "msg", text: `n${i}`, from: { handle: "x/y", name: "y" } }), Date.now() + i);
+    const r = await call(req("GET", "/api/peers/review", undefined, T));
+    expect(r.status).toBe(200);
+    expect((r.body as { items: unknown[] }).items).toEqual([expect.objectContaining({ msgId: m.id, text: "old ask", file: { name: "plan.md", type: "text/markdown", sha256: file.sha256, size: 6 } })]);
   });
 });
 

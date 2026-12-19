@@ -99,16 +99,19 @@ describe("api calls", () => {
     expect(calls.every((c) => c.headers["X-CM-Token"] === "tok" && c.headers["If-Match"] === "*")).toBe(true);
   });
 
-  test("the list joins each item with its thread title and message text", async () => {
+  test("the list joins each item with its thread title; text and file come with the item, no thread is read", async () => {
+    const urls: string[] = [];
+    const file = { name: "a.md", type: "text/markdown", size: 3, sha256: "a".repeat(64) };
     globalThis.fetch = (async (url: string) => {
       const u = String(url);
-      if (u.includes("/review")) return Response.json({ items: [row({ title: null, text: null })], settings: SETTINGS });
+      urls.push(u);
+      if (u.includes("/review")) return Response.json({ items: [row({ title: null, text: "hi", file })], settings: SETTINGS });
       if (u.endsWith("/threads")) return Response.json({ threads: [{ id: "T1", title: "Deploy help", members: 2, paused: false, unread: 1 }] });
-      if (u.includes("/threads/T1")) return Response.json({ thread: { id: "T1", title: "Deploy help", paused: false, members: [] }, messages: [{ id: "M1", at: NOW, mine: false, text: "hi", read: false, label: "budi" }] });
       return Response.json(overview);
     }) as typeof fetch;
     const r = await loadReview();
-    expect(r.rows.map((x) => [x.title, x.text])).toEqual([["Deploy help", "hi"]]);
+    expect(r.rows.map((x) => [x.title, x.text, x.file])).toEqual([["Deploy help", "hi", file]]);
+    expect(urls.some((u) => u.includes("/threads/"))).toBe(false);
   });
 });
 

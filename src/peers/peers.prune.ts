@@ -44,7 +44,7 @@ export function pruneChat(db: Database, now = Date.now(), dir?: string): void {
   db.query("DELETE FROM delivery WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = delivery.msg_id AND m.body != '{}')").run();
   ensureReceiptsOut(db);
   db.query("DELETE FROM receipts_out WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.from_device = receipts_out.from_device AND m.id = receipts_out.msg_id AND m.body != '{}')").run();
-  if (dir !== undefined) pruneFiles(referencedFiles(db), dir);
+  if (dir !== undefined) pruneFiles(referencedFiles(db), dir, now);
 }
 
 /** Runs `pruneChat` at most once a day. */

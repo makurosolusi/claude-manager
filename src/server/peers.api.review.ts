@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { searchMessages } from "../peers/peers.chat.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
+import { storedMessage } from "../peers/peers.thread.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
 import type { ReviewRow, ReviewState } from "../peers/peers.review.ts";
 import { settingsView } from "../peers/peers.settings.ts";
@@ -32,9 +33,13 @@ export function isReviewWrite(method: string, pathname: string): boolean {
 export const isReadVerb = (verb: string): boolean => verb === "review" || verb === "audit" || verb === "search" || verb === "message-settings";
 const str =(v: unknown): string => (typeof v === "string" ? v : "");
 
-/** One item for the page: names come from the contact list, all other text is another device's and must be rendered as text. */
-function itemOf(r: ReviewRow, names: Map<string, string>) {
-  return { id: reviewId(r), ...r, tag: r.fromDevice.slice(0, 4), name: names.get(r.fromDevice) ?? null };
+/**
+ * One item for the page: names come from the contact list, all other text is another device's and must be rendered as text. The
+ * message's text and file reference come with it, read by (sender, id), so a message deep in a busy thread still shows.
+ */
+function itemOf(db: Database, r: ReviewRow, names: Map<string, string>) {
+  const m = storedMessage(db, r.fromDevice, r.msgId);
+  return { id: reviewId(r), ...r, tag: r.fromDevice.slice(0, 4), name: names.get(r.fromDevice) ?? null, text: m?.text ?? null, file: m?.file ?? null };
 }
 
 /** `me` (this device's id) is needed by search only, to label each sender as this device knows it. */
@@ -50,7 +55,7 @@ export function reviewRead(db: Database, verb: string, url: URL, me = ""): Respo
   const state = url.searchParams.get("state") ?? "waiting";
   if (!(REVIEW_STATES as readonly string[]).includes(state)) return fail(BAD_REQUEST, `state is one of ${REVIEW_STATES.join(", ")}`);
   const names = new Map(listContacts(db).map((c) => [c.deviceId, c.name]));
-  return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(r, names)), settings: settingsView(db) });
+  return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(db, r, names)), settings: settingsView(db) });
 }
 
 export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {
@@ -58,5 +63,5 @@ export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body
   const block = verb === "reject-block" || (verb === "reject" && body.block === true);
   const ref = parseReviewId(db, str(body.id)); // a CliError becomes a plain answer in withPeers
   const r = await reviewAct(ctx, db, (block ? "reject-block" : verb) as ReviewVerb, ref, str(body.to));
-  return Response.json({ ...r, item: itemOf(r.item, new Map(listContacts(db).map((c) => [c.deviceId, c.name]))) });
+  return Response.json({ ...r, item: itemOf(db, r.item, new Map(listContacts(db).map((c) => [c.deviceId, c.name]))) });
 }

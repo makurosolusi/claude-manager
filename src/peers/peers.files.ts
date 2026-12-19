@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { b64, unb64 } from "./peers.crypto.ts";
@@ -151,7 +151,7 @@ export type ServedType = "image/png" | "image/jpeg" | "text/plain; charset=utf-8
 /** A stored file for the owner's GET by hash: only while its bytes still match the hash, are at most FILE_MAX, and are a png, jpeg or text. */
 export function serveFile(sha: string, dir = appDir()): { bytes: Uint8Array; type: ServedType } | null {
   const path = filePath(sha, dir);
-  if (!existsSync(path)) return null;
+  if (!existsSync(path) || statSync(path).size > FILE_MAX) return null; // never read a file bigger than any we keep
   const bytes = new Uint8Array(readFileSync(path));
   if (bytes.length > FILE_MAX || sha256Hex(bytes) !== sha) return null;
   const kind = sniff(bytes);
@@ -173,16 +173,21 @@ export function attachmentRef(raw: unknown): FileRef | null {
   return ref;
 }
 
+/** A file stored this recently is never pruned: its message may still be on its way into the database (store, then record). */
+export const PRUNE_FILE_MIN_AGE_MS = 3_600_000;
+
 /**
  * Deletes stored files no kept message points to any more (their messages were pruned or never stored); `keep` lists the hashes
- * still referenced. Returns how many went.
+ * still referenced. A write in flight (*.tmp) and a file younger than PRUNE_FILE_MIN_AGE_MS stay. Returns how many went.
  */
-export function pruneFiles(keep: ReadonlySet<string>, dir = appDir()): number {
+export function pruneFiles(keep: ReadonlySet<string>, dir = appDir(), now = Date.now()): number {
   const folder = filesDir(dir);
   if (!existsSync(folder)) return 0;
   let n = 0;
   for (const name of readdirSync(folder)) {
-    if (keep.has(name)) continue;
+    if (keep.has(name) || name.endsWith(".tmp")) continue;
+    const st = statSync(join(folder, name), { throwIfNoEntry: false });
+    if (!st || now - st.mtimeMs < PRUNE_FILE_MIN_AGE_MS) continue;
     rmSync(join(folder, name), { force: true });
     n++;
   }
