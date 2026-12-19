@@ -1,0 +1,109 @@
+// Hooks of the Workspace floating panels: open state shared between Notes, Reminders and Jobs, and the trigger badges (polled).
+import { useCallback, useEffect, useState } from "react";
+import { NOTES_PAGE_MAX, type NotesPage } from "../../notes/notes.types.ts";
+import type { JobListResponse, JobRunsResponse } from "../../server/jobs.types.ts";
+import { useApi, useApiMany, withQuery } from "./api.client.ts";
+import { JOBS_PATH } from "./jobs.client.ts";
+import { inOwnKeys } from "./notes.float.ts";
+import { NOTES_PATH } from "./notes.client.ts";
+import { useNow } from "./now.ts";
+import { useDueCount } from "./reminders.client.ts";
+import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
+
+/** Asks panel `name` to toggle (the phone menu). */
+export const toggleFloat = (name: FloatName): void => void window.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_TOGGLE_EVENT, { detail: { name } }));
+
+/** Keeps one panel open at a time: says when `name` opens or closes, closes it when another opens, and toggles it on a FLOAT_TOGGLE_EVENT. */
+export function useFloatPeers(name: FloatName, open: boolean, setOpen: (f: (o: boolean) => boolean) => void): void {
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent<FloatState>(FLOAT_STATE_EVENT, { detail: { name, open } }));
+  }, [open, name]);
+  useEffect(() => {
+    const state = (e: Event) => { const d = (e as CustomEvent<FloatState>).detail; if (d?.open && d.name !== name) setOpen(() => false); };
+    const toggle = (e: Event) => { if ((e as CustomEvent<FloatDetail>).detail?.name === name) setOpen((o) => !o); };
+    window.addEventListener(FLOAT_STATE_EVENT, state);
+    window.addEventListener(FLOAT_TOGGLE_EVENT, toggle);
+    return () => { window.removeEventListener(FLOAT_STATE_EVENT, state); window.removeEventListener(FLOAT_TOGGLE_EVENT, toggle); };
+  }, [name, setOpen]);
+}
+
+/** Which panel is open now (from FLOAT_STATE_EVENT), or null. */
+export function useOpenFloat(): FloatName | null {
+  const [open, setOpen] = useState<FloatName | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<FloatState>).detail;
+      if (d) setOpen((cur) => (d.open ? d.name : cur === d.name ? null : cur));
+    };
+    window.addEventListener(FLOAT_STATE_EVENT, on);
+    return () => window.removeEventListener(FLOAT_STATE_EVENT, on);
+  }, []);
+  return open;
+}
+
+/** Open state of a Reminders or Jobs panel: the trigger, Alt+Shift+`letter` and the phone menu toggle it; closing gives focus back to the trigger. */
+export function useFloatOpen(name: FloatName, letter: string, triggerId: string) {
+  const [open, setOpen] = useState(false);
+  const toggle = useCallback(() => setOpen((o) => !o), []);
+  const close = useCallback(() => { setOpen(false); document.getElementById(triggerId)?.focus(); }, [triggerId]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (isAltShift(e, letter) && !inOwnKeys(e.target)) { e.preventDefault(); toggle(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [letter, toggle]);
+  useFloatPeers(name, open, setOpen);
+  return { open, toggle, close };
+}
+
+/** "Last looked at" for a panel: moves to now when the panel opens and again when it closes. */
+function useSeen(key: string, open: boolean): number {
+  const [seen, setSeen] = useState(() => readSeen(key, Date.now()));
+  useEffect(() => {
+    const now = Date.now();
+    markSeen(key, now);
+    setSeen(now);
+  }, [key, open]);
+  return seen;
+}
+
+/** The jobs of the panel and the newest run of each, read again when `tick` changes. */
+export function useJobsWithRuns(tick: number) {
+  const list = useApi<JobListResponse>(JOBS_PATH, {}, tick);
+  const jobs = jobsInOrder(list.data?.items ?? []);
+  const runsUrl = (id: string) => withQuery(`${JOBS_PATH}/${id}/runs`, { limit: 1 });
+  const runs = useApiMany<JobRunsResponse>(jobs.map((j) => runsUrl(j.id)), tick);
+  const lastRun = (id: string) => {
+    const r = runs[runsUrl(id)];
+    return r && !(r instanceof Error) ? r.items[0] : undefined;
+  };
+  return { jobs, lastRun, loading: list.loading, error: list.error };
+}
+export type JobsData = ReturnType<typeof useJobsWithRuns>;
+
+export interface FloatBadges {
+  /** Notes changed since the owner last opened Notes. */
+  notes: number;
+  /** Open reminders whose time has come. */
+  due: number;
+  /** Jobs with a run going now, and a run that failed since the owner last opened Jobs. */
+  jobs: { running: number; failed: boolean };
+}
+
+/**
+ * Everything the three triggers show, read once for the desktop buttons and the phone menu: every BADGE_POLL_MS while the page
+ * is visible, and again after `version` changes (a write in a panel). Also returns the jobs, which the Jobs panel lists.
+ */
+export function useFloatBadges(version: number): { badges: FloatBadges; jobs: JobsData; tick: number } {
+  const tick = useNow(BADGE_POLL_MS) + version;
+  const open = useOpenFloat();
+  const notesSeen = useSeen(SEEN_KEY.notes, open === "notes");
+  const jobsSeen = useSeen(SEEN_KEY.jobs, open === "jobs");
+  const notes = useApi<NotesPage>(NOTES_PATH, { limit: NOTES_PAGE_MAX }, tick).data?.items ?? [];
+  const due = useDueCount(tick);
+  const jobs = useJobsWithRuns(tick);
+  const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen);
+  return {
+    badges: { notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
+    jobs, tick,
+  };
+}

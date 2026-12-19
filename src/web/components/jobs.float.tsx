@@ -1,0 +1,53 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Timer } from "lucide-react";
+import { JobsFloatList } from "@/components/jobs.float.list.tsx";
+import { IconButton } from "@/components/ui/icon.button.tsx";
+import { FloatPanel, TriggerBadge } from "@/components/workspace.float.shell.tsx";
+import { couldnt } from "@/lib/error.copy.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { jobAction, type JobView } from "@/lib/jobs.client.ts";
+import { useNow } from "@/lib/now.ts";
+import { altShiftLabel } from "@/lib/workspace.floats.ts";
+import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
+
+const TRIGGER_ID = "jobs-float-toggle";
+const PANEL_ID = "jobs-float";
+export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
+
+/** The trigger's name: what the badge shows, in words. */
+export const jobsLabel = (b: { running: number; failed: boolean }): string =>
+  ["Jobs", b.running ? `${b.running} running` : "", b.failed ? "a run failed" : ""].filter(Boolean).join(", ");
+
+/** Header button plus the floating Jobs panel; the badge counts running jobs, a red dot marks a failed run since Jobs was last opened. */
+export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]; data: JobsData; refresh: () => void }) {
+  const { open, toggle, close } = useFloatOpen("jobs", "J", TRIGGER_ID);
+  return (
+    <>
+      <IconButton id={TRIGGER_ID} label={jobsLabel(badge)} kbd={JOBS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
+        <Timer aria-hidden className="size-4" /><TriggerBadge count={badge.running} tone="info" danger={badge.failed} />
+      </IconButton>
+      {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} />, document.body)}
+    </>
+  );
+}
+
+function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => void; close: () => void }) {
+  const now = useNow();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = async (a: "pause" | "resume", j: JobView) => {
+    setBusy(j.id); setProblem(null);
+    try { await jobAction(a, j.id); changed(); } catch (e) { setProblem(couldnt(`${a} job ${j.id}`, e instanceof Error ? e.message : String(e))); } finally { setBusy(null); }
+  };
+  return (
+    <FloatPanel id={PANEL_ID} label="Jobs" fullHref={hashHref("/jobs")} close={close}>
+      {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+      {data.error && !data.jobs.length
+        ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the jobs", data.error.message)}</p>
+        : data.loading && !data.jobs.length
+          ? <p className="px-1 text-sm text-muted-foreground">Loading jobs…</p>
+          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} onAct={(a, j) => void act(a, j)} />}
+    </FloatPanel>
+  );
+}

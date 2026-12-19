@@ -1,0 +1,70 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Bell } from "lucide-react";
+import { ReminderAddForm, RemindersFloatList } from "@/components/reminders.float.list.tsx";
+import { Toast } from "@/components/toaster.tsx";
+import { IconButton } from "@/components/ui/icon.button.tsx";
+import { FloatPanel, TriggerBadge } from "@/components/workspace.float.shell.tsx";
+import { useApi } from "@/lib/api.client.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { useNow } from "@/lib/now.ts";
+import { quickBody } from "@/lib/reminder.form.model.ts";
+import { useReminderActions } from "@/lib/reminders.actions.ts";
+import { REMINDERS_PATH, writeReminder, type ReminderList } from "@/lib/reminders.client.ts";
+import { altShiftLabel, remindersInOrder } from "@/lib/workspace.floats.ts";
+import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
+
+const TRIGGER_ID = "reminders-float-toggle";
+const PANEL_ID = "reminders-float";
+export const REMINDERS_SHORTCUT = altShiftLabel("R", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
+
+/** The trigger's name: the badge in words. */
+export const remindersLabel = (due: number): string => (due ? `Reminders, ${due} due` : "Reminders");
+
+/** Header button plus the floating Reminders panel; the badge counts open reminders whose time has come. */
+export function RemindersFloat({ due, tick, refresh }: { due: number; tick: number; refresh: () => void }) {
+  const { open, toggle, close } = useFloatOpen("reminders", "R", TRIGGER_ID);
+  return (
+    <>
+      <IconButton id={TRIGGER_ID} label={remindersLabel(due)} kbd={REMINDERS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
+        <Bell aria-hidden className="size-4" /><TriggerBadge count={due} tone="warning" />
+      </IconButton>
+      {open && createPortal(<RemindersPanel tick={tick} changed={refresh} close={close} />, document.body)}
+    </>
+  );
+}
+
+function RemindersPanel({ tick, changed, close }: { tick: number; changed: () => void; close: () => void }) {
+  const now = useNow();
+  const list = useApi<ReminderList>(REMINDERS_PATH, { status: "open" }, tick);
+  const acts = useReminderActions(changed);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const { due, upcoming } = remindersInOrder(list.data?.items ?? [], now);
+  const add = async (text: string, at: string): Promise<boolean> => {
+    setAdding(true); setAddError(null);
+    try {
+      await writeReminder("POST", REMINDERS_PATH, quickBody(text, at));
+      changed();
+      return true;
+    } catch (e) {
+      setAddError(couldnt("add the reminder", e instanceof Error ? e.message : String(e)));
+      return false;
+    } finally { setAdding(false); }
+  };
+  return (
+    <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
+      <ReminderAddForm onAdd={add} busy={adding} />
+      {addError && <p role="alert" className="text-sm text-tone-danger-fg">{addError}</p>}
+      {acts.problem && <p role="alert" className="text-sm text-tone-danger-fg">{acts.problem}</p>}
+      {list.error && !list.data
+        ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
+        : list.loading && !list.data
+          ? <p className="px-1 text-sm text-muted-foreground">Loading reminders…</p>
+          : <RemindersFloatList due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)} />}
+      {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
+      {acts.toast && <Toast tone="success" placement="panel" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
+    </FloatPanel>
+  );
+}
