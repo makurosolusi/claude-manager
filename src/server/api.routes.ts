@@ -38,6 +38,7 @@ import { remotesTestModule } from "./remotes.test.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { telegramModule } from "./telegram.api.ts";
+import { telegramHistoryModule } from "./telegram.history.api.ts";
 import { telegramRemotesModule } from "./telegram.remotes.api.ts";
 import { feedbackModule } from "./feedback.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
@@ -153,6 +154,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   privacyModule, // /api/privacy (exact path)
   statusLineModule, // /api/statusline (exact path)
   telegramModule, // /api/telegram and /api/telegram/{token,pair,pair/confirm,unpair,test,afk,settings} (exact paths)
+  telegramHistoryModule, // /api/telegram/messages (exact path) and /api/telegram/media/:file (own prefix, no overlap)
   telegramRemotesModule, // /api/telegram/remotes/{link,unlink} (exact paths)
   feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
