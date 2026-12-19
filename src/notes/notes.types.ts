@@ -33,6 +33,9 @@ export interface NoteMeta {
   template: NoteTemplate;
   created: string;
   updated: string;
+  /** Who wrote it and who changed it last (see notes.author.ts); absent on notes from before authors, shown as "Unknown". */
+  createdBy?: string;
+  updatedBy?: string;
 }
 export interface Note extends NoteMeta {
   body: string;
@@ -41,22 +44,29 @@ export interface Note extends NoteMeta {
 }
 export interface NoteVersion { ts: number; bytes: number }
 export interface NoteImage { sha: string; ext: string; url: string }
-export interface NotesPage { items: NoteMeta[]; total: number; search: "fts5" | "like" | null }
+/** `authors`: every distinct writer (createdBy) of the listed project(s), for the author picker. */
+export interface NotesPage { items: NoteMeta[]; total: number; search: "fts5" | "like" | null; authors?: string[] }
 
-export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; trashed?: boolean; limit?: number; offset?: number }
+/** The quick author filters: the owner (with their paired devices), managers, workers. */
+export const NOTE_AUTHOR_KINDS = ["me", "managers", "workers"] as const;
+export type NoteAuthorKind = (typeof NOTE_AUTHOR_KINDS)[number];
+
+/** `by`: the kind of writer; `author`: one writer (the actor part of createdBy, e.g. `manager:abc`). */
+export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; by?: NoteAuthorKind; author?: string; trashed?: boolean; limit?: number; offset?: number }
 
 /** The notes verbs of the host (the only writer of note files). 404 unknown note, 409 stale etag, 400 bad input. */
 export interface NotesVerbs {
   "notes.list": { args: NotesListArgs; result: NotesPage };
   "notes.get": { args: { id: string }; result: { note: Note } };
-  "notes.create": { args: { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[] }; result: { note: Note } };
-  /** Any of title, body, tags, pinned; `etag` (the If-Match) is compared with the file's. */
-  "notes.update": { args: { id: string; etag?: string; title?: string; body?: string; tags?: string[]; pinned?: boolean }; result: { note: Note } };
+  /** `by` (createdBy, updatedBy) is set by the API from the caller, never from the request body. */
+  "notes.create": { args: { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[]; by?: string }; result: { note: Note } };
+  /** Any of title, body, tags, pinned; `etag` (the If-Match) is compared with the file's; `by` becomes updatedBy. */
+  "notes.update": { args: { id: string; etag?: string; title?: string; body?: string; tags?: string[]; pinned?: boolean; by?: string }; result: { note: Note } };
   /** Moves the note to the project's `.trash/`. */
   "notes.trash": { args: { id: string }; result: { ok: true } };
   "notes.restore": { args: { id: string }; result: { note: Note } };
   "notes.versions": { args: { id: string }; result: { items: NoteVersion[] } };
-  "notes.version.restore": { args: { id: string; ts: number; etag?: string }; result: { note: Note } };
+  "notes.version.restore": { args: { id: string; ts: number; etag?: string; by?: string }; result: { note: Note } };
   /** Moves a staged upload (the server checked and staged it) into the project's `assets/`. */
   "notes.image": { args: { staged: string; project?: string }; result: NoteImage };
   /** Turns a checklist line into a task (`kind=item`) and writes its `(T-n)` into the note. */

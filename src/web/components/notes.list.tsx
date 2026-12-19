@@ -1,5 +1,7 @@
 import { Pin, Search, Tag } from "lucide-react";
-import { GLOBAL_PROJECT, type NoteMeta } from "../../notes/notes.types.ts";
+import { authorName } from "../../notes/notes.author.ts";
+import { GLOBAL_PROJECT, type NoteAuthorKind, type NoteMeta } from "../../notes/notes.types.ts";
+import { AuthorChip, editedByOther, NoteAuthorFilter, useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -20,9 +22,15 @@ interface Props {
   onOpen: (id: string) => void;
   /** Words for an empty list (a search found nothing, the trash is empty, no note yet). */
   empty: string;
+  /** The author filters (shown when `onBy` is given): the quick kind, one writer, and the writers to pick from. */
+  by?: NoteAuthorKind | null;
+  author?: string | null;
+  authors?: readonly string[];
+  onBy?: (by: NoteAuthorKind | null) => void;
+  onAuthor?: (author: string | null) => void;
 }
 
-function Row({ n, selected, now, onOpen }: { n: NoteMeta; selected: boolean; now: number; onOpen: (id: string) => void }) {
+function Row({ n, selected, now, nameOf, onOpen }: { n: NoteMeta; selected: boolean; now: number; nameOf: ManagerNameOf; onOpen: (id: string) => void }) {
   return (
     <li>
       <button type="button" onClick={() => onOpen(n.id)} aria-current={selected ? "true" : undefined}
@@ -32,6 +40,8 @@ function Row({ n, selected, now, onOpen }: { n: NoteMeta; selected: boolean; now
           <span className="truncate text-ui font-medium">{titleOf(n)}</span>
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-muted-foreground">
+          <AuthorChip author={n.createdBy} nameOf={nameOf} />
+          {editedByOther(n) && <span className="truncate">edited by {authorName(n.updatedBy, nameOf)}</span>}
           <time dateTime={n.updated} title={`Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`}>{ago(n.updated, now)}</time>
           <span aria-hidden>·</span>
           <time dateTime={n.created} title={`Created ${stamp(n.created)}`}>Created {new Date(n.created).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</time>
@@ -44,7 +54,8 @@ function Row({ n, selected, now, onOpen }: { n: NoteMeta; selected: boolean; now
 }
 
 /** The notes of the chosen scope: search box, tag chips, pinned notes first, then by last change. */
-export function NotesList({ items, total, loading, error, selectedId, query, tag, now, onQuery, onTag, onOpen, empty }: Props) {
+export function NotesList({ items, total, loading, error, selectedId, query, tag, now, onQuery, onTag, onOpen, empty, by = null, author = null, authors = [], onBy, onAuthor }: Props) {
+  const nameOf = useManagerNames();
   const sorted = sortNotes(items);
   const pinned = sorted.filter((n) => n.pinned);
   const rest = sorted.filter((n) => !n.pinned);
@@ -55,6 +66,7 @@ export function NotesList({ items, total, loading, error, selectedId, query, tag
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search notes" aria-label="Search notes" className="pl-9" />
       </div>
+      {onBy && <NoteAuthorFilter by={by} author={author} authors={authors} onBy={onBy} onAuthor={onAuthor ?? (() => undefined)} />}
       {(tags.length > 0 || tag) && (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tags">
           <Tag aria-hidden className="size-3.5 text-muted-foreground" />
@@ -73,13 +85,13 @@ export function NotesList({ items, total, loading, error, selectedId, query, tag
         {pinned.length > 0 && (
           <section aria-label="Pinned notes">
             <h2 className="px-3 pb-1 text-meta font-medium tracking-wide text-muted-foreground uppercase">Pinned</h2>
-            <ul className="flex flex-col gap-0.5">{pinned.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} onOpen={onOpen} />)}</ul>
+            <ul className="flex flex-col gap-0.5">{pinned.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} nameOf={nameOf} onOpen={onOpen} />)}</ul>
           </section>
         )}
         {rest.length > 0 && (
           <section aria-label="Notes">
             {pinned.length > 0 && <h2 className="px-3 pb-1 text-meta font-medium tracking-wide text-muted-foreground uppercase">Recent</h2>}
-            <ul className="flex flex-col gap-0.5">{rest.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} onOpen={onOpen} />)}</ul>
+            <ul className="flex flex-col gap-0.5">{rest.map((n) => <Row key={n.id} n={n} selected={n.id === selectedId} now={now} nameOf={nameOf} onOpen={onOpen} />)}</ul>
           </section>
         )}
         {total > items.length && <p className="px-3 text-meta text-muted-foreground">Showing {items.length} of {total}. Search to narrow the list.</p>}

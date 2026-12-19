@@ -21,7 +21,7 @@ export const isConflict = (e: unknown): boolean => e instanceof FilesError && e.
 
 /** One page of notes: `project` is a project folder (a workspace root id) or `_global`; none = every project. */
 export const listNotes = (q: NotesListArgs) =>
-  apiJson<NotesPage>("GET", withQuery(NOTES_PATH, { project: q.project, tag: q.tag, pinned: q.pinned === undefined ? undefined : String(q.pinned), q: q.q, trashed: q.trashed ? "true" : undefined, limit: q.limit, offset: q.offset }));
+  apiJson<NotesPage>("GET", withQuery(NOTES_PATH, { project: q.project, tag: q.tag, by: q.by, author: q.author, pinned: q.pinned === undefined ? undefined : String(q.pinned), q: q.q, trashed: q.trashed ? "true" : undefined, limit: q.limit, offset: q.offset }));
 export const getNote = (id: string) => apiJson<NoteReply>("GET", `${NOTES_PATH}/${enc(id)}`);
 export const createNote = (input: { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[] }) => post<NoteReply>(NOTES_PATH, input);
 /** Saves title, body, tags or pin with the etag you read; a 409 (see `isConflict`) means the note changed since. */

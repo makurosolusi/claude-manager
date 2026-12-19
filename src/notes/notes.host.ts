@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { TASKS_TICK_MS } from "../tasks/tasks.types.ts";
 import { storeStaged, sweepStaging } from "./notes.assets.ts";
+import { cleanAuthor } from "./notes.author.ts";
 import { dropNote, locate, openNotesIndex, putNote, queryNotes, refresh, type NotesIndex } from "./notes.index.ts";
 import { decisionToBrain, itemToTask, notesWithItems, promoteNote, summaryOf, syncNote } from "./notes.links.ts";
 import { NOTE_ID_RE, projectOf } from "./notes.paths.ts";
@@ -102,10 +103,10 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       return queryNotes(ix, args);
     },
     "notes.get": (a) => ({ note: read(a?.id).note }),
-    "notes.create": (a) => ({ note: indexed(createNote(a ?? {}, new Date(now()))) }),
+    "notes.create": (a) => ({ note: indexed(createNote({ ...a, by: cleanAuthor(a?.by) }, new Date(now()))) }),
     "notes.update": (a) => {
       const { loc } = read(a?.id);
-      return { note: afterWrite(saveNote(loc, { title: a.title, body: a.body, tags: a.tags, pinned: a.pinned }, { etag: a.etag, now: now() })) };
+      return { note: afterWrite(saveNote(loc, { title: a.title, body: a.body, tags: a.tags, pinned: a.pinned }, { etag: a.etag, now: now(), by: cleanAuthor(a.by) })) };
     },
     "notes.trash": (a) => {
       const { loc, note } = read(a?.id);
@@ -126,7 +127,7 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
     "notes.version.restore": (a) => {
       if (!Number.isSafeInteger(a?.ts) || a.ts < 0) throw new CliError("ts must be a version time from notes.versions");
       const { loc, note } = read(a.id);
-      return { note: afterWrite(restoreVersion(loc, note.id, a.ts, { etag: a.etag, now: now() })) };
+      return { note: afterWrite(restoreVersion(loc, note.id, a.ts, { etag: a.etag, now: now(), by: cleanAuthor(a.by) })) };
     },
     "notes.image": (a) => storeStaged(a?.staged, a?.project),
     "notes.item.task": (a) => {

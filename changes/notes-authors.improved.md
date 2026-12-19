@@ -1,0 +1,1 @@
+Every note now shows who wrote it (you, a manager by its name, a worker, or a paired device) and who edited it last, and [Notes](#/notes) can be filtered by author: All, By me, By managers, By workers, or one author.

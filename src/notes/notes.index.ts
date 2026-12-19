@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { filesOf, projectsOnDisk, readNote, statOf } from "./notes.store.ts";
 import { notesRoot, NOTES_DIR_MODE } from "./notes.paths.ts";
-import { NOTES_PAGE_DEFAULT, NOTES_PAGE_MAX, type Note, type NoteMeta, type NotesListArgs, type NotesPage } from "./notes.types.ts";
+import { NOTES_PAGE_DEFAULT, NOTES_PAGE_MAX, type Note, type NoteAuthorKind, type NoteMeta, type NotesListArgs, type NotesPage } from "./notes.types.ts";
 
 // notes.db: a search index over the note files, never the truth. It is rebuilt from the files at any time (delete it, or `rebuild`).
 // Search uses FTS5 when this SQLite has it (detected by creating the table) and a LIKE scan otherwise.
@@ -19,9 +19,21 @@ export const notesDbPath = (): string => join(notesRoot(), "notes.db");
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS notes (
     id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL, title TEXT NOT NULL, tags TEXT NOT NULL, body TEXT NOT NULL,
-    pinned INTEGER NOT NULL, template TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, mtime INTEGER NOT NULL, size INTEGER NOT NULL);
+    pinned INTEGER NOT NULL, template TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, mtime INTEGER NOT NULL, size INTEGER NOT NULL,
+    created_by TEXT, updated_by TEXT);
   CREATE UNIQUE INDEX IF NOT EXISTS notes_file ON notes(project, path);
   CREATE INDEX IF NOT EXISTS notes_order ON notes(pinned DESC, updated DESC);`;
+
+/** An index from before authors gets the author columns and is emptied, so the next refresh reads every file again. */
+function addAuthorColumns(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(notes)").all().map((c) => c.name);
+  if (cols.includes("created_by")) return;
+  db.transaction(() => {
+    db.run("ALTER TABLE notes ADD COLUMN created_by TEXT");
+    db.run("ALTER TABLE notes ADD COLUMN updated_by TEXT");
+    db.run("DELETE FROM notes");
+  })();
+}
 
 /** Opens (and creates) the index. `fts: false` skips FTS5, for tests and for a SQLite without it. */
 export function openNotesIndex(opts: { path?: string; fts?: boolean } = {}): NotesIndex {
@@ -30,6 +42,7 @@ export function openNotesIndex(opts: { path?: string; fts?: boolean } = {}): Not
   const db = new Database(path);
   db.run("PRAGMA journal_mode = WAL");
   db.run(SCHEMA);
+  addAuthorColumns(db);
   let fts = false;
   if (opts.fts !== false) {
     try {
@@ -46,10 +59,11 @@ export function openNotesIndex(opts: { path?: string; fts?: boolean } = {}): Not
 export function putNote(ix: NotesIndex, n: Note, st: { mtime: number; size: number }): void {
   ix.db.transaction(() => {
     const tags = n.tags.join(" ");
-    ix.db.run(`INSERT INTO notes (id, project, path, title, tags, body, pinned, template, created, updated, mtime, size) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    ix.db.run(`INSERT INTO notes (id, project, path, title, tags, body, pinned, template, created, updated, mtime, size, created_by, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET project = excluded.project, path = excluded.path, title = excluded.title, tags = excluded.tags, body = excluded.body,
-      pinned = excluded.pinned, template = excluded.template, created = excluded.created, updated = excluded.updated, mtime = excluded.mtime, size = excluded.size`,
-    [n.id, n.project, n.path, n.title, tags, n.body, n.pinned ? 1 : 0, n.template, n.created, n.updated, st.mtime, st.size]);
+      pinned = excluded.pinned, template = excluded.template, created = excluded.created, updated = excluded.updated, mtime = excluded.mtime, size = excluded.size,
+      created_by = excluded.created_by, updated_by = excluded.updated_by`,
+    [n.id, n.project, n.path, n.title, tags, n.body, n.pinned ? 1 : 0, n.template, n.created, n.updated, st.mtime, st.size, n.createdBy ?? null, n.updatedBy ?? null]);
     if (ix.fts) {
       ix.db.run("DELETE FROM notes_fts WHERE id = ?", [n.id]);
       ix.db.run("INSERT INTO notes_fts (title, body, tags, id) VALUES (?,?,?,?)", [n.title, n.body, tags, n.id]);
@@ -105,15 +119,28 @@ export function rebuild(ix: NotesIndex, log?: (line: string) => void): number {
 const ftsQuery = (q: string): string => (q.match(/[\p{L}\p{N}_]+/gu) ?? []).map((w) => `"${w}"*`).join(" ");
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-const COLS = "n.id, n.project, n.path, n.title, n.tags, n.pinned, n.template, n.created, n.updated";
-type Row = Omit<NoteMeta, "tags" | "pinned"> & { tags: string; pinned: number };
-const metaOf = (r: Row): NoteMeta => ({ ...r, tags: r.tags ? r.tags.split(" ") : [], pinned: r.pinned === 1 });
+const COLS = "n.id, n.project, n.path, n.title, n.tags, n.pinned, n.template, n.created, n.updated, n.created_by, n.updated_by";
+type Row = Omit<NoteMeta, "tags" | "pinned" | "createdBy" | "updatedBy"> & { tags: string; pinned: number; created_by: string | null; updated_by: string | null };
+const metaOf = ({ created_by, updated_by, ...r }: Row): NoteMeta => ({
+  ...r, tags: r.tags ? r.tags.split(" ") : [], pinned: r.pinned === 1, ...(created_by ? { createdBy: created_by } : {}), ...(updated_by ? { updatedBy: updated_by } : {}),
+});
 
-/** Filtered, paged note list: project, tag, pinned, and `q` (FTS5 or LIKE). Pinned first, then newest. */
+/** The SQL of a quick author filter on createdBy (notes.author.ts `authorKind`). */
+const KIND_SQL: Readonly<Record<NoteAuthorKind, string>> = {
+  me: "(n.created_by = 'owner' OR n.created_by LIKE 'owner %' OR n.created_by LIKE 'device:%')",
+  managers: "n.created_by LIKE 'manager:%'",
+  workers: "n.created_by LIKE 'worker:%'",
+};
+
+/** Filtered, paged note list: project, tag, pinned, author kind (`by`), one author, and `q` (FTS5 or LIKE). Pinned first, then newest. */
 export function queryNotes(ix: NotesIndex, a: NotesListArgs): NotesPage {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (a.project) { where.push("n.project = ?"); args.push(a.project); }
+  const authors = ix.db.query<{ a: string }, (string | number)[]>(`SELECT DISTINCT n.created_by AS a FROM notes n WHERE n.created_by IS NOT NULL ${a.project ? "AND n.project = ?" : ""} ORDER BY a`)
+    .all(...args).map((r) => r.a);
+  if (a.by && Object.hasOwn(KIND_SQL, a.by)) where.push(KIND_SQL[a.by]);
+  if (a.author) { where.push("(n.created_by = ? OR n.created_by LIKE ? ESCAPE '\\')"); args.push(a.author, `${likeEscape(a.author)} %`); }
   if (a.pinned !== undefined) { where.push("n.pinned = ?"); args.push(a.pinned ? 1 : 0); }
   if (a.tag) { where.push("(' ' || n.tags || ' ') LIKE ? ESCAPE '\\'"); args.push(`% ${likeEscape(a.tag.toLowerCase())} %`); }
   const q = a.q?.trim();
@@ -136,5 +163,5 @@ export function queryNotes(ix: NotesIndex, a: NotesListArgs): NotesPage {
   const limit = Math.min(Math.max(a.limit ?? NOTES_PAGE_DEFAULT, 1), NOTES_PAGE_MAX);
   const offset = Math.max(a.offset ?? 0, 0);
   const rows = ix.db.query<Row, (string | number)[]>(`SELECT ${COLS} FROM notes n ${cond} ORDER BY n.pinned DESC, n.updated DESC, n.id LIMIT ? OFFSET ?`).all(...args, limit, offset);
-  return { items: rows.map(metaOf), total, search };
+  return { items: rows.map(metaOf), total, search, authors };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { NotebookPen, Trash2 } from "lucide-react";
-import type { NoteTemplate } from "../../notes/notes.types.ts";
+import { NOTE_AUTHOR_KINDS, type NoteTemplate } from "../../notes/notes.types.ts";
 import { NoteNoticeBar } from "@/components/notes.notice.tsx";
 import { NewNote } from "@/components/notes.new.tsx";
 import { NotesList } from "@/components/notes.list.tsx";
@@ -13,7 +13,7 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { useNoteActions } from "@/lib/notes.actions.use.ts";
 import { createNote, restoreNote } from "@/lib/notes.client.ts";
-import { useNotesList } from "@/lib/notes.list.use.ts";
+import { useNotesList, type AuthorFilter } from "@/lib/notes.list.use.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
 import { scopeOf, type Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
@@ -26,6 +26,12 @@ const GLOBAL = "global";
 
 const go = (params: URLSearchParams, patch: Record<string, string | undefined>) => { location.hash = withParams({ path: NOTES_ROUTE, params }, patch); };
 const scopeValue = (s: Scope) => (s.kind === "project" ? s.id : s.kind);
+
+/** The author filters in the URL: `?by=me|managers|workers` and `?author=<actor>` (an unknown `by` is ignored). */
+export const authorFilterOf = (params: URLSearchParams): AuthorFilter => {
+  const by = params.get("by");
+  return { by: NOTE_AUTHOR_KINDS.find((k) => k === by) ?? null, author: params.get("author") || null };
+};
 
 /** The project folder tasks and plans of a note go to: the scope's own, else the folder a manager runs in, else the first. */
 export function cwdFor(scope: Scope, roots: readonly WorkspaceRoot[]): string | undefined {
@@ -47,7 +53,8 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   useEffect(() => { listRoots().then(setRoots, () => setRoots([])); }, []);
-  const list = useNotesList(scope, query, tag, trash, version);
+  const who = authorFilterOf(params);
+  const list = useNotesList(scope, query, tag, trash, version, who);
   const open = useOpenNote(trash ? null : id);
   const cwd = cwdFor(scope, roots);
   const actions = useNoteActions({ open, cwd, chat, onTrashed: () => { setVersion((v) => v + 1); go(params, { id: undefined }); } });
@@ -68,7 +75,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
     setBusy(true); setNotice(null);
     try { await restoreNote(noteId); setVersion((v) => v + 1); setNotice({ tone: "success", text: "Restored." }); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
   };
-  const emptyText = query || tag ? "No notes match." : scope.kind === "global" ? "No global notes yet. Start one with New note." : "No notes here yet. Start one with New note.";
+  const emptyText = query || tag || who.by || who.author ? "No notes match." : scope.kind === "global" ? "No global notes yet. Start one with New note." : "No notes here yet. Start one with New note.";
   const showPane = !!id && !trash;
 
   return (
@@ -92,7 +99,8 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
             : <NotesList items={list.items} total={list.total} loading={list.loading} error={list.error} selectedId={id} query={query} tag={tag} now={now} onQuery={setQuery} onTag={setTag}
-                onOpen={(n) => go(params, { id: n })} empty={emptyText} />}
+                onOpen={(n) => go(params, { id: n })} empty={emptyText}
+                by={who.by} author={who.author} authors={list.authors} onBy={(by) => go(params, { by: by ?? undefined })} onAuthor={(a) => go(params, { author: a ?? undefined })} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
           {showPane ? <NotesPane open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />

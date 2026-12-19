@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toast } from "@/components/toaster.tsx";
 import { Pin, Quote } from "lucide-react";
+import { NoteAuthorLine } from "@/components/notes.author.tsx";
 import { NotesEditor } from "@/components/notes.editor.tsx";
 import { SAVE_TEXT } from "@/components/notes.pane.tsx";
 import { toComposer } from "@/components/selection.toolbar.tsx";
@@ -51,6 +52,7 @@ export function FloatNote({ id, onTitle }: { id: string; onTitle: (title: string
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       <Input value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value })} aria-label="Title" placeholder="Untitled note" maxLength={200}
         className="h-auto border-0 bg-transparent px-0 text-title font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent md:text-title" />
+      <p className="text-meta text-muted-foreground"><NoteAuthorLine note={note} now={Date.now()} /></p>
       <NotesEditor key={`${note.id}:${open.rev}`} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={setProblem} />
     </article>
   );
