@@ -8,8 +8,8 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
 
 export const FOCUS = "focus-ring";
-/** A 32 px icon button (44 px on phones) with hover and pressed states. */
-export const ICON_BTN = `inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-11 ${FOCUS}`;
+/** An icon button of the shared `size-hit` (32 px, larger where a row sets `--spacing-hit`; 44 px on phones) with hover and pressed states. */
+export const ICON_BTN = `inline-flex size-hit flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-touch ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";
 /** DOM id of the header's action group (before Files and More): the live chat puts its Activity button there. */
 export const HEADER_ACTIONS_SLOT_ID = "workspace-header-actions";

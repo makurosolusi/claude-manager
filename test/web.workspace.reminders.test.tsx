@@ -2,11 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readWhen, ReminderAddForm, RemindersFloatList } from "../src/web/components/reminders.float.list.tsx";
 import { quickBody } from "../src/web/lib/reminder.form.model.ts";
-import { remindersLabel } from "../src/web/components/reminders.float.tsx";
-import { notesLabel } from "../src/web/components/notes.float.tsx";
 import { panelsLabel } from "../src/web/components/workspace.floats.tsx";
-import { TriggerBadge } from "../src/web/components/workspace.float.shell.tsx";
-import { altShiftLabel, badgeText, changedSince, isAltShift, markSeen, readSeen, remindersInOrder } from "../src/web/lib/workspace.floats.ts";
+import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
+import { altShiftLabel, badgeText, changedSince, notesMark, notesWords, remindersMark, remindersWords, isAltShift, markSeen, readSeen, remindersInOrder } from "../src/web/lib/workspace.floats.ts";
 import { NEXT_SESSION, type Reminder } from "../src/reminders/reminder.types.ts";
 
 const NOW = Date.parse("2026-12-19T10:00:00Z"); // test-only clock
@@ -63,16 +61,16 @@ describe("reminders list render", () => {
 });
 
 describe("trigger badges", () => {
-  test("a count shows, 99+ past 99, nothing at zero", () => {
-    expect(renderToStaticMarkup(<TriggerBadge count={3} tone="warning" />)).toContain(">3<");
-    expect(badgeText(150)).toBe("99+");
-    expect(renderToStaticMarkup(<TriggerBadge count={0} />)).toBe("");
+  test("a count shows, 9+ past 9, nothing at zero", () => {
+    expect(renderToStaticMarkup(<HeaderBadge mark={remindersMark({ open: 3, due: 1 })} />)).toContain(">3<");
+    expect(badgeText(150)).toBe("9+");
+    expect(renderToStaticMarkup(<HeaderBadge mark={notesMark(0)} />)).toBe("");
   });
   test("names carry the counts in words", () => {
-    expect(remindersLabel(2)).toBe("Reminders, 2 due");
-    expect(remindersLabel(0)).toBe("Reminders");
-    expect(notesLabel(4)).toBe("Notes, 4 changed");
-    expect(panelsLabel({ notes: 1, due: 2, jobs: { running: 0, failed: true } })).toBe("Notes, reminders and jobs: 1 notes changed, 2 reminders due, a job run failed");
+    expect(remindersWords({ open: 2, due: 2 })).toBe("Reminders: 2 open, 2 due");
+    expect(remindersWords({ open: 0, due: 0 })).toBe("Reminders: none open");
+    expect(notesWords(4)).toBe("Notes: 4 new or changed");
+    expect(panelsLabel({ notes: 1, due: 2, open: 3, jobs: { running: 0, failed: true } })).toBe("Notes: 1 new or changed; Reminders: 3 open, 2 due; Jobs: none running, last run failed");
   });
   test("notes badge counts notes changed after the last look", () => {
     const seen = Date.parse("2026-12-19T09:00:00Z");

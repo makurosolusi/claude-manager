@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
 import { usePanelPlacement } from "@/lib/notes.float.use.ts";
 import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
-import { badgeText } from "@/lib/workspace.floats.ts";
+import type { BadgeMark } from "@/lib/workspace.floats.ts";
 
 // The frame the Reminders and Jobs panels share with Notes: the same place on screen (floating, docked, or a sheet on phones),
 // drag and resize, Esc to close, and a link to the full page.
@@ -15,16 +15,17 @@ const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable=
 const overlayOpen = (): boolean => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
 const GRIP = "cursor-grab touch-none select-none data-[active]:cursor-grabbing";
 
-/** A count on a trigger; `danger` adds a red dot (with its words for screen readers). Nothing at zero without danger. */
-export function TriggerBadge({ count, tone = "neutral", danger, dangerText }: { count: number; tone?: "neutral" | "warning" | "info"; danger?: boolean; dangerText?: string }) {
-  const bg = tone === "warning" ? "bg-tone-warning" : tone === "info" ? "bg-tone-info" : "bg-muted-foreground";
-  return (
-    <>
-      {count > 0 && <span aria-hidden className={cn("pointer-events-none absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-semibold text-white tabular-nums dark:text-background", bg)}>{badgeText(count)}</span>}
-      {danger && <span aria-hidden data-failed="" className="pointer-events-none absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-tone-danger ring-2 ring-background" />}
-      {danger && dangerText && <span className="sr-only">{dangerText}</span>}
-    </>
-  );
+/** Badge colors by tone: a plain count, amber when something is due, red for a failed run. */
+export const BADGE_TONE: Record<NonNullable<BadgeMark>["tone"], string> = {
+  neutral: "bg-muted-foreground text-background",
+  warning: "bg-tone-warning text-white dark:text-background",
+  danger: "bg-tone-danger text-white",
+};
+
+/** A trigger's badge: a 16 px pill pinned to the button's corner (absolute, so the icon never moves), tabular numbers. The trigger's name says it in words. */
+export function HeaderBadge({ mark }: { mark: BadgeMark }) {
+  if (!mark) return null;
+  return <span aria-hidden data-badge={mark.tone} className={cn("pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background", BADGE_TONE[mark.tone])}>{mark.text}</span>;
 }
 
 interface PanelProps { id: string; label: string; fullHref: string; close: () => void; children: ReactNode }

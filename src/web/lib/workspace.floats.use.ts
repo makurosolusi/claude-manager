@@ -7,7 +7,7 @@ import { JOBS_PATH } from "./jobs.client.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { listNotes } from "./notes.client.ts";
 import { useNow } from "./now.ts";
-import { useDueCount } from "./reminders.client.ts";
+import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
 import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
 
 /** Asks panel `name` to toggle (the phone menu). */
@@ -89,6 +89,8 @@ export interface FloatBadges {
   notes: number;
   /** Open reminders whose time has come. */
   due: number;
+  /** Open (and snoozed) reminders, due or not. */
+  open: number;
   /** Jobs with a run going now, and a run that failed since the owner last opened Jobs. */
   jobs: { running: number; failed: boolean };
 }
@@ -114,11 +116,11 @@ export function useFloatBadges(version: number): { badges: FloatBadges; jobs: Jo
   const notesSeen = useSeen(SEEN_KEY.notes, open === "notes");
   const jobsSeen = useSeen(SEEN_KEY.jobs, open === "jobs");
   const notes = useNotesRead(tick);
-  const due = useDueCount(tick);
+  const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick).data;
   const jobs = useJobsWithRuns(tick);
   const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen);
   return {
-    badges: { notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
+    badges: { notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due: reminders?.due ?? 0, open: reminders?.counts.open ?? 0, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
     jobs, tick,
   };
 }

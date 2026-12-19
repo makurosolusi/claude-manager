@@ -12,6 +12,7 @@ import { SleepToggle } from "@/components/sleep.toggle.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
+import { cn } from "@/lib/cn.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
 
@@ -21,6 +22,10 @@ const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background pr-[var(
 /** localStorage key of the rail's shown/hidden choice. */
 export const RAIL_KEY = "cm-workspace-rail";
 const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
+/** One group of the header's right-hand icons; an empty group (no sleep state yet, read-only page) takes no room. */
+const GROUP = "flex items-center gap-1 empty:hidden";
+/** The thin line before a group, centered in the same gap the buttons keep. */
+const DIVIDED = "before:mr-1 before:h-5 before:w-px before:bg-border before:content-['']";
 
 function useRailPref(): [boolean, () => void] {
   const [shown, setShown] = useState(() => { try { return localStorage.getItem(RAIL_KEY) !== "hidden"; } catch { return true; } });
@@ -112,19 +117,28 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex flex-none items-center gap-1">
-              <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
-              {/* The app hides its top bar here, so the working menu (and ⌥⇧W) lives in this header. */}
-              <PresencePill compact />
-              <SleepToggle />
-              <WorkspaceFloats />
-              {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
-              {panel && (
-                <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
-                  <PanelRight aria-hidden className="size-4" />
-                </IconButton>
-              )}
-              {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+            {/* Groups, left to right: status, my tools, sleep, layout; a thin line before each group after the first. The row's icon buttons are 36 px (44 px on phones). */}
+            <div className="flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
+              <div role="group" aria-label="Status" data-header-group="status" className={GROUP}>
+                <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
+                {/* The app hides its top bar here, so the working menu (and ⌥⇧W) lives in this header. */}
+                <PresencePill compact />
+              </div>
+              <div role="group" aria-label="My tools" data-header-group="tools" className={cn(GROUP, DIVIDED)}>
+                <WorkspaceFloats />
+              </div>
+              <div role="group" aria-label="Sleep" data-header-group="sleep" className={cn(GROUP, DIVIDED)}>
+                <SleepToggle />
+              </div>
+              <div role="group" aria-label="Layout" data-header-group="layout" className={cn(GROUP, DIVIDED)}>
+                {minimize && <IconButton label="Minimize chat" kbd={TRAY_SHORTCUT} onClick={minimize}><Minimize2 aria-hidden className="size-4" /></IconButton>}
+                {panel && (
+                  <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+                    <PanelRight aria-hidden className="size-4" />
+                  </IconButton>
+                )}
+                {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
+              </div>
             </div>
           </div>
         </header>
