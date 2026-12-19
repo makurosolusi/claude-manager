@@ -1,6 +1,7 @@
 // What the Work board shows for research, plans, plan steps and owner requests: progress, kind labels, links and the owner's words.
 import type { TaskHistory, TaskKind, TaskListItem } from "../../tasks/tasks.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
+import { stripTaskId } from "./task.title.ts";
 
 type Doc = Pick<TaskListItem, "kind" | "doc" | "status" | "parentId" | "subtasks" | "subtasksDone" | "body">;
 
@@ -31,6 +32,19 @@ export function parentLabel(t: Pick<Doc, "kind" | "parentId">): string | null {
 
 /** The repo-relative file of a research or plan card (a step's `#key` dropped); null for the others. */
 export const docFile = (t: Pick<Doc, "kind" | "doc">): string | null => (isDocCard(t) && t.doc ? t.doc.split("#")[0]! : null);
+
+/** "docs/plans/tasks-ux_t122.md" -> "Tasks ux t122": a file name in words. */
+export function fileWords(path: string): string {
+  const base = path.split("#")[0]!.split("/").filter(Boolean).at(-1) ?? path;
+  const words = base.replace(/\.[a-z0-9]+$/i, "").replace(/[-_.\s]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : path;
+}
+
+/** The title a card shows: a doc indexed without a heading (title = its path) reads as its file name in words; no leading "T-n". */
+export function cardTitle(t: Pick<TaskListItem, "title" | "doc">): string {
+  const pathLike = (t.doc && (t.title === t.doc || t.title === t.doc.split("#")[0])) || /^[\w./-]+\.md$/i.test(t.title.trim());
+  return stripTaskId(pathLike ? fileWords(t.title.trim()) : t.title);
+}
 
 /** The owner's own words on a request card: the filing note in the history, else the body; cut to QUOTE_MAX. */
 export function ownerWords(t: Pick<Doc, "kind" | "body">, history: readonly Pick<TaskHistory, "kind" | "why" | "new">[] = []): string | null {

@@ -41,6 +41,8 @@ interface Props {
   readOnly?: boolean;
   /** After a move was saved: reload the tasks. */
   onMoved?: () => void;
+  /** The status columns shown, in order (default: all of them). */
+  columns?: readonly TaskStatus[];
 }
 
 /**
@@ -48,8 +50,8 @@ interface Props {
  * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
  * or with Alt+arrows on a focused card; arrows move the focus.
  */
-export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved }: Props) {
-  const cols = useMemo(() => boardColumns(items, BOARD_COLUMNS), [items]);
+export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved, columns = BOARD_COLUMNS }: Props) {
+  const cols = useMemo(() => boardColumns(items, columns), [items, columns]);
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
   const [said, setSaid] = useState("");
@@ -88,7 +90,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const id = Number((e.target as HTMLElement).dataset?.taskId);
     if (!id) return;
-    const a = boardKey(cols, BOARD_COLUMNS, id, e.key, e.altKey);
+    const a = boardKey(cols, columns, id, e.key, e.altKey);
     if (!a) return;
     e.preventDefault();
     if (a.kind === "focus") focusCard(a.id);
@@ -124,8 +126,8 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       if (readOnly || !byId(id)) return;
       e.preventDefault();
       const before = Number((e.target as HTMLElement).closest<HTMLElement>("[data-task-id]")?.dataset.taskId) || null;
-      const col = BOARD_COLUMNS.indexOf(to);
-      const a = col < 0 ? (byId(id)!.status === to ? null : { kind: "status" as const, id, to }) : dropAction(cols, BOARD_COLUMNS, id, col, before === id ? null : before);
+      const col = columns.indexOf(to);
+      const a = col < 0 ? (byId(id)!.status === to ? null : { kind: "status" as const, id, to }) : dropAction(cols, columns, id, col, before === id ? null : before);
       if (a) void run(a);
     },
   });
@@ -138,7 +140,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       <div ref={scroller} role="list" aria-label="Task board" aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
         style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
-        {BOARD_COLUMNS.map((s, i) => {
+        {columns.map((s, i) => {
           const all = cols[i]!;
           const n = counts?.[s] ?? all.length;
           return (
@@ -155,7 +157,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
           );
         })}
       </div>
-      {!readOnly && <p id="board-keys" className="sr-only">Arrows move between cards. Alt+Left or Right moves a card to the next status, Alt+Up or Down changes its priority. Drag a card to move it.</p>}
+      {!readOnly && <p id="board-keys" className="sr-only">Arrows move between cards. Alt+Left or Right moves a card to the next status, Alt+Up or Down changes its priority. On a card in Review, A accepts it and B sends it back. Drag a card to move it.</p>}
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
         <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
           <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">Cancelled ({counts?.cancelled ?? cancelled.length}){!readOnly && <span className="ml-2 font-normal text-muted-foreground">drop a card here to cancel it</span>}</summary>

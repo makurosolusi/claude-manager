@@ -3,6 +3,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { fmtRelative } from "@/lib/format.ts";
+import { cardTitle } from "@/lib/tasks.docs.ts";
 import { PRIORITY_TONE, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText, type RemoteRow } from "@/lib/tasks.view.ts";
 import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 
@@ -15,9 +16,9 @@ export function TasksList({ items, href, now, more, onMore }: ListProps) {
       <ul aria-label="Tasks" className="flex flex-col divide-y rounded-lg border">
         {items.map((t) => (
           <li key={t.id}>
-            <a href={href(t.id)} aria-label={`${taskRef(t.id)} ${t.title}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
+            <a href={href(t.id)} aria-label={`${taskRef(t.id)} ${cardTitle(t)}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span>
-              <span className="min-w-0 flex-1 basis-40 font-medium break-words">{t.title}</span>
+              <span className="min-w-0 flex-1 basis-40 font-medium break-words">{cardTitle(t)}</span>
               <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</ToneBadge>
               <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
               <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? `${tokensText(t.tokens)} tok · ` : ""}{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>

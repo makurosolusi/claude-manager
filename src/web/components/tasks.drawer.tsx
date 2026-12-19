@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
 import { byLabel, minVsEst, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
 import { fmtRelative, fmtTime } from "@/lib/format.ts";
+import { cardTitle } from "@/lib/tasks.docs.ts";
 import { BOUNCE_WHY, PRIORITY_LABELS, TASK_COMMENT_MAX, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
 const H = "text-xs font-semibold tracking-wide text-muted-foreground uppercase";
@@ -59,7 +60,7 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
   const minutes = d?.runs.reduce((n, r) => n + Math.round(((r.endedAt ?? now) - r.startedAt) / 60_000), 0) ?? null;
   const runTokens = d?.runs.some((r) => r.tokens != null) ? d.runs.reduce((n, r) => n + (r.tokens ?? 0), 0) : null;
   return (
-    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${t.title}` : taskId != null ? taskRef(taskId) : "Task"} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
+    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : "Task"} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
         {!d && !error && <p role="status" className="text-muted-foreground">Loading…</p>}

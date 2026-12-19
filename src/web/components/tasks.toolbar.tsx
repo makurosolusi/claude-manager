@@ -1,0 +1,80 @@
+import type { RefObject } from "react";
+import { LayoutGrid, List, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
+import { Select } from "@/components/ui/select.tsx";
+import { cn } from "@/lib/cn.ts";
+import { Z } from "@/lib/layers.ts";
+import { TAB_LABEL, TASKS_TABS, type TaskFilters } from "@/lib/tasks.view.ts";
+
+const seg = (on: boolean) => cn("inline-flex h-9 items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11", on ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent");
+
+/** How many of the Filters popover's filters are not at their default. */
+export const filterCount = (f: Pick<TaskFilters, "thisProject" | "manager" | "agent" | "allMachines">): number =>
+  [!f.thisProject, !!f.manager, !!f.agent, f.allMachines].filter(Boolean).length;
+
+interface Props {
+  f: TaskFilters;
+  go: (next: TaskFilters) => void;
+  q: string;
+  setQ: (q: string) => void;
+  searchRef: RefObject<HTMLInputElement | null>;
+  /** "Needs you" count on its tab; null hides it. */
+  needs: number | null;
+  projectName: string;
+  managerIds: string[];
+  labelOf: (id: string) => string;
+  agents: string[];
+  /** Whether this dashboard can list other machines. */
+  machines: boolean;
+  /** Absent: no New task button. */
+  onNew?: () => void;
+}
+
+/** The Tasks command row: view tabs, search (`/`), one Filters popover, Board or List, and New task (`n`). Wraps on a phone. */
+export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, managerIds, labelOf, agents, machines, onNew }: Props) {
+  const n = filterCount(f);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ScrollFade className="max-w-full shrink-0" keep="[aria-pressed=true]" keepKey={f.tab}>
+        <div role="group" aria-label="Views" className="inline-flex w-max overflow-hidden rounded-md border">
+          {TASKS_TABS.map((tab) => (
+            <button key={tab} type="button" aria-pressed={f.tab === tab} onClick={() => go({ ...f, tab })} className={seg(f.tab === tab)}>
+              {TAB_LABEL[tab]}{tab === "needs" && needs != null && <span className="tabular-nums">({needs})</span>}
+            </button>
+          ))}
+        </div>
+      </ScrollFade>
+      <label className="flex h-9 min-w-40 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:min-h-11">
+        <Search aria-hidden className="size-3.5 text-muted-foreground" />
+        <input ref={searchRef} type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden" />
+        <kbd aria-hidden className="rounded border px-1 text-xs text-muted-foreground max-sm:hidden">/</kbd>
+      </label>
+      <details className="relative">
+        <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border px-3 text-sm hover:bg-accent focus-ring max-sm:min-h-11">
+          <SlidersHorizontal aria-hidden className="size-4" />Filters{n > 0 && <span className="tabular-nums">({n})</span>}
+        </summary>
+        <div className={cn(Z.raised, "absolute right-0 mt-1 flex w-72 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-md border bg-popover p-3 shadow-md max-sm:fixed max-sm:inset-x-3 max-sm:right-auto max-sm:w-auto")}>
+          <Select label="Project" value={f.thisProject ? "this" : "all"} onChange={(e) => go({ ...f, thisProject: e.target.value === "this" })}>
+            <option value="this">{projectName}</option><option value="all">All projects</option>
+          </Select>
+          <Select label="Manager" value={f.manager} onChange={(e) => go({ ...f, manager: e.target.value })}>
+            <option value="">All managers</option>{managerIds.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
+          </Select>
+          <Select label="Agent" value={f.agent} onChange={(e) => go({ ...f, agent: e.target.value })}>
+            <option value="">All agents</option>{agents.map((a) => <option key={a} value={a}>{a}</option>)}
+          </Select>
+          {machines && <div role="group" aria-label="Machines" className="inline-flex overflow-hidden rounded-md border">
+            <button type="button" aria-pressed={!f.allMachines} onClick={() => go({ ...f, allMachines: false })} className={cn(seg(!f.allMachines), "flex-1 justify-center")}>This machine</button>
+            <button type="button" aria-pressed={f.allMachines} onClick={() => go({ ...f, allMachines: true })} className={cn(seg(f.allMachines), "flex-1 justify-center")}>All machines</button>
+          </div>}
+        </div>
+      </details>
+      {f.tab !== "needs" && <div role="group" aria-label="Layout" className="inline-flex overflow-hidden rounded-md border">
+        <button type="button" aria-pressed={f.mode === "board"} aria-label="Board" onClick={() => go({ ...f, mode: "board" })} className={seg(f.mode === "board")}><LayoutGrid aria-hidden className="size-4" /><span className="max-sm:sr-only">Board</span></button>
+        <button type="button" aria-pressed={f.mode === "list"} aria-label="List" onClick={() => go({ ...f, mode: "list" })} className={seg(f.mode === "list")}><List aria-hidden className="size-4" /><span className="max-sm:sr-only">List</span></button>
+      </div>}
+      {onNew && <Button size="sm" onClick={onNew} aria-keyshortcuts="n" className="ml-auto"><Plus aria-hidden />New task</Button>}
+    </div>
+  );
+}
