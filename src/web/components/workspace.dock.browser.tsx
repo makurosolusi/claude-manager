@@ -96,13 +96,13 @@ export function OwnedRow({ session: s, feed, connected, now, onStopped }: { sess
   const name = browserName(s);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
   return (
-    <li className="flex flex-col gap-2 p-2 sm:flex-row">
+    <li className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
       <Thumb feed={feed} session={s} connected={connected} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
         <p className="truncate text-sm font-medium" title={s.title || undefined}>{liveTitle(s)}</p>
         <p className="truncate text-muted-foreground" title={s.url || undefined}>{placeLabel(s.url) || "about:blank"}</p>
         <p className="truncate text-muted-foreground">{startedByText(s)}</p>
-        {s.startedBy !== "owner" && <p className="line-clamp-2">{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
+        {s.startedBy !== "owner" && <p className="line-clamp-2 break-words">{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
         {s.lastAction && <p className="truncate text-fg-subtle">Last: {lastStepText(s, now)}</p>}
         <p className="text-muted-foreground tabular-nums">Open for {elapsedText(now - s.createdAt)}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -120,7 +120,7 @@ export function SeenRow({ seen: b, now, onStopped }: { seen: SeenView; now: numb
   const starter = seenStarterText(b);
   const name = `detected browser (${starter})`;
   return (
-    <li className="flex flex-col gap-1 p-2 text-xs">
+    <li className="flex min-w-0 flex-col gap-1 p-2 text-xs">
       <p className="flex flex-wrap items-center gap-1.5">
         <span className="text-sm font-medium">{b.starter ? "Browser" : "Unknown browser"}</span>
         <span title="Detected: this browser was not started through claude-manager." className="rounded-full border px-1.5 text-[11px] text-muted-foreground">Detected</span>

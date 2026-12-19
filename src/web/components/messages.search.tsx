@@ -32,8 +32,8 @@ export function SearchResults({ hits, query, onOpen }: { hits: SearchHit[]; quer
     <ul aria-label="Search results" className="flex flex-col divide-y rounded-lg border">
       {hits.map((h) => (
         <li key={`${h.device}:${h.id}`}>
-          <button type="button" onClick={() => onOpen(h.threadId)} className="focus-ring flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-surface-hover">
-            <span className="text-xs text-muted-foreground">{h.title || "Conversation"} · {h.from} · {new Date(h.at).toLocaleString()}</span>
+          <button type="button" onClick={() => onOpen(h.threadId)} className="focus-ring flex w-full min-w-0 flex-col gap-0.5 px-3 py-2 text-left hover:bg-surface-hover">
+            <span className="break-words text-xs text-muted-foreground">{h.title || "Conversation"} · {h.from} · {new Date(h.at).toLocaleString()}</span>
             <span className="whitespace-pre-wrap break-words text-sm">{snippet(h.text, query)}</span>
           </button>
         </li>
