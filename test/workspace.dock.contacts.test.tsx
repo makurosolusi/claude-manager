@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ContactRows, ContactsBody, countsText } from "../src/web/components/workspace.dock.contacts.tsx";
+import { ContactRow, ContactRows, ContactsBody, countsText } from "../src/web/components/workspace.dock.contacts.tsx";
 import type { PeerContact } from "../src/web/lib/peers.client.ts";
 import { DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
@@ -43,6 +43,31 @@ describe("Contacts widget", () => {
   });
   test("buttons are 44 px targets under sm", () => {
     expect(rows([contact()])).toContain("max-sm:h-11");
+  });
+  test("unticking a project writes deny, not a shorter allow-list; a denied project shows unticked", async () => {
+    const sent: unknown[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/session") return Response.json({ write: true, token: "t" }); // test-only token
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({ contact: { perms: {} } });
+    }) as unknown as typeof fetch;
+    const acts: (() => Promise<unknown>)[] = [];
+    const tree = ContactRow({ contact: contact(), busy: false, open: true, onToggleOpen: () => {}, onAct: (_w, fn) => acts.push(fn) });
+    const inputs: { props: { checked: boolean; onChange: () => void } }[] = [];
+    const walk = (n: unknown): void => {
+      if (Array.isArray(n)) return n.forEach(walk);
+      if (!n || typeof n !== "object" || !("props" in n)) return;
+      const el = n as { type: unknown; props: { children?: unknown; checked: boolean; onChange: () => void } };
+      if (el.type === "input") inputs.push(el as never);
+      walk(el.props.children);
+    };
+    walk(tree);
+    expect(inputs.map((i) => i.props.checked)).toEqual([true, true]);
+    inputs[0]!.props.onChange();
+    await acts[0]!();
+    expect(sent).toEqual([{ device: "d1", deny: ["site"] }]);
+    const denied = renderToStaticMarkup(createElement(ContactRows, { contacts: [contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], busy: false, openId: "d1", onOpen: () => {}, onAct: () => {} }));
+    expect(denied.match(/checked=""/g)?.length).toBe(1);
   });
   test("before the first answer it says it is loading", () => {
     expect(renderToStaticMarkup(createElement(ContactsBody))).toContain("Loading…");

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { acceptDevice, fetchPeers, groupContacts, projectCount, setPerms, toggleProject, unlinkDevice, type PeerContact } from "@/lib/peers.client.ts";
+import { acceptDevice, fetchPeers, groupContacts, projectCount, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 
 /** The card is read again this often while the tab is visible. */
@@ -48,8 +48,8 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
           {all.length === 0 && <p className="text-[11px] text-muted-foreground">They have not shared a project yet.</p>}
           {all.map((p) => (
             <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
-              <input type="checkbox" checked={c.perms.projects === null || c.perms.projects.includes(p)}
-                onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, { projects: toggleProject(c.perms, all, p) }))} />
+              <input type="checkbox" checked={sharesProject(c.perms, p)}
+                onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
               <span className="min-w-0 truncate">{p}</span>
             </label>
           ))}
