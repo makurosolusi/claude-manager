@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { checkServer, meminfoBytes, type ServerDeps } from "../src/commands/doctor.machine.ts";
+import { BYTES_PER_WORKER } from "../src/policy/worker.governor.ts";
 
 const meminfo = (ramKb: number, swapKb: number) => `MemTotal:       ${ramKb} kB\nMemFree:  1 kB\nSwapTotal:      ${swapKb} kB\n`;
 const GIB_KB = 1024 ** 2;
@@ -51,7 +52,7 @@ describe("doctor Server section", () => {
   });
 
   test("the worker cap follows the machine", () => {
-    expect(labels({ load: () => ({ availableBytes: 2 * 1024 ** 3, load1: 0, cores: 4 }) }).at(-1)).toStartWith("worker cap now: 1 at once");
+    expect(labels({ load: () => ({ availableBytes: BYTES_PER_WORKER, load1: 0, cores: 4 }) }).at(-1)).toStartWith("worker cap now: 1 at once");
   });
 
   test("an unreadable /proc/meminfo skips the RAM and swap rows", () => {

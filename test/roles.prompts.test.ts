@@ -133,7 +133,7 @@ describe("prompt size", () => {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1900); // was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1960); // was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
@@ -143,7 +143,8 @@ describe("prompt size", () => {
     // manager was 14759 before the seo line joined the roster the manager sees (+407)
     // manager was 15166 before the owner-waits-task line for Drive (+~150)
     // manager was 15320 before the file-every-request line (+~420)
-    const caps: Record<string, number> = { manager: 15760, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
+    // manager was 15760 before the re-check-live-state, measured-estimates and catat lines (+~930, then tightened to 16094)
+    const caps: Record<string, number> = { manager: 16100, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 
