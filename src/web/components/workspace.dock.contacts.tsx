@@ -106,7 +106,7 @@ export function ContactsBody({ dataVersion = 0 }: { dataVersion?: number }) {
       )}
       {!contacts && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
-        <p className="text-xs text-muted-foreground">No linked devices. <a href="#/contacts" className={cn("underline", FOCUS)}>Open Contacts</a> to link your other computers or a friend's.</p>
+        <p className="text-xs text-muted-foreground">No linked devices. <a href="#/contacts" className={cn("underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center", FOCUS)}>Open Contacts</a> to link your other computers or a friend's.</p>
       )}
       {contacts && contacts.length > 0 && <ContactRows contacts={contacts} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
     </div>

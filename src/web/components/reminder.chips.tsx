@@ -7,7 +7,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import type { Reminder } from "@/lib/reminders.client.ts";
 import { dueChip, projectName, type Author } from "@/lib/reminders.view.ts";
 
-const CHIP = "inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap";
+const CHIP = "inline-flex h-6 max-w-full min-w-0 items-center overflow-hidden gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap";
 const PLAIN = "border-border text-muted-foreground";
 
 /** Due as a coloured chip (red overdue, amber today), with the exact time on hover or focus. */
