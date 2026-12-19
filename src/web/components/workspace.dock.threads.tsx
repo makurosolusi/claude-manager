@@ -85,7 +85,7 @@ function OpenThread({ id, onPosted }: { id: string; onPosted: () => void }) {
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       {view ? <ThreadMessages view={view} /> : !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       <textarea aria-label="Post as Owner" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Say something in this chat"
-        className={cn("w-full resize-none rounded-md border bg-background px-2 py-1 text-xs", FOCUS)} />
+        className={cn("w-full resize-none rounded-md border bg-background px-2 py-1 text-xs max-sm:min-h-11", FOCUS)} />
       <Button size="sm" className="self-end max-sm:h-11" disabled={busy || !text.trim()} onClick={() => void post()}>Post as Owner</Button>
     </div>
   );
