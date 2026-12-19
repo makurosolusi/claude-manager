@@ -1,0 +1,1 @@
+In the Reminders, Jobs and Notes panels you can now move through the list with J/K or the arrow keys, press Enter to open, D to mark done, S to snooze, P to pin and R to run a job now; a hint line under each list shows the keys.

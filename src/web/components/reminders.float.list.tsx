@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useNow } from "@/lib/now.ts";
 import { presetDue, snoozePresets } from "@/lib/reminder.form.model.ts";
 import { isDueNow, type Reminder } from "@/lib/reminders.client.ts";
+import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { quickTimes } from "@/lib/reminders.recent.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
@@ -101,10 +102,10 @@ function snoozeHour(r: Reminder, onSnooze: ListProps["onSnooze"]) {
  * One reminder. An overdue one shows "Done" and "Snooze 1h" as words; others Mark done and Snooze icons plus a live
  * countdown. `clamp` keeps the text to 2 lines with the full text on hover (the narrow Overview widget).
  */
-export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp }: Omit<ListProps, "due" | "upcoming"> & { r: Reminder; clamp?: boolean }) {
+export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp, rowProps }: Omit<ListProps, "due" | "upcoming"> & { r: Reminder; clamp?: boolean; rowProps?: ListKeys["rowProps"] }) {
   const overdue = isDueNow(r, now);
   return (
-    <li data-reminder={r.id} data-overdue={overdue || undefined} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover">
+    <li data-reminder={r.id} data-overdue={overdue || undefined} {...rowProps?.(r.id)} className={`${rowProps ? "focus-ring " : ""}flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className={clamp ? "line-clamp-2 text-sm break-words" : "text-sm break-words"} title={clamp ? r.text : undefined}>{r.text}</p>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><DueChip r={r} now={now} />{!overdue && <Countdown due={r.due} />}<ScopeChip r={r} /></div>
@@ -126,17 +127,23 @@ export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp }: Omit<List
 export function RemindersFloatList(p: ListProps & { onExample: (text: string, when: string) => void }) {
   const all = [...p.due, ...p.upcoming];
   const { visible, left, more } = useShowMore(all, { initial: SHOW_MORE_PANEL });
+  const byId = (id: string) => visible.find((r) => r.id === id);
+  const { listProps, rowProps } = useListKeys({ keys: {
+    d: (id) => { const r = byId(id); if (r && !p.busy) p.onDone(r); },
+    s: (id) => { const r = byId(id); if (r && !p.busy) snoozeHour(r, p.onSnooze); },
+  } });
   if (!all.length) return <RemindersEmpty onExample={p.onExample} />;
   const group = (title: string, rows: readonly Reminder[], count: number) => rows.length > 0 && (
     <PanelSection title={title} count={count}>
-      <ul className="flex flex-col">{rows.map((r) => <ReminderRow key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} />)}</ul>
+      <ul className="flex flex-col">{rows.map((r) => <ReminderRow key={r.id} r={r} now={p.now} busy={p.busy} onDone={p.onDone} onSnooze={p.onSnooze} rowProps={rowProps} />)}</ul>
     </PanelSection>
   );
   return (
-    <>
+    <div {...listProps}>
       {group("Due", visible.slice(0, p.due.length), p.due.length)}
       {group("Upcoming", visible.slice(p.due.length), p.upcoming.length)}
       <ShowMore left={left} onMore={more} />
-    </>
+      <p className={KEYS_HINT_CLASS}>{keysHint(["D", "done"], ["S", "snooze 1h"])}</p>
+    </div>
   );
 }
