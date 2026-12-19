@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
-import { WorkBody, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
+import { endedLine, WorkBody, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
+import { doneRows, loadWorkTab, saveWorkTab, WORK_TAB_KEY } from "../src/web/components/workspace.dock.work.tabs.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 
@@ -21,6 +22,15 @@ const dock = (docked: boolean, over: Partial<DockData> = {}) => renderToStaticMa
 const work = (b: Board | null) => renderToStaticMarkup(createElement(WorkBody, { board: b, onOpenBoard: () => {} }));
 /** Visible text only: tags (and the href that may carry a task id) dropped. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const g = globalThis as unknown as { localStorage?: unknown };
+const saved = g.localStorage;
+afterEach(() => { g.localStorage = saved; });
+/** An in-memory localStorage holding `init`. */
+const store = (init: Record<string, string> = {}) => {
+  const m = new Map(Object.entries(init));
+  g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  return m;
+};
 
 describe("the Work widget", () => {
   test("a 200-character title wraps to 2 lines with the full title on hover, and every text row may shrink", () => {
@@ -31,9 +41,9 @@ describe("the Work widget", () => {
     expect(out).not.toContain("truncate\" title=\"Worker"); // the title wraps, it is not cut to one line
     for (const li of out.match(/<li class="[^"]*"/g) ?? []) expect(li).toContain("min-w-0");
   });
-  test("review and blocked tasks need the owner, in plain words", () => {
+  test("review and blocked tasks need the owner, in plain words, on the To do tab", () => {
     const out = text(work(board([step("T-1", "review", { owner: "coder" }), step("T-2", "review"), step("T-3", "blocked", { why: "needs the API key" })])));
-    expect(out).toContain("Needs you");
+    expect(out).toContain("To do 3");
     expect(out).toContain("Coder finished. Check it.");
     expect(out).toContain("Item 2 Finished. Check it."); // no owner
     expect(out).toContain("Stuck: needs the API key");
@@ -44,28 +54,19 @@ describe("the Work widget", () => {
     expect(w.needs.map((n) => n.step?.id ?? n.reason)).toEqual(["T-2", "T-1", "Waiting for your answer: Bash"]);
     expect(w.needs.map((n) => n.tone)).toEqual(["warning", "danger", "warning"]);
   });
-  test("5 review tasks show 3 rows, Needs you (5) and Show more (2 left)", () => {
-    const out = work(board(Array.from({ length: 5 }, (_, i) => step(`T-${i + 1}`, "review"))));
-    expect(out).toContain("Needs you (5)");
-    expect(out.match(/<a href/g)?.length).toBe(3);
+  test("7 review tasks show 5 rows and Show more (2 left)", () => {
+    const out = work(board(Array.from({ length: 7 }, (_, i) => step(`T-${i + 1}`, "review"))));
+    expect(text(out)).toContain("To do 7");
+    expect(out.match(/<a href/g)?.length).toBe(5);
     expect(out).toContain("Show more (2 left)</button>");
-  });
-  test("in-progress rows carry a live dot and their own Show more; a short list has no Show more", () => {
-    const out = work(board([step("T-1", "doing"), step("T-2", "doing"), step("T-3", "doing")]));
-    expect(out.match(/<span class="sr-only">In progress<\/span>/g)?.length).toBe(2);
-    expect(out).toContain("Show more (1 left)");
     expect(work(board([step("T-1", "review")]))).not.toContain("Show more");
   });
-  test("the heading count shows only when rows are hidden; in progress lists 2 and Up next is a count", () => {
-    const out = text(work(board([step("T-1", "review"), step("T-2", "doing", { owner: "coder" }), step("T-3", "doing"), step("T-4", "doing"), step("T-5", "next"), step("T-6", "next")])));
-    expect(out).toContain("Needs you ");
-    expect(out).not.toContain("Needs you (");
-    expect(out).toContain("In progress (3)");
-    expect(out).toContain("Coder is working on it");
-    expect(out).toContain("Someone is working on it");
-    expect(out).not.toContain("Item 4");
-    expect(out).toContain("Up next: 2 tasks");
-    expect(text(work(board([step("T-1", "next")])))).toContain("Up next: 1 task");
+  test("To do lists what needs the owner first, then what waits; the other tabs' rows stay hidden", () => {
+    const out = text(work(board([step("T-1", "next", { owner: "tester" }), step("T-2", "doing"), step("T-3", "review", { owner: "coder" }), step("T-4", "next")])));
+    expect(out.indexOf("Item 3 Coder finished. Check it.")).toBeLessThan(out.indexOf("Item 1 Up next for Tester"));
+    expect(out).toContain("Item 4 Up next");
+    expect(out).not.toContain("Item 2");
+    expect(out).toContain("To do 3 In progress 1 Done");
   });
   test("zero counts are never printed and the internal words are gone", () => {
     for (const b of [board(), board([step("T-1", "next")]), board([step("T-1", "doing")]), board([step("T-1", "review")])]) {
@@ -85,8 +86,14 @@ describe("the Work widget", () => {
   });
   test("empty states", () => {
     expect(text(work(null))).toContain("No tasks yet They appear when this manager plans work.");
-    expect(text(work(board([step("T-1", "done")])))).toContain("All clear Nothing needs you. No work in progress.");
-    expect(text(work(board([step("T-1", "next")])))).not.toContain("Nothing needs you");
+    const todo = work(board([step("T-1", "done")]));
+    expect(text(todo)).toContain("All clear Nothing is waiting on you and nothing is queued.");
+    expect(todo).toMatch(/<a href="[^"]*view=tasks[^"]*"[^>]*>Open Tasks<\/a>/);
+    expect(text(work(board([step("T-1", "next")])))).not.toContain("All clear");
+    store({ [WORK_TAB_KEY]: "doing" });
+    expect(text(work(board()))).toContain("Nothing in progress A task shows here while someone works on it.");
+    store({ [WORK_TAB_KEY]: "done" });
+    expect(text(work(board()))).toContain("Nothing finished yet Finished and cancelled tasks show here, newest first.");
   });
   test("the summary line while closed", () => {
     expect(workMeta(null)).toBe("");
@@ -98,13 +105,65 @@ describe("the Work widget", () => {
   });
 });
 
+describe("the Work widget's tabs", () => {
+  test("a tablist with To do selected by default; the panel is labelled by its tab and tabs are touch height", () => {
+    const out = work(board([step("T-1", "review")]));
+    expect(out).toContain('role="tablist" aria-label="Work"');
+    expect(out).toMatch(/id="dock-work-tab-todo"[^>]*role="tab" aria-selected="true"/);
+    expect(out).toMatch(/id="dock-work-tab-done"[^>]*aria-selected="false"[^>]*tabindex="-1"/);
+    expect(out).toContain('role="tabpanel" id="dock-work-panel-todo" aria-labelledby="dock-work-tab-todo"');
+    expect(out).toMatch(/role="tab"[^>]*class="[^"]*h-touch/);
+  });
+  test("the chosen tab is remembered per browser; junk or blocked storage falls back to To do", () => {
+    const m = store();
+    saveWorkTab("done");
+    expect(m.get(WORK_TAB_KEY)).toBe("done");
+    expect(loadWorkTab()).toBe("done");
+    store({ [WORK_TAB_KEY]: "junk" });
+    expect(loadWorkTab()).toBe("todo");
+    g.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(loadWorkTab()).toBe("todo");
+    expect(() => saveWorkTab("doing")).not.toThrow();
+  });
+  test("In progress: who is on it with a live dot, capped at 5 with Show more", () => {
+    store({ [WORK_TAB_KEY]: "doing" });
+    const out = work(board([step("T-1", "doing", { owner: "coder" }), ...Array.from({ length: 6 }, (_, i) => step(`T-${i + 2}`, "doing")), step("T-9", "review")]));
+    expect(out).toMatch(/id="dock-work-tab-doing"[^>]*aria-selected="true"/);
+    expect(out.match(/<span class="sr-only">In progress<\/span>/g)?.length).toBe(5);
+    expect(text(out)).toContain("Coder is working on it");
+    expect(text(out)).toContain("Someone is working on it");
+    expect(out).toContain("Show more (2 left)");
+    expect(text(out)).not.toContain("Item 9");
+  });
+  test("Done: newest first with when each ended; before the list loads, the board's done tasks show", () => {
+    const rows = doneRows([
+      { id: 1, title: "Old", status: "done", doneAt: 1_000, updatedAt: 1_000 },
+      { id: 2, title: "Dropped", status: "cancelled", doneAt: null, updatedAt: 5_000 },
+      { id: 3, title: "New", status: "done", doneAt: 9_000, updatedAt: 9_000 },
+    ]);
+    expect(rows.map((r) => r.id)).toEqual(["T-3", "T-2", "T-1"]);
+    expect(rows[1]).toEqual({ id: "T-2", title: "Dropped", cancelled: true, at: 5_000 });
+    const H = 3_600_000;
+    expect(endedLine({ cancelled: false, at: 0 }, 3 * H)).toBe("Done 3h ago");
+    expect(endedLine({ cancelled: true, at: 0 }, 2 * 24 * H)).toBe("Cancelled 2d ago");
+    expect(endedLine({ cancelled: false, at: null }, H)).toBe("Done");
+    store({ [WORK_TAB_KEY]: "done" });
+    const out = text(work(board([step("T-1", "done"), step("T-2", "review")])));
+    expect(out).toContain("Done 1");
+    expect(out).toContain("Item 1 Done");
+    expect(out).not.toContain("Item 2");
+  });
+});
+
 describe("no ids for the owner", () => {
   const steps = [{ ...step("T-12", "doing"), text: "T-12 Add login" }, { ...step("T-13", "review"), text: "T-13 Write docs" }];
   const debt: Board["debt"] = [{ kind: "unverified", text: "[verify r-a0ffe33c · risk low]", ref: "r-a0ffe33c" }, { kind: "unreleased", text: "177 unreleased changes" }];
   test("neither the board nor the dock's Work widget prints T-n, report ids or the verify command", () => {
     const b = { ...board(steps, debt), now: [{ kind: "worker" as const, who: "coder", task: "T-12 Add login", last: "Edit", stalled: false }] };
     const full = renderToStaticMarkup(createElement(WorkBoard, { board: b, loading: false, error: null, onClose: () => {} }));
-    for (const out of [full, dock(true, { board: b })].map(text)) {
+    const todoTab = dock(true, { board: b });
+    store({ [WORK_TAB_KEY]: "doing" });
+    for (const out of [full, todoTab + dock(true, { board: b })].map(text)) {
       expect(out).not.toMatch(/T-\d/);
       expect(out).not.toContain("verify show");
       expect(out).not.toContain("r-a0ffe33c");
