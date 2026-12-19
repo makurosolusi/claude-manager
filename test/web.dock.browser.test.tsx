@@ -7,6 +7,7 @@ import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
+import { cardPlace, NO_LIVE_VIEW } from "../src/web/components/browser.seen.tile.tsx";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
@@ -85,8 +86,25 @@ describe("Browser widget", () => {
     const err = body({ error: "Couldn't load browsers. Try again." });
     expect(err).toContain('role="alert"');
     expect(err).toContain("Try again</button>");
-    const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2" })] } });
+    const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2", kind: "chrome-debug-pipe" })] } });
     expect(rows.match(/never closed automatically/g)?.length).toBe(2);
-    expect(rows).not.toContain("<canvas");
+    expect(rows.match(/aria-label="Live view of the page"/g)?.length).toBe(1); // only the one with a port
+  });
+  test("a detected browser with a debugging port gets a read-only live picture; one without says why in a sentence", () => {
+    const live = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
+    expect(live).toContain('aria-label="Live view of the page"');
+    expect(live).not.toContain(NO_LIVE_VIEW);
+    for (const kind of ["chrome-debug-pipe", "firefox-juggler", "webkit-inspector"] as const) {
+      const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ kind }), now: 61_000, onStopped: () => {} }));
+      expect(out).toContain("Live view isn&#x27;t possible for this browser (it was started without a debugging port)");
+      expect(out).not.toContain("Live view of");
+      expect(out).not.toContain(">Detected<");
+    }
+  });
+  test("a page on this computer reads 'This computer (port N)', not 'local app'", () => {
+    expect(cardPlace("http://127.0.0.1:5981/login")).toBe("This computer (port 5981)/login");
+    expect(cardPlace("http://localhost/")).toBe("This computer");
+    expect(cardPlace("https://example.com/pay")).toBe("example.com/pay");
+    expect(cardPlace("")).toBe("");
   });
 });

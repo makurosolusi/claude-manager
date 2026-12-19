@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
-import { placeLabel } from "@/lib/browser.labels.ts";
 import { browserName, sessionsOf, startedByText, type BrowserSession } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -27,12 +27,7 @@ export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[]; /**
 /** The header summary: "" when none are open, "2 open", and "2 open (max 5)" at or over the server's cap. */
 export const browserMeta = (count: number, cap?: number): string => (count <= 0 ? "" : typeof cap === "number" && count >= cap ? `${count} open (max ${cap})` : `${count} open`);
 
-/** The detected browser's starter as text: the agent kind and folder, or "outside claude-manager" (never closed automatically). */
-export function seenStarterText(s: Pick<SeenView, "starter">): string {
-  if (!s.starter) return "outside claude-manager";
-  const dir = s.starter.cwd?.split("/").filter(Boolean).pop();
-  return [s.starter.agentType ?? "Agent", dir].filter(Boolean).join(" · ");
-}
+export { seenStarterText };
 
 /** The thumbnail of an owned session: subscribes only while on screen. */
 function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session: BrowserSession; connected: boolean }) {
@@ -45,7 +40,7 @@ function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session
   }, [feed, session.id, visible]);
   return (
     <div ref={ref} className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md border bg-muted max-sm:w-full">
-      <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={`Live view of ${placeLabel(session.url) || "the page"}`} placeholder={session.url ? "Waiting…" : "Blank"} />
+      <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={`Live view of ${cardPlace(session.url) || "the page"}`} placeholder={session.url ? "Waiting…" : "Blank"} />
     </div>
   );
 }
@@ -98,8 +93,8 @@ export function OwnedRow({ session: s, feed, connected, now, onStopped }: { sess
     <li className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
       <Thumb feed={feed} session={s} connected={connected} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-        <p className="truncate text-sm font-medium" title={s.title || undefined}>{liveTitle(s)}</p>
-        <p className="truncate text-muted-foreground" title={s.url || undefined}>{placeLabel(s.url) || "about:blank"}</p>
+        <p className="truncate text-sm font-medium" title={s.title || undefined}>{s.title?.trim() || cardPlace(s.url) || liveTitle(s)}</p>
+        <p className="truncate text-muted-foreground" title={s.url || undefined}>{cardPlace(s.url) || "about:blank"}</p>
         <p className="truncate text-muted-foreground">{startedByText(s)}</p>
         {s.startedBy !== "owner" && <p className="line-clamp-2 break-words">{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
         {s.lastAction && <p className="truncate text-fg-subtle">Last: {lastStepText(s, now)}</p>}
@@ -114,21 +109,30 @@ export function OwnedRow({ session: s, feed, connected, now, onStopped }: { sess
   );
 }
 
-/** A browser we only detected: no thumbnail, a Detected chip, its starter (or Unknown), Take over disabled; Stop may be refused. */
-export function SeenRow({ seen: b, now, onStopped }: { seen: SeenView; now: number; onStopped: () => void }) {
+/**
+ * A browser we only detected: a read-only live thumbnail with its page title and place when it has a debugging port,
+ * else a sentence saying why there is none; its starter, Take over disabled; Stop may be refused.
+ */
+export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
   const starter = seenStarterText(b);
   const name = `detected browser (${starter})`;
+  const ref = useRef<HTMLLIElement>(null);
+  const page = useSeenWatch(feed, b, ref);
+  const watchable = seenCanWatch(b);
   return (
-    <li className="flex min-w-0 flex-col gap-1 p-2 text-xs">
-      <p className="flex flex-wrap items-center gap-1.5">
-        <span className="min-w-0 truncate text-sm font-medium">Browser</span>
-      </p>
-      <p className="min-w-0 truncate text-muted-foreground" title={starter}>Started {b.starter ? "by " : ""}{starter}</p>
-      <p className="min-w-0 break-words text-muted-foreground">Not started here, so it is never closed automatically.</p>
-      <p className="text-muted-foreground tabular-nums">Seen for {elapsedText(now - b.firstSeen)}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="secondary" className={TARGET} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
-        <StopButton id={b.id} name={name} onStopped={onStopped} />
+    <li ref={ref} className="flex min-w-0 flex-col gap-2 p-2 sm:flex-row">
+      {watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md border bg-muted max-sm:w-full" />}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+        <p className="min-w-0 truncate text-sm font-medium" title={page.title || undefined}>{page.title || "Browser"}</p>
+        {page.url && <p className="min-w-0 truncate text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
+        <p className="min-w-0 truncate text-muted-foreground" title={starter}>{seenStartedText(b)}</p>
+        {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
+        <p className="min-w-0 break-words text-muted-foreground">Not started here, so it is never closed automatically.</p>
+        <p className="text-muted-foreground tabular-nums">Seen for {elapsedText(now - b.firstSeen)}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" className={TARGET} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
+          <StopButton id={b.id} name={name} onStopped={onStopped} />
+        </div>
       </div>
     </li>
   );
@@ -187,7 +191,7 @@ export function BrowserBody({ state: { list, error, seenError, reload, feed, con
       {list && sessions.length + seen.length > 0 && (
         <ul aria-label="Browsers" className="flex flex-col divide-y rounded-md border">
           {sessions.map((s) => <OwnedRow key={s.id} session={s} feed={feed} connected={connected} now={now} onStopped={again} />)}
-          {seen.map((b) => <SeenRow key={b.id} seen={b} now={now} onStopped={again} />)}
+          {seen.map((b) => <SeenRow key={b.id} seen={b} feed={feed} connected={connected} now={now} onStopped={again} />)}
         </ul>
       )}
     </div>

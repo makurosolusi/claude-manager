@@ -37,7 +37,8 @@ describe("live card", () => {
   test("shows the title, the place label, the call name with its animal and project, the task, the state and the elapsed time", () => {
     const html = tile(session({ title: "Sign in - Acme", url: "127.0.0.1:5895/login", createdAt: NOW - 12 * 60_000 - 4_000, owner: { callerId: "ab12cd34", agent: "manager", task: "Check the login flow" } }));
     expect(html).toContain("Sign in - Acme");
-    expect(html).toContain("local app :5895/login");
+    expect(html).toContain("This computer (port 5895)/login");
+    expect(html).not.toContain("local app");
     expect(html).not.toContain(">127.0.0.1");
     expect(html).toContain('data-animal="parrot"');
     expect(html).toContain(">parrot</span>");

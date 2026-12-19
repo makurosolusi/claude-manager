@@ -5,7 +5,8 @@ import { BrowserHistory } from "@/components/browser.history.tsx";
 import { Tabs, type TabItem } from "@/components/ui/tabs.tsx";
 import { BrowserProfiles } from "@/components/browser.profiles.tsx";
 import { BrowserStage } from "@/components/browser.stage.tsx";
-import { BrowserGrid, endLabel } from "@/components/browser.tile.tsx";
+import { BrowserGrid, endLabel, livePageSummary } from "@/components/browser.tile.tsx";
+import type { SeenView } from "../../server/browser.seen.hub.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -13,7 +14,7 @@ import { Button } from "@/components/ui/button.tsx";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
-import { browserName, browserSummary, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
+import { browserName, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
 import { usePoll } from "@/lib/machine.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
@@ -47,6 +48,11 @@ type Notice = { tone: "success" | "danger"; text: string } | null;
 /** The New browser form: closed, open, or open as "Log in to <profile>". */
 type NewForm = { loginTo: string | null } | null;
 const enc = encodeURIComponent;
+/** The `seen` list of GET /api/browser/sessions; [] from an older server or before the first answer. */
+const seenOf = (body: unknown): SeenView[] => {
+  const seen = (body as { seen?: unknown } | null | undefined)?.seen;
+  return Array.isArray(seen) ? (seen as SeenView[]) : [];
+};
 type BrowserTab = "live" | "history";
 const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", label: "Live" }, { id: "history", label: "History" }];
 
@@ -63,8 +69,12 @@ export function BrowserPage() {
   const [managersTick] = usePoll(MANAGERS_POLL_MS);
   const managers = useApi<ManagersList>(MANAGERS, {}, tick + managersTick).data?.managers ?? NO_MANAGERS;
   const sessions: BrowserSession[] = pushed ?? sessionsOf(fetched.data);
+  // Browsers started outside claude-manager: fetched with the list, then pushed with each bevent.
+  const [pushedSeen, setPushedSeen] = useState<SeenView[] | null>(null);
+  useEffect(() => (feed ? feed.on("seen", (p) => setPushedSeen(p.seen)) : undefined), [feed]);
+  const seen: SeenView[] = pushedSeen ?? seenOf(fetched.data);
   const known = pushed !== null || fetched.data !== undefined;
-  useEffect(() => { if (known) forgetDecoders(sessions.map((s) => s.id)); }, [known, sessions]);
+  useEffect(() => { if (known) forgetDecoders([...sessions, ...seen].map((s) => s.id)); }, [known, sessions, seen]);
   // Leaving the page frees every kept picture.
   useEffect(() => () => forgetDecoders([]), []);
   const [tab, setTab] = useState<BrowserTab>("live");
@@ -130,14 +140,14 @@ export function BrowserPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Browser" icon={Globe} description={browserSummary(sessions, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
+      <PageHeader title="Browser" icon={Globe} description={livePageSummary(sessions, seen.length, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
       <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label="Browser views" idBase="browser" />
       {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory managers={managers} now={now} /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       {error && !staged && error.id !== endedId && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load browser sessions. {fetched.error.message}</p>}
-      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
+      {!(fetched.error && pushed === null) && <BrowserGrid sessions={sessions} seen={seen} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
       {profiles.error && profiles.data === undefined
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load profiles. {profiles.error.message}</p>
         : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}

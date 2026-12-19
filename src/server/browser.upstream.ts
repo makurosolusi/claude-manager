@@ -2,6 +2,7 @@ import { hostPath } from "../browser/browser.audit.ts";
 import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession, updateSession } from "../browser/browser.registry.ts";
+import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { upstreamFps, type Latest, type Pacer } from "./browser.pacing.ts";
@@ -66,6 +67,7 @@ const OPEN_POLL_MS = 100;
 
 /** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
 function opening(id: string): boolean {
+  if (isSeenId(id)) return false; // a detected browser has no session file and no open of ours
   const r = readSession(id);
   if (!r) throw new Error(`browser session ${id} was closed`);
   return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;

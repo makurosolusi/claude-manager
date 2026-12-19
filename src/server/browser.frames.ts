@@ -1,6 +1,8 @@
 import type { ServerWebSocket } from "bun";
 import { updateSession } from "../browser/browser.registry.ts";
 import type { Runner } from "../browser/browser.runner.ts";
+import { isSeenId } from "../browser/browser.seen.ts";
+import { openSeenUpstream } from "./browser.seen.view.ts";
 
 // The upstream end of the live view: one WebSocket to a session's agent-browser stream (enabled only while someone
 // watches), ack-paced at a rate the broker sets, and the backpressure check for frames on a hub socket.
@@ -112,6 +114,8 @@ async function runOk(run: Runner, id: string, args: string[]): Promise<string> {
  * tell a dead stream.
  */
 export async function openUpstream(id: string, run: Runner, on: UpstreamEvents, o: { maxFps?: number; openMs?: number } = {}): Promise<Upstream> {
+  // A browser we only detected has no agent-browser stream: its read-only view comes straight from its own debug port.
+  if (isSeenId(id)) return openSeenUpstream(id, on, { openMs: o.openMs });
   const openMs = o.openMs ?? UPSTREAM_OPEN_MS;
   await runOk(run, id, ["stream", "enable"]);
   let ws: WebSocket | null = null;
