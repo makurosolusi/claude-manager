@@ -21,6 +21,12 @@ export interface SleepVerbs {
   "sleep.changed": { args: Record<string, never>; result: { sent: boolean } };
 }
 
+/** Jobs verb (`host.dispatch.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
+export interface JobsVerbs {
+  /** Run now was just asked (`jobs run`, the run route): the host runs its job tick at once, with every cap. `ran: false` when the host has no job tick yet. */
+  "jobs.kick": { args: Record<string, never>; result: { ran: boolean } };
+}
+
 /** What the host knows of one macOS privacy area: `unchecked` before any probe or timeout. */
 export type AreaState = "granted" | "denied" | "undecided" | "unchecked";
 

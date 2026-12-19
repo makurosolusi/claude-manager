@@ -11,7 +11,8 @@ import { ApiWriteError } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
-import { jobAction, JOBS_PATH, writeJob, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, JOBS_PATH, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
+import type { JobWriteResponse } from "../../server/jobs.types.ts";
 import { useNow } from "@/lib/now.ts";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
@@ -29,7 +30,13 @@ const LIMIT_KEYS = new Set<FieldKey>(LIMITS.map((l) => l.key));
 export const startForm = (initial?: Partial<JobForm>): JobForm => (initial ? { ...EMPTY_FORM, ...initial } : loadDraft() ?? EMPTY_FORM);
 
 /** How a sheet ended: the job, what happened, and a warning when "run now" did not take after the create. */
-export interface JobDone { job: JobView; how: "created" | "started" | "edited"; warning?: string }
+/** `ran`: Run now ran the job at once; `started`: it is due and the host's tick runs it. */
+/** The toast of a Run now: ran at once, or due for the next tick; a failed send or start keeps the reason as a warning. */
+export function doneOfRun(res: JobWriteResponse): JobDone {
+  const failed = res.ran && (res.job.lastRun?.status === "failed" || res.job.lastRun?.status === "timeout");
+  return { job: res.job, how: res.ran ? "ran" : "started", ...(failed ? { warning: runNowDone(res) } : {}) };
+}
+export interface JobDone { job: JobView; how: "created" | "started" | "ran" | "edited"; warning?: string }
 interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; relay: CloseRelay }
 
 function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormProps) {
@@ -87,7 +94,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     clearDraft();
     if (!runNow.current) return { job, how: "created" };
     try {
-      return { job: (await jobAction("run", job.id)).job, how: "started" };
+      return doneOfRun(await jobAction("run", job.id));
     } catch (err) {
       return { job, how: "created", warning: couldnt(`start job ${job.id} now`, err instanceof ApiWriteError ? err.serverMessage : String(err)) };
     }

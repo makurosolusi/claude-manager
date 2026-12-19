@@ -6,6 +6,11 @@ export interface JobView extends Job {
   spentToday: number;
   /** An older manager-made job that is still paused until the owner resumes it. */
   waitingForOk: boolean;
+  /** The job's newest run (its latest state), when it has run. */
+  lastRun?: JobRun;
 }
+/** A job write's answer; Run now adds `ran` (the host ran the job at once) and a `note` when it could not. */
+export interface JobWriteResponse { job: JobView; ran?: boolean; note?: string }
 export interface JobListResponse { items: JobView[]; next?: number }
-export interface JobRunsResponse { items: JobRun[]; next?: number }
+/** `left`: older runs after this page (of the newest 200 the ledger keeps per read); `next` is the `before` that fetches them. */
+export interface JobRunsResponse { items: JobRun[]; left: number; next?: number }

@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
-import { JobsFloatList } from "@/components/jobs.float.list.tsx";
+import { JobsFloatList, type FloatAction } from "@/components/jobs.float.list.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { jobAction, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { altShiftLabel, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
@@ -32,18 +32,29 @@ function JobsPanel({ data, changed, close }: { data: JobsData; changed: () => vo
   const now = useNow();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const act = async (a: "pause" | "resume", j: JobView) => {
-    setBusy(j.id); setProblem(null);
-    try { await jobAction(a, j.id); changed(); } catch (e) { setProblem(couldnt(`${a} job ${j.id}`, e instanceof Error ? e.message : String(e))); } finally { setBusy(null); }
+  const [told, setTold] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const act = async (a: FloatAction, j: JobView) => {
+    setBusy(j.id); setProblem(null); setTold(null);
+    try {
+      const res = await jobAction(a, j.id);
+      if (a === "run" && res.ran && res.job.lastRun?.status === "failed") setProblem(runNowDone(res));
+      else if (a === "run") setTold(runNowDone(res));
+      setVersion((n) => n + 1); // the open histories read again: the new run shows without a reload
+      changed();
+    } catch (e) {
+      setProblem(couldnt(`${a === "run" ? runNowLabel(j).toLowerCase() : a} job ${j.id}`, e instanceof Error ? e.message : String(e)));
+    } finally { setBusy(null); }
   };
   return (
     <FloatPanel id={PANEL_ID} label="Jobs" fullHref={hashHref("/jobs")} close={close}>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+      {told && <p role="status" className="break-words text-sm text-tone-success-fg">{told}</p>}
       {data.error && !data.jobs.length
         ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the jobs", data.error.message)}</p>
         : data.loading && !data.jobs.length
           ? <p className="px-1 text-sm text-muted-foreground">Loading jobs…</p>
-          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} onAct={(a, j) => void act(a, j)} />}
+          : <JobsFloatList jobs={data.jobs} lastRun={data.lastRun} now={now} busy={busy} version={version} onAct={(a, j) => void act(a, j)} />}
     </FloatPanel>
   );
 }

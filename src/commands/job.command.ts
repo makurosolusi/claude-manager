@@ -4,11 +4,12 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listRuns } from "../jobs/job.ledger.ts";
 import { DAY_MS } from "../jobs/job.limits.ts";
-import { createJob, editJob, extendJob, getJob, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
+import { createJob, editJob, extendJob, getJob, getJobOrRemoved, listJobs, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
+import { runNowAndKick } from "../jobs/job.kick.ts";
 import type { Job, JobCaps } from "../jobs/job.types.ts";
 import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { Command } from "./command.types.ts";
-import { jobDetail, jobLine, parseDays, parseDuration, runLine, statusLabel } from "./job.format.ts";
+import { jobDetail, jobLine, jobTz, parseDays, parseDuration, runLine, statusLabel } from "./job.format.ts";
 
 const USAGE = `Usage: claude-manager jobs <subcommand>
 
@@ -17,10 +18,10 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
   jobs add --telegram "<text>" --every 60m                         Send a fixed text to your paired Telegram (or --at): no agent, no tokens
   jobs edit <id> [same flags as add]  Change a job: only the flags given (the owner is told)
-  jobs run <id>                       Run it on the host's next tick (within a minute); only the owner, never while a run is open
-  jobs list [--all] [--json]          Jobs of this project (--all: every project)
-  jobs show <id> [--json]             One job and its last result
-  jobs runs <id> [--limit 20] [--json]  Run history: status, time, cost, summary
+  jobs run <id>                       Run it now (a telegram job sends its text at once); counts as a run; only the owner
+  jobs list [--all] [--json]          Jobs of this project (--all: every project); times in each job's time zone
+  jobs show <id> [--json]             One job, its last run and last result
+  jobs runs <id> [--limit 20] [--json]  Run history: status, time, cost, summary (also for a removed job)
   jobs pause <id>                     Stop firing (anyone may)
   jobs resume <id>                    Start again; only the owner (after a pause)
   jobs extend <id> [--days 7]         Push the expiry later; only the owner
@@ -136,16 +137,22 @@ async function run(args: string[]): Promise<number> {
     }
     case "show": {
       const j = await getJob(idOf(pos[0]));
-      console.log(v.json ? JSON.stringify(j, null, 2) : jobDetail(j));
+      console.log(v.json ? JSON.stringify(j, null, 2) : jobDetail(j, listRuns(j.id, 1)[0]));
       return 0;
     }
     case "runs": {
       const id = idOf(pos[0]);
-      await getJob(id);
+      const j = await getJobOrRemoved(id);
       const runs = listRuns(id, num("--limit", v.limit) ?? DEFAULT_RUNS_SHOWN);
       if (v.json) console.log(JSON.stringify(runs, null, 2));
-      else if (!runs.length) console.log("No runs yet.");
-      else for (const r of runs) console.log(runLine(r));
+      else {
+        if (j.status === "deleted") console.log(`Job ${id} was removed; its history stays.`);
+        if (!runs.length) console.log("No runs yet.");
+        else {
+          console.log(`Times in ${jobTz(j)}`);
+          for (const r of runs) console.log(runLine(r, jobTz(j)));
+        }
+      }
       return 0;
     }
     case "edit": {
@@ -154,7 +161,12 @@ async function run(args: string[]): Promise<number> {
       said(`edited ${j.id} (${statusLabel(j)})${j.needsOk ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : "; the owner is told"}`);
       return 0;
     }
-    case "run": said(`${(await runJobNow(idOf(pos[0]), by)).id} runs on the host's next tick (within a minute)`); return 0;
+    case "run": {
+      const r = await runNowAndKick(idOf(pos[0]), by);
+      const verb = r.job.type === "telegram" ? "sent" : "started";
+      said(r.ran ? `${r.job.id} ${verb} now; see it with: claude-manager jobs runs ${r.job.id}` : `${r.job.id} ${r.note ?? "runs within a minute"}`);
+      return 0;
+    }
     case "pause": said(`paused ${(await pauseJob(idOf(pos[0]), by)).id}`); return 0;
     case "resume": said(`resumed ${(await resumeJob(idOf(pos[0]), by)).id}`); return 0;
     case "rm": said(`removed ${(await removeJob(idOf(pos[0]), by)).id}`); return 0;

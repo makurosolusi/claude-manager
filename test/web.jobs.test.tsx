@@ -48,6 +48,17 @@ test("a manager's new job shows Waiting for your OK with a Resume button for the
   expect(table([waiting], false)).not.toMatch(/>Resume</);
 });
 
+test("each row shows its last run, a History toggle and a visible Run now or Send now for the owner, none for a reader", () => {
+  const ran: JobRun = { id: "r1", jobId: "j1", n: 1, managerId: "", startedAt: "2026-12-02T09:00:00.000Z", endedAt: "2026-12-02T09:00:00.000Z", status: "ok", summary: "sent to Telegram" };
+  const html = table([job({ lastRun: ran }), job({ id: "j2", type: "telegram", agent: "", brief: "ini test job" })]);
+  expect(html).toMatch(/Last run: OK · /);
+  expect(html).toContain("No runs yet");
+  expect(html.match(/>History</g)).toHaveLength(2);
+  expect(html).toContain('aria-label="Run now: job j1"');
+  expect(html).toContain('aria-label="Send now: job j2"');
+  expect(table([job()], false)).not.toContain("Run now: job j1");
+});
+
 test("the row menu has a 44px tap target on phones", () => {
   expect(table([job()])).toContain("max-sm:size-11");
 });

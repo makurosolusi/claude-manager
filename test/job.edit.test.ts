@@ -142,7 +142,7 @@ describe("CLI", () => {
     expect(j.schedule).toMatchObject({ at: "08:00", days: [1, 2, 3, 4, 5] });
     expect(j.caps).toMatchObject({ maxRuns: 5, usdPerDay: 2 });
     expect(j.brief).toBe("say hi");
-    expect(await jobs("run", "j1")).toBe("Jobs: j1 runs on the host's next tick (within a minute)");
+    expect(await jobs("run", "j1")).toBe("Jobs: j1 runs once the host is running"); // no host in tests: it stays due
     await expect(jobsCommand.run(["edit", "j1"])).rejects.toThrow("needs something to change");
     await expect(jobsCommand.run(["edit", "j1", "--max-runs", "900"])).rejects.toThrow("caps.maxRuns");
   });

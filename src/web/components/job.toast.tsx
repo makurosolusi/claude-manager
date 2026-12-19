@@ -5,7 +5,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
-import { jobSubject, kindLabel } from "@/lib/jobs.client.ts";
+import { jobSubject, kindLabel, runNowDone } from "@/lib/jobs.client.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import type { BudgetLevel } from "../../host/host.smart.types.ts";
 import type { BudgetView } from "../../server/smart.budget.api.ts";
@@ -22,11 +22,12 @@ export function runWait(host: ReturnType<typeof hostState>, level: BudgetLevel |
   return null;
 }
 
-const TITLE: Record<JobDone["how"], string> = { created: "created", edited: "saved", started: "starts within a minute" };
+const TITLE: Record<JobDone["how"], string> = { created: "created", edited: "saved", started: "starts within a minute", ran: "ran just now" };
 const WAIT_TITLE = { host: "will start when the host is running", budget: "is waiting for budget", cap: "can't run today: its daily limit is spent" } as const;
 
 /** The toast line under the title: what the job does and when it next runs. */
 export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
+  if (how === "ran") return runNowDone({ job, ran: true });
   if (how === "started") {
     return wait === "host" ? `${job.agent} runs once the host is back; start it from Managers.`
       : wait === "budget" ? `${job.agent} runs once the budget pause lifts; no job starts while it holds.`
