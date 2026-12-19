@@ -39,7 +39,7 @@ describe("Running, Session, Team and Files cards", () => {
   });
   test("This chat shows the model, the memory left as a meter and the cost so far", () => {
     const out = dock(true);
-    expect(out).toContain("opus-4-7");
+    expect(out).toContain("Opus 4.7");
     expect(out).toContain('role="meter"');
     expect(out).toContain('aria-valuenow="62"');
     expect(out).toContain(">Memory left<");

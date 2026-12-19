@@ -18,6 +18,10 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 /** "Another computer" or "Another project", by where the thread's managers live. */
 export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope === "device" ? "Another computer" : "Another project");
 
+/** The server's "bot@Office Mac ⇄ alpha" as plain words: "bot on Office Mac and alpha"; the device shows only for another computer. */
+export const pairText = (pair: string): string =>
+  pair.split(" ⇄ ").map((m) => { const at = m.indexOf("@"); return at > 0 ? `${m.slice(0, at)} on ${m.slice(at + 1)}` : m; }).join(" and ");
+
 /** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused. */
 export function ThreadRows({ threads, openId, onOpen }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void }) {
   return (
@@ -28,7 +32,7 @@ export function ThreadRows({ threads, openId, onOpen }: { threads: readonly Mana
             className={cn("flex min-h-9 w-full min-w-0 max-w-full flex-col items-start gap-0.5 overflow-hidden px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
             <span className="flex w-full min-w-0 items-center gap-1.5">
               {t.unread > 0 && <span role="img" aria-label={`${t.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
-              <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair || t.title || "(no title)"}</span>
+              <span className={cn("min-w-0 truncate", t.unread > 0 && "font-semibold")}>{t.pair ? pairText(t.pair) : t.title || "(no title)"}</span>
             </span>
             <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
               <span className="rounded-full border px-1.5">{scopeText(t)}</span>

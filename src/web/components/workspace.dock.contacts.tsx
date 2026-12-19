@@ -29,7 +29,7 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
     <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span role="img" aria-label={c.online ? "Online" : "Offline"} className={cn("size-2 shrink-0 rounded-full", c.online ? "bg-tone-success-fg" : "bg-muted-foreground/40")} />
-        <button type="button" aria-expanded={open} onClick={onToggleOpen} className={cn("min-h-9 min-w-0 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
+        <button type="button" aria-expanded={open} onClick={onToggleOpen} title={c.name} className={cn("min-h-9 min-w-32 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
         <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Your device" : "Friend"}</span>
         {pending ? (
           <>

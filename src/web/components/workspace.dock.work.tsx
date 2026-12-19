@@ -57,8 +57,8 @@ function WorkRow({ step, reason, tone }: { step?: Step; reason: string; tone?: N
     <>
       {title && <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>}
       <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
-        {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
-        <span title={reason} className="min-w-0 truncate">{reason}</span>
+        {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
+        <span title={reason} className={cn("min-w-0", tone ? "line-clamp-2 break-words" : "truncate")}>{reason}</span>
       </span>
     </>
   );
