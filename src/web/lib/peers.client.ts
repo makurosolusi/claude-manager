@@ -25,6 +25,7 @@ export interface PeerContact {
   /** "pending": a friend who joined and waits for the owner's Accept. */ state: "active" | "pending";
   perms: PeerPerms;
   /** The own device that introduced this one, if any. */ via: string | null;
+  /** When the owner's mute ends (ms); absent or null: not muted. */ mutedUntil?: number | null;
 }
 export interface PeerMe { deviceId: string; tag: string; name: string; hidden: string[]; projects: PeerProject[] }
 /** An open invite; `auto` ones were made by this device itself to link two own devices. */
@@ -32,7 +33,7 @@ export interface PeerInvite { id: string; trust: "mine" | "contact"; expiresAt: 
 /** A node (added over ssh) whose automatic link has not worked yet: why, and when it is tried again. */
 export interface PeerLinking { node: string; at: number; reason: string | null; retryAt: number | null }
 export interface PeersOverview { me: PeerMe; contacts: PeerContact[]; invites: PeerInvite[]; linking: PeerLinking[] }
-export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number }
+export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number; mutedUntil?: number | null }
 export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string }
 export interface PeerThreadView { thread: { id: string; title: string; paused: boolean; members: { handle: string; label: string }[] }; messages: PeerMessage[] }
 
@@ -96,6 +97,13 @@ export function projectPatch(p: PeerPerms, project: string): PermsPatch {
   if (p.projects !== null && !p.projects.includes(project)) patch.projects = [...p.projects, project];
   return patch;
 }
+/** How long a mute lasts, as the server takes it (peers.review.command.ts MUTE_FOR); "off" lifts it. */
+export type MuteFor = "1h" | "8h" | "1d" | "forever" | "off";
+export const MUTE_CHOICES: readonly { value: MuteFor; label: string }[] = [
+  { value: "off", label: "Not muted" }, { value: "1h", label: "1 hour" }, { value: "8h", label: "8 hours" }, { value: "1d", label: "1 day" }, { value: "forever", label: "Forever" },
+];
+/** Mutes one contact (`device`) or thread (`thread`): no sound and no Telegram; its messages still wait for review. */
+export const muteTarget = (target: { device: string } | { thread: string }, span: MuteFor) => post<{ mutedUntil: number | null }>("mute", { ...target, for: span });
 export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { perms: PeerPerms } }>("perms", permsBody(device, patch));
 
 /** The page link that opens Contacts with Join filled in. */

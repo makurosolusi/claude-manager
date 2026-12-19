@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
+import { MuteControl } from "@/components/messages.mute.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
-import { acceptDevice, deviceLine, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
+import { acceptDevice, deviceLine, muteTarget, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
 
 // The detail of one linked device, in the side panel (a full-screen sheet on a phone): what it may do here, which of this
 // device's projects it shares, its managers with Call, and Block / Unlink. Its name and managers are its own text: plain text only.
@@ -69,6 +70,11 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
           <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
           <Toggle label={c.trust === "mine" ? "Message my managers (uses your tokens)" : "Message my managers (each message waits for your review in Messages)"}
             checked={c.perms.call} hint={manageHint} onChange={(on) => perm({ call: on })} />
+        </Section>
+        <Section title="Notifications">
+          <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}
+            onMute={(span) => void run("mute this device", () => muteTarget({ device: c.deviceId }, span))} />
+          <p className="text-xs text-muted-foreground">Muted: no sound and no Telegram. Its messages still wait for your review.</p>
         </Section>
         <Section title="Shared projects">
           {myProjects.length === 0 ? <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p> : (

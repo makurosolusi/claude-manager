@@ -14,6 +14,7 @@ import { callerOfRequest } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
+import { changeMute, mutedNow } from "../peers/peers.review.command.ts";
 import { isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
 import { applyPeers } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
@@ -31,9 +32,9 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 // (`auto`: made by this device itself to link two own devices); `linking` holds each node auto-link that has not succeeded (autolink:<node>).
 
 const PEERS_ROOT = "/api/peers";
-const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh|accept|perms|cancel))?$/;
+const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh|accept|perms|cancel|mute))?$/;
 /** The owner verbs, one POST route each (kept in step with ROUTE; control.parity.test.ts reads the words from here). */
-export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel"] as const;
+export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel", "mute"] as const;
 /** A device counts as online when the relay saw it this recently. */
 export const ONLINE_MS = 3 * 60_000;
 /** Longest manager or device name in a thread's pair line. */
@@ -49,7 +50,7 @@ const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b ===
 /** Whether a paired phone may also invite, join, block, unblock, unlink and hide. The owner has not decided yet: flip this one line to allow it. */
 export const PHONE_MAY_MANAGE = false;
 /** The verbs that change who is linked or what is shared: this computer and the owner's ssh tunnel only, unless PHONE_MAY_MANAGE. */
-const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel", ...REVIEW_WRITE_VERBS];
+const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel", "mute", ...REVIEW_WRITE_VERBS];
 
 /**
  * Refuses a request that is not the owner's: this computer, a registered ssh tunnel, or a paired device (its cm_device cookie), and never an agent.
@@ -101,8 +102,9 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
     }));
   };
   const now = Date.now();
+  const muted = mutedNow(db, now).contacts;
   const contacts = listContacts(db).map((c) => ({
-    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: effectivePerms(c), via: c.via,
+    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: effectivePerms(c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
     online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < ONLINE_MS && !c.blocked, projects: group(c.deviceId),
   }));
   return Response.json({
@@ -128,13 +130,14 @@ function pairOf(db: Database, me: string, members: readonly string[]): string {
 async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
   const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
   const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
+  const muted = mutedNow(db).threads;
   return Response.json({
     untrusted: true,
     threads: listThreads(db).map((t) => ({
       id: t.id, title: t.title, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
       // "device": the members live on more than one device; "project": all on this one.
       scope: new Set(t.members.map(deviceOfHandle)).size > 1 ? "device" : "project",
-      pair: pairOf(db, me, t.members),
+      pair: pairOf(db, me, t.members), ...(muted.has(t.id) ? { mutedUntil: muted.get(t.id) } : {}), // only a muted thread carries it
     })),
   });
 }
@@ -194,6 +197,7 @@ export const peersModule: ApiModule = {
     if (refused) return refused;
     if (verb && isReviewWrite(req.method, pathname)) return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => reviewWrite({ ...ctx, managers: peersApiDeps.managers }, db, verb, obj(checked.body)));
     if (!verb || !(PEERS_VERBS as readonly string[]).includes(verb)) return fail(HTTP.notFound, "not found");
+    if (verb === "mute") return withPeers(`POST ${PEERS_ROOT}/mute`, (_ctx, db) => Response.json(changeMute(db, obj(checked.body)))); // { device | thread, for }
     return withPeers(`POST ${PEERS_ROOT}/${verb}`, (ctx, db) => applyPeers(ctx, db, verb, obj(checked.body), peersApiDeps.managers()));
   },
 };
