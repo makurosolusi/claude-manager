@@ -1,13 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REMOTE_TURNS_PER_HOUR, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
+import { reviewSince } from "./peers.thread.gate.ts";
+import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
@@ -132,6 +134,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
   const targets = wakeTargets(db, contact, human, t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)));
   if (remote && contact?.trust !== "mine") {
+    // Fixes when review began before this message counts, so a friend's message never queued here stays hidden from managers (peers.thread.gate.ts).
+    const storedAt = (db.query("SELECT at FROM messages WHERE from_device = ? AND id = ?").get(fromDevice, msg.id) as { at: number } | null)?.at ?? now;
+    reviewSince(db, Math.min(now, storedAt));
     // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work. One review
     // row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
     const target = targets[0];
@@ -160,11 +165,11 @@ export function recordLocal(db: Database, me: string, msg: ChatMsg, now = Date.n
 }
 
 /** Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. */
-export function composeMessage(db: Database, threadId: string, from: Sender, text: string): ChatMsg {
+export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile): ChatMsg {
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits; see `peers read`)", 1, "not_found");
   const body = text.replace(/\r\n/g, "\n").trim();
-  if (!body) throw new CliError("the message is empty", 1, "invalid");
+  if (!body && !file) throw new CliError("the message is empty", 1, "invalid");
   if (body.length > TEXT_MAX) throw new CliError(`a message holds at most ${TEXT_MAX} characters`, 1, "invalid");
   if (!from.human && !t.members.includes(from.handle)) throw new CliError(`you are not in thread ${threadId}`, 1, "conflict");
   if (!from.human && t.autoTurns >= AUTO_TURN_LIMIT) {
@@ -172,10 +177,31 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   }
   assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
-  return { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}) };
+  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}), ...(file ? { data: { file } } : {}) };
+  // The relay refuses a bigger one for good ("too-large"): say so now instead of keeping a message that is never delivered.
+  const size = sealedSize(JSON.stringify(msg));
+  if (size > RELAY_MESSAGE_MAX) throw new CliError(`the message is too large to send: ${size} bytes once encrypted, the limit is ${RELAY_MESSAGE_MAX} (send a smaller file or a shorter text)`, 1, "invalid");
+  return msg;
 }
 
-export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean }
+/** `file` is a checked attachment (peers.files.ts); only its reference, never its bytes, is handed on from a read. */
+export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean; file?: FileRef }
+
+/** The reference of the file in a message, when it passes every check; null otherwise (the message is shown without it). */
+export const fileOf = (m: Pick<ChatMsg, "data">): FileRef | null =>
+  attachmentRef((m.data as { file?: unknown } | null | undefined)?.file);
+
+/** One stored thread message's text (cleaned to TEXT_MAX) and file reference, by sender and id; null when its body is gone or not a message. */
+export function storedMessage(db: Database, fromDevice: string, id: string): { text: string; file: FileRef | null } | null {
+  const row = db.query("SELECT body FROM messages WHERE from_device = ? AND id = ?").get(fromDevice, id) as { body: string } | null;
+  let m: ChatMsg;
+  try {
+    m = JSON.parse(row?.body ?? "null") as ChatMsg;
+  } catch {
+    return null; // a damaged body: nothing to show
+  }
+  return m?.k === "msg" ? { text: line(m.text, TEXT_MAX), file: fileOf(m) } : null;
+}
 
 /** The messages of a thread, oldest first. `markRead` also marks the ones that arrived from others as read. */
 export function readThread(db: Database, id: string, me: string, markRead = true): ThreadMessage[] {
@@ -189,7 +215,8 @@ export function readThread(db: Database, id: string, me: string, markRead = true
       continue; // not a chat message we wrote or accepted: nothing to show
     }
     if (m.k !== "msg") continue;
-    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me });
+    const file = fileOf(m);
+    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me, ...(file ? { file } : {}) });
   }
   if (markRead) db.query("UPDATE messages SET read_at = ? WHERE thread_id = ? AND read_at IS NULL").run(Date.now(), id);
   return out;

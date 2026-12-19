@@ -10,7 +10,9 @@ import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { assertMayTalk } from "./peers.settings.ts";
-import { getThread, listThreads, readThread } from "./peers.thread.ts";
+import { getThread, listThreads } from "./peers.thread.ts";
+import { heldLine, managerTitle, readThreadAsManager } from "./peers.thread.gate.ts";
+import { attachmentNote } from "./peers.files.ts";
 
 // The words of each chat action, shared by the CLI verbs and the MCP tools so a manager sees the same thing either way.
 // Everything another device wrote is cleaned to one short line before it is shown.
@@ -72,19 +74,24 @@ export async function sendText(ctx: PeersCtx, db: Database, from: Sender, thread
   return `Sent to thread ${threadId}${waiting}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}`;
 }
 
-/** A thread's messages (marking them read), or the list of threads when `threadId` is empty. */
-export async function readText(ctx: PeersCtx, db: Database, threadId: string): Promise<string> {
+/**
+ * A thread's messages as a manager may read them (marking those read), or the list of threads when `threadId` is empty. A friend's
+ * message the owner has not let through shows only as a count (peers.thread.gate.ts); `viewer` is the reading manager's handle.
+ */
+export async function readText(ctx: PeersCtx, db: Database, threadId: string, viewer?: string): Promise<string> {
   const me = await ensureIdentity(ctxDir(ctx));
   if (!threadId) {
     const all = listThreads(db);
-    return all.length ? all.map((t) => `${t.id}  ${show(t.title, 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
+    return all.length ? all.map((t) => `${t.id}  ${show(managerTitle(db, me.deviceId, t.id, t.title, viewer), 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
   }
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits)", 1, "not_found");
-  const msgs = readThread(db, threadId, me.deviceId);
-  const head = `Thread ${t.id} ${show(t.title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
-  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted(m.text)}`;
-  return `${head}\n${msgs.map(one).join("\n") || "(no messages)"}`;
+  const { messages: msgs, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
+  const title = msgs.length ? t.title : managerTitle(db, me.deviceId, t.id, t.title, viewer);
+  const head = `Thread ${t.id} ${show(title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
+  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file) : ""].filter(Boolean).join("\n"))}`;
+  const body = [...msgs.map(one), ...(held ? [heldLine(held)] : [])].join("\n");
+  return `${head}\n${body || "(no messages)"}`;
 }
 
 /** The manager `managerId` as a sender, or an error naming what is missing. */

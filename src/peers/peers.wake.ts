@@ -11,7 +11,9 @@ import { getReview, isApproved, messageSettings } from "./peers.review.ts";
 import { pruneDaily } from "./peers.prune.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
-import { getThread } from "./peers.thread.ts";
+import { attachmentNote } from "./peers.files.ts";
+import { fileOf, getThread } from "./peers.thread.ts";
+import { managerTitle } from "./peers.thread.gate.ts";
 
 // Inbound chat messages wake the manager they are for. The text says plainly it is data from another manager, never an owner
 // order: it opens with the app mark (so the owner-step check ignores it) and nothing in it can approve or grant anything.
@@ -75,9 +77,12 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
       if (!row) continue;
       const msg = JSON.parse(row.body) as ChatMsg;
       const label = senderLabel(db, me.deviceId, j.from_device, msg.from.handle, msg.from.human === true);
-      byThread.set(j.thread_id, [...(byThread.get(j.thread_id) ?? []), { label, text: msg.text ?? "", reviewed: j.from_device !== me.deviceId && reviewed(j) }]);
+      const file = fileOf(msg); // the manager is told a file exists, never given it
+      const body = [msg.text ?? "", file ? attachmentNote(file) : ""].filter(Boolean).join("\n");
+      byThread.set(j.thread_id, [...(byThread.get(j.thread_id) ?? []), { label, text: body, reviewed: j.from_device !== me.deviceId && reviewed(j) }]);
     }
-    const text = [...byThread].map(([t, items]) => wakeText(t, getThread(db, t)?.title ?? "", items)).join("\n\n");
+    // A friend's title reaches the manager only once a message of that thread is visible to it (peers.thread.gate.ts).
+    const text = [...byThread].map(([t, items]) => wakeText(t, managerTitle(db, me.deviceId, t, getThread(db, t)?.title ?? "", handle), items)).join("\n\n");
     let got: Awaited<ReturnType<NonNullable<ChatCtx["inject"]>>>;
     try {
       got = text ? await ctx.inject(m.id, text) : "missing";
@@ -97,7 +102,7 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
 
 /** One round of host chat work: answers first (no model), then wakes. */
 export async function chatTick(ctx: ChatCtx, db: Database, now = Date.now()): Promise<void> {
-  pruneDaily(db, now);
+  pruneDaily(db, now, ctxDir(ctx));
   await answerWork(ctx, db);
   await wakeWork(ctx, db, now);
 }

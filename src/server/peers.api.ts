@@ -8,6 +8,8 @@ import { allEntries, deviceOfHandle, senderLabel, stateManagers } from "../peers
 import { ensureIdentity } from "../peers/peers.identity.ts";
 import { listOpenInvites } from "../peers/peers.invite.ts";
 import { effectivePerms } from "../peers/peers.perms.ts";
+import { serveFile } from "../peers/peers.files.ts";
+import { deliveryOf } from "../peers/peers.receipts.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { getThread, listThreads, readThread } from "../peers/peers.thread.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -25,7 +27,8 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 // unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread) }
-//   GET  /api/peers/threads/:id      { thread, messages, untrusted }
+//   GET  /api/peers/threads/:id?limit=   { thread, messages (newest 100 by default), more, untrusted }
+//   GET  /api/peers/files/<sha256>   a stored attachment's bytes, typed by content (png, jpeg or plain text)
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
 //   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
 // Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones
@@ -33,6 +36,8 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 const PEERS_ROOT = "/api/peers";
 const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|block|unblock|unlink|invite|join|refresh|accept|perms|cancel|mute))?$/;
+/** GET /api/peers/files/<sha256>: a stored attachment, for the owner's page only (same checks as every read here). */
+const FILE_ROUTE = /^\/api\/peers\/files\/([0-9a-f]{64})$/;
 /** The owner verbs, one POST route each (kept in step with ROUTE; control.parity.test.ts reads the words from here). */
 export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel", "mute"] as const;
 /** A device counts as online when the relay saw it this recently. */
@@ -142,16 +147,34 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
   });
 }
 
-async function threadView(ctx: PeersCtx, db: Database, id: string): Promise<Response> {
+/** The thread view sends the newest THREAD_PAGE messages; `?limit=` asks for more ("Load older"), up to THREAD_LIMIT_MAX. */
+export const THREAD_PAGE = 100;
+const THREAD_LIMIT_MAX = 2000;
+
+async function threadView(ctx: PeersCtx, db: Database, id: string, url: URL): Promise<Response> {
   const t = isThreadId(id) ? getThread(db, id) : null;
   if (!t) return fail(HTTP.notFound, "no such thread");
+  const raw = Number(url.searchParams.get("limit") ?? THREAD_PAGE);
+  const limit = Number.isSafeInteger(raw) && raw > 0 ? Math.min(raw, THREAD_LIMIT_MAX) : THREAD_PAGE;
   const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
   const label = (device: string, handle: string, human: boolean) => senderLabel(db, me, device, handle, human);
+  const all = readThread(db, id, me);
+  const messages = all.slice(-limit);
+  const ticks = deliveryOf(db, messages.filter((m) => m.mine).map((m) => m.id));
   return Response.json({
     untrusted: true,
+    more: all.length > messages.length,
     thread: { id: t.id, title: t.title, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, members: t.members.map((h) => ({ handle: h, label: label(deviceOfHandle(h), h, false) })) },
-    messages: readThread(db, id, me).map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true) })),
+    // A file is a reference only; the page fetches its bytes once by hash (GET /api/peers/files/<sha256>).
+    messages: messages.map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true), delivery: ticks.get(m.id) ?? null, file: m.file ?? null })),
   });
+}
+
+/** One stored file for the owner's page, typed by its bytes; never rendered by the browser as a page of its own. */
+function fileAnswer(ctx: PeersCtx, sha: string): Response {
+  const f = serveFile(sha, ctxDir(ctx));
+  if (!f) return fail(HTTP.notFound, "no such file here");
+  return new Response(f.bytes as Uint8Array<ArrayBuffer>, { headers: { "Content-Type": f.type, "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
 }
 
 /** Runs `fn` with the peers db and a context, closing the db; relay and service errors become plain JSON answers. */
@@ -171,9 +194,17 @@ async function withPeers(what: string, fn: (ctx: PeersCtx, db: Database) => Prom
 
 /** The /api/peers routes. */
 export const peersModule: ApiModule = {
-  matches: (p) => ROUTE.test(trim(p)) || isReviewRoute(p),
+  matches: (p) => ROUTE.test(trim(p)) || FILE_ROUTE.test(trim(p)) || isReviewRoute(p),
   isWrite,
   read(_db, url, req, session, port) {
+    const file = FILE_ROUTE.exec(trim(url.pathname));
+    if (file) {
+      const denied = checkRead(req, session);
+      if (denied) return denied;
+      const refused = refusePeers(req!, port ?? 0);
+      if (refused) return refused;
+      return withPeers(`GET ${PEERS_ROOT}/files/:sha`, (ctx) => fileAnswer(ctx, file[1]!));
+    }
     const m = ROUTE.exec(trim(url.pathname));
     const review = reviewVerbOf(url.pathname);
     if (review && !isReadVerb(review)) return fail(HTTP.notFound, "not found");
@@ -182,12 +213,12 @@ export const peersModule: ApiModule = {
     if (denied) return denied;
     const refused = refusePeers(req!, port ?? 0);
     if (refused) return refused;
-    if (review) return withPeers(`GET ${PEERS_ROOT}/${review}`, (_ctx, db) => reviewRead(db, review, url));
+    if (review) return withPeers(`GET ${PEERS_ROOT}/${review}`, async (ctx, db) => reviewRead(db, review, url, review === "search" ? (await ensureIdentity(ctxDir(ctx))).deviceId : undefined));
     if (!m) return fail(HTTP.notFound, "not found");
     if (!m[1]) return withPeers(`GET ${PEERS_ROOT}`, overview);
     if (!m[2]) return withPeers(`GET ${PEERS_ROOT}/threads`, threadList);
     const id = decodeURIComponent(m[2]);
-    return withPeers(`GET ${PEERS_ROOT}/threads/:id`, (ctx, db) => threadView(ctx, db, id));
+    return withPeers(`GET ${PEERS_ROOT}/threads/:id`, (ctx, db) => threadView(ctx, db, id, url));
   },
   async write(req, _db, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });

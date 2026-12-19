@@ -5,6 +5,8 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { acceptJoined } from "./peers.invite.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { recordMessage } from "./peers.db.ts";
+import { keepAttachment } from "./peers.files.ts";
+import { getReview } from "./peers.review.ts";
 import { routeMessage } from "./peers.thread.ts";
 import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
 import { dropRelayLink, refuseCancelledJoin } from "./peers.link.ts";
@@ -79,6 +81,9 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
   out.stored++;
   // Routed only when the id inside is the envelope's: the work it makes finds the stored message by that id.
   if (msg.id === m.id) routeMessage(db, me.deviceId, m.from, msg as unknown as ChatMsg);
+  // Its file is checked and kept under peers/files (never opened for a manager), unless review turned the message away on arrival.
+  const review = getReview(db, m.from, m.id)?.state;
+  if (msg.k === "msg" && review !== "limited" && review !== "rejected") keepAttachment(msg.data, ctxDir(ctx));
 }
 
 /**

@@ -3,9 +3,11 @@ import { CliError } from "../cli.error.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
+import { keepAttachment, type SendFile } from "./peers.files.ts";
+import { setDelivery } from "./peers.receipts.ts";
 import { sendTo } from "./peers.send.ts";
 import { ANSWER_WAIT_MS, type ChatMsg, type Sender } from "./peers.chat.types.ts";
-import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, type Entry } from "./peers.directory.ts";
+import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { composeMessage, newId, openThread, recordLocal, type Thread } from "./peers.thread.ts";
 import type { LocalManager } from "./peers.chat.types.ts";
 import type { Identity } from "./peers.types.ts";
@@ -53,9 +55,10 @@ const waitFor = async <T>(check: () => T | null, waitMs: number, pollMs: number)
 };
 
 /** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `notes` lists devices it could not reach now. */
-export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
+export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));
-  const msg = composeMessage(db, threadId, from, text);
+  const msg = composeMessage(db, threadId, from, text, file);
+  if (file) keepAttachment(msg.data, ctxDir(ctx));
   recordLocal(db, me.deviceId, msg);
   const delivery: Record<string, Delivery> = {};
   const notes: string[] = [];
@@ -63,12 +66,35 @@ export async function postMessage(ctx: PeersCtx, db: Database, threadId: string,
     if (dev === me.deviceId) continue;
     try {
       delivery[dev] = await sendRaw(ctx, db, me, dev, msg);
+      setDelivery(db, msg.id, dev, delivery[dev] === "sent" ? "sent" : "queued");
     } catch (err) {
       if (!(err instanceof CliError)) throw err;
       notes.push(`device ${dev}: ${err.message}`);
+      setDelivery(db, msg.id, dev, "failed", Date.now(), err.message);
     }
   }
   return { id: msg.id, delivery, notes };
+}
+
+/** Most hits a search returns, newest first. */
+export const SEARCH_MAX = 50;
+export const SEARCH_QUERY_MAX = 200;
+export interface SearchHit { id: string; threadId: string; device: string; at: number; title: string; from: string; text: string }
+
+/** Thread messages whose text holds `q` (any case; `%` and `_` are literal). The text and names are other devices' words: show them as text only. */
+export function searchMessages(db: Database, me: string, q: string): SearchHit[] {
+  const needle = q.trim().slice(0, SEARCH_QUERY_MAX);
+  if (!needle) return [];
+  const like = `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = db.query(`SELECT m.id, m.thread_id, m.from_device, m.at, m.body, t.title FROM messages m JOIN threads t ON t.id = m.thread_id
+    WHERE json_valid(m.body) AND json_extract(m.body, '$.k') = 'msg' AND json_extract(m.body, '$.text') LIKE ? ESCAPE '\\'
+    ORDER BY m.at DESC, m.rowid DESC LIMIT ?`).all(like, SEARCH_MAX) as { id: string; thread_id: string; from_device: string; at: number; body: string; title: string | null }[];
+  return rows.map((r) => {
+    const m = JSON.parse(r.body) as ChatMsg;
+    // Who wrote it is this device's own label (stored contact name, device tag, verified handle), never the name the sender chose.
+    const from = senderLabel(db, me, r.from_device, String(m.from?.handle ?? ""), m.from?.human === true);
+    return { id: r.id, threadId: r.thread_id, device: r.from_device, at: r.at, title: r.title ?? "", from, text: String(m.text ?? "") };
+  });
 }
 
 /** Opens a thread with the managers `specs` name and sends the first message. */

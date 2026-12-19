@@ -20,6 +20,12 @@ export const THREAD_RE = /^[0-9A-Z]{16}$/;
 export const isThreadId = (s: unknown): s is string => typeof s === "string" && THREAD_RE.test(s);
 /** Largest incoming message (ciphertext in base64, then plaintext) taken in; the relay's own cap is the same 64 KiB. */
 export const INCOMING_MAX = 64 * 1024;
+/** The relay's cap on one message: nonce plus ciphertext, both base64 (feedback-server peers.config.ts messageMaxBytes). */
+export const RELAY_MESSAGE_MAX = 64 * 1024;
+const NONCE_B64 = 16;
+const GCM_TAG_BYTES = 16;
+/** How many bytes the relay counts for `plaintext` once sealed (peers.crypto.ts seal): base64 nonce plus base64 of the text and its tag. */
+export const sealedSize = (plaintext: string): number => NONCE_B64 + Math.ceil((new TextEncoder().encode(plaintext).length + GCM_TAG_BYTES) / 3) * 4;
 /** One remote device may start this many threads, and cause this many automatic turns, per hour. */
 export const NEW_THREADS_PER_HOUR = 5;
 export const REMOTE_TURNS_PER_HOUR = AUTO_TURN_LIMIT;
@@ -27,7 +33,8 @@ export const RATE_WINDOW_MS = 3_600_000;
 /** Message bodies and finished work are dropped after this long (message ids stay, so an old envelope is still seen as a replay). */
 export const KEEP_MS = 90 * 24 * 3_600_000;
 
-export type ChatKind = "msg" | "call" | "card" | "dir?" | "dir";
+/** "rcpt" carries delivery receipts (peers.receipts.ts); a device older than 3.28 stores and ignores it. */
+export type ChatKind = "msg" | "call" | "card" | "dir?" | "dir" | "rcpt";
 
 /** Who wrote a message: `handle` is "<deviceId>/<label tail>" for a manager, "<deviceId>/human" for a person. */
 export interface Sender { handle: string; name: string; user?: string; human?: boolean }

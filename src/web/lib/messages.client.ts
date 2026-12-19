@@ -1,5 +1,5 @@
 import { sendJson } from "./api.write.ts";
-import { fetchPeers, fetchThread, fetchThreads, PEERS_PATH, type PeersOverview } from "./peers.client.ts";
+import { fetchPeers, fetchThreads, PEERS_PATH, type PeersOverview } from "./peers.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
 // The Messages page's calls: the review queue of friends' messages (server: peers.api.review.ts). Everything here except the
@@ -9,6 +9,7 @@ export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | 
 export interface ReviewItem {
   id: string; fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState;
   at: number; expiresAt: number; decidedAt: number | null; decidedBy: string | null; tag: string; name: string | null;
+  /** The message's text and file as stored here (null when its body is gone). */ text?: string | null; file?: ReviewFile | null;
 }
 /** `devicesOff`: device ids whose managers may not talk with ours (the server's settingsView). */
 export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; devicesOff?: string[] }
@@ -16,14 +17,14 @@ export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: 
 export type SettingsPatch = Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays">> & { device?: string; manager?: string };
 export interface AuditEntry { seq: number; at: number; actor: string; action: string; device: string | null; thread: string | null; msg: string | null; detail: string | null }
 /** One waiting item with what the page shows next to it: the thread's title and the message text (null when not stored here). */
-export interface ReviewRow extends ReviewItem { title: string | null; text: string | null; /** When the thread's mute ends. */ mutedUntil?: number | null }
+/** The file a waiting message carries: name (the sender chose it), type and size as checked here. */
+export interface ReviewFile { name: string; type: string; size: number; sha256: string }
+export interface ReviewRow extends ReviewItem { title: string | null; text: string | null; file?: ReviewFile | null; /** When the thread's mute ends. */ mutedUntil?: number | null }
 export type ReviewAction = "forward" | "redirect" | "reject" | "reject-block";
 
 /** The days a message may wait, as the server checks them (peers.review.command.ts MAX_EXPIRY_DAYS). */
 export const EXPIRY_DAYS_MIN = 1;
 export const EXPIRY_DAYS_MAX = 365;
-/** At most this many threads are read to show the waiting messages' text; the rest show "Open the thread to read it". */
-export const TEXT_THREADS_MAX = 20;
 /** Rows one audit page holds (peers.audit.ts AUDIT_PAGE): a full page means there may be older ones. */
 export const AUDIT_PAGE = 100;
 
@@ -39,15 +40,12 @@ export const actOn = (action: ReviewAction, id: string, to?: string) =>
 export const saveSettings = (patch: SettingsPatch) =>
   write<MessageSettings>("PATCH", "message-settings", patch);
 
-/** The waiting list with each thread's title and each message's text, read from the threads it belongs to. */
+/** The waiting list: each item carries its message's text and file (the server reads them by sender and id); titles and mutes come from the thread list. */
 export async function loadReview(): Promise<{ rows: ReviewRow[]; settings: MessageSettings; overview: PeersOverview }> {
   const [review, list, overview] = await Promise.all([fetchReview(), fetchThreads(), fetchPeers()]);
   const titles = new Map(list.threads.map((t) => [t.id, t.title]));
   const muted = new Map(list.threads.map((t) => [t.id, t.mutedUntil ?? null]));
-  const ids = [...new Set(review.items.map((i) => i.threadId))].slice(0, TEXT_THREADS_MAX);
-  const views = await Promise.all(ids.map((id) => fetchThread(id).catch(() => null)));
-  const texts = new Map(views.flatMap((v) => v?.messages.map((m) => [`${v.thread.id}:${m.id}`, m.text] as const) ?? []));
-  const rows = review.items.map((i) => ({ ...i, title: titles.get(i.threadId) ?? null, text: texts.get(`${i.threadId}:${i.msgId}`) ?? null, mutedUntil: muted.get(i.threadId) ?? null }));
+  const rows = review.items.map((i) => ({ ...i, title: titles.get(i.threadId) ?? null, text: i.text ?? null, file: i.file ?? null, mutedUntil: muted.get(i.threadId) ?? null }));
   return { rows, settings: review.settings, overview };
 }
 

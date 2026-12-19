@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { MessagesSearch } from "@/components/messages.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { MessageSwitches } from "@/components/messages.switches.tsx";
@@ -122,6 +123,7 @@ export function MessagesPage({ dataVersion }: { dataVersion: number }) {
           {error}<Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
+      <MessagesSearch />
       {(note ?? manageHint) && <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{note ?? manageHint}</p>}
       <Tabs label="Messages views" idBase="messages" value={tab} onChange={setTab}
         items={[{ id: "review", label: "Review", ...(count ? { count } : {}) }, { id: "audit", label: "Audit" }]} />

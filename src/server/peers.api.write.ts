@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { humanSender, openAndSend, postMessage, refreshDirectories, terminalSender } from "../peers/peers.chat.ts";
 import type { LocalManager } from "../peers/peers.chat.types.ts";
+import { attachmentFromBody, type SendFile } from "../peers/peers.files.ts";
 import { ensureIdentity, renameDevice, setHiddenProjects } from "../peers/peers.identity.ts";
 import { createInvite, joinLink } from "../peers/peers.invite.ts";
 import type { Contact } from "../peers/peers.contacts.ts";
@@ -29,7 +30,7 @@ async function rename(ctx: PeersCtx, name: string): Promise<Response> {
 }
 
 /** The body fields each verb needs, and the one that carries its main text (default: the device a block, unblock or unlink names). */
-const REQUIRED: Record<string, string[]> = { join: ["link"], name: ["name"], post: ["thread", "text"], open: ["handle", "text"], block: ["device"], unblock: ["device"], unlink: ["device"], accept: ["device"], perms: ["device"], cancel: ["invite"] };
+const REQUIRED: Record<string, string[]> = { join: ["link"], name: ["name"], post: ["thread"], open: ["handle", "text"], block: ["device"], unblock: ["device"], unlink: ["device"], accept: ["device"], perms: ["device"], cancel: ["invite"] };
 const MAIN_FIELD: Record<string, string> = { join: "link", name: "name", post: "text", open: "text", cancel: "invite" };
 
 /** The grants a perms body names; null when a field has the wrong type or none is given. */
@@ -69,7 +70,14 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   const me = await ensureIdentity(ctxDir(ctx));
   if (verb === "refresh") return Response.json({ stale: await refreshDirectories(ctx, db, terminalSender(me)) });
   if (verb === "post") {
-    const sent = await postMessage(ctx, db, str(body.thread), humanSender(me), text);
+    let file: SendFile | undefined;
+    try {
+      file = body.file === undefined ? undefined : attachmentFromBody(body.file);
+    } catch (err) {
+      return fail(BAD_REQUEST, (err as Error).message);
+    }
+    if (!text.trim() && !file) return fail(BAD_REQUEST, "text or file is required");
+    const sent = await postMessage(ctx, db, str(body.thread), humanSender(me), text, file);
     return Response.json({ id: sent.id, notes: sent.notes });
   }
   if (verb === "open") {
