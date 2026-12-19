@@ -6,6 +6,7 @@ import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts"
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
+import { enqueue } from "../src/peers/peers.review.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
@@ -238,5 +239,92 @@ describe("threads", () => {
     expect(mine.db.query("SELECT auto_turns, needs_owner_at FROM threads WHERE id = ?").get(id)).toEqual({ auto_turns: 0, needs_owner_at: null });
     expect((await call(req("POST", "/api/peers/post", { thread: id, text: "" }))).status).toBe(400);
     expect((await call(req("POST", "/api/peers/post", { thread: "SHORT", text: "x" }))).status).toBe(404);
+  });
+});
+
+describe("friends' messages in review", () => {
+  const arrive = (db: typeof mine.db, from: string, id: string, target: string, now = Date.now()) => {
+    db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES ('T1', ?)").run(now);
+    enqueue(db, { from, id, thread: "T1", target, perms: null }, now);
+  };
+  const itemId = (otherId: string, msg: string) => `${otherId}:${msg}`;
+
+  test("the list shows waiting items with the settings, filters by state and rejects a bad state", async () => {
+    const { otherId } = await linkedPair();
+    const me = (await ensureIdentity(mine.dir)).deviceId;
+    arrive(mine.db, otherId, "MSG0000000000001", `${me}/kambing`);
+    const r = await call(req("GET", "/api/peers/review", undefined, T));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ untrusted: true, items: [{ id: itemId(otherId, "MSG0000000000001"), state: "waiting", name: "phone", target: `${me}/kambing` }], settings: { talk: true, stopAll: false, expiryDays: 7 } });
+    expect((await call(req("GET", "/api/peers/review?state=forwarded", undefined, T))).body.items).toEqual([]);
+    expect((await call(req("GET", "/api/peers/review?state=bogus", undefined, T))).status).toBe(400);
+  });
+
+  test("the list first expires overdue items", async () => {
+    const { otherId } = await linkedPair();
+    arrive(mine.db, otherId, "MSG0000000000001", "x/y", Date.now() - 8 * 86_400_000);
+    expect((await call(req("GET", "/api/peers/review", undefined, T))).body.items).toEqual([]);
+    expect((await call(req("GET", "/api/peers/review?state=expired", undefined, T))).body.items).toHaveLength(1);
+  });
+
+  test("forward wakes a local manager once; redirect to another handle wakes that one; a second decision is a conflict", async () => {
+    const { otherId } = await linkedPair();
+    const me = (await ensureIdentity(mine.dir)).deviceId;
+    arrive(mine.db, otherId, "MSG0000000000001", `${me}/kambing`);
+    arrive(mine.db, otherId, "MSG0000000000002", `${me}/kambing`);
+    const f = await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000001") }));
+    expect(f).toMatchObject({ status: 200, body: { delivered: true, item: { state: "forwarded", decidedBy: "owner" } } });
+    expect((await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000001") }))).status).toBe(409);
+    const bad = await call(req("POST", "/api/peers/redirect", { id: itemId(otherId, "MSG0000000000002"), to: "nonsense" }));
+    expect(bad.status).toBe(400);
+    const r = await call(req("POST", "/api/peers/redirect", { id: itemId(otherId, "MSG0000000000002"), to: `${me}/rusa` }));
+    expect(r).toMatchObject({ status: 200, body: { delivered: true, item: { state: "redirected", toHandle: `${me}/rusa` } } });
+    expect(mine.db.query("SELECT target FROM work WHERE kind = 'wake' ORDER BY rowid").all()).toEqual([{ target: `${me}/kambing` }, { target: `${me}/rusa` }]);
+    expect((await call(req("POST", "/api/peers/forward", { id: "nope" }))).status).toBe(400);
+    expect((await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000009") }))).status).toBe(404);
+  });
+
+  test("reject marks the thread; reject-block also blocks the device and rejects its other waiting items", async () => {
+    const { otherId } = await linkedPair();
+    arrive(mine.db, otherId, "MSG0000000000001", "x/y");
+    arrive(mine.db, otherId, "MSG0000000000002", "x/y");
+    arrive(mine.db, otherId, "MSG0000000000003", "x/y");
+    expect((await call(req("POST", "/api/peers/reject", { id: itemId(otherId, "MSG0000000000001") }))).body).toMatchObject({ item: { state: "rejected" } });
+    expect(getContact(mine.db, otherId)?.blocked).toBe(false);
+    const b = await call(req("POST", "/api/peers/reject-block", { id: itemId(otherId, "MSG0000000000002") }));
+    expect(b).toMatchObject({ status: 200, body: { item: { state: "rejected" }, relay: "done" } });
+    expect(getContact(mine.db, otherId)?.blocked).toBe(true);
+    expect(mine.db.query("SELECT state FROM review WHERE msg_id = 'MSG0000000000003'").get()).toEqual({ state: "rejected" });
+  });
+
+  test("settings read and patch, with bad values refused and the change audited", async () => {
+    await linkedPair();
+    const p = await call(req("PATCH", "/api/peers/message-settings", { talk: false, expiryDays: 3 }));
+    expect(p).toMatchObject({ status: 200, body: { talk: false, stopAll: false, expiryDays: 3 } });
+    expect((await call(req("GET", "/api/peers/message-settings", undefined, T))).body).toMatchObject({ talk: false, expiryDays: 3 });
+    for (const bad of [{ expiryDays: 0 }, { expiryDays: 1.5 }, { talk: "yes" }, {}]) expect((await call(req("PATCH", "/api/peers/message-settings", bad))).status).toBe(400);
+    const audit = await call(req("GET", "/api/peers/audit", undefined, T));
+    expect(audit.body.entries).toMatchObject([{ actor: "owner", action: "settings", detail: "expiryDays,talk" }]);
+    expect((await call(req("GET", "/api/peers/audit?before=x", undefined, T))).status).toBe(400);
+  });
+
+  test("writes are refused for agents and phones; a phone may read; GET on a verb route is 404", async () => {
+    const { otherId } = await linkedPair();
+    arrive(mine.db, otherId, "MSG0000000000001", "x/y");
+    const id = itemId(otherId, "MSG0000000000001");
+    for (const verb of ["forward", "redirect", "reject", "reject-block"]) expect((await call(agent("POST", `/api/peers/${verb}`, { id, to: "a/b" }))).status).toBe(403);
+    expect((await call(agent("PATCH", "/api/peers/message-settings", { talk: false }))).status).toBe(403);
+    expect((await call(agent("GET", "/api/peers/review", undefined, T))).status).toBe(403);
+    const { code } = await pairCode();
+    const paired = await pair(code, "Phone", "192.168.1.30");
+    if (!paired.ok) throw new Error(paired.error);
+    const cookie = `${DEVICE_COOKIE}=${paired.token}`;
+    const lan = (method: string, path: string, body?: unknown) => call(req(method, path, body, { host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}`, cookie, ...(method === "GET" ? T : {}) }), LAN_SESSION, LAN);
+    expect((await lan("GET", "/api/peers/review")).status).toBe(200);
+    for (const [m, verb] of [["POST", "forward"], ["POST", "redirect"], ["POST", "reject"], ["POST", "reject-block"], ["PATCH", "message-settings"]] as const) {
+      expect(await lan(m, `/api/peers/${verb}`, { id, to: "a/b", talk: false })).toMatchObject({ status: 403, body: { code: "phone_not_allowed" } });
+    }
+    expect(mine.db.query("SELECT state FROM review").get()).toEqual({ state: "waiting" });
+    expect((await call(req("GET", "/api/peers/forward", undefined, T))).status).toBe(404);
   });
 });

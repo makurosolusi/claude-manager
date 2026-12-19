@@ -1,0 +1,165 @@
+import type { Database } from "bun:sqlite";
+import { parseArgs } from "node:util";
+import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { listAudit, writeAudit, type AuditEntry } from "./peers.audit.ts";
+import { canonicalId, showId } from "./peers.crypto.ts";
+import { findContact } from "./peers.contacts.ts";
+import { openPeersDb } from "./peers.db.ts";
+import { ensureIdentity } from "./peers.identity.ts";
+import { blockDevice, type RelayStep } from "./peers.link.ts";
+import { expireWaiting, forward, getReview, listReview, messageSettings, redirect, reject, rejectAndBlock, rejectWaitingOf, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
+import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
+import { deliverReviewed } from "./peers.thread.ts";
+
+// The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
+// The dashboard's /api/peers/{review,forward,redirect,reject,reject-block,message-settings,audit} call the same functions here, so
+// the two cannot differ. Owner only: a manager must not approve its own incoming messages.
+
+export const REVIEW_VERBS = new Set(["review", "forward", "redirect", "reject", "messages", "audit"]);
+
+export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirected|rejected|expired|limited] [--json]
+                                      (owner only) Messages from friends' devices that wait for your OK; each shows as <device>/<id>.
+  peers forward <device>/<id>         (owner only) Let a waiting message through to the manager it was written to.
+  peers redirect <device>/<id> --to <manager>
+                                      (owner only) Send a waiting message to another manager instead; --to is its handle (<device>/<name>).
+  peers reject <device>/<id> [--block]
+                                      (owner only) Turn a waiting message away; --block also blocks that device.
+  peers messages settings [--talk on|off] [--stop-all on|off] [--expiry-days N]
+                                      (owner only) Show or change: managers may talk to friends, stop all manager messages, days a message waits.
+  peers audit [--before <cursor>] [--json]
+                                      (owner only) Who let which message through, turned it away or let it expire (ids and codes only); <cursor> is the number at the start of the last row you saw.`;
+
+export type ReviewVerb = "forward" | "redirect" | "reject" | "reject-block";
+export const REVIEW_STATES: readonly ReviewState[] = ["waiting", "forwarded", "redirected", "rejected", "expired", "limited"];
+export const MAX_EXPIRY_DAYS = 365;
+const MAX_HANDLE = 200;
+const DEVICE_ID_LEN = 16;
+
+export interface ReviewRef { device: string; msg: string }
+
+/** The message `device` + `msg` name: the device may be an id, its start or a name; an unlinked device must be given by full id. */
+export function reviewRef(db: Database, device: string, msg: string): ReviewRef {
+  const d = device.trim();
+  const m = msg.trim().toUpperCase();
+  if (!d || !m) throw new CliError("expected <device>/<msg>", 1, "invalid");
+  let id = canonicalId(d);
+  try {
+    id = findContact(db, d).deviceId;
+  } catch (err) {
+    if (!(err instanceof CliError) || id.length !== DEVICE_ID_LEN) throw err; // an unlinked device is no contact: its waiting items are still named by full id
+  }
+  return { device: id, msg: m };
+}
+
+const REF_SEP = ":";
+/** The id the API gives an item and takes back: "<device>:<msg>". */
+export const reviewId = (r: Pick<ReviewRow, "fromDevice" | "msgId">): string => `${r.fromDevice}${REF_SEP}${r.msgId}`;
+export const parseReviewId = (db: Database, id: string, sep = REF_SEP): ReviewRef => {
+  const at = id.lastIndexOf(sep);
+  if (at < 1) throw new CliError(`expected <device>${sep}<msg>`, 1, "invalid");
+  return reviewRef(db, id.slice(0, at), id.slice(at + 1));
+};
+
+export interface ReviewResult { item: ReviewRow; delivered: boolean; relay?: RelayStep }
+
+/** Moves one waiting message. Forward and redirect then wake the manager (when it lives here); reject-block also blocks the device on the relay. */
+export async function reviewAct(ctx: PeersCtx, db: Database, verb: ReviewVerb, ref: ReviewRef, to?: string): Promise<ReviewResult> {
+  const now = Date.now();
+  const cur = getReview(db, ref.device, ref.msg);
+  if (!cur) throw new CliError(`no message ${showId(ref.device)}/${ref.msg} in the review list`, 1, "not_found");
+  if (cur.state !== "waiting") throw new CliError(`${showId(ref.device)}/${ref.msg} was already ${cur.state}`, 1, "conflict");
+  const handle = to?.trim() ?? "";
+  if (verb === "redirect" && (handle.length > MAX_HANDLE || !/^[^/\s]+\/\S/.test(handle) || /[\x00-\x1f\x7f]/.test(handle))) throw new CliError("redirect needs --to <device>/<manager>", 1, "invalid");
+  const item = verb === "forward" ? forward(db, ref.device, ref.msg, now)
+    : verb === "redirect" ? redirect(db, ref.device, ref.msg, handle, now)
+    : verb === "reject" ? reject(db, ref.device, ref.msg, now)
+    : rejectAndBlock(db, ref.device, ref.msg, now);
+  if (!item) throw new CliError(`${showId(ref.device)}/${ref.msg} was decided meanwhile`, 1, "conflict");
+  if (verb === "forward" || verb === "redirect") return { item, delivered: deliverReviewed(db, (await ensureIdentity(ctxDir(ctx))).deviceId, ref.device, ref.msg, now) };
+  if (verb === "reject") return { item, delivered: false };
+  const relay = (await blockDevice(ctx, db, ref.device)).relay; // the local block is already set; this tells the relay
+  rejectWaitingOf(db, ref.device, now);
+  return { item, delivered: false, relay };
+}
+
+/** Changes the message settings; each field is checked, and the change is audited as the owner's. */
+export function changeSettings(db: Database, patch: Record<string, unknown>): MessageSettings {
+  const next: Partial<MessageSettings> = {};
+  for (const k of ["talk", "stopAll"] as const) {
+    if (patch[k] === undefined) continue;
+    if (typeof patch[k] !== "boolean") throw new CliError(`${k} must be true or false`, 1, "invalid");
+    next[k] = patch[k];
+  }
+  const d = patch.expiryDays;
+  if (d !== undefined) {
+    if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > MAX_EXPIRY_DAYS) throw new CliError(`expiryDays must be a whole number from 1 to ${MAX_EXPIRY_DAYS}`, 1, "invalid");
+    next.expiryDays = d;
+  }
+  if (!Object.keys(next).length) throw new CliError("give talk, stopAll and/or expiryDays", 1, "invalid");
+  const saved = saveMessageSettings(db, next);
+  writeAudit(db, { actor: "owner", action: "settings", detail: Object.keys(next).sort().join(",") });
+  return saved;
+}
+
+/** The list the owner sees: overdue items first become "expired". */
+export function reviewList(db: Database, state: ReviewState = "waiting"): ReviewRow[] {
+  expireWaiting(db);
+  return listReview(db, state);
+}
+
+export const auditPage = (db: Database, before?: number): AuditEntry[] => listAudit(db, before);
+
+const OPTIONS = {
+  json: { type: "boolean", default: false }, state: { type: "string" }, to: { type: "string" }, block: { type: "boolean", default: false }, before: { type: "string" },
+  talk: { type: "string" }, "stop-all": { type: "string" }, "expiry-days": { type: "string" },
+} as const;
+const need = (v: string | undefined, what: string): string => v ?? (() => { throw new CliError(`peers: expected ${what}\n${REVIEW_USAGE}`); })();
+const onOff = (v: string | undefined, flag: string): boolean | undefined => {
+  if (v === undefined) return undefined;
+  if (v !== "on" && v !== "off") throw new CliError(`--${flag} takes on or off`);
+  return v === "on";
+};
+const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
+const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}`;
+const settingsText = (s: MessageSettings): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`;
+
+/** Runs one review verb (owner only: a manager session is refused here and by the policy hook). */
+export async function runReview(verb: string, args: string[], ctx: PeersCtx = {}): Promise<number> {
+  if (callerOf().agent) throw new CliError(`peers ${verb} is owner-only: run it in your own terminal, not from a manager session`, 1, "conflict");
+  const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
+  const out = (data: unknown, text: string) => console.log(values.json ? JSON.stringify(data) : text);
+  const db = openPeersDb(ctx.dir);
+  try {
+    const now = Date.now();
+    if (verb === "review") {
+      const state = values.state ?? "waiting";
+      if (!(REVIEW_STATES as readonly string[]).includes(state)) throw new CliError(`--state is one of ${REVIEW_STATES.join(", ")}`);
+      const items = reviewList(db, state as ReviewState);
+      return out(items.map((i) => ({ id: reviewId(i), ...i })), items.length ? items.map((i) => line(i, now)).join("\n") : "Nothing waits for review."), 0;
+    }
+    if (verb === "audit") {
+      const before = values.before === undefined ? undefined : Number(values.before);
+      if (before !== undefined && !Number.isSafeInteger(before)) throw new CliError("--before takes the seq of the last row you saw");
+      const rows = auditPage(db, before);
+      return out(rows, rows.length ? rows.map((e) => `${e.seq}  ${new Date(e.at).toISOString()}  ${e.actor}  ${e.action}${e.device ? `  ${showId(e.device)}` : ""}${e.msg ? `/${e.msg}` : ""}${e.detail ? `  (${e.detail})` : ""}`).join("\n") : "The audit is empty."), 0;
+    }
+    if (verb === "messages") {
+      if (positionals[0] !== "settings") throw new CliError(`peers messages: expected "settings"\n${REVIEW_USAGE}`);
+      const patch: Record<string, unknown> = { talk: onOff(values.talk, "talk"), stopAll: onOff(values["stop-all"], "stop-all"), expiryDays: values["expiry-days"] === undefined ? undefined : Number(values["expiry-days"]) };
+      const changed = Object.values(patch).some((v) => v !== undefined);
+      const s = changed ? changeSettings(db, patch) : messageSettings(db);
+      return out(s, settingsText(s)), 0;
+    }
+    const ref = need(positionals[0], "<device>/<msg>");
+    const r = await reviewAct(ctx, db, (verb === "reject" && values.block ? "reject-block" : verb) as ReviewVerb, parseReviewId(db, ref, "/"), values.to);
+    const past = { forward: "Let through", redirect: `Redirected to ${values.to}`, reject: "Rejected", "reject-block": "Rejected and blocked" }[verb === "reject" && values.block ? "reject-block" : (verb as ReviewVerb)];
+    const note = r.delivered ? " The manager is woken." : verb === "forward" || verb === "redirect" ? " It lives on another device or is not running here: nothing was woken." : "";
+    return out({ ...r, id: reviewId(r.item) }, `${past}: ${showId(r.item.fromDevice)}/${r.item.msgId}.${note}${r.relay === "local-only" ? " The relay could not be told now; this device ignores that device either way." : ""}`), 0;
+  } catch (err) {
+    if (err instanceof RelayError) throw new CliError(`peers: ${err.message}`, 1, err.kind === "unreachable" ? "server" : "conflict");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
