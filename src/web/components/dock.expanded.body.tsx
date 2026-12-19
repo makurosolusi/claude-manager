@@ -2,6 +2,8 @@ import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
 import type { DockData } from "@/components/workspace.dock.tsx";
 import { RunningBody, SessionBody } from "@/components/workspace.dock.cards.tsx";
+import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
+import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
 import { TeamView } from "@/components/workspace.team.tsx";
 import { BoardBody } from "@/components/work.board.tsx";
 import type { FilesPrefsApi } from "@/lib/files.view.ts";
@@ -20,6 +22,8 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
     case "running": return <RunningBody run={run} />;
     case "session": return <SessionBody session={data.session} />;
     case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} roomy />;
+    case "threads": return <ThreadsBody />;
+    case "contacts": return <ContactsBody />;
     case "files": return data.files ? <ChatAttachments managerId={data.files.managerId} refresh={data.files.refresh} onLocate={data.files.onLocate} prefs={files} /> : null;
   }
 }

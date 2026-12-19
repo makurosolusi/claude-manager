@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { cleanLine } from "../nodes/nodes.text.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager } from "../peers/peers.chat.types.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
@@ -35,6 +36,8 @@ const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|
 export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel"] as const;
 /** A device counts as online when the relay saw it this recently. */
 export const ONLINE_MS = 3 * 60_000;
+/** Longest manager or device name in a thread's pair line. */
+const PAIR_NAME_MAX = 40;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, badGateway: 502, conflict: 409 } as const;
 
 /** Seams for tests: the relay context and the managers of this device. */
@@ -111,6 +114,17 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   });
 }
 
+/** "kambing ⇄ rusa@office": each member's name, with its device's name when the member is not on this device. */
+function pairOf(db: Database, me: string, members: readonly string[]): string {
+  const contacts = listContacts(db);
+  const name = (h: string) => {
+    const tail = cleanLine(h.slice(h.indexOf("/") + 1), PAIR_NAME_MAX);
+    const device = deviceOfHandle(h);
+    return device === me ? tail : `${tail}@${cleanLine(contacts.find((c) => c.deviceId === device)?.name ?? device.slice(0, 8), PAIR_NAME_MAX)}`;
+  };
+  return members.map(name).join(" ⇄ ");
+}
+
 async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
   const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
   const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
@@ -118,6 +132,9 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
     untrusted: true,
     threads: listThreads(db).map((t) => ({
       id: t.id, title: t.title, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
+      // "device": the members live on more than one device; "project": all on this one.
+      scope: new Set(t.members.map(deviceOfHandle)).size > 1 ? "device" : "project",
+      pair: pairOf(db, me, t.members),
     })),
   });
 }

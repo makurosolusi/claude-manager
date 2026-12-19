@@ -1,0 +1,1 @@
+Workspace Overview has two new widgets, Manager chats and Contacts: read manager chats and post as Owner, and allow, revoke, accept or decline linked devices without leaving the chat. [Open Contacts](#/contacts)
