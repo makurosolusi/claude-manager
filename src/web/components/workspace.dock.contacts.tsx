@@ -21,7 +21,7 @@ export function countsText(c: Pick<PeerContact, "projects">): string {
 
 interface RowProps { contact: PeerContact; busy: boolean; open: boolean; onToggleOpen: () => void; onAct: (what: string, fn: () => Promise<unknown>) => void }
 
-/** One contact: dot, name, Mine/Friend, counts, the inline buttons, and (expanded) one tick per project it may see. */
+/** One contact: dot, name, Your device/Friend, counts, the inline buttons, and (expanded) one tick per project it may see. */
 export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowProps) {
   const all = c.projects.map((p) => p.project);
   const pending = c.state === "pending";
@@ -30,7 +30,7 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span role="img" aria-label={c.online ? "Online" : "Offline"} className={cn("size-2 shrink-0 rounded-full", c.online ? "bg-tone-success-fg" : "bg-muted-foreground/40")} />
         <button type="button" aria-expanded={open} onClick={onToggleOpen} className={cn("min-h-9 min-w-0 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
-        <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Mine" : "Friend"}</span>
+        <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Your device" : "Friend"}</span>
         {pending ? (
           <>
             <Button size="sm" className={BTN} disabled={busy} aria-label={`Accept ${c.name}`} onClick={() => onAct("accept", () => acceptDevice(c.deviceId))}>Accept</Button>
@@ -38,7 +38,7 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
           </>
         ) : c.blocked ? <span className="text-muted-foreground">Blocked</span> : (
           <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`${c.perms.call ? "Revoke" : "Allow"} ${c.name} to message my managers`}
-            onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Revoke" : "Allow"}</Button>
+            onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Stop messages" : "Allow messages"}</Button>
         )}
       </div>
       <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{countsText(c)}</p>

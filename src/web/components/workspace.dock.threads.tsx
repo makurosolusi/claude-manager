@@ -15,8 +15,8 @@ const OWNER_LABEL = "this device's owner";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** "Cross-device" or "Cross-project", by where the thread's managers live. */
-export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope === "device" ? "Cross-device" : "Cross-project");
+/** "Another computer" or "Another project", by where the thread's managers live. */
+export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope === "device" ? "Another computer" : "Another project");
 
 /** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused. */
 export function ThreadRows({ threads, openId, onOpen }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void }) {
@@ -32,7 +32,7 @@ export function ThreadRows({ threads, openId, onOpen }: { threads: readonly Mana
             </span>
             <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
               <span className="rounded-full border px-1.5">{scopeText(t)}</span>
-              {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused (20 turns)</span>}
+              {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused after 20 messages</span>}
               {t.pair && t.title && <span className="w-full min-w-0 truncate">{t.title}</span>}
             </span>
           </button>
@@ -117,8 +117,8 @@ export function ThreadsBody({ dataVersion = 0 }: { dataVersion?: number }) {
         </div>
       )}
       {inReview > 0 && (
-        <a href="#/messages" className={cn("flex min-h-9 items-center rounded-md border border-tone-warning-border px-2 text-xs max-sm:min-h-11", FOCUS)}>
-          {inReview} friend message{inReview === 1 ? "" : "s"} in review. Open Messages
+        <a href="#/messages" className={cn("flex min-h-9 min-w-0 items-center rounded-md border border-tone-warning-border px-2 py-1 text-xs max-sm:min-h-11", FOCUS)}>
+          {inReview === 1 ? "1 message from a friend waits for you. Review it" : `${inReview} messages from friends wait for you. Review them`}
         </a>
       )}
       {!threads && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
