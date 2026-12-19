@@ -77,6 +77,8 @@ function choosePictures(done: (files: File[]) => void): void {
 /** Starts the editor in `o.element`. */
 export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
   let editor: Editor;
+  // What the editor made of the markdown on start (it may rewrite it): reporting that same text is not an edit, so opening a note saves nothing.
+  let reported: string | null = null;
   const insertImage = (url: string, alt: string) => editor.chain().focus().setImage({ src: url, alt }).run();
   const upload = (files: File[]) => void addImages(files, o.upload, insertImage, o.onProblem);
 
@@ -125,9 +127,16 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
       handlePaste: (_v, e) => { const f = imageFiles(e.clipboardData?.files); if (!f.length) return false; upload(f); return true; },
       handleDrop: (_v, e) => { const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; e.preventDefault(); upload(f); return true; },
     },
-    onUpdate: ({ editor: e }) => o.onChange(e.getMarkdown()),
+    onUpdate: ({ editor: e }) => {
+      const md = e.getMarkdown();
+      if (reported === null || md === reported) return; // null: still starting
+      reported = md;
+      o.onChange(md);
+    },
     onTransaction: () => o.onTransaction(),
   });
+
+  reported = editor.getMarkdown();
 
   return {
     markdown: () => editor.getMarkdown(),

@@ -152,7 +152,9 @@ export function saveNote(loc: Loc, patch: NotePatch, o: { etag?: string; now: nu
   const title = (patch.title ?? cur.header.title).replace(/\s+/g, " ").trim();
   const body = patch.body ?? cur.body;
   checkFields(title, body);
-  const header: NoteHeader = { ...cur.header, title, tags: patch.tags ? cleanTags(patch.tags) : cur.header.tags, pinned: patch.pinned ?? cur.header.pinned, updated: new Date(o.now).toISOString() };
+  const same: NoteHeader = { ...cur.header, title, tags: patch.tags ? cleanTags(patch.tags) : cur.header.tags, pinned: patch.pinned ?? cur.header.pinned };
+  if (renderNote(same, body) === text) return build(loc, text); // nothing changed: no write, no new editor, no new time
+  const header: NoteHeader = { ...same, updated: new Date(o.now).toISOString() };
   if (o.by) header.updatedBy = o.by;
   const next = renderNote(header, body);
   if (next === text) return build(loc, text);

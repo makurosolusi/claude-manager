@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NotebookPen, Trash2 } from "lucide-react";
-import { NOTE_AUTHOR_KINDS, type NoteTemplate } from "../../notes/notes.types.ts";
+import { authorKind } from "../../notes/notes.author.ts";
+import { NOTE_AUTHOR_KINDS,type NoteTemplate } from "../../notes/notes.types.ts";
 import { NoteNoticeBar } from "@/components/notes.notice.tsx";
 import { NewNote } from "@/components/notes.new.tsx";
 import { NotesList } from "@/components/notes.list.tsx";
@@ -100,7 +101,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
             : <NotesList items={list.items} total={list.total} loading={list.loading} error={list.error} selectedId={id} query={query} tag={tag} now={now} onQuery={setQuery} onTag={setTag}
                 onOpen={(n) => go(params, { id: n })} empty={emptyText}
-                by={who.by} author={who.author} authors={list.authors} onBy={(by) => go(params, { by: by ?? undefined })} onAuthor={(a) => go(params, { author: a ?? undefined })} />}
+                by={who.by} author={who.author} authors={list.authors} onBy={(by) => go(params, { by: by ?? undefined, author: by && who.author && authorKind(who.author) !== by ? undefined : who.author ?? undefined })} onAuthor={(a) => go(params, { author: a ?? undefined })} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
           {showPane ? <NotesPane open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />

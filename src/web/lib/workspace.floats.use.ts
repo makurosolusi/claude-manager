@@ -1,11 +1,11 @@
 // Hooks of the Workspace floating panels: open state shared between Notes, Reminders and Jobs, and the trigger badges (polled).
 import { useCallback, useEffect, useState } from "react";
-import { NOTES_PAGE_MAX, type NotesPage } from "../../notes/notes.types.ts";
+import { NOTES_PAGE_MAX, type NoteMeta } from "../../notes/notes.types.ts";
 import type { JobListResponse, JobRunsResponse } from "../../server/jobs.types.ts";
 import { useApi, useApiMany, withQuery } from "./api.client.ts";
 import { JOBS_PATH } from "./jobs.client.ts";
 import { inOwnKeys } from "./notes.float.ts";
-import { NOTES_PATH } from "./notes.client.ts";
+import { listNotes } from "./notes.client.ts";
 import { useNow } from "./now.ts";
 import { useDueCount } from "./reminders.client.ts";
 import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
@@ -89,6 +89,17 @@ export interface FloatBadges {
   jobs: { running: number; failed: boolean };
 }
 
+/** The notes the Notes trigger counts, read with the page's token (`listNotes`) every `tick`; a failed read keeps the last list and the next tick retries. */
+function useNotesRead(tick: number): NoteMeta[] {
+  const [notes, setNotes] = useState<NoteMeta[]>([]);
+  useEffect(() => {
+    let alive = true;
+    listNotes({ limit: NOTES_PAGE_MAX }).then((p) => { if (alive) setNotes(p.items); }, () => undefined);
+    return () => { alive = false; };
+  }, [tick]);
+  return notes;
+}
+
 /**
  * Everything the three triggers show, read once for the desktop buttons and the phone menu: every BADGE_POLL_MS while the page
  * is visible, and again after `version` changes (a write in a panel). Also returns the jobs, which the Jobs panel lists.
@@ -98,7 +109,7 @@ export function useFloatBadges(version: number): { badges: FloatBadges; jobs: Jo
   const open = useOpenFloat();
   const notesSeen = useSeen(SEEN_KEY.notes, open === "notes");
   const jobsSeen = useSeen(SEEN_KEY.jobs, open === "jobs");
-  const notes = useApi<NotesPage>(NOTES_PATH, { limit: NOTES_PAGE_MAX }, tick).data?.items ?? [];
+  const notes = useNotesRead(tick);
   const due = useDueCount(tick);
   const jobs = useJobsWithRuns(tick);
   const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen);
