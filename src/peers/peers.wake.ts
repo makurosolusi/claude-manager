@@ -41,7 +41,6 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
   const me = await ensureIdentity(ctxDir(ctx));
   const managers = ctx.managers?.() ?? [];
   const settings = messageSettings(db);
-  const quiet = settings.stopAll || !settings.talk;
   const reviewed = (j: Job) => ["forwarded", "redirected"].includes(getReview(db, j.from_device, j.msg_id)?.state ?? "");
   const done = (j: Job[]) => { for (const x of j) db.query("UPDATE work SET done = 1 WHERE seq = ?").run(x.seq); };
   let woke = 0;
@@ -63,11 +62,12 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
       if (!c || c.blocked || c.state !== "active" || c.perms?.deny?.includes(m.project)) return false;
       if (getReview(db, j.from_device, j.msg_id)?.decidedBy === "owner") return true;
       const { projects } = effectivePerms(c);
-      return !hidden && (projects === null || projects.includes(m.project) || isApproved(db, j.thread_id, j.from_device));
+      return !hidden && (projects === null || projects.includes(m.project) || isApproved(db, j.thread_id, j.from_device, j.target));
     });
     done(mine.filter((j) => !fits.includes(j)));
-    // Stop-all, or talking off: nothing from another device wakes a manager; it stays queued until the owner turns them back on.
-    const live = quiet ? fits.filter((j) => j.from_device === me.deviceId) : fits;
+    // Stop-all: nothing from another device wakes a manager. Talking off: nothing from a friend does (the owner's own devices still
+    // do). Held messages stay queued until the owner turns them back on.
+    const live = fits.filter((j) => j.from_device === me.deviceId || (!settings.stopAll && (settings.talk || getContact(db, j.from_device)?.trust === "mine")));
     if (!live.length || now - lastWake(db, handle) < WAKE_GAP_MS) continue; // held: tried again at the next tick
     const byThread = new Map<string, WakeItem[]>();
     for (const j of live) {

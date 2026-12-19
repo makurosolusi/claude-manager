@@ -31,7 +31,8 @@ async function setup() {
     expect(routeMessage(dev.db, me.deviceId, device, m)).toBe(true);
     return m;
   };
-  const tick = async () => { wakes.length = 0; await chatTick(ctx, dev.db, Date.now() + 60_000); return [...wakes]; };
+  let later = 60_000;
+  const tick = async () => { wakes.length = 0; await chatTick(ctx, dev.db, Date.now() + (later += 60_000)); return [...wakes]; };
   return { dev, me, web, send, tick };
 }
 
@@ -108,7 +109,11 @@ describe("friend's message", () => {
     saveMessageSettings(s.dev.db, { stopAll: true });
     expect(await s.tick()).toEqual([]);
     saveMessageSettings(s.dev.db, { stopAll: false, talk: false });
-    expect(await s.tick()).toEqual([]);
+    // talk=false holds friends only: the owner's own device is woken, the friend's message stays queued
+    const own = await s.tick();
+    expect(own.map((w) => w[0])).toEqual(["m1"]);
+    expect(own[0]![1]).not.toContain("friend");
+    expect(s.dev.db.query("SELECT from_device FROM work WHERE done = 0 AND kind = 'wake'").all()).toEqual([{ from_device: FRIEND }]);
     saveMessageSettings(s.dev.db, { talk: true });
     expect((await s.tick()).map((w) => w[0])).toEqual(["m1"]);
   });

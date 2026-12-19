@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { listAudit } from "../src/peers/peers.audit.ts";
+import type { LocalManager } from "../src/peers/peers.chat.types.ts";
 import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { peersCommand } from "../src/peers/peers.command.ts";
@@ -32,6 +33,7 @@ beforeEach(async () => {
   dev.db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(Date.now());
   for (const id of [M1, M2]) enqueue(dev.db, { from: FRIEND, id, thread: "T1", target: `${me}/kambing`, perms: null });
   lines = [];
+  managers = [mgr("kambing", "web"), mgr("rusa", "api")];
   spyOn(console, "log").mockImplementation((s: unknown) => void lines.push(String(s)));
 });
 afterEach(() => {
@@ -40,7 +42,9 @@ afterEach(() => {
   (console.log as unknown as { mockRestore(): void }).mockRestore();
 });
 
-const run = (verb: string, ...args: string[]) => runReview(verb, args, dev.ctx);
+const mgr = (label: string, project: string): LocalManager => ({ id: label, label: `rv · ${label}`, project, status: "waiting" });
+let managers: LocalManager[] = [];
+const run = (verb: string, ...args: string[]) => runReview(verb, args, { ...dev.ctx, managers: () => managers });
 const ref = (m: string) => `${FRIEND.slice(0, 8)}/${m}`;
 
 describe("peers review", () => {
@@ -73,6 +77,16 @@ describe("forward, redirect, reject", () => {
     await run("redirect", ref(M1), "--to", `${me}/rusa`);
     expect(getReview(dev.db, FRIEND, M1)).toMatchObject({ state: "redirected", toHandle: `${me}/rusa` });
     expect(dev.db.query("SELECT target FROM work WHERE kind = 'wake'").all()).toEqual([{ target: `${me}/rusa` }]);
+  });
+
+  test("a target that is not a local manager, or sits in a project denied to the sender, is refused and nothing moves", async () => {
+    await expect(run("redirect", ref(M1), "--to", `${me}/nobody`)).rejects.toThrow(/not a manager on this device/);
+    saveContact(dev.db, { ...getContact(dev.db, FRIEND)!, perms: { deny: ["api"] } });
+    await expect(run("redirect", ref(M1), "--to", `${me}/rusa`)).rejects.toThrow(/may not reach/);
+    managers = [mgr("kambing", "api")];
+    await expect(run("forward", ref(M1))).rejects.toThrow(/may not reach/);
+    expect(getReview(dev.db, FRIEND, M1)?.state).toBe("waiting");
+    expect(dev.db.query("SELECT COUNT(*) AS n FROM work").get()).toEqual({ n: 0 });
   });
 
   test("reject turns it away; --block also blocks the device and rejects what else waits", async () => {

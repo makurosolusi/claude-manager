@@ -99,6 +99,35 @@ describe("queue", () => {
     expect(forward(db, FRIEND, "nope")).toBeNull();
   });
 
+  test("a thread approval covers only the manager it was forwarded to", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    forward(db, FRIEND, "M1", T0 + 5);
+    expect(db.query("SELECT target FROM review_approvals WHERE thread_id = 'T1'").all()).toEqual([{ target: "kambing@shop" }]);
+    expect(arrive(db, "M2")).toBe("forwarded");
+    expect(arrive(db, "M3", { target: "rusa@shop" })).toBe("waiting");
+  });
+
+  test("pruning a quiet thread removes its approvals, so a re-opened id is reviewed again", async () => {
+    const db = await store();
+    arrive(db, "M1");
+    forward(db, FRIEND, "M1", T0 + 5);
+    pruneChat(db, T0 + 100 * DAY_MS);
+    expect(db.query("SELECT COUNT(*) AS n FROM threads WHERE id = 'T1'").get()).toEqual({ n: 0 });
+    expect(db.query("SELECT COUNT(*) AS n FROM review_approvals").get()).toEqual({ n: 0 });
+    db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(T0 + 100 * DAY_MS);
+    expect(arrive(db, "M9", { target: "rusa@shop" }, T0 + 100 * DAY_MS)).toBe("waiting");
+  });
+
+  test("a flood of limited messages writes one audit row per device per hour", async () => {
+    const db = await store();
+    for (const [i, id] of ["M1", "M2", "M3"].entries()) expect(arrive(db, id, { overLimit: true }, T0 + i * 1000)).toBe("limited");
+    expect(listAudit(db).filter((a) => a.action === "arrive-limited")).toHaveLength(1);
+    expect(listReview(db, "limited")).toHaveLength(3);
+    arrive(db, "M4", { overLimit: true }, T0 + 3_600_001);
+    expect(listAudit(db).filter((a) => a.action === "arrive-limited")).toHaveLength(2);
+  });
+
   test("redirect names the other manager and adds it to the thread", async () => {
     const db = await store();
     arrive(db, "M1");

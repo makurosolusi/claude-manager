@@ -26,6 +26,7 @@ export function pruneChat(db: Database, now = Date.now()): void {
   pruneAudit(db, now);
   db.query("UPDATE messages SET body = ? WHERE at < ? AND body != ?").run(EMPTY, cutoff, EMPTY);
   const dead = "created_at < ? AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id AND m.body != '{}')";
+  db.query(`DELETE FROM review_approvals WHERE thread_id IN (SELECT id FROM threads WHERE ${dead})`).run(cutoff);
   db.query(`DELETE FROM members WHERE thread_id IN (SELECT id FROM threads WHERE ${dead})`).run(cutoff);
   db.query(`DELETE FROM threads WHERE ${dead}`).run(cutoff);
 }

@@ -13,6 +13,8 @@ export interface ReviewRow { fromDevice: string; msgId: string; threadId: string
 export const DAY_MS = 86_400_000;
 /** Messages one friend's device may send per hour before they are turned away as "limited". */
 export const REVIEW_RATE_PER_HOUR = 30;
+/** At most one audit row for "limited" arrivals per device in this time. */
+export const LIMITED_AUDIT_GAP_MS = 3_600_000;
 export const SETTINGS_KEY = "messages:settings";
 
 export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[] }
@@ -87,12 +89,14 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
     const seen = getReview(db, a.from, a.id);
     if (seen) return seen.state;
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
-    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, threadApproved: isApproved(db, a.thread, a.from), ruleMatches: ruleMatches(a.perms, a.target) });
+    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, threadApproved: isApproved(db, a.thread, a.from, a.target), ruleMatches: ruleMatches(a.perms, a.target) });
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
     const decided = d.state === "waiting";
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(a.from, a.id, a.thread, a.target, d.state, now, expires, decided ? null : now, decided ? null : d.by);
-    writeAudit(db, { actor: d.by, action: `arrive-${d.state}`, device: a.from, thread: a.thread, msg: a.id, detail: d.reason }, now);
+    // A flood writes at most one "limited" audit row per device per hour; the review row above still records each message.
+    const quiet = d.state === "limited" && db.query("SELECT 1 FROM audit WHERE action = 'arrive-limited' AND device = ? AND at > ?").get(a.from, now - LIMITED_AUDIT_GAP_MS) !== null;
+    if (!quiet) writeAudit(db, { actor: d.by, action: `arrive-${d.state}`, device: a.from, thread: a.thread, msg: a.id, detail: d.reason }, now);
     return d.state;
   })();
 }
@@ -110,14 +114,14 @@ function decide(db: Database, from: string, id: string, action: ReviewAction, by
   })();
 }
 
-/** True when the owner let a message of `device` through in `thread`: that device's later messages there pass (no other device's). */
-export const isApproved = (db: Database, thread: string, device: string): boolean =>
-  db.query("SELECT 1 FROM review_approvals WHERE thread_id = ? AND device = ?").get(thread, device) !== null;
+/** True when the owner let a message of `device` through in `thread` to `target`: that device's later messages there to that manager pass (no other device's, no other manager's). */
+export const isApproved = (db: Database, thread: string, device: string, target: string): boolean =>
+  db.query("SELECT 1 FROM review_approvals WHERE thread_id = ? AND device = ? AND target = ?").get(thread, device, target) !== null;
 
 /** Lets a waiting message through (the owner's call) and approves its thread for that device, so its later messages in it pass. */
 export function forward(db: Database, from: string, id: string, now = Date.now()): ReviewRow | null {
   const r = decide(db, from, id, "forward", "owner", now);
-  if (r) db.query("INSERT OR IGNORE INTO review_approvals (thread_id, device, at) VALUES (?, ?, ?)").run(r.threadId, from, now);
+  if (r) db.query("INSERT OR REPLACE INTO review_approvals (thread_id, device, at, target) VALUES (?, ?, ?, ?)").run(r.threadId, from, now, r.target);
   return r;
 }
 
