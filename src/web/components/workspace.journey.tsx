@@ -69,7 +69,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true 
             <span className="sm:hidden">{stepsText(j)}</span>
             {eta && <span><span aria-hidden className="sm:hidden">· </span>{eta}</span>}
           </p>
-          {j.asked && <p className="text-xs text-muted-foreground">You asked: <span className="text-foreground">{mask(j.asked)}</span></p>}
+          {j.asked && <p className="text-xs break-words text-muted-foreground">You asked: <span className="text-foreground">{mask(j.asked)}</span></p>}
           {j.waiting.length > 0 && (
             <ul aria-label="Waiting on you" className="flex flex-col gap-1.5">
               {j.waiting.map((w, i) => (
