@@ -117,9 +117,9 @@ describe("api calls", () => {
 
 describe("wiring", () => {
   test("#/messages is a sidebar page and renders the Messages page", () => {
-    expect(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.path === "/messages" && i.label === "Inbox" && i.tabs![0]!.label === "Messages")).toBe(true);
-    expect(activeNav("/messages")).toBe("/messages");
-    expect(activeNav("/contacts")).toBe("/messages");
+    expect(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.path === "/inbox" && i.label === "Inbox" && i.tabs![1]!.label === "Messages")).toBe(true);
+    expect(activeNav("/messages")).toBe("/inbox");
+    expect(activeNav("/contacts")).toBe("/inbox");
     const page = renderPage({ path: "/messages", params: new URLSearchParams() } as Parameters<typeof renderPage>[0], { dataVersion: 0 } as Parameters<typeof renderPage>[1]);
     expect((page as { type: { name: string } }).type.name).toBe("MessagesPage");
   });

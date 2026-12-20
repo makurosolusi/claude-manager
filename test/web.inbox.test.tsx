@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
+import { renderPage } from "../src/web/app.routes.tsx";
+import { InboxList } from "../src/web/components/inbox.list.tsx";
+import { buildConversations, conversationHref, loadConversations } from "../src/web/lib/inbox.conversations.ts";
+import type { ReviewItem } from "../src/web/lib/messages.client.ts";
+import type { PeerThread } from "../src/web/lib/peers.client.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { itemShown, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+
+const NOW = Date.UTC(2026, 11, 20, 12, 0);
+const thread = (id: string, over: Partial<PeerThread> = {}): PeerThread => ({ id, title: `Thread ${id}`, members: 2, paused: false, unread: 0, lastAt: NOW - 60_000, ...over });
+const waiting = (threadId: string, at: number, over: Partial<ReviewItem> = {}): ReviewItem => ({
+  id: `D:${at}`, fromDevice: "D", msgId: String(at), threadId, target: "me/x", toHandle: null, state: "waiting", at, expiresAt: NOW + 1e9, decidedAt: null, decidedBy: null, tag: "A1B2", name: "budi", text: "SECRET BODY", ...over,
+});
+const tgItem = (at: string): TgHistoryItem => ({ id: 1, at, from: "bot", kind: "message", text: "hi", replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "received" });
+const tg = (over: Partial<TgHistoryPage> = {}): TgHistoryPage => ({ messages: [tgItem(new Date(NOW - 5_000).toISOString())], more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" }, ...over });
+
+describe("buildConversations", () => {
+  test("waiting items join their thread: count up, lastAt the later of the two", () => {
+    const [c] = buildConversations({ threads: [thread("T1", { lastAt: NOW - 10 })], waiting: [waiting("T1", NOW - 5), waiting("T1", NOW - 99)], telegram: null });
+    expect(c).toMatchObject({ id: "t:T1", kind: "thread", waiting: 2, lastAt: NOW - 5, threadId: "T1" });
+  });
+
+  test("a waiting item without a thread here is its own row, titled by the sender", () => {
+    const rows = buildConversations({ threads: [], waiting: [waiting("GONE", NOW - 5)], telegram: null });
+    expect(rows).toEqual([expect.objectContaining({ id: "w:GONE", kind: "waiting", title: "budi #A1B2", waiting: 1, lastAt: NOW - 5 })]);
+  });
+
+  test("Telegram shows only when linked and the host runs; its lastAt is the last row", () => {
+    const ids = (t: TgHistoryPage | null) => buildConversations({ threads: [], waiting: [], telegram: t }).map((c) => c.id);
+    expect(ids(tg())).toEqual(["telegram"]);
+    expect(ids(tg({ linked: false }))).toEqual([]);
+    expect(ids(tg({ hostDown: true }))).toEqual([]);
+    expect(ids(null)).toEqual([]);
+    expect(buildConversations({ threads: [], waiting: [], telegram: tg() })[0]!.lastAt).toBe(NOW - 5_000);
+  });
+
+  test("newest first, a thread without messages last, ties by title", () => {
+    const rows = buildConversations({
+      threads: [thread("A", { title: "b", lastAt: null }), thread("B", { title: "a", lastAt: null }), thread("C", { title: "z", lastAt: NOW - 1000 }), thread("D", { title: "y", lastAt: NOW })],
+      waiting: [], telegram: tg(),
+    });
+    expect(rows.map((c) => c.id)).toEqual(["t:D", "t:C", "telegram", "t:B", "t:A"]);
+  });
+
+  test("unread, paused and muted carry over", () => {
+    const [c] = buildConversations({ threads: [thread("T1", { unread: 3, paused: true, mutedUntil: NOW + 1 })], waiting: [], telegram: null });
+    expect(c).toMatchObject({ unread: 3, paused: true, muted: true });
+  });
+});
+
+describe("InboxList", () => {
+  const html = renderToStaticMarkup(createElement(InboxList, {
+    current: "t:T1",
+    items: buildConversations({ threads: [thread("T1", { unread: 2, mutedUntil: NOW + 1 }), thread("T2", { paused: true })], waiting: [waiting("T1", NOW)], telegram: null }),
+  }));
+
+  test("rows link to ?c=, mark the open one, and carry unread, review, muted and paused marks", () => {
+    expect(html).toContain(`href="${conversationHref("t:T1")}" aria-current="true"`);
+    expect(html).toContain(`href="${conversationHref("t:T2")}"`);
+    expect(html).toContain('aria-label="2 unread"');
+    expect(html).toContain("Waits for review");
+    expect(html).toContain("Muted");
+    expect(html).toContain("Paused");
+    expect(html).toContain("font-semibold");
+  });
+
+  test("44 px rows, a visible focus ring, and never any message text", () => {
+    expect(html).toContain("min-h-11");
+    expect(html).toContain("focus-ring");
+    expect(html).not.toContain("SECRET BODY");
+  });
+});
+
+describe("page and nav", () => {
+  test("#/inbox renders the Inbox page", () => {
+    const page = renderPage({ path: "/inbox", params: new URLSearchParams() } as Parameters<typeof renderPage>[0], { dataVersion: 0 } as Parameters<typeof renderPage>[1]);
+    expect((page as { type: { name: string } }).type.name).toBe("InboxPage");
+    const html = renderToStaticMarkup(page as Parameters<typeof renderToStaticMarkup>[0]);
+    expect(html).toContain("Inbox");
+    expect(html).toContain("Loading the inbox");
+  });
+
+  test("the Inbox item hides only when peers and Telegram are both known empty", () => {
+    const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
+    expect(itemShown(inbox, { peers: false, telegram: false }, "/")).toBe(false);
+    expect(itemShown(inbox, {}, "/")).toBe(true);
+    expect(itemShown(inbox, { peers: false }, "/")).toBe(true);
+    expect(itemShown(inbox, { telegram: false }, "/")).toBe(true);
+  });
+});
+
+describe("loadConversations", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
+  const answer = (map: (path: string) => Response) => { globalThis.fetch = ((url: string) => Promise.resolve(map(String(url)))) as unknown as typeof fetch; };
+
+  test("one failing part is reported and the rest still lists", async () => {
+    answer((u) => u.includes("/api/telegram/") ? Response.json({ error: "boom" }, { status: 500 })
+      : u.includes("/review") ? Response.json({ items: [waiting("T1", NOW)], settings: {} })
+      : Response.json({ threads: [thread("T1")] }));
+    const r = await loadConversations();
+    expect(r.refused).toBe(false);
+    expect(r.failed).toEqual(["Telegram"]);
+    expect(r.waiting).toBe(1);
+    expect(r.conversations.map((c) => c.id)).toEqual(["t:T1"]);
+  });
+});

@@ -70,7 +70,7 @@ test("every page without a record resolves to its own hash", async () => {
 test("home is the default, overview is the usage page, logs takes a source (activity is an alias) and memory a folder", async () => {
   expect(await linkFor(db, {})).toBe("#/workspace");
   for (const q of [{ page: "home" }, { page: "/" }]) expect(await linkFor(db, q)).toBe("#/");
-  const aliases = { team: "#/managers", inbox: "#/messages", schedule: "#/reminders", knowledge: "#/notes", activity: "#/logs", usage: "#/analytics", devices: "#/machine", hire: "#/market" };
+  const aliases = { team: "#/managers", schedule: "#/reminders", knowledge: "#/notes", activity: "#/logs", usage: "#/analytics", devices: "#/machine", hire: "#/market" };
   for (const [page, hash] of Object.entries(aliases)) expect(await linkFor(db, { page })).toBe(hash);
   expect(await linkFor(db, { page: "overview" })).toBe("#/analytics");
   expect(await linkFor(db, { page: "analytics" })).toBe("#/analytics");
@@ -78,7 +78,10 @@ test("home is the default, overview is the usage page, logs takes a source (acti
   expect(await linkFor(db, { page: "activity" })).toBe("#/logs");
   expect(await linkFor(db, { page: "logs", tab: "answers" })).toBe("#/logs?source=answers");
   expect(await linkFor(db, { page: "activity", tab: "decisions" })).toBe("#/logs?source=decisions");
-  expect((await linkMap()).find((r) => r.page === "logs")!.tabs!.map((t) => logSource(new URLSearchParams({ source: t })))).toEqual(["notices", "decisions", "answers", "reminders"]);
+  expect(await linkFor(db, { page: "inbox" })).toBe("#/inbox");
+  expect(await linkFor(db, { page: "logs", tab: "notices" })).toBe("#/logs?source=notices");
+  const logTabs = (await linkMap()).find((r) => r.page === "logs")!.tabs!;
+  expect(logTabs.map((t) => logSource(new URLSearchParams({ source: t })))).toEqual(["all", "notices", "decisions", "answers", "reminders"]);
   expect(await linkFor(db, { page: "reminders" })).toBe("#/reminders");
   expect(await linkFor(db, { page: "logs", tab: "reminders" })).toBe("#/logs?source=reminders");
   expect((await linkMap()).find((r) => r.page === "reminders")!.sidebar).toBe("Schedule > Reminders");
