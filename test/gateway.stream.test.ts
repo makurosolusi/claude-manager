@@ -1,0 +1,151 @@
+import { describe, expect, test } from "bun:test";
+import { translateStream } from "../src/gateway/gateway.stream.ts";
+
+const FIXTURES = `${import.meta.dir}/fixtures/openai-sse`;
+const MODEL = "claude-opus-5-5";
+
+interface Ev { event: string; data: Record<string, unknown> }
+
+function parse(text: string): Ev[] {
+  return text
+    .split("\n\n")
+    .filter((s) => s.trim())
+    .map((s) => {
+      const [ev, data] = s.split("\n");
+      return { event: ev!.slice("event: ".length), data: JSON.parse(data!.slice("data: ".length)) };
+    });
+}
+
+/** The fixture as an upstream body, cut into small pieces so lines split across chunks. */
+function fixture(name: string, piece = 17): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    async start(c) {
+      const bytes = new Uint8Array(await Bun.file(`${FIXTURES}/${name}`).arrayBuffer());
+      for (let i = 0; i < bytes.length; i += piece) c.enqueue(bytes.slice(i, i + piece));
+      c.close();
+    },
+  });
+}
+
+async function run(up: ReadableStream<Uint8Array>, toolNames = new Map<string, string>()): Promise<Ev[]> {
+  return parse(await new Response(translateStream(up, { model: MODEL, toolNames })).text());
+}
+
+describe("translateStream", () => {
+  test("text: one text block, then message_delta and the final message_stop", async () => {
+    const evs = await run(fixture("text.sse"));
+    expect(evs.map((e) => e.event)).toEqual([
+      "message_start",
+      "content_block_start",
+      "content_block_delta",
+      "content_block_delta",
+      "content_block_stop",
+      "message_delta",
+      "message_stop",
+    ]);
+    const start = evs[0]!.data.message as Record<string, unknown>;
+    expect(start).toMatchObject({ role: "assistant", model: MODEL, content: [], usage: { input_tokens: 0 } });
+    expect(String(start.id)).toMatch(/^msg_/);
+    expect(evs[1]!.data).toEqual({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    const text = evs.filter((e) => e.event === "content_block_delta").map((e) => (e.data.delta as { text: string }).text);
+    expect(text.join("")).toBe("Hello, world");
+    expect(evs[5]!.data.delta).toEqual({ stop_reason: "end_turn", stop_sequence: null });
+  });
+
+  test("two parallel tool calls: each its own block, closed before the next opens, names mapped back", async () => {
+    const evs = await run(fixture("tools-parallel.sse"), new Map([["mcp_x_2f3c9a1b", "mcp/x"]]));
+    const starts = evs.filter((e) => e.event === "content_block_start").map((e) => e.data);
+    expect(starts).toEqual([
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "call_a", name: "Read", input: {} } },
+      { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "call_b", name: "mcp/x", input: {} } },
+    ]);
+    // Blocks strictly nest: start i, deltas for i, stop i.
+    let open: number | null = null;
+    for (const e of evs) {
+      const i = e.data.index as number;
+      if (e.event === "content_block_start") (expect(open).toBeNull(), (open = i));
+      if (e.event === "content_block_delta") expect(i).toBe(open!);
+      if (e.event === "content_block_stop") (expect(i).toBe(open!), (open = null));
+    }
+    const json = (i: number) =>
+      evs
+        .filter((e) => e.event === "content_block_delta" && e.data.index === i)
+        .map((e) => (e.data.delta as { partial_json: string }).partial_json)
+        .join("");
+    expect(JSON.parse(json(1))).toEqual({ path: "a.ts" });
+    expect(JSON.parse(json(2))).toEqual({ q: 1 });
+    expect(evs.at(-2)!.data.delta).toEqual({ stop_reason: "tool_use", stop_sequence: null });
+    expect(evs.at(-1)!.event).toBe("message_stop");
+  });
+
+  test("usage from the final chunk lands in message_delta, cached tokens split out", async () => {
+    const evs = await run(fixture("usage.sse"));
+    const delta = evs.find((e) => e.event === "message_delta")!.data;
+    expect(delta.delta).toEqual({ stop_reason: "max_tokens", stop_sequence: null });
+    expect(delta.usage).toEqual({ input_tokens: 20, output_tokens: 7, cache_read_input_tokens: 100 });
+  });
+
+  test("an error chunk mid-stream becomes an error event with fixed text and no message_stop", async () => {
+    const evs = await run(fixture("error-midstream.sse"));
+    const last = evs.at(-1)!;
+    expect(last.event).toBe("error");
+    expect(last.data).toEqual({ type: "error", error: { type: "api_error", message: "OpenAI-type upstream stream failed" } });
+    expect(JSON.stringify(evs)).not.toContain("secret upstream detail");
+    expect(evs.some((e) => e.event === "message_stop")).toBe(false);
+  });
+
+  test("an overloaded error chunk maps to overloaded_error", async () => {
+    const up = new Response('data: {"error":{"code":503,"message":"busy"}}\n\n').body!;
+    expect((await run(up)).at(-1)!.data.error).toMatchObject({ type: "overloaded_error" });
+  });
+
+  test("a broken upstream body, or one that ends without a finish, becomes an api_error event", async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"a"}}]}\n\n'));
+        c.error(new Error("socket reset"));
+      },
+    });
+    expect((await run(broken)).at(-1)!.data.error).toMatchObject({ type: "api_error" });
+    const truncated = new Response('data: {"choices":[{"delta":{"content":"a"}}]}\n\n').body!;
+    expect((await run(truncated)).at(-1)!.event).toBe("error");
+  });
+
+  test("a finish without [DONE] still completes the message", async () => {
+    const up = new Response('data: {"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}]}\n\n').body!;
+    expect((await run(up)).at(-1)!.event).toBe("message_stop");
+  });
+
+  test("pings while the upstream is silent, then carries on", async () => {
+    let push!: (s: string) => void;
+    let close!: () => void;
+    const up = new ReadableStream<Uint8Array>({
+      start(c) {
+        push = (s) => c.enqueue(new TextEncoder().encode(s));
+        close = () => c.close();
+      },
+    });
+    const reader = translateStream(up, { model: MODEL, toolNames: new Map(), pingMs: 5 }).getReader();
+    const dec = new TextDecoder();
+    let seen = "";
+    while (!seen.includes("event: ping")) seen += dec.decode((await reader.read()).value);
+    push(fixtureText);
+    close();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) seen += dec.decode(r.value);
+    const evs = parse(seen);
+    expect(evs.filter((e) => e.event === "ping")[0]!.data).toEqual({ type: "ping" });
+    expect(evs.at(-1)!.event).toBe("message_stop");
+  });
+
+  test("cancelling the output cancels the upstream", async () => {
+    let cancelled = false;
+    const up = new ReadableStream<Uint8Array>({ cancel: () => void (cancelled = true) });
+    const reader = translateStream(up, { model: MODEL, toolNames: new Map(), pingMs: 5 }).getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(cancelled).toBe(true);
+  });
+});
+
+const fixtureText = await Bun.file(`${FIXTURES}/text.sse`).text();

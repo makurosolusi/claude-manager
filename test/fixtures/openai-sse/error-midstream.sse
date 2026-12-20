@@ -1,0 +1,4 @@
+data: {"id":"c3","choices":[{"index":0,"delta":{"role":"assistant","content":"Part"},"finish_reason":null}]}
+
+data: {"error":{"type":"server_error","code":"internal","message":"secret upstream detail"}}
+
