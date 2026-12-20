@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Archive, ArrowDownUp, Download, Ellipsis, Link2, Settings, X } from "lucide-react";
+import { Archive, ArrowDownUp, Download, Ellipsis, Link2, X } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { settingsHref } from "@/lib/settings.routes.ts";
 
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent sm:min-h-8";
 const FOCUS = "focus-ring";
@@ -40,7 +39,7 @@ export function ArchivedChip({ count, shown, onToggle }: { count: number; shown:
   );
 }
 
-/** ⋯ menu: export the rows on screen, copy a link to this exact view, and the auto-archive setting (which lives in Settings › General). */
+/** ⋯ menu: export the rows on screen, and copy a link to this exact view. */
 export function SessionsMoreMenu({ onExport, exportCount }: { onExport: () => void; exportCount: number }) {
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   const copyLink = async () => {
@@ -62,7 +61,6 @@ export function SessionsMoreMenu({ onExport, exportCount }: { onExport: () => vo
       <div role="menu" aria-label="More session actions" className="flex w-60 flex-col p-1">
         <button type="button" role="menuitem" disabled={!exportCount} onClick={onExport} className={cn(ITEM, "disabled:opacity-50")}><Download aria-hidden className="size-4" />Export {fmtInt(exportCount)} on screen as CSV</button>
         <button type="button" role="menuitem" onClick={() => void copyLink()} className={ITEM}><Link2 aria-hidden className="size-4" />{copied === "yes" ? "Link copied" : copied === "failed" ? "Couldn't copy the link" : "Copy link to this view"}</button>
-        <a role="menuitem" href={settingsHref(undefined, { focus: "archive" })} className={ITEM}><Settings aria-hidden className="size-4" />Auto-archive settings…</a>
       </div>
     </Popover>
   );

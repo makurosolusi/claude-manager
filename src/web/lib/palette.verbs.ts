@@ -107,7 +107,7 @@ export function verbItems(query: string, ctx: VerbCtx): PaletteItem[] {
     if (want === "off" && asleep) return [row(ctx, "sleep-off", Sun, "Sleep mode off (wake now)", "Agents ask you again", undefined, async () => { await api.wake(s.etag); return "Awake. Agents ask you again."; })];
     return [];
   }
-  return [{ id: "verb:telegram", group: "Actions", label: "Open Telegram settings", hint: "Settings", href: settingsHref("managers", { focus: "telegram" }), icon: Send }];
+  return [{ id: "verb:telegram", group: "Actions", label: "Open Telegram settings", hint: "Settings", href: settingsHref("notifications", { focus: "telegram" }), icon: Send }];
 }
 
 export interface VerbLists { jobs: JobView[]; reminders: Reminder[] }

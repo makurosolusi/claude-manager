@@ -219,7 +219,7 @@ The build is signed ad hoc, so on another Mac right-click the app and choose Ope
 
 ### Telegram
 
-Settings › Managers › Telegram connects one Telegram bot as your own channel: notifications reach your phone and your messages reach the main manager. A step-by-step setup guides you:
+Settings › Notifications › Telegram connects one Telegram bot as your own channel: notifications reach your phone and your messages reach the main manager. A step-by-step setup guides you:
 
 1. Open BotFather (link or QR code), send `/newbot`, pick a name and a username ending in `bot`.
 2. Paste the token BotFather sends. The field is masked; the token is stored in the secret store and never shown again. As an alternative, run `claude-manager secret set telegram-bot-token` in a terminal.

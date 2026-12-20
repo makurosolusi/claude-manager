@@ -62,7 +62,7 @@ export async function managerAnswer(args: unknown, d: ManagerAnswerDeps): Promis
   if (!RISKS.includes(risk)) throw new CliError(`risk must be one of: ${RISKS.join(", ")}`);
   const reason = String(a.reason).trim().slice(0, REASON_MAX);
 
-  if (!managersSettings(await d.loadConfig()).settings.managerApprovals) refuse("Only the owner answers approvals: managerApprovals is off. Ask them (or turn it on in Settings > Managers).");
+  if (!managersSettings(await d.loadConfig()).settings.managerApprovals) refuse("Only the owner answers approvals: managerApprovals is off. Ask them (or turn it on in Settings > Protection).");
   const cwd = d.cwdOf(managerId);
   if (cwd === undefined) throw new CliError(`manager ${managerId} not found; only a manager the host runs may answer`, 1, "not_found");
   const approval = d.approvals.get(approvalId);

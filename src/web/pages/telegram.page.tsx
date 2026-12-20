@@ -14,8 +14,8 @@ import { settingsHref } from "@/lib/settings.routes.ts";
 import { atCap, chatRows, useTelegramHistory, type HistoryState } from "@/lib/telegram.history.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
-/** Telegram's own place in Settings (the Telegram entry of the Managers section). */
-export const TELEGRAM_SETTINGS_HREF = settingsHref("managers", { focus: "telegram" });
+/** Telegram's own place in Settings (the Telegram entry of the Notifications section). */
+export const TELEGRAM_SETTINGS_HREF = settingsHref("notifications", { focus: "telegram" });
 const SEARCH_DEBOUNCE_MS = 300;
 const ICON_BTN = "size-11 shrink-0 sm:size-9";
 

@@ -76,7 +76,7 @@ export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable }: Ad
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm">
         {linked === false
           ? <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">Telegram not linked.
-              <a href={settingsHref("managers", { focus: "telegram" })} className="inline-flex items-center underline max-sm:min-h-touch">Link Telegram</a> to get reminders on your phone.</span>
+              <a href={settingsHref("notifications", { focus: "telegram" })} className="inline-flex items-center underline max-sm:min-h-touch">Link Telegram</a> to get reminders on your phone.</span>
           : (
             <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
               <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />

@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Settings now has nine sections: General, Notifications, Managers, Protection, Budget, Claude Code, Market, Feedback and System. System replaces Access and Service; old `/settings/access` and `/settings/service` links open it. Telegram moved to Notifications.
+
 ## [3.28.1] - 2026-12-19
 
 ### Changed

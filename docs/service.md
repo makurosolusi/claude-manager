@@ -36,7 +36,7 @@ The dashboard's **Run in the background** card does the same from the browser.
 `status` shows whether the service is installed and running, its pid (not on
 Windows), the unit file and the log path. On macOS, `stop` lasts until the next login or `start`.
 Restarting from the dashboard exits the process with code 75 and the supervisor
-starts it again. Settings › Access › Apply now uses the same exit to move the dashboard
+starts it again. Settings › System › Apply now uses the same exit to move the dashboard
 to a new address or port; if the new one is not confirmed within 30 seconds of
 serving, or cannot start, the old values come back and the service restarts on
 them (on Linux after `systemctl --user reset-failed`, because systemd stops
