@@ -150,7 +150,7 @@ describe("journeys", () => {
     const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(b.journeys).toHaveLength(1);
     const j = b.journeys![0]!;
-    expect(j).toMatchObject({ requestId: r.id, title: "Rapikan halaman Aktivitas", state: "waiting", done: 0, total: 2, waiting: ["Persetujuan untuk Bash"] });
+    expect(j).toMatchObject({ requestId: r.id, title: "Rapikan halaman Aktivitas", state: "waiting", done: 0, total: 2, waiting: ["Your approval for Bash"] });
     expect(j.steps.map((x) => x.state)).toEqual(["now", "next"]);
     expect(j.eta).toEqual({ minMin: 12 + 12, maxMin: 20 + 20, partial: false }); // median 12 min, p90 20 min; the running step has run 0 min
     expect(s.board.summary(MID)).not.toHaveProperty("journeys");

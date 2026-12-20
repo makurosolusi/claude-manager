@@ -13,6 +13,16 @@ const ID_RE = /\b(?:r-[0-9a-f]{6,}|T-\d+)\b/g;
 const CHECK_ROLE = "reviewer";
 const APPROVAL_PREFIX = /^waits on you:\s*/i;
 
+/** Owner-facing sentence templates (English, plain words), kept together so the UI can translate them later. */
+const TEXT = {
+  done: (t: string) => `Done: ${t}`,
+  checking: (t: string) => `Done, being checked: ${t}`,
+  bounced: (t: string) => `Sent back to fix: ${t}`,
+  stuck: (t: string) => `Stuck: ${t}`,
+  started: (who: string, t: string) => `${who} started: ${t}`,
+  approval: (tool: string) => `Your approval for ${tool}`,
+};
+
 /** One line of owner-facing text: ids dropped, whitespace collapsed, capped (the same shape as the board's other text). */
 export const plain = (s: string | null | undefined, max = TITLE_MAX): string => {
   const t = (s ?? "").replace(ID_RE, "").replace(/\s+([:,.])/g, "$1").replace(/\s+/g, " ").trim();
@@ -51,7 +61,7 @@ function stateOf(t: Task, open: TaskRun | undefined): JourneyStepState {
   return t.status === "in_progress" || open ? "now" : "next";
 }
 
-const helper = (role: string | null | undefined): string => (/review|verif|test|check|qa/i.test(role ?? "") ? "Pemeriksa" : /code|build|writ/i.test(role ?? "") ? "Pembuat" : "Asisten");
+const helper = (role: string | null | undefined): string => (/review|verif|test|check|qa/i.test(role ?? "") ? "Checker" : /code|build|writ/i.test(role ?? "") ? "Builder" : "Helper");
 
 function stepOf(t: Task, runs: TaskRun[]): JourneyStep {
   const open = runs.find((r) => r.endedAt === null);
@@ -70,17 +80,17 @@ function eventsOf(i: JourneyInput, titles: Map<number, string>): JourneyEvent[] 
     const title = titles.get(id) ?? "";
     for (const h of rows) {
       if (h.kind !== "status") continue;
-      if (h.new === "done") out.push({ at: h.at, text: `Selesai: ${title}`, tone: "success" });
-      else if (h.new === "review") out.push({ at: h.at, text: `Selesai, sedang dicek: ${title}`, tone: "info" });
-      else if (h.new === "in_progress" && h.why === BOUNCE_WHY) out.push({ at: h.at, text: `Dikembalikan untuk diperbaiki: ${title}`, tone: "warning" });
-      else if (h.new === "blocked") out.push({ at: h.at, text: `Macet: ${plain(h.why) || title}`, tone: "danger" });
+      if (h.new === "done") out.push({ at: h.at, text: TEXT.done(title), tone: "success" });
+      else if (h.new === "review") out.push({ at: h.at, text: TEXT.checking(title), tone: "info" });
+      else if (h.new === "in_progress" && h.why === BOUNCE_WHY) out.push({ at: h.at, text: TEXT.bounced(title), tone: "warning" });
+      else if (h.new === "blocked") out.push({ at: h.at, text: TEXT.stuck(plain(h.why) || title), tone: "danger" });
     }
   }
   for (const [id, runs] of i.runs) {
     const title = titles.get(id) ?? "";
     for (const r of runs) {
-      out.push({ at: r.startedAt, text: `${helper(r.role)} mulai: ${title}`, tone: "info" });
-      if (r.endedAt !== null && (r.outcome === "failed" || r.outcome === "stalled")) out.push({ at: r.endedAt, text: `Macet: ${title}`, tone: "danger" });
+      out.push({ at: r.startedAt, text: TEXT.started(helper(r.role), title), tone: "info" });
+      if (r.endedAt !== null && (r.outcome === "failed" || r.outcome === "stalled")) out.push({ at: r.endedAt, text: TEXT.stuck(title), tone: "danger" });
     }
   }
   return out.sort((a, b) => b.at - a.at).slice(0, JOURNEY_EVENTS_MAX);
@@ -122,7 +132,7 @@ export function buildJourney(i: JourneyInput): Journey {
   const titles = new Map<number, string>([[request.id, plain(request.title)], ...rows.map((r): [number, string] => [r.t.id, r.step.title])]);
   const asked = i.history.get(request.id)?.find((h) => h.kind === "comment" && h.why === "owner request")?.new;
   const waiting = [
-    ...i.approvals.map((a) => `Persetujuan untuk ${plain(a.replace(APPROVAL_PREFIX, ""))}`),
+    ...i.approvals.map((a) => TEXT.approval(plain(a.replace(APPROVAL_PREFIX, "")))),
     ...rows.filter((r) => r.step.state === "waiting").map((r) => (r.step.why ? `${r.step.title} (${r.step.why})` : r.step.title)),
   ];
   const done = request.status === "done";

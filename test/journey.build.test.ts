@@ -54,7 +54,7 @@ describe("buildJourney steps", () => {
   test("pending approvals wait on the owner and set the state", () => {
     const request = task({ kind: "request", status: "in_progress" });
     const j = buildJourney(input({ request, steps: [task({ parentId: request.id, status: "in_progress" })], approvals: ["waits on you: Bash"] }));
-    expect(j.waiting).toEqual(["Persetujuan untuk Bash"]);
+    expect(j.waiting).toEqual(["Your approval for Bash"]);
     expect(j.state).toBe("waiting");
   });
 
@@ -138,13 +138,13 @@ describe("events", () => {
     ];
     const j = buildJourney(input({ request, steps: [step], history: new Map([[step.id, rows]]), runs: new Map([[step.id, [run(step.id, { startedAt: T0 + MIN }), run(step.id, { role: "reviewer", startedAt: T0 + 2 * MIN, endedAt: T0 + 3 * MIN, outcome: "failed" })]]]) }));
     expect(j.events.map((e) => [e.text, e.tone])).toEqual([
-      ["Selesai: Pasang tampilan", "success"],
-      ["Macet: no access", "danger"],
-      ["Dikembalikan untuk diperbaiki: Pasang tampilan", "warning"],
-      ["Selesai, sedang dicek: Pasang tampilan", "info"],
-      ["Macet: Pasang tampilan", "danger"],
-      ["Pemeriksa mulai: Pasang tampilan", "info"],
-      ["Pembuat mulai: Pasang tampilan", "info"],
+      ["Done: Pasang tampilan", "success"],
+      ["Stuck: no access", "danger"],
+      ["Sent back to fix: Pasang tampilan", "warning"],
+      ["Done, being checked: Pasang tampilan", "info"],
+      ["Stuck: Pasang tampilan", "danger"],
+      ["Checker started: Pasang tampilan", "info"],
+      ["Builder started: Pasang tampilan", "info"],
     ]);
     const many = Array.from({ length: 50 }, (_, n) => hist(step.id, { at: T0 + n, new: "done" }));
     expect(buildJourney(input({ request, steps: [step], history: new Map([[step.id, many]]) })).events).toHaveLength(30);
