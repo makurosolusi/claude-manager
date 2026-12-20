@@ -68,7 +68,10 @@ test("every page without a record resolves to its own hash", async () => {
 });
 
 test("home is the default, overview is the usage page, logs takes a source (activity is an alias) and memory a folder", async () => {
-  for (const q of [{}, { page: "home" }, { page: "/" }]) expect(await linkFor(db, q)).toBe("#/");
+  expect(await linkFor(db, {})).toBe("#/workspace");
+  for (const q of [{ page: "home" }, { page: "/" }]) expect(await linkFor(db, q)).toBe("#/");
+  const aliases = { team: "#/managers", inbox: "#/messages", schedule: "#/reminders", knowledge: "#/notes", activity: "#/logs", usage: "#/analytics", devices: "#/machine", hire: "#/market" };
+  for (const [page, hash] of Object.entries(aliases)) expect(await linkFor(db, { page })).toBe(hash);
   expect(await linkFor(db, { page: "overview" })).toBe("#/analytics");
   expect(await linkFor(db, { page: "analytics" })).toBe("#/analytics");
   expect(await linkFor(db, { page: "logs" })).toBe("#/logs");

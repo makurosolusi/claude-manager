@@ -16,38 +16,38 @@ interface Extra { what: string; command: string; page?: string; needs?: string; 
 const EXIT_USAGE = 2;
 /** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
-  "/": { page: "home", what: "Tell a manager what to do, what needs you, what happened", command: "managers list" },
-  "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
-  "/reminders": { what: "Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
-  "/contacts": { what: "Contacts: linked devices with their projects and managers, call a manager, read and post in conversations, invite, rename, block", command: "peers list" },
-  "/telegram": { what: "Telegram: the linked chat, what was sent to it and what came back", command: "telegram send" },
-  "/messages": { what: "Messages: friends' messages that wait for review, forward, redirect, reject or block, message settings and the audit", command: "peers review" },
-  "/remotes": { what: "Remotes: other machines with their dashboard one click away over a managed ssh tunnel, online status, reports to read and ack, add and remove", command: "remotes list" },
+  "/": { page: "home", what: "Home: opens Workspace", command: "managers list" },
+  "/logs": { what: "Activity: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
+  "/reminders": { what: "Schedule, Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
+  "/contacts": { what: "Inbox, Contacts: linked devices with their projects and managers, call a manager, read and post in conversations, invite, rename, block", command: "peers list" },
+  "/telegram": { what: "Inbox, Telegram: the linked chat, what was sent to it and what came back", command: "telegram send" },
+  "/messages": { what: "Inbox, Messages: friends' messages that wait for review, forward, redirect, reject or block, message settings and the audit", command: "peers review" },
+  "/remotes": { what: "Devices, Remotes: other machines with their dashboard one click away over a managed ssh tunnel, online status, reports to read and ack, add and remove", command: "remotes list" },
   "/nodes": { what: "Nodes: other machines that run managers, online status, reports to read and ack, attended or unattended, add and remove", command: "nodes list" },
-  "/jobs": { what: "Jobs: agents on a schedule or in a loop, caps, run history, pause and resume", command: "jobs list" },
+  "/jobs": { what: "Schedule, Jobs: agents on a schedule or in a loop, caps, run history, pause and resume", command: "jobs list" },
   "/jobs/:id": { page: "job", what: "One job: when it runs, what it spent, every run", command: "jobs show", needs: "job id" },
-  "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },
-  "/notes": { what: "Notes: write and find markdown notes with templates, tags, pins, history and a trash", command: "app read notes.list" },
+  "/memory": { what: "Knowledge, Memory: every project with notes, and the global ones", command: "brain list" },
+  "/notes": { what: "Knowledge, Notes: write and find markdown notes with templates, tags, pins, history and a trash", command: "app read notes.list" },
   "/memory/:key": { page: "memory-notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
-  "/analytics": { page: "overview", what: "Totals, cost and activity", command: "usage" },
-  "/projects": { what: "Usage per project, hide and show", command: "app read projects.list" },
-  "/sessions": { what: "Sessions with filters and archive", command: "app read sessions.list" },
+  "/analytics": { page: "overview", what: "Usage, Overview: totals, cost and activity", command: "usage" },
+  "/projects": { what: "Usage, Projects: usage per project, hide and show", command: "app read projects.list" },
+  "/sessions": { what: "Usage, Sessions: sessions with filters and archive", command: "app read sessions.list" },
   "/sessions/:id": { page: "session", what: "One session: requests, agents, prompts", command: "app read sessions.show", needs: "session id" },
   "/roles": { what: "Usage per role and model, tiers", command: "app read roles.usage" },
   "/workspace": { what: "Workspace: a claude.ai-like chat over Claude Code for any project", command: "managers list" },
   "/browser": { what: "Browser: agents' browsers live, take over and hand back, profiles and logins", command: "browser list" },
-  "/managers": { what: "Host managers: start, stop, rename, message", command: "managers list" },
+  "/managers": { what: "Team, Managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
   "/managers/work": { page: "work", what: "Work overview: what every manager on every machine is doing now, its step, debt and closing card", command: "managers list" },
   "/managers/brain/:key": { page: "brain", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
-  "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
+  "/agents": { what: "Team, Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
   "/faces": { what: "Bot faces: the 31 faces an agent can wear; copy a face ref or use one for an agent", command: "agents list" },
   "/whatsnew": { what: "What's new: this build's release notes by version, with search, category chips, Try it links and Mark all as seen", command: "whatsnew" },
-  "/divisions": { what: "Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
+  "/divisions": { what: "Team, Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
   "/divisions/:id": { page: "division", what: "One division: start its manager, its team, project defaults, settings", command: "divisions", needs: "division id" },
-  "/market": { what: "Market: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed"] },
+  "/market": { what: "Hire agents: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
   "/settings": { page: "settings", what: "Settings, General: theme, privacy, prompt storage, empty sessions, version and updates", command: "config list" },
   "/settings/claude-code": { page: "claude", what: "Settings, Claude Code: connection, location, status line, settings.json, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
@@ -58,7 +58,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
   "/settings/access": { page: "settings-access", what: "Settings, Access: paired devices, dashboard address and port, allowed hosts and origins, terminal input", command: "config list" },
   "/settings/service": { page: "settings-service", what: "Settings, Service: the background service that keeps the host and dashboard running", command: "service" },
-  "/machine": { what: "Processes, disk use, cleanup, trash", command: "machine system" },
+  "/machine": { what: "Devices, Machine: processes, disk use, cleanup, trash", command: "machine system" },
 };
 
 /** Every page with what is there, where it is in the sidebar and the command that does the same. */
@@ -83,6 +83,11 @@ export async function linkMap(): Promise<LinkRow[]> {
     };
   });
 }
+
+/** Sidebar names open the page their item starts on; `activity` is the old name of Logs, `policy` of Protection. */
+const ALIASES: Readonly<Record<string, string>> = {
+  team: "managers", inbox: "messages", schedule: "reminders", knowledge: "notes", activity: "logs", usage: "overview", devices: "machine", hire: "market", policy: "protection",
+};
 
 export interface LinkQuery { page?: string; id?: string; tab?: string; project?: string; param?: string }
 const SYNTAX = "Run: claude-manager open --list";
@@ -110,8 +115,8 @@ async function segment(db: Database, page: string, id: string): Promise<string> 
 export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const rows = await linkMap();
   const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "memory-notes" };
-  // `activity` is the old name of Logs, `policy` of Protection.
-  const name = ((q.page ?? "home").replace(/^#?\//, "") || "home").replace(/^activity$/, "logs").replace(/^policy$/, "protection");
+  const given = q.page === undefined ? "workspace" : q.page.replace(/^#?\//, "") || "home";
+  const name = ALIASES[given] ?? given;
   // `open agents coder` reads as `open agent coder`.
   const row = rows.find((r) => r.page === (q.id !== undefined ? (singular[name] ?? name) : name)) ?? rows.find((r) => r.path.slice(1) === name);
   if (!row) throw bad(`no page "${q.page}"`);
