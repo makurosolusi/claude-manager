@@ -4,7 +4,7 @@ import { writeSecretFile } from "./connection.file.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, OneshotError, type OneshotRun } from "./claude.oneshot.ts";
-import { entryEnv } from "./connection.env.ts";
+import { routeEnv } from "../gateway/gateway.env.ts";
 import { CliError } from "../cli.error.ts";
 import { resolveClaudeBin } from "./claude.bin.ts";
 import { readList } from "./connection.store.ts";
@@ -60,7 +60,7 @@ const CLASS_MESSAGE: Record<ConnErrorClass, string> = {
   auth: "The endpoint rejected the token. Check the token and try again.",
   billing: "The endpoint refused the request for billing reasons. Check the account behind this token.",
   rate_limit: "The endpoint answered with a usage limit (429). The token works; try again after its reset time.",
-  not_found: "The endpoint answered, but not like an Anthropic API. Check the base URL (often it should not end in /v1).",
+  not_found: "The endpoint answered, but not like an Anthropic API. Check the base URL (often it should not end in /v1), or set the API type to OpenAI-compatible.",
   server: "The endpoint had a server error (5xx). Try again later.",
   network: "Could not reach the base URL. Check the address and your network.",
   timeout: "No answer in time. Check the base URL and that the endpoint is running.",
@@ -106,7 +106,7 @@ export interface PingOptions { claudeBin?: string; run?: OneshotRun; signal?: Ab
 /** One isolated `claude -p` turn through `entry`; never returns or logs the token. */
 async function ping(entry: ConnEntry, o: PingOptions): Promise<TestResult> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(entryEnv(process.env, entry))) if (v !== undefined) env[k] = v;
+  for (const [k, v] of Object.entries(routeEnv(process.env, entry))) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";
   env[BRAIN_RUN_ENV] = "1";
   const argv = [o.claudeBin ?? resolveClaudeBin().path, "-p", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", String(TEST_BUDGET_USD), "--tools", "", "--setting-sources", ""];

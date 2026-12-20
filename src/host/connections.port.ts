@@ -1,12 +1,13 @@
 import type {
   ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
-import { cloudRouted, entryEnv, stripInherited } from "../claude/connection.env.ts";
+import { cloudRouted, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
 import { healthNow, markFailure, readState, recordResult, setCurrent } from "../claude/connections.state.ts";
+import { routeEnv } from "../gateway/gateway.env.ts";
 
 // What the host needs from the owner's connection list (src/claude/connection*.ts, T1). The registry and the failover
 // controller only see this port, so tests drive them with an in-memory list.
@@ -26,7 +27,7 @@ export interface ConnectionsPort {
   result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date): void;
   /** Makes `id` the sticky current entry (null = none). */
   setCurrent(id: string | null): void;
-  /** The child env for `entry`: routing variables dropped, then its base URL and token (none for a login entry). */
+  /** The child env for `entry`: routing variables dropped, then its base URL and token (none for a login entry); an OpenAI-type entry gets the local gateway. */
   env(base: Env, entry: ConnEntry): Env;
   /** `base` without the credentials inherited from the host's own env (ANTHROPIC_BASE_URL, _AUTH_TOKEN, _API_KEY). */
   bare(base: Env): Env;
@@ -50,7 +51,7 @@ export function fileConnections(): ConnectionsPort {
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
     result: (entry, outcome, now) => recordResult(byId(entry.id) ?? entry, outcome, now),
-    env: entryEnv,
+    env: routeEnv,
     bare: stripInherited,
     cloudRouted,
     settingsEnv: settingsEnvFindings,
