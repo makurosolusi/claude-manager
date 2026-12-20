@@ -285,4 +285,14 @@ describe("the real model", () => {
     expect(html).toContain("gpt-5.5");
     expect(renderToStaticMarkup(<SessionBody session={{ model: "claude-opus-4-5", requested: "claude-opus-4-5", usedPct: null, costUsd: 0 }} />)).not.toContain("Requested");
   });
+
+  test("a bare alias is not a reroute when a model of that family answered", () => {
+    const row = (model: string, requested: string) => renderToStaticMarkup(<SessionBody session={{ model, requested, usedPct: null, costUsd: 0 }} />);
+    expect(row("claude-opus-4-5-20260101", "opus")).not.toContain("Requested");
+    expect(row("claude-sonnet-4-5", "sonnet[1m]")).not.toContain("Requested");
+    expect(row("claude-haiku-4-5", "haiku")).not.toContain("Requested");
+    expect(row("gpt-5.5", "opus")).toContain("Requested");
+    expect(row("deepseek-v4", "sonnet[1m]")).toContain("Requested");
+    expect(row("claude-sonnet-4-5", "opus")).toContain("Requested");
+  });
 });

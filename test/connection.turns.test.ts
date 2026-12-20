@@ -77,6 +77,16 @@ describe("the gateway's facts for a routed entry", () => {
     expect(s.timers).toHaveLength(0);
   });
 
+  test("a failure from before this turn started is not blamed on it", () => {
+    resetFailures();
+    noteFailure({ entryId: "a", at: T0 - 60_000, kind: "stream", status: null, type: "stream_cut" });
+    const s = gwScene();
+    s.t.note("m", tool("Read")); // the turn starts now, after that failure
+    s.t.end("m", noStatus(), routedEntry, false);
+    expect(s.last()).toMatchObject({ error: { class: "unknown", next: "owner" } });
+    expect(s.timers).toHaveLength(0);
+  });
+
   test("a stamped gateway URL that is not the current one is gone: a network cause, resent once", () => {
     resetFailures();
     const s = gwScene("http://127.0.0.1:4000");

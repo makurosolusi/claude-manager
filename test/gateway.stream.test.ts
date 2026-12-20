@@ -237,6 +237,26 @@ describe("translateStream buffered tools", () => {
     expect(bad).toEqual([{ ok: false, kind: "overloaded" }]);
     expect(evs.some((e) => e.event === "content_block_start")).toBe(false);
   });
+
+  test("an onDone that throws still yields a clean stream, and runs once", async () => {
+    let calls = 0;
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      const evs = parse(
+        await new Response(
+          translateStream(sse(tc(0, { id: "a", name: "Read", arguments: "{}" }), "[DONE]"), {
+            model: MODEL, toolNames: new Map(), onDone: () => { calls++; throw new Error("boom"); },
+          }),
+        ).text(),
+      );
+      expect(evs.at(-1)?.event).toBe("message_stop");
+      expect(evs.some((e) => e.event === "error")).toBe(false);
+      expect(calls).toBe(1);
+    } finally {
+      console.warn = warn;
+    }
+  });
 });
 
 const fixtureText = await Bun.file(`${FIXTURES}/text.sse`).text();

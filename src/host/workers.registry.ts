@@ -59,6 +59,7 @@ export class WorkerRegistry {
   private readonly transcriptOf: (agentId: string) => string | null;
   private readonly file: WorkersFileSync;
   private readonly running: RunningFileSync;
+  private readonly carriedIds = new Set<string>(); // tool_use ids of records imported from a previous host
   private readonly beatClosed = new Set<string>(); // agent ids whose beat already says stop
 
   constructor(o: WorkerRegistryOptions) {
@@ -241,6 +242,7 @@ export class WorkerRegistry {
     for (const { view: v, brief: b, noted } of carried.slice(-WORKERS_CARRY_MAX)) {
       if (!canResume(v) || !SAFE_ID.test(v.taskId) || this.lookup(v.taskId)) continue;
       this.recs.set(v.taskId, carriedRec(v, b, this.o.now(), noted));
+      this.carriedIds.add(v.taskId);
     }
     this.closeBeats();
   }
@@ -285,7 +287,7 @@ export class WorkerRegistry {
       status: "running", by: null, startedAt: this.nowIso(), lastTool: null, parent, name: s(input.name, ""), sized: sizeOf(s(input.prompt, "")),
     };
     this.recs.set(t.id, rec);
-    if (!parent) for (const r of this.recs.values()) if (r !== rec && canResume(r) && supersedes(rec, r)) r.resumed = true; // relaunched by hand
+    if (!parent) for (const r of this.recs.values()) if (r !== rec && this.carriedIds.has(r.toolUseId) && canResume(r) && supersedes(rec, r)) r.resumed = true; // a carried one relaunched by hand
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
   }

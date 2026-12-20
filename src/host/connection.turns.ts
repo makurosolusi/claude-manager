@@ -25,8 +25,8 @@ export const TURN_RETRY_DELAY_MS = 15_000;
 export const RETRY_RESULT_MAX_MS = 10 * 60_000;
 /** Stream events kept per running turn for the classifier (newest win). */
 export const TURN_EVENTS_MAX = 200;
-/** How far back a gateway failure still explains a failed turn. */
-export const GATEWAY_FACT_MS = 10 * 60_000;
+/** How far back a gateway failure still explains a failed turn whose start is unknown (a turn counts from its first event). */
+export const GATEWAY_FACT_MS = 2 * 60_000;
 
 /** A resend pending or in flight: the turn uuid it writes (null while it waits), when, and the failure it retries. */
 interface Retry { uuid: string | null; at: string; error: TurnError; cause: string }
@@ -56,6 +56,8 @@ export class TurnResults {
   private readonly events = new Map<string, UiEvent[]>();
   /** Side-effect tools the running turn ran, kept whole: the event window above may have dropped early calls. */
   private readonly effects = new Map<string, Set<string>>();
+  /** When the running turn's first event arrived (ms), per manager: gateway failures before it belong to an earlier turn. */
+  private readonly started = new Map<string, number>();
   private readonly retries = new Map<string, Retry>();
   private readonly timers = new Map<string, unknown>();
 
@@ -71,6 +73,7 @@ export class TurnResults {
    * tool result is kept without its text, so the classifier knows which call the turn really ended on.
    */
   note(id: string, ev: UiEvent): void {
+    if (!this.started.has(id)) this.started.set(id, this.d.now());
     const keep = ev.type === "retry" || (ev.type === "message" && (ev.error || ev.toolUses.length)) || ev.type === "tool_result" || (ev.type === "worker" && ev.toolUses?.length);
     if (!keep) return;
     const tools = sideEffectTools([ev]);
@@ -87,6 +90,8 @@ export class TurnResults {
     const fail = this.fails.get(id);
     const events = this.events.get(id) ?? [];
     const tools = [...(this.effects.get(id) ?? [])];
+    const since = this.started.get(id);
+    this.started.delete(id);
     this.fails.delete(id);
     this.events.delete(id);
     this.effects.delete(id);
@@ -103,7 +108,7 @@ export class TurnResults {
     }
     if (fail) return (this.error(id, fail), false);
     const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
-    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry) };
+    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry, since) };
     const { error, retry, cause } = turnErrorOf(input, this.iso());
     if (entry && (error.class === "server" || error.class === "overloaded")) this.result(entry, { ok: false, errorClass: "server" });
     if (mine) error.retry = { at: pending!.at, outcome: "failed" };
@@ -155,7 +160,7 @@ export class TurnResults {
    * The gateway's own facts for a routed entry's failed turn: its newest recent failure, or `gone` when the chat's stamped
    * gateway URL is not the current one (the host restarted, so that port is dead). Nothing for an entry not routed.
    */
-  private gatewayOf(id: string, entry: ConnEntry | undefined): { gateway?: NonNullable<TurnFailureInput["gateway"]> } {
+  private gatewayOf(id: string, entry: ConnEntry | undefined, since?: number): { gateway?: NonNullable<TurnFailureInput["gateway"]> } {
     if (!entry || !routed(entry)) return {};
     const now = this.d.now();
     const gw = this.d.registry.list().find((m) => m.id === id)?.conn?.gw;
@@ -164,7 +169,7 @@ export class TurnResults {
     } catch (err) {
       this.d.log(`manager ${id}: reading the gateway address failed: ${msg(err)}`);
     }
-    const f = recentFailure(entry.id, GATEWAY_FACT_MS, now);
+    const f = recentFailure(entry.id, since === undefined ? GATEWAY_FACT_MS : Math.max(0, now - since), now);
     return f ? { gateway: { kind: f.kind, status: f.status, type: f.type, at: new Date(f.at).toISOString() } } : {};
   }
 

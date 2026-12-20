@@ -151,6 +151,13 @@ export function modelName(model: string | undefined): string {
   return [FAMILY_LABEL[family], version ? (version[3] ?? `${version[1]}.${version[2]}`) : ""].filter(Boolean).join(" ");
 }
 
+/** True when another model answered; a bare alias ("opus", "sonnet[1m]") is met by any model of that family. */
+export function isRerouted(requested: string, served: string): boolean {
+  const alias = requested.toLowerCase().replace(/\[1m\]$/, "");
+  if (alias === "opus" || alias === "sonnet" || alias === "haiku" || alias === "fable") return modelFamily(served) !== alias;
+  return modelName(served) !== modelName(requested);
+}
+
 /** What the Session card shows. */
 export interface SessionData { model?: string; /** The model asked for; differs from `model` when a backup connection answered. */ requested?: string; usedPct: number | null; costUsd: number }
 
@@ -169,7 +176,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
   const row = "flex min-w-0 items-center justify-between gap-3";
   return (
     <dl className="flex flex-col gap-3 text-sm">
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate" title={s.model && s.requested && modelName(s.model) !== modelName(s.requested) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate" title={s.model && s.requested && isRerouted(s.requested, s.model) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
       {left === null ? (
         <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className="text-muted-foreground" title={MEMORY_TIP}>not reported yet</dd></div>
       ) : (
