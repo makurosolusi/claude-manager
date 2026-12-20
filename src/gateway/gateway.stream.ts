@@ -1,8 +1,8 @@
 import type { AnthropicErrorType, OpenAIStreamChunk, OpenAIUsage } from "./gateway.types.ts";
-import { newId, originalToolName, stopReasonOf, usageOf } from "./gateway.response.ts";
+import { newId, originalToolName, stopReasonOf, toolInputOf, usageOf } from "./gateway.response.ts";
 
 // OpenAI chat/completions SSE -> Anthropic Messages SSE (plan §4 "Streaming"). One content block is open at a time;
-// tool calls are keyed by their OpenAI `index`. Upstream error text is never forwarded.
+// tool calls are buffered per OpenAI `index` and emitted whole at the end (providers interleave their chunks). Upstream error text is never forwarded.
 
 /** Ping interval while the upstream is silent (Anthropic's own streams ping about this often). */
 export const PING_MS = 10_000;
@@ -17,9 +17,11 @@ export interface TranslateStreamOptions {
   toolNames: Map<string, string>;
   /** Ping interval in ms (default `PING_MS`). */
   pingMs?: number;
+  /** Called once when the stream ends: the final usage on success, or the failure kind. */
+  onDone?: (r: { ok: true; usage: OpenAIUsage | null } | { ok: false; kind: "stream" | "overloaded" }) => void;
 }
 
-interface ToolState { id: string; name: string; args: string; block: number | null }
+interface ToolState { id: string; name: string; args: string }
 
 /** Wraps an upstream chat/completions SSE body as an Anthropic SSE body. Cancelling the result cancels `up`. */
 export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStreamOptions): ReadableStream<Uint8Array> {
@@ -31,7 +33,7 @@ export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStre
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
   let nextBlock = 0;
-  let open: { kind: "text" } | { kind: "tool"; index: number } | null = null;
+  let open = false; // a text block is open
   const tools = new Map<number, ToolState>();
   let finish: string | null = null;
   let usage: OpenAIUsage | null = null;
@@ -50,49 +52,51 @@ export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStre
     ctrl.close();
   };
   const closeBlock = (): void => {
-    if (open === null) return;
+    if (!open) return;
     send("content_block_stop", { type: "content_block_stop", index: nextBlock - 1 });
-    open = null;
+    open = false;
   };
   const fail = (type: AnthropicErrorType): void => {
+    tools.clear();
+    if (!done) o.onDone?.({ ok: false, kind: type === "overloaded_error" ? "overloaded" : "stream" });
     send("error", { type: "error", error: { type, message: type === "overloaded_error" ? STREAM_OVERLOADED : STREAM_FAILED } });
     end();
     reader.cancel().catch(() => undefined);
   };
 
   const onText = (text: string): void => {
-    if (open?.kind !== "text") {
-      closeBlock();
+    if (!open) {
       send("content_block_start", { type: "content_block_start", index: nextBlock++, content_block: { type: "text", text: "" } });
-      open = { kind: "text" };
+      open = true;
     }
     send("content_block_delta", { type: "content_block_delta", index: nextBlock - 1, delta: { type: "text_delta", text } });
-  };
-  const argsDelta = (block: number, partial_json: string): void => {
-    send("content_block_delta", { type: "content_block_delta", index: block, delta: { type: "input_json_delta", partial_json } });
   };
   const onTool = (d: NonNullable<NonNullable<OpenAIStreamChunk["choices"]>[number]["delta"]>["tool_calls"]): void => {
     for (const c of d ?? []) {
       const index = c.index ?? 0;
-      const t = tools.get(index) ?? { id: "", name: "", args: "", block: null };
+      const t = tools.get(index) ?? { id: "", name: "", args: "" };
       tools.set(index, t);
       if (c.id) t.id = c.id;
       if (c.function?.name && !t.name) t.name = c.function.name;
-      const args = c.function?.arguments ?? "";
-      if (t.block === null) {
-        t.args += args;
-        if (!t.name) continue; // the name may arrive in a later chunk; the block opens once it is known
-        closeBlock();
-        t.block = nextBlock++;
-        const block = { type: "tool_use", id: t.id || newId("toolu"), name: originalToolName(t.name, o.toolNames), input: {} };
-        send("content_block_start", { type: "content_block_start", index: t.block, content_block: block });
-        open = { kind: "tool", index };
-        if (t.args) argsDelta(t.block, t.args);
-      } else if (args && open?.kind === "tool" && open.index === index) argsDelta(t.block, args);
+      t.args += c.function?.arguments ?? "";
     }
+  };
+  /** Emits each buffered tool call whole, in ascending index; a call without a name is skipped. */
+  const emitTools = (): void => {
+    for (const [, t] of [...tools].sort((x, y) => x[0] - y[0])) {
+      if (!t.name) continue;
+      const block = nextBlock++;
+      const content_block = { type: "tool_use", id: t.id || newId("toolu"), name: originalToolName(t.name, o.toolNames), input: {} };
+      send("content_block_start", { type: "content_block_start", index: block, content_block });
+      const partial_json = JSON.stringify(toolInputOf(t.args));
+      send("content_block_delta", { type: "content_block_delta", index: block, delta: { type: "input_json_delta", partial_json } });
+      send("content_block_stop", { type: "content_block_stop", index: block });
+    }
+    tools.clear();
   };
   const finishMessage = (): void => {
     closeBlock();
+    emitTools();
     const u = usageOf(usage);
     send("message_delta", {
       type: "message_delta",
@@ -100,6 +104,7 @@ export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStre
       usage: { input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_read_input_tokens: u.cache_read_input_tokens },
     });
     send("message_stop", { type: "message_stop" });
+    if (!done) o.onDone?.({ ok: true, usage });
     end();
   };
 

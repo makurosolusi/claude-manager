@@ -181,4 +181,62 @@ describe("translateStream on recorded provider output", () => {
   });
 });
 
+const sse = (...chunks: unknown[]): ReadableStream<Uint8Array> =>
+  new Response(chunks.map((c) => `data: ${typeof c === "string" ? c : JSON.stringify(c)}\n\n`).join("")).body!;
+const tc = (index: number, f: { id?: string; name?: string; arguments?: string }) => ({
+  choices: [{ delta: { tool_calls: [{ index, ...(f.id ? { id: f.id } : {}), function: { name: f.name, arguments: f.arguments } }] } }],
+});
+
+describe("translateStream buffered tools", () => {
+  const input = (evs: Ev[], i: number) =>
+    JSON.parse(evs.filter((e) => e.event === "content_block_delta" && e.data.index === i).map((e) => (e.data.delta as { partial_json: string }).partial_json).join(""));
+
+  test("interleaved parallel tool chunks (0,1,0,1) give complete inputs, one block each", async () => {
+    const evs = await run(
+      sse(
+        tc(0, { id: "a", name: "Read", arguments: '{"path":' }),
+        tc(1, { id: "b", name: "Bash", arguments: '{"cmd":' }),
+        tc(0, { arguments: '"a.ts"}' }),
+        tc(1, { arguments: '"ls"}' }),
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        "[DONE]",
+      ),
+    );
+    const order = evs.filter((e) => e.event.startsWith("content_block_")).map((e) => `${e.event}:${e.data.index}`);
+    expect(order).toEqual([
+      "content_block_start:0", "content_block_delta:0", "content_block_stop:0",
+      "content_block_start:1", "content_block_delta:1", "content_block_stop:1",
+    ]);
+    expect([input(evs, 0), input(evs, 1)]).toEqual([{ path: "a.ts" }, { cmd: "ls" }]);
+  });
+
+  test("invalid arguments become _raw; a nameless call is skipped", async () => {
+    const evs = await run(sse(tc(0, { id: "a", name: "Read", arguments: "{oops" }), tc(1, { arguments: "{}" }), { choices: [{ delta: {}, finish_reason: "tool_calls" }] }, "[DONE]"));
+    expect(evs.filter((e) => e.event === "content_block_start")).toHaveLength(1);
+    expect(input(evs, 0)).toEqual({ _raw: "{oops" });
+  });
+
+  test("onDone: ok with usage once; failure discards buffered tools", async () => {
+    const seen: unknown[] = [];
+    const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+    await new Response(
+      translateStream(sse(tc(0, { id: "a", name: "Read", arguments: "{}" }), { choices: [{ delta: {}, finish_reason: "tool_calls" }], usage }, "[DONE]"), {
+        model: MODEL, toolNames: new Map(), onDone: (r) => seen.push(r),
+      }),
+    ).text();
+    expect(seen).toEqual([{ ok: true, usage }]);
+
+    const bad: unknown[] = [];
+    const evs = parse(
+      await new Response(
+        translateStream(sse(tc(0, { id: "a", name: "Read", arguments: "{}" }), { error: { type: "overloaded_error" } }), {
+          model: MODEL, toolNames: new Map(), onDone: (r) => bad.push(r),
+        }),
+      ).text(),
+    );
+    expect(bad).toEqual([{ ok: false, kind: "overloaded" }]);
+    expect(evs.some((e) => e.event === "content_block_start")).toBe(false);
+  });
+});
+
 const fixtureText = await Bun.file(`${FIXTURES}/text.sse`).text();

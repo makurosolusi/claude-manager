@@ -29,8 +29,8 @@ const LOW_EFFORT_BELOW = 4_000;
 const MEDIUM_EFFORT_BELOW = 16_000;
 /**
  * Most tools sent upstream in one request. OpenAI-type endpoints reject more (a measured proxy answered 400
- * "Request body is not valid for this endpoint" at 129 tools; 128 passed). Claude Code's built-in tools are kept
- * first, then MCP tools (`mcp__` names) in their given order; the rest are left out of that request.
+ * "Request body is not valid for this endpoint" at 129 tools; 128 passed). Over the cap, the forced tool, tools used
+ * in the conversation, built-ins, then MCP tools (`mcp__` names) are kept in that priority; the rest are left out.
  */
 export const MAX_TOOLS = 128;
 const MCP_PREFIX = "mcp__";
@@ -162,18 +162,56 @@ function toolOf(t: AnthropicTool, names: Map<string, string>): OpenAITool {
   return { type: "function", function: fn };
 }
 
+/** Names of tools the conversation already called, newest first. */
+function usedToolNames(messages: AnthropicInMessage[]): string[] {
+  const used: string[] = [];
+  for (const m of [...messages].reverse()) {
+    if (m.role !== "assistant") continue;
+    const blocks = blocksOf(m.content);
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i]!;
+      if (b.type === "tool_use" && !used.includes(b.name)) used.push(b.name);
+    }
+  }
+  return used;
+}
+
 /**
- * The tools to send: built-in tools before MCP tools, capped at `MAX_TOOLS`. A tool forced by `tool_choice` is always
- * kept. Every tool's name is registered in `names` first, so a call to a left-out tool still maps back to its name.
+ * The tools to send, capped at `MAX_TOOLS`. Priority: the tool forced by `tool_choice`, then tools already called in
+ * the conversation (newest first), then built-ins, then MCP tools in their given order. The kept tools keep their
+ * original order, so the same input gives the same bytes. Every tool's name is registered in `names` first, so a call
+ * to a left-out tool still maps back to its name. `dropped` lists the left-out names in the original order.
  */
-function cappedTools(tools: AnthropicTool[], forced: string | undefined, names: Map<string, string>): OpenAITool[] {
+function cappedTools(
+  tools: AnthropicTool[],
+  forced: string | undefined,
+  used: string[],
+  names: Map<string, string>,
+): { tools: OpenAITool[]; dropped: string[] } {
   const all = tools.map((t) => ({ name: t.name, tool: toolOf(t, names) }));
+  if (all.length <= MAX_TOOLS) return { tools: all.map((t) => t.tool), dropped: [] };
   const mcp = (t: { name: string }) => t.name.startsWith(MCP_PREFIX);
-  const ordered = [...all.filter((t) => !mcp(t)), ...all.filter(mcp)];
-  const kept = ordered.slice(0, MAX_TOOLS);
-  const force = kept.some((t) => t.name === forced) ? undefined : ordered.find((t) => t.name === forced);
-  if (force) kept[kept.length - 1] = force;
-  return kept.map((t) => t.tool);
+  const rank = (t: { name: string }): number => (t.name === forced ? 0 : used.includes(t.name) ? 1 : mcp(t) ? 3 : 2);
+  const keep = new Set(
+    all
+      .map((t, i) => ({ t, i, r: rank(t), u: used.indexOf(t.name) }))
+      .sort((a, b) => a.r - b.r || (a.r === 1 ? a.u - b.u : 0) || a.i - b.i)
+      .slice(0, MAX_TOOLS)
+      .map((x) => x.t),
+  );
+  return {
+    tools: all.filter((t) => keep.has(t)).map((t) => t.tool),
+    dropped: all.filter((t) => !keep.has(t)).map((t) => t.name),
+  };
+}
+
+const DROPPED_LISTED = 20;
+
+/** The one-line system note naming the tools left out of this request. */
+function droppedNote(dropped: string[]): string {
+  const shown = dropped.slice(0, DROPPED_LISTED).join(", ");
+  const more = dropped.length > DROPPED_LISTED ? `, … (first ${DROPPED_LISTED})` : "";
+  return `[claude-manager] This connection accepts at most ${MAX_TOOLS} tools; ${dropped.length} were left out: ${shown}${more}. If a task needs one, say so.`;
 }
 
 function toolChoiceOf(c: AnthropicToolChoice, names: Map<string, string>): OpenAIToolChoice {
@@ -193,7 +231,10 @@ function toolChoiceOf(c: AnthropicToolChoice, names: Map<string, string>): OpenA
  * Translates an Anthropic Messages body into a chat/completions body. `toolNames` maps each renamed tool name back
  * to the original (only renamed names are in it), for `fromOpenAI` and `translateStream`.
  */
-export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: OpenAIChatRequest; toolNames: Map<string, string> } {
+export function toOpenAI(
+  body: AnthropicRequest,
+  o: ToOpenAIOptions,
+): { req: OpenAIChatRequest; toolNames: Map<string, string>; dropped: string[] } {
   const toolNames = new Map<string, string>();
   const messages: OpenAIMessage[] = [];
   const system = systemText(body.system);
@@ -206,7 +247,13 @@ export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: Ope
   }
   const req: OpenAIChatRequest = { model: o.model, messages };
   const forced = body.tool_choice?.type === "tool" ? body.tool_choice.name : undefined;
-  const tools = cappedTools((body.tools ?? []).filter(isCustomTool), forced, toolNames);
+  const { tools, dropped } = cappedTools((body.tools ?? []).filter(isCustomTool), forced, usedToolNames(body.messages ?? []), toolNames);
+  if (dropped.length > 0) {
+    const note = droppedNote(dropped);
+    const first = messages[0];
+    if (first?.role === "system" && typeof first.content === "string") first.content = `${first.content}\n\n${note}`;
+    else messages.unshift({ role: "system", content: note });
+  }
   if (tools.length > 0) {
     req.tools = tools;
     if (body.tool_choice) req.tool_choice = toolChoiceOf(body.tool_choice, toolNames);
@@ -225,5 +272,5 @@ export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: Ope
     req.stream = true;
     req.stream_options = { include_usage: true };
   }
-  return { req, toolNames };
+  return { req, toolNames, dropped };
 }

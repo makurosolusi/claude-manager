@@ -199,16 +199,16 @@ describe("toOpenAI tools", () => {
     );
     const names = r.tools!.map((t) => t.function.name);
     for (const n of names) expect(n).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(names[0]).toMatch(/^a_b_[0-9a-f]{8}$/);
-    expect(names[1]).toMatch(/^mcp__server__x+_[0-9a-f]{8}$/);
+    expect(names[1]).toMatch(/^a_b_[0-9a-f]{8}$/);
+    expect(names[0]).toMatch(/^mcp__server__x+_[0-9a-f]{8}$/);
     const call = r.messages[0];
-    expect(call?.role === "assistant" && call.tool_calls?.[0]?.function.name).toBe(names[0]!);
+    expect(call?.role === "assistant" && call.tool_calls?.[0]?.function.name).toBe(names[1]!);
     expect(toolNames.size).toBe(2);
 
     const back = fromOpenAI(
       {
         choices: [
-          { message: { tool_calls: [{ id: "c", function: { name: names[1]!, arguments: "{}" } }] }, finish_reason: "tool_calls" },
+          { message: { tool_calls: [{ id: "c", function: { name: names[0]!, arguments: "{}" } }] }, finish_reason: "tool_calls" },
         ],
       },
       { model: "claude-opus-5-5", toolNames },
@@ -216,7 +216,7 @@ describe("toOpenAI tools", () => {
     expect(back.content[0]).toMatchObject({ type: "tool_use", name: longName });
   });
 
-  test(`at most ${MAX_TOOLS} tools: built-in first, then MCP in order; a left-out tool's call still maps back`, () => {
+  test(`at most ${MAX_TOOLS} tools: built-ins win over MCP, kept tools keep their order; a left-out tool's call still maps back`, () => {
     const mcpTools = Array.from({ length: MAX_TOOLS }, (_, i) => ({ name: `mcp__s__t${i}`, input_schema: {} }));
     const builtins = [{ name: "Read", input_schema: {} }, { name: "Bash", input_schema: {} }];
     const dropped = `mcp__s__${"y".repeat(70)}`;
@@ -225,7 +225,7 @@ describe("toOpenAI tools", () => {
     });
     const names = r.tools!.map((t) => t.function.name);
     expect(names).toHaveLength(MAX_TOOLS);
-    expect(names.slice(0, 4)).toEqual(["Read", "Bash", "mcp__s__t0", "mcp__s__t1"]);
+    expect(names.slice(0, 6)).toEqual(["mcp__s__t0", "mcp__s__t1", "mcp__s__t2", "Read", "Bash", "mcp__s__t3"]);
     expect(names.at(-1)).toBe(`mcp__s__t${MAX_TOOLS - 3}`);
     const safeDropped = [...toolNames].find(([, orig]) => orig === dropped)?.[0];
     expect(safeDropped).toBeDefined();
@@ -234,6 +234,36 @@ describe("toOpenAI tools", () => {
       { model: "claude-opus-5-5", toolNames },
     );
     expect(back.content[0]).toMatchObject({ type: "tool_use", name: dropped });
+  });
+
+  test("a tool used in the conversation is kept past the cap; the note lists the rest; same input, same output", () => {
+    const tools = [
+      ...Array.from({ length: 140 }, (_, i) => ({ name: `mcp__s__t${i}`, input_schema: {} })),
+      { name: "Read", input_schema: {} },
+    ];
+    const messages: AnthropicRequest["messages"] = [
+      { role: "user", content: "go" },
+      { role: "assistant", content: [{ type: "tool_use", id: "u1", name: "mcp__s__t139", input: {} }] },
+    ];
+    const body = req({ system: "be brief", tools, messages });
+    const a = toOpenAI(body, { model: MODEL });
+    const names = a.req.tools!.map((t) => t.function.name);
+    expect(names).toHaveLength(MAX_TOOLS);
+    expect(names).toContain("mcp__s__t139");
+    expect(names).toContain("Read");
+    expect(a.dropped).toHaveLength(141 - MAX_TOOLS);
+    expect(a.dropped).not.toContain("mcp__s__t139");
+    const sys = a.req.messages[0];
+    expect(sys?.role === "system" && sys.content).toBe(
+      `be brief\n\n[claude-manager] This connection accepts at most 128 tools; ${a.dropped.length} were left out: ${a.dropped.join(", ")}. If a task needs one, say so.`,
+    );
+    expect(JSON.stringify(toOpenAI(body, { model: MODEL }).req)).toBe(JSON.stringify(a.req));
+  });
+
+  test("under the cap nothing is dropped and no note is added", () => {
+    const { req: r, dropped } = toOpenAI(req({ tools: [{ name: "Read", input_schema: {} }] }), { model: MODEL });
+    expect(dropped).toEqual([]);
+    expect(r.messages.some((m) => m.role === "system")).toBe(false);
   });
 
   test("a tool forced by tool_choice is kept past the cap", () => {
