@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { daysUntil } from "./connections.pick.ts";
-import { parseBaseUrl, parseToken, tokenReuseProblem } from "./connection.parse.ts";
+import { parseApi, parseBaseUrl, parseModels, parseToken, tokenReuseProblem } from "./connection.parse.ts";
 import type { ConnEntry, ConnList, ConnectionsInput } from "./connections.types.ts";
 
 // Checks the PUT body (the whole list, in order) against the saved list. A token is never echoed in a message.
@@ -41,11 +41,15 @@ function entryOf(v: unknown, n: number, prev: ConnList, taken: Set<string>, nowI
   const base = { id, name, ...(expiresOn ? { expiresOn } : {}) };
   if (v.kind === "login") return { ...base, kind: "login", tokenSetAt: old?.kind === "login" ? old.tokenSetAt : nowIso };
   const baseUrl = parseBaseUrl(v.baseUrl);
-  if (v.token !== undefined) return { ...base, kind: "token", baseUrl, token: parseToken(v.token), tokenSetAt: nowIso };
+  const kept = old?.kind === "token" ? old : undefined;
+  const api = v.api === undefined || v.api === null ? kept?.api ?? "anthropic" : parseApi(v.api);
+  const models = v.models === undefined ? kept?.models : v.models === null ? undefined : parseModels(v.models);
+  const wire = { api, ...(models ? { models } : {}) };
+  if (v.token !== undefined) return { ...base, ...wire, kind: "token", baseUrl, token: parseToken(v.token), tokenSetAt: nowIso };
   if (old?.kind !== "token" || !old.token) throw bad(`${at}.token: enter the token for "${name}"`);
   const problem = tokenReuseProblem(baseUrl, old.baseUrl);
   if (problem) throw bad(`${at}.${problem}`);
-  return { ...base, kind: "token", baseUrl, token: old.token, tokenSetAt: old.tokenSetAt };
+  return { ...base, ...wire, kind: "token", baseUrl, token: old.token, tokenSetAt: old.tokenSetAt };
 }
 
 /** The list to save from a PUT body; 400 with the failing field. At most one login entry; `preferred` must be listed. */

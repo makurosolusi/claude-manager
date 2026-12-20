@@ -19,7 +19,7 @@ export const connectedOf = (r: ConnResult | null): boolean | null =>
 export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date(), duplicateOf: ConnEntryView["duplicateOf"] = null): ConnEntryView {
   return {
     id: e.id, name: e.name, kind: e.kind, baseUrl: e.baseUrl ?? null, fingerprint: e.kind === "token" ? entryFp(e) : null, tokenSetAt: e.tokenSetAt,
-    expiresOn: e.expiresOn ?? null, expiresInDays: e.expiresOn ? daysUntil(e.expiresOn, now) : null, health,
+    expiresOn: e.expiresOn ?? null, api: e.api ?? "anthropic", models: e.models ?? null, expiresInDays: e.expiresOn ? daysUntil(e.expiresOn, now) : null, health,
     connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: "unknown", duplicateOf,
   };
 }

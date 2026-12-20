@@ -7,7 +7,7 @@ import { sameAccountNote } from "../src/web/lib/claude.connection.ts";
 
 // test-only fixtures
 const entry = (id: string, name: string, fingerprint: string | null): ConnEntryView => ({
-  id, name, kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint, tokenSetAt: "2026-12-01T00:00:00Z", expiresOn: null, expiresInDays: null, connected: null, lastOk: null,
+  id, name, kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint, tokenSetAt: "2026-12-01T00:00:00Z", expiresOn: null, api: "anthropic", models: null, expiresInDays: null, connected: null, lastOk: null,
   lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", duplicateOf: null,
 });
 const noop = () => {};

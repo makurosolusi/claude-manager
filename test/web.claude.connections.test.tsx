@@ -12,7 +12,7 @@ import { movedText, switchText } from "../src/web/lib/claude.connection.history.
 const SECRET = "sk-test-SECRET-token-value-1234567890";
 const entry = (o: Partial<ConnEntryView> = {}): ConnEntryView => ({
   id: "a", name: "Proxy A", kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint: "…7890·1a2b3c4d", tokenSetAt: "2026-12-01T00:00:00Z",
-  expiresOn: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", duplicateOf: null, ...o,
+  expiresOn: null, api: "anthropic", models: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", duplicateOf: null, ...o,
 });
 const view = (entries: ConnEntryView[], o: Partial<ConnectionsView> = {}): ConnectionsView => ({
   mode: "auto", preferred: null, setAt: null, source: null, entries, usedByKnown: true, active: entries[0]?.id ?? null, allUnusable: false, expiry: [], etag: "e1", envApiKey: false, settingsEnv: [], ...o,

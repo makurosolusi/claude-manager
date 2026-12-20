@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { backupConnectionText } from "./connection.backup.ts";
+import { apiOf, modelsOf } from "./connection.parse.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import type { ConnEntry, ConnKind, ConnList, ConnListSource } from "./connections.types.ts";
 
@@ -41,6 +42,7 @@ function entryOf(v: unknown, where: string): ConnEntry {
   if (kind === "token" && (!str(v.baseUrl) || !str(v.token))) throw conflict(`${where}: entry ${String(v.id)} needs baseUrl and token`);
   return {
     id: v.id as string, name: v.name as string, kind, ...(kind === "token" ? { baseUrl: v.baseUrl as string, token: v.token as string } : {}),
+    ...(kind === "token" && apiOf(v.api) ? { api: apiOf(v.api) } : {}), ...(kind === "token" && modelsOf(v.models) ? { models: modelsOf(v.models) } : {}),
     ...(str(v.expiresOn) ? { expiresOn: v.expiresOn as string } : {}), tokenSetAt: str(v.tokenSetAt) ?? "",
   };
 }
