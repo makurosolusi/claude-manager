@@ -93,6 +93,11 @@ describe("telegram reply relay (M8)", () => {
     expect(relayText("  short  ")).toBe("short");
   });
 
+  test("machine markers are turned into plain words for the owner", () => {
+    expect(relayText("Selesai [unverified r-a14ba54f]", "id")).toBe("Selesai (belum dicek ulang)");
+    expect(relayText("Done [unverified r-a14ba54f]", "en")).toBe("Done (not double-checked yet)");
+  });
+
   test("a reply over the phone size goes out in parts: the first now, the rest on /more, then nothing", () => {
     const { relay, sent } = setup();
     const para = (c: string) => c.repeat(1000);

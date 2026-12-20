@@ -83,7 +83,7 @@ export interface TrackLine {
 export interface Alert {
   id: string;
   at: number;
-  kind: "verify" | "watch";
+  kind: "verify" | "watch" | "voice";
   agentId?: string;
   /** At most ALERT_TEXT_MAX characters. */
   text: string;

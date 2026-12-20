@@ -1,0 +1,1 @@
+Replies from managers read in plain words: markers like "[unverified r-…]" now show as "not double-checked yet" in the chat and on Telegram, and a manager is nudged when its reply is full of ids or jargon or not in your language.

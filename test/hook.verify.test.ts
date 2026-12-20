@@ -94,6 +94,23 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect((await stop("All done.")).stdout).toBe("");
   });
 
+  test("verify-stop queues one plain-words nudge for a machine-heavy or wrong-language reply, never blocks, and stays quiet for a plain one", async () => {
+    e = hookEnv();
+    writeTranscript(parent(), [{ brief: "Tolong rapikan halaman Aktivitas, yang di HP masih terpotong dan belum bisa dipakai." }, { text: "siap" }], "claude-opus-5-5");
+    const stop = (reply: string) => run("verify-stop", { session_id: SESSION, transcript_path: parent(), cwd: e.project, hook_event_name: "Stop", last_assistant_message: reply, background_tasks: [] });
+    const queued = () => inApp(() => drainAlerts(HOST));
+    expect((await stop("Perbaikan halaman Aktivitas sudah selesai dan baris pengingat tidak terpotong lagi di HP.")).stdout).toBe("");
+    expect(queued()).toEqual([]);
+    const heavy = await stop("- Merged worktree QC9 fixes (sha 916c1983) · Phase 2B next · r-a14ba54f verified · targeted tests 119 pass");
+    expect(heavy).toMatchObject({ stdout: "", code: 0 });
+    const [nudge, ...more] = queued();
+    expect(nudge).toContain("Plain-words check");
+    expect(more).toEqual([]);
+    const drift = await stop("Still working on the Activity page. The source filter is done and now I am checking the reminder rows on the phone, then I will tell you when it is ready.");
+    expect(drift.stdout).toBe("");
+    expect(queued().join("\n")).toContain("not in the owner's language");
+  });
+
   test("only a manager's workers are checked: a plain session gets no block, record or file; a terminal install with --main does", async () => {
     e = hookEnv();
     worker("abab1212cd", [{ brief: "x" }]);

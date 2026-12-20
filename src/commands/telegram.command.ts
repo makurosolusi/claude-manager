@@ -50,7 +50,7 @@ export async function runTelegram(args: string[], d: TelegramCommandDeps = {}): 
   if (verb === "send") {
     if (!v.text?.trim() || path) throw new CliError(`telegram send: give the text as --text "<text>"\n${USAGE}`);
     const r = (await call({ verb: "telegram.send", args: { managerId, text: v.text, cwd: d.cwd ?? process.cwd() } })) as SendResult;
-    out(v.json ? JSON.stringify(r) : sendAnswer(r));
+    out(v.json ? JSON.stringify(r) : sendAnswer(r, v.text));
     return 0;
   }
   if (!path || extra.length) throw new CliError(`telegram ${verb}: give one ${verb === "video" ? "video" : "image"} path\n${USAGE}`);
