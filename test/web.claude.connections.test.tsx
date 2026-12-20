@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
-import { applyDetect, ConnectionFormDialog, wireOf } from "../src/web/components/claude.connections.form.tsx";
+import { applyDetect, ConnectionFormDialog, retype, wireOf } from "../src/web/components/claude.connections.form.tsx";
 import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
 import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
@@ -188,6 +188,18 @@ describe("form dialog and banners", () => {
     const a = { api: "anthropic" as const, baseUrl: "https://z.example.test/api/anthropic", models: ["glm-5"], suggested: {}, message: "ok" };
     expect(applyDetect(a, { api: "anthropic", models: {} })).toEqual({ api: "anthropic", baseUrl: a.baseUrl, models: {} });
     expect(applyDetect(a, { api: "anthropic", models: { opus: "glm-5" } }).models).toEqual({ opus: "glm-5" });
+  });
+
+  test("changing the API type drops the picks; only that type's detected names come back, so GPT names never reach an Anthropic save", () => {
+    const o = { api: "openai" as const, baseUrl: "https://p.example.test/v1", models: ["gpt-5.5", "gpt-5.4-mini"], suggested: { opus: "gpt-5.5", haiku: "gpt-5.4-mini" }, message: "ok" };
+    const toA = retype("anthropic", o);
+    expect(toA).toEqual({ models: {}, options: [] });
+    expect(wireOf("anthropic", toA.models)).toEqual({ api: "anthropic", models: null });
+    expect(retype("openai", o)).toEqual({ models: o.suggested, options: o.models });
+    expect(retype("openai", null)).toEqual({ models: {}, options: [] });
+    const a = { ...o, api: "anthropic" as const, models: ["glm-5"], suggested: {} };
+    expect(retype("anthropic", a)).toEqual({ models: {}, options: ["glm-5"] });
+    expect(retype("openai", a)).toEqual({ models: {}, options: [] });
   });
 
   test("the row shows an OpenAI badge for openai only and the tier map whenever one is saved", () => {

@@ -24,6 +24,11 @@ export function applyDetect(r: DetectResult, now: { api: ConnApi; models: TierMo
   return { api, baseUrl: r.api ? r.baseUrl : null, models: { ...r.suggested, ...now.models } };
 }
 
+/** The model picks and options after the owner sets the API type: none kept, only what detection found for that type (Anthropic suggests none), so another type's names are never sent by accident. */
+export function retype(api: ConnApi, detected: DetectResult | null): { models: TierModels; options: string[] } {
+  return detected?.api === api ? { models: { ...detected.suggested }, options: detected.models } : { models: {}, options: [] };
+}
+
 /** The `api` and `models` of the save: only the tiers filled in (none: null clears the map, so an Anthropic type connects directly). */
 export function wireOf(api: ConnApi, models: TierModels): { api: ConnApi; models: TierModels | null } {
   const picked = Object.fromEntries(Object.entries(models).filter(([, m]) => m)) as TierModels;
@@ -43,10 +48,11 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
   const [note, setNote] = useState("");
   const chosen = useRef({ api, models }); // saved or hand-picked values: detection fills only the tiers missing here
   const probed = useRef("");
+  const detected = useRef<DetectResult | null>(null);
   useEffect(() => {
     if (!open) return;
     setName(entry?.name ?? ""); setKind(entry?.kind ?? "token"); setBaseUrl(entry?.baseUrl ?? ""); setToken(""); setExpiresOn(entry?.expiresOn ?? "");
-    setApi(entry?.api ?? "anthropic"); setModels(entry?.models ?? {}); setFound([]); setNote(""); probed.current = "";
+    setApi(entry?.api ?? "anthropic"); setModels(entry?.models ?? {}); setFound([]); setNote(""); probed.current = ""; detected.current = null;
     chosen.current = { api: entry?.api ?? "anthropic", models: entry?.models ?? {} };
   }, [open, entry]);
   const isToken = kind === "token";
@@ -64,6 +70,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
         .then((r) => {
           if (stale) return;
           const next = applyDetect(r, chosen.current);
+          detected.current = r;
           setApi(next.api); setModels(next.models); setFound(r.models); setNote(r.message);
           if (next.baseUrl) { setBaseUrl(next.baseUrl); probed.current = `${next.baseUrl}|${token}`; }
         })
@@ -105,7 +112,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} className={field} />
               </label>
               <label className="flex flex-col gap-1 text-sm"><span className="font-medium">API type</span>
-                <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; chosen.current = { ...chosen.current, api: v }; setApi(v); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
+                <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; const t = retype(v, detected.current); chosen.current = { api: v, models: {} }; setApi(v); setModels(t.models); setFound(t.options); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
                   {(Object.keys(API_TEXT) as ConnApi[]).map((k) => <option key={k} value={k}>{API_TEXT[k]}</option>)}
                 </select>
               </label>

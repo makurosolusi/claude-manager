@@ -78,8 +78,19 @@ describe("failover through the gateway", () => {
     expect(up.auths).not.toContain(gateway().secret);
     expect(JSON.stringify([logs, reg.list()])).not.toContain(TOKENS.b);
 
-    port.entries = port.entries.map((e) => (e.id === "b" ? { ...e, api: "anthropic", models: undefined } : e)); // the owner switches B's API type (no map: direct, off the gateway)
+    expect(rec().conn).toMatchObject({ routed: true });
+    const setB = (o: Partial<ConnEntry>) => (port.entries = port.entries.map((e) => (e.id === "b" ? { ...e, ...o } : e)));
+    setB({ api: "anthropic" }); // the owner switches B's API type, keeping the map: still routed, but restarted onto the real type
     expect(reg.connStale(rec())).toBe(true);
+    expect(await reg.applyConnections()).toEqual({ restarted: 1, pending: 0 });
+    expect(rec().conn).toMatchObject({ id: "b", routed: true });
+    expect(rec().conn!.api).toBeUndefined(); // a mapped Anthropic entry is not labelled "openai"
+    expect(reg.connStale(rec())).toBe(false);
+    setB({ models: undefined }); // no map: direct, off the gateway
+    expect(reg.connStale(rec())).toBe(true);
+    expect(reg.connStale({ ...rec(), conn: { ...rec().conn!, routed: false } })).toBe(false);
+    setB({ models: MODELS }); // a map again: a direct child must move onto the gateway
+    expect(reg.connStale({ ...rec(), conn: { ...rec().conn!, routed: false } })).toBe(true);
   });
 
   test("a 429 with retry-after reaches failover as rate_limit: the entry is exhausted until then", async () => {
