@@ -8,9 +8,12 @@ import { findEntry } from "../claude/connections.use.ts";
 import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
 import { announce, reportTextOnNode } from "./connection.announce.ts";
+import { entryFacts, fileCapsStore, type CapsStore } from "./connection.caps.ts";
+import { refreshCaps } from "./connection.caps.probe.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
 import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
 import { fileAlertStore, OutageAlerts, outageAnnouncer, type AlertStore } from "./outage.alert.ts";
+import { fileWatchStore, modelsTick } from "./connection.models.watch.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
@@ -66,7 +69,7 @@ type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnection
  * one history line ("back-to-primary" when the pick is the top entry again, else "owner-pick", or "switch" for an
  * automatic `cause`) naming the sessions that moved, and a notification. 404 unknown entry, 409 a rejected one.
  */
-export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void; cause?: ConnSwitchCause }) {
+export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void; cause?: ConnSwitchCause; announce?: (ev: ConnSwitchEvent) => void }) {
   const now = o.now ?? new Date();
   const list = port.list();
   const to = findEntry(list, idOrName);
@@ -83,7 +86,7 @@ export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idO
   const cause = o.cause ?? "owner";
   const kind = back ? "back-to-primary" : cause === "owner" ? "owner-pick" : "switch";
   const event: ConnSwitchEvent = { at: now.toISOString(), host: hostLabel(), from: from ? ref(from) : null, to: ref(to), cause, managers: moved, workers: 0, kind };
-  announce(event, { notify: o.notify, log: o.log, history: o.history ?? appendHistory });
+  (o.announce ?? ((ev) => announce(ev, { notify: o.notify, log: o.log, history: o.history ?? appendHistory })))(event);
   return { event, ...applied };
 }
 
@@ -117,6 +120,8 @@ export function wireConnections(reg: ManagerRegistry, o: {
   notify: (title: string) => void; log: (line: string) => void; port?: ConnectionsPort; reminded?: RemindedStore; env?: Env;
   /** test-only: the real call through an entry (default probeConnection) and the outage alert state (default the host file). */
   probe?: RecheckDeps["probe"]; alertStore?: AlertStore;
+  /** test-only: the vision caps store (default the host file). */
+  capsStore?: CapsStore;
   /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
   telegram?: (title: string, body: string) => unknown;
 }): ConnectionWiring {
@@ -124,14 +129,28 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
+  (reg as unknown as { useCapsStore?: (s: CapsStore) => void }).useCapsStore?.(o.capsStore ?? fileCapsStore());
+  const capsStore = o.capsStore ?? fileCapsStore();
+  const visionReg = reg as unknown as { visionAvoid?: (id: string) => string[] };
   const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => probeConnection(e, { signal })); // token or login, outside the Test cooldown
   // One all-out alert and one "kembali normal" (6 h dedupe); Telegram goes through `o.telegram`.
   const until = () => {
     const at = port.pick(new Date()).waitUntil;
     return at ? Date.parse(at) : null;
   };
-  const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
-  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }) });
+  // The plain switch sentence: the entry's headline (opus) model and its vision cap; the top entry's exhausted-until.
+  const facts = (entryId: string) => {
+    const e = port.list().entries.find((x) => x.id === entryId);
+    return e ? entryFacts(e, port.fp(e), capsStore.load()) : undefined;
+  };
+  const topUntil = () => {
+    const top = tryOrder(port.list())[0];
+    if (!top) return null;
+    const h = port.health(top, new Date());
+    return h.status === "exhausted" && h.until ? Date.parse(h.until) : null;
+  };
+  const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
+  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
   failover.boot(); // chats a previous host run stopped for a switch
   const later = (what: string, p: Promise<unknown>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
@@ -142,10 +161,13 @@ export function wireConnections(reg: ManagerRegistry, o: {
     }
   };
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
-  // above the current one (Claude back after a failover) takes every chat back after its turn.
+  // above the current one (Claude back after a failover) takes every chat back after its turn, told through the outage
+  // alerts' "move" path (the plain "Kembali ke Claude." on Telegram), never a second raw notification.
+  const announceReturn = outageAnnouncer(alerts, { notify: o.notify, log: o.log });
   const onOk = (entry: ConnEntry) => {
     failover.release(false);
-    later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log }));
+    later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log, announce: announceReturn }));
+    later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
   const recheck = new ConnectionRecheck({ port, probe, onOk, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
   return {
@@ -154,6 +176,15 @@ export function wireConnections(reg: ManagerRegistry, o: {
     expiryTick: () => {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
+      const modelsSend = (line: string) => {
+        o.notify(line);
+        try {
+          if (o.telegram?.("Claude connections: model watch", line) === "refused") o.log("connections: model watch Telegram refused");
+        } catch (err) {
+          o.log(`connections: model watch Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      };
+      later("the model watch", modelsTick(port, fileWatchStore(hostDir()), modelsSend, Date.now()));
     },
     dispose: () => (failover.dispose(), recheck.dispose()),
     handlers: {
@@ -173,6 +204,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
         if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
+        if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
         return { recorded: true as const };
       },
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),

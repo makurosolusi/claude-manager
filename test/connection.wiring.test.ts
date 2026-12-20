@@ -93,7 +93,7 @@ describe("back to the top entry after a failover", () => {
     expect(applied).toEqual(["b", "a"]); // the save's own apply, then the hot swap back
     const last = readHistory(1)[0]!;
     expect([last.kind, last.from?.id, last.to?.id, last.cause, last.managers]).toEqual(["back-to-primary", "b", "a", "429", ["m1", "m2"]]);
-    expect(notes).toContain("Claude connection back to A fp-AA (from B fp-BB)");
+    expect(notes).toContain("Kembali ke A."); // told through the outage alerts' move path, not a second raw line
     w.dispose();
   });
 

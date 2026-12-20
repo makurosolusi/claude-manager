@@ -44,6 +44,14 @@ test("tierOf and mapModel", () => {
   expect(mapModel("claude-via-", map)).toBe("claude-via-");
 });
 
+test("dash versions compare as major.minor: claude-opus-4-5 is newer than claude-opus-4-1", () => {
+  expect(suggestModels(["claude-opus-4-1", "claude-opus-4-5"]).opus).toBe("claude-opus-4-5");
+  expect(suggestModels(["claude-opus-4-5", "claude-opus-4-1"]).opus).toBe("claude-opus-4-5");
+  expect(suggestModels(["claude-opus-4-1", "claude-opus-4-10", "claude-opus-4-5"]).opus).toBe("claude-opus-4-10");
+  expect(suggestModels(["claude-sonnet-4-5", "claude-opus-4-1"]).opus).toBe("claude-sonnet-4-5"); // 4.5 over 4.1, the tier word does not matter
+  expect(suggestModels(["claude-opus-4-1", "claude-opus-5"]).opus).toBe("claude-opus-5"); // 5.0 over 4.1
+});
+
 test("model lists: the OpenAI shape needs object list; the Anthropic one takes {data: [{id}]} at {root}/v1/models", async () => {
   const urls: string[] = [];
   const reply = (body: unknown, status = 200) => (async (u: string | URL | Request) => (urls.push(String(u)), Response.json(body, { status }))) as typeof fetch;

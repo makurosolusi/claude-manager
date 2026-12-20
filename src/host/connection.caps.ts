@@ -1,0 +1,88 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { assertTestWriteSafe } from "../app.paths.ts";
+import type { ConnEntry, Fingerprint } from "../claude/connections.types.ts";
+import type { Tier } from "../gateway/gateway.models.ts";
+import type { ConnectionsPort } from "./connections.port.ts";
+import { hostDir } from "./host.paths.ts";
+
+// What each entry and tier can do with images (plan §12.3). Kept in `<hostDir>/connection.caps.json`, keyed on the
+// entry id, fingerprint, chat tier and mapped model, so a new token or a changed model map is a new key and the cap
+// resets by itself. `vision: false` means the provider replaces images (e.g. DeepSeek's opus-tier model); `true` means
+// it reads them; `null` is unknown (a probe that could not decide) and counts as capable, so nothing is wrongly avoided.
+
+/** One stored answer: vision `false` (no images), `true` (images), or `null` (unknown yet, retried later). */
+export interface CapRecord { vision: boolean | null; at: number }
+export interface CapsState { version: 1; caps: Record<string, CapRecord> }
+export interface CapsStore { load(): CapsState; save(s: CapsState): void }
+
+/** The store file `<hostDir>/connection.caps.json`; a missing file is empty, a bad one throws with its path. */
+export function fileCapsStore(path: string = join(hostDir(), "connection.caps.json")): CapsStore {
+  return {
+    load() {
+      let text: string;
+      try {
+        text = readFileSync(path, "utf8");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, caps: {} };
+        throw new Error(`read connection caps ${path}: ${(err as Error).message}`, { cause: err });
+      }
+      try {
+        const j = JSON.parse(text) as Partial<CapsState>;
+        return { version: 1, caps: j.caps && typeof j.caps === "object" ? j.caps : {} };
+      } catch (err) {
+        throw new Error(`parse connection caps ${path}: ${(err as Error).message}`, { cause: err });
+      }
+    },
+    save(s) {
+      assertTestWriteSafe(path);
+      mkdirSync(dirname(path), { recursive: true });
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(s), { mode: 0o600 });
+      renameSync(tmp, path);
+    },
+  };
+}
+
+export const capKey = (entry: ConnEntry, fp: Fingerprint | null, tier: Tier, model: string | null): string =>
+  `${entry.id}|${fp ?? ""}|${tier}|${model ?? ""}`;
+
+/** The provider model a mapped entry answers a `tier` request with; null when the entry has no map (direct route). */
+export const mappedModel = (entry: ConnEntry, tier: Tier): string | null => entry.models?.[tier] ?? null;
+
+/** Static rule, no call: login entries and the api.anthropic.com host are vision-capable; null when it can't say. */
+export function staticVision(entry: ConnEntry): boolean | null {
+  if (entry.kind === "login") return true;
+  if (!entry.baseUrl) return null;
+  try {
+    return new URL(entry.baseUrl).host === "api.anthropic.com" ? true : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The cap for (entry, tier): the stored answer, else the static rule, else null (unknown, counts as capable). */
+export function visionFor(state: CapsState, entry: ConnEntry, fp: Fingerprint | null, tier: Tier): boolean | null {
+  const stored = state.caps[capKey(entry, fp, tier, mappedModel(entry, tier))]?.vision;
+  if (stored !== undefined) return stored;
+  return staticVision(entry);
+}
+
+/**
+ * Entry ids whose `tier` cannot read images, or undefined when nothing is avoided. Nothing is avoided unless some other
+ * usable entry is not `false`: when every usable entry lacks vision there is no point avoiding (the notice says so instead).
+ */
+export function avoidWithoutVision(port: ConnectionsPort, state: CapsState, tier: Tier, now: Date): string[] | undefined {
+  const entries = port.list().entries;
+  const noVision = entries.filter((e) => visionFor(state, e, port.fp(e), tier) === false).map((e) => e.id);
+  if (!noVision.length) return undefined;
+  const someoneElse = entries.some((e) => !noVision.includes(e.id) && port.health(e, now).status === "ok");
+  return someoneElse ? noVision : undefined;
+}
+
+/** The facts for a move notice (the entry's headline opus model and its vision cap); unknown vision is left out. */
+export function entryFacts(entry: ConnEntry, fp: Fingerprint | null, state: CapsState): { model?: string; vision?: boolean } {
+  const model = mappedModel(entry, "opus");
+  const vision = visionFor(state, entry, fp, "opus");
+  return { ...(model ? { model } : {}), ...(vision === null ? {} : { vision }) };
+}

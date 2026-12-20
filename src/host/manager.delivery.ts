@@ -59,7 +59,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const withNote = !!rec.note && rec.note !== text;
       const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
       if (!turn) return;
-      const live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
+      if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
+      let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
+      // The child was already running on a connection that can't read images while another can: restart on that one.
+      if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
       // The note's unread turns had images: they go first, as they came before this turn.
       const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
       delete rec.note;
