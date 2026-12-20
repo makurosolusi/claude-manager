@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import { entryEnv } from "../src/claude/connection.env.ts";
 import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
 import { routeEnv } from "../src/gateway/gateway.env.ts";
+import { recentFailure, resetFailures } from "../src/gateway/gateway.failures.ts";
+import { limitsPath } from "../src/gateway/gateway.limits.ts";
 import { gateway, resetGateway } from "../src/gateway/gateway.server.ts";
 import { MODELS_TIMEOUT_MS } from "../src/gateway/gateway.upstream.ts";
 
@@ -11,6 +14,7 @@ const TOKEN = "sk-openai-real-key-1111"; // test-only
 const stops: (() => void)[] = [];
 afterEach(() => {
   resetGateway();
+  rmSync(limitsPath(), { force: true }); // limits are learned on disk: each test starts unlearned
   for (const s of stops.splice(0)) s();
 });
 
@@ -349,5 +353,47 @@ describe("routeEnv", () => {
     expect(env.ANTHROPIC_AUTH_TOKEN).toBe(g.secret);
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(JSON.stringify(env)).not.toContain(TOKEN);
+  });
+});
+
+describe("learned size limit", () => {
+  const big = (n: number) => ask({ messages: [{ role: "user", content: "x".repeat(n) }] });
+  const over = (limit: number, prompt = 10) => (body: Record<string, unknown>) =>
+    JSON.stringify(body).length > limit
+      ? new Response(JSON.stringify({ error: { message: "too large" } }), { status: 413 })
+      : Response.json({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: prompt, completion_tokens: 1 } });
+
+  test("a 413 is learned: the next big request is refused early as prompt too long, with no upstream hit", async () => {
+    resetFailures();
+    const w = world(over(30_000));
+    const first = await w.call(big(40_000));
+    expect(first.status).toBe(400);
+    expect(JSON.stringify(await first.json())).toContain("prompt is too long");
+    expect(w.seen.length).toBe(1);
+    expect(recentFailure("o1", 60_000)).toMatchObject({ kind: "status", status: 413 });
+    const again = await w.call(big(40_000));
+    expect(again.status).toBe(400);
+    expect(JSON.stringify(await again.json())).toContain("prompt is too long");
+    expect(w.seen.length).toBe(1);
+    expect((await w.call(big(4_000))).status).toBe(200); // smaller still goes through
+    expect(w.seen.length).toBe(2);
+    expect(routeEnv({}, w.list.entries[0]!).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("100000");
+  });
+
+  test("a success bigger than the fail point raises the limit", async () => {
+    const w = world(over(30_000, 50_000)); // the provider reports far more tokens than the estimate
+    expect((await w.call(big(40_000))).status).toBe(400);
+    expect((await w.call(big(40_000))).status).toBe(400);
+    expect(w.seen.length).toBe(1);
+    expect((await w.call(big(4_000))).status).toBe(200); // 50000 real tokens >= the fail point: cleared
+    expect((await w.call(big(29_000))).status).toBe(200);
+    expect(w.seen.length).toBe(3);
+  });
+
+  test("a network failure is remembered for the turn's cause", async () => {
+    resetFailures();
+    const w = world(() => chat("x"), { baseUrl: "http://127.0.0.1:9/v1" });
+    expect((await w.call(ask())).status).toBe(502);
+    expect(recentFailure("o1", 60_000)).toMatchObject({ kind: "network", status: null });
   });
 });

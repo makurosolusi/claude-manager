@@ -1,0 +1,93 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { compactWindow, learnFail, learnOk, MIN_WINDOW, readLimits, tooBig, writeLimits, type LimitsState } from "../src/gateway/gateway.limits.ts";
+
+const H = 3_600_000;
+const empty = (): LimitsState => ({ version: 1, limits: {} });
+
+describe("learnOk / learnFail", () => {
+  test("ok keeps the largest prompt and averages the real/estimated ratio", () => {
+    const s = empty();
+    expect(learnOk(s, "k", 1000, 1500, 1)).toBe(true);
+    expect(s.limits.k).toMatchObject({ okTokens: 1500, ratio: 1.5, failTokens: null });
+    learnOk(s, "k", 1000, 1000, 2);
+    expect(s.limits.k!.okTokens).toBe(1500);
+    expect(s.limits.k!.ratio).toBeCloseTo(1.35, 5);
+  });
+
+  test("fail records the smallest real size (estimate times ratio); a bigger success clears it", () => {
+    const s = empty();
+    learnOk(s, "k", 100, 200, 1); // ratio 2
+    learnFail(s, "k", 5000, 2);
+    expect(s.limits.k!.failTokens).toBe(10000);
+    learnFail(s, "k", 9000, 3);
+    expect(s.limits.k!.failTokens).toBe(10000);
+    learnFail(s, "k", 4000, 4);
+    expect(s.limits.k!.failTokens).toBe(8000);
+    learnOk(s, "k", 5000, 8000, 5);
+    expect(s.limits.k!.failTokens).toBeNull();
+  });
+
+  test("nonsense numbers change nothing", () => {
+    const s = empty();
+    expect(learnOk(s, "k", 0, 10, 1)).toBe(false);
+    expect(learnOk(s, "k", 10, NaN, 1)).toBe(false);
+    expect(learnFail(s, "k", 0, 1)).toBe(false);
+    expect(s.limits).toEqual({});
+  });
+});
+
+describe("compactWindow", () => {
+  test("85% of the smallest recent fail point of the entry, never below the floor", () => {
+    const s = empty();
+    learnFail(s, "o1|fp|a", 180_000, 1);
+    learnFail(s, "o1|fp|b", 240_000, 1);
+    learnFail(s, "o2|fp|a", 120_000, 1);
+    expect(compactWindow(s, "o1", "fp", 2)).toBe(153_000);
+    learnFail(s, "o3|fp|a", 50_000, 1);
+    expect(compactWindow(s, "o3", "fp", 2)).toBe(MIN_WINDOW);
+  });
+
+  test("null with no fail, another token, or a fail older than 7 days", () => {
+    const s = empty();
+    learnOk(s, "o1|fp|a", 10, 10, 1);
+    expect(compactWindow(s, "o1", "fp", 2)).toBeNull();
+    learnFail(s, "o1|fp|a", 180_000, 0);
+    expect(compactWindow(s, "o1", "other", 1)).toBeNull();
+    expect(compactWindow(s, "o1", "fp", 7 * 24 * H - 1)).toBe(153_000);
+    expect(compactWindow(s, "o1", "fp", 7 * 24 * H)).toBeNull();
+  });
+});
+
+describe("tooBig", () => {
+  test("only at or over the fail point, and only for 24 h", () => {
+    const s = empty();
+    learnOk(s, "k", 100, 150, 0); // ratio 1.5
+    learnFail(s, "k", 1000, 0); // fail at 1500
+    const r = s.limits.k;
+    expect(tooBig(r, 999, 1)).toBe(false);
+    expect(tooBig(r, 1000, 1)).toBe(true);
+    expect(tooBig(r, 2000, 24 * H - 1)).toBe(true);
+    expect(tooBig(r, 2000, 24 * H)).toBe(false);
+    expect(tooBig(undefined, 2000, 1)).toBe(false);
+    expect(tooBig({ okTokens: 5, failTokens: null, ratio: null, at: 0 }, 2000, 1)).toBe(false);
+  });
+});
+
+describe("file", () => {
+  test("round-trips; a missing or corrupt file reads as empty", () => {
+    const dir = mkdtempSync(join(tmpdir(), "limits-"));
+    const path = join(dir, "connection.limits.json");
+    expect(readLimits(path)).toEqual(empty());
+    const s = empty();
+    learnFail(s, "k", 100, 1);
+    writeLimits(s, path);
+    expect(readLimits(path)).toEqual(s);
+    writeFileSync(path, "{ not json");
+    expect(readLimits(path)).toEqual(empty());
+    writeFileSync(path, JSON.stringify({ limits: [1] }));
+    expect(readLimits(path)).toEqual(empty());
+  });
+});

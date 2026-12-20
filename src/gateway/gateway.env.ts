@@ -1,5 +1,7 @@
 import { entryEnv } from "../claude/connection.env.ts";
 import type { ConnEntry } from "../claude/connections.types.ts";
+import { entryFp } from "../claude/connection.fingerprint.ts";
+import { compactWindow, readLimits } from "./gateway.limits.ts";
 import { gateway, routed } from "./gateway.server.ts";
 
 // The child env for one list entry on every spawn path (host, dashboard, CLI). An entry that connects directly (Anthropic
@@ -16,5 +18,10 @@ export function routeEnv(env: Env, e: ConnEntry): Env {
   const g = gateway();
   out.ANTHROPIC_BASE_URL = g.url(e.id);
   out.ANTHROPIC_AUTH_TOKEN = g.secret;
+  // Compact before the provider's learned size limit; the owner's own value always wins.
+  if (!env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) {
+    const w = compactWindow(readLimits(), e.id, entryFp(e), Date.now());
+    if (w !== null) out.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(w);
+  }
   return out;
 }

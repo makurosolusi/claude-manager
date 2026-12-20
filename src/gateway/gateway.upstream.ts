@@ -2,7 +2,10 @@ import type { ConnEntry, TierModels } from "../claude/connections.types.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { fetchModelIds, mapModel, modelsPrefixes, suggestModels } from "./gateway.models.ts";
 import { toOpenAI } from "./gateway.request.ts";
-import { anthropicError, fromOpenAI, NETWORK_FAILURE, type UpstreamError } from "./gateway.response.ts";
+import { noteFailure } from "./gateway.failures.ts";
+import { countTokens } from "./gateway.local.ts";
+import { learnFail, learnOk, limitKey, readLimits, tooBig, writeLimits, type LimitsState } from "./gateway.limits.ts";
+import { anthropicError, contextExceeded, fromOpenAI, NETWORK_FAILURE, promptTooLong, type UpstreamError } from "./gateway.response.ts";
 import { translateStream } from "./gateway.stream.ts";
 import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./gateway.types.ts";
 
@@ -20,9 +23,11 @@ export interface UpstreamMemory {
   noReasoning: Set<string>;
   suggested: Map<string, TierModels>;
   modelsFailedUntil: Map<string, number>;
+  /** Route + dropped-tool set already logged, so a long chat logs each cut once. */
+  droppedLogged: Set<string>;
 }
 
-export const newMemory = (): UpstreamMemory => ({ legacy: new Set(), noReasoning: new Set(), suggested: new Map(), modelsFailedUntil: new Map() });
+export const newMemory = (): UpstreamMemory => ({ legacy: new Set(), noReasoning: new Set(), suggested: new Map(), modelsFailedUntil: new Map(), droppedLogged: new Set() });
 
 /** A failed `/models` lookup is not repeated for this long, so every request does not wait on it. */
 export const MODELS_RETRY_MS = 60_000;
@@ -69,11 +74,6 @@ function post(e: ConnEntry, req: OpenAIChatRequest, f: typeof fetch, signal: Abo
   });
 }
 
-function errorResponse(status: number, upstream: UpstreamError | null, retryAfter?: string | null): Response {
-  const a = anthropicError(status, upstream, retryAfter);
-  return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });
-}
-
 /** The `error.code` / `error.type` / `error.message` of an upstream error body, as strings; null when it has none. */
 function errorFields(text: string): UpstreamError | null {
   try {
@@ -97,15 +97,41 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
   const requested = typeof body.model === "string" ? body.model : "";
   let res: Response;
   let toolNames: Map<string, string>;
+  let limitK = "";
+  const est = countTokens(body).input_tokens;
+  /** Updates the stored limits; a disk failure is logged and never fails the request. */
+  const learn = (f: (s: LimitsState) => boolean) => {
+    try {
+      const s = readLimits();
+      if (f(s)) writeLimits(s);
+    } catch (err) {
+      console.warn(`gateway: connection limits not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  /** An upstream failure: remembered for the turn's cause, and learned from when it says the prompt was too large. */
+  const failed = (status: number, upstream: UpstreamError | null, retryAfter?: string | null): Response => {
+    const a = anthropicError(status, upstream, retryAfter);
+    noteFailure({ entryId: e.id, at: Date.now(), kind: status === NETWORK_FAILURE ? "network" : "status", status: status === NETWORK_FAILURE ? null : status, type: a.body.error.type });
+    if (limitK && contextExceeded(status, upstream)) learn((s) => learnFail(s, limitK, est, Date.now()));
+    return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });
+  };
   // The answer names the provider model that served it: Claude Code logs that name, so ingest prices the turn on it
   // (provider estimates in src/ingest/pricing.service.ts), not on the Claude rates of the name it asked for.
   let model = requested;
   try {
     model = mapModel(requested, await tierMap(e, o.mem, o.fetch, o.signal));
     const key = `${routeKey(e)}\0${model}`;
+    limitK = limitKey(e.id, entryFp(e), model);
+    // A prompt at or over a size this provider just refused would be refused again: answer at once (24 h backstop).
+    if (tooBig(readLimits().limits[limitK], est, Date.now())) return promptTooLong();
     let sent: OpenAIChatRequest;
     const send = async () => {
       const t = toOpenAI(body, { model, legacyMaxTokens: o.mem.legacy.has(key), noReasoningEffort: o.mem.noReasoning.has(key) });
+      const cut = `${key}\0${t.dropped.join("\0")}`;
+      if (t.dropped.length && !o.mem.droppedLogged.has(cut)) {
+        o.mem.droppedLogged.add(cut);
+        console.warn(`gateway: connection ${e.id} left out ${t.dropped.length} tools (provider tool cap): ${t.dropped.join(", ")}`);
+      }
       toolNames = t.toolNames;
       sent = t.req;
       return post(e, t.req, o.fetch, o.signal);
@@ -119,21 +145,32 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
         known && sent!.max_completion_tokens !== undefined && LEGACY_PARAM.test(text) ? o.mem.legacy
         : known && sent!.reasoning_effort !== undefined && REASONING_PARAM.test(text) ? o.mem.noReasoning
         : null;
-      if (!memo) return errorResponse(res.status, errorFields(text));
+      if (!memo) return failed(res.status, errorFields(text));
       memo.add(key);
       res = await send();
     }
   } catch {
-    return errorResponse(NETWORK_FAILURE, null); // fetch failed, DNS, refused, a redirect, or the client went away
+    return failed(NETWORK_FAILURE, null); // fetch failed, DNS, refused, a redirect, or the client went away
   }
-  if (!res.ok) return errorResponse(res.status, errorFields(await res.text().catch(() => "")), res.headers.get("retry-after"));
+  if (!res.ok) return failed(res.status, errorFields(await res.text().catch(() => "")), res.headers.get("retry-after"));
   if (body.stream && res.body) {
-    return new Response(translateStream(res.body, { model, toolNames: toolNames! }), {
+    const onDone: NonNullable<Parameters<typeof translateStream>[1]["onDone"]> = (r) => {
+      if (r.ok) {
+        const n = r.usage?.prompt_tokens;
+        if (typeof n === "number") learn((s) => learnOk(s, limitK, est, n, Date.now()));
+      } else {
+        noteFailure({ entryId: e.id, at: Date.now(), kind: r.kind === "overloaded" ? "status" : "stream", status: r.kind === "overloaded" ? 529 : null, type: r.kind === "overloaded" ? "overloaded_error" : "api_error" });
+      }
+    };
+    return new Response(translateStream(res.body, { model, toolNames: toolNames!, onDone }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
     });
   }
   try {
-    return Response.json(fromOpenAI((await res.json()) as OpenAIChatResponse, { model, toolNames: toolNames! }));
+    const json = (await res.json()) as OpenAIChatResponse;
+    const n = json.usage?.prompt_tokens;
+    if (typeof n === "number") learn((s) => learnOk(s, limitK, est, n, Date.now()));
+    return Response.json(fromOpenAI(json, { model, toolNames: toolNames! }));
   } catch {
     // A 2xx whose body is not JSON: a broken upstream or a wrong base URL (an HTML page, say).
     return Response.json({ type: "error", error: { type: "api_error", message: NOT_JSON } }, { status: 502 });

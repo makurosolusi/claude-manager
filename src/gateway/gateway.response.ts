@@ -27,6 +27,11 @@ const CONTEXT_TEXT = /context[ _]length|context window|maximum context|prompt is
  */
 const PROMPT_TOO_LONG = "prompt is too long: the OpenAI-type upstream rejected the request as over its context window (capability_rejected: prompt_too_long)";
 
+/** The "prompt is too long" answer for a request refused before it is sent. */
+export function promptTooLong(): Response {
+  return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }), { status: 400, headers: { "content-type": "application/json" } });
+}
+
 export interface FromOpenAIOptions {
   /** The provider model that served the call; the answer names it. */
   model: string;
@@ -119,7 +124,7 @@ export interface UpstreamError { code?: string; type?: string; message?: string 
  *   Without such wording, `insufficient_quota` stays a real billing failure (see `mapped`), as does any 402.
  * Upstream text is only read for this decision; it is never forwarded.
  */
-function contextExceeded(status: number, upstream: UpstreamError | null): boolean {
+export function contextExceeded(status: number, upstream: UpstreamError | null): boolean {
   if (status === 413) return true;
   if (status === 429) {
     const quota = QUOTA_CODE.test(upstream?.code ?? "") || QUOTA_CODE.test(upstream?.type ?? "");
