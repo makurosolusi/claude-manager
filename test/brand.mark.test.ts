@@ -23,7 +23,7 @@ test("favicon is the manager bot face on a round background, not a plain square"
 
 test("sidebar brand mark is the manager bot labelled claude-manager", () => {
   const html = renderToStaticMarkup(
-    createElement(Sidebar, { path: "/", range: "30d", rail: false, canToggle: false, onToggle: () => {}, meta: undefined }),
+    createElement(Sidebar, { path: "/", range: "30d", rail: false, canToggle: false, onToggle: () => {}, meta: undefined, onSearch: () => {} }),
   );
   expect(html).toContain('data-bot="manager"');
   expect(html).toContain('aria-label="claude-manager"');

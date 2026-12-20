@@ -1,12 +1,15 @@
 import { useEffect, useRef } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
-import { NavGroups, navTick, SettingsLink } from "@/components/shell.sidebar.tsx";
+import { NavGroups, navTick, SearchRow, SettingsLink } from "@/components/shell.sidebar.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { BotFace } from "@/bots/index.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { Range } from "@/lib/range.ts";
 
-interface Props { open: boolean; onClose: () => void; path: string; range: Range; meta: SyncMeta | undefined }
+interface Props { open: boolean; onClose: () => void; path: string; range: Range; meta: SyncMeta | undefined; onSearch: () => void }
+
+/** Window event that opens the menu drawer: the Workspace rail's Menu button sends it (the Workspace has no top bar). */
+export const SHELL_MENU_EVENT = "shell:menu";
 
 /** Viewport (Tailwind `lg`) where the sidebar replaces the drawer. */
 export const DRAWER_WIDE = "(min-width: 1024px)";
@@ -19,7 +22,7 @@ export const closeWhenWide = (close: () => void) => (e: { matches: boolean }): v
  * menu button on close. Children mount only while open, so the nav's ids and badge subscription are not duplicated behind the sidebar.
  * It also closes when the window widens to lg, where the sidebar takes over.
  */
-export function Drawer({ open, onClose, path, range, meta }: Props) {
+export function Drawer({ open, onClose, path, range, meta, onSearch }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -59,6 +62,7 @@ export function Drawer({ open, onClose, path, range, meta }: Props) {
               <SHELL_ICON.close aria-hidden className="size-4" />
             </button>
           </div>
+          <SearchRow tall onSearch={() => { onClose(); onSearch(); }} />
           <NavGroups path={path} range={range} tall tick={navTick(meta)} />
           <SidebarFooter meta={meta} tall><SettingsLink path={path} range={range} tall /></SidebarFooter>
         </div>

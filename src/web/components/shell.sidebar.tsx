@@ -3,7 +3,6 @@ import { isMac } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
-import { NoticesBadge } from "@/components/notices.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
@@ -11,21 +10,22 @@ import { BotFace } from "@/bots/index.ts";
 import { cn } from "@/lib/cn.ts";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
-import { SHELL_ICON } from "@/lib/icon.map.ts";
+import { SHELL_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import type { NavLive } from "@/lib/nav.live.ts";
 import { useNavLive } from "@/lib/use.nav.live.ts";
+import { useNavPresence } from "@/lib/use.nav.presence.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
-import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
+import { activeNav, itemShown, NAV_GROUPS, SETTINGS_NAV, shownTabs, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 
 const FOCUS = "focus-ring-inset";
 
-function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive }) {
+function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live, to }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive; to?: string }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
-      href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(item.path, { range: rangeParam(range) })}
+      href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(to ?? item.path, { range: rangeParam(range) })}
       aria-current={active ? "page" : undefined}
       aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
       className={cn(
@@ -38,7 +38,6 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live 
       {hint && !rail && <kbd aria-hidden className="ml-auto max-lg:hidden font-sans text-[11px] text-fg-subtle">{hint}</kbd>}
       {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
       {item.badge === "needs" &&<NeedsBadge className={badge} />}
-      {item.badge === "notices" && <NoticesBadge tick={tick} className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
     </a>
   );
@@ -54,15 +53,17 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   const live = useNavLive(tick ?? 0);
+  const presence = useNavPresence(tick ?? 0, live["/messages"]?.count ?? 0);
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => itemShown(item, presence, path)) })).filter((g) => g.items.length > 0);
   return (
     <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
     <nav aria-label="Main" className="py-2">
-      {NAV_GROUPS.map((g, i) => (
+      {groups.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
           <ul aria-labelledby={`${id}-${g.id}`} className="flex flex-col">
             {g.items.map((item) => (
-              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} live={live[item.path]} /></li>
+              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} live={live[item.path]} to={shownTabs(item, presence, path)[0]?.path} /></li>
             ))}
           </ul>
         </div>
@@ -76,7 +77,20 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
 export const SettingsLink = ({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) =>
   <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} dense={!tall} hint={isMac() ? "⌘," : "Ctrl+,"} />;
 
-interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined }
+/** The way to everything else: opens the palette (⌘K). Icon only in the rail, where the label is a tooltip; 44px rows in the drawer. */
+export function SearchRow({ onSearch, rail, tall }: { onSearch: () => void; rail?: boolean; tall?: boolean }) {
+  const button = (
+    <button type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}
+      className={cn("flex w-full items-center gap-2.5 rounded-md border text-[13px] text-muted-foreground hover:bg-surface-hover hover:text-foreground", tall ? "min-h-11" : "h-8", rail ? "justify-center" : "px-2.5", FOCUS)}>
+      <UI_ICON.search aria-hidden className="size-4 shrink-0" />
+      {!rail && <span className="truncate">Search</span>}
+      {!rail && <kbd aria-hidden className="ml-auto font-sans text-[11px] text-fg-subtle">{isMac() ? "⌘K" : "Ctrl K"}</kbd>}
+    </button>
+  );
+  return <div className={cn("shrink-0 pt-2", rail ? "px-2" : "px-3")}>{rail ? <Tooltip side="right" className="w-full" content={`Search (${isMac() ? "⌘K" : "Ctrl K"})`}>{button}</Tooltip> : button}</div>;
+}
+
+interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined; onSearch: () => void }
 
 /** Collapse / expand, at the top beside the logo (⌘\ or Ctrl+\ does the same). */
 function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => void }) {
@@ -94,18 +108,19 @@ function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => voi
   );
 }
 
-/** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Home) over the expand button. */
-export function Sidebar({ path, range, rail, canToggle, onToggle, meta }: Props) {
+/** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Workspace) over the expand button. */
+export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch }: Props) {
   return (
     <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")}>
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
-        <a href={hashHref("/", { range: rangeParam(range) })} aria-label={rail ? "claude-manager, Home" : undefined}
+        <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? "claude-manager, Workspace" : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>
           <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
           <span className={cn("truncate font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
         </a>
         {canToggle && <CollapseButton rail={rail} onToggle={onToggle} />}
       </div>
+      <SearchRow onSearch={onSearch} rail={rail} />
       <NavGroups path={path} range={range} rail={rail} tick={navTick(meta)} />
       <SidebarFooter rail={rail} meta={meta}><SettingsLink path={path} range={range} rail={rail} /></SidebarFooter>
     </aside>

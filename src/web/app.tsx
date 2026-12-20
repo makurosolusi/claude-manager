@@ -4,8 +4,9 @@ import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
-import { Drawer } from "@/components/shell.drawer.tsx";
-import { Sidebar } from "@/components/shell.sidebar.tsx";
+import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
+import { SectionTabs } from "@/components/shell.section.tabs.tsx";
+import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
 import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
@@ -43,6 +44,13 @@ export function App() {
   const [menu, setMenu] = useState(false);
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   const closeMenu = useCallback(() => setMenu(false), []);
+  const openPalette = useCallback(() => dispatchPalette({ type: "open" }), []);
+  // The Workspace has no top bar on phones; its rail's Menu button asks the shell for the drawer.
+  useEffect(() => {
+    const open = () => setMenu(true);
+    addEventListener(SHELL_MENU_EVENT, open);
+    return () => removeEventListener(SHELL_MENU_EVENT, open);
+  }, []);
   const shownMeta = withPollError(meta, error);
   // Division managers' nicknames and faces depend on which divisions exist; set the order before any page renders a manager.
   const divisions = useApi<DivisionsResponse>("/api/divisions", {}, dataVersion).data?.items;
@@ -65,12 +73,13 @@ export function App() {
   return (
     <div className="flex min-h-dvh">
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
-      <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} />
-      <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} />
+      <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
+      <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
       <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
-        {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />}
+        {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
         <main id="main" tabIndex={-1} className={full ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
+          {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>
         {!full && <footer className="mt-auto border-t">
