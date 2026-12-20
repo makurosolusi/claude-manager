@@ -55,8 +55,10 @@ describe("list warms the git cache in the background", () => {
     const board = startBoard({ reg, db: null, log: () => {} });
     expect(board.summary(MID)!.debt).toBe(0);
     expect(cachedGitDebt(cwd)).toBeNull(); // the read is still in flight
-    await gitDebt(cwd, () => {}); // joins the cache the background read fills
-    await Bun.sleep(5);
+    await gitDebt(cwd, () => {}); // a second read of its own (gitDebt does not join one in flight); the cache is warm once either lands
+    // The summary is memoised until the *background* read ends (it drops the memo), which may be after the read above under load:
+    // wait for that, so the read is also finished (no git left running) when the test ends.
+    for (const end = Date.now() + 10_000; board.summary(MID)!.debt === 0; await Bun.sleep(10)) if (Date.now() > end) break;
     expect(board.summary(MID)!.debt).toBeGreaterThan(0);
   });
 
@@ -72,6 +74,8 @@ describe("list warms the git cache in the background", () => {
     const first = spawn.mock.calls.filter((c) => (c[0] as string[]).includes("--is-inside-work-tree")).length;
     spawn.mockRestore();
     expect(first).toBe(1);
+    // The one background read is still running; let it land (it fills the cache last) so no git outlives the test (the leak guard fails the next test).
+    for (const end = Date.now() + 10_000; cachedGitDebt(cwd) === null; await Bun.sleep(10)) if (Date.now() > end) break;
   });
 });
 

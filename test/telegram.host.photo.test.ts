@@ -114,6 +114,8 @@ describe("screenshots through the running host", () => {
     await until(() => delivered.length === 1, "the owner's text delivered");
     expect(await verb("telegram.note", { key: KEY, text: "from the desk" })).toEqual({ status: "queued" });
     await until(() => texts().includes("from the desk"), "the note sent");
+    // The fake sees the call before the host sees the reply; the history row is written only after that reply (outbox onSent).
+    for (const end = Date.now() + 5_000; (await verb("telegram.history", { key: KEY })).messages.length < 5; await Bun.sleep(10)) if (Date.now() > end) throw new Error("timed out waiting for the history to keep all five messages");
     const page = await verb("telegram.history", { key: KEY });
     const rows = page.messages.map((m: TgHistoryItem) => [m.from, m.text, m.buttons, m.media?.type ?? null, m.viaDashboard]);
     expect(rows).toEqual([
