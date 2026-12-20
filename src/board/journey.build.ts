@@ -12,6 +12,10 @@ const ID_RE = /\b(?:r-[0-9a-f]{6,}|T-\d+)\b/g;
 /** The role that checks a step in review. */
 const CHECK_ROLE = "reviewer";
 const APPROVAL_PREFIX = /^waits on you:\s*/i;
+/** Brackets left empty once an id is dropped ("Journey card ()"). */
+const EMPTY_BRACKETS_RE = /\s*(?:\(\s*\)|\[\s*\])/g;
+/** A leading phase or group label ("Phase 2B:", "Group D -"), dropped like the worker chips drop it (web/lib/worker.title.ts). */
+const PHASE_LABEL_RE = /^(?:phase|group)\s+[\w.]+\s*[:\-–—·]+\s*/i;
 
 /** Owner-facing sentence templates (English, plain words), kept together so the UI can translate them later. */
 const TEXT = {
@@ -23,9 +27,10 @@ const TEXT = {
   approval: (tool: string) => `Your approval for ${tool}`,
 };
 
-/** One line of owner-facing text: ids dropped, whitespace collapsed, capped (the same shape as the board's other text). */
+/** One line of owner-facing text: ids, their empty brackets and a leading phase label dropped, whitespace collapsed, capped. */
 export const plain = (s: string | null | undefined, max = TITLE_MAX): string => {
-  const t = (s ?? "").replace(ID_RE, "").replace(/\s+([:,.])/g, "$1").replace(/\s+/g, " ").trim();
+  const noId = (s ?? "").replace(ID_RE, "").replace(EMPTY_BRACKETS_RE, "").replace(/\s+([:,.])/g, "$1").replace(/\s+/g, " ").trim();
+  const t = noId.replace(PHASE_LABEL_RE, "") || noId;
   return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
 };
 

@@ -26,6 +26,15 @@ describe("plainMarkers", () => {
     expect(plainMarkers("Ini sudah selesai [unverified r-a14ba54f]")).toContain("belum dicek ulang");
     expect(plainMarkers("It is done [unverified r-a14ba54f]")).toContain("not double-checked yet");
   });
+  test("the note goes at the end of its sentence, before the full stop", () => {
+    expect(plainMarkers("Selesai, hasilnya sudah dicek. [unverified r-a14ba54f] Lihat.", "id")).toBe("Selesai, hasilnya sudah dicek (belum dicek ulang). Lihat.");
+    expect(plainMarkers("[unverified r-a14ba54f] first", "en")).toBe("(not double-checked yet) first");
+  });
+  test("a marker with several ids becomes one note; an id-only code span goes whole", () => {
+    expect(plainMarkers("Done [unverified r-1234abcd, r-5678efab].", "en")).toBe("Done (not double-checked yet).");
+    expect(plainMarkers("Kode `r-1234abcd` di sini", "id")).toBe("Kode di sini");
+    expect(plainMarkers("Done. [UNVERIFIED R-1234ABCD]", "en")).toBe("Done (not double-checked yet).");
+  });
   test("the original keeps the literal marker the verify gate reads", () => {
     const original = "ok [unverified r-a14ba54f]";
     plainMarkers(original, "en");

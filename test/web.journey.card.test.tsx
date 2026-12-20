@@ -29,7 +29,7 @@ describe("journey view logic", () => {
   test("progress and step text", () => {
     expect(progressPct(1, 3)).toBe(33);
     expect(progressPct(0, 0)).toBe(0);
-    expect(stepsText({ done: 1, total: 3, state: "working" })).toBe("2 of 3 steps");
+    expect(stepsText({ done: 1, total: 3, state: "working" })).toBe("1 of 3 done");
     expect(stepsText({ done: 3, total: 3, state: "done" })).toBe("All 3 steps done");
   });
   test("the request that waits on the owner comes first, finished ones last", () => {
@@ -64,7 +64,24 @@ describe("JourneyCard", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} defaultOpen={false} />);
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain(` hidden=""`);
-    expect(html).toContain("1/3");
+    expect(html).toContain("1 of 3 done");
+  });
+  test("one step count only, and the state word shows on phones too", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
+    expect(html).not.toContain("1/3");
+    expect(html).not.toContain("2 of 3");
+    expect(html).toMatch(/<span class="truncate" title="Working">Working<\/span>/);
+    expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "stuck" })]} hidePaths={false} />)).toContain(">Stuck<");
+  });
+  test("waiting on you: the time left pauses until the owner answers", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "waiting", waiting: ["Approve"] })]} hidePaths={false} />);
+    expect(html).toContain("Paused until you answer");
+    expect(html).not.toContain("min left");
+    expect(html).toContain(">Waiting on you<");
+  });
+  test("shorter on phones: the card caps at 30vh below sm, 45vh above", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
+    expect(html).toContain("max-h-[30vh] sm:max-h-[45vh]");
   });
   test("no measured time: no time text; partial reads at least", () => {
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ eta: null })]} hidePaths={false} />)).not.toMatch(/(?:About|At least) .* left/);

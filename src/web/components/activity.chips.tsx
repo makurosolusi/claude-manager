@@ -19,9 +19,16 @@ const VIEW: Record<ChipState, { icon: LucideIcon; tone: string; word: string }> 
 
 /** Longest report summary the popover shows before it scrolls. */
 const RESULT_MAX_H = "max-h-40";
+/** The chip shows its time only when nick, a ~24ch title and the time all fit (a 220px grid cell holds just nick and title). */
+const CHIP_TIME_ROOM = "hidden @[20rem]/chip:inline";
 
-const Time = ({ chip: c }: { chip: Chip }) =>
-  c.state === "running" || c.state === "blocked" || !c.endedAt ? <Elapsed since={c.startedAt} /> : <span className="tabular-nums">{fmtSpan(Date.parse(c.endedAt) - Date.parse(c.startedAt))}</span>;
+/** Elapsed or run time; nothing when a start or end time is missing or unreadable (never "NaNh NaNm"). */
+export function Time({ chip: c }: { chip: Chip }) {
+  if (Number.isNaN(Date.parse(c.startedAt))) return null;
+  if (c.state === "running" || c.state === "blocked" || !c.endedAt) return <Elapsed since={c.startedAt} />;
+  const ms = Date.parse(c.endedAt) - Date.parse(c.startedAt);
+  return Number.isNaN(ms) ? null : <span className="tabular-nums">{fmtSpan(ms)}</span>;
+}
 
 function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId: string) => void }) {
   const v = VIEW[c.state];
@@ -46,12 +53,13 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
   return (
     <Popover label={`${c.nick}: ${plainTaskTitle(c.title)}`} trigger={(p) => (
       <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${plainTaskTitle(c.title)}, ${v.word}`} {...p} title={c.title}
-        className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
+        className={cn("@container/chip flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
         <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />
         <span className="shrink-0 font-medium">{c.nick}</span>
         <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{plainTaskTitle(c.title)}</span>
         {row && <span className="shrink-0 text-muted-foreground">{v.word}</span>}
-        <span className="shrink-0 text-muted-foreground"><Time chip={c} /></span>
+        {/* A narrow chip gives the title its room (about 24ch) first; the time is in the popover then. */}
+        <span className={cn("shrink-0 text-muted-foreground", !row && CHIP_TIME_ROOM)}><Time chip={c} /></span>
       </button>
     )}>
       <Details chip={c} onOpenWorker={onOpenWorker} />
