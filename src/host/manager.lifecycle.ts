@@ -239,7 +239,14 @@ export abstract class RegistryCore extends RegistryBase {
     if (!live.sent) live.first = { text, app, uuid };
     let body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     // Workers the outage stopped (host restart, suspension) ride on the first turn, once each.
-    const outage = live.sent ? "" : live.workers.outageNote(this.now().getTime());
+    let outage = "";
+    if (!live.sent) {
+      try {
+        outage = live.workers.outageNote(this.now().getTime());
+      } catch (err) {
+        this.log(`manager ${rec.id}: building the outage note failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     if (outage) body = `${outage}\n\n${body}`;
     if (app || body !== text) this.recordApp(rec, body);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));

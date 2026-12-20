@@ -51,16 +51,25 @@ export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStre
     clearTimeout(timer);
     ctrl.close();
   };
-  const closeBlock = (): void => {
+  /** Reports the outcome after the stream is closed; a throwing observer never breaks the stream. */
+  const report = (r: Parameters<NonNullable<typeof o.onDone>>[0]): void => {
+    try {
+      o.onDone?.(r);
+    } catch (err) {
+      console.warn(`gateway: stream onDone failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const closeBlock =(): void => {
     if (!open) return;
     send("content_block_stop", { type: "content_block_stop", index: nextBlock - 1 });
     open = false;
   };
   const fail = (type: AnthropicErrorType): void => {
     tools.clear();
-    if (!done) o.onDone?.({ ok: false, kind: type === "overloaded_error" ? "overloaded" : "stream" });
+    const wasDone = done;
     send("error", { type: "error", error: { type, message: type === "overloaded_error" ? STREAM_OVERLOADED : STREAM_FAILED } });
     end();
+    if (!wasDone) report({ ok: false, kind: type === "overloaded_error" ? "overloaded" : "stream" });
     reader.cancel().catch(() => undefined);
   };
 
@@ -104,8 +113,9 @@ export function translateStream(up: ReadableStream<Uint8Array>, o: TranslateStre
       usage: { input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_read_input_tokens: u.cache_read_input_tokens },
     });
     send("message_stop", { type: "message_stop" });
-    if (!done) o.onDone?.({ ok: true, usage });
+    const wasDone = done;
     end();
+    if (!wasDone) report({ ok: true, usage });
   };
 
   /** One `data:` payload; returns true when the stream is over. */

@@ -74,6 +74,18 @@ describe("WorkerRegistry.outageNote", () => {
     expect(reg.outageNote(NOW)).toBe("");
   });
 
+  test("a live worker of this child is not marked resumed by a similar launch", () => {
+    const reg = registry();
+    const launch = (id: string) => reg.onEvent({ type: "message", msgId: id, text: "", toolUses: [{ id, name: "Agent", input: { subagent_type: "coder", description: "QC tester", prompt: "x", run_in_background: true } }] });
+    launch("t1");
+    reg.markControlled("t1", "paused", "owner");
+    launch("t2"); // the same task again: t1 is this child's own, still resumable, so it stays carried
+    expect(reg.exportCarried().map((w) => w.view.taskId)).toContain("t1");
+    reg.importCarried([carried("w1", { description: "QC tester" })]);
+    launch("t3"); // a carried one relaunched by hand is superseded
+    expect(reg.exportCarried().map((w) => w.view.taskId)).not.toContain("w1");
+  });
+
   test("a nested worker or one of another type does not supersede", () => {
     const reg = registry();
     reg.importCarried([carried("w1", { description: "QC tester" })]);
