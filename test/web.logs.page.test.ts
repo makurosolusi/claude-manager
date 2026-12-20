@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FeedChips } from "../src/web/components/activity.all.tsx";
+import { FEED_SOURCES, type FeedSource } from "../src/web/lib/activity.feed.ts";
 import { AUDIT_SPEC, auditHref } from "../src/web/lib/policy.audit.query.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
 import { logsHrefFromActivity, logSource, LogSources } from "../src/web/pages/logs.page.tsx";
@@ -37,11 +38,18 @@ test("source switch links: All has no source, the range is kept only for notices
 });
 
 test("the source chips are pressed buttons with 44 px targets below sm", () => {
-  const html = renderToStaticMarkup(createElement(FeedChips, { shown: ["notices", "answers"], onToggle: () => {} }));
+  const render = (shown: FeedSource[]) => renderToStaticMarkup(createElement(FeedChips, { shown, onToggle: () => {}, onAll: () => {} }));
+  const html = render(["notices", "answers"]);
   expect(html).toContain('role="group" aria-label="Show"');
-  for (const label of ["What happened", "Decisions", "Answers", "Reminders"]) expect(html).toContain(label);
+  for (const label of ["All", "What happened", "Decisions", "Answers", "Reminders"]) expect(html).toContain(label);
+  expect(html.indexOf(">All<")).toBeLessThan(html.indexOf("What happened"));
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
-  expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
-  expect(html.match(/min-h-11 [^"]*sm:min-h-8/g)).toHaveLength(4);
+  expect(html.match(/aria-pressed="false"/g)).toHaveLength(3);
+  expect(html.match(/min-h-11 [^"]*sm:min-h-8/g)).toHaveLength(5);
   expect(html).toContain("flex-wrap");
+  // no ?show=: only All is pressed
+  const none = render([...FEED_SOURCES]);
+  expect(none.match(/aria-pressed="true"/g)).toHaveLength(1);
+  expect(none).toMatch(/aria-pressed="true"[^>]*>[^<]*All</);
+  expect(none.match(/aria-pressed="false"/g)).toHaveLength(4);
 });
