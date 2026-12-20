@@ -175,6 +175,8 @@ describe("settings render", () => {
     const out = html(createElement(FeedbackSettings, { write: true, urlRow: createElement("div", { id: "url-row" }) }));
     expect(out).toContain('id="url-row"');
     expect(out).toContain("Test the server");
+    // the server address and its check sit together in the collapsed Advanced fold
+    expect(out).toMatch(/<details[^>]*>.*Advanced.*id="url-row".*Test the server/s);
     expect(out).toContain("Loading…");
     for (const gone of ["Device token", "Admin token", "Generate", "Apply to all remotes", "No device token"]) expect(out).not.toContain(gone);
   });
