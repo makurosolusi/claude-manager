@@ -1,0 +1,1 @@
+**When a chat moves to a backup connection, or returns, you get one short Indonesian line on Telegram and in the chat.** For example "Kuota Claude habis, sementara pakai koneksi openai." [Open Claude settings](#/settings)

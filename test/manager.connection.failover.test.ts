@@ -58,6 +58,7 @@ describe("session failover", () => {
     s.ev("m0", r429);
     expect(port.marks[0]!.failure).toEqual({ kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 30_000 });
     expect(port.health(port.entries[0]!, new Date(T0)).until).toBe("2026-12-12T13:00:00.000Z");
+    expect(s.turns.get("m0")?.error?.message).toBe("Kuota A habis, sementara pakai koneksi B.");
   });
 
   test("all exhausted: the chat waits for the earliest reset, one loud notice, then resumes", async () => {
