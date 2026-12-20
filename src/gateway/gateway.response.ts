@@ -1,0 +1,130 @@
+import type {
+  AnthropicErrorBody,
+  AnthropicErrorType,
+  AnthropicMessage,
+  AnthropicOutBlock,
+  AnthropicStopReason,
+  AnthropicUsage,
+  OpenAIChatResponse,
+  OpenAIUsage,
+} from "./gateway.types.ts";
+
+// OpenAI chat/completions answer -> Anthropic message, and upstream failures -> Anthropic errors (plan §4 "Response"
+// and "Error mapping"). Pure: no I/O, no logging; upstream error text is never copied into an answer.
+
+/** `anthropicError` status for "the upstream could not be reached" (fetch failed, DNS, refused). */
+export const NETWORK_FAILURE = 0;
+const BILLING_CODE = /insufficient_quota|billing/i;
+const ID_HEX = 24;
+
+export interface FromOpenAIOptions {
+  /** The Claude model name Claude Code asked for; the answer names it. */
+  model: string;
+  /** Safe tool name -> original, from `toOpenAI`. */
+  toolNames: Map<string, string>;
+}
+
+/** `msg_…` / `toolu_…` style ids. */
+export function newId(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, ID_HEX)}`;
+}
+
+export function stopReasonOf(finish: string | null | undefined): AnthropicStopReason {
+  switch (finish) {
+    case "length":
+      return "max_tokens";
+    case "tool_calls":
+    case "function_call":
+      return "tool_use";
+    case "content_filter":
+      return "refusal";
+    default:
+      return "end_turn";
+  }
+}
+
+export function usageOf(u: OpenAIUsage | null | undefined): AnthropicUsage {
+  const cached = u?.prompt_tokens_details?.cached_tokens ?? 0;
+  return {
+    input_tokens: Math.max(0, (u?.prompt_tokens ?? 0) - cached),
+    output_tokens: u?.completion_tokens ?? 0,
+    cache_read_input_tokens: cached,
+    cache_creation_input_tokens: 0,
+  };
+}
+
+/** A tool call's arguments as an object: `{}` when empty, `{_raw: <string>}` when not a JSON object. */
+export function toolInputOf(raw: string | undefined): Record<string, unknown> {
+  if (!raw || !raw.trim()) return {};
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    // Not JSON: handed back raw below so the model sees what it sent.
+  }
+  return { _raw: raw };
+}
+
+export function originalToolName(name: string, toolNames: Map<string, string>): string {
+  return toolNames.get(name) ?? name;
+}
+
+/** Translates a non-streamed chat/completions answer into an Anthropic message. */
+export function fromOpenAI(res: OpenAIChatResponse, o: FromOpenAIOptions): AnthropicMessage {
+  const choice = res.choices?.[0];
+  const msg = choice?.message;
+  const content: AnthropicOutBlock[] = [];
+  if (typeof msg?.content === "string" && msg.content) content.push({ type: "text", text: msg.content });
+  const calls = [...(msg?.tool_calls ?? [])];
+  if (msg?.function_call) calls.push({ function: msg.function_call });
+  for (const c of calls) {
+    content.push({
+      type: "tool_use",
+      id: c.id || newId("toolu"),
+      name: originalToolName(c.function?.name ?? "", o.toolNames),
+      input: toolInputOf(c.function?.arguments),
+    });
+  }
+  return {
+    id: newId("msg"),
+    type: "message",
+    role: "assistant",
+    model: o.model,
+    content,
+    stop_reason: stopReasonOf(choice?.finish_reason),
+    stop_sequence: null,
+    usage: usageOf(res.usage),
+  };
+}
+
+function mapped(status: number, upstream: { code?: string; type?: string } | null): { status: number; type: AnthropicErrorType } {
+  const billing = BILLING_CODE.test(upstream?.code ?? "") || BILLING_CODE.test(upstream?.type ?? "");
+  if (status === 401) return { status, type: "authentication_error" };
+  if (status === 403) return { status, type: "permission_error" };
+  if (status === 402 || (status === 429 && billing)) return { status: 402, type: "billing_error" };
+  if (status === 429) return { status, type: "rate_limit_error" };
+  if (status === 404) return { status, type: "not_found_error" };
+  if (status === 503 || status === 529) return { status: 529, type: "overloaded_error" };
+  if (status === 500 || status === 502 || status === 504) return { status, type: "api_error" };
+  if (status >= 400 && status < 500) return { status: 400, type: "invalid_request_error" };
+  if (status >= 500 && status < 600) return { status: 500, type: "api_error" };
+  return { status: 502, type: "api_error" };
+}
+
+/**
+ * The Anthropic error for an upstream failure: `status` is the upstream HTTP status, or `NETWORK_FAILURE` when the
+ * call never got an answer. `retryAfter` is the upstream `retry-after` header, copied on a 429 only.
+ * The message is fixed text; upstream error text is never forwarded.
+ */
+export function anthropicError(
+  status: number,
+  upstream: { code?: string; type?: string } | null,
+  retryAfter?: string | null,
+): { status: number; body: AnthropicErrorBody; headers: Record<string, string> } {
+  const m = mapped(status, upstream);
+  const message =
+    status === NETWORK_FAILURE ? "OpenAI-type upstream could not be reached" : `OpenAI-type upstream answered ${status}`;
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (m.status === 429 && retryAfter) headers["retry-after"] = retryAfter;
+  return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers };
+}
