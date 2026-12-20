@@ -11,7 +11,7 @@ const STREAM_OVERLOADED = "OpenAI-type upstream is overloaded";
 const OVERLOADED = /overload|503|529/i;
 
 export interface TranslateStreamOptions {
-  /** The Claude model name Claude Code asked for. */
+  /** The provider model that serves the call; message_start names it. */
   model: string;
   /** Safe tool name -> original, from `toOpenAI`. */
   toolNames: Map<string, string>;

@@ -70,6 +70,31 @@ export const DEFAULT_PRICING: PricingTable = {
   "claude-haiku-4-5": rates(1, 5, 1.25, 2, 0.1),
 };
 
+// Estimates for non-Claude models served through a connection (the gateway logs the provider's model name, see
+// src/gateway). Matched by family, first match wins, after the exact table: an exact `pricing.json` entry overrides.
+// Public list prices of a representative model per family (OpenAI, DeepSeek, Z.ai, Moonshot, 2026-12); providers
+// charge no cache writes, so writes cost the input rate. These are estimates: a proxy may bill differently.
+const flat = (input: number, output: number, read: number): Rates => rates(input, output, input, input, read);
+export const PROVIDER_ESTIMATES: readonly (readonly [RegExp, Rates])[] = [
+  [/^gpt-.*nano/, flat(0.05, 0.4, 0.005)],
+  [/^gpt-.*mini/, flat(0.25, 2, 0.025)],
+  [/^gpt-4o/, flat(2.5, 10, 1.25)],
+  [/^gpt-4/, flat(2, 8, 0.5)],
+  [/^gpt-/, flat(1.25, 10, 0.125)],
+  [/^o\d+-mini/, flat(1.1, 4.4, 0.275)],
+  [/^o\d+/, flat(2, 8, 0.5)],
+  [/^deepseek/, flat(0.28, 0.42, 0.028)],
+  [/^glm-.*(air|flash)/, flat(0.2, 1.1, 0.03)],
+  [/^glm-/, flat(0.6, 2.2, 0.11)],
+  [/^kimi/, flat(0.6, 2.5, 0.15)],
+];
+
+/** Family estimate for a provider model id (lowercased, `vendor/` prefix and date suffix dropped); undefined for Claude and unknown ids. */
+export function estimateRates(model: string): Rates | undefined {
+  const id = model.trim().toLowerCase().replace(/^.*\//, "").replace(/-\d{4}-?\d{2}-?\d{2}$/, "");
+  return PROVIDER_ESTIMATES.find(([re]) => re.test(id))?.[1];
+}
+
 export interface Pricing {
   table: PricingTable;
   /** Changes whenever any rate changes; stored per request so stale costs get recomputed. */
@@ -108,12 +133,17 @@ export async function loadPricing(): Promise<Pricing> {
     ...state?.additionalModelCostsCache,
     ...(await readCached(pricingPath(), (p) => readJson<PricingTable>(p))),
   };
-  return { table, version: pricingVersion(table) };
+  // The estimates are part of the version, so a change to them re-prices stored rows too.
+  const estimates: PricingTable = Object.fromEntries(PROVIDER_ESTIMATES.map(([re, r]) => [re.source, r]));
+  return { table, version: sha256(pricingVersion(table) + pricingVersion(estimates)).slice(0, 12) };
 }
 
-/** Exact id, else without the date / [1m] suffix. No fuzzy match: an unknown model is reported, not mispriced. */
+/**
+ * Exact id, else without the date / [1m] suffix, else a provider family estimate (`estimateRates`). No fuzzy match on
+ * Claude ids: an unknown Claude model is reported, not mispriced.
+ */
 export const ratesFor = (table: PricingTable, model: string): Rates | undefined =>
-  table[model] ?? table[model.replace(/\[.*$/, "").replace(/-\d{8}$/, "")];
+  table[model] ?? table[model.replace(/\[.*$/, "").replace(/-\d{8}$/, "")] ?? estimateRates(model);
 
 /** USD for one API request; undefined when the model has no known rates. */
 export function requestCost(u: Usage, base: Rates | undefined): number | undefined {

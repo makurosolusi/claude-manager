@@ -25,7 +25,7 @@ const CONTEXT_TEXT = /context[ _]length|context window|maximum context|prompt is
 const PROMPT_TOO_LONG = "prompt is too long: the OpenAI-type upstream rejected the request as over its context window (capability_rejected: prompt_too_long)";
 
 export interface FromOpenAIOptions {
-  /** The Claude model name Claude Code asked for; the answer names it. */
+  /** The provider model that served the call; the answer names it. */
   model: string;
   /** Safe tool name -> original, from `toOpenAI`. */
   toolNames: Map<string, string>;

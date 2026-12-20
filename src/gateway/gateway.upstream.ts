@@ -39,10 +39,10 @@ const trimSlash = (s: string) => s.trim().replace(/\/+$/, "");
 const routeKey = (e: ConnEntry) => `${e.id}\0${trimSlash(e.baseUrl ?? "")}\0${entryFp(e)}`;
 
 /** Upstream fetches never follow a redirect, so the key is only ever sent to the configured base URL. */
-const noRedirect = (f: typeof fetch): typeof fetch => ((url: string | URL | Request, init?: RequestInit) => f(url, { ...init, redirect: "error" })) as typeof fetch;
+export const noRedirect = (f: typeof fetch): typeof fetch => ((url: string | URL | Request, init?: RequestInit) => f(url, { ...init, redirect: "error" })) as typeof fetch;
 
 /** The entry's tier map, else a suggestion from its `/models` list (cached per route), else none. */
-async function tierMap(e: ConnEntry, mem: UpstreamMemory, f: typeof fetch, signal: AbortSignal): Promise<TierModels | undefined> {
+export async function tierMap(e: ConnEntry, mem: UpstreamMemory, f: typeof fetch, signal: AbortSignal): Promise<TierModels | undefined> {
   if (e.models && Object.keys(e.models).length) return e.models;
   const key = routeKey(e);
   const hit = mem.suggested.get(key);
@@ -97,8 +97,11 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
   const requested = typeof body.model === "string" ? body.model : "";
   let res: Response;
   let toolNames: Map<string, string>;
+  // The answer names the provider model that served it: Claude Code logs that name, so ingest prices the turn on it
+  // (provider estimates in src/ingest/pricing.service.ts), not on the Claude rates of the name it asked for.
+  let model = requested;
   try {
-    const model = mapModel(requested, await tierMap(e, o.mem, o.fetch, o.signal));
+    model = mapModel(requested, await tierMap(e, o.mem, o.fetch, o.signal));
     const key = `${routeKey(e)}\0${model}`;
     let sent: OpenAIChatRequest;
     const send = async () => {
@@ -125,12 +128,12 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
   }
   if (!res.ok) return errorResponse(res.status, errorFields(await res.text().catch(() => "")), res.headers.get("retry-after"));
   if (body.stream && res.body) {
-    return new Response(translateStream(res.body, { model: requested, toolNames: toolNames! }), {
+    return new Response(translateStream(res.body, { model, toolNames: toolNames! }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
     });
   }
   try {
-    return Response.json(fromOpenAI((await res.json()) as OpenAIChatResponse, { model: requested, toolNames: toolNames! }));
+    return Response.json(fromOpenAI((await res.json()) as OpenAIChatResponse, { model, toolNames: toolNames! }));
   } catch {
     // A 2xx whose body is not JSON: a broken upstream or a wrong base URL (an HTML page, say).
     return Response.json({ type: "error", error: { type: "api_error", message: NOT_JSON } }, { status: 502 });
