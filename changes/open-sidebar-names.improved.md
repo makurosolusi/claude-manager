@@ -1,0 +1,1 @@
+**`claude-manager open` knows the new sidebar names.** `open team`, `inbox`, `schedule`, `knowledge`, `activity`, `usage`, `devices` and `hire` open the matching page, and plain `open` lands on Workspace. [Open Workspace](#/workspace)

@@ -19,7 +19,7 @@ const USAGE = `Usage: claude-manager open <page> [--tab <tab>] [--project <dir>]
        claude-manager open protection [--show <name=value>] [--start] [--print] [--json]
        claude-manager open --list [--json]
 
-Open the dashboard at a page in your browser, and print its address. Pages: see --list; none = Home. A session,
+Open the dashboard at a page in your browser, and print its address. Pages: see --list; none = Workspace. Sidebar names work too: team, inbox, schedule, knowledge, activity, usage, devices, hire. A session,
 manager, agent or brain page also takes which one (id or its start, name, or project folder).
 
 Options:
