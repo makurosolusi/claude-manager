@@ -4,6 +4,7 @@
 import { BROWSER_TOPIC } from "./guide.browser.ts";
 import { PEERS_TOPIC } from "./guide.peers.ts";
 import { REPORT_TOPICS } from "./guide.reports.ts";
+import { VOICE_TOPIC } from "./guide.voice.ts";
 
 export interface Topic {
   summary: string;
@@ -17,6 +18,7 @@ export interface Topic {
 export const TOPICS: Record<string, Topic> = {
   browser: BROWSER_TOPIC,
   peers: PEERS_TOPIC,
+  "plain-words": VOICE_TOPIC,
   manager: {
     summary: "What a manager is and does",
     text: [
@@ -65,7 +67,7 @@ export const TOPICS: Record<string, Topic> = {
       "Every worker report arrives with one `[verify r-…]` line: the system compared its claims (tests, build, typecheck, lint, fixed, commit) with the worker's own transcript. verified = the command ran and passed; untraced = no trace of it; contradicted = the transcript says otherwise.",
       "`needs` or `unchecked` is yours to clear before you tell the owner it is done: read the diff, run the check yourself, or get another model's review (put its r-… id in the brief). Otherwise write `[unverified r-…]`. High risk work (auth, secrets, data, migrations, release) always needs one of these.",
       "Your own passing test, build or tsc after the report clears it when it touched the worker's files or commits; a preflight clears it when the worker's commit is in the preflighted HEAD; `gh run view` or `gh release view` clears a releaser's report or one about CI or the release. To say so outright: `claude-manager verify ok r-1a2b3c4d --by me --evidence \"bun test: 12 pass\"` (the command you ran and its result).",
-      "Details stay on disk: `verify show <rid>` prints one record, `verify list` the recent ones. Tag each claim in your report to the owner: verified by me, worker <type>/<model>, or unverified.",
+      "Details stay on disk: `verify show <rid>` prints one record, `verify list` the recent ones. To the owner, say in plain words whether you checked it yourself or a helper's work is not double-checked yet.",
     ],
     commands: ["verify show", "verify list", "verify ok", "decisions add"],
     aliases: ["verified", "unverified", "claims", "verifikasi"],

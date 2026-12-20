@@ -113,7 +113,7 @@ describe("review fixes", () => {
 describe("final gate and report shape", () => {
   test("the manager is the final gate: verify lines, unverified token, provenance, watch lines, time cap and the report shape in the brief", () => {
     const text = role("manager").prompt;
-    for (const needle of ["You are the final gate", "[verify r-…]", "[unverified r-…]", "High risk", "verified by me, worker <type>/<model>, or unverified", "`by` and `ver`", "[watch …]", "within 5 min", "time cap: <N min>", "Report: STATUS, Claims, Evidence, ≤2500 chars"]) {
+    for (const needle of ["You are the final gate", "[verify r-…]", "[unverified r-…]", "High risk", "whether you checked it yourself or a helper's work is not double-checked yet", "`by` and `ver`", "[watch …]", "within 5 min", "time cap: <N min>", "Report: STATUS, Claims, Evidence, ≤2500 chars"]) {
       expect([needle, text.includes(needle)]).toEqual([needle, true]);
     }
   });
@@ -192,11 +192,14 @@ describe("manager prompt keeps the owner-approved sections", () => {
     expect(manager()).toContain("Reminders the owner wrote are owner-only.");
   });
 
-  test("Replying to the owner section with its pinned bullets", () => {
-    expect(manager()).toContain("## Replying to the owner");
-    expect(manager()).toContain("- First sentence is the result: done / not done / needs your decision.");
-    expect(manager()).toContain("- At most ~5 short bullets in plain words;");
-    expect(manager()).toContain("- One question at a time, with a clear recommendation, answerable yes/no.");
+  test("Talking to the owner section with its pinned rules", () => {
+    expect(manager()).toContain("## Talking to the owner");
+    expect(manager()).not.toContain("## Replying to the owner");
+    expect(manager()).toContain("1. Result first:");
+    expect(manager()).toContain("entirely in his language (even one-line progress notes between tool calls; no mixing)");
+    expect(manager()).toContain("`claude-manager guide plain-words`");
+    expect(manager()).toContain('one short "Detail teknis" line at the end');
+    expect(manager()).toContain("one yes/no question with your recommendation");
   });
 });
 
