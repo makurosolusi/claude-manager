@@ -48,13 +48,20 @@ const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
 const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/roles", label: "Roles", hint: "Agents" }, ...OFF_NAV_PAGES,
+  { path: "/roles", label: "Roles", hint: "Team" }, ...OFF_NAV_PAGES,
+  { path: "/market", label: "Hire agents", hint: "Team", keywords: "market marketplace hire" },
   // Settings, and the two pages that were sidebar rows before they moved into it.
   { path: SETTINGS_NAV.path, label: SETTINGS_NAV.label }, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
   { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
 ];
+/** Old sidebar names, still found by typing them (by path: Workspace was Home, Activity was Logs, Overview was Analytics). */
+const OLD_NAMES: Record<string, string> = { "/workspace": "home beranda", "/logs": "logs", "/analytics": "analytics" };
+/** One row per section (its tab names as keywords) and one per tab (hinting its section); hidden tabs are listed too. */
 const pageItems = (): PaletteItem[] => [
-  ...NAV_GROUPS.flatMap((g) => g.items.map((i): PaletteItem => ({ id: `p:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: g.label }))),
+  ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i): PaletteItem[] => [
+    { id: `p:nav:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: [g.label, ...(i.tabs ?? []).map((t) => t.label), OLD_NAMES[i.path]].filter(Boolean).join(" ") },
+    ...(i.tabs ?? []).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: OLD_NAMES[t.path] })),
+  ])),
   ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: p.keywords })),
 ];
 /** A manager by its call name ("parrot · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
