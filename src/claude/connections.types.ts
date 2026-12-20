@@ -8,6 +8,13 @@ export type ConnMode = "auto" | "manual";
 /** Who wrote the list file last. */
 export type ConnListSource = "ui" | "restore" | "migrated";
 
+/** Wire format a token connection speaks; absent = "anthropic" (today's behaviour). */
+export type ConnApi = "anthropic" | "openai";
+/** Upstream model name per Claude tier. */
+export type TierModels = Partial<Record<"opus" | "sonnet" | "haiku", string>>;
+/** What probing a base URL found (no tokens spent): the API type, its model ids and a suggested tier map. */
+export interface DetectResult { api: ConnApi | null; baseUrl: string; models: string[]; suggested: TierModels; message: string }
+
 /** One saved connection in `<appDir>/claude-connection.json` (v2). `token` only for kind "token"; never leaves the server. */
 export interface ConnEntry {
   id: string;
@@ -17,6 +24,10 @@ export interface ConnEntry {
   token?: string;
   /** Optional owner-entered expiry, "YYYY-MM-DD"; only warns (from EXPIRY_WARN_DAYS before), never marks the entry dead. */
   expiresOn?: string;
+  /** Only for kind "token". Absent = "anthropic". */
+  api?: ConnApi;
+  /** Only for kind "token". Absent = pick defaults. */
+  models?: TierModels;
   /** ISO time the token (or the entry) was last set. */
   tokenSetAt: string;
 }
@@ -89,7 +100,7 @@ export type ConnFailure =
 export type ConnSource = "list" | "env" | "settings:user" | "settings:project" | "settings:local" | "login";
 
 /** What a manager record stores about the connection it was spawned with (ManagerRecord.conn). */
-export interface ConnStamp { id: string | null; name: string | null; fp: Fingerprint | null; source: ConnSource; at: string }
+export interface ConnStamp { id: string | null; name: string | null; fp: Fingerprint | null; source: ConnSource; api?: ConnApi; at: string }
 
 /** Result of picking an entry for a spawn. `failedOver` = the preferred (manual) or top entry was skipped as unhealthy. */
 export interface ConnPick {
@@ -121,6 +132,8 @@ export interface ConnEntryView {
   fingerprint: Fingerprint | null;
   tokenSetAt: string;
   expiresOn: string | null;
+  api: ConnApi;
+  models: TierModels | null;
   /** Whole days until `expiresOn` (negative once past); null without a date. */
   expiresInDays: number | null;
   health: ConnHealthNow;
@@ -163,7 +176,7 @@ export interface ConnectionsView {
 }
 
 /** One entry in PUT: `id` keeps an existing entry; `token` undefined = keep the saved token, a string = replace it. */
-export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown }
+export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown }
 /** PUT /api/claude/connections body: the whole list in order. */
 export interface ConnectionsInput { mode?: unknown; preferred?: unknown; entries?: unknown }
 
