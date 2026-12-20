@@ -37,9 +37,20 @@ export interface ToOpenAIOptions {
   noReasoningEffort?: boolean;
 }
 
-/** `thinking: {type: "enabled", budget_tokens}` as an OpenAI reasoning effort; undefined for anything else. */
-export function reasoningEffortOf(thinking: unknown): OpenAIReasoningEffort | undefined {
+/** Anthropic effort levels clamped to OpenAI's three; `xhigh` and `max` have no OpenAI counterpart above `high`. */
+const EFFORT: Record<string, OpenAIReasoningEffort> = { low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
+
+/**
+ * The OpenAI reasoning effort for Anthropic thinking: `{type: "enabled", budget_tokens}` by budget, or
+ * `{type: "adaptive"}` with `output_config.effort` by level. Undefined otherwise (adaptive without an effort leaves
+ * the provider's default).
+ */
+export function reasoningEffortOf(thinking: unknown, outputConfig?: unknown): OpenAIReasoningEffort | undefined {
   const t = thinking as { type?: unknown; budget_tokens?: unknown } | null | undefined;
+  if (t?.type === "adaptive") {
+    const effort = (outputConfig as { effort?: unknown } | null | undefined)?.effort;
+    return typeof effort === "string" ? EFFORT[effort.toLowerCase()] : undefined;
+  }
   if (t?.type !== "enabled" || typeof t.budget_tokens !== "number") return undefined;
   if (t.budget_tokens < LOW_EFFORT_BELOW) return "low";
   return t.budget_tokens < MEDIUM_EFFORT_BELOW ? "medium" : "high";
@@ -186,7 +197,7 @@ export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: Ope
   if (body.stop_sequences?.length) req.stop = body.stop_sequences;
   if (typeof body.temperature === "number") req.temperature = body.temperature;
   if (typeof body.top_p === "number") req.top_p = body.top_p;
-  const effort = o.noReasoningEffort ? undefined : reasoningEffortOf(body.thinking);
+  const effort = o.noReasoningEffort ? undefined : reasoningEffortOf(body.thinking, body.output_config);
   if (effort) req.reasoning_effort = effort;
   if (body.stream) {
     req.stream = true;

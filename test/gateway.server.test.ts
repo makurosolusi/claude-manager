@@ -213,10 +213,11 @@ describe("upstream call", () => {
 
   test("a 400 naming reasoning_effort: one retry without it, then remembered", async () => {
     const w = world((body) => ("reasoning_effort" in body ? Response.json({ error: { message: "Unrecognized request argument supplied: reasoning_effort" } }, { status: 400 }) : chat("ok")));
-    const thinking = { type: "enabled", budget_tokens: 8_000 };
-    expect((await w.call(ask({ thinking }))).status).toBe(200);
-    expect((await w.call(ask({ thinking }))).status).toBe(200);
+    const adaptive = { thinking: { type: "adaptive" }, output_config: { effort: "medium" } };
+    expect((await w.call(ask(adaptive))).status).toBe(200);
+    expect((await w.call(ask(adaptive))).status).toBe(200);
     expect(w.seen.map((s) => s.body.reasoning_effort)).toEqual(["medium", undefined, undefined]);
+    expect(w.seen.every((s) => !("output_config" in s.body) && !("thinking" in s.body))).toBe(true);
   });
 
   test("both fallbacks in one call: max_tokens first, then without reasoning_effort", async () => {

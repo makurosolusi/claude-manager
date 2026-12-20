@@ -267,7 +267,23 @@ describe("toOpenAI parameters", () => {
     expect(toOpenAI(req({ thinking: { type: "enabled", budget_tokens } }), { model: MODEL }).req.reasoning_effort).toBe(effort as never);
   });
 
-  test("no reasoning_effort for disabled, adaptive or budget-less thinking, or when the provider rejects it", () => {
+  test.each([
+    ["low", "low"],
+    ["medium", "medium"],
+    ["high", "high"],
+    ["xhigh", "high"],
+    ["max", "high"],
+    ["bogus", undefined],
+  ])("adaptive thinking with output_config.effort %p -> reasoning_effort %p; output_config is not forwarded", (effort, want) => {
+    const r = toOpenAI(req({ thinking: { type: "adaptive" }, output_config: { effort } }), { model: MODEL }).req;
+    expect(r.reasoning_effort).toBe(want as never);
+    expect("output_config" in r).toBe(false);
+  });
+
+  test("no reasoning_effort for disabled, adaptive-without-effort or budget-less thinking, or when the provider rejects it", () => {
+    const adaptiveOff = toOpenAI(req({ thinking: { type: "adaptive" }, output_config: { effort: "high" } }), { model: MODEL, noReasoningEffort: true }).req;
+    expect("reasoning_effort" in adaptiveOff).toBe(false);
+    expect("reasoning_effort" in toOpenAI(req({ thinking: { type: "disabled" }, output_config: { effort: "high" } }), { model: MODEL }).req).toBe(false);
     for (const thinking of [undefined, { type: "disabled" }, { type: "adaptive" }, { type: "enabled" }]) {
       expect("reasoning_effort" in toOpenAI(req({ thinking }), { model: MODEL }).req).toBe(false);
     }
