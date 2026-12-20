@@ -88,8 +88,9 @@ const firstLine = (s: string) => s.trim().split("\n")[0]?.trim().slice(0, 200) ?
 
 /** The class and cause the gateway's own failure facts name, for a turn with no API status; null when they name none. */
 function gatewayCause(g: NonNullable<TurnFailureInput["gateway"]>): { class: TurnErrorClass; cause: string } | null {
-  const when = ` (local gateway, ${new Date(g.at).toISOString().slice(11, 16)})`;
-  if (g.kind === "stream") return { class: "stream", cause: `The OpenAI-type provider's answer broke off mid-stream${when}` };
+  const t = new Date(g.at), pad = (n: number) => String(n).padStart(2, "0");
+  const when = ` (local gateway, ${pad(t.getHours())}:${pad(t.getMinutes())})`;
+  if (g.kind === "stream") return { class: "stream", cause: `The provider's answer broke off mid-stream${when}` };
   if (g.kind === "network") return { class: "network", cause: `The local gateway could not reach the provider${when}` };
   if (g.kind === "gone") return { class: "network", cause: `The local gateway this chat was started on is gone (the host restarted)${when}` };
   if (g.status === HTTP_OVERLOADED) return { class: "overloaded", cause: `The provider was overloaded (529)${when}` };

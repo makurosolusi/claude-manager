@@ -63,13 +63,14 @@ describe("rawOf", () => {
 });
 
 describe("the gateway's own failure facts", () => {
-  const gw = (kind: "stream" | "status" | "network" | "gone", status: number | null = null) => ({ kind, status, type: "t", at: "2026-12-15T07:13:20.000Z" }); // test-only
+  const at = new Date(2026, 11, 15, 7, 13, 20).toISOString(); // 07:13 local time, whatever the zone (test-only)
+  const gw = (kind: "stream" | "status" | "network" | "gone", status: number | null = null) => ({ kind, status, type: "t", at });
   const bare = (o: Partial<TurnFailureInput> = {}) => base({ result: { subtype: "error_during_execution", text: "", errors: [], terminalReason: null }, ...o });
 
   test("a stream failure names the cause, with the gateway and its time, and resends once", () => {
     const f = classifyTurn(bare({ gateway: gw("stream") }));
     expect(f).toMatchObject({ class: "stream", next: "retried", retry: true });
-    expect(f.cause).toBe("The OpenAI-type provider's answer broke off mid-stream (local gateway, 07:13)");
+    expect(f.cause).toBe("The provider's answer broke off mid-stream (local gateway, 07:13)");
   });
 
   test.each<[string, ReturnType<typeof gw>, string]>([
