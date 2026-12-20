@@ -1,0 +1,1 @@
+**A long chat on an OpenAI-type connection now compacts and carries on instead of failing every turn with a billing error.** Chats with many MCP tools keep working too (at most 128 tools are sent, built-in tools first), and the cost under each reply shows that turn's own cost, not the whole chat's.

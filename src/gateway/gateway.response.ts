@@ -17,6 +17,9 @@ export const NETWORK_FAILURE = 0;
 const BILLING_CODE = /insufficient_quota|billing/i;
 const ID_HEX = 24;
 const CONTEXT_CODE = /context_length_exceeded|context_window_exceeded|string_above_max_length/i;
+const QUOTA_CODE = /insufficient_quota/i;
+/** A quota message that is about one request's size, not the account's balance. */
+const QUOTA_SIZE_TEXT = /\btokens?\b|too large|size limit|per[ -]request/i;
 const CONTEXT_TEXT = /context[ _]length|context window|maximum context|prompt is too long|too many (input )?tokens|input (is )?too long|reduce the length/i;
 /**
  * Claude Code's reactive compaction keys on Anthropic's "prompt is too long" wording; the `capability_rejected` token
@@ -107,9 +110,22 @@ export function fromOpenAI(res: OpenAIChatResponse, o: FromOpenAIOptions): Anthr
 /** An upstream error body's fields; read only to classify the failure, never copied into an answer. */
 export interface UpstreamError { code?: string; type?: string; message?: string }
 
-/** The provider ran out of context window; Claude Code compacts on Anthropic's "prompt is too long" text. */
+/**
+ * The request was too big for the upstream; Claude Code compacts on Anthropic's "prompt is too long" text.
+ * - Any 413: the body was over the upstream's size limit, whatever its code says.
+ * - A 400/422 whose code or message names the context window.
+ * - A 429 `insufficient_quota` whose message points at request size ("limit: key/tokens", "tokens", "too large",
+ *   "size limit"): some proxies answer an oversized request this way, and a small request right after succeeds.
+ *   Without such wording, `insufficient_quota` stays a real billing failure (see `mapped`), as does any 402.
+ * Upstream text is only read for this decision; it is never forwarded.
+ */
 function contextExceeded(status: number, upstream: UpstreamError | null): boolean {
-  if (status !== 400 && status !== 413 && status !== 422) return false;
+  if (status === 413) return true;
+  if (status === 429) {
+    const quota = QUOTA_CODE.test(upstream?.code ?? "") || QUOTA_CODE.test(upstream?.type ?? "");
+    return quota && QUOTA_SIZE_TEXT.test(upstream?.message ?? "");
+  }
+  if (status !== 400 && status !== 422) return false;
   return CONTEXT_CODE.test(upstream?.code ?? "") || CONTEXT_CODE.test(upstream?.type ?? "") || CONTEXT_TEXT.test(upstream?.message ?? "");
 }
 
