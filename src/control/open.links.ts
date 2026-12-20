@@ -17,7 +17,8 @@ const EXIT_USAGE = 2;
 /** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/": { page: "home", what: "Home: opens Workspace", command: "managers list" },
-  "/logs": { what: "Activity: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
+  "/logs": { what: "Activity: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["all", "notices", "decisions", "answers", "reminders"] },
+  "/inbox": { what: "Inbox, All: every conversation, friends' messages, manager threads and Telegram, newest first", command: "peers list" },
   "/reminders": { what: "Schedule, Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
   "/contacts": { what: "Inbox, Contacts: linked devices with their projects and managers, call a manager, read and post in conversations, invite, rename, block", command: "peers list" },
   "/telegram": { what: "Inbox, Telegram: the linked chat, what was sent to it and what came back", command: "telegram send" },
@@ -86,7 +87,7 @@ export async function linkMap(): Promise<LinkRow[]> {
 
 /** Sidebar names open the page their item starts on; `activity` is the old name of Logs, `policy` of Protection. */
 const ALIASES: Readonly<Record<string, string>> = {
-  team: "managers", inbox: "messages", schedule: "reminders", knowledge: "notes", activity: "logs", usage: "overview", devices: "machine", hire: "market", policy: "protection",
+  team: "managers", schedule: "reminders", knowledge: "notes", activity: "logs", usage: "overview", devices: "machine", hire: "market", policy: "protection",
 };
 
 export interface LinkQuery { page?: string; id?: string; tab?: string; project?: string; param?: string }

@@ -28,7 +28,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/work", "/managers"],
   ["/managers/brain/proj", "/notes"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
   ["/machine", "/machine"], ["/remotes", "/machine"], ["/nodes", "/machine"],
-  ["/messages", "/messages"], ["/contacts", "/messages"], ["/telegram", "/messages"], ["/nope", undefined],
+  ["/inbox", "/inbox"], ["/messages", "/inbox"], ["/contacts", "/inbox"], ["/telegram", "/inbox"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
@@ -48,7 +48,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Browser"], ["Inbox", "Messages", "Contacts", "Telegram"]]],
+    ["Work", [["Workspace"], ["Browser"], ["Inbox", "All", "Messages", "Contacts", "Telegram"]]],
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
@@ -83,6 +83,11 @@ test("hide-empty: unknown shows, empty hides, the current page and its item stay
   expect(itemShown(item("Inbox"), empty, "/")).toBe(false);
   expect(itemShown(item("Inbox"), { peers: false }, "/")).toBe(true); // Telegram unknown
   expect(itemShown(item("Inbox"), empty, "/contacts")).toBe(true);
+  // All hides only when peers and Telegram are both known empty; Messages and Contacts follow peers alone, Telegram its own fact.
+  expect(labels("Inbox", {}, "/")).toEqual(["All", "Messages", "Contacts", "Telegram"]);
+  expect(labels("Inbox", empty, "/")).toEqual([]);
+  expect(labels("Inbox", { peers: false, telegram: true }, "/")).toEqual(["All", "Telegram"]);
+  expect(labels("Inbox", { peers: true, telegram: false }, "/")).toEqual(["All", "Messages", "Contacts"]);
   expect(itemShown(item("Devices"), { remotes: false }, "/")).toBe(true);
   expect(itemShown(item("Activity"), empty, "/")).toBe(true);
 });
@@ -136,11 +141,11 @@ test("Roles has no sidebar row but the palette still finds it", () => {
   expect(mergeItems("roles", [], []).map((i) => i.href)).toContain("#/roles");
 });
 
-test("the range picker shows on analytics pages and Logs (notices only)", () => {
-  for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/logs"]) expect(showRange(p)).toBe(true);
-  expect(showRange("/logs", new URLSearchParams("source=decisions"))).toBe(false);
-  expect(showRange("/logs", new URLSearchParams("source=answers"))).toBe(false);
-  expect(showRange("/logs", new URLSearchParams("source=x"))).toBe(true);
+test("the range picker shows on analytics pages and Logs (notices only; All does not follow it)", () => {
+  for (const p of ["/analytics", "/projects", "/sessions", "/roles"]) expect(showRange(p)).toBe(true);
+  expect(showRange("/logs", new URLSearchParams("source=notices"))).toBe(true);
+  for (const s of ["decisions", "answers", "reminders", "all", "x"]) expect(showRange("/logs", new URLSearchParams({ source: s }))).toBe(false);
+  expect(showRange("/logs")).toBe(false);
   expect(showRange("/agents", new URLSearchParams("tab=usage"))).toBe(true);
   expect(showRange("/agents", new URLSearchParams("tab=team"))).toBe(false);
   for (const p of ["/", "/memory", "/agents", "/live", "/managers", "/sessions/abc", "/settings/protection", "/machine"]) expect(showRange(p)).toBe(false);

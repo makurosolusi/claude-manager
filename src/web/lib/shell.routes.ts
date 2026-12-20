@@ -5,19 +5,23 @@ import { NAV_ICON } from "./icon.map.ts";
 export type PresenceKey = "remotes" | "peers" | "telegram";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
-export interface NavTab { path: string; label: string; also?: string[]; hideWhenEmpty?: PresenceKey }
+export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when every listed fact is false. */ hideWhenEmpty?: PresenceKey | readonly PresenceKey[] }
 /** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
 export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
 
+/** The Inbox item's path (its All tab); friends' messages waiting for review are counted on it. */
+export const INBOX_PATH = "/inbox";
+
 /** Sidebar and drawer destinations, grouped by what the owner does there: start work, run the team, see what happened. Workspace is the landing page. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
     { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
-    { path: "/messages", label: "Inbox", icon: NAV_ICON.messages, tabs: [
+    { path: INBOX_PATH, label: "Inbox", icon: NAV_ICON.messages, tabs: [
+      { path: INBOX_PATH, label: "All", hideWhenEmpty: ["peers", "telegram"] },
       { path: "/messages", label: "Messages", hideWhenEmpty: "peers" },
       { path: "/contacts", label: "Contacts", hideWhenEmpty: "peers" },
       { path: "/telegram", label: "Telegram", hideWhenEmpty: "telegram" },
@@ -94,7 +98,11 @@ export function stripFor(path: string): { item: NavItem; tab?: NavTab } | undefi
 /** The tabs to show: those not hidden for being empty. The current page's tab always stays. */
 export function shownTabs(item: NavItem, p: NavPresence, path: string): NavTab[] {
   const here = navPlace(path)?.tab;
-  return (item.tabs ?? []).filter((t) => !t.hideWhenEmpty || p[t.hideWhenEmpty] !== false || t === here);
+  const hidden = (t: NavTab) => {
+    const keys = [t.hideWhenEmpty ?? []].flat();
+    return keys.length > 0 && keys.every((k) => p[k] === false);
+  };
+  return (item.tabs ?? []).filter((t) => !hidden(t) || t === here);
 }
 
 /** An item hides only when all its tabs do; the current page's item always shows. */
@@ -112,7 +120,7 @@ const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles"];
 /** The Agents page filters its usage tab by range too; Logs only on its notices source (the others are not time-filtered). */
 export const showRange = (path: string, params?: URLSearchParams): boolean =>
   RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage")
-  || (path === "/logs" && !["decisions", "answers", "reminders"].includes(params?.get("source") ?? ""));
+  || (path === "/logs" && params?.get("source") === "notices");
 
 /** Pages that show estimated costs; the shell's cost note appears only there. */
 export const showsCost = (path: string, params?: URLSearchParams): boolean =>

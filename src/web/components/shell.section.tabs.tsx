@@ -4,14 +4,11 @@ import { NavLiveBadge } from "@/components/nav.live.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
-import { navPlace, shownTabs, stripFor, type NavItem } from "@/lib/shell.routes.ts";
+import { INBOX_PATH, navPlace, shownTabs, stripFor, type NavItem } from "@/lib/shell.routes.ts";
 import { useWaitingMessages } from "@/lib/use.nav.live.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 
 const LINK = "inline-flex min-h-11 shrink-0 items-center gap-1.5 px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
-/** The Inbox item's path: its badge is the messages waiting for review. */
-const INBOX_PATH = "/messages";
-
 function WaitingBadge({ tick }: { tick: number }) {
   const count = useWaitingMessages(tick);
   return count > 0 ? <NavLiveBadge live={{ count, word: "waiting", pulse: false }} /> : null;

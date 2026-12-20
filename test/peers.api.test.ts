@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { AUTO_TURN_LIMIT, type LocalManager } from "../src/peers/peers.chat.types.ts";
@@ -10,6 +12,7 @@ import { enqueue } from "../src/peers/peers.review.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { call, h, LAN, LAN_SESSION, PORT, req, TOKEN } from "./managers.api.fixture.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -229,7 +232,7 @@ describe("threads", () => {
     expect(opened.status).toBe(201);
     const id = opened.body.thread as string;
     const list = await call(req("GET", "/api/peers/threads", undefined, T));
-    expect(list.body.threads).toEqual([{ id, title: "Q", members: 2, paused: false, unread: 0, scope: "device", pair: expect.stringContaining(" ⇄ ") }]);
+    expect(list.body.threads).toEqual([{ id, title: "Q", members: 2, paused: false, unread: 0, lastAt: expect.any(Number), scope: "device", pair: expect.stringContaining(" ⇄ ") }]);
     const view = await call(req("GET", `/api/peers/threads/${id}`, undefined, T));
     expect(view.body).toMatchObject({ untrusted: true, thread: { id, title: "Q" }, messages: [{ mine: true, label: "this device's owner", text: "<img src=x onerror=alert(1)> hello" }] });
     expect((await call(req("GET", "/api/peers/threads/NOPE", undefined, T))).status).toBe(404);
@@ -333,5 +336,26 @@ describe("friends' messages in review", () => {
     }
     expect(mine.db.query("SELECT state FROM review").get()).toEqual({ state: "waiting" });
     expect((await call(req("GET", "/api/peers/forward", undefined, T))).status).toBe(404);
+  });
+});
+
+describe("privacy mode", () => {
+  afterEach(() => setPrivacy(false));
+
+  test("masks paths in thread titles and message text; normal mode leaves them", async () => {
+    const { otherId } = await linkedPair();
+    const path = join(homedir(), "secret-project", "a.ts");
+    const id = (await call(req("POST", "/api/peers/open", { handle: `${otherId}/phone-site`, text: `see ${path}`, title: `Fix ${path}` }))).body.thread as string;
+    const read = async () => ({ list: (await call(req("GET", "/api/peers/threads", undefined, T))).body as any, view: (await call(req("GET", `/api/peers/threads/${id}`, undefined, T))).body as any });
+    const plain = await read();
+    expect(plain.list.threads[0].title).toContain(path);
+    expect(plain.view.messages[0].text).toContain(path);
+    setPrivacy(true);
+    const masked = await read();
+    for (const text of [masked.list.threads[0].title, masked.view.thread.title, masked.view.messages[0].text]) {
+      expect(text).not.toContain(homedir());
+      expect(text).not.toContain("secret-project");
+    }
+    expect(masked.view.messages[0].text.startsWith("see ")).toBe(true);
   });
 });

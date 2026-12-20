@@ -20,6 +20,7 @@ import { changeMute, mutedNow } from "../peers/peers.review.command.ts";
 import { isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
 import { applyPeers } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
+import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // /api/peers: the owner's Contacts page (linked devices, their projects and managers, threads). Every route is the owner's
@@ -136,16 +137,20 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
   const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
   const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
   const muted = mutedNow(db).threads;
-  return Response.json({
+  const last = db.query("SELECT MAX(at) AS at FROM messages WHERE thread_id = ?");
+  return privately({
     untrusted: true,
     threads: listThreads(db).map((t) => ({
-      id: t.id, title: t.title, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
+      id: t.id, title: t.title, lastAt: (last.get(t.id) as { at: number | null }).at, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
       // "device": the members live on more than one device; "project": all on this one.
       scope: new Set(t.members.map(deviceOfHandle)).size > 1 ? "device" : "project",
       pair: pairOf(db, me, t.members), ...(muted.has(t.id) ? { mutedUntil: muted.get(t.id) } : {}), // only a muted thread carries it
     })),
   });
 }
+
+/** The body as JSON; in privacy mode every string in it has its paths masked (thread titles and message text), as the Telegram history does. */
+const privately = (body: unknown): Response => Response.json(isPrivacy() ? maskDeep(body) : body);
 
 /** The thread view sends the newest THREAD_PAGE messages; `?limit=` asks for more ("Load older"), up to THREAD_LIMIT_MAX. */
 export const THREAD_PAGE = 100;
@@ -161,7 +166,7 @@ async function threadView(ctx: PeersCtx, db: Database, id: string, url: URL): Pr
   const all = readThread(db, id, me);
   const messages = all.slice(-limit);
   const ticks = deliveryOf(db, messages.filter((m) => m.mine).map((m) => m.id));
-  return Response.json({
+  return privately({
     untrusted: true,
     more: all.length > messages.length,
     thread: { id: t.id, title: t.title, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, members: t.members.map((h) => ({ handle: h, label: label(deviceOfHandle(h), h, false) })) },

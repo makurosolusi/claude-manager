@@ -18,6 +18,14 @@ describe("section strip", () => {
     expect(html).toMatch(/href="#\/market[^"]*"[^>]*>Hire</);
   });
 
+  test("Inbox: All comes first and is the current tab on /inbox; Messages is its own tab", () => {
+    const html = strip("/inbox");
+    expect(html).toContain('<nav aria-label="Inbox"');
+    expect(html).toMatch(/<a href="#\/inbox[^"]*" aria-current="page"[^>]*>All/);
+    expect(html).toMatch(/href="#\/messages[^"]*"[^>]*>Messages/);
+    expect(strip("/messages")).toMatch(/aria-current="page"[^>]*>Messages/);
+  });
+
   test("extra paths keep their tab: /live is Managers, /roles is Agents", () => {
     expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Managers/);
     expect(strip("/roles")).toMatch(/aria-current="page"[^>]*>Agents/);

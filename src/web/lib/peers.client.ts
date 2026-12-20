@@ -33,7 +33,7 @@ export interface PeerInvite { id: string; trust: "mine" | "contact"; expiresAt: 
 /** A node (added over ssh) whose automatic link has not worked yet: why, and when it is tried again. */
 export interface PeerLinking { node: string; at: number; reason: string | null; retryAt: number | null }
 export interface PeersOverview { me: PeerMe; contacts: PeerContact[]; invites: PeerInvite[]; linking: PeerLinking[] }
-export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number; mutedUntil?: number | null }
+export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number; mutedUntil?: number | null; /** Newest message (ms); null with none. */ lastAt?: number | null }
 export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string }
 export interface PeerThreadView { thread: { id: string; title: string; paused: boolean; members: { handle: string; label: string }[] }; messages: PeerMessage[] }
 
