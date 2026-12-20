@@ -134,7 +134,7 @@ describe("boardSummary", () => {
   test("running row with minutes, progress and debt", () => {
     const i = input({ tasks: [task(1, "in_progress"), task(2, "done", { doneAt: NOW })], workers: [row({ elapsedMin: 12, expectedMin: 45 })], skipped: 2, git: { unpushed: 1, noUpstream: false, unreleased: 0, todo: 0 } });
     const s = boardSummary(buildBoard(i), false);
-    expect(s).toMatchObject({ line: 'coder: running "bun test" 12/45m · 1/2 · 2 debt', done: 1, total: 2, debt: 2, card: null, step: "T-1 task 1" });
+    expect(s).toMatchObject({ line: 'coder: running "bun test" 12/45m · 1/2 · 2 things left to tidy', done: 1, total: 2, debt: 2, card: null, step: "T-1 task 1" });
   });
   test("a pending question wins", () => {
     expect(boardSummary(buildBoard(input({ questions: ["waits on you: Bash"], workers: [row()] })), false).line).toBe("Waiting on you: Bash");
@@ -144,7 +144,7 @@ describe("boardSummary", () => {
     const b = buildBoard(i);
     const card = buildCard(i, b);
     expect(card.debt).toEqual([]);
-    expect(boardSummary({ ...b, card }, false)).toMatchObject({ line: "Done · 1 debt", debt: 1, card: "done" });
+    expect(boardSummary({ ...b, card }, false)).toMatchObject({ line: "Done · 1 thing left to tidy", debt: 1, card: "done" });
   });
   test("the card carries only the owner's questions", () => {
     const i = input({ questions: ["waits on you: Bash"], skipped: 1 });

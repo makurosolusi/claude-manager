@@ -8,6 +8,7 @@ import { loadManifest, type InstallRecord } from "../install/install.manifest.ts
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { needsYouHandler } from "../browser/browser.attention.ts";
 import { maskPaths } from "../server/privacy.state.ts";
+import { TITLE_RANK } from "../server/chat.title.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
@@ -242,7 +243,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
-  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
+  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   const notes = startNotes({ log, tasks: tasks.db });
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => tg?.onCard(id, card) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));

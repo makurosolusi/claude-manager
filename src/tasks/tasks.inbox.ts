@@ -78,7 +78,13 @@ export interface FileArgs {
   force?: boolean;
   by: string;
 }
-export interface FileDeps { db: Database; now: () => number; originOf?: (managerId: string, at: number) => ChannelOrigin | null }
+export interface FileDeps {
+  db: Database;
+  now: () => number;
+  originOf?: (managerId: string, at: number) => ChannelOrigin | null;
+  /** Called once a request is filed as a new task, with its manager and plain title (the chat title follows it). */
+  onFiled?: (managerId: string, title: string) => void;
+}
 
 /** The open rows `ids`, all of one manager; 404 when one is missing or filed already. */
 function openRows(db: Database, ids: unknown): InboxItem[] {
@@ -124,7 +130,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     const dup = bestContained(open, `${title} ${body}`);
     if (dup) throw new DuplicateRequest(dup);
   }
-  return d.db.transaction(() => {
+  const filed = d.db.transaction(() => {
     const { task, created } = upsertTask(d.db, { project: first.project, cwd: first.cwd, managerId: first.managerId, scope: first.project, title, body, source: "owner",
       extId: `req:${first.id}`, kind: "request", status: "todo", ...(a.priority === undefined ? {} : { priority: a.priority }) }, a.by, now);
     // The owner's own words stay on the card, whatever title the manager wrote.
@@ -134,6 +140,8 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     close("filed", task.id);
     return { state: "filed" as const, task };
   }).immediate();
+  d.onFiled?.(first.managerId, filed.task.title);
+  return filed;
 }
 
 /** The note a manager gets about its unfiled requests. */

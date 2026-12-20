@@ -82,15 +82,15 @@ test("loadBoard does not retry a fresh card, nor a read with no turn end, and re
   expect(got.card).toBeNull();
 });
 
-test("card colours and headlines: green Done, amber Done with N debt, neutral Still open: N", () => {
+test("card colours and headlines: green Done, amber Done with N questions, neutral Still open: N", () => {
   expect(cardLabel("done", 0, 0)).toEqual({ title: "Done", tone: "success" });
-  expect(cardLabel("done-debt", 2, 0)).toEqual({ title: "Done, with 2 debt", tone: "warning" });
+  expect(cardLabel("done-debt", 2, 0)).toEqual({ title: "Done, 2 questions for you", tone: "warning" });
   expect(cardLabel("open", 0, 3)).toEqual({ title: "Still open: 3", tone: "neutral" });
   expect(cardLabel("open", 0, 0).title).toBe("Still open");
   const html = (c: Card) => renderToStaticMarkup(createElement(WorkCard, { card: c }));
   expect(html(card())).toContain("text-tone-success-fg");
   const debt = html(card({ state: "done-debt", debt: [{ kind: "unpushed", text: "2 commits not pushed" }], next: ["push"] }));
-  expect(debt).toContain("Done, with 1 debt");
+  expect(debt).toContain("Done, 1 question for you");
   // Amber is for unverified chips only, never the frame; git debt is muted info, not an owner action.
   expect(debt).not.toContain("tone-warning");
   expect(debt).toContain("Also open");
