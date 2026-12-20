@@ -4,7 +4,7 @@ import type { PageProps } from "@/lib/page.props.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
 import { ActivityRedirect, LogsPage } from "@/pages/logs.page.tsx";
 import { AnalyticsPage } from "@/pages/analytics.page.tsx";
-import { HomePage } from "@/pages/home.page.tsx";
+import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { MemoryPage } from "@/pages/memory.page.tsx";
 import { JobDetailPage } from "@/pages/job-detail.page.tsx";
 import { JobsPage } from "@/pages/jobs.page.tsx";
@@ -102,7 +102,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/jobs") page = <JobsPage dataVersion={dataVersion} />;
   else if (path === "/memory" || memoryKey) page = <MemoryPage dataVersion={dataVersion} selected={memoryKey ? decodeURIComponent(memoryKey) : null} params={params} />;
   else if (path === "/analytics") page = <AnalyticsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/") page = <HomePage dataVersion={dataVersion} />;
+  else if (path === "/") page = <SettingsRedirect to={workspaceNavHref()} />;
   else page = <NotFoundPage path={path} />;
   return page;
 }

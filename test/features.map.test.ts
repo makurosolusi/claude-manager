@@ -13,7 +13,7 @@ import { FEATURE_MAP_MAX_CHARS, FEATURE_PROBE_BUDGET_MS, featureMapBlock, featur
 import { FEATURES, NOT_FEATURES, routeOf, type FeatureState } from "../src/features/features.registry.ts";
 import { pageOf } from "../src/guide/guide.render.ts";
 import { nodesDir } from "../src/nodes/nodes.paths.ts";
-import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
+import { NAV_GROUPS, NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -27,7 +27,7 @@ const FRESH: FeatureState = { role: "laptop", telegram: "not linked", machines: 
  * (CI), so wording checks must not depend on the machine's PATH. */
 const plain = (s: FeatureState) => renderFeatureMap(s).replaceAll(agentCli(), AGENT_CLI);
 
-const pages = [...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)), SETTINGS_NAV.path, ...OFF_NAV_PAGES.map((p) => p.path)];
+const pages = [...NAV_PAGES.map((p) => p.path), ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i) => i.action?.path ?? [])), SETTINGS_NAV.path, ...OFF_NAV_PAGES.map((p) => p.path)];
 const names = commands.map((c) => c.name);
 const claimed = new Set(FEATURES.flatMap((f) => [...f.commands, ...f.pages]));
 

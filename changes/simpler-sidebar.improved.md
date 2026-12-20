@@ -1,0 +1,1 @@
+**A simpler sidebar.** 20 items became 9 (Workspace, Browser, Inbox, Team, Schedule, Knowledge, Activity, Usage, Devices) plus Settings, and opening the dashboard lands on Workspace. Every old page address still works. [Open Workspace](#/workspace)

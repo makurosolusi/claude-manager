@@ -1,44 +1,59 @@
 import type { LucideIcon } from "lucide-react";
 import { NAV_ICON } from "./icon.map.ts";
 
-export interface NavItem { path: string; label: string; icon: LucideIcon; /** The count it shows: what waits for the owner, unread notices, or reminders that are due. */ badge?: "needs" | "notices" | "reminders" }
+/** What hides a tab when it is false: a remote machine, a friend's device or a linked bot. Unknown (undefined) shows it. */
+export type PresenceKey = "remotes" | "peers" | "telegram";
+export type NavPresence = Partial<Record<PresenceKey, boolean>>;
+/** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
+export interface NavTab { path: string; label: string; also?: string[]; hideWhenEmpty?: PresenceKey }
+/** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, unread notices (going away), or reminders that are due. */
+export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "notices" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
 
-/** Sidebar and drawer destinations, grouped by what the owner does there: start work, the team that does it, what happened. */
+/** Sidebar and drawer destinations, grouped by what the owner does there: start work, run the team, see what happened. Workspace is the landing page. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
-    { path: "/", label: "Home", icon: NAV_ICON.home },
     { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
-    { path: "/notes", label: "Notes", icon: NAV_ICON.notes },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
+    { path: "/messages", label: "Inbox", icon: NAV_ICON.messages, tabs: [
+      { path: "/messages", label: "Messages", hideWhenEmpty: "peers" },
+      { path: "/contacts", label: "Contacts", hideWhenEmpty: "peers" },
+      { path: "/telegram", label: "Telegram", hideWhenEmpty: "telegram" },
+    ] },
   ] },
-  { id: "team", label: "Team", items: [
-    { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
-    { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
-    { path: "/divisions", label: "Divisions", icon: NAV_ICON.divisions },
-    { path: "/market", label: "Market", icon: NAV_ICON.market },
+  { id: "manage", label: "Manage", items: [
+    { path: "/managers", label: "Team", icon: NAV_ICON.agents, badge: "needs", action: { label: "Hire", path: "/market" }, tabs: [
+      { path: "/managers", label: "Managers", also: ["/live", "/managers/needs-you", "/managers/work"] },
+      { path: "/agents", label: "Agents", also: ["/roles"] },
+      { path: "/divisions", label: "Divisions" },
+    ] },
+    { path: "/reminders", label: "Schedule", icon: NAV_ICON.reminders, badge: "reminders", tabs: [
+      { path: "/reminders", label: "Reminders" },
+      { path: "/jobs", label: "Jobs" },
+    ] },
+    { path: "/notes", label: "Knowledge", icon: NAV_ICON.notes, tabs: [
+      { path: "/notes", label: "Notes" },
+      { path: "/memory", label: "Memory", also: ["/managers/brain"] },
+    ] },
   ] },
-  { id: "activity", label: "Activity", items: [
-    { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
-    { path: "/reminders", label: "Reminders", icon: NAV_ICON.reminders, badge: "reminders" },
-    { path: "/jobs", label: "Jobs", icon: NAV_ICON.jobs },
-    { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
-  ] },
-  { id: "analytics", label: "Analytics", items: [
-    { path: "/analytics", label: "Usage", icon: NAV_ICON.overview },
-    { path: "/projects", label: "Projects", icon: NAV_ICON.projects },
-    { path: "/sessions", label: "Sessions", icon: NAV_ICON.sessions },
-  ] },
-  { id: "system", label: "System", items: [
-    { path: "/machine", label: "Machine", icon: NAV_ICON.machine },
-    { path: "/remotes", label: "Remotes", icon: NAV_ICON.nodes },
-    { path: "/contacts", label: "Contacts", icon: NAV_ICON.contacts },
-    { path: "/messages", label: "Messages", icon: NAV_ICON.messages },
-    { path: "/telegram", label: "Telegram", icon: NAV_ICON.telegram },
+  { id: "insight", label: "Insight", items: [
+    { path: "/logs", label: "Activity", icon: NAV_ICON.logs },
+    { path: "/analytics", label: "Usage", icon: NAV_ICON.overview, tabs: [
+      { path: "/analytics", label: "Overview" },
+      { path: "/projects", label: "Projects" },
+      { path: "/sessions", label: "Sessions" },
+    ] },
+    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, tabs: [
+      { path: "/machine", label: "Machine" },
+      { path: "/remotes", label: "Remotes", also: ["/nodes"], hideWhenEmpty: "remotes" },
+    ] },
   ] },
 ];
+
+/** Every sidebar page by path: untabbed items and the tabs of tabbed ones (a tabbed item's own name is not here; its first tab holds the path). */
+export const NAV_PAGES: { path: string; label: string }[] = NAV_GROUPS.flatMap((g) => g.items).flatMap((i): { path: string; label: string }[] => i.tabs ?? [i]).map((t) => ({ path: t.path, label: t.label }));
 
 /** Settings: pinned in the sidebar footer and the drawer, outside the groups. */
 export const SETTINGS_NAV: NavItem = { path: "/settings", label: "Settings", icon: NAV_ICON.settings };
@@ -51,14 +66,45 @@ export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywor
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
-/** Nav item path that `path` belongs to (detail pages belong to their list; /live belongs to Managers, /roles to Agents); undefined for unknown paths. */
+interface Place { group: NavGroup; item: NavItem; tab?: NavTab }
+/** Where a path lives (`/` lands in Workspace). The most specific match wins: an exact path or `also` beats the start of one, and a longer start beats a shorter. */
+export function navPlace(route: string): Place | undefined {
+  const path = route === "/" ? "/workspace" : route;
+  let best: { place: Place; score: number } | undefined;
+  const offer = (place: Place, base: string) => {
+    const score = path === base ? Infinity : under(path, base) ? base.length : -1;
+    if (score > (best?.score ?? -1)) best = { place, score };
+  };
+  for (const group of NAV_GROUPS) for (const item of group.items) {
+    if (!item.tabs) { offer({ group, item }, item.path); continue; }
+    for (const tab of item.tabs) for (const base of [tab.path, ...(tab.also ?? [])]) offer({ group, item, tab }, base);
+    if (item.action) offer({ group, item }, item.action.path);
+  }
+  return best?.place;
+}
+
+/** The section strip for a page: its item and tab. Undefined on record pages (`/x/:id`, which keep their breadcrumb) and on items without tabs. */
+export function stripFor(path: string): { item: NavItem; tab?: NavTab } | undefined {
+  const place = navPlace(path);
+  if (!place?.item.tabs) return undefined;
+  const exact = place.tab ? [place.tab.path, ...(place.tab.also ?? [])].includes(path) : path === place.item.action?.path;
+  return exact ? { item: place.item, tab: place.tab } : undefined;
+}
+
+/** The tabs to show: those not hidden for being empty. The current page's tab always stays. */
+export function shownTabs(item: NavItem, p: NavPresence, path: string): NavTab[] {
+  const here = navPlace(path)?.tab;
+  return (item.tabs ?? []).filter((t) => !t.hideWhenEmpty || p[t.hideWhenEmpty] !== false || t === here);
+}
+
+/** An item hides only when all its tabs do; the current page's item always shows. */
+export const itemShown = (item: NavItem, p: NavPresence, path: string): boolean =>
+  !item.tabs || shownTabs(item, p, path).length > 0 || navPlace(path)?.item === item;
+
+/** Nav item path that `path` belongs to (detail pages belong to their list; `/` is Workspace); undefined for unknown paths. */
 export function activeNav(path: string): string | undefined {
-  if (path === "/") return "/";
-  if (under(path, "/live")) return "/managers";
-  if (path === "/roles") return "/agents";
-  if (path === "/nodes") return "/remotes";
   if (under(path, SETTINGS_NAV.path)) return SETTINGS_NAV.path;
-  return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path !== "/" && under(path, i.path))?.path;
+  return navPlace(path)?.item.path;
 }
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
@@ -86,7 +132,8 @@ export function crumbs(path: string): Crumb[] {
   if (sub(SETTINGS_NAV.path)) return crumbs(SETTINGS_NAV.path);
   if (path === "/managers/work") return [MANAGERS, { label: "Work overview" }];
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
-  if (path.startsWith("/managers/brain/")) return [MANAGERS, { label: "Brain" }];
+  if (path.startsWith("/managers/brain/")) return [{ label: "Memory", path: "/memory" }, { label: "Brain" }];
+  if (path === "/") return crumbs("/workspace");
   const manager = sub("/managers");
   if (manager) return [MANAGERS, { label: manager }];
   if (path === "/live") return [MANAGERS, { label: "Live" }];
@@ -96,7 +143,7 @@ export function crumbs(path: string): Crumb[] {
   const memory = sub("/memory");
   if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
   if (path === "/nodes") return crumbs("/remotes");
-  const item = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
+  const item = [...NAV_PAGES, { path: "/market", label: "Market" }, SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
 }
 

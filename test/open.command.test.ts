@@ -78,7 +78,7 @@ test("home is the default, overview is the usage page, logs takes a source (acti
   expect((await linkMap()).find((r) => r.page === "logs")!.tabs!.map((t) => logSource(new URLSearchParams({ source: t })))).toEqual(["notices", "decisions", "answers", "reminders"]);
   expect(await linkFor(db, { page: "reminders" })).toBe("#/reminders");
   expect(await linkFor(db, { page: "logs", tab: "reminders" })).toBe("#/logs?source=reminders");
-  expect((await linkMap()).find((r) => r.page === "reminders")!.sidebar).toBe("Activity > Reminders");
+  expect((await linkMap()).find((r) => r.page === "reminders")!.sidebar).toBe("Schedule > Reminders");
   expect(await linkFor(db, { page: "memory" })).toBe("#/memory");
   expect(await linkFor(db, { page: "memory", id: "/w/app" })).toBe(`#/memory/${projectKeyOf("/w/app")}`);
   expect((await linkMap()).find((r) => r.page === "roles")!.sidebar).toBe("Team > Agents");

@@ -93,9 +93,10 @@ describe("hire dialog body", () => {
 });
 
 describe("helpers and navigation", () => {
-  test("Divisions sits under Team and its page belongs to its nav item", () => {
-    expect(NAV_GROUPS.find((g) => g.id === "team")!.items.map((i) => i.path)).toContain("/divisions");
-    expect(activeNav("/divisions")).toBe("/divisions");
+  test("Divisions is a tab of Team and its page belongs to the Team item", () => {
+    const team = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Team")!;
+    expect(team.tabs!.map((t) => t.path)).toContain("/divisions");
+    expect(activeNav("/divisions")).toBe(team.path);
     expect(crumbs("/divisions")).toEqual([{ label: "Divisions" }]);
   });
   test("ids, free ids and roster hints", () => {

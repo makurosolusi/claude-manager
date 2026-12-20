@@ -48,7 +48,8 @@ afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 describe("division detail: route and tabs", () => {
   test("crumbs lead back to Divisions and the nav item stays active", () => {
     expect(crumbs("/divisions/frontend")).toEqual([{ label: "Divisions", path: "/divisions" }, { label: "frontend" }]);
-    expect(activeNav("/divisions/frontend")).toBe("/divisions");
+    expect(activeNav("/divisions/frontend")).toBe(activeNav("/divisions"));
+    expect(activeNav("/divisions/frontend")).toBe("/managers"); // the Team item
   });
   test("?tab= picks the tab: Overview by default and for junk, never Settings on Default", () => {
     expect(tabOf(new URLSearchParams(""), false)).toBe("overview");
