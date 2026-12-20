@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import type { ConnEntry } from "../src/claude/connections.types.ts";
+import { MODELS_WATCH_INTERVAL_MS, modelsTick, type WatchState, type WatchStore } from "../src/host/connection.models.watch.ts";
+import type { ConnectionsPort } from "../src/host/connections.port.ts";
+
+const DAY = MODELS_WATCH_INTERVAL_MS;
+let ids: string[] = [];
+const server = Bun.serve({
+  port: 0,
+  fetch: () => Response.json({ object: "list", data: ids.map((id) => ({ id })) }),
+});
+const entry = (over: Partial<ConnEntry> = {}): ConnEntry => ({
+  id: "c1", name: "openai", kind: "token", api: "openai", baseUrl: `http://localhost:${server.port}`, token: "sk-secret-token",
+  models: { opus: "gpt-6.2-sol", sonnet: "gpt-5.5", haiku: "gpt-5.5-mini" }, tokenSetAt: "2026-01-01T00:00:00Z", ...over,
+});
+const setup = (entries: ConnEntry[]) => {
+  const port = { list: () => ({ entries }) } as unknown as ConnectionsPort;
+  let state: WatchState = {};
+  const store: WatchStore = { read: () => state, write: (s) => (state = s) };
+  const sent: string[] = [];
+  return { port, store, sent, send: (l: string) => sent.push(l) };
+};
+const BASE = ["gpt-6.2-sol", "gpt-5.5", "gpt-5.5-mini"];
+
+describe("modelsTick", () => {
+  test("notifies a newer model once, never twice", async () => {
+    const s = setup([entry()]);
+    ids = [...BASE, "gpt-6.3-sol"];
+    await modelsTick(s.port, s.store, s.send, 1);
+    expect(s.sent).toEqual(["Penyedia openai punya model baru gpt-6.3-sol (lebih baru dari pilihan Bapak gpt-6.2-sol). Ganti di Settings › Claude kalau mau."]);
+    await modelsTick(s.port, s.store, s.send, 1 + DAY);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  test("runs at most once a day", async () => {
+    const s = setup([entry()]);
+    ids = BASE;
+    await modelsTick(s.port, s.store, s.send, 1);
+    ids = [...BASE, "gpt-6.3-sol"];
+    await modelsTick(s.port, s.store, s.send, 1000);
+    expect(s.sent).toHaveLength(0);
+    await modelsTick(s.port, s.store, s.send, 1 + DAY);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  test("a vanished model is told once until fixed, then again if it vanishes again", async () => {
+    const s = setup([entry()]);
+    ids = ["gpt-6.2-sol", "gpt-5.5-mini"];
+    await modelsTick(s.port, s.store, s.send, 1);
+    expect(s.sent).toEqual(["Model gpt-5.5 tidak ada lagi di openai; koneksi itu akan gagal untuk tugas biasa. Pilih model lain di Settings › Claude."]);
+    await modelsTick(s.port, s.store, s.send, 1 + DAY);
+    expect(s.sent).toHaveLength(1);
+    ids = BASE;
+    await modelsTick(s.port, s.store, s.send, 1 + 2 * DAY);
+    ids = ["gpt-6.2-sol", "gpt-5.5-mini"];
+    await modelsTick(s.port, s.store, s.send, 1 + 3 * DAY);
+    expect(s.sent).toHaveLength(2);
+  });
+
+  test("skips entries without a map, login entries, and failed lists; never leaks the token", async () => {
+    const s = setup([entry({ id: "a", models: undefined }), entry({ id: "b", kind: "login" }), entry({ id: "c", baseUrl: "http://localhost:1" })]);
+    ids = [...BASE, "gpt-6.3-sol"];
+    await modelsTick(s.port, s.store, s.send, 1);
+    expect(s.sent).toHaveLength(0);
+    const t = setup([entry()]);
+    await modelsTick(t.port, t.store, t.send, 1);
+    expect(JSON.stringify([t.sent, t.store.read()])).not.toContain("sk-secret-token");
+  });
+
+  test("handles an Anthropic-type entry", async () => {
+    const e = entry({ api: "anthropic", name: "proxy", models: { opus: "claude-opus-4-1", sonnet: "claude-sonnet-4-1", haiku: "claude-haiku-4-1" } });
+    const s = setup([e]);
+    ids = ["claude-opus-4-1", "claude-opus-5", "claude-sonnet-4-1", "claude-haiku-4-1"];
+    await modelsTick(s.port, s.store, s.send, 1);
+    expect(s.sent[0]).toContain("claude-opus-5");
+  });
+});
