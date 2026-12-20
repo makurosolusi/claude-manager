@@ -54,7 +54,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />}
       <div className="flex flex-wrap items-center gap-2">
         {canWrite && <GripVertical aria-hidden className="size-4 flex-none cursor-grab text-muted-foreground" />}
-        <span className="font-medium">{e.name}</span>
+        <span className="min-w-0 break-words font-medium">{e.name}</span>
         <ToneBadge tone={chip.tone}>{chip.text}</ToneBadge>
         <FieldHint label="connection states" text={HELP.state} />
         {e.api === "openai" && <ToneBadge tone="info">OpenAI</ToneBadge>}
