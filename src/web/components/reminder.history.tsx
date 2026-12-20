@@ -15,7 +15,7 @@ export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: Rea
     <li className="flex flex-col gap-0.5 py-2.5 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="font-medium">{title}</span>
-        <span className="text-muted-foreground">{h.id}{h.after ? `: ${h.after.text}` : ""}</span>
+        <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{h.id}{h.after ? `: ${h.after.text}` : ""}</span>
       </div>
       <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> by {whoLabel(h.by)}</div>
       {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}

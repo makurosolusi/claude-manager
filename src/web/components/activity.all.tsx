@@ -9,7 +9,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
@@ -47,17 +47,20 @@ const ADAPT: Record<Net, (items: unknown[]) => FeedItem[]> = {
   reminders: (i) => fromReminders(i as ReminderHistory["items"]),
 };
 
-/** The source filter: pressed = shown. */
-export function FeedChips({ shown, onToggle }: { shown: readonly FeedSource[]; onToggle: (id: FeedSource) => void }) {
+/** The source filter: "All" is pressed when nothing is filtered; a source chip is pressed only when it is a chosen filter. */
+export function FeedChips({ shown, onToggle, onAll }: { shown: readonly FeedSource[]; onToggle: (id: FeedSource) => void; onAll: () => void }) {
+  const all = shown.length === FEED_SOURCES.length;
+  const chip = (key: string, label: string, pressed: boolean, onClick: () => void) => (
+    <button key={key} type="button" aria-pressed={pressed} onClick={onClick}
+      className={cn("focus-ring inline-flex min-h-11 items-center rounded-full border px-3 text-sm sm:min-h-8",
+        pressed ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+      {label}
+    </button>
+  );
   return (
     <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
-      {FEED_SOURCES.map((id) => (
-        <button key={id} type="button" aria-pressed={shown.includes(id)} onClick={() => onToggle(id)}
-          className={cn("focus-ring inline-flex min-h-11 items-center rounded-full border px-3 text-sm sm:min-h-8",
-            shown.includes(id) ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
-          {LABEL[id]}
-        </button>
-      ))}
+      {chip("all", "All", all, onAll)}
+      {FEED_SOURCES.map((id) => chip(id, LABEL[id], !all && shown.includes(id), () => onToggle(id)))}
     </div>
   );
 }
@@ -156,9 +159,7 @@ export function ActivityAll({ tick }: { tick: number }) {
   const errors = shown.filter((src) => states[src]?.error);
 
   const toggle = (id: FeedSource) => {
-    const next = shown.includes(id) ? shown.filter((s) => s !== id) : [...shown, id];
-    const picked = FEED_SOURCES.filter((s) => next.includes(s));
-    location.hash = hashHref(route.path, { show: picked.length === 0 || picked.length === FEED_SOURCES.length ? undefined : picked.join(",") });
+    location.hash = hashHref(route.path, { show: toggleShown(shown, id) });
   };
   const retry = (src: FeedSource) => {
     if (src === "answers") return setAnswersRetry((n) => n + 1);
@@ -175,7 +176,7 @@ export function ActivityAll({ tick }: { tick: number }) {
   const sections = daySections(list.visible, Date.now());
   return (
     <div className="flex flex-col gap-3">
-      <FeedChips shown={shown} onToggle={toggle} />
+      <FeedChips shown={shown} onToggle={toggle} onAll={() => { location.hash = hashHref(route.path, { show: undefined }); }} />
       {errors.map((src) => (
         <div key={src} role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} Skipped here.</span>
