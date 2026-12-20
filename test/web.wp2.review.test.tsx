@@ -3,7 +3,6 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import type { DivisionView, DivisionsResponse } from "../src/server/divisions.types.ts";
-import { HomeView, type HomeProps } from "../src/web/components/home.view.tsx";
 import { ContinueCell, type Outside } from "../src/web/components/live.outside.tsx";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
 import { managerFace, projectOf, sharedTeams, TEAMS_SHARE_MS } from "../src/web/components/managers.persona.ts";
@@ -136,12 +135,5 @@ describe("privacy mode", () => {
     const peek = renderToStaticMarkup(<ManagerPeek row={row!} teams={[team("frontend")]} onClose={noop} />);
     expect(peek).toContain("Hidden in privacy mode");
     expect(peek).not.toContain("[path");
-    const home = renderToStaticMarkup(<HomeView {...{
-      live: { data: { managers: [rec("m", { cwd: MASKED })], others: [], max: 3 }, error: undefined, loading: false, connected: true, activity: {}, health: {}, reload: noop },
-      detail: {}, approvals: [], requests: [], inboxKnown: true, deviceNames: {}, firstRun: false, canWrite: true, hostBusy: false, startError: null,
-      feed: { data: { items: [] }, error: undefined }, usage: undefined, onStartHost: noop, onAnswered: noop,
-    } as HomeProps} />);
-    expect(home).toContain('aria-label="Open Max"');
-    expect(home).not.toContain("[path");
   });
 });

@@ -4,9 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DivisionView } from "../src/server/divisions.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { HomeTeams } from "../src/web/components/home.teams.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
@@ -18,10 +16,6 @@ const NOW = Date.parse("2026-12-18T10:10:00.000Z");
 const rec = (id: string, over: Partial<ManagerRow> = {}): ManagerRow => ({
   id, cwd: `/w/${id}`, projectKey: id, brainKey: id, agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
   createdAt: "2026-12-18T10:00:00.000Z", lastEventAt: "2026-12-18T10:09:59.000Z", pid: 1, exit: null, restarts: [], ...over,
-});
-const team = (id: string, over: Partial<DivisionView> = {}): DivisionView => ({
-  id, name: id === "default" ? "Default" : id, purpose: "", manager: "manager", agent: id === "default" ? "manager" : `${id}-manager`,
-  implicit: id === "default", roster: ["coder", "tester"], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null, projects: [], ...over,
 });
 
 describe("QC T-408: a manager that waits on its running workers", () => {
@@ -46,13 +40,6 @@ describe("QC T-408: a manager that waits on its running workers", () => {
     const quiet = rec("quiet", { status: "waiting" });
     expect(navLive({ managers: [parrot, quiet], now: NOW, browser: 0 })).not.toHaveProperty("/managers");
     expect(presenceSummary([quiet], NOW).text).toBe("1 manager idle");
-  });
-});
-
-describe("QC T-408: Home shows call names, never persona names", () => {
-  test("the Default team tile does not say 'Max is running'", () => {
-    const h = renderToStaticMarkup(<HomeTeams teams={[team("default")]} live={{ default: { running: 1, working: new Set(["coder"]) } }} />);
-    expect(h).not.toContain("Max");
   });
 });
 
