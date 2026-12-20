@@ -96,6 +96,9 @@ export function groupSummary(tools: readonly ToolCall[], now: number = Date.now(
   };
 }
 
+/** The quiet line of a folded group: "1 work step", "3 work steps". */
+export const workStepsLabel = (n: number): string => `${n} work ${n === 1 ? "step" : "steps"}`;
+
 /** How long one call took, in ms; null while it runs or when the host sent no times. */
 export const toolMs = (t: ToolCall): number | null => (t.startedAt !== undefined && t.endedAt !== undefined ? Math.max(0, t.endedAt - t.startedAt) : null);
 

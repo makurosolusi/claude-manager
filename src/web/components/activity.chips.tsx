@@ -4,6 +4,7 @@ import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtTime } from "@/lib/format.ts";
+import { plainTaskTitle } from "@/lib/worker.title.ts";
 import { fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
 import type { Chip, ChipState } from "@/lib/activity.strip.ts";
 
@@ -26,7 +27,7 @@ function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId
   const v = VIEW[c.state];
   return (
     <div className="flex w-72 max-w-full flex-col gap-2 p-3 text-sm">
-      <p className="font-medium break-words">{c.title}</p>
+      <p className="font-medium break-words">{plainTaskTitle(c.title)}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">Who</dt><dd className="truncate">{c.nick}{c.nick !== c.role && ` · ${c.role}`}</dd>
         <dt className="text-muted-foreground">State</dt><dd className="flex items-center gap-1"><v.icon aria-hidden className={cn("size-3.5", v.tone)} />{v.word}</dd>
@@ -43,12 +44,12 @@ function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId
 export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?: boolean; onOpenWorker?: (taskId: string) => void }) {
   const v = VIEW[c.state];
   return (
-    <Popover label={`${c.nick}: ${c.title}`} trigger={(p) => (
-      <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${c.title}, ${v.word}`} {...p}
+    <Popover label={`${c.nick}: ${plainTaskTitle(c.title)}`} trigger={(p) => (
+      <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${plainTaskTitle(c.title)}, ${v.word}`} {...p} title={c.title}
         className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
         <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />
         <span className="shrink-0 font-medium">{c.nick}</span>
-        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{c.title}</span>
+        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{plainTaskTitle(c.title)}</span>
         {row && <span className="shrink-0 text-muted-foreground">{v.word}</span>}
         <span className="shrink-0 text-muted-foreground"><Time chip={c} /></span>
       </button>
