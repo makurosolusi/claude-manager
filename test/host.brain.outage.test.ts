@@ -11,22 +11,18 @@ afterEach(async () => {
 const home = useTempHome();
 const { rec, setup } = brainFixture(home);
 
-const worker = (id: string, by: "host" | "owner", description: string): CarriedWorker => ({
-  view: { taskId: id, agentId: id, type: "coder", description, status: "stopped", by, startedAt: "2026-12-16T08:00:00Z", lastTool: null, unsafe: false, transcriptPath: null },
+const worker = (id: string, description: string): CarriedWorker => ({
+  view: { taskId: id, agentId: id, type: "coder", description, status: "stopped", by: "host", startedAt: "2026-12-16T08:00:00Z", lastTool: null, unsafe: false, transcriptPath: null },
   brief: { type: "coder", description, prompt: "work" },
 });
 
 describe("the first turn after an outage", () => {
-  test("lists the worker the host stopped, not the owner-stopped one, with hooks installed or not", () => {
+  // The outage note now comes from the manager's WorkerRegistry (`outageNote`, test/workers.outage.test.ts), not from the brain.
+  test("the brain no longer adds it, with hooks installed or not", () => {
     const m = rec();
-    saveCarried(m.id, [worker("w1", "host", "Fix the login bug"), worker("w2", "owner", "Owner stopped this")]);
+    saveCarried(m.id, [worker("w1", "Fix the login bug")]);
     const hooks = [{ scope: "user", hooks: ["SessionStart"], settingsPath: join(home.claude, "settings.json") }] as never;
-    for (const { brain } of [setup(), setup({ installs: () => hooks })]) {
-      const turn = brain.firstTurn(m, "hello");
-      expect(turn).toContain("coder: Fix the login bug: stopped by the outage: relaunch it or report it");
-      expect(turn).not.toContain("Owner stopped this");
-      expect(turn).toEndWith("hello");
-    }
+    for (const { brain } of [setup(), setup({ installs: () => hooks })]) expect(brain.firstTurn(m, "hello")).not.toContain("outage");
   });
 
   test("a manager with no saved workers gets its turn unchanged (hooks installed)", () => {

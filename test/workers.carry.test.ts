@@ -66,4 +66,13 @@ describe("carried workers file", () => {
     expect(next.list()).toMatchObject([{ taskId: "ag1", agentId: "ag1", status: "paused", by: "owner" }]);
     expect(next.brief("ag1")).toEqual({ type: "coder", description: "", prompt: "do it" });
   });
+
+  test("noted survives save and load; export drops a host-stopped worker older than 7 days", () => {
+    saveCarried(MID, [{ ...carried(1), noted: true }, carried(2)]);
+    expect(loadCarried(MID).map((w) => w.noted)).toEqual([true, undefined]);
+    const reg = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: () => undefined, transcriptOf: () => null });
+    const at = (i: number, ms: number): CarriedWorker => ({ ...carried(i), view: { ...carried(i).view, endedAt: new Date(T0 - ms).toISOString() } });
+    reg.importCarried([{ ...at(1, 8 * 86_400_000), noted: true }, { ...at(2, 6 * 86_400_000), noted: true }]);
+    expect(reg.exportCarried().map((w) => [w.view.taskId, w.noted])).toEqual([["w2", true]]);
+  });
 });

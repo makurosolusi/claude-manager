@@ -5,10 +5,11 @@ import { isUnsafeCall } from "./crash.recovery.ts";
 import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
 import { subagentTranscripts, transcriptTokens } from "./workers.ledger.ts";
+import { outageDue, outageWorkersNote } from "./workers.outage.ts";
 import { RunningFileSync } from "./workers.running.ts";
 import { ShellTracker } from "./workers.shells.ts";
 import { sizeOf, sizeWarnings, trackEdit } from "./workers.size.ts";
-import { carriedRec, fresh, idOf, stopTarget, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
+import { carriedRec, fresh, idOf, stopTarget, supersedes, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
 export { WORKER_RESULT_MAX, workerResult } from "./workers.rec.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, writeWorkersJson, type WorkersFile } from "./workers.unsafe.ts";
@@ -18,6 +19,8 @@ export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for
 
 /** Finished workers kept per manager; older finished ones drop. */
 export const WORKERS_KEEP_FINISHED = 50;
+/** A host-stopped worker is carried for 7 days at most. */
+const CARRY_HOST_MAX_MS = 7 * 24 * 3600_000;
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
 /**
@@ -220,15 +223,24 @@ export class WorkerRegistry {
 
   /** The resumable workers nobody resumed yet (newest `WORKERS_CARRY_MAX`), for the next child or `saveCarried`. */
   exportCarried(): CarriedWorker[] {
-    const keep = [...this.recs.values()].filter((r) => canResume(r) && !r.resumed).slice(-WORKERS_CARRY_MAX);
-    return keep.map((r) => ({ view: this.view(r), brief: this.brief(idOf(r))! }));
+    const old = this.o.now() - CARRY_HOST_MAX_MS; // a host-stopped worker that ended before this is dropped
+    const keep = [...this.recs.values()].filter((r) => canResume(r) && !r.resumed && !(r.by === "host" && r.endedAt && Date.parse(r.endedAt) < old)).slice(-WORKERS_CARRY_MAX);
+    return keep.map((r) => ({ view: this.view(r), brief: this.brief(idOf(r))!, ...(r.noted ? { noted: true } : {}) }));
+  }
+
+  /** The outage note for host-stopped workers not named yet (stopped in the last 24 h); names each once. "" when none. */
+  outageNote(now: number): string {
+    const due = this.exportCarried().filter((w) => outageDue(w, now));
+    const ids = new Set(due.map((w) => w.view.taskId));
+    for (const r of this.recs.values()) if (ids.has(idOf(r))) r.noted = true;
+    return outageWorkersNote(due, now);
   }
 
   /** Lists `carried` workers (resumable ones not known yet), so they stay listed and resumable in this child. */
   importCarried(carried: CarriedWorker[]): void {
-    for (const { view: v, brief: b } of carried.slice(-WORKERS_CARRY_MAX)) {
+    for (const { view: v, brief: b, noted } of carried.slice(-WORKERS_CARRY_MAX)) {
       if (!canResume(v) || !SAFE_ID.test(v.taskId) || this.lookup(v.taskId)) continue;
-      this.recs.set(v.taskId, carriedRec(v, b, this.o.now()));
+      this.recs.set(v.taskId, carriedRec(v, b, this.o.now(), noted));
     }
     this.closeBeats();
   }
@@ -267,11 +279,13 @@ export class WorkerRegistry {
   private add(t: ToolUse, parent: string | null = null): void {
     const input = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
     const s = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
-    this.recs.set(t.id, {
+    const rec: Rec = {
       ...fresh(this.o.now()), toolUseId: t.id, callId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
       status: "running", by: null, startedAt: this.nowIso(), lastTool: null, parent, name: s(input.name, ""), sized: sizeOf(s(input.prompt, "")),
-    });
+    };
+    this.recs.set(t.id, rec);
+    if (!parent) for (const r of this.recs.values()) if (r !== rec && canResume(r) && supersedes(rec, r)) r.resumed = true; // relaunched by hand
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
   }

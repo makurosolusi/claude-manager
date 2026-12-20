@@ -49,6 +49,6 @@ export function loadCarried(managerId: string): CarriedWorker[] {
 
 /** Saves the newest `WORKERS_CARRY_MAX` of `list` (prompts capped) atomically; an empty list removes the file. */
 export function saveCarried(managerId: string, list: CarriedWorker[]): void {
-  const workers = list.slice(-WORKERS_CARRY_MAX).map((w) => ({ view: w.view, brief: { ...w.brief, prompt: capBytes(w.brief.prompt, WORKER_PROMPT_MAX_BYTES) } }));
+  const workers = list.slice(-WORKERS_CARRY_MAX).map((w) => ({ view: w.view, ...(w.noted ? { noted: true } : {}), brief: { ...w.brief, prompt: capBytes(w.brief.prompt, WORKER_PROMPT_MAX_BYTES) } }));
   writeWorkersJson(carriedPath(managerId), workers.length ? { version: 1, workers } : null);
 }
