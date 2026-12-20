@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { entryEnv } from "../src/claude/connection.env.ts";
+import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
+import { routeEnv } from "../src/gateway/gateway.env.ts";
+import { gateway, resetGateway } from "../src/gateway/gateway.server.ts";
+
+// The local gateway against a fake OpenAI-type upstream (Bun.serve): security, translation, errors, fallback, abort.
+
+const TOKEN = "sk-openai-real-key-1111"; // test-only
+const stops: (() => void)[] = [];
+afterEach(() => {
+  resetGateway();
+  for (const s of stops.splice(0)) s();
+});
+
+interface Seen { path: string; auth: string; body: Record<string, unknown> }
+
+function world(handler: (body: Record<string, unknown>, req: Request) => Response | Promise<Response>, entry: Partial<ConnEntry> = {}) {
+  const seen: Seen[] = [];
+  const up = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (req) => {
+      const path = new URL(req.url).pathname;
+      if (path.endsWith("/models")) return Response.json({ object: "list", data: [{ id: "gpt-9" }, { id: "gpt-8" }, { id: "gpt-9-mini" }] });
+      const body = (await req.json()) as Record<string, unknown>;
+      seen.push({ path, auth: req.headers.get("authorization") ?? "", body });
+      return handler(body, req);
+    },
+  });
+  stops.push(() => up.stop(true));
+  const list: ConnList = {
+    version: 2, mode: "auto", setAt: "x", source: "ui",
+    entries: [{ id: "o1", name: "Proxy", kind: "token", api: "openai", baseUrl: `http://127.0.0.1:${up.port}/v1`, token: TOKEN, models: { opus: "big-model", sonnet: "mid-model", haiku: "small-model" }, tokenSetAt: "x", ...entry }],
+  };
+  const g = gateway({ list: () => list });
+  const call = (body: unknown, headers: Record<string, string> = {}, init: RequestInit = {}) =>
+    fetch(`${g.url("o1")}/v1/messages?beta=true`, { method: "POST", headers: { authorization: `Bearer ${g.secret}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body), ...init });
+  return { g, seen, list, call };
+}
+
+const chat = (content: string, extra: Record<string, unknown> = {}) => Response.json({ choices: [{ message: { content, ...extra }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 3 } });
+const ask = (extra: Record<string, unknown> = {}) => ({ model: "claude-opus-5-5", max_tokens: 100, messages: [{ role: "user", content: "hi" }], ...extra });
+
+describe("security", () => {
+  test("bound to 127.0.0.1; HEAD /api/hello answers 200 without the secret", async () => {
+    const { g } = world(() => chat("x"));
+    expect(g.hostname).toBe("127.0.0.1");
+    expect((await fetch(`http://127.0.0.1:${g.port}/api/hello`, { method: "HEAD" })).status).toBe(200);
+  });
+
+  test("401 without the secret or with a wrong one; the upstream is never called", async () => {
+    const w = world(() => chat("x"));
+    const none = await fetch(`${w.g.url("o1")}/v1/messages`, { method: "POST", body: "{}" });
+    expect(none.status).toBe(401);
+    expect(await none.json()).toMatchObject({ type: "error", error: { type: "authentication_error" } });
+    expect((await w.call(ask(), { authorization: "Bearer wrong" })).status).toBe(401);
+    expect((await w.call(ask(), { authorization: "", "x-api-key": w.g.secret })).status).toBe(200);
+    expect(w.seen.length).toBe(1);
+  });
+
+  test("403 with an Origin header or a foreign Host, even with the secret", async () => {
+    const w = world(() => chat("x"));
+    expect((await w.call(ask(), { origin: "http://evil.example" })).status).toBe(403);
+    expect((await w.call(ask(), { host: `evil.example:${w.g.port}` })).status).toBe(403);
+    expect((await w.call(ask(), { host: `localhost:${w.g.port}` })).status).toBe(200);
+    expect(w.seen.length).toBe(1);
+  });
+
+  test("count_tokens, an unknown entry and an Anthropic-type entry answer 404 not_found_error", async () => {
+    const w = world(() => chat("x"));
+    const post = (path: string) => fetch(`http://127.0.0.1:${w.g.port}${path}`, { method: "POST", headers: { authorization: `Bearer ${w.g.secret}` }, body: "{}" });
+    for (const p of ["/c/o1/v1/messages/count_tokens", "/c/nope/v1/messages", "/other"]) {
+      const r = await post(p);
+      expect([p, r.status, ((await r.json()) as { error: { type: string } }).error.type]).toEqual([p, 404, "not_found_error"]);
+    }
+    w.list.entries[0]!.api = "anthropic";
+    expect((await w.call(ask())).status).toBe(404);
+    expect(w.seen).toEqual([]);
+  });
+});
+
+describe("translation end to end", () => {
+  test("non-stream text: real key upstream, the tier model mapped, the Claude name answered", async () => {
+    const w = world(() => chat("hello there"));
+    const r = await w.call(ask());
+    expect(r.status).toBe(200);
+    const m = (await r.json()) as Record<string, unknown>;
+    expect(m).toMatchObject({ type: "message", model: "claude-opus-5-5", content: [{ type: "text", text: "hello there" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 3 } });
+    expect(w.seen[0]).toMatchObject({ path: "/v1/chat/completions", auth: `Bearer ${TOKEN}`, body: { model: "big-model", max_completion_tokens: 100 } });
+    await w.call(ask({ model: "claude-haiku-4-5" }));
+    expect(w.seen[1]!.body.model).toBe("small-model");
+  });
+
+  test("no saved map: the tiers come from the provider's /models list", async () => {
+    const w = world(() => chat("x"), { models: undefined });
+    await w.call(ask({ model: "claude-sonnet-4-5" }));
+    await w.call(ask({ model: "claude-haiku-4-5" }));
+    expect(w.seen.map((s) => s.body.model)).toEqual(["gpt-8", "gpt-9-mini"]);
+  });
+
+  test("a tool call with a renamed tool comes back under its original name; an image becomes image_url", async () => {
+    const long = `mcp__server__${"x".repeat(70)}`;
+    const w = world((body) => {
+      const name = (body.tools as { function: { name: string } }[])[0]!.function.name;
+      return Response.json({ choices: [{ message: { content: null, tool_calls: [{ id: "call_1", function: { name, arguments: '{"a":1}' } }] }, finish_reason: "tool_calls" }] });
+    });
+    const img = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } };
+    const r = await w.call(ask({ tools: [{ name: long, input_schema: { type: "object" } }], messages: [{ role: "user", content: [{ type: "text", text: "look" }, img] }] }));
+    const m = (await r.json()) as { content: unknown[]; stop_reason: string };
+    expect(m.content).toEqual([{ type: "tool_use", id: "call_1", name: long, input: { a: 1 } }]);
+    expect(m.stop_reason).toBe("tool_use");
+    const sent = w.seen[0]!.body as { tools: { function: { name: string } }[]; messages: { content: unknown }[] };
+    expect(sent.tools[0]!.function.name).not.toBe(long);
+    expect(sent.messages[0]!.content).toEqual([{ type: "text", text: "look" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }]);
+  });
+
+  test("stream text: OpenAI SSE in, Anthropic SSE out", async () => {
+    const sse = ['{"choices":[{"delta":{"content":"Hel"}}]}', '{"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}', '{"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}', "[DONE]"]
+      .map((d) => `data: ${d}\n\n`).join("");
+    const w = world(() => new Response(sse, { headers: { "content-type": "text/event-stream" } }));
+    const r = await w.call(ask({ stream: true }));
+    expect(r.headers.get("content-type")).toContain("text/event-stream");
+    const text = await r.text();
+    const events = [...text.matchAll(/^event: (\w+)/gm)].map((m) => m[1]);
+    expect(events).toEqual(["message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", "message_delta", "message_stop"]);
+    expect(text).toContain('"text":"Hel"');
+    expect(w.seen[0]!.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+});
+
+describe("errors keep the real status and the Anthropic type", () => {
+  const rows: [number, Record<string, unknown> | null, number, string][] = [
+    [401, null, 401, "authentication_error"],
+    [403, null, 403, "permission_error"],
+    [402, null, 402, "billing_error"],
+    [429, { code: "insufficient_quota" }, 402, "billing_error"],
+    [429, null, 429, "rate_limit_error"],
+    [404, null, 404, "not_found_error"],
+    [400, { code: "bad" }, 400, "invalid_request_error"],
+    [422, null, 400, "invalid_request_error"],
+    [500, null, 500, "api_error"],
+    [502, null, 502, "api_error"],
+    [504, null, 504, "api_error"],
+    [503, null, 529, "overloaded_error"],
+    [529, null, 529, "overloaded_error"],
+  ];
+  for (const [up, err, status, type] of rows) {
+    test(`upstream ${up}${err ? ` ${JSON.stringify(err)}` : ""} -> ${status} ${type}`, async () => {
+      const w = world(() => Response.json({ error: { message: "secret upstream text", ...err } }, { status: up, headers: { "retry-after": "17" } }));
+      const r = await w.call(ask());
+      expect(r.status).toBe(status);
+      const body = await r.text();
+      expect(JSON.parse(body)).toMatchObject({ type: "error", error: { type } });
+      expect(body).not.toContain("secret upstream text");
+      expect(r.headers.get("retry-after")).toBe(status === 429 ? "17" : null);
+    });
+  }
+
+  test("an unreachable upstream -> 502 api_error", async () => {
+    const w = world(() => chat("x"), { baseUrl: "http://127.0.0.1:1/v1", models: { opus: "m" } });
+    const r = await w.call(ask());
+    expect(r.status).toBe(502);
+    expect(await r.json()).toMatchObject({ error: { type: "api_error" } });
+  });
+});
+
+describe("upstream call", () => {
+  test("a 400 naming max_completion_tokens: one retry with max_tokens, then remembered", async () => {
+    const w = world((body) => ("max_completion_tokens" in body ? Response.json({ error: { message: "Unsupported parameter: max_completion_tokens" } }, { status: 400 }) : chat("ok")));
+    expect((await w.call(ask())).status).toBe(200);
+    expect((await w.call(ask())).status).toBe(200);
+    expect(w.seen.map((s) => ["max_completion_tokens" in s.body, s.body.max_tokens])).toEqual([[true, undefined], [false, 100], [false, 100]]);
+  });
+
+  test("a replaced token is used on the next request", async () => {
+    const w = world(() => chat("x"));
+    await w.call(ask());
+    w.list.entries[0]!.token = "sk-openai-real-key-2222";
+    await w.call(ask());
+    expect(w.seen.map((s) => s.auth)).toEqual([`Bearer ${TOKEN}`, "Bearer sk-openai-real-key-2222"]);
+  });
+
+  test("the client disconnecting cancels the upstream request", async () => {
+    let upstreamAborted = false;
+    let reached = false;
+    const w = world((_b, req) => {
+      reached = true;
+      req.signal.addEventListener("abort", () => void (upstreamAborted = true));
+      return new Promise<Response>(() => undefined); // never answers
+    });
+    const ac = new AbortController();
+    const pending = w.call(ask(), {}, { signal: ac.signal }).catch(() => null);
+    for (let i = 0; i < 100 && !reached; i++) await Bun.sleep(10);
+    ac.abort();
+    await pending;
+    for (let i = 0; i < 100 && !upstreamAborted; i++) await Bun.sleep(10);
+    expect(upstreamAborted).toBe(true);
+  });
+});
+
+describe("routeEnv", () => {
+  const base = { PATH: "/bin", ANTHROPIC_API_KEY: "inherited", ANTHROPIC_AUTH_TOKEN: "inherited" };
+  test("an Anthropic-type entry gets exactly entryEnv", () => {
+    const e: ConnEntry = { id: "a", name: "A", kind: "token", baseUrl: "https://proxy.example", token: TOKEN, tokenSetAt: "x" };
+    expect(routeEnv(base, e)).toEqual(entryEnv(base, e));
+    expect(routeEnv(base, { ...e, api: "anthropic" })).toEqual(entryEnv(base, e));
+  });
+
+  test("an OpenAI-type entry gets the local gateway URL and secret; the real key is absent", () => {
+    const e: ConnEntry = { id: "o 1", name: "O", kind: "token", api: "openai", baseUrl: "https://proxy.example/v1", token: TOKEN, tokenSetAt: "x" };
+    const env = routeEnv(base, e);
+    const g = gateway();
+    expect(env.ANTHROPIC_BASE_URL).toBe(`http://127.0.0.1:${g.port}/c/o%201`);
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe(g.secret);
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(JSON.stringify(env)).not.toContain(TOKEN);
+  });
+});

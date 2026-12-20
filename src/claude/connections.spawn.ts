@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
-import { entryEnv, stripInherited } from "./connection.env.ts";
+import { routeEnv } from "../gateway/gateway.env.ts";
+import { stripInherited } from "./connection.env.ts";
 import { readList } from "./connection.store.ts";
 import { pickConnection } from "./connections.pick.ts";
 import { readState } from "./connections.state.ts";
@@ -32,7 +33,7 @@ export function spawnEntry(now = new Date()): ConnEntry | null {
 /** The child env for the next spawn: the picked entry's, or the bare env for an empty list. Read at every call. */
 export function spawnEnv(env: Env, now = new Date()): Env {
   const e = spawnEntry(now);
-  return e ? entryEnv(env, e) : bareEnv(env);
+  return e ? routeEnv(env, e) : bareEnv(env);
 }
 
 /** True when the list is empty or holds a Claude login entry: then signing in is useful (set up in advance for failover). */
