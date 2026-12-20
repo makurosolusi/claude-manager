@@ -168,3 +168,9 @@ interface Journey { requestId: number; title: string; asked: string; askedAt: nu
 2. Technical detail (versions, file names, ids) goes under one short "Detail teknis" line at the end, only when useful.
 3. The plain-words check only nudges the next reply; it never forces a rewrite of the current one.
 4. Group A also keeps the manager prompt within the size caps in test/roles.prompts.test.ts, including the note-picture line T-609 added (that line currently breaks the 2 size tests on main).
+
+## Owner screenshot findings (note picture, 2026-12-20) — add to Phase 2
+5. Language drift: short progress messages switched to English while the owner writes Indonesian. The "Talking to the owner" rule (A) and the plain-words check (B) also flag an owner-facing reply in a different language than the owner's last message.
+6. Raw tool rows (e.g. `export PATH=... && B=worktree-agent-...`, `SendMessage`) sit between the manager's messages. Group D folds consecutive tool rows into one quiet line ("3 langkah kerja · 13 dtk", expandable), collapsed by default for the owner.
+7. Worker chips read "Cody  T-592 Phase 2B ..." — group D/E show the plain task title (what is being done) instead of internal phase labels; ids only in the tooltip.
+8. The chat title is still the first relayed message ("Relayed by the laptop manager. Owner order…"). Group E: the title follows the current request in plain words (auto-retitle unless the owner renamed it).
