@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { UpdateLine } from "../src/web/components/settings.about.tsx";
-import { GenericSettingRow, REMOTE_NOTE } from "../src/web/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, REMOTE_NOTE } from "../src/web/components/settings.generic.tsx";
 import { SettingsNav } from "../src/web/components/settings.nav.tsx";
 import type { PageProps } from "../src/web/lib/page.props.ts";
 import { appliesNote, type ConfigRowView, draftOf, parseDraft } from "../src/web/lib/settings.client.ts";
@@ -107,10 +107,27 @@ describe("nav, about and page", () => {
     // Budget is left out: BudgetPage opens the managers socket from `location` while rendering, which a server render lacks.
     for (const s of SECTIONS.filter((x) => x.id !== "budget")) expect(renderToStaticMarkup(<SettingsPage {...ctx} section={s.id} />)).toContain(`href="#/settings/${s.id}" aria-current="page"`);
   });
-  test("Access hides the phone pairing block while it is on hold", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...ctx} section="access" />);
+  test("System renders the service on top and hides the phone pairing block while it is on hold", () => {
+    const html = renderToStaticMarkup(<SettingsPage {...ctx} section="system" />);
+    expect(html).toContain('id="setting-service"');
     expect(html).not.toContain('id="setting-devices"');
     expect(html).not.toContain("Pair a phone");
-    expect(html).toContain(">Dashboard</h2>");
+    expect(html).not.toContain("<details"); // no config loaded yet: no empty Advanced fold
+  });
+  test("Notifications has Telegram then Sounds; Language and Privacy & data groups sit in General", () => {
+    const n = renderToStaticMarkup(<SettingsPage {...ctx} section="notifications" />);
+    expect(n.indexOf('id="setting-telegram"')).toBeGreaterThan(-1);
+    expect(n.indexOf('id="setting-telegram"')).toBeLessThan(n.indexOf(">Sounds</h2>"));
+    expect(n).not.toContain('id="setting-nodes.escalateAfterMin"');
+    const g = renderToStaticMarkup(<SettingsPage {...ctx} />);
+    for (const t of [">Language</h2>", ">Privacy &amp; data</h2>"]) expect(g).toContain(t);
+    expect(g).toContain('id="setting-copy-select"');
+  });
+  test("Advanced is collapsed, and Keep going stays out until Autopilot is known to be on", () => {
+    const html = renderToStaticMarkup(<AdvancedFold><p>rare</p></AdvancedFold>);
+    expect(html).toContain("<details");
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).toContain(">Advanced</summary>");
+    expect(renderToStaticMarkup(<SettingsPage {...ctx} section="managers" />)).not.toContain('id="setting-drive"');
   });
 });

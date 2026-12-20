@@ -39,6 +39,16 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
   );
 }
 
+/** Rare settings of a section, collapsed. A link to a row inside opens it (see useFocusEntry). */
+export function AdvancedFold({ children }: { children: ReactNode }) {
+  return (
+    <details className="overflow-hidden rounded-lg border bg-card">
+      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[13px] font-medium text-muted-foreground focus-ring-inset">Advanced</summary>
+      <div className="flex flex-col divide-y border-t">{children}</div>
+    </details>
+  );
+}
+
 interface Props {
   entry: SettingEntry;
   row: ConfigRowView;

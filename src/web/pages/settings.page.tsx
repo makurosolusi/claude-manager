@@ -4,8 +4,8 @@ import { SettingsSection } from "@/components/settings.sections.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useConfig } from "@/lib/settings.client.ts";
-import { isSettingsSection } from "@/lib/settings.registry.ts";
-import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
+import { ENTRIES, isSettingsSection } from "@/lib/settings.registry.ts";
+import { REFOCUS_EVENT, settingsHref } from "@/lib/settings.routes.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
 
 const FIND_FOR_MS = 3000;
@@ -30,6 +30,7 @@ export function useFocusEntry(section: string, focus: string | null): void {
       if (!el && Date.now() - started < FIND_FOR_MS) return;
       clearInterval(finder);
       if (!el) return;
+      el.closest("details")?.setAttribute("open", ""); // a row inside a closed Advanced fold opens it
       el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       el.dataset.flash = "";
       flashTimer = setTimeout(() => delete el.dataset.flash, FLASH_MS);
@@ -44,6 +45,10 @@ export default function SettingsPage({ section = "general", ...ctx }: PageProps 
   const config = useConfig(ctx.dataVersion + tick);
   const write = useWriteStatus().status === "write";
   const focus = ctx.params.get("focus");
+  const home = ENTRIES.find((e) => e.id === focus)?.section;
+  // An old link (`managers?focus=telegram`) names an entry that now lives in another section: go there, params kept.
+  const moved = home && home !== section ? `${settingsHref(home)}?${ctx.params}` : null;
+  useEffect(() => { if (moved) location.replace(moved); }, [moved]);
   useFocusEntry(section, focus);
   if (!isSettingsSection(section)) return <NotFoundPage path={`/settings/${section}`} />;
   return (

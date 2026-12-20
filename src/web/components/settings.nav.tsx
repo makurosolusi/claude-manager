@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
@@ -7,7 +7,7 @@ import { settingsHref } from "@/lib/settings.routes.ts";
 import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 
 const ICON: Record<SectionId, LucideIcon> = {
-  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, feedback: MessageSquareWarning, market: Store, access: Smartphone, service: Server,
+  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, notifications: Bell, feedback: MessageSquareWarning, market: Store, system: Server,
 };
 const FOCUS = "focus-ring-inset";
 

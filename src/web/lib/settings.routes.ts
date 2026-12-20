@@ -24,7 +24,8 @@ const withParams = (section: string, params: URLSearchParams, drop?: string): st
 export function settingsRedirect(path: string, params: URLSearchParams): string | null {
   if (path === "/policy" || path.startsWith("/policy/")) return withParams("protection", params);
   if (path === "/managers/budget") return withParams("budget", params);
-  if (path === "/claude") return withParams("claude-code", params);
+  if (path === "/settings/access" || path === "/settings/service") return withParams("system", params);
+  if (path === "/claude")return withParams("claude-code", params);
   if (path === "/market" && params.get("tab") === "markets") return withParams("market", params, "tab");
   return null;
 }

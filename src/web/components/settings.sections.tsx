@@ -15,7 +15,7 @@ import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
-import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
@@ -29,7 +29,8 @@ import type { Tier } from "@/lib/model.tier.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import type { ConfigView } from "@/lib/settings.client.ts";
-import { ENTRIES, PHONE_UI_ENABLED, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
+import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
+import { ENTRIES, entryShown, PHONE_UI_ENABLED, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
 import { BudgetPage } from "@/pages/budget.page.tsx";
 import { StatusLineCard } from "@/components/claude.statusline.tsx";
@@ -46,7 +47,9 @@ export interface SectionProps {
 }
 
 const entry = (id: string): SettingEntry => ENTRIES.find((e) => e.id === id)!;
-const entriesOf = (section: SectionId, group?: string) => ENTRIES.filter((e) => e.section === section && e.configKey && e.group === group);
+/** Plain config rows of a section's group (none = ungrouped); `advanced` picks the ones for the collapsed fold. */
+const entriesOf = (section: SectionId, group?: string, advanced = false) =>
+  ENTRIES.filter((e) => e.section === section && e.configKey && e.group === group && !!e.advanced === advanced);
 
 function Header({ id }: { id: SectionId }) {
   const s = sectionOf(id);
@@ -61,16 +64,31 @@ const Whole = ({ id, children }: { id: string; children: ReactNode }) => (
 /** Generic rows for plain config.json keys; disabled with a note on a read-only or remote dashboard. */
 function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pick<SectionProps, "config" | "write">) {
   const { view, error, reload } = config;
+  const shown = useShown(entries, view);
   if (!view) {
     return error
       ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">Couldn't load settings. {error.message}<Button size="xs" variant="outline" onClick={reload}>Retry</Button></p>
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   }
   const canChange = write && view.local;
-  return entries.map((e) => {
+  return shown.map((e) => {
     const row = view.settings.find((r) => r.key === e.configKey);
     return row && <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} canChange={canChange} onSaved={reload} />;
   });
+}
+
+/** The entries that apply right now: node escalation needs a remote, Terminal input needs phone pairing. */
+function useShown(entries: SettingEntry[], view: ConfigView | undefined): SettingEntry[] {
+  const { remotes } = useNavPresenceValue();
+  return entries.filter((e) => entryShown(e, remotes, view?.settings.find((r) => r.key === e.configKey)?.value));
+}
+
+/** A section's collapsed Advanced fold: its rare config rows, plus `extra` rows; nothing when none apply. */
+function ConfigFold({ section, config, write, extra }: { section: SectionId; extra?: ReactNode } & Pick<SectionProps, "config" | "write">) {
+  const entries = entriesOf(section, undefined, true);
+  const shown = useShown(entries, config.view);
+  if (!config.view || (!shown.length && !extra)) return null;
+  return <AdvancedFold><ConfigRows entries={entries} config={config} write={write} />{extra}</AdvancedFold>;
 }
 
 function General({ config, write }: SectionProps) {
@@ -80,13 +98,18 @@ function General({ config, write }: SectionProps) {
       <Header id="general" />
       <SettingGroup title="Appearance">
         <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
+        <CopyOnSelectSetting />
       </SettingGroup>
-      <SettingGroup title="Privacy">
+      <SettingGroup title="Language">
+        <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />
+      </SettingGroup>
+      <SettingGroup title="Privacy & data">
         <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{REMOTE_NOTE}</span>}>
           <span className="flex items-center gap-2 text-sm text-muted-foreground">{privacy ? "On" : "Off"}<PrivacyToggle on={privacy === true} /></span>
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />
       </SettingGroup>
+      <ConfigFold section="general" config={config} write={write} />
       <SettingGroup title="About">
         <AboutBlock entry={entry("about")} />
       </SettingGroup>
@@ -103,7 +126,7 @@ function ModelsPanel({ write }: { write: boolean }) {
   const agents = useApi<AgentsResponse>(editing ? "/api/agents" : null, {}, tick);
   const reload = () => setTick((t) => t + 1);
   return (
-    <SettingGroup title="Models">
+    <AdvancedFold>
       <div id="setting-models" className="flex scroll-mt-20 flex-col divide-y transition-colors duration-700 data-[flash]:bg-tone-info-bg">
         {saved && <div className="p-3"><NoticeBar tone="success" onClose={() => setSaved(null)}>{saved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span></NoticeBar></div>}
         {tiers.error && !tiers.data && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load the models. {tiers.error.message}</p>}
@@ -122,26 +145,33 @@ function ModelsPanel({ write }: { write: boolean }) {
         <TierEditorHost tier={editing} data={tiers.data} items={agents.data.items} onClose={() => setEditing(null)} onReload={reload}
           onSaved={(r) => { setEditing(null); setSaved(tierSavedText(r)); reload(); }} />
       )}
-    </SettingGroup>
+    </AdvancedFold>
+  );
+}
+
+function Notifications({ config, write }: SectionProps) {
+  return (
+    <>
+      <Header id="notifications" />
+      <SettingGroup title="Telegram">
+        <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
+      </SettingGroup>
+      <SoundsSettings write={write} />
+      <ConfigFold section="notifications" config={config} write={write} />
+    </>
   );
 }
 
 function Managers({ config, write }: SectionProps) {
+  const [autopilot, setAutopilot] = useState<boolean>();
   return (
     <>
       <Header id="managers" />
       <SettingGroup>
-        <SettingBlock entry={entry("autopilot")}><AutopilotSetting readOnly={!write} /></SettingBlock>
-        <ConfigRows entries={entriesOf("managers")} config={config} write={write} />
+        <SettingBlock entry={entry("autopilot")}><AutopilotSetting readOnly={!write} onChange={setAutopilot} /></SettingBlock>
+        {autopilot !== false && <ConfigRows entries={entriesOf("managers")} config={config} write={write} />}
       </SettingGroup>
-      <SettingGroup title="Notifications">
-        <ConfigRows entries={entriesOf("managers", "Notifications")} config={config} write={write} />
-      </SettingGroup>
-      <SoundsSettings write={write} />
-      <CopyOnSelectSetting />
-      <SettingGroup title="Telegram">
-        <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
-      </SettingGroup>
+      <ConfigFold section="managers" config={config} write={write} />
     </>
   );
 }
@@ -167,19 +197,14 @@ function Market({ config, write }: SectionProps) {
   );
 }
 
-function Access({ config, write }: SectionProps) {
+function System({ config, write }: SectionProps) {
   const loopback = typeof location !== "undefined" && isLoopbackHost(location.hostname);
+  const devices = PHONE_UI_ENABLED && <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>;
   return (
     <>
-      <Header id="access" />
-      {PHONE_UI_ENABLED && (
-        <SettingGroup>
-          <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>
-        </SettingGroup>
-      )}
-      <SettingGroup title="Dashboard">
-        <ConfigRows entries={entriesOf("access")} config={config} write={write} />
-      </SettingGroup>
+      <Header id="system" />
+      <Whole id="service"><ServiceCard readOnly={!write} /></Whole>
+      <ConfigFold section="system" config={config} write={write} extra={devices || undefined} />
     </>
   );
 }
@@ -189,12 +214,12 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
   switch (id) {
     case "general": return <General {...p} />;
     case "claude-code": return <><Whole id="statusline"><StatusLineCard project={parseProject(p.ctx.params.get("project"))} readOnly={!p.write} /></Whole><Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole></>;
-    case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} /></Whole><SettingGroup title="Logs"><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
+    case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} advancedExtra={<div className="flex flex-col divide-y overflow-hidden rounded-lg border"><ConfigRows entries={entriesOf("protection", undefined, true)} config={p.config} write={p.write} /></div>} /></Whole><SettingGroup><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;
-    case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<FeedbackServer config={p.config} write={p.write} />} /></>;
+    case "notifications": return <Notifications {...p} />;
+    case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<AdvancedFold><FeedbackServer config={p.config} write={p.write} /></AdvancedFold>} /></>;
     case "market": return <Market {...p} />;
-    case "access": return <Access {...p} />;
-    case "service": return <><Header id="service" /><Whole id="service"><ServiceCard readOnly={!p.write} /></Whole></>;
+    case "system": return <System {...p} />;
   }
 }
