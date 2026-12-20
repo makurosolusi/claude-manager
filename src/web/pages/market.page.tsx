@@ -99,7 +99,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
-        title="Market" icon={Store}
+        title="Hire agents" icon={Store}
         description="Agents from markets you trust. Every agent is signature-checked and previewed before you hire it."
         actions={<>
           {write === false && <ReadOnlyBadge />}

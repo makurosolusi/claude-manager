@@ -62,7 +62,7 @@ export function LogsPage(props: PageProps) {
   const purpose = SOURCES.find(([id]) => id === source)![2];
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.logs} title="Logs" description={purpose} />
+      <PageHeader icon={NAV_ICON.logs} title="Activity" description={purpose} />
       <LogSources source={source} range={props.range} />
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
