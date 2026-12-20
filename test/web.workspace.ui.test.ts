@@ -123,9 +123,11 @@ describe("messages", () => {
     expect(thread({})).not.toContain('aria-label="Retry"');
   });
 
-  test("a tool call is one compact row that says what it did", () => {
+  test("a tool call folds into one compact line that says what it did", () => {
     const html = thread({});
-    expect(html).toContain("Read a.ts");
+    expect(html).toContain("1 work step");
+    expect(html).toContain('title="Read 1 file"');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="done"');
   });
 });
