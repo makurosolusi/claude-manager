@@ -65,4 +65,6 @@ export interface WorkerBrief {
 export interface CarriedWorker {
   view: WorkerView;
   brief: WorkerBrief;
+  /** The outage note already named it: it is never named again. */
+  noted?: boolean;
 }

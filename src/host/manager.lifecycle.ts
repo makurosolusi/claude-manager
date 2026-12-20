@@ -237,7 +237,10 @@ export abstract class RegistryCore extends RegistryBase {
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
     if (!live.sent) live.first = { text, app, uuid };
-    const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
+    let body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
+    // Workers the outage stopped (host restart, suspension) ride on the first turn, once each.
+    const outage = live.sent ? "" : live.workers.outageNote(this.now().getTime());
+    if (outage) body = `${outage}\n\n${body}`;
     if (app || body !== text) this.recordApp(rec, body);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);

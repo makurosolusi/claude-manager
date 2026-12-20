@@ -32,6 +32,7 @@ export interface Rec {
   name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
   sized?: Sized | null; // size label, minutes and Own globs read from its brief (absent in records saved before this field)
   outside?: string[]; // files it edited that no Own glob covers
+  noted?: boolean; // the outage note already named it
 }
 
 export const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
@@ -44,13 +45,19 @@ export function stopTarget(input: unknown): string {
 }
 
 /** The record of a carried (resumable) worker: its view and brief from an earlier child. */
-export function carriedRec(v: WorkerView, b: WorkerBrief, now: number): Rec {
+export function carriedRec(v: WorkerView, b: WorkerBrief, now: number, noted = false): Rec {
   return {
     ...fresh(now), toolUseId: v.taskId, taskId: v.taskId, agentId: v.agentId && /^[\w-]+$/.test(v.agentId) ? v.agentId : null,
     type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
     status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool, sized: sizeOf(b.prompt),
-    callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null,
+    callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null, ...(noted ? { noted } : {}),
   };
+}
+
+/** True when `n` is a relaunch of `old`: the same type and the same description (trimmed, any case) or the same prompt. */
+export function supersedes(n: Pick<Rec, "type" | "description" | "prompt">, old: Pick<Rec, "type" | "description" | "prompt">): boolean {
+  const d = (s: string) => s.trim().toLowerCase();
+  return n.type === old.type && ((!!d(n.description) && d(n.description) === d(old.description)) || (!!n.prompt && n.prompt === old.prompt));
 }
 
 /** A child's workers as `WorkerRegistry.save` writes them into `handoff.json`. */
