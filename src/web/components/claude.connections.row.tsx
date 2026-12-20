@@ -18,8 +18,18 @@ export interface RowDrag {
   onEnd: () => void;
 }
 
+/** Per-entry facts the view adds (vision cap, estimated price); absent = unknown (e.g. an older server or a fixture). */
+export interface ConnRowFacts {
+  vision?: boolean | null;
+  price?: { input: number; output: number } | null;
+}
+
+const usd = (n: number): string => `$${n.toFixed(2).replace(/\.?0+$/, "")}`;
+/** "≈ $X / $Y per 1M tokens (estimate)": input and output USD per 1M tokens. */
+export const priceText = (p: { input: number; output: number }): string => `≈ ${usd(p.input)} / ${usd(p.output)} per 1M tokens (estimate)`;
+
 interface Props {
-  e: ConnEntryView; usedByKnown: boolean; index: number; count: number; active: boolean; manual: boolean; preferred: boolean; canWrite: boolean; busy: boolean;
+  e: ConnEntryView & ConnRowFacts; usedByKnown: boolean; index: number; count: number; active: boolean; manual: boolean; preferred: boolean; canWrite: boolean; busy: boolean;
   drag: RowDrag; testNote: { ok: boolean; text: string } | null;
   onMove: (by: -1 | 1) => void; onPrefer: () => void; onEdit: () => void; onRemove: () => void; onTest: () => void; onSwitch: () => void;
   /** Merge (keep the original) or Replace (keep this row) for a duplicate; unset = not offered. */
@@ -48,6 +58,8 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         <ToneBadge tone={chip.tone}>{chip.text}</ToneBadge>
         <FieldHint label="connection states" text={HELP.state} />
         {e.api === "openai" && <ToneBadge tone="info">OpenAI</ToneBadge>}
+        {e.vision === true && <ToneBadge tone="info">Reads images</ToneBadge>}
+        {e.vision === false && <ToneBadge tone="danger">No images</ToneBadge>}
         {manual && preferred && <ToneBadge tone="info">Preferred</ToneBadge>}
         <span className="ml-auto flex items-center gap-1">
           {canWrite && (
@@ -67,6 +79,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {e.models && Object.keys(e.models).length > 0 && (
         <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>
       )}
+      {e.price && <p className="text-xs text-muted-foreground">{priceText(e.price)}</p>}
       <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
       {sameNote && <p role="note" className="text-xs text-tone-warning-fg">{sameNote}</p>}
       {e.duplicateOf && (
