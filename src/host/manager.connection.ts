@@ -112,7 +112,9 @@ export abstract class RegistryConnection extends TerminalLedger {
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
     stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list"), ...(apiOf(e) === "openai" ? { api: "openai" as const } : {}), ...(routed(e) ? { routed: true } : {}) });
-    return port.env(env, e);
+    const out = port.env(env, e);
+    if (routed(e) && out.ANTHROPIC_BASE_URL && rec.conn) rec.conn.gw = out.ANTHROPIC_BASE_URL;
+    return out;
   }
 
   /** `settings:<scope>` of the first settings file that sets a routing variable for `rec`'s project; null when none. */
@@ -144,7 +146,7 @@ export abstract class RegistryConnection extends TerminalLedger {
       if (!port.list().entries.length) return c.id !== null;
       const avoid = this.visionAvoidRec(rec);
       const next = port.pick(this.now(), avoid ? { avoid } : undefined).entry;
-      return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c));
+      return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c) || (stampRouted(c) && !!c.gw && c.gw !== port.env({}, next).ANTHROPIC_BASE_URL));
     } catch (err) {
       this.log(`manager ${rec.id}: connection check failed, keeping the child: ${msg(err)}`);
       return false;

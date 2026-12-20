@@ -8,7 +8,8 @@ import { classifyTurn, NO_UUID_REASON, RETRY_PENDING_REASON } from "../src/host/
 import { managerTurns } from "../src/nodes/nodes.managers.ts";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
 import { isTabError } from "../src/web/lib/tab.status.ts";
-import { memPort } from "./connection.port.fixture.ts";
+import { noteFailure, resetFailures } from "../src/gateway/gateway.failures.ts";
+import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 
 // TurnResults on its own: the one automatic retry (uuids, waits, side effects, one per manager) against a scripted
 // registry and hand-driven timers, plus where the error shows (nodes, header, tab).
@@ -40,6 +41,58 @@ function scene() {
   const last = () => notes.at(-1)!;
   return { t, notes, resent, timers, state, fire, last };
 }
+
+describe("the gateway's facts for a routed entry", () => {
+  const routedEntry = tokenEntry("a", "sk-list-token-AA", { api: "openai" });
+  const NO_STATUS = { text: "", errors: [] };
+  const gwScene = (gw?: string) => {
+    const s = scene();
+    const port = memPort([routedEntry]);
+    const base = port.env;
+    port.env = (b, e) => ({ ...base(b, e), ANTHROPIC_BASE_URL: "http://127.0.0.1:5000" });
+    const rec = { id: "m", cwd: "/p", lastTurnOk: true, ...(gw ? { conn: { gw } } : {}) } as ManagerRecord;
+    const t = new TurnResults({
+      registry: { noteTurn: (_id, r) => void s.notes.push(r), lastTurnUuid: () => "u1", list: () => [rec], childStderr: () => "", resendTurn: async (_id, uuid) => (s.resent.push(uuid!), true) },
+      port, now: () => T0, log: () => undefined, timers: { set: (fn) => (s.timers.push({ fn, live: true }), s.timers.length - 1), clear: () => undefined },
+    });
+    return { ...s, t };
+  };
+  const noStatus = () => end({ uuid: "u1", error: NO_STATUS });
+
+  test("a recent stream failure of the entry becomes a stream cause and one resend", () => {
+    resetFailures();
+    noteFailure({ entryId: "a", at: T0 - 60_000, kind: "stream", status: null, type: "stream_cut" });
+    const s = gwScene();
+    s.t.end("m", noStatus(), routedEntry, false);
+    expect(s.last()).toMatchObject({ ok: false, error: { class: "stream", next: "retried" } });
+    expect(s.timers).toHaveLength(1);
+  });
+
+  test("a failure older than ten minutes, or none, stays unknown without a resend", () => {
+    resetFailures();
+    noteFailure({ entryId: "a", at: T0 - 11 * 60_000, kind: "stream", status: null, type: "stream_cut" });
+    const s = gwScene();
+    s.t.end("m", noStatus(), routedEntry, false);
+    expect(s.last()).toMatchObject({ error: { class: "unknown", next: "owner" } });
+    expect(s.timers).toHaveLength(0);
+  });
+
+  test("a stamped gateway URL that is not the current one is gone: a network cause, resent once", () => {
+    resetFailures();
+    const s = gwScene("http://127.0.0.1:4000");
+    s.t.end("m", noStatus(), routedEntry, false);
+    expect(s.last()).toMatchObject({ error: { class: "network", next: "retried" } });
+  });
+
+  test("an entry that is not routed never gets gateway facts", () => {
+    resetFailures();
+    const plain = tokenEntry("p", "sk-list-token-PP");
+    noteFailure({ entryId: "p", at: T0 - 1000, kind: "stream", status: null, type: "stream_cut" });
+    const s = gwScene();
+    s.t.end("m", noStatus(), plain, false);
+    expect(s.last()).toMatchObject({ error: { class: "unknown" } });
+  });
+});
 
 describe("the one automatic retry", () => {
   test("a retryable failure on a turn with no uuid (a task notification) is never resent", () => {
