@@ -78,7 +78,7 @@ describe("failover through the gateway", () => {
     expect(up.auths).not.toContain(gateway().secret);
     expect(JSON.stringify([logs, reg.list()])).not.toContain(TOKENS.b);
 
-    port.entries = port.entries.map((e) => (e.id === "b" ? { ...e, api: "anthropic" } : e)); // the owner switches B's API type
+    port.entries = port.entries.map((e) => (e.id === "b" ? { ...e, api: "anthropic", models: undefined } : e)); // the owner switches B's API type (no map: direct, off the gateway)
     expect(reg.connStale(rec())).toBe(true);
   });
 
