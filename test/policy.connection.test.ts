@@ -65,6 +65,19 @@ describe("connection guard", () => {
     expect(workerCall("mcp__fs__read_file", { args: { file: "~/.claude-manager/claude-c*.json" } }).decision).toBe("deny");
   });
 
+  test("a find that only lists note pictures by their hash is not a read of the list; anything that reads or lists more still is", () => {
+    const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    for (const command of [`find ~/.claude-manager -name "${sha}*"`, `find ${appDir()} -iname '${sha}.png' -print`, "find ~/.claude-manager -name 'abcdef01*'"]) {
+      const r = workerCall("Bash", { command });
+      expect([command, r.rule === "owner:connection", r.decision === "deny"]).toEqual([command, false, false]);
+    }
+    for (const command of [
+      `find ~/.claude-manager -name "${sha}*" -exec cat {} +`, "find ~/.claude-manager -name '*.json'", "find ~/.claude-manager -name 'claude-connection*'",
+      `find ~/.claude-manager -name "${sha}*" -o -name '*.json'`, `find ~/.claude-manager -name "${sha}*" > ${list()}`, `grep -r ${sha} ~/.claude-manager`,
+      "find ~/.claude-manager", "cat ~/.claude-manager/claude-connection.json",
+    ]) expect([command, workerCall("Bash", { command }).decision]).toEqual([command, "deny"]);
+  });
+
   test("ordinary project work is not flagged", () => {
     for (const command of [
       "cd src && cat *.ts", "grep -r token .", "tar cf /tmp/p.tgz .", "find . -name '*.json'", "cp -r src /tmp/src", "ls ~/.claude-manager/host",

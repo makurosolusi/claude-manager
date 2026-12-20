@@ -132,6 +132,18 @@ function walkedOperands(c: Call): string[] {
   return PATTERN_FIRST.has(name) && !args.some((w) => w === "-e" || w === "-f") ? plain.slice(1) : plain;
 }
 
+/** `-name` values of a note picture: a content hash (8 to 64 hex digits), optionally with a `*` or an image extension. */
+const ASSET_NAME_RE = /^[0-9a-f]{8,64}(?:\*|\.(?:png|jpe?g|gif|webp)|\.\*)?$/i;
+const FIND_ACTIONS = /^-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)$/;
+
+/** A `find` that only lists files by the name of a note picture: it prints names, reads no content, so it is no read of the connection list. */
+function findsNoteAsset(c: Call): boolean {
+  if (baseName(c.argv[0] ?? "") !== "find") return false;
+  const args = c.argv.slice(1);
+  const names = args.flatMap((w, i) => (/^-i?name$/.test(w) && args[i + 1] !== undefined ? [args[i + 1]!] : []));
+  return names.length > 0 && names.every((n) => ASSET_NAME_RE.test(n)) && !args.some((w) => FIND_ACTIONS.test(w)) && c.outs.length === 0;
+}
+
 /** Every word of a call that may name a path: operands, `key=value` values, redirects and path-like pieces in code. */
 function wordsOf(c: Call): string[] {
   const words = c.argv.slice(1).filter((w) => !w.startsWith("-") || w.includes("="));
@@ -152,7 +164,9 @@ function shellTouches(command: string, dialect: "sh" | "ps", cwd: string | undef
       at = isAbsolute(raw) ? resolve(raw) : resolve(at ?? "/", raw);
       continue;
     }
-    if (c.raw.some(namesConnection) || wordsOf(c).some((w) => touchesConnection(w, at, fs, home))) return true;
+    if (c.raw.some(namesConnection)) return true;
+    if (findsNoteAsset(c)) continue;
+    if (wordsOf(c).some((w) => touchesConnection(w, at, fs, home))) return true;
     if (recursiveCall(c) && walkedOperands(c).some((w) => touchesConnection(w, at, fs, home, true))) return true;
   }
   return false;

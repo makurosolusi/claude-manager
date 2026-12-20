@@ -26,6 +26,7 @@ import { policyCommand } from "./policy.command.ts";
 import { projectsCommand } from "./projects.command.ts";
 import { protectCommand } from "./protect.command.ts";
 import { lessonsCommand } from "./lessons.command.ts";
+import { notesCommand } from "./notes.command.ts";
 import { jobsCommand } from "./job.command.ts";
 import { nodesCommand } from "../nodes/nodes.command.ts";
 import { peersCommand } from "../peers/peers.command.ts";
@@ -61,7 +62,7 @@ import { whatsnewCommand } from "./whatsnew.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, exportCommand, marketCommand, divisionsCommand, tierCommand, connectionCommand, statuslineCommand, soundsCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand, secretCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, testCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, lessonsCommand, tasksCommand, remindCommand, jobsCommand, nodesCommand, peersCommand, remotesCommand, telegramCommand, browserCommand]},
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, verifyCommand, testCommand, superviseCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, notesCommand, lessonsCommand, tasksCommand, remindCommand, jobsCommand, nodesCommand, peersCommand, remotesCommand, telegramCommand, browserCommand]},
   { title: "Feedback", commands: [feedbackCommand] },
   { title: "Analytics", commands: [evalCommand, dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, storageCommand, setupCommand] },
