@@ -1,5 +1,5 @@
 import type { DetectResult } from "../claude/connections.types";
-import { fetchModelIds, modelsPrefixes, authHeaders, suggestModels } from "./gateway.models";
+import { fetchAnthropicModelIds, fetchModelIds, modelsPrefixes, authHeaders, suggestModels } from "./gateway.models";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -32,7 +32,10 @@ export async function detectApi(
   const base = baseUrl.trim().replace(/\/+$/, "");
 
   if (await speaksAnthropic(base, token, timeoutMs, f)) {
-    return { api: "anthropic", baseUrl: base, models: [], suggested: {}, message: "Anthropic-type API detected." };
+    // Model names are offered, never suggested: an empty map keeps the direct path (the gateway maps only a saved map).
+    const ids = (await fetchAnthropicModelIds(base, token, AbortSignal.timeout(timeoutMs), f)) ?? [];
+    const listed = ids.length ? ` (${ids.length} models; pick some only if this provider needs its own model names)` : "";
+    return { api: "anthropic", baseUrl: base, models: ids, suggested: {}, message: `Anthropic-type API detected${listed}.` };
   }
   for (const prefix of modelsPrefixes(base)) {
     const ids = await fetchModelIds(prefix, token, AbortSignal.timeout(timeoutMs), f);

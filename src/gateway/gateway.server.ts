@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readList } from "../claude/connection.store.ts";
 import type { ConnEntry, ConnList } from "../claude/connections.types.ts";
 import type { AnthropicErrorType } from "./gateway.types.ts";
+import { passthrough } from "./gateway.passthrough.ts";
 import { forward, newMemory } from "./gateway.upstream.ts";
 
 // The local provider gateway (plan §4 and §5): one lazy `Bun.serve` per process that spawns `claude`, bound to
@@ -23,8 +24,11 @@ export interface Gateway {
   stop(): void;
 }
 
-/** Phase 1: only token entries with `api: "openai"` go through the gateway. */
-export const routed = (e: ConnEntry): boolean => e.kind === "token" && e.api === "openai";
+/** An Anthropic-type token entry with a saved model map: its requests go through the passthrough, which maps `model`. */
+export const mapsModels = (e: ConnEntry): boolean => e.kind === "token" && e.api !== "openai" && !!e.models && Object.keys(e.models).length > 0;
+
+/** Token entries with `api: "openai"` (translated) or with a model map (passed through) go through the gateway; the rest connect directly. */
+export const routed = (e: ConnEntry): boolean => (e.kind === "token" && e.api === "openai") || mapsModels(e);
 
 function err(status: number, type: AnthropicErrorType, message: string): Response {
   return Response.json({ type: "error", error: { type, message } }, { status });
@@ -59,9 +63,10 @@ function start(deps: GatewayDeps): Gateway {
       if (!sameSecret(presented(req), secretBuf)) return err(401, "authentication_error", "Missing or wrong local gateway token");
       const m = ROUTE.exec(path);
       if (!m || req.method !== "POST") return err(404, "not_found_error", "Not found");
-      if (m[2]) return err(404, "not_found_error", "Token counting is not supported by this connection");
       const entry = list().entries.find((e) => e.id === decodeURIComponent(m[1]!));
-      if (!entry || !routed(entry) || !entry.baseUrl || !entry.token) return err(404, "not_found_error", "No OpenAI-type connection with this id");
+      if (!entry || !routed(entry) || !entry.baseUrl || !entry.token) return err(404, "not_found_error", "No routed connection with this id");
+      if (mapsModels(entry)) return passthrough(entry, req, `/v1/messages${m[2] ?? ""}`, f);
+      if (m[2]) return err(404, "not_found_error", "Token counting is not supported by this connection");
       let body: unknown;
       try {
         body = await req.json();

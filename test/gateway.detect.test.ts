@@ -20,6 +20,19 @@ test("anthropic-shaped: 400 with an error body", async () => {
   const r = await detectApi(url + "/", "k");
   expect(r.api).toBe("anthropic");
   expect(r.baseUrl).toBe(url);
+  expect([r.models, r.suggested]).toEqual([[], {}]);
+});
+
+test("anthropic-shaped with an Anthropic-style /v1/models: ids offered, nothing suggested (an empty map stays direct)", async () => {
+  const url = serve((r) => {
+    const path = new URL(r.url).pathname;
+    if (path === "/api/anthropic/v1/messages") return Response.json({ type: "error", error: { type: "authentication_error", message: "x" } }, { status: 401 });
+    if (path === "/api/anthropic/v1/models") return Response.json({ data: [{ type: "model", id: "glm-5" }, { type: "model", id: "glm-4.5-air" }], has_more: false });
+    return new Response("no", { status: 404 });
+  });
+  const r = await detectApi(`${url}/api/anthropic`, "k");
+  expect(r).toMatchObject({ api: "anthropic", baseUrl: `${url}/api/anthropic`, models: ["glm-5", "glm-4.5-air"], suggested: {} });
+  expect(r.message).toContain("2 models");
 });
 
 test("openai-shaped: 404 on messages, list on /v1/models, base normalised", async () => {

@@ -166,12 +166,15 @@ describe("form dialog and banners", () => {
     expect(form(null)).toContain("Add a connection");
   });
 
-  test("anthropic connections show the API type but no model dropdowns; openai ones show three, with the saved picks", () => {
+  test("both API types show the three model fields; anthropic ones offer Claude's name (no mapping) and no translator note", () => {
     const a = form(entry());
-    expect(a).toContain("API type");
-    expect(a).not.toContain("Model for heavy work");
+    for (const t of ["API type", "Model for heavy work", "Model for light work", "no mapping", "local gateway"]) expect(a).toContain(t);
+    expect(a).not.toContain("built-in translator");
+    const am = form(entry({ models: { opus: "glm-5" } }));
+    expect(am).toContain('value="glm-5"');
     const o = form(entry({ api: "openai", models: { opus: "gpt-6.2-sol", sonnet: "gpt-5.5", haiku: "gpt-5.4-mini" } }));
     for (const t of ["Model for heavy work", "Model for normal work", "Model for light work", "gpt-6.2-sol", "gpt-5.4-mini", "built-in translator"]) expect(o).toContain(t);
+    expect(o).not.toContain("no mapping");
   });
 
   test("detection fills the API and the tiers the owner has not set; the owner's picks stay; the save sends api and models", () => {
@@ -180,14 +183,22 @@ describe("form dialog and banners", () => {
     expect(applyDetect(r, { api: "anthropic", models: { haiku: "mine" } }).models).toEqual({ opus: "m1", sonnet: "m2", haiku: "mine" });
     expect(applyDetect({ ...r, api: null, suggested: {} }, { api: "anthropic", models: {} })).toMatchObject({ api: "anthropic", baseUrl: null });
     expect(wireOf("openai", { opus: "m1", sonnet: "" })).toEqual({ api: "openai", models: { opus: "m1" } });
-    expect(wireOf("anthropic", { opus: "m1" })).toEqual({ api: "anthropic", models: null });
+    expect(wireOf("anthropic", { opus: "m1", haiku: "" })).toEqual({ api: "anthropic", models: { opus: "m1" } });
+    expect(wireOf("anthropic", { opus: "", sonnet: "" })).toEqual({ api: "anthropic", models: null });
+    const a = { api: "anthropic" as const, baseUrl: "https://z.example.test/api/anthropic", models: ["glm-5"], suggested: {}, message: "ok" };
+    expect(applyDetect(a, { api: "anthropic", models: {} })).toEqual({ api: "anthropic", baseUrl: a.baseUrl, models: {} });
+    expect(applyDetect(a, { api: "anthropic", models: { opus: "glm-5" } }).models).toEqual({ opus: "glm-5" });
   });
 
-  test("the row shows an OpenAI badge and the tier map for openai only", () => {
+  test("the row shows an OpenAI badge for openai only and the tier map whenever one is saved", () => {
     const o = row(entry({ api: "openai", models: { opus: "gpt-6.2-sol" } }));
     expect(o).toContain("OpenAI");
     expect(o).toContain("opus → gpt-6.2-sol");
     expect(row(entry())).not.toContain("OpenAI");
+    expect(row(entry())).not.toContain("Models:");
+    const a = row(entry({ models: { opus: "glm-5" } }));
+    expect(a).toContain("opus → glm-5");
+    expect(a).not.toContain("OpenAI");
   });
 
   test("banner for all exhausted and for a settings env override with Move to Connections", () => {

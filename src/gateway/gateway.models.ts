@@ -72,21 +72,29 @@ export function authHeaders(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}`, "x-api-key": token, "anthropic-version": "2023-06-01" };
 }
 
-export async function fetchModelIds(
-  prefix: string,
-  token: string,
-  signal?: AbortSignal,
-  f: typeof fetch = fetch,
-): Promise<string[] | null> {
+/** The ids of a model list body `{data: [{id}]}`; the OpenAI shape must also say `object: "list"`. */
+function idsOf(body: unknown, openai: boolean): string[] | null {
+  const b = body as { object?: string; data?: { id?: unknown }[] } | null;
+  if (!b || !Array.isArray(b.data) || (openai && b.object !== "list")) return null;
+  return b.data.map((d) => d?.id).filter((id): id is string => typeof id === "string");
+}
+
+async function getIds(url: string, token: string, openai: boolean, signal: AbortSignal | undefined, f: typeof fetch): Promise<string[] | null> {
   try {
-    const res = await f(`${prefix}/models`, { headers: authHeaders(token), signal });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { object?: string; data?: { id?: unknown }[] };
-    if (body?.object !== "list" || !Array.isArray(body.data)) return null;
-    return body.data.map((d) => d?.id).filter((id): id is string => typeof id === "string");
+    const res = await f(url, { headers: authHeaders(token), signal });
+    return res.ok ? idsOf(await res.json(), openai) : null;
   } catch {
-    return null;
+    return null; // unreachable or not JSON: no list here
   }
+}
+
+export function fetchModelIds(prefix: string, token: string, signal?: AbortSignal, f: typeof fetch = fetch): Promise<string[] | null> {
+  return getIds(`${prefix}/models`, token, true, signal, f);
+}
+
+/** Model ids from an Anthropic-type `{root}/v1/models` (`{data: [{type: "model", id}]}`; an OpenAI-shaped list counts too); null when none. */
+export function fetchAnthropicModelIds(baseUrl: string, token: string, signal?: AbortSignal, f: typeof fetch = fetch): Promise<string[] | null> {
+  return getIds(`${trimSlash(baseUrl).replace(/\/v1$/, "")}/v1/models`, token, false, signal, f);
 }
 
 /** Model ids from `{base}/models` (or `{base}/v1/models`). Throws when neither answers with a list. */

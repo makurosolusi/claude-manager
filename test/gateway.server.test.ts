@@ -79,6 +79,7 @@ describe("security", () => {
       expect([p, r.status, ((await r.json()) as { error: { type: string } }).error.type]).toEqual([p, 404, "not_found_error"]);
     }
     w.list.entries[0]!.api = "anthropic";
+    delete w.list.entries[0]!.models; // with a map it would be passed through (gateway.passthrough.test.ts)
     expect((await w.call(ask())).status).toBe(404);
     expect(w.seen).toEqual([]);
   });

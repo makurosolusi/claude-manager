@@ -64,7 +64,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         {expiry && <span className={expiry.warn ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
         <span>Quota: {e.quota}</span>
       </div>
-      {e.api === "openai" && e.models && (
+      {e.models && Object.keys(e.models).length > 0 && (
         <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>
       )}
       <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>

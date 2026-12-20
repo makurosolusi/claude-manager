@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { tierOf, mapModel, suggestModels } from "../src/gateway/gateway.models";
+import { tierOf, mapModel, suggestModels, fetchModelIds, fetchAnthropicModelIds } from "../src/gateway/gateway.models";
 
 const OWNER = `gpt-4.1 gpt-4.1-mini gpt-4o gpt-4o-mini gpt-5 gpt-5-mini gpt-5-nano gpt-5.1 gpt-5.2 gpt-5.2-pro gpt-5.4
 gpt-5.4-mini gpt-5.4-nano gpt-5.4-pro gpt-5.5 gpt-5.5-pro gpt-5.6-luna gpt-5.6-sol gpt-5.6-terra gpt-6-astra gpt-6-luna
@@ -40,4 +40,16 @@ test("tierOf and mapModel", () => {
   expect(mapModel("claude-opus-5", map)).toBe("o");
   expect(mapModel("claude-sonnet-5", map)).toBe("claude-sonnet-5");
   expect(mapModel("claude-sonnet-5", undefined)).toBe("claude-sonnet-5");
+});
+
+test("model lists: the OpenAI shape needs object list; the Anthropic one takes {data: [{id}]} at {root}/v1/models", async () => {
+  const urls: string[] = [];
+  const reply = (body: unknown, status = 200) => (async (u: string | URL | Request) => (urls.push(String(u)), Response.json(body, { status }))) as typeof fetch;
+  const anthropic = { data: [{ type: "model", id: "glm-5" }, { type: "model", id: 7 }], has_more: false };
+  expect(await fetchModelIds("https://p.test/v1", "k", undefined, reply(anthropic))).toBeNull();
+  expect(await fetchAnthropicModelIds("https://p.test/api/anthropic/v1/", "k", undefined, reply(anthropic))).toEqual(["glm-5"]);
+  expect(await fetchAnthropicModelIds("https://p.test/api/anthropic", "k", undefined, reply({ object: "list", data: [{ id: "kimi-k2" }] }))).toEqual(["kimi-k2"]);
+  expect(urls.slice(1)).toEqual(["https://p.test/api/anthropic/v1/models", "https://p.test/api/anthropic/v1/models"]);
+  expect(await fetchAnthropicModelIds("https://p.test", "k", undefined, reply({ error: "no" }, 404))).toBeNull();
+  expect(await fetchAnthropicModelIds("https://p.test", "k", undefined, reply({ data: "x" }))).toBeNull();
 });
