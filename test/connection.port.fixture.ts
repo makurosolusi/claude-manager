@@ -9,6 +9,8 @@ export interface MemPort extends ConnectionsPort {
   health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string }>;
   marks: { id: string; failure: ConnFailure }[];
   results: { id: string; ok: boolean }[];
+  /** Ids with no real call recorded for their current token (`tested` is false); a token replace adds one, a result removes it. */
+  fresh: Set<string>;
   settings: { scope: "user" | "project" | "local"; path: string; names: string[] }[];
   /** Replaces an entry's token (the owner's save). */
   replaceToken(id: string, token: string): void;
@@ -21,8 +23,8 @@ export function memPort(entries: ConnEntry[]): MemPort {
   const fp = (e: ConnEntry) => (e.token ? `fp-${e.token.slice(-2)}` : "login");
   const OK: ConnHealthNow = { status: "ok", until: null, reason: null };
   const p: MemPort = {
-    entries, current: null, health_: new Map(), marks: [], results: [], settings: [],
-    replaceToken: (id, token) => { p.entries = p.entries.map((e) => (e.id === id ? { ...e, token } : e)); },
+    entries, current: null, health_: new Map(), marks: [], results: [], fresh: new Set(), settings: [],
+    replaceToken: (id, token) => { p.entries = p.entries.map((e) => (e.id === id ? { ...e, token } : e)); p.fresh.add(id); },
     list: (): ConnList => ({ version: 2, mode: "auto", setAt: "x", source: "ui", entries: p.entries }),
     health: (e, now) => {
       const h = p.health_.get(e.id);
@@ -49,11 +51,13 @@ export function memPort(entries: ConnEntry[]): MemPort {
     },
     result: (e, outcome) => {
       p.results.push({ id: e.id, ok: outcome.ok });
+      p.fresh.delete(e.id);
       // as recordResult: a call that went through clears the mark, and that of every entry with the same token and base URL
       const sameRoute = (id: string) => p.entries.some((x) => x.id === id && fp(x) === fp(e) && x.baseUrl === e.baseUrl);
       if (outcome.ok) for (const [id, h] of p.health_) if (id === e.id || (h.fp === fp(e) && sameRoute(id))) p.health_.delete(id);
     },
     setCurrent: (id) => void (p.current = id),
+    tested: (e) => !p.fresh.has(e.id),
     env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),
     bare: (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].includes(k))),
     cloudRouted: (base) => !!base.CLAUDE_CODE_USE_BEDROCK,

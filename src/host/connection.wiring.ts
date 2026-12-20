@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeSecretFile } from "../claude/connection.file.ts";
-import { appendHistory, hostLabel } from "../claude/connections.history.ts";
-import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchEvent } from "../claude/connections.types.ts";
+import { appendHistory, hostLabel, readHistory } from "../claude/connections.history.ts";
+import { tryOrder } from "../claude/connections.pick.ts";
+import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { findEntry } from "../claude/connections.use.ts";
 import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
@@ -62,10 +63,10 @@ type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnection
 
 /**
  * The owner's pick (`connections.use`): sticky current, then the hot swap of every running session on another connection,
- * one history line ("back-to-primary" when the pick is the top entry again, else "owner-pick") naming the sessions that
- * moved, and a notification. 404 unknown entry, 409 a rejected one.
+ * one history line ("back-to-primary" when the pick is the top entry again, else "owner-pick", or "switch" for an
+ * automatic `cause`) naming the sessions that moved, and a notification. 404 unknown entry, 409 a rejected one.
  */
-export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void }) {
+export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void; cause?: ConnSwitchCause }) {
   const now = o.now ?? new Date();
   const list = port.list();
   const to = findEntry(list, idOrName);
@@ -79,9 +80,28 @@ export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idO
   const ref = (e: ConnEntry): ConnRef => ({ id: e.id, name: e.name, fp: port.fp(e) });
   const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
   const back = to.id === top?.id && from !== null && from.id !== to.id;
-  const event: ConnSwitchEvent = { at: now.toISOString(), host: hostLabel(), from: from ? ref(from) : null, to: ref(to), cause: "owner", managers: moved, workers: 0, kind: back ? "back-to-primary" : "owner-pick" };
+  const cause = o.cause ?? "owner";
+  const kind = back ? "back-to-primary" : cause === "owner" ? "owner-pick" : "switch";
+  const event: ConnSwitchEvent = { at: now.toISOString(), host: hostLabel(), from: from ? ref(from) : null, to: ref(to), cause, managers: moved, workers: 0, kind };
   announce(event, { notify: o.notify, log: o.log, history: o.history ?? appendHistory });
   return { event, ...applied };
+}
+
+/** The owner picked the current entry himself (the last history line is his pick of it): it is never overridden. */
+export const ownerKept = (current: ConnEntry | null, last = readHistory(1)[0]): boolean =>
+  !!current && last?.kind === "owner-pick" && last.to?.id === current.id;
+
+/**
+ * A real call on `entry` went through: when it ranks above the current entry in try order, and the owner did not pick the
+ * current one, every chat moves back to it through the owner's hot swap (each restarts when quiet). False when nothing moved.
+ */
+export async function returnUp(port: ConnectionsPort, reg: UseRegistry, entry: ConnEntry, o: Parameters<typeof useConnection>[3]): Promise<boolean> {
+  const order = tryOrder(port.list());
+  const rank = (id: string) => order.findIndex((e) => e.id === id);
+  const cur = port.pick(o.now ?? new Date()).entry;
+  if (!cur || rank(entry.id) < 0 || rank(entry.id) >= rank(cur.id) || ownerKept(cur)) return false;
+  await useConnection(port, reg, entry.id, { ...o, cause: "429" });
+  return true;
 }
 
 export interface ConnectionWiring {
@@ -113,9 +133,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }) });
   failover.boot(); // chats a previous host run stopped for a switch
-  // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once.
-  const recheck = new ConnectionRecheck({ port, probe, onOk: () => failover.release(false), log: o.log });
-  const later = (what: string, p: Promise<void>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
+  const later = (what: string, p: Promise<unknown>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
   const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
     try {
       return fn();
@@ -123,6 +141,13 @@ export function wireConnections(reg: ManagerRegistry, o: {
       return (o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`), fallback);
     }
   };
+  // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
+  // above the current one (Claude back after a failover) takes every chat back after its turn.
+  const onOk = (entry: ConnEntry) => {
+    failover.release(false);
+    later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log }));
+  };
+  const recheck = new ConnectionRecheck({ port, probe, onOk, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
   return {
     onEvent: (e) => failover.onEvent(e),
     health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),

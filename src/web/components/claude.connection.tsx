@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ConnEntryInput, ConnEntryView, ConnectionsView } from "../../claude/connections.types.ts";
 import { BackupsDialog } from "@/components/claude.connections.backups.tsx";
 import { ConnectionFormDialog, type FormResult } from "@/components/claude.connections.form.tsx";
@@ -20,6 +20,8 @@ import {
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
 type Edit = { entry: ConnEntryView | null } | null;
 const EDGE_MID = 0.5;
+/** After a save, a connection not yet called is tested by the host (one ping); the card reloads once after this to show it. */
+const SELF_TEST_RELOAD_MS = 15_000;
 
 /** Banners above the list: every connection unusable, and settings env values that override the list. */
 export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], hostEnvError = null, onAddHostEnv }: {
@@ -78,6 +80,14 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
   const [over, setOver] = useState<RowDrag["over"]>(null);
   const [tests, setTests] = useState<Record<string, { ok: boolean; text: string }>>({});
   const view = state.data;
+  const saved = useRef(false);
+  useEffect(() => {
+    if (!saved.current || !view) return;
+    saved.current = false;
+    if (!view.entries.some((e) => e.connected === null)) return;
+    const t = setTimeout(reload, SELF_TEST_RELOAD_MS);
+    return () => clearTimeout(t);
+  }, [view]);
   const [hostEnv, setHostEnv] = useState<{ found: HostEnvFinding[]; error: string | null }>({ found: [], error: null });
   useEffect(() => {
     let live = true;
@@ -134,6 +144,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     const cur = inputsOf(v);
     const entries = r.id ? cur.map((e) => (e.id === r.id ? r : e)) : [...cur, r];
     setEdit(null);
+    saved.current = true; // the next view shows whether the host's self-test is still running
     void put(v, r.id ? `Saved ${r.name}. ${APPLIES_NEW}` : `Added ${r.name}. ${APPLIES_NEW}`, {}, entries);
   };
   const test = (v: ConnectionsView, e: ConnEntryView) => void (async () => {

@@ -11,22 +11,76 @@ const MIN = 60_000;
 const ok: ConnTestResult = { ok: true, message: "Connected.", fp: null, latencyMs: 5, errorClass: null };
 const limited: ConnTestResult = { ok: false, message: "usage limit", fp: null, latencyMs: 5, errorClass: "rate_limit" };
 
-function setup(answers: (ConnTestResult | Error)[], entries = [tokenEntry("a", "sk-one-AA")]) {
+function setup(answers: (ConnTestResult | Error)[], entries = [tokenEntry("a", "sk-one-AA")], ownerKept?: () => boolean) {
   let now = T0;
   const port = memPort(entries);
   const probed: string[] = [];
   const logs: string[] = [];
-  let released = 0;
+  const oks: string[] = [];
   const probe = async (e: ConnEntry) => {
     probed.push(e.id);
     const a = answers.shift() ?? ok;
     if (a instanceof Error) throw a;
     return a;
   };
-  const recheck = new ConnectionRecheck({ port, probe, onOk: () => void released++, log: (l) => void logs.push(l), now: () => now });
+  const recheck = new ConnectionRecheck({ port, probe, onOk: (e) => void oks.push(e.id), ownerKept, log: (l) => void logs.push(l), now: () => now });
   const exhaust = (id: string, untilMin: number) => port.mark(port.entries.find((e) => e.id === id)!, { kind: "rate_limit", resetsAt: new Date(now + untilMin * MIN).toISOString() }, new Date(now));
-  return { port, probed, logs, recheck, exhaust, released: () => released, at: (min: number) => void (now = T0 + min * MIN) };
+  return { port, probed, logs, oks, recheck, exhaust, released: () => oks.length, at: (min: number) => void (now = T0 + min * MIN) };
 }
+
+describe("the top entry while a lower one is current", () => {
+  const two = () => [tokenEntry("a", "sk-one-AA"), tokenEntry("b", "sk-two-BB")];
+  const minutes = async (w: ReturnType<typeof setup>, last: number) => {
+    const at: number[] = [];
+    await w.recheck.tick(); // seen
+    for (let min = 1; min <= last; min++) {
+      w.at(min);
+      const before = w.probed.length;
+      await w.recheck.tick();
+      if (w.probed.length > before) at.push(min);
+    }
+    return at;
+  };
+
+  test("an unmarked top is probed on the backoff (one ping per wait) and an ok hands the entry to onOk", async () => {
+    const down: ConnTestResult = { ok: false, message: "overloaded", fp: null, latencyMs: 5, errorClass: "server" }; // no mark: the top stays watched
+    const w = setup([down, down, down, ok], two());
+    w.port.current = "b";
+    w.port.health_.clear();
+    expect(await minutes(w, 20)).toEqual([1, 3, 8, 18]);
+    expect(w.probed).toEqual(["a", "a", "a", "a"]);
+    expect(w.oks).toEqual(["a"]);
+    w.port.current = "a"; // onOk moved the chats back: the watch stops
+    w.at(60);
+    await w.recheck.tick();
+    expect(w.probed).toHaveLength(4);
+  });
+
+  test("no probe when the top is current, marked, or the owner kept his pick of the lower one", async () => {
+    const atTop = setup([], two());
+    expect(await minutes(atTop, 15)).toEqual([]);
+    const marked = setup([], two());
+    marked.port.current = "b";
+    marked.exhaust("a", 600);
+    expect(await minutes(marked, 15)).toEqual([]);
+    const kept = setup([], two(), () => true);
+    kept.port.current = "b";
+    expect(await minutes(kept, 15)).toEqual([]);
+  });
+});
+
+describe("self-test on save", () => {
+  test("an owner change calls each new or re-tokened entry once; tested ones are left alone", async () => {
+    const w = setup([ok, ok], [tokenEntry("a", "sk-one-AA"), tokenEntry("b", "sk-two-BB"), tokenEntry("c", "sk-three-CC")]);
+    w.port.fresh.add("c"); // a new entry
+    w.port.replaceToken("a", "sk-new-ZZ");
+    await w.recheck.ownerChanged();
+    expect(w.probed).toEqual(["a", "c"]);
+    expect(w.port.results).toEqual([{ id: "a", ok: true }, { id: "c", ok: true }]);
+    await w.recheck.ownerChanged(); // recorded now: no second ping
+    expect(w.probed).toEqual(["a", "c"]);
+  });
+});
 
 describe("exhausted recheck", () => {
   test("reaching the reset time triggers one real call; ok clears the mark and resumes parked chats", async () => {
