@@ -14,6 +14,7 @@ import { leftTone } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtModel, fmtUsd } from "@/lib/format.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
+import { rerouteNote } from "@/lib/reroute.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
@@ -151,7 +152,7 @@ export function modelName(model: string | undefined): string {
 }
 
 /** What the Session card shows. */
-export interface SessionData { model?: string; usedPct: number | null; costUsd: number }
+export interface SessionData { model?: string; /** The model asked for; differs from `model` when a backup connection answered. */ requested?: string; usedPct: number | null; costUsd: number }
 
 /** The one-line summary of the "This chat" card while it is closed: "62% memory left · est. $0.42". */
 export function sessionMeta({ usedPct, costUsd }: SessionData): string {
@@ -168,7 +169,7 @@ export function SessionBody({ session: s }: { session: SessionData }) {
   const row = "flex min-w-0 items-center justify-between gap-3";
   return (
     <dl className="flex flex-col gap-3 text-sm">
-      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate">{modelName(s.model)}</dd></div>
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate" title={s.model && s.requested && modelName(s.model) !== modelName(s.requested) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
       {left === null ? (
         <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className="text-muted-foreground" title={MEMORY_TIP}>not reported yet</dd></div>
       ) : (

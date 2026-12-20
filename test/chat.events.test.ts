@@ -109,6 +109,14 @@ describe("mapLine on synthetic lines", () => {
     expect(st.unknown).toBe(0);
   });
 
+  test("a message carries the model that answered, except <synthetic>", () => {
+    const st = newMapState();
+    const line = (model: string) => ({ type: "assistant", message: { id: "m1", model, content: [{ type: "text", text: "hi" }] } });
+    expect(mapLine(line("gpt-5.5"), st)).toMatchObject({ type: "message", model: "gpt-5.5" });
+    expect(mapLine(line("<synthetic>"), st)).not.toHaveProperty("model");
+    expect(mapLine({ type: "assistant", message: { id: "m2", content: [] } }, st)).not.toHaveProperty("model");
+  });
+
   test("unknown types and odd input are counted, return null, never throw", () => {
     const st = newMapState();
     for (const odd of [null, 42, "x", [], {}, { type: "keep_alive" }, { type: "system", subtype: "brand_new" }, { type: "stream_event" }, { type: "assistant", message: null }]) {

@@ -46,7 +46,7 @@ export type UiEvent =
   | { type: "mode"; permissionMode: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
-  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string }
+  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; model?: string }
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
   /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). */
@@ -207,6 +207,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
       const e: UiEvent = { type: "message", msgId: str(j.message?.id), text: textOf(content), toolUses: toolUsesOf(content) };
       if (typeof j.error === "string") e.error = j.error;
+      const model = j.message?.model;
+      if (typeof model === "string" && model && model !== "<synthetic>") e.model = model;
       return e;
     }
     case "user":
