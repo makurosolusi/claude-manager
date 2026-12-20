@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
-import { ConnectionFormDialog } from "../src/web/components/claude.connections.form.tsx";
+import { applyDetect, ConnectionFormDialog, wireOf } from "../src/web/components/claude.connections.form.tsx";
 import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
 import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
@@ -164,6 +164,30 @@ describe("form dialog and banners", () => {
     expect(out).toContain("leave empty to keep");
     expect(out).toMatch(/type="password"[^>]*value=""/);
     expect(form(null)).toContain("Add a connection");
+  });
+
+  test("anthropic connections show the API type but no model dropdowns; openai ones show three, with the saved picks", () => {
+    const a = form(entry());
+    expect(a).toContain("API type");
+    expect(a).not.toContain("Model for heavy work");
+    const o = form(entry({ api: "openai", models: { opus: "gpt-6.2-sol", sonnet: "gpt-5.5", haiku: "gpt-5.4-mini" } }));
+    for (const t of ["Model for heavy work", "Model for normal work", "Model for light work", "gpt-6.2-sol", "gpt-5.4-mini", "built-in translator"]) expect(o).toContain(t);
+  });
+
+  test("detection fills the API and the tiers the owner has not set; the owner's picks stay; the save sends api and models", () => {
+    const r = { api: "openai" as const, baseUrl: "https://p.example.test/v1", models: ["m1", "m2"], suggested: { opus: "m1", sonnet: "m2", haiku: "m2" }, message: "ok" };
+    expect(applyDetect(r, { api: "anthropic", models: {} })).toEqual({ api: "openai", baseUrl: "https://p.example.test/v1", models: r.suggested });
+    expect(applyDetect(r, { api: "anthropic", models: { haiku: "mine" } }).models).toEqual({ opus: "m1", sonnet: "m2", haiku: "mine" });
+    expect(applyDetect({ ...r, api: null, suggested: {} }, { api: "anthropic", models: {} })).toMatchObject({ api: "anthropic", baseUrl: null });
+    expect(wireOf("openai", { opus: "m1", sonnet: "" })).toEqual({ api: "openai", models: { opus: "m1" } });
+    expect(wireOf("anthropic", { opus: "m1" })).toEqual({ api: "anthropic", models: null });
+  });
+
+  test("the row shows an OpenAI badge and the tier map for openai only", () => {
+    const o = row(entry({ api: "openai", models: { opus: "gpt-6.2-sol" } }));
+    expect(o).toContain("OpenAI");
+    expect(o).toContain("opus → gpt-6.2-sol");
+    expect(row(entry())).not.toContain("OpenAI");
   });
 
   test("banner for all exhausted and for a settings env override with Move to Connections", () => {

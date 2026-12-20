@@ -1,14 +1,5 @@
-import { fetchModelIds, modelsPrefixes, authHeaders, suggestModels, type TierModels } from "./gateway.models";
-
-// TODO(T-628 C): import from connections.types
-export type ConnApi = "anthropic" | "openai";
-export interface DetectResult {
-  api: ConnApi | null;
-  baseUrl: string;
-  models: string[];
-  suggested: TierModels;
-  message: string;
-}
+import type { DetectResult } from "../claude/connections.types";
+import { fetchModelIds, modelsPrefixes, authHeaders, suggestModels } from "./gateway.models";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 

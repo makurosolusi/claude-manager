@@ -6,7 +6,7 @@ import { resetTestGate } from "../src/claude/connection.check.ts";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
 import { writeList } from "../src/claude/connection.store.ts";
 import { getCurrent, markFailure } from "../src/claude/connections.state.ts";
-import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
+import type { ConnectionsView, ConnEntry, ConnList } from "../src/claude/connections.types.ts";
 import { parseEnvPatch } from "../src/claude/env.write.ts";
 import { checkConnectionSessions } from "../src/commands/doctor.connection.ts";
 import { runConnection } from "../src/commands/connections.command.ts";
@@ -40,11 +40,21 @@ describe("connection command", () => {
     const { code, text } = await run([]);
     expect(code).toBe(0);
     expect(text).toContain(fingerprint(SECRET));
-    expect(text).toMatch(/A\s+…abcd·\w{8}\s+active/);
-    expect(text).toMatch(/B\s+·\w{8}\s+rejected/);
+    expect(text).toMatch(/A\s+anthropic\s+…abcd·\w{8}\s+active/);
+    expect(text).toMatch(/B\s+anthropic\s+·\w{8}\s+rejected/);
     expect(text).toContain("2099-01-01");
     expect((await run(["list", "--json"])).text).not.toContain(SECRET);
     for (const t of [text, (await run(["--json"])).text]) expect(t).not.toContain(SECRET);
+  });
+
+  test("list has an API column; --json carries api and models", async () => {
+    writeList({ ...LIST, entries: [tok("a", SECRET), tok("b", "short-tok", { api: "openai", models: { opus: "gpt-6.2-sol", haiku: "gpt-5.4-mini" } })] }, "none");
+    const { text } = await run([]);
+    expect(text).toMatch(/NAME\s+API\s+FINGERPRINT/);
+    expect(text).toMatch(/A\s+anthropic\s/);
+    expect(text).toMatch(/B\s+openai\s/);
+    const json = JSON.parse((await run(["--json"])).text) as ConnectionsView;
+    expect(json.entries.map((e) => [e.api, e.models])).toEqual([["anthropic", null], ["openai", { opus: "gpt-6.2-sol", haiku: "gpt-5.4-mini" }]]);
   });
 
   test("use picks the current connection by name; an agent session is refused", async () => {
