@@ -43,6 +43,11 @@ function setup(over: Partial<{ workers: WorkerView[]; approvals: { tool: string 
   return { board, db, logs, state, task, tick: (ms: number) => (now += ms), cwd };
 }
 
+/** `list` starts a background git read for a cold cwd; let it land (its failure line for a non-repo is its last act) so no git outlives the test (the leak guard fails the next test). */
+async function landed(logs: string[]): Promise<void> {
+  for (const end = Date.now() + 10_000; !logs.some((l) => l.startsWith("board.git:")); await Bun.sleep(10)) if (Date.now() > end) throw new Error("the background git read never landed");
+}
+
 beforeEach(() => clearGitDebtCache());
 
 describe("board verb", () => {
@@ -175,7 +180,7 @@ describe("journeys", () => {
 });
 
 describe("summary (list)", () => {
-  test("is a one-line summary, memoised for SUMMARY_MEMO_MS, and undefined for an unknown manager", () => {
+  test("is a one-line summary, memoised for SUMMARY_MEMO_MS, and undefined for an unknown manager", async () => {
     const s = setup({ workers: [WORKER] });
     s.task("Add login", "in_progress");
     const first = s.board.summary(MID)!;
@@ -187,12 +192,14 @@ describe("summary (list)", () => {
     s.tick(SUMMARY_MEMO_MS + 1);
     expect(s.board.summary(MID)!.total).toBe(2);
     expect(s.board.summary("other")).toBeUndefined();
+    await landed(s.logs);
   });
 
-  test("never waits on git: a non-repo cwd gives no git debt and no log line from list", () => {
+  test("never waits on git: a non-repo cwd gives no git debt and no log line from list", async () => {
     const s = setup();
     s.board.summary(MID);
     expect(s.logs).toEqual([]);
+    await landed(s.logs);
   });
 });
 
