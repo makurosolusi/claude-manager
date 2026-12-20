@@ -100,7 +100,7 @@ export type ConnFailure =
 export type ConnSource = "list" | "env" | "settings:user" | "settings:project" | "settings:local" | "login";
 
 /** What a manager record stores about the connection it was spawned with (ManagerRecord.conn). */
-export interface ConnStamp { id: string | null; name: string | null; fp: Fingerprint | null; source: ConnSource; api?: ConnApi; /** The child's env points at the local gateway (OpenAI type, or a model map). */ routed?: boolean; at: string }
+export interface ConnStamp { id: string | null; name: string | null; fp: Fingerprint | null; source: ConnSource; api?: ConnApi; /** The child's env points at the local gateway (OpenAI type, or a model map). */ routed?: boolean; /** The gateway base URL the child was spawned with (routed only): a new host process has another port. */ gw?: string; at: string }
 
 /** Result of picking an entry for a spawn. `failedOver` = the preferred (manual) or top entry was skipped as unhealthy. */
 export interface ConnPick {

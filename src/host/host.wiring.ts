@@ -265,6 +265,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const drive = new DriveWake({ registry: reg, resumer, log, paused, db: tasks.db });
   // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
   const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
+  // Handed-off routed chats may point at the old process's gateway port: they restart when quiet (`connStale`).
+  void reg.applyConnections().catch((err: unknown) => log(`boot: applying the connections failed: ${msg(err)}`));
   wake.start();
   // No catch-up: jobs that came due while the host was down wait for their next slot.
   void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));

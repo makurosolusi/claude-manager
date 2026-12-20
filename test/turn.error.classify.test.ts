@@ -62,6 +62,37 @@ describe("rawOf", () => {
   });
 });
 
+describe("the gateway's own failure facts", () => {
+  const gw = (kind: "stream" | "status" | "network" | "gone", status: number | null = null) => ({ kind, status, type: "t", at: "2026-12-15T07:13:20.000Z" }); // test-only
+  const bare = (o: Partial<TurnFailureInput> = {}) => base({ result: { subtype: "error_during_execution", text: "", errors: [], terminalReason: null }, ...o });
+
+  test("a stream failure names the cause, with the gateway and its time, and resends once", () => {
+    const f = classifyTurn(bare({ gateway: gw("stream") }));
+    expect(f).toMatchObject({ class: "stream", next: "retried", retry: true });
+    expect(f.cause).toBe("The OpenAI-type provider's answer broke off mid-stream (local gateway, 07:13)");
+  });
+
+  test.each<[string, ReturnType<typeof gw>, string]>([
+    ["network", gw("network"), "network"],
+    ["gone", gw("gone"), "network"],
+    ["5xx", gw("status", 502), "server"],
+    ["529", gw("status", 529), "overloaded"],
+  ])("%s → %s, resent once", (_n, g, cls) => {
+    expect(classifyTurn(bare({ gateway: g }))).toMatchObject({ class: cls, retry: true });
+  });
+
+  test("a side-effect tool, or the resend itself, means no retry", () => {
+    expect(classifyTurn(bare({ gateway: gw("stream"), events: [bash] }))).toMatchObject({ class: "stream", retry: false, next: "owner" });
+    expect(classifyTurn(bare({ gateway: gw("stream"), retried: true }))).toMatchObject({ class: "stream", retry: false });
+  });
+
+  test("no evidence, a 4xx fact or a real API status leaves the class alone", () => {
+    expect(classifyTurn(bare())).toMatchObject({ class: "unknown", retry: false });
+    expect(classifyTurn(bare({ gateway: gw("status", 400) }))).toMatchObject({ class: "unknown", retry: false });
+    expect(classifyTurn(said(API(400, "invalid_request_error"), { gateway: gw("stream") }))).toMatchObject({ class: "api", retry: false });
+  });
+});
+
 describe("the result line carries the error's own words", () => {
   test("is_error results keep result and errors; good ones don't", () => {
     const bad = mapLine({ type: "result", subtype: "error_during_execution", is_error: true, result: "boom", errors: ["e1"] });

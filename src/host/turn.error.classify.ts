@@ -42,6 +42,8 @@ export interface TurnFailureInput {
   noResend?: string;
   /** Who interrupted the turn, when the host did (`turn_end.cut`); unset = no host or owner interrupt was recorded. */
   cut?: CutBy;
+  /** What the local gateway saw fail for this turn's connection (its own facts); `at` is ISO. Only read when the API status is missing. */
+  gateway?: { kind: "stream" | "status" | "network" | "gone"; status: number | null; type: string; at: string };
 }
 
 /** A denied tool result in the host's own words: a policy hook reason, the unattended-node deny or the approval timeout. */
@@ -84,6 +86,17 @@ function apiOf(texts: string[], events: readonly UiEvent[]): { status: number | 
 const lastLine = (s: string) => s.trim().split("\n").at(-1)?.trim().slice(0, 200) ?? "";
 const firstLine = (s: string) => s.trim().split("\n")[0]?.trim().slice(0, 200) ?? "";
 
+/** The class and cause the gateway's own failure facts name, for a turn with no API status; null when they name none. */
+function gatewayCause(g: NonNullable<TurnFailureInput["gateway"]>): { class: TurnErrorClass; cause: string } | null {
+  const when = ` (local gateway, ${new Date(g.at).toISOString().slice(11, 16)})`;
+  if (g.kind === "stream") return { class: "stream", cause: `The OpenAI-type provider's answer broke off mid-stream${when}` };
+  if (g.kind === "network") return { class: "network", cause: `The local gateway could not reach the provider${when}` };
+  if (g.kind === "gone") return { class: "network", cause: `The local gateway this chat was started on is gone (the host restarted)${when}` };
+  if (g.status === HTTP_OVERLOADED) return { class: "overloaded", cause: `The provider was overloaded (529)${when}` };
+  if (g.status !== null && g.status >= HTTP_SERVER_ERROR) return { class: "server", cause: `The provider failed on its side (${g.status})${when}` };
+  return null;
+}
+
 /** The cause only, in plain words, and the class. */
 function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } {
   const r = i.result;
@@ -97,6 +110,8 @@ function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } 
   if (api.status === HTTP_OVERLOADED || api.type === "overloaded_error") return { class: "overloaded", cause: `Claude's servers were overloaded${said}` };
   if (api.status !== null && api.status >= HTTP_SERVER_ERROR) return { class: "server", cause: `The Claude API failed on its side${said}` };
   if (api.status !== null && api.status >= HTTP_CLIENT_ERROR) return { class: "api", cause: `The Claude API refused the request${said}: ${firstLine(r?.text || all)}` };
+  const gw = api.status === null && i.gateway ? gatewayCause(i.gateway) : null;
+  if (gw) return gw;
   if (/timed? ?out|ETIMEDOUT/i.test(all)) return { class: "timeout", cause: "The request to Claude timed out" };
   if (/ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|socket hang up|connection error|fetch failed|network/i.test(all)) return { class: "network", cause: "The connection to Claude dropped (network reset)" };
   if (/\bhooks?\b/i.test(all)) return { class: "hook", cause: `A hook failed: ${firstLine(all)}` };

@@ -5,7 +5,9 @@ import type { FailoverRegistry, TurnError, TurnErrorClass } from "./connection.t
 import { reportUnknownTurn } from "./crash.cut.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
-import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf } from "./turn.error.classify.ts";
+import { recentFailure } from "../gateway/gateway.failures.ts";
+import { routed } from "../gateway/gateway.server.ts";
+import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf, type TurnFailureInput } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.
@@ -23,6 +25,8 @@ export const TURN_RETRY_DELAY_MS = 15_000;
 export const RETRY_RESULT_MAX_MS = 10 * 60_000;
 /** Stream events kept per running turn for the classifier (newest win). */
 export const TURN_EVENTS_MAX = 200;
+/** How far back a gateway failure still explains a failed turn. */
+export const GATEWAY_FACT_MS = 10 * 60_000;
 
 /** A resend pending or in flight: the turn uuid it writes (null while it waits), when, and the failure it retries. */
 interface Retry { uuid: string | null; at: string; error: TurnError; cause: string }
@@ -99,7 +103,7 @@ export class TurnResults {
     }
     if (fail) return (this.error(id, fail), false);
     const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
-    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}) };
+    const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry) };
     const { error, retry, cause } = turnErrorOf(input, this.iso());
     if (entry && (error.class === "server" || error.class === "overloaded")) this.result(entry, { ok: false, errorClass: "server" });
     if (mine) error.retry = { at: pending!.at, outcome: "failed" };
@@ -145,6 +149,23 @@ export class TurnResults {
   dispose(): void {
     for (const h of this.timers.values()) this.d.timers.clear(h);
     this.timers.clear();
+  }
+
+  /**
+   * The gateway's own facts for a routed entry's failed turn: its newest recent failure, or `gone` when the chat's stamped
+   * gateway URL is not the current one (the host restarted, so that port is dead). Nothing for an entry not routed.
+   */
+  private gatewayOf(id: string, entry: ConnEntry | undefined): { gateway?: NonNullable<TurnFailureInput["gateway"]> } {
+    if (!entry || !routed(entry)) return {};
+    const now = this.d.now();
+    const gw = this.d.registry.list().find((m) => m.id === id)?.conn?.gw;
+    try {
+      if (gw && gw !== this.d.port.env({}, entry).ANTHROPIC_BASE_URL) return { gateway: { kind: "gone", status: null, type: "gateway_gone", at: new Date(now).toISOString() } };
+    } catch (err) {
+      this.d.log(`manager ${id}: reading the gateway address failed: ${msg(err)}`);
+    }
+    const f = recentFailure(entry.id, GATEWAY_FACT_MS, now);
+    return f ? { gateway: { kind: f.kind, status: f.status, type: f.type, at: new Date(f.at).toISOString() } } : {};
   }
 
   private iso(): string {
