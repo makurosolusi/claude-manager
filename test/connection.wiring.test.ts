@@ -4,6 +4,7 @@ import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { reportOnNode } from "../src/host/connection.announce.ts";
 import { cloudRouted, entryEnv, stripInherited } from "../src/claude/connection.env.ts";
 import { readList } from "../src/claude/connection.store.ts";
+import { readHistory } from "../src/claude/connections.history.ts";
 import { hostEnvFound, hostEnvIgnored, importHostEnv } from "../src/host/connection.hostenv.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
 import { connectionHealth } from "../src/host/health.ts";
@@ -63,6 +64,49 @@ describe("connections.use (the owner's pick)", () => {
     await expect(w.use("b")).rejects.toThrow("was rejected");
     expect(w.port.current).toBeNull();
     expect(w.history).toEqual([]);
+  });
+});
+
+describe("back to the top entry after a failover", () => {
+  function failedOver() {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    port.current = "b"; // the failover moved every chat to B
+    port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(Date.now() + 3_600_000).toISOString() });
+    const recs = [rec("m1", "b", 1), rec("m2", "b", 2)];
+    const applied: string[] = [];
+    const reg = {
+      useConnections: () => undefined, list: () => recs, lastTurnUuid: () => null, workerControl: () => ({ workers: { list: () => [] } }),
+      connStale: (m: ManagerRecord) => m.conn?.id !== port.pick(new Date()).entry?.id,
+      applyConnections: async () => (applied.push(port.current ?? "none"), { restarted: 0, pending: 0 }),
+    };
+    const notes: string[] = [];
+    const probe = async () => ({ ok: true, message: "Connected.", fp: null, latencyMs: 1, errorClass: null });
+    const w = wireConnections(reg as never, { notify: (t) => void notes.push(t), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe });
+    return { port, w, notes, applied };
+  }
+
+  test("a recheck ok on the top makes it current, restarts the stale chats and writes back-to-primary", async () => {
+    const { port, w, notes, applied } = failedOver();
+    await w.handlers["connections.apply"]({} as never); // the recheck after an owner change calls A, which works again
+    await Bun.sleep(5);
+    expect(port.current).toBe("a");
+    expect(applied).toEqual(["b", "a"]); // the save's own apply, then the hot swap back
+    const last = readHistory(1)[0]!;
+    expect([last.kind, last.from?.id, last.to?.id, last.cause, last.managers]).toEqual(["back-to-primary", "b", "a", "429", ["m1", "m2"]]);
+    expect(notes).toContain("Claude connection back to A fp-AA (from B fp-BB)");
+    w.dispose();
+  });
+
+  test("the owner's own pick of the lower entry is kept", async () => {
+    const { port, w, applied } = failedOver();
+    await w.handlers["connections.use"]({ id: "b" });
+    await w.handlers["connections.apply"]({} as never);
+    await Bun.sleep(5);
+    expect(port.current).toBe("b");
+    expect(port.health_.has("a")).toBe(false); // A was still rechecked and cleared
+    expect(applied).toEqual(["b", "b"]);
+    expect(readHistory(1)[0]!.kind).toBe("owner-pick");
+    w.dispose();
   });
 });
 

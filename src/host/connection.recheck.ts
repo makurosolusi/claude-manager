@@ -1,4 +1,5 @@
 import { TestThrottledError } from "../claude/connection.check.ts";
+import { tryOrder } from "../claude/connections.pick.ts";
 import type { ConnEntry, ConnHealthNow, ConnTestResult } from "../claude/connections.types.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 
@@ -22,8 +23,10 @@ export interface RecheckDeps {
   port: ConnectionsPort;
   /** One real call through `entry`, token or login (connection.check.ts probeConnection); a TestThrottledError means retry later. `signal` kills it. */
   probe: (entry: ConnEntry, signal: AbortSignal) => Promise<ConnTestResult>;
-  /** A recheck went through: chats waiting for a usable connection go now. */
-  onOk: () => void;
+  /** A recheck of `entry` went through: chats waiting for a usable connection go now, and an entry above the current one takes over. */
+  onOk: (entry: ConnEntry) => void;
+  /** The owner picked the current entry himself: the top entry is not watched then (default never). */
+  ownerKept?: () => boolean;
   log: (line: string) => void;
   now?: () => number;
 }
@@ -33,6 +36,8 @@ export class ConnectionRecheck {
   private readonly watched = new Map<string, string>();
   /** Entries seen dead: when first seen or last checked (ms), and how many checks failed (the backoff step). */
   private readonly dead = new Map<string, { since: number; step: number }>();
+  /** The unmarked top entry while a lower one is current: when first seen or last checked (ms), and how many checks ran. */
+  private top: { id: string; since: number; step: number } | null = null;
   /** Checks that could not run (another check or a Test was running): run at the next tick. */
   private readonly retry = new Set<string>();
   private busy = false;
@@ -69,14 +74,29 @@ export class ConnectionRecheck {
       else if (seen !== undefined && h.status === "ok" && Date.parse(seen) <= now.getTime()) due.push(e.id);
       else this.watched.delete(e.id); // cleared early by a real call, rejected, or its token replaced
     }
+    this.watchTop(now, due);
     return this.check(due);
   }
 
-  /** The owner changed the list: every entry exhausted or dead now gets one real call. */
+  /**
+   * While a lower entry is current and the top one is unmarked (its mark ran out or was never set), the top gets one real
+   * call on RECHECK_BACKOFF_MS; an ok one hands it to `onOk`, which moves the chats back. Never while the owner kept his pick.
+   */
+  private watchTop(now: Date, due: string[]): void {
+    const top = tryOrder(this.d.port.list())[0];
+    const cur = this.d.port.pick(now).entry;
+    if (!top || !cur || cur.id === top.id || this.d.port.health(top, now).status !== "ok" || this.d.ownerKept?.()) return void (this.top = null);
+    if (this.top?.id !== top.id) return void (this.top = { id: top.id, since: now.getTime(), step: 0 });
+    if (due.includes(top.id) || now.getTime() - this.top.since < recheckDelay(this.top.step)) return;
+    this.top = { id: top.id, since: now.getTime(), step: this.top.step + 1 };
+    due.push(top.id);
+  }
+
+  /** The owner changed the list: every entry exhausted or dead, or with no real call on its token yet (new or re-tokened), gets one real call now. */
   ownerChanged(): Promise<void> {
     const now = new Date(this.now());
-    const marked = (e: ConnEntry) => this.d.port.health(e, now).status !== "ok";
-    return this.check(this.d.port.list().entries.filter(marked).map((e) => e.id));
+    const due = (e: ConnEntry) => this.d.port.health(e, now).status !== "ok" || !this.d.port.tested(e);
+    return this.check(this.d.port.list().entries.filter(due).map((e) => e.id));
   }
 
   /** One at a time; ids that can't run now (a check or a Test is already running) stay due for the next tick. */
@@ -122,7 +142,7 @@ export class ConnectionRecheck {
     this.d.port.result(entry, r.ok ? { ok: true } : { ok: false, errorClass: cls }, at);
     if (r.ok) this.dead.delete(entry.id);
     this.d.log(`connection ${entry.id}: recheck ${r.ok ? `ok, ${mark} mark cleared` : `failed (${cls}), ${mark} mark kept`}`);
-    if (r.ok) this.d.onOk();
+    if (r.ok) this.d.onOk(entry);
     else if (r.errorClass === "rate_limit") this.d.port.mark(entry, { kind: "rate_limit" }, at);
     return true;
   }
