@@ -30,7 +30,8 @@ const SLOW = /(^|[-_])pro($|[-_])/i;
 const PLAIN = /^(?:[a-z]+-)?\d+(?:\.\d+)?[a-z]?$/i;
 
 function versionOf(id: string): [number, number] {
-  const m = id.match(/(\d+)(?:\.(\d+))?/);
+  // Both "claude-opus-4-5" and "gpt-5.5" are major.minor; a dash separator must not read "4-1" as 4.0.
+  const m = id.match(/(\d+)(?:[.-](\d+))?/);
   return m ? [Number(m[1]), Number(m[2] ?? 0)] : [0, 0];
 }
 

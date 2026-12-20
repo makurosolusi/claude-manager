@@ -63,7 +63,7 @@ export class ConnectionFailover {
     this.blocks = new ModelBlocks(d.port);
     this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
-    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.blocks.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
+    this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => resumeJob(resume, job).finally(() => this.handling.delete(job.id)) });
   }
@@ -92,6 +92,11 @@ export class ConnectionFailover {
 
   private modelOf(id: string): string | undefined {
     return this.d.registry.list().find((m) => m.id === id)?.model;
+  }
+
+  /** Entry ids a chat may not use now: its model blocks plus the wiring's extra avoid (vision caps), deduped. */
+  private avoid(id: string, model: string | undefined): string[] {
+    return [...new Set([...this.blocks.avoid(id, model), ...(this.d.extraAvoid?.(id) ?? [])])];
   }
 
   /** The owner's Test of entry `entryId` went through: its model-access blocks go, and parked chats resume. */
@@ -214,7 +219,7 @@ export class ConnectionFailover {
     const at = new Date(this.now());
     const first = port.pick(at).entry?.id === entry.id; // no chat moved off `entry` yet: an unmarked move is announced once
     const marked = failure ? port.mark(entry, failure, at) : null;
-    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.blocks.avoid(id, rec.model) })); // a duplicate of the route fails alike
+    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.avoid(id, rec.model) })); // a duplicate of the route fails alike
     const to = pick.entry;
     if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && f.why === "rejected" ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
     if (!to) this.notices.allOut(f.from, f.cause, entry.id);

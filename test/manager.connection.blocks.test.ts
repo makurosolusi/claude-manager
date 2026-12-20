@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnTestResult } from "../src/claude/connections.types.ts";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
+import { Approvals } from "../src/host/approvals.ts";
+import { capKey, type CapsState, type CapsStore } from "../src/host/connection.caps.ts";
 import { ModelBlocks } from "../src/host/connection.blocks.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 import { r401, scene, T0, TOKENS } from "./connection.scene.fixture.ts";
 
@@ -143,5 +148,56 @@ describe("the heal notice", () => {
     s.ev("m1", good);
     await s.flush();
     expect(s.announced.map((e) => e.kind)).toEqual(["switch", "all-exhausted", "back-to-primary"]);
+  });
+});
+
+describe("a chat with an image avoids a connection that can't read it (plan §12.3)", () => {
+  const memoryCaps = (caps: CapsState["caps"] = {}): CapsStore & { state: CapsState } => {
+    const s = { state: { version: 1 as const, caps }, load: () => structuredClone(s.state), save: (n: CapsState) => void (s.state = structuredClone(n)) };
+    return s;
+  };
+  const rec = (id: string, conn: string | null, fp: string | null, model?: string): ManagerRecord => ({ // test-only
+    id, cwd: "/p", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: null,
+    createdAt: "x", lastEventAt: null, pid: conn ? 1 : null, exit: null, restarts: [], ...(model ? { model } : {}),
+    ...(conn ? { conn: { id: conn, name: conn.toUpperCase(), fp, source: "list" as const, routed: true, at: "x" } } : {}),
+  });
+  class Probe extends ManagerRegistry {
+    env(r: ManagerRecord, e: Record<string, string | undefined>) { return this.connEnv(r, e); }
+    stale(r: ManagerRecord) { return this.connStale(r); }
+    needVision(id: string) { this.needsVision.add(id); }
+  }
+  const reg = (port: ReturnType<typeof memPort>, recs: ManagerRecord[], caps: CapsStore) => {
+    const r = new Probe({
+      claudeBin: ["bun", "fake"], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), settings: { ...MANAGERS_DEFAULTS },
+      onEvent: () => undefined, loadSnapshot: () => null, state: { version: 1, managers: recs, pins: {} }, save: () => undefined, log: () => undefined,
+    });
+    r.useConnections(port);
+    r.useCapsStore(caps);
+    return r;
+  };
+  const mapped = (id: string, token: string) => tokenEntry(id, token, { api: "anthropic", baseUrl: "http://proxy.invalid", models: { opus: `m-${id}` } });
+
+  test("the spawn skips the no-vision entry and the running no-vision child is stale", () => {
+    const a = mapped("a", TOKENS.a);
+    const b = mapped("b", TOKENS.b);
+    const port = memPort([a, b]);
+    const caps = memoryCaps({ [capKey(a, port.fp(a), "opus", "m-a")]: { vision: false, at: 1 } });
+    const r = rec("m0", "a", port.fp(a), "opus");
+    const g = reg(port, [r], caps);
+    g.needVision("m0");
+    expect(g.stale(r)).toBe(true); // the child runs on A; the next spawn avoids it
+    expect(g.env(r, {}).ANTHROPIC_AUTH_TOKEN).toBe(TOKENS.b);
+  });
+
+  test("when no entry can read images, nothing is avoided: the chat stays on the top entry", () => {
+    const a = mapped("a", TOKENS.a);
+    const b = mapped("b", TOKENS.b);
+    const port = memPort([a, b]);
+    const caps = memoryCaps({ [capKey(a, port.fp(a), "opus", "m-a")]: { vision: false, at: 1 }, [capKey(b, port.fp(b), "opus", "m-b")]: { vision: false, at: 1 } });
+    const r = rec("m0", "a", port.fp(a), "opus");
+    const g = reg(port, [r], caps);
+    g.needVision("m0");
+    expect(g.stale(r)).toBe(false); // A is still the pick: nothing better
+    expect(g.env(r, {}).ANTHROPIC_AUTH_TOKEN).toBe(TOKENS.a);
   });
 });

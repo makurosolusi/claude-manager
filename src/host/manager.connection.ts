@@ -1,8 +1,10 @@
 import type { ConnApi, ConnEntry, ConnSource, ConnStamp } from "../claude/connections.types.ts";
 import { CliError } from "../cli.error.ts";
 import { routed } from "../gateway/gateway.server.ts";
+import { tierOf } from "../gateway/gateway.models.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
+import { avoidWithoutVision, fileCapsStore, type CapsStore } from "./connection.caps.ts";
 import type { Env, ConnectionsPort } from "./connections.port.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
@@ -40,6 +42,10 @@ export function noConnectionMessage(waitUntil: string | null): string {
 export abstract class RegistryConnection extends TerminalLedger {
   /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
   protected connections: ConnectionsPort | null = null;
+  /** Managers whose turns carried images: their spawns prefer a connection that can read them (plan §12.3). */
+  protected readonly needsVision = new Set<string>();
+  /** The vision caps; the host swaps in its own store (a test one or the host file). */
+  protected caps: CapsStore = fileCapsStore();
   private readonly lastTurns = new Map<string, LastTurn>();
   /** Chats waiting to restart once quiet, with the note their chat shows then (unset = the connection note). */
   private readonly pendingRestart = new Map<string, string | undefined>();
@@ -53,6 +59,25 @@ export abstract class RegistryConnection extends TerminalLedger {
   /** Makes every later spawn pick from the owner's connection list. */
   useConnections(port: ConnectionsPort): void {
     this.connections = port;
+  }
+
+  /** Makes every later spawn read vision caps from `store` (the host's file, or a test's memory store). */
+  useCapsStore(store: CapsStore): void {
+    this.caps = store;
+  }
+
+  /** Entry ids the next spawn of `rec` avoids: none, unless the chat needs vision and another usable entry can read it. */
+  private visionAvoidRec(rec: ManagerRecord): string[] | undefined {
+    const port = this.connections;
+    if (!port || !this.needsVision.has(rec.id)) return undefined;
+    return avoidWithoutVision(port, this.caps.load(), tierOf(rec.model ?? "opus"), this.now());
+  }
+
+  /** Entry ids a chat must not switch to now (its vision avoid); the failover merges this with its model blocks. */
+  visionAvoid(id: string): string[] {
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!rec) return [];
+    return this.visionAvoidRec(rec) ?? [];
   }
 
   /**
@@ -76,7 +101,8 @@ export abstract class RegistryConnection extends TerminalLedger {
       return port.bare(env);
     }
     const owner = this.ownerTries.has(rec.id);
-    const pick = port.pick(this.now(), owner ? { tryExhausted: true } : undefined);
+    const avoid = this.visionAvoidRec(rec);
+    const pick = port.pick(this.now(), { ...(owner ? { tryExhausted: true } : {}), ...(avoid ? { avoid } : {}) });
     if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
@@ -111,7 +137,8 @@ export abstract class RegistryConnection extends TerminalLedger {
     if (!port || !c || c.source.startsWith("settings:")) return false;
     try {
       if (!port.list().entries.length) return c.id !== null;
-      const next = port.pick(this.now()).entry;
+      const avoid = this.visionAvoidRec(rec);
+      const next = port.pick(this.now(), avoid ? { avoid } : undefined).entry;
       return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c));
     } catch (err) {
       this.log(`manager ${rec.id}: connection check failed, keeping the child: ${msg(err)}`);
@@ -223,7 +250,7 @@ export abstract class RegistryConnection extends TerminalLedger {
   }
 
   /** Under the writer lock with the child quiet: stop it and start it again on the same session. */
-  private async restartLocked(r: ManagerRecord, note?: string): Promise<void> {
+  protected async restartLocked(r: ManagerRecord, note?: string): Promise<void> {
     const restarted: UiEvent = { type: "system", kind: "restarted", text: note ?? RESTARTED_TEXT };
     await this.stopLocked(r.id, "restart");
     const release = await this.reserve();
@@ -236,5 +263,11 @@ export abstract class RegistryConnection extends TerminalLedger {
     }
     this.d.onEvent({ type: "ev", managerId: r.id, ev: restarted });
     this.log(`manager ${r.id}: ${note ? note.toLowerCase() : `restarted on Claude connection ${r.conn?.name ?? "from the environment"}`}`);
+  }
+
+  /** An image turn on a child whose connection can't read images (while another can): restarts it on that entry. */
+  protected async restartVision(rec: ManagerRecord): Promise<Live | null> {
+    await this.restartLocked(rec);
+    return this.live.get(rec.id) ?? null;
   }
 }

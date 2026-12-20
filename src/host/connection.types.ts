@@ -69,4 +69,6 @@ export interface FailoverDeps {
   report?: (title: string, body: string, managerId: string) => boolean;
   /** One cheap real call through `entry` (connection.check.ts testConnection) before a 401/403 marks it; none = mark at once. */
   probe?: (entry: ConnEntry, signal: AbortSignal) => Promise<ConnTestResult>;
+  /** Extra entry ids a chat must not switch to, merged with its model blocks (vision caps: `connection.caps.ts`). */
+  extraAvoid?: (id: string) => string[];
 }
