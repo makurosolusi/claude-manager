@@ -71,15 +71,20 @@ export function AnswerItem({ r }: { r: AnswerRow }) {
 /** Answers shown before Show more. */
 const ANSWERS_PAGE = 20;
 
-/** Logs › Your answers: the host's answered approvals and the answered policy requests, in plain words. */
-export function AnswersLog({ requests, names, tick }: { requests: readonly RequestView[]; names: Record<string, string>; tick: number }) {
+/** The answered rows (answered approvals plus answered policy requests), newest first; `error` is set when approvals fail to load. */
+export function useAnswerRows(requests: readonly RequestView[], names: Record<string, string>, tick: number): { rows: AnswerRow[]; error: string | null } {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const policy = usePolicy(tick).data;
   useEffect(() => {
     listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError(`Couldn't load answered approvals. ${(e as Error).message}`));
   }, [tick]);
-  const rows = answerRows(approvals ?? [], requests, names, policy);
+  return { rows: answerRows(approvals ?? [], requests, names, policy), error };
+}
+
+/** Logs › Your answers: the host's answered approvals and the answered policy requests, in plain words. */
+export function AnswersLog({ requests, names, tick }: { requests: readonly RequestView[]; names: Record<string, string>; tick: number }) {
+  const { rows, error } = useAnswerRows(requests, names, tick);
   return (
     <>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
