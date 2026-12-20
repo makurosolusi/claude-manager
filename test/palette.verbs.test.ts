@@ -98,7 +98,7 @@ test("sleep on / off follow the current state and carry its etag", async () => {
 test("open telegram goes to the Telegram settings", () => {
   const [it] = verbItems("open telegram", ctx());
   expect(it?.run).toBeUndefined();
-  expect(it?.href).toContain("settings/managers");
+  expect(it?.href).toContain("settings/notifications");
   expect(it?.href).toContain("focus=telegram");
 });
 
