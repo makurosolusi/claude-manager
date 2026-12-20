@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTINGS } from "../src/control/config.settings.ts";
-import { ENTRIES, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
+import { ENTRIES, entryShown, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
 
 describe("settings registry", () => {
   test("every server setting has a home exactly once, and every home names a real setting", () => {
@@ -24,10 +24,31 @@ describe("settings registry", () => {
   });
 
   test("section ids are the contract", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "claude-code", "protection", "budget", "managers", "feedback", "market", "access", "service"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "managers", "protection", "budget", "claude-code", "market", "feedback", "system"]);
     expect(isSettingsSection("budget")).toBe(true);
     expect(isSettingsSection("nope")).toBe(false);
     expect(isSettingsSection(null)).toBe(false);
+  });
+
+  test("cleanup layout: rows live in the planned sections and rare ones sit in the Advanced fold", () => {
+    const at = (id: string) => ENTRIES.find((e) => e.id === id)!;
+    expect(["telegram", "sounds", "notifyCommand", "nodes.escalateAfterMin"].map((i) => at(i).section)).toEqual(Array(4).fill("notifications"));
+    expect(["dashboardHost", "dashboardPort", "allowedHosts", "allowedOrigins", "terminalInput", "service"].map((i) => at(i).section)).toEqual(Array(6).fill("system"));
+    expect(["ownerLanguage", "nameStyle"].map((i) => at(i).group)).toEqual(["Language", "Language"]);
+    expect(at("copy-select").section).toBe("general");
+    expect(at("managerApprovals").section).toBe("protection");
+    expect(ENTRIES.filter((e) => e.advanced).map((e) => e.id).sort()).toEqual(
+      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "devices", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "models", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
+    expect(at("hostMaxManagers").help).toContain("Auto for this machine");
+    expect(at("ownerLanguage").label).toBe("Managers write to me in");
+  });
+
+  test("node escalation needs a remote; Terminal input hides while pairing is on hold unless paired is saved", () => {
+    const esc = ENTRIES.find((e) => e.id === "nodes.escalateAfterMin")!;
+    expect([entryShown(esc, false), entryShown(esc, true), entryShown(esc, undefined)]).toEqual([false, true, true]);
+    const term = ENTRIES.find((e) => e.id === "terminalInput")!;
+    expect([entryShown(term, true, "loopback"), entryShown(term, true, "paired")]).toEqual([false, true]);
+    expect(entryShown(ENTRIES.find((e) => e.id === "drive")!, false, true)).toBe(true);
   });
 
   test("search matches label, keywords, keys and server summaries; every word must match", () => {

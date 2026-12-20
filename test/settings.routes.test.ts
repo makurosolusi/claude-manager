@@ -43,6 +43,8 @@ describe("settings routes", () => {
     expect(to("#/policy?sleep=report")).toBe("#/settings/protection?sleep=report");
     expect(to("#/policy/audit")).toBe("#/settings/protection");
     expect(to("#/managers/budget")).toBe("#/settings/budget");
+    expect(to("#/settings/access")).toBe("#/settings/system");
+    expect(to("#/settings/service?focus=service")).toBe("#/settings/system?focus=service");
     expect(to("#/claude")).toBe("#/settings/claude-code");
     expect(to("#/claude?tab=memory&project=%2Fw%2Fapp")).toBe("#/settings/claude-code?tab=memory&project=%2Fw%2Fapp");
     expect(to("#/market?tab=markets&market=acme")).toBe("#/settings/market?market=acme");
@@ -52,6 +54,8 @@ describe("settings routes", () => {
   test("the shell renders the redirect for each old address; Protection's activity and decisions still go to Logs first", () => {
     expect([el("#/policy?view=advanced").type.name, el("#/policy?view=advanced").props.to]).toEqual(["SettingsRedirect", "#/settings/protection?view=advanced"]);
     expect(el("#/managers/budget").props.to).toBe("#/settings/budget");
+    expect(el("#/settings/access").props.to).toBe("#/settings/system");
+    expect(el("#/settings/service").type.name).toBe("SettingsRedirect");
     expect(el("#/claude?tab=hooks").props.to).toBe("#/settings/claude-code?tab=hooks");
     expect(el("#/market?tab=markets").props.to).toBe("#/settings/market");
     expect(el("#/market").type.name).toBe("MarketPage");

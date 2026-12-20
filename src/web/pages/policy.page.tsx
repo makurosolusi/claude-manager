@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -43,7 +43,7 @@ function FailureNotice({ failure, onClose, onReload }: { failure: Failure; onClo
 }
 
 /** Protection: pick a preset and everything rare under Advanced; the log of what happened lives on the Logs page. `#/policy` is the address since 2.x. */
-export function PolicyPage(props: PageProps) {
+export function PolicyPage(props: PageProps & { /** Extra rows for the Advanced fold (Settings adds the answer window and Log detail). */ advancedExtra?: ReactNode }) {
   const { dataVersion, params } = props;
   const [retry, setRetry] = useState(0);
   const [note, setNote] = useState<string | null>(null);
@@ -95,6 +95,7 @@ export function PolicyPage(props: PageProps) {
             <Panel title="Set by hand"><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
             <PolicySleep policy={data} writable={writable} reportOpen={params.get("sleep") === "report"} onFailure={write.fail} onDone={done} />
             <PolicyAuthority readOnly={!writable} tick={tick} onDone={done} onFailure={write.fail} />
+            {props.advancedExtra}
           </div>
         </details>
       )}

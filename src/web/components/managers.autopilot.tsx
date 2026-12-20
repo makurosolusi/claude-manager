@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -28,11 +28,13 @@ export function AutopilotSwitch({ on, busy, readOnly, error, onChange }: SwitchP
 }
 
 /** Autopilot switch wired to GET/PATCH /api/autopilot (etag in If-Match; a stale save reloads the current value). */
-export function AutopilotSetting({ readOnly }: { readOnly: boolean }) {
+export function AutopilotSetting({ readOnly, onChange }: { readOnly: boolean; /** Called with the saved value once it is known and after each change. */ onChange?: (on: boolean) => void }) {
   const [tick, setTick] = useState(0);
   const { data } = useApi<AutopilotState>(AUTOPILOT_PATH, {}, tick);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saved = data?.autopilot;
+  useEffect(() => { if (saved !== undefined) onChange?.(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return null;
   const change = async (value: boolean) => {
     setBusy(true);
