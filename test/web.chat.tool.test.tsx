@@ -58,7 +58,8 @@ describe("ToolGroup", () => {
   ];
   test("collapsed: the header, plus the failed and running rows only", () => {
     const html = renderToStaticMarkup(<ToolGroup tools={four} />);
-    expect(html).toContain("Ran 4 commands");
+    expect(html).toContain("4 work steps");
+    expect(html).toContain('title="Ran 4 commands"');
     expect(html).toContain("1 failed");
     expect(html).toContain("ls bad");
     expect(html).toContain("ls live");
@@ -73,14 +74,14 @@ describe("ToolGroup", () => {
     expect(html).toContain("ls two");
     expect(html).toContain("divide-y");
   });
-  test("a single call is just its row, no group header", () => {
-    const html = renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "ls solo" })]} />);
+  test("a single call opened on purpose is just its row; an empty group draws nothing", () => {
+    const html = renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "ls solo" })]} defaultOpen />);
     expect(html).toContain("ls solo");
-    expect(html).not.toContain("Ran a command");
+    expect(html).not.toContain("work step");
     expect(renderToStaticMarkup(<ToolGroup tools={[]} />)).toBe("");
   });
   test("a finished row shows its duration and a done icon", () => {
-    const html = renderToStaticMarkup(<ToolGroup tools={[call("Read", { file_path: "/a/x.ts" }, { startedAt: 0, endedAt: 3000 })]} />);
+    const html = renderToStaticMarkup(<ToolGroup tools={[call("Read", { file_path: "/a/x.ts" }, { startedAt: 0, endedAt: 3000 })]} defaultOpen />);
     expect(html).toContain("3s");
     expect(html).toContain('aria-label="done"');
     expect(html).toContain('aria-label="Copy"');
@@ -112,7 +113,7 @@ describe("blocks", () => {
     expect(renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "echo hi" }, { preview: "hi" })]} defaultOpen />)).toContain("bash");
   });
   test("an edit with no new lines shows only the removed count", () => {
-    const html = renderToStaticMarkup(<ToolGroup tools={[call("Edit", { file_path: "/p/a.ts", old_string: "a\nb", new_string: "" })]} />);
+    const html = renderToStaticMarkup(<ToolGroup tools={[call("Edit", { file_path: "/p/a.ts", old_string: "a\nb", new_string: "" })]} defaultOpen />);
     expect(html).toContain("−2");
     expect(html).not.toContain("+0");
   });

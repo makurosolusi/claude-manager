@@ -1,0 +1,1 @@
+**Your request now has a progress card at the top of the chat.** It shows the steps done, in progress and next, a progress bar, the time left, what waits on you and what happened so far; behind-the-scenes work folds into one quiet "3 work steps" line, and helper chips show what they are doing in plain words.

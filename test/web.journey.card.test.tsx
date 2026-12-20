@@ -1,0 +1,100 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Journey } from "../src/board/journey.types.ts";
+import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
+import { etaText, minutesText, orderJourneys, progressPct, stepsText } from "../src/web/lib/workspace.journey.ts";
+
+const NOW = Date.now();
+const journey = (over: Partial<Journey> = {}): Journey => ({
+  requestId: 1, title: "Add a login page", asked: "Please add login", askedAt: NOW - 600_000, state: "working",
+  steps: [
+    { title: "Plan the page", state: "done" },
+    { title: "Build the form", state: "now", who: "Cody" },
+    { title: "Check it", state: "next" },
+  ],
+  done: 1, total: 3, eta: { minMin: 10, maxMin: 25, partial: false }, waiting: [], updatedAt: NOW,
+  events: [{ at: NOW - 120_000, text: "Cody started: Build the form", tone: "info" }, { at: NOW - 300_000, text: "Finished: Plan the page", tone: "success" }],
+  ...over,
+});
+
+describe("journey view logic", () => {
+  test("time left: a range, at least when partial, nothing when not measured", () => {
+    expect(etaText({ minMin: 10, maxMin: 25, partial: false })).toBe("About 10–25 min left");
+    expect(etaText({ minMin: 10, maxMin: 25, partial: true })).toBe("At least 10–25 min left");
+    expect(etaText({ minMin: 5, maxMin: 5, partial: false })).toBe("About 5 min left");
+    expect(etaText({ minMin: 50, maxMin: 80, partial: false })).toBe("About 50 min–1 h 20 min left");
+    expect(etaText(null)).toBeNull();
+    expect(minutesText(120)).toBe("2 h");
+  });
+  test("progress and step text", () => {
+    expect(progressPct(1, 3)).toBe(33);
+    expect(progressPct(0, 0)).toBe(0);
+    expect(stepsText({ done: 1, total: 3, state: "working" })).toBe("2 of 3 steps");
+    expect(stepsText({ done: 3, total: 3, state: "done" })).toBe("All 3 steps done");
+  });
+  test("the request that waits on the owner comes first, finished ones last", () => {
+    const order = orderJourneys([journey({ requestId: 1, state: "done" }), journey({ requestId: 2, state: "working" }), journey({ requestId: 3, state: "waiting" })]);
+    expect(order.map((j) => j.requestId)).toEqual([3, 2, 1]);
+  });
+});
+
+describe("JourneyCard", () => {
+  test("nothing to show draws nothing", () => {
+    expect(renderToStaticMarkup(<JourneyCard journeys={undefined} hidePaths={false} />)).toBe("");
+    expect(renderToStaticMarkup(<JourneyCard journeys={[]} hidePaths={false} />)).toBe("");
+  });
+  test("open by default: title, steps with plain words, bar, time left, timeline", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
+    expect(html).toContain("Add a login page");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).not.toContain(` hidden=""`);
+    expect(html).toContain("Build the form");
+    expect(html).toContain("In progress");
+    expect(html).toContain("Up next");
+    expect(html).toContain('aria-current="step"');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="1"');
+    expect(html).toContain('aria-valuemax="3"');
+    expect(html).toContain("About 10–25 min left");
+    expect(html).toContain("What happened so far");
+    expect(html).toContain("Finished: Plan the page");
+    expect(html).toContain("2m ago");
+  });
+  test("collapsible: closed hides the body but keeps the one-line head", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} defaultOpen={false} />);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain(` hidden=""`);
+    expect(html).toContain("1/3");
+  });
+  test("no measured time: no time text; partial reads at least", () => {
+    expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ eta: null })]} hidePaths={false} />)).not.toMatch(/(?:About|At least) .* left/);
+    expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ eta: { minMin: 3, maxMin: 9, partial: true } })]} hidePaths={false} />)).toContain("At least 3–9 min left");
+  });
+  test("waiting on you: the item, an answer action and the amber chip", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "waiting", waiting: ["Approve the design"] })]} hidePaths={false} onAnswer={() => {}} />);
+    expect(html).toContain("Approve the design");
+    expect(html).toContain("Answer below");
+    expect(html).toContain("text-tone-warning-fg");
+  });
+  test("privacy: paths in the journey text are masked unless privacy is known to be off", () => {
+    const j = journey({ title: "Edit /Users/me/secret/app.ts", asked: "see /Users/me/secret/app.ts" });
+    const masked = renderToStaticMarkup(<JourneyCard journeys={[j]} hidePaths />);
+    expect(masked).not.toContain("/Users/me/secret");
+    expect(masked).toContain("…/app.ts");
+    expect(renderToStaticMarkup(<JourneyCard journeys={[j]} hidePaths={undefined} />)).not.toContain("/Users/me/secret");
+    expect(renderToStaticMarkup(<JourneyCard journeys={[j]} hidePaths={false} />)).toContain("/Users/me/secret/app.ts");
+  });
+  test("calm and accessible: 44 px targets below sm, focus ring, motion only under motion-safe", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ waiting: ["x"] })]} hidePaths={false} onAnswer={() => {}} />);
+    expect(html).toContain("min-h-11");
+    expect(html).toContain("max-sm:min-h-11");
+    expect(html).toContain("focus-visible:outline-ring");
+    expect(html).toContain("motion-safe:animate-spin");
+    expect(html).toContain('aria-live="polite"');
+    expect(html).not.toMatch(/(?<!motion-safe:)animate-spin/);
+  });
+  test("other requests switch via chips", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer", state: "done" })]} hidePaths={false} />);
+    expect(html).toContain("Fix the footer");
+  });
+});
