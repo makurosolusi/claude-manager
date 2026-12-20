@@ -13,6 +13,8 @@ import type { ReportRecord } from "../verify/verify.types.ts";
 import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
+import { buildJourneys } from "./journey.host.ts";
+import type { Journey } from "./journey.types.ts";
 import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
@@ -159,6 +161,17 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     });
   }
 
+  /** The journeys of the board's manager; none (one log line) when the task system is off or the read fails: the board never fails for them. */
+  function journeysOf(input: BoardInput): Journey[] {
+    if (!d.db) return [];
+    try {
+      return buildJourneys(d.db, input.managerId, input.now, input.questions);
+    } catch (err) {
+      d.log(`board: no journeys for manager ${input.managerId}: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   const board = async (rec: ManagerRecord, extraShells: NowRow[] = []): Promise<{ input: BoardInput; board: Board }> => {
     const input = gather(rec, await gitDebt(rec.cwd, d.log), extraShells);
     return { input, board: buildBoard(input) };
@@ -166,7 +179,12 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
 
   return {
     handlers: {
-      board: async (a) => withCarriedDebt((await board(recOf(a?.managerId))).board),
+      board: async (a) => {
+        const { input, board: b } = await board(recOf(a?.managerId));
+        const out = withCarriedDebt(b);
+        const journeys = journeysOf(input);
+        return journeys.length ? { ...out, journeys } : out;
+      },
       "board.close": async (a) => {
         const rec = recOf(a?.managerId);
         const { input, board: b } = await board(rec, shellsFromHook(a.backgroundTasks, now()));

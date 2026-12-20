@@ -132,6 +132,48 @@ describe("human card text", () => {
   });
 });
 
+describe("journeys", () => {
+  const request = (s: ReturnType<typeof setup>, title: string, extra: Record<string, unknown> = {}) =>
+    upsertTask(s.db, { project: "pk", cwd: s.cwd, title, source: "owner", managerId: MID, kind: "request", status: "in_progress", ...extra }, "test", T0).task;
+  const finished = (s: ReturnType<typeof setup>, taskId: number, key: string, min: number) => {
+    upsertRun(s.db, { managerId: MID, runKey: key, taskId, agentId: null, name: "coder", role: "coder", model: null, wstatus: "done", link: "explicit", rid: null, startedAt: T0 - 60 * MIN });
+    s.db.run("UPDATE task_runs SET ended_at = ?, outcome = 'verified' WHERE run_key = ?", [T0 - 60 * MIN + min * MIN, key]);
+  };
+
+  test("the board verb carries the request's journey with measured time left; the list summary and a board with no request carry none", async () => {
+    const s = setup({ approvals: [{ tool: "Bash" }] });
+    expect((await s.board.handlers.board!({ managerId: MID }, undefined as never)).journeys).toBeUndefined();
+    const r = request(s, "Rapikan halaman Aktivitas");
+    const a = s.task("Tulis filter", "in_progress", { parentId: r.id, assigneeRole: "coder", extId: "a" });
+    s.task("Pasang tampilan", "todo", { parentId: r.id, assigneeRole: "coder", extId: "b" });
+    for (const [i, min] of [10, 12, 20].entries()) finished(s, a.id, `old${i}`, min);
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(b.journeys).toHaveLength(1);
+    const j = b.journeys![0]!;
+    expect(j).toMatchObject({ requestId: r.id, title: "Rapikan halaman Aktivitas", state: "waiting", done: 0, total: 2, waiting: ["Persetujuan untuk Bash"] });
+    expect(j.steps.map((x) => x.state)).toEqual(["now", "next"]);
+    expect(j.eta).toEqual({ minMin: 12 + 12, maxMin: 20 + 20, partial: false }); // median 12 min, p90 20 min; the running step has run 0 min
+    expect(s.board.summary(MID)).not.toHaveProperty("journeys");
+  });
+
+  test("no finished runs: no time left; steps fall back to the tasks made after the request", async () => {
+    const s = setup({ working: false });
+    request(s, "Perbaiki login");
+    s.task("Satu", "todo", { assigneeRole: "coder", extId: "x" });
+    const j = (await s.board.handlers.board!({ managerId: MID }, undefined as never)).journeys![0]!;
+    expect([j.total, j.eta]).toEqual([1, null]);
+  });
+
+  test("an unreadable task read is one log line and the board still answers", async () => {
+    const s = setup({ working: false });
+    request(s, "Perbaiki login");
+    s.db.run("DROP TABLE task_history");
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(b.journeys).toBeUndefined();
+    expect(s.logs.join("\n")).toContain("no journeys");
+  });
+});
+
 describe("summary (list)", () => {
   test("is a one-line summary, memoised for SUMMARY_MEMO_MS, and undefined for an unknown manager", () => {
     const s = setup({ workers: [WORKER] });

@@ -1,5 +1,7 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
+import type { Journey } from "./journey.types.ts";
+
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
 
 /** One checklist row: a task of this manager. `id` = `T-<task id>`; `owner` = assignee name, else role; `why` = the task's why. */
@@ -68,6 +70,8 @@ export interface Card {
 }
 
 export interface Board {
+  /** The owner's requests as journeys (host-built, `board` verb only); absent when the task system is off or there are none. Old clients ignore it. */
+  journeys?: Journey[];
   managerId: string;
   at: string;
   now: NowRow[];
