@@ -334,3 +334,94 @@ Wave 1 runs A, B and C in parallel. Wave 2 runs D and E in parallel, after wave 
   - Optional per-connection prices for budget accuracy.
 
 Sources: [Claude Code gateway protocol](https://code.claude.com/docs/en/llm-gateway-protocol.md), [LLM gateway policy](https://code.claude.com/docs/en/llm-gateway), [settings precedence](https://code.claude.com/docs/en/settings), [LiteLLM Claude Code](https://docs.litellm.ai/docs/tutorials/claude_responses_api), [LiteLLM PyPI compromise](https://securitylabs.datadoghq.com/articles/litellm-compromised-pypi-teampcp-supply-chain-campaign/), [AI SDK streamText](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text), [AI SDK APICallError](https://ai-sdk.dev/docs/reference/ai-sdk-errors/ai-api-call-error), [AI SDK OpenAI-compatible](https://ai-sdk.dev/providers/openai-compatible-providers), [AI SDK thinking-signature issue](https://github.com/temporalio/ai-integrations/issues/651), [AI SDK 6](https://vercel.com/blog/ai-sdk-6), [AI SDK v7 notes](https://atskills.one/vercel/migrate-ai-sdk-v6-to-v7), [Portkey Messages API](https://portkey.ai/docs/aigw/product/ai-gateway/messages-api), [@musistudio/llms](https://www.npmjs.com/package/@musistudio/llms)
+## 12. Smart behaviours (T-637)
+
+Rule: zero setup. Every behaviour is on by default and needs no field. Owner picks are never overridden.
+
+### 12.1 Auto-return to the top connection
+- **Effect:** once Claude (the top entry; the preferred one in manual mode) works again, every chat goes back to it after its current turn. Telegram says "Kembali ke Claude."
+- **Today:** `move()` saves the backup as `current` (`connection.failover.ts:235`), and the pick keeps `current` while it is usable (`connections.pick.ts:42-43`). The recheck's `onOk` calls `failover.release(false)` (`connection.wiring.ts:117`), which does nothing when no chat is parked (`connection.park.ts:117`). So chats never return.
+- **Change:**
+  - `connection.recheck.ts`: `onOk(entry)` passes the entry back.
+  - Top watch in `tick()`: when `pick().entry` is not `tryOrder[0]` and the top entry is unmarked, probe the top on `RECHECK_BACKOFF_MS`. This only runs while the current entry is lower in the order.
+  - `connection.wiring.ts` `onOk(entry)`:
+    1. `release(false)`.
+    2. If the entry ranks above `current`, and the last history event is not an owner-pick of `current` (`readHistory(1)`), call `useConnection(port, reg, entry.id, { cause: "429" })`. Add the optional `cause` parameter (default `"owner"`).
+  - This reuses the hot swap: `applyConnections` restarts each chat only when it is quiet.
+- **Tests:**
+  - `test/connection.recheck.test.ts`: an unmarked top is probed on the backoff; `onOk` receives the entry.
+  - `test/connection.wiring.test.ts`: after a recheck ok on the top, `current` is the top, stale chats restart, and a "back-to-primary" line is written. An owner-pick of a lower entry is kept.
+- **Size:** about 60 lines plus 80 lines of tests.
+
+### 12.2 Self-test on save
+- **Effect:** saving a new or re-tokened connection tests it automatically, and the row shows Connected or the error without a Test click.
+- **Change:**
+  - `connections.port.ts`: add `tested(e): boolean`, meaning `resultNow` is not null for the current token.
+  - `ownerChanged()` also checks entries where `!tested(e)`.
+  - `src/web/components/claude.connection.tsx`: after a save, if any entry has `connected === null`, reload once after 15 s.
+- **Cost:** one ping per new token, the same as a Test click.
+- **Test:** `test/connection.recheck.test.ts`.
+- **Size:** about 25 lines.
+
+### 12.3 Vision awareness
+- **Data:** new file `<hostDir>/connection.caps.json`:
+  `{version:1, caps:{"<id>|<fp>|<tier>|<model>":{vision:true|false|null, at}}}`
+  A new token or a changed model map gives a new key, so caps reset by themselves.
+- **Sources, in order:**
+  1. Static: login entries and the api.anthropic.com host are vision-capable, with no call.
+  2. Free models-list metadata: Anthropic `/v1/models` `capabilities` ([release notes](https://docs.anthropic.com/en/release-notes/api)), or `input_modalities`.
+  3. Otherwise one tiny probe per tier: an 8×8 red PNG with the question "one word: colour?", `max_tokens` 5.
+     - It is sent to `routeEnv({}, entry)`'s `ANTHROPIC_BASE_URL/v1/messages`. Routed entries therefore go through the gateway's own translation and fallback; no gateway code changes.
+     - "red" or "merah" in the answer means vision. Anything else, or a 400, means no vision. Network errors, 429 and 5xx give `null`, retried later.
+- **Unknown counts as capable.**
+- **Decision (host):**
+  - `RegistryConnection` keeps `needsVision: Set<id>`. It is set in `deliver()` (`manager.delivery.ts:62`, before `ensureLive`) when the turn has images.
+  - `connEnv` and `connStale` (`manager.connection.ts:79,114`) pass `avoid` = entries with `vision:false` for that chat's tier. They do so only when some usable entry is not `false`; otherwise there is no avoid, and the notice says images can't be read.
+  - Image turn on a no-vision child: `connStale` is true, so `restartLocked` runs before `sendLive`, under the same lock.
+  - Failover and parking: `FailoverDeps.extraAvoid(id)` is merged with `blocks.avoid` at `connection.failover.ts:65,216`.
+- **Probe trigger:** in the wiring, after a recheck or self-test ok.
+- **Tests:**
+  - `test/connection.caps.test.ts` (new): store, static rule, metadata parse, probe verdicts with a fake fetch.
+  - `test/manager.connection.blocks.test.ts`: a chat with an image avoids the no-vision entry, and falls back when no entry has vision.
+- **Size:** about 220 lines plus 200 lines of tests.
+
+### 12.4 Plain notices (Indonesian)
+- **Effect:**
+  - On Telegram, once per event (events are already one per mark, `connection.failover.ts:218`): "Kuota Claude habis, sementara pakai gpt-6.2-sol lewat koneksi openai; gambar tetap terbaca. Kembali otomatis sekitar jam 14:00."
+  - Token rejected: "Token X ditolak; sementara pakai Y. Ganti token di Settings › Claude."
+  - Return: "Kembali ke Claude."
+  - Chat: the turn line at `connection.failover.ts:240-242` uses the same Indonesian sentence.
+- **Change:**
+  - New `src/host/connection.plain.ts` with pure `plainSwitch(ev, facts)`.
+  - `outage.alert.ts`: `kindOf` adds `"switch"` and `"back-to-primary"`, sent on Telegram with a 30-minute dedupe per destination entry.
+  - New optional deps: `facts(entryId) → {model?, vision?}` and `topUntil()`. Without them the sentence leaves out the model, vision and time.
+- **Tests:** `test/connection.plain.test.ts` (new), `test/outage.alert.test.ts`, `test/manager.connection.failover.test.ts`.
+- **Size:** about 90 lines.
+
+### 12.5 Model watch (daily, free)
+- New `src/host/connection.models.watch.ts`: `modelsTick(port, store, send, now)`.
+- Runs once a day for token entries with a saved map, using `listModels` (`gateway.models.ts:101`, imported only).
+- Sends a notice when a saved model id is gone, and once per new id when `suggestModels(ids).opus` is newer than the saved opus.
+- Never edits picks. Store: `<hostDir>/connection.models.json`.
+- **Test:** `test/connection.models.watch.test.ts`.
+- **Size:** about 90 lines.
+
+### 12.6 Coder tasks (disjoint files)
+- **A (wave 1):** `connection.recheck.ts`, `connection.wiring.ts`, `connections.port.ts`, `web/components/claude.connection.tsx`, plus their tests. Covers 12.1 and 12.2.
+- **D (wave 1):** `connection.plain.ts` (new), `outage.alert.ts`, `connection.failover.ts` (message lines only), plus their tests. Covers 12.4.
+- **E (wave 1):** `connection.models.watch.ts` (new) and its test. Covers 12.5.
+- **C (wave 2, after A and D):**
+  - Files: `connection.caps.ts` and `connection.caps.probe.ts` (new), `manager.connection.ts`, `manager.delivery.ts`, `connection.failover.ts` (`extraAvoid`), `connection.types.ts`, `connection.wiring.ts`.
+  - Also wires D's `facts` and `topUntil`, and E's tick.
+- **F (wave 3, waits for #95):** caps and price in `ConnEntryView` / `connections.view.ts`, badge and price in `claude.connections.row.tsx`, and `docs/configuration.md` §Connections.
+- **Commands:** `claude-manager test --changed`, then `bunx tsc --noEmit`.
+
+### 12.7 Risks and rollback
+- **Returning costs a cache miss:** each return to Claude re-reads each chat's context once. A return happens only after a real ok call.
+- **Flapping between top and backup:** the existing per-turn switch cap limits it.
+- **Vision probe misread:** a wrong answer gives `null`, which counts as capable, so nothing is wrongly avoided.
+- **Gaps:** the needs-vision flag is lost when the host restarts, and images in tool results are not covered.
+- **File size:** `connection.failover.ts` is 281 lines and `manager.delivery.ts` is 287, so they need lean edits to stay under 300.
+- **Rollback:** each task is a separate merge. The new state files can be deleted safely, and absent files read as empty.
+
+Sources: [DeepSeek Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api), [Anthropic release notes](https://docs.anthropic.com/en/release-notes/api), [List Models](https://platform.claude.com/docs/en/api/models/list)
