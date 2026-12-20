@@ -93,6 +93,24 @@ describe("anthropicError", () => {
     expect(anthropicError(NETWORK_FAILURE, null).body.error.message).toBe("OpenAI-type upstream could not be reached");
   });
 
+  test.each([
+    [400, { code: "context_length_exceeded", message: "x" }],
+    [400, { type: "invalid_request_error", message: "This model's maximum context length is 128000 tokens. Please reduce the length of the messages." }],
+    [413, { message: "Input is too long for the requested model" }],
+    [422, { message: "prompt is too long: 300000 tokens" }],
+  ])("context overflow %p %o -> 400 'prompt is too long'", (status, upstream) => {
+    const e = anthropicError(status, upstream);
+    expect(e.status).toBe(400);
+    expect(e.body.error.type).toBe("invalid_request_error");
+    expect(e.body.error.message).toStartWith("prompt is too long");
+    expect(e.body.error.message).not.toContain("128000");
+  });
+
+  test("a context-like message on a non-client status is not a context overflow", () => {
+    expect(anthropicError(500, { message: "maximum context length" }).body.error.message).toBe("OpenAI-type upstream answered 500");
+    expect(anthropicError(400, { message: "bad tool schema" }).body.error.message).toBe("OpenAI-type upstream answered 400");
+  });
+
   test("429 without retry-after sends no header", () => {
     expect(anthropicError(429, null).headers["retry-after"]).toBeUndefined();
   });

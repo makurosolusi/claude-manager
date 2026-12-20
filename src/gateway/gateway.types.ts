@@ -46,6 +46,8 @@ export interface AnthropicRequest {
   tools?: AnthropicTool[];
   tool_choice?: AnthropicToolChoice;
   thinking?: unknown;
+  /** Carries `effort` alongside adaptive thinking; never forwarded as is. */
+  output_config?: unknown;
   metadata?: unknown;
 }
 
@@ -73,7 +75,10 @@ export interface OpenAIChatRequest {
   top_p?: number;
   stream?: boolean;
   stream_options?: { include_usage: boolean };
+  reasoning_effort?: OpenAIReasoningEffort;
 }
+
+export type OpenAIReasoningEffort = "low" | "medium" | "high";
 
 export interface OpenAIUsage {
   prompt_tokens?: number;

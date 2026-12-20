@@ -65,9 +65,64 @@ describe("toOpenAI messages", () => {
         ],
       },
       { role: "tool", tool_call_id: "toolu_1", content: "A body" },
-      { role: "tool", tool_call_id: "toolu_2", content: "B1\n[image omitted]\nB2" },
-      { role: "user", content: "and then?" },
+      { role: "tool", tool_call_id: "toolu_2", content: "B1\n[image in the next user message]\nB2" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "(image from tool result toolu_2)" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,xx" } },
+          { type: "text", text: "and then?" },
+        ],
+      },
     ]);
+  });
+
+  test("tool-result images with no user text get their own user message after all tool messages", () => {
+    const shot = { type: "image" as const, source: { type: "url" as const, url: "https://example.test/s.png" } };
+    const { req: r } = toOpenAI(
+      req({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: "t1", content: [shot] },
+              { type: "tool_result", tool_use_id: "t2", content: "plain" },
+              { type: "tool_result", tool_use_id: "t3", content: [{ type: "image", source: { type: "file" } as never }] },
+            ],
+          },
+        ],
+      }),
+      { model: MODEL },
+    );
+    expect(r.messages).toEqual([
+      { role: "tool", tool_call_id: "t1", content: "[image in the next user message]" },
+      { role: "tool", tool_call_id: "t2", content: "plain" },
+      { role: "tool", tool_call_id: "t3", content: "[image omitted]" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "(image from tool result t1)" },
+          { type: "image_url", image_url: { url: "https://example.test/s.png" } },
+        ],
+      },
+    ]);
+  });
+
+  test("thinking blocks from earlier assistant turns are never sent upstream", () => {
+    const { req: r } = toOpenAI(
+      req({
+        messages: [
+          { role: "user", content: "q" },
+          {
+            role: "assistant",
+            content: [{ type: "thinking", thinking: "secret plan", signature: "sig" } as never, { type: "redacted_thinking", data: "x" } as never, { type: "text", text: "A" }],
+          },
+        ],
+      }),
+      { model: MODEL },
+    );
+    expect(r.messages).toEqual([{ role: "user", content: "q" }, { role: "assistant", content: "A" }]);
+    expect(JSON.stringify(r)).not.toMatch(/secret plan|sig|thinking/);
   });
 
   test("assistant with only tool calls has null content; thinking-only turns are dropped", () => {
@@ -199,6 +254,41 @@ describe("toOpenAI parameters", () => {
     expect(r.stream_options).toEqual({ include_usage: true });
     expect(r.max_tokens).toBeUndefined();
     for (const k of ["top_k", "thinking", "metadata"]) expect(k in r).toBe(false);
+  });
+
+  test.each([
+    [1_024, "low"],
+    [3_999, "low"],
+    [4_000, "medium"],
+    [15_999, "medium"],
+    [16_000, "high"],
+    [64_000, "high"],
+  ])("thinking budget %p -> reasoning_effort %p", (budget_tokens, effort) => {
+    expect(toOpenAI(req({ thinking: { type: "enabled", budget_tokens } }), { model: MODEL }).req.reasoning_effort).toBe(effort as never);
+  });
+
+  test.each([
+    ["low", "low"],
+    ["medium", "medium"],
+    ["high", "high"],
+    ["xhigh", "high"],
+    ["max", "high"],
+    ["bogus", undefined],
+  ])("adaptive thinking with output_config.effort %p -> reasoning_effort %p; output_config is not forwarded", (effort, want) => {
+    const r = toOpenAI(req({ thinking: { type: "adaptive" }, output_config: { effort } }), { model: MODEL }).req;
+    expect(r.reasoning_effort).toBe(want as never);
+    expect("output_config" in r).toBe(false);
+  });
+
+  test("no reasoning_effort for disabled, adaptive-without-effort or budget-less thinking, or when the provider rejects it", () => {
+    const adaptiveOff = toOpenAI(req({ thinking: { type: "adaptive" }, output_config: { effort: "high" } }), { model: MODEL, noReasoningEffort: true }).req;
+    expect("reasoning_effort" in adaptiveOff).toBe(false);
+    expect("reasoning_effort" in toOpenAI(req({ thinking: { type: "disabled" }, output_config: { effort: "high" } }), { model: MODEL }).req).toBe(false);
+    for (const thinking of [undefined, { type: "disabled" }, { type: "adaptive" }, { type: "enabled" }]) {
+      expect("reasoning_effort" in toOpenAI(req({ thinking }), { model: MODEL }).req).toBe(false);
+    }
+    const off = toOpenAI(req({ thinking: { type: "enabled", budget_tokens: 20_000 } }), { model: MODEL, noReasoningEffort: true }).req;
+    expect("reasoning_effort" in off).toBe(false);
   });
 
   test("legacyMaxTokens sends max_tokens instead", () => {

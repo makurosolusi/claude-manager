@@ -2,7 +2,7 @@ import type { ConnEntry, TierModels } from "../claude/connections.types.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { fetchModelIds, mapModel, modelsPrefixes, suggestModels } from "./gateway.models.ts";
 import { toOpenAI } from "./gateway.request.ts";
-import { anthropicError, fromOpenAI, NETWORK_FAILURE } from "./gateway.response.ts";
+import { anthropicError, fromOpenAI, NETWORK_FAILURE, type UpstreamError } from "./gateway.response.ts";
 import { translateStream } from "./gateway.stream.ts";
 import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./gateway.types.ts";
 
@@ -14,15 +14,22 @@ import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./
  * Per-gateway memory, keyed by entry id, base URL and token fingerprint: models that want `max_tokens`, suggested tier
  * maps, and when a failed `/models` lookup may be tried again.
  */
-export interface UpstreamMemory { legacy: Set<string>; suggested: Map<string, TierModels>; modelsFailedUntil: Map<string, number> }
+export interface UpstreamMemory {
+  legacy: Set<string>;
+  /** Models that reject `reasoning_effort`. */
+  noReasoning: Set<string>;
+  suggested: Map<string, TierModels>;
+  modelsFailedUntil: Map<string, number>;
+}
 
-export const newMemory = (): UpstreamMemory => ({ legacy: new Set(), suggested: new Map(), modelsFailedUntil: new Map() });
+export const newMemory = (): UpstreamMemory => ({ legacy: new Set(), noReasoning: new Set(), suggested: new Map(), modelsFailedUntil: new Map() });
 
 /** A failed `/models` lookup is not repeated for this long, so every request does not wait on it. */
 export const MODELS_RETRY_MS = 60_000;
 /** Upper bound on one `/models` lookup before a request falls back to the requested name. */
 export const MODELS_TIMEOUT_MS = 5_000;
 const LEGACY_PARAM = /max_completion_tokens/;
+const REASONING_PARAM = /reasoning_effort/;
 /** The provider does not know the parameter (not a value it rejects, such as "too large"). */
 const LEGACY_REASON = /unsupported|not supported|unknown|unrecogni[sz]ed|not allowed|not permitted/i;
 
@@ -62,19 +69,20 @@ function post(e: ConnEntry, req: OpenAIChatRequest, f: typeof fetch, signal: Abo
   });
 }
 
-function errorResponse(status: number, upstream: { code?: string; type?: string } | null, retryAfter?: string | null): Response {
+function errorResponse(status: number, upstream: UpstreamError | null, retryAfter?: string | null): Response {
   const a = anthropicError(status, upstream, retryAfter);
   return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });
 }
 
-/** The `error.code` / `error.type` of an upstream error body, as strings; null when it has none. */
-function errorFields(text: string): { code?: string; type?: string } | null {
+/** The `error.code` / `error.type` / `error.message` of an upstream error body, as strings; null when it has none. */
+function errorFields(text: string): UpstreamError | null {
   try {
-    const err = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown } })?.error;
+    const err = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown; message?: unknown } })?.error;
     if (!err || typeof err !== "object") return null;
     return {
       ...(err.code != null ? { code: String(err.code) } : {}),
       ...(typeof err.type === "string" ? { type: err.type } : {}),
+      ...(typeof err.message === "string" ? { message: err.message } : {}),
     };
   } catch {
     return null; // not JSON: classified by status alone
@@ -91,19 +99,26 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
   let toolNames: Map<string, string>;
   try {
     const model = mapModel(requested, await tierMap(e, o.mem, o.fetch, o.signal));
-    const legacyKey = `${routeKey(e)}\0${model}`;
-    const send = async (legacyMaxTokens: boolean) => {
-      const t = toOpenAI(body, { model, legacyMaxTokens });
+    const key = `${routeKey(e)}\0${model}`;
+    let sent: OpenAIChatRequest;
+    const send = async () => {
+      const t = toOpenAI(body, { model, legacyMaxTokens: o.mem.legacy.has(key), noReasoningEffort: o.mem.noReasoning.has(key) });
       toolNames = t.toolNames;
+      sent = t.req;
       return post(e, t.req, o.fetch, o.signal);
     };
-    res = await send(o.mem.legacy.has(legacyKey));
-    if (res.status === 400 && !o.mem.legacy.has(legacyKey) && typeof body.max_tokens === "number") {
+    res = await send();
+    // Each fallback applies at most once per call: once remembered, its parameter is no longer sent.
+    while (res.status === 400) {
       const text = await res.text();
-      if (LEGACY_PARAM.test(text) && LEGACY_REASON.test(text)) {
-        o.mem.legacy.add(legacyKey);
-        res = await send(true);
-      } else return errorResponse(res.status, errorFields(text));
+      const known = LEGACY_REASON.test(text);
+      const memo =
+        known && sent!.max_completion_tokens !== undefined && LEGACY_PARAM.test(text) ? o.mem.legacy
+        : known && sent!.reasoning_effort !== undefined && REASONING_PARAM.test(text) ? o.mem.noReasoning
+        : null;
+      if (!memo) return errorResponse(res.status, errorFields(text));
+      memo.add(key);
+      res = await send();
     }
   } catch {
     return errorResponse(NETWORK_FAILURE, null); // fetch failed, DNS, refused, a redirect, or the client went away
