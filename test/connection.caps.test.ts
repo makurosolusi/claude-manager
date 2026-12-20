@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { avoidWithoutVision, capKey, entryFacts, fileCapsStore, mappedModel, staticVision, visionFor, type CapsState, type CapsStore } from "../src/host/connection.caps.ts";
@@ -22,14 +22,21 @@ describe("the caps store file", () => {
   afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
   const dir = () => { const d = mkdtempSync(join(tmpdir(), "caps-")); dirs.push(d); return d; };
 
-  test("a missing file reads empty, a round trip keeps the caps, a bad file throws with its path", () => {
-    const path = join(dir(), "connection.caps.json");
+  test("a missing, corrupt, unreadable or wrongly shaped file reads empty; a round trip keeps the caps (0600, atomic)", () => {
+    const d = dir();
+    const path = join(d, "connection.caps.json");
     const store = fileCapsStore(path);
     expect(store.load()).toEqual({ version: 1, caps: {} });
     store.save({ version: 1, caps: { "a|fp|opus|m": { vision: false, at: 5 } } });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(fileCapsStore(path).load()).toEqual({ version: 1, caps: { "a|fp|opus|m": { vision: false, at: 5 } } });
-    writeFileSync(path, "{nope");
-    expect(() => fileCapsStore(path).load()).toThrow(/parse connection caps/);
+    for (const bad of ["{nope", "null", "[]", '{"caps":[]}', '{"caps":"x"}']) {
+      writeFileSync(path, bad);
+      expect(fileCapsStore(path).load()).toEqual({ version: 1, caps: {} });
+    }
+    const asDir = join(d, "dir.json");
+    mkdirSync(asDir);
+    expect(fileCapsStore(asDir).load()).toEqual({ version: 1, caps: {} }); // EISDIR: unreadable, still empty
   });
 });
 
@@ -125,6 +132,28 @@ describe("refreshCaps (one probe per entry and tier per token/map change)", () =
     const again = calls.length;
     await refreshCaps(port, store, { fetch: f, now: () => 10 + 60_000 }); // a known answer: never probed in a loop
     expect(calls.length).toBe(again);
+  });
+
+  test("a hung probe is bounded by the timeout and a second pass does not re-enter while it runs", async () => {
+    let calls = 0;
+    const hung = (() => {
+      calls++;
+      return new Promise<Response>(() => undefined); // never answers, ignores AbortSignal
+    }) as unknown as typeof fetch;
+    const port = memPort([e()]);
+    const store = memoryCaps();
+    const first = refreshCaps(port, store, { fetch: hung, now: () => 10, timeoutMs: 25 });
+    await refreshCaps(port, store, { fetch: hung, now: () => 10, timeoutMs: 25 }); // a recheck ok while the first is stuck
+    expect(calls).toBe(1);
+    await first;
+    expect(store.state.caps[cap(port)]).toEqual({ vision: null, at: 10 }); // bounded: recorded unknown, not hung
+    // the guard is released and the null answer holds until CAPS_RETRY_MS, then a working provider is probed again
+    const ok = (async (input: string | URL | Request) =>
+      String(input).endsWith("/v1/models") ? Response.json({ data: [{ id: "m-a" }] }) : Response.json({}, { status: 400 })) as unknown as typeof fetch;
+    await refreshCaps(port, store, { fetch: ok, now: () => 10 + CAPS_RETRY_MS - 1, timeoutMs: 25 });
+    expect(store.state.caps[cap(port)]).toEqual({ vision: null, at: 10 });
+    await refreshCaps(port, store, { fetch: ok, now: () => 10 + CAPS_RETRY_MS + 1, timeoutMs: 25 });
+    expect(store.state.caps[cap(port)]).toEqual({ vision: false, at: 10 + CAPS_RETRY_MS + 1 });
   });
 
   test("an inconclusive (null) answer is retried only after CAPS_RETRY_MS", async () => {

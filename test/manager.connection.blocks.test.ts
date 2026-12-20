@@ -200,4 +200,17 @@ describe("a chat with an image avoids a connection that can't read it (plan §12
     expect(g.stale(r)).toBe(false); // A is still the pick: nothing better
     expect(g.env(r, {}).ANTHROPIC_AUTH_TOKEN).toBe(TOKENS.a);
   });
+
+  test("a caps store that throws is unknown vision: spawn, stale and avoid never throw", () => {
+    const a = mapped("a", TOKENS.a);
+    const b = mapped("b", TOKENS.b);
+    const port = memPort([a, b]);
+    const broken: CapsStore = { load: () => { throw new Error("bad caps"); }, save: () => undefined };
+    const r = rec("m0", "a", port.fp(a), "opus");
+    const g = reg(port, [r], broken);
+    g.needVision("m0");
+    expect(g.stale(r)).toBe(false); // nothing avoided, A is the pick
+    expect(g.env(r, {}).ANTHROPIC_AUTH_TOKEN).toBe(TOKENS.a);
+    expect(g.visionAvoid("m0")).toEqual([]);
+  });
 });

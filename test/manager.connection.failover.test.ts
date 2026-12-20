@@ -227,6 +227,17 @@ describe("session failover", () => {
     expect(s.calls).toEqual(["resend m0"]);
   });
 
+  test("a failing extra avoid (a bad caps state) is ignored: the entry is marked and the chat still moves", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const s = scene(port, 1, { extraAvoid: () => { throw new Error("caps broken"); } });
+    s.ev("m0", r401);
+    await s.flush();
+    expect(port.marks.map((m) => m.id)).toEqual(["a"]);
+    expect(s.announced.map((e) => [e.kind, e.to?.id])).toEqual([["dead", "b"]]);
+    expect(s.notes.some((n) => n.includes("extra avoid check failed"))).toBe(true);
+    expect(s.calls).toEqual(["stop m0 connection"]);
+  });
+
   test("a rate-limit reading is per connection and used once", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 2);

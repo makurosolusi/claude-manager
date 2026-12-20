@@ -96,7 +96,17 @@ export class ConnectionFailover {
 
   /** Entry ids a chat may not use now: its model blocks plus the wiring's extra avoid (vision caps), deduped. */
   private avoid(id: string, model: string | undefined): string[] {
-    return [...new Set([...this.blocks.avoid(id, model), ...(this.d.extraAvoid?.(id) ?? [])])];
+    return [...new Set([...this.blocks.avoid(id, model), ...this.extraAvoid(id)])];
+  }
+
+  /** The wiring's extra avoid (vision caps): an unexpected error means no avoid, so a turn can always fail over. */
+  private extraAvoid(id: string): string[] {
+    try {
+      return this.d.extraAvoid?.(id) ?? [];
+    } catch (err) {
+      this.d.log(`manager ${id}: extra avoid check failed, ignoring it: ${msg(err)}`);
+      return [];
+    }
   }
 
   /** The owner's Test of entry `entryId` went through: its model-access blocks go, and parked chats resume. */
