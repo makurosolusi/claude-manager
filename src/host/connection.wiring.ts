@@ -8,7 +8,7 @@ import { findEntry } from "../claude/connections.use.ts";
 import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
 import { announce, reportTextOnNode } from "./connection.announce.ts";
-import { entryFacts, fileCapsStore, type CapsStore } from "./connection.caps.ts";
+import { entryFacts, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import { refreshCaps } from "./connection.caps.probe.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
 import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
@@ -129,20 +129,28 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const reminded = o.reminded ?? fileReminded();
   const env = o.env ?? process.env;
   reg.useConnections(port);
-  (reg as unknown as { useCapsStore?: (s: CapsStore) => void }).useCapsStore?.(o.capsStore ?? fileCapsStore());
   const capsStore = o.capsStore ?? fileCapsStore();
+  (reg as unknown as { useCapsStore?: (s: CapsStore) => void }).useCapsStore?.(capsStore);
   const visionReg = reg as unknown as { visionAvoid?: (id: string) => string[] };
   const probe = o.probe ?? ((e: ConnEntry, signal: AbortSignal) => probeConnection(e, { signal })); // token or login, outside the Test cooldown
+  const later = (what: string, p: Promise<unknown>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
+  const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      return (o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`), fallback);
+    }
+  };
   // One all-out alert and one "kembali normal" (6 h dedupe); Telegram goes through `o.telegram`.
   const until = () => {
     const at = port.pick(new Date()).waitUntil;
     return at ? Date.parse(at) : null;
   };
   // The plain switch sentence: the entry's headline (opus) model and its vision cap; the top entry's exhausted-until.
-  const facts = (entryId: string) => {
+  const facts = (entryId: string) => guarded("the connection facts", undefined, () => {
     const e = port.list().entries.find((x) => x.id === entryId);
-    return e ? entryFacts(e, port.fp(e), capsStore.load()) : undefined;
-  };
+    return e ? entryFacts(e, port.fp(e), readCaps(capsStore, o.log)) : undefined;
+  });
   const topUntil = () => {
     const top = tryOrder(port.list())[0];
     if (!top) return null;
@@ -152,14 +160,6 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
   failover.boot(); // chats a previous host run stopped for a switch
-  const later = (what: string, p: Promise<unknown>) => void p.catch((err: unknown) => o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`));
-  const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
-    try {
-      return fn();
-    } catch (err) {
-      return (o.log(`connections: ${what} failed: ${err instanceof Error ? err.message : String(err)}`), fallback);
-    }
-  };
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
   // above the current one (Claude back after a failover) takes every chat back after its turn, told through the outage
   // alerts' "move" path (the plain "Kembali ke Claude." on Telegram), never a second raw notification.

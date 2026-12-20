@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
-import { MODELS_WATCH_INTERVAL_MS, modelsTick, type WatchState, type WatchStore } from "../src/host/connection.models.watch.ts";
+import { fileWatchStore, MODELS_WATCH_INTERVAL_MS, modelsTick, type WatchState, type WatchStore } from "../src/host/connection.models.watch.ts";
 import type { ConnectionsPort } from "../src/host/connections.port.ts";
 
 const DAY = MODELS_WATCH_INTERVAL_MS;
@@ -73,5 +76,56 @@ describe("modelsTick", () => {
     ids = ["claude-opus-4-1", "claude-opus-5", "claude-sonnet-4-1", "claude-haiku-4-1"];
     await modelsTick(s.port, s.store, s.send, 1);
     expect(s.sent[0]).toContain("claude-opus-5");
+  });
+
+  test("sends the notices only after the state was written; a failed write sends nothing", async () => {
+    ids = [...BASE, "gpt-6.3-sol"];
+    const s = setup([entry()]);
+    const order: string[] = [];
+    const store: WatchStore = { read: () => s.store.read(), write: (st) => (order.push("write"), s.store.write(st)) };
+    await modelsTick(s.port, store, (l) => (order.push("send"), s.sent.push(l)), 1);
+    expect(order).toEqual(["write", "send"]);
+    const t = setup([entry()]);
+    const bad: WatchStore = { read: () => ({}), write: () => { throw new Error("disk full"); } };
+    await expect(modelsTick(t.port, bad, t.send, 1)).rejects.toThrow("disk full");
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe("the model watch store file", () => {
+  const dirs: string[] = [];
+  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+  const dir = () => { const d = mkdtempSync(join(tmpdir(), "watch-")); dirs.push(d); return d; };
+
+  test("writes atomically with mode 0600 in a new directory and reads the state back", () => {
+    const d = join(dir(), "nested", "home");
+    const store = fileWatchStore(d);
+    const state: WatchState = { c1: { checkedAt: 5, newTold: ["gpt-6.3-sol"], goneTold: ["old"] } };
+    store.write(state);
+    const file = join(d, "connection.models.json");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(store.read()).toEqual(state);
+  });
+
+  test("a missing, corrupt or wrongly shaped file reads as empty and never throws", () => {
+    const store = fileWatchStore(dir());
+    expect(store.read()).toEqual({});
+    const d = dir();
+    const f = join(d, "connection.models.json");
+    for (const bad of ["{nope", "null", "[]", "42", '"text"']) {
+      writeFileSync(f, bad);
+      expect(fileWatchStore(d).read()).toEqual({});
+    }
+    writeFileSync(f, JSON.stringify({
+      good: { checkedAt: 5, newTold: ["a"], goneTold: [] },
+      badTime: { checkedAt: "x", newTold: [], goneTold: [] },
+      badLists: { checkedAt: 5, newTold: [1], goneTold: [] },
+      notObject: 7,
+    }));
+    expect(fileWatchStore(d).read()).toEqual({ good: { checkedAt: 5, newTold: ["a"], goneTold: [] } });
+  });
+
+  test("write refuses a path outside tmpdir under test (never touches the real home)", () => {
+    expect(() => fileWatchStore("/etc").write({})).toThrow(/refusing to write/);
   });
 });

@@ -4,7 +4,7 @@ import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { avoidWithoutVision, fileCapsStore, type CapsStore } from "./connection.caps.ts";
+import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import type { Env, ConnectionsPort } from "./connections.port.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
@@ -70,7 +70,12 @@ export abstract class RegistryConnection extends TerminalLedger {
   private visionAvoidRec(rec: ManagerRecord): string[] | undefined {
     const port = this.connections;
     if (!port || !this.needsVision.has(rec.id)) return undefined;
-    return avoidWithoutVision(port, this.caps.load(), tierOf(rec.model ?? "opus"), this.now());
+    try {
+      return avoidWithoutVision(port, readCaps(this.caps, this.log), tierOf(rec.model ?? "opus"), this.now());
+    } catch (err) {
+      this.log(`manager ${rec.id}: vision avoid check failed, ignoring it: ${msg(err)}`);
+      return undefined;
+    }
   }
 
   /** Entry ids a chat must not switch to now (its vision avoid); the failover merges this with its model blocks. */

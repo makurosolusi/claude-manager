@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileCapsStore } from "../src/host/connection.caps.ts";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { reportOnNode } from "../src/host/connection.announce.ts";
 import { cloudRouted, entryEnv, stripInherited } from "../src/claude/connection.env.ts";
@@ -238,6 +240,27 @@ describe("outage alerts in the wiring", () => {
     expect(notes.filter((n) => n.startsWith("Kembali normal"))).toEqual(["Kembali normal: Claude connection A works again; 1 chat resumed."]);
     expect(alertsSent()).toHaveLength(1);
     expect(tg.slice(1)).toEqual([["Koneksi Claude kembali normal.", "Manager lanjut."]]);
+    w.dispose();
+  });
+
+  test("a corrupt caps file never throws from an alert emit and the entry is still marked dead", async () => {
+    const path = join(ctx.home, "connection.caps.json");
+    writeFileSync(path, "{not json");
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const recs = [rec("m1", "a", 1)].map((r) => ({ ...r, conn: { ...r.conn!, fp: port.fp(port.entries[0]!) } }));
+    const reg = {
+      useConnections: () => undefined, list: () => recs.map((r) => ({ ...r })), lastTurnUuid: () => null, noteTurn: () => undefined, childStderr: () => "",
+      recordExit: () => undefined, resendTurn: async () => true, applyConnections: async () => ({ restarted: 0, pending: 0 }), sendNote: async () => undefined, workerControl: () => ({ workers: { list: () => [] } }),
+      stop: async (id: string) => Object.assign(recs.find((r) => r.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason: "connection" } }),
+      visionAvoid: () => { throw new Error("unexpected caps failure"); }, // even a store failing unexpectedly is ignored
+    };
+    const notes: string[] = [];
+    const probe = async () => ({ ok: false, message: "", fp: null, latencyMs: 1, errorClass: "auth" as const });
+    const w = wireConnections(reg as never, { notify: (t) => void notes.push(t), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe, capsStore: fileCapsStore(path) });
+    w.onEvent({ type: "ev", managerId: "m1", ev: { type: "message", msgId: "x", text: "", toolUses: [], error: "authentication_failed" } });
+    await Bun.sleep(0);
+    expect(port.health_.get("a")?.status).toBe("dead");
+    expect(notes.some((n) => n.startsWith("Every Claude connection was rejected"))).toBe(true);
     w.dispose();
   });
 });

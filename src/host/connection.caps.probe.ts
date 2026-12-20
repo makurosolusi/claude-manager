@@ -1,5 +1,5 @@
 import { authHeaders, type Tier } from "../gateway/gateway.models.ts";
-import { capKey, mappedModel, staticVision, type CapsStore } from "./connection.caps.ts";
+import { capKey, mappedModel, readCaps, staticVision, type CapRecord, type CapsStore } from "./connection.caps.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 
 // The one cheap way to learn a provider's vision support (plan §12.3): first the free models-list metadata (capabilities
@@ -9,6 +9,8 @@ import type { ConnectionsPort } from "./connections.port.ts";
 
 /** How long an inconclusive (null) answer holds before it is probed again; a loop is never probed into. */
 export const CAPS_RETRY_MS = 60 * 60 * 1000;
+/** Cap on one entry's probe pass (metadata + tiny image), so a hung provider cannot hold the pass or stack probes. */
+export const CAPS_PROBE_TIMEOUT_MS = 5_000;
 const TIERS: readonly Tier[] = ["opus", "sonnet", "haiku"];
 const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"; // 8×8 red PNG
 const trimSlash = (s: string) => s.trim().replace(/\/+$/, "");
@@ -71,7 +73,30 @@ export async function probeVision(baseUrl: string, token: string, model: string,
   }
 }
 
-export interface CapsProbeOpts { fetch?: typeof fetch; signal?: AbortSignal; now?: () => number; log?: (line: string) => void }
+export interface CapsProbeOpts {
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** Cap on one entry's probes; defaults to CAPS_PROBE_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+/** Runs `run` with a signal aborted on `signal` or after `ms`; a call that hangs (even one ignoring the signal) gives null at the deadline. */
+async function boundedProbe<T>(ms: number, signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T | null>): Promise<T | null> {
+  if (ms <= 0 || signal?.aborted) return null;
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const deadline = new Promise<null>((resolve) => ctrl.signal.addEventListener("abort", () => resolve(null), { once: true }));
+  const timer = setTimeout(abort, ms);
+  try {
+    return await Promise.race([run(ctrl.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
 
 /** The entry's env (base URL and token) resolved for the probe; `port.env` is `routeEnv` on the host. */
 const envOf = (port: ConnectionsPort, e: Parameters<ConnectionsPort["env"]>[1]) => {
@@ -92,25 +117,44 @@ async function resolve(baseUrl: string | undefined, token: string | undefined, m
  */
 export async function refreshCaps(port: ConnectionsPort, store: CapsStore, o: CapsProbeOpts = {}): Promise<void> {
   const f = o.fetch ?? fetch;
-  const state = store.load();
+  const state = readCaps(store, o.log);
   const now = o.now?.() ?? Date.now();
-  let dirty = false;
+  const timeoutMs = o.timeoutMs ?? CAPS_PROBE_TIMEOUT_MS;
+  const probing = inFlight(store);
+  const updates: Record<string, CapRecord> = {};
   for (const e of port.list().entries) {
     if (staticVision(e) !== null) continue; // the static rule already said
-    for (const tier of TIERS) {
-      const model = mappedModel(e, tier);
-      if (!model) continue;
-      const key = capKey(e, port.fp(e), tier, model);
-      const rec = state.caps[key];
-      if (rec && (rec.vision !== null || now - rec.at < CAPS_RETRY_MS)) continue;
-      try {
-        const { baseUrl, token } = envOf(port, e);
-        state.caps[key] = { vision: await resolve(baseUrl, token, model, f, o.signal), at: now };
-        dirty = true;
-      } catch (err) {
-        o.log?.(`connection ${e.id}: vision check failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (probing.has(e.id)) continue; // a pass for this entry is still running: a recheck ok must not stack another
+    probing.add(e.id);
+    try {
+      const deadline = Date.now() + timeoutMs; // one bound for the whole entry, not per tier
+      for (const tier of TIERS) {
+        const model = mappedModel(e, tier);
+        if (!model) continue;
+        const key = capKey(e, port.fp(e), tier, model);
+        const rec = state.caps[key];
+        if (rec && (rec.vision !== null || now - rec.at < CAPS_RETRY_MS)) continue;
+        try {
+          const { baseUrl, token } = envOf(port, e);
+          updates[key] = { vision: await boundedProbe(deadline - Date.now(), o.signal, (signal) => resolve(baseUrl, token, model, f, signal)), at: now };
+        } catch (err) {
+          o.log?.(`connection ${e.id}: vision check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
+    } finally {
+      probing.delete(e.id);
     }
   }
-  if (dirty) store.save(state);
+  if (Object.keys(updates).length) {
+    const latest = readCaps(store, o.log); // merge into what other passes saved meanwhile
+    store.save({ version: 1, caps: { ...latest.caps, ...updates } });
+  }
+}
+
+/** Entry ids with a caps probe running, per store (WeakMap: no global leak, tests with their own store stay apart). */
+const inFlightByStore = new WeakMap<CapsStore, Set<string>>();
+function inFlight(store: CapsStore): Set<string> {
+  let s = inFlightByStore.get(store);
+  if (!s) inFlightByStore.set(store, (s = new Set()));
+  return s;
 }

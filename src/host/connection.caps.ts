@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { assertTestWriteSafe } from "../app.paths.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeSecretFile } from "../claude/connection.file.ts";
 import type { ConnEntry, Fingerprint } from "../claude/connections.types.ts";
 import type { Tier } from "../gateway/gateway.models.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
@@ -16,31 +16,29 @@ export interface CapRecord { vision: boolean | null; at: number }
 export interface CapsState { version: 1; caps: Record<string, CapRecord> }
 export interface CapsStore { load(): CapsState; save(s: CapsState): void }
 
-/** The store file `<hostDir>/connection.caps.json`; a missing file is empty, a bad one throws with its path. */
+/** Reads a caps store; any unexpected error logs and reads as empty, so a bad file never crashes a spawn, tick or notice. */
+export function readCaps(store: CapsStore, log?: (line: string) => void): CapsState {
+  try {
+    return store.load();
+  } catch (err) {
+    log?.(`connection caps: state unreadable, using unknown vision: ${err instanceof Error ? err.message : String(err)}`);
+    return { version: 1, caps: {} };
+  }
+}
+
+/** The store file `<hostDir>/connection.caps.json`; a missing, unreadable or malformed file reads as empty. */
 export function fileCapsStore(path: string = join(hostDir(), "connection.caps.json")): CapsStore {
   return {
     load() {
-      let text: string;
       try {
-        text = readFileSync(path, "utf8");
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, caps: {} };
-        throw new Error(`read connection caps ${path}: ${(err as Error).message}`, { cause: err });
-      }
-      try {
-        const j = JSON.parse(text) as Partial<CapsState>;
-        return { version: 1, caps: j.caps && typeof j.caps === "object" ? j.caps : {} };
-      } catch (err) {
-        throw new Error(`parse connection caps ${path}: ${(err as Error).message}`, { cause: err });
+        const j = JSON.parse(readFileSync(path, "utf8")) as { caps?: unknown } | null;
+        const caps = j && typeof j === "object" && !Array.isArray(j) ? j.caps : undefined;
+        return { version: 1, caps: caps && typeof caps === "object" && !Array.isArray(caps) ? caps as Record<string, CapRecord> : {} };
+      } catch {
+        return { version: 1, caps: {} }; // unreadable or corrupt: start over, the worst case is a cap probed again
       }
     },
-    save(s) {
-      assertTestWriteSafe(path);
-      mkdirSync(dirname(path), { recursive: true });
-      const tmp = `${path}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(s), { mode: 0o600 });
-      renameSync(tmp, path);
-    },
+    save: (s) => writeSecretFile(path, JSON.stringify(s)),
   };
 }
 
