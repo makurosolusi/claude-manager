@@ -55,7 +55,7 @@ const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: str
   { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
 ];
 /** Old sidebar names, still found by typing them (by path: Workspace was Home, Activity was Logs, Overview was Analytics). */
-const OLD_NAMES: Record<string, string> = { "/workspace": "home beranda", "/logs": "logs", "/analytics": "analytics" };
+const OLD_NAMES: Record<string, string> = { "/workspace": "home beranda", "/remotes": "nodes","/logs": "logs", "/analytics": "analytics" };
 /** One row per section (its tab names as keywords) and one per tab (hinting its section); hidden tabs are listed too. */
 const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i): PaletteItem[] => [

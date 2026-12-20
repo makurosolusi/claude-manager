@@ -30,7 +30,7 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
         <NeedsBadge className="absolute top-0.5 right-0.5" />
       </button>
       {showCrumbs(route.path) ? <Breadcrumb path={route.path} range={range} version={dataVersion} /> : <span className="flex-1" />}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex min-w-0 items-center gap-2 overflow-x-auto">
         <PresencePill />
         <SearchButton onClick={onSearch} />
         {showRange(route.path, route.params) && (

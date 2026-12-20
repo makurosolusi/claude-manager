@@ -110,7 +110,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
           {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage markets</a>}
         </>}
         tabs={
-          <nav aria-label="Market sections" className="flex border-b">
+          <nav aria-label="Market sections" className="flex overflow-x-auto border-b">
             {MARKET_TABS.map((t) => {
               const Icon = TAB_ICON[t.id];
               const count = t.id === "installed" ? installed.data?.items.length : undefined;
