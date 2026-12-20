@@ -158,4 +158,25 @@ describe("connections api", () => {
       await server.stop(true);
     }
   });
+
+  test("detect: an Anthropic-type server gives anthropic with its model ids as options and no suggested map", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/v1/messages") return Response.json({ type: "error", error: { type: "invalid_request_error", message: "x" } }, { status: 400 });
+        if (path === "/v1/models") return Response.json({ data: [{ type: "model", id: "kimi-k2" }], has_more: false });
+        return new Response("nope", { status: 404 });
+      },
+    });
+    try {
+      const r = await send("POST", "/api/claude/connections/detect", { baseUrl: `http://127.0.0.1:${server.port}`, token: SECRET });
+      expect(r.status).toBe(200);
+      const text = await r.text();
+      expect(JSON.parse(text)).toMatchObject({ api: "anthropic", models: ["kimi-k2"], suggested: {} });
+      expect(text).not.toContain(SECRET);
+    } finally {
+      await server.stop(true);
+    }
+  });
 });

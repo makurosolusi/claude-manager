@@ -1,0 +1,1 @@
+**Anthropic-type providers with their own model names (GLM, Kimi, MiniMax, Qwen).** Pick the heavy, normal and light models for such a connection and chats use them; leave them empty and the connection works exactly as before. [Open Connections](#/settings/claude)

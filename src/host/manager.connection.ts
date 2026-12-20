@@ -25,8 +25,10 @@ export interface LastTurn {
 const OVERRIDE_NAMES = new Set(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]);
 const RESTARTED_TEXT = "Restarted to use the current Claude connection";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-/** The wire format a child spawned on `e` speaks through: a change needs a restart onto the other route. */
-const apiOf = (e: ConnEntry): ConnApi => (routed(e) ? "openai" : "anthropic");
+/** The entry's real API type (missing reads as Anthropic). */
+const apiOf = (e: ConnEntry): ConnApi => e.api ?? "anthropic";
+/** Whether `c`'s child was spawned onto the gateway; stamps from before `routed` existed: only OpenAI type was. */
+const stampRouted = (c: ConnStamp): boolean => c.routed ?? c.api === "openai";
 
 /** The 409 a spawn gets when no listed connection is usable now. */
 export function noConnectionMessage(waitUntil: string | null): string {
@@ -78,7 +80,7 @@ export abstract class RegistryConnection extends TerminalLedger {
     if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
-    stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list"), ...(apiOf(e) === "openai" ? { api: "openai" as const } : {}) });
+    stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list"), ...(apiOf(e) === "openai" ? { api: "openai" as const } : {}), ...(routed(e) ? { routed: true } : {}) });
     return port.env(env, e);
   }
 
@@ -110,7 +112,7 @@ export abstract class RegistryConnection extends TerminalLedger {
     try {
       if (!port.list().entries.length) return c.id !== null;
       const next = port.pick(this.now()).entry;
-      return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic"));
+      return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c));
     } catch (err) {
       this.log(`manager ${rec.id}: connection check failed, keeping the child: ${msg(err)}`);
       return false;

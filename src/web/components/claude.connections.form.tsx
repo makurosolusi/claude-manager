@@ -15,17 +15,27 @@ const TIERS = [["opus", "Model for heavy work"], ["sonnet", "Model for normal wo
 const DETECT_PATH = "/api/claude/connections/detect";
 const DETECT_DELAY_MS = 600;
 export const OPENAI_NOTE = "Non-Claude model through a built-in translator; Anthropic does not support this. Thinking, web search and prompt caching are reduced.";
+export const ANTHROPIC_NOTE = "Leave the models empty for Claude itself or a proxy that knows Claude names. Pick them for a provider with its own names (GLM, Kimi, MiniMax, Qwen): requests then go through a local gateway that swaps the name.";
+const SAME_NAME = "Claude's name (no mapping)";
 
-/** What detection changes in the form: the API (when it could tell), the base URL it answered on, and the tiers the owner has not set. */
+/**
+ * What detection changes in the form: the API (when it could tell), the base URL it answered on, and the tiers the owner
+ * has not set. When it finds the other type, the picks made for the old one are dropped: only its suggestions remain.
+ */
 export function applyDetect(r: DetectResult, now: { api: ConnApi; models: TierModels }): { api: ConnApi; baseUrl: string | null; models: TierModels } {
   const api = r.api ?? now.api;
-  return { api, baseUrl: r.api ? r.baseUrl : null, models: api === "openai" ? { ...r.suggested, ...now.models } : now.models };
+  return { api, baseUrl: r.api ? r.baseUrl : null, models: api === now.api ? { ...r.suggested, ...now.models } : { ...r.suggested } };
 }
 
-/** The `api` and `models` of the save: models only for the OpenAI type (null clears them), and only the tiers filled in. */
+/** The model picks and options after the owner sets the API type: none kept, only what detection found for that type (Anthropic suggests none), so another type's names are never sent by accident. */
+export function retype(api: ConnApi, detected: DetectResult | null): { models: TierModels; options: string[] } {
+  return detected?.api === api ? { models: { ...detected.suggested }, options: detected.models } : { models: {}, options: [] };
+}
+
+/** The `api` and `models` of the save: only the tiers filled in (none: null clears the map, so an Anthropic type connects directly). */
 export function wireOf(api: ConnApi, models: TierModels): { api: ConnApi; models: TierModels | null } {
   const picked = Object.fromEntries(Object.entries(models).filter(([, m]) => m)) as TierModels;
-  return { api, models: api === "openai" && Object.keys(picked).length ? picked : null };
+  return { api, models: Object.keys(picked).length ? picked : null };
 }
 
 /** Add (entry null) or edit / replace the token of one connection. The token field is write-only: never prefilled, never shown. */
@@ -41,10 +51,11 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
   const [note, setNote] = useState("");
   const chosen = useRef({ api, models }); // saved or hand-picked values: detection fills only the tiers missing here
   const probed = useRef("");
+  const detected = useRef<DetectResult | null>(null);
   useEffect(() => {
     if (!open) return;
     setName(entry?.name ?? ""); setKind(entry?.kind ?? "token"); setBaseUrl(entry?.baseUrl ?? ""); setToken(""); setExpiresOn(entry?.expiresOn ?? "");
-    setApi(entry?.api ?? "anthropic"); setModels(entry?.models ?? {}); setFound([]); setNote(""); probed.current = "";
+    setApi(entry?.api ?? "anthropic"); setModels(entry?.models ?? {}); setFound([]); setNote(""); probed.current = ""; detected.current = null;
     chosen.current = { api: entry?.api ?? "anthropic", models: entry?.models ?? {} };
   }, [open, entry]);
   const isToken = kind === "token";
@@ -62,6 +73,8 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
         .then((r) => {
           if (stale) return;
           const next = applyDetect(r, chosen.current);
+          detected.current = r;
+          if (next.api !== chosen.current.api) chosen.current = { api: next.api, models: {} }; // the old type's picks are gone
           setApi(next.api); setModels(next.models); setFound(r.models); setNote(r.message);
           if (next.baseUrl) { setBaseUrl(next.baseUrl); probed.current = `${next.baseUrl}|${token}`; }
         })
@@ -103,32 +116,28 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} className={field} />
               </label>
               <label className="flex flex-col gap-1 text-sm"><span className="font-medium">API type</span>
-                <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; chosen.current = { ...chosen.current, api: v }; setApi(v); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
+                <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; const t = retype(v, detected.current); chosen.current = { api: v, models: {} }; setApi(v); setModels(t.models); setFound(t.options); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
                   {(Object.keys(API_TEXT) as ConnApi[]).map((k) => <option key={k} value={k}>{API_TEXT[k]}</option>)}
                 </select>
               </label>
               {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
-              {api === "openai" && (
-                <>
-                  {TIERS.map(([tier, label]) => {
-                    const value = models[tier] ?? "";
-                    const ids = value && !found.includes(value) ? [value, ...found] : found;
-                    return (
-                      <label key={tier} className="flex flex-col gap-1 text-sm"><span className="font-medium">{label}</span>
-                        {ids.length ? (
-                          <select value={value} onChange={(e) => pick(tier, e.target.value)} className={selectCls}>
-                            {!value && <option value="">Pick a model</option>}
-                            {ids.map((id) => <option key={id} value={id}>{id}</option>)}
-                          </select>
-                        ) : (
-                          <Input value={value} autoComplete="off" spellCheck={false} placeholder="model name" onChange={(e) => pick(tier, e.target.value)} className={field} />
-                        )}
-                      </label>
-                    );
-                  })}
-                  <p role="note" className="text-xs text-tone-warning-fg">{OPENAI_NOTE}</p>
-                </>
-              )}
+              {TIERS.map(([tier, label]) => {
+                const value = models[tier] ?? "";
+                const ids = value && !found.includes(value) ? [value, ...found] : found;
+                return (
+                  <label key={tier} className="flex flex-col gap-1 text-sm"><span className="font-medium">{label}</span>
+                    {ids.length ? (
+                      <select value={value} onChange={(e) => pick(tier, e.target.value)} className={selectCls}>
+                        {(!value || api === "anthropic") && <option value="">{api === "anthropic" ? SAME_NAME : "Pick a model"}</option>}
+                        {ids.map((id) => <option key={id} value={id}>{id}</option>)}
+                      </select>
+                    ) : (
+                      <Input value={value} autoComplete="off" spellCheck={false} placeholder={api === "anthropic" ? SAME_NAME : "model name"} onChange={(e) => pick(tier, e.target.value)} className={field} />
+                    )}
+                  </label>
+                );
+              })}
+              <p role="note" className={api === "openai" ? "text-xs text-tone-warning-fg" : "text-xs text-muted-foreground"}>{api === "openai" ? OPENAI_NOTE : ANTHROPIC_NOTE}</p>
             </>
           )}
           <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Expires on (optional)</span>
