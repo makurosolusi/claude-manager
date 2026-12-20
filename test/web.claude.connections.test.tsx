@@ -3,14 +3,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
-import { ConnectionRow, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
+import { ConnectionRow, priceText, type ConnRowFacts, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { applyDetect, ConnectionFormDialog, retype, wireOf } from "../src/web/components/claude.connections.form.tsx";
 import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
 import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
 // test-only fixtures; the token below must never appear in any output
 const SECRET = "sk-test-SECRET-token-value-1234567890";
-const entry = (o: Partial<ConnEntryView> = {}): ConnEntryView => ({
+type RowEntry = ConnEntryView & ConnRowFacts;
+const entry = (o: Partial<RowEntry> = {}): RowEntry => ({
   id: "a", name: "Proxy A", kind: "token", baseUrl: "https://proxy.example.test/v1", fingerprint: "…7890·1a2b3c4d", tokenSetAt: "2026-12-01T00:00:00Z",
   expiresOn: null, api: "anthropic", models: null, expiresInDays: null, connected: null, lastOk: null, lastError: null, expiredAt: null, health: { status: "ok", until: null, reason: null }, usedBy: { host: false, managers: [], workers: [] }, quota: "unknown", duplicateOf: null, ...o,
 });
@@ -19,7 +20,7 @@ const view = (entries: ConnEntryView[], o: Partial<ConnectionsView> = {}): Conne
 });
 const noop = () => {};
 const drag: RowDrag = { dragging: null, over: null, onStart: noop, onOver: noop, onDrop: noop, onEnd: noop };
-const row = (e: ConnEntryView, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean } = {}) =>
+const row = (e: RowEntry, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean } = {}) =>
   renderToStaticMarkup(createElement(ConnectionRow, {
     e, usedByKnown: o.known ?? true, index: o.index ?? 0, count: o.count ?? 2, active: o.active ?? false, manual: o.manual ?? false, preferred: o.preferred ?? false, canWrite: o.canWrite ?? true, busy: false,
     drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onDedupe: noop,
@@ -56,6 +57,33 @@ describe("connection row", () => {
     expect(out).toContain("Used by: new chats on this host, manager Max, worker Dev");
     expect(out).toContain("Quota: unknown");
     expect(out).not.toContain(SECRET);
+  });
+
+  test("capability badge: Reads images, No images in red, and nothing while unknown", () => {
+    const yes = row(entry({ vision: true }));
+    expect(yes).toContain("Reads images");
+    expect(yes).not.toContain("No images");
+    const no = row(entry({ vision: false }));
+    expect(no).toContain("No images");
+    expect(no).toContain("text-tone-danger-fg");
+    expect(no).not.toContain("Reads images");
+    const unknown = row(entry({ vision: null }));
+    expect(unknown).not.toContain("Reads images");
+    expect(unknown).not.toContain("No images");
+    expect(row(entry())).not.toContain("Reads images"); // absent = unknown
+  });
+
+  test("estimated price line for a mapped non-Claude model; none when null or unknown; OpenAI and model badges stay", () => {
+    expect(priceText({ input: 1.25, output: 10 })).toBe("≈ $1.25 / $10 per 1M tokens (estimate)");
+    expect(priceText({ input: 0.28, output: 0.42 })).toBe("≈ $0.28 / $0.42 per 1M tokens (estimate)");
+    expect(priceText({ input: 0.05, output: 0.4 })).toBe("≈ $0.05 / $0.4 per 1M tokens (estimate)");
+    const priced = row(entry({ api: "openai", models: { opus: "gpt-6.2-sol", sonnet: "gpt-5.5" }, vision: false, price: { input: 1.25, output: 10 } }));
+    expect(priced).toContain("≈ $1.25 / $10 per 1M tokens (estimate)");
+    expect(priced).toContain(">OpenAI</span>");
+    expect(priced).toContain("Models: opus → gpt-6.2-sol · sonnet → gpt-5.5 · haiku → same name");
+    expect(priced).toContain("No images");
+    expect(row(entry({ price: null }))).not.toContain("per 1M tokens");
+    expect(row(entry())).not.toContain("per 1M tokens");
   });
 
   test("Used by is unknown, not empty, while the host is stopped", () => {
