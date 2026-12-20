@@ -195,7 +195,7 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
    */
   permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
-  rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
+  rename: { args: ById & { name: string | null; by: string; /** false = an agent named it: a replaceable title, not the owner's rename. */ owner?: boolean }; result: ManagerRecord };
   /** Sets the manager's call name (2-24 of a-z, 0-9, "-"; unique on this device, else 409); null picks a new animal. 400 bad name, 404. */
   callname: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
   /** Saves a chat title the dashboard resolved (server/chat.title.ts); never empty or lower-ranked, except `dropPrompt` replacing a prompt title. Logged with `by`. 400, 404. */

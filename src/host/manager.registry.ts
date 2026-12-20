@@ -14,7 +14,7 @@ import { RegistrySwitch } from "./manager.switch.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
-import { forkTitle, renameTitle } from "../server/chat.title.ts";
+import { forkTitle, mergeTitle, renameTitle, TITLE_RANK } from "../server/chat.title.ts";
 
 export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps, UnansweredTurn } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
@@ -210,15 +210,16 @@ export class ManagerRegistry extends RegistrySwitch {
   }
 
   /** Sets (null clears) the owner's display name, stripped of control and bidi override characters and trimmed to 1-60 chars; persisted and pushed like the model. 400 bad name, 404. */
-  async rename(id: string, name: string | null, by: string): Promise<ManagerRecord> {
+  async rename(id: string, name: string | null, by: string, owner = true): Promise<ManagerRecord> {
     const clean = name === null ? null : cleanManagerName(name);
     if (clean !== null && (clean.length < 1 || clean.length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
     this.get(id);
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
-      renameTitle(r, clean || null);
+      if (owner || !clean) renameTitle(r, clean || null);
+      else mergeTitle(r, { title: clean, rank: TITLE_RANK.prompt }); // an agent's name is only a title: the owner's request or rename replaces it
       this.setStatus(r, r.status, true);
-      this.log(`manager ${id}: ${clean ? "renamed" : "name cleared"} (by ${by})`);
+      this.log(`manager ${id}: ${clean ? (owner ? "renamed" : "titled") : "name cleared"} (by ${by})`);
       return { ...r };
     });
   }

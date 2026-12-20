@@ -22,6 +22,16 @@ describe("ManagerRegistry.rename", () => {
     expect(setup({ state: saved }).reg.list()[0]).not.toHaveProperty("name");
   });
 
+  test("an agent's rename is a replaceable title (rank 3, no owner name); the owner's rename still wins and sticks", async () => {
+    const s = setup({ state: { version: 1, managers: [{ ...rec }], pins: {} } });
+    const byAgent = await s.reg.rename("n-1", "Relayed by the laptop manager. Owner order", "manager:1", false);
+    expect(byAgent).toMatchObject({ title: "Relayed by the laptop manager. Owner order", titleRank: 3 });
+    expect(byAgent).not.toHaveProperty("name");
+    expect(s.reg.setTitle("n-1", { title: "Add dark mode to settings", rank: 3 }, "request").title).toBe("Add dark mode to settings");
+    expect(await s.reg.rename("n-1", "Billing", "loopback")).toMatchObject({ name: "Billing", title: "Billing", titleRank: 1 });
+    expect(await s.reg.rename("n-1", "Agent again", "manager:1", false)).toMatchObject({ title: "Billing", titleRank: 1 });
+  });
+
   test("strips control and bidi characters host-side; a name empty after stripping is a 400", async () => {
     const s = setup({ state: { version: 1, managers: [{ ...rec }], pins: {} } });
     expect((await s.reg.rename("n-1", "Ship‮ping\u0000", "loopback")).name).toBe("Shipping");

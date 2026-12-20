@@ -153,7 +153,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     const name = body.name;
     if (name !== null && typeof name !== "string") throw new CliError("name: expected a string or null");
     if (name !== null && (cleanManagerName(name).length < 1 || cleanManagerName(name).length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
-    return Response.json(await callRecord({ verb: "rename", args: { managerId, name, by } }));
+    return Response.json(await callRecord({ verb: "rename", args: { managerId, name, by, ...(owner ? {} : { owner: false }) } }));
   }
   const how = body.how as RecoverHow;
   if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);
