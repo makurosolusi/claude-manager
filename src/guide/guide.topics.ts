@@ -138,7 +138,16 @@ export const TOPICS: Record<string, Topic> = {
     summary: "Notes that outlive compaction and this session",
     text: ["Save decisions, conventions and the plan here, never secrets. A global note applies to every project."],
     commands: ["brain list", "brain search", "brain add", "brain edit", "brain done", "brain rm", "brain export", "brain import"],
-    aliases: ["notes", "memory", "catatan", "ingatan"],
+    aliases: ["memory", "catatan", "ingatan"],
+  },
+  notes: {
+    summary: "Look at a picture the owner pasted into a note",
+    text: [
+      "When a message contains `![image](/api/notes/assets/<sha>?project=<key>)`, you cannot open that URL. Run `claude-manager notes asset <sha> --project=<key>` (with the equals sign: keys often start with a dash): it copies the picture to a temp file and prints the path; then Read that path to see it.",
+      "Only pictures stored with notes can be copied. The command works in host and terminal sessions alike.",
+    ],
+    commands: ["notes asset"],
+    aliases: ["note", "picture", "gambar"],
   },
   lessons: {
     summary: "What each role learned from its proven mistakes",

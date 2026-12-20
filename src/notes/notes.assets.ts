@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { sniffImage } from "../workspace.image.ts";
@@ -82,4 +83,25 @@ export function assetPath(project: string, sha: string): { path: string; ext: st
     if (existsSync(path)) return { path, ext };
   }
   return null;
+}
+
+/** Where `exportNoteAsset` puts copies: one folder in the OS temp dir that an agent's Read can open. */
+export const ASSET_SCRATCH_DIR = "claude-manager-note-assets";
+
+/**
+ * Copies the stored image `sha` of `project` to a scratch file and returns its path, so an agent can look at a picture the owner pasted
+ * into a note. Only files of `assets/` are reachable (sha and project are checked, the path is confined); the bytes are re-checked as an image.
+ */
+export function exportNoteAsset(project: string | undefined, sha: string): string {
+  if (!SHA_RE.test(sha)) throw new CliError("sha: expected 64 hex characters (the part after /api/notes/assets/)", 1, "invalid");
+  const p = projectOf(project);
+  const found = assetPath(p, sha);
+  if (!found) throw new CliError(`no note image ${sha} in project ${p}`, 1, "not_found");
+  const bytes = readFileSync(found.path);
+  checkImage(bytes);
+  const dir = join(tmpdir(), ASSET_SCRATCH_DIR);
+  mkdirSync(dir, { recursive: true, mode: NOTES_DIR_MODE });
+  const out = join(dir, `${p}-${sha}.${found.ext}`);
+  writeFileSync(out, bytes, { mode: NOTES_FILE_MODE });
+  return out;
 }
