@@ -18,10 +18,13 @@ export const OPENAI_NOTE = "Non-Claude model through a built-in translator; Anth
 export const ANTHROPIC_NOTE = "Leave the models empty for Claude itself or a proxy that knows Claude names. Pick them for a provider with its own names (GLM, Kimi, MiniMax, Qwen): requests then go through a local gateway that swaps the name.";
 const SAME_NAME = "Claude's name (no mapping)";
 
-/** What detection changes in the form: the API (when it could tell), the base URL it answered on, and the tiers the owner has not set. */
+/**
+ * What detection changes in the form: the API (when it could tell), the base URL it answered on, and the tiers the owner
+ * has not set. When it finds the other type, the picks made for the old one are dropped: only its suggestions remain.
+ */
 export function applyDetect(r: DetectResult, now: { api: ConnApi; models: TierModels }): { api: ConnApi; baseUrl: string | null; models: TierModels } {
   const api = r.api ?? now.api;
-  return { api, baseUrl: r.api ? r.baseUrl : null, models: { ...r.suggested, ...now.models } };
+  return { api, baseUrl: r.api ? r.baseUrl : null, models: api === now.api ? { ...r.suggested, ...now.models } : { ...r.suggested } };
 }
 
 /** The model picks and options after the owner sets the API type: none kept, only what detection found for that type (Anthropic suggests none), so another type's names are never sent by accident. */
@@ -71,6 +74,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
           if (stale) return;
           const next = applyDetect(r, chosen.current);
           detected.current = r;
+          if (next.api !== chosen.current.api) chosen.current = { api: next.api, models: {} }; // the old type's picks are gone
           setApi(next.api); setModels(next.models); setFound(r.models); setNote(r.message);
           if (next.baseUrl) { setBaseUrl(next.baseUrl); probed.current = `${next.baseUrl}|${token}`; }
         })

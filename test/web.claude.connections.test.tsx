@@ -180,7 +180,12 @@ describe("form dialog and banners", () => {
   test("detection fills the API and the tiers the owner has not set; the owner's picks stay; the save sends api and models", () => {
     const r = { api: "openai" as const, baseUrl: "https://p.example.test/v1", models: ["m1", "m2"], suggested: { opus: "m1", sonnet: "m2", haiku: "m2" }, message: "ok" };
     expect(applyDetect(r, { api: "anthropic", models: {} })).toEqual({ api: "openai", baseUrl: "https://p.example.test/v1", models: r.suggested });
-    expect(applyDetect(r, { api: "anthropic", models: { haiku: "mine" } }).models).toEqual({ opus: "m1", sonnet: "m2", haiku: "mine" });
+    expect(applyDetect(r, { api: "openai", models: { haiku: "mine" } }).models).toEqual({ opus: "m1", sonnet: "m2", haiku: "mine" });
+    // The type flips (a new base URL): the other type's picks are dropped, in both directions.
+    expect(applyDetect(r, { api: "anthropic", models: { haiku: "glm-4.5-air" } }).models).toEqual(r.suggested);
+    const z = { api: "anthropic" as const, baseUrl: "https://z.example.test/api/anthropic", models: ["glm-5"], suggested: {}, message: "ok" };
+    expect(applyDetect(z, { api: "openai", models: { opus: "gpt-5.5" } })).toEqual({ api: "anthropic", baseUrl: z.baseUrl, models: {} });
+    expect(applyDetect({ ...z, api: null }, { api: "openai", models: { opus: "gpt-5.5" } }).models).toEqual({ opus: "gpt-5.5" });
     expect(applyDetect({ ...r, api: null, suggested: {} }, { api: "anthropic", models: {} })).toMatchObject({ api: "anthropic", baseUrl: null });
     expect(wireOf("openai", { opus: "m1", sonnet: "" })).toEqual({ api: "openai", models: { opus: "m1" } });
     expect(wireOf("anthropic", { opus: "m1", haiku: "" })).toEqual({ api: "anthropic", models: { opus: "m1" } });

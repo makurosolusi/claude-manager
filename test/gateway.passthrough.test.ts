@@ -106,6 +106,44 @@ describe("passthrough", () => {
     expect([w.seen[1]!.path, JSON.parse(w.seen[1]!.body).model]).toEqual(["/api/anthropic/v1/messages/count_tokens", "glm-5"]);
   });
 
+  test("only the top-level model string changes: large integers, spacing and nested model keys keep their bytes", async () => {
+    const w = world(() => Response.json({}));
+    const raw = '{ "metadata": {"model": "claude-opus-x", "n": 12345678901234567890},\n  "model" : "claude-opus-5-5", "max_tokens": 100, "x": "a\\"model\\": b" }';
+    await w.call(raw);
+    expect(w.seen[0]!.body).toBe(raw.replace('"model" : "claude-opus-5-5"', '"model" : "glm-5"'));
+    const odd = '{"mod\\u0065l": "claude-haiku-4-5", "n": 1}'; // an escaped key: re-serialised, still mapped
+    await w.call(odd);
+    expect(JSON.parse(w.seen[1]!.body)).toEqual({ model: "glm-4.5-air", n: 1 });
+  });
+
+  test("a body that is not JSON, or has no string model, goes on byte for byte", async () => {
+    const w = world(() => Response.json({ type: "error", error: { type: "invalid_request_error", message: "bad json" } }, { status: 400 }));
+    for (const raw of ["{not json", '{"model": 5}', "[1, 2]"]) {
+      const r = await w.call(raw);
+      expect(r.status).toBe(400);
+    }
+    expect(w.seen.map((s) => s.body)).toEqual(["{not json", '{"model": 5}', "[1, 2]"]);
+  });
+
+  test("the client disconnecting after the stream started aborts the upstream stream", async () => {
+    let cancelled = false;
+    const w = world(() => {
+      const body = new ReadableStream({
+        start(c) { c.enqueue(new TextEncoder().encode('event: message_start\ndata: {"type":"message_start"}\n\n')); },
+        cancel() { cancelled = true; },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    const ac = new AbortController();
+    const r = await w.call(ask({ stream: true }), { init: { signal: ac.signal } });
+    const reader = r.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("message_start");
+    ac.abort();
+    await reader.read().catch(() => null);
+    for (let i = 0; i < 100 && !cancelled; i++) await Bun.sleep(10);
+    expect(cancelled).toBe(true);
+  });
+
   test("a stream comes back byte for byte", async () => {
     const sse = 'event: message_start\ndata: {"type":"message_start","message":{"model":"glm-5"}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"h\\u00e9"}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
     const w = world(() => {
