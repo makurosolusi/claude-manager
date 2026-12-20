@@ -6,10 +6,10 @@ import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 
-/** Headline and tone of a card state: green "Done", amber "Done, with N debt", neutral "Still open: N" (N = what is left to do; 0 says just "Still open"). */
+/** Headline and tone of a card state: green "Done", amber "Done, N question(s) for you", neutral "Still open: N" (N = what is left to do; 0 says just "Still open"). */
 export function cardLabel(state: Card["state"], debt: number, open: number): { title: string; tone: ToneKey } {
   if (state === "done") return { title: "Done", tone: "success" };
-  if (state === "done-debt") return { title: `Done, with ${debt} debt`, tone: "warning" };
+  if (state === "done-debt") return { title: `Done, ${debt} ${debt === 1 ? "question" : "questions"} for you`, tone: "warning" };
   return { title: open ? `Still open: ${open}` : "Still open", tone: "neutral" };
 }
 

@@ -98,14 +98,14 @@ export function buildCard(i: BoardInput, b: Board): Card {
 
 const minutes = (r: NowRow): string => (r.elapsedMin === undefined ? "" : r.expectedMin === undefined ? `${r.elapsedMin}m` : `${r.elapsedMin}/${r.expectedMin}m`);
 
-/** The sidebar line: `coder: running "bun test" 12/45m · 3/8 · 2 debt`, `Waiting on you: Bash` or `Done · 1 debt`. */
+/** The sidebar line: `coder: running "bun test" 12/45m · 3/8 · 2 things left to tidy`, `Waiting on you: Bash` or `Done · 1 thing left to tidy`. */
 export function boardSummary(b: Board, stalled: boolean): BoardSummary {
   const done = b.steps.filter((s) => s.state === "done").length;
   const total = b.steps.length;
   const active = b.steps.find((s) => s.state === "doing") ?? b.steps.find((s) => s.state === "next");
   const question = b.debt.find((d) => d.kind === "question");
   const row = b.now.find((r) => r.kind !== "manager") ?? b.now[0];
-  const debt = b.debt.length > 0 ? `${b.debt.length} debt` : "";
+  const debt = b.debt.length > 0 ? `${b.debt.length} ${b.debt.length === 1 ? "thing" : "things"} left to tidy` : "";
   const progress = total > 0 ? `${done}/${total}` : "";
   let parts: string[];
   if (question) parts = [`Waiting on you: ${question.text.replace(/^waits on you:\s*/i, "")}`];

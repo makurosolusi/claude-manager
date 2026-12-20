@@ -48,6 +48,18 @@ describe("capture", () => {
 });
 
 describe("file", () => {
+  test("a new task reports its manager and title once; a question does not", () => {
+    const d = db();
+    const seen: [string, string][] = [];
+    const deps = { db: d, now: () => NOW, onFiled: (id: string, t: string) => void seen.push([id, t]) };
+    cap(d, "u1", "add dark mode to the settings page please");
+    cap(d, "u2", "what is the state of the build");
+    fileRows(deps, { ids: [2], action: "question", by: BY });
+    expect(seen).toEqual([]);
+    fileRows(deps, { ids: [1], action: "task", title: "Add dark mode to the settings page", by: BY });
+    expect(seen).toEqual([[MID, "Add dark mode to the settings page"]]);
+  });
+
   test("a new task: request kind, linked to the row, idempotent id, row closed", () => {
     const d = db();
     cap(d, "u1", "add dark mode to the settings page please");

@@ -53,6 +53,20 @@ describe("resolveChatTitle priority", () => {
   });
 });
 
+describe("a filed request retitles the chat", () => {
+  const next = { title: "Add dark mode to settings", rank: TITLE_RANK.prompt } as const;
+  test("replaces an old prompt-ranked junk title and a fallback, never the owner's rename", () => {
+    const junk = rec({ title: "Relayed by the laptop manager. Owner order: fix it", titleRank: TITLE_RANK.prompt });
+    expect(mergeTitle(junk, next)).toBe(true);
+    expect(junk.title).toBe(next.title);
+    const plain = rec({ title: FALLBACK, titleRank: TITLE_RANK.fallback });
+    expect(mergeTitle(plain, next)).toBe(true);
+    const renamed = rec({ title: "Billing", titleRank: TITLE_RANK.rename });
+    expect(mergeTitle(renamed, next)).toBe(false);
+    expect(renamed.title).toBe("Billing");
+  });
+});
+
 describe("mergeTitle", () => {
   test("an empty value never overwrites a title, nor does a lower-priority one; equal or higher priority does", () => {
     const r = rec({ title: "Invoice export bug", titleRank: TITLE_RANK.sessionName });

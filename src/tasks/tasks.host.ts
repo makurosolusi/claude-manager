@@ -40,6 +40,8 @@ export interface TasksDeps {
   notify?: (title: string) => void;
   /** The Telegram chat of a task made at `at` (telegram.follow.ts `turnOriginFor`); null outside a Telegram-started turn. */
   originOf?: SyncCtx["originOf"];
+  /** A new request was filed for `managerId` with this plain title; the host retitles the chat from it. */
+  retitle?: (managerId: string, title: string) => void;
   /** Test seams: the DB path, the clock and the interval. */
   dbPath?: string;
   now?: () => number;
@@ -221,7 +223,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       return capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid: a.uuid, text: a.text, channel: a.channel, question: a.question === true }, now());
     },
     "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}) }) }),
-    "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}) }, a),
+    "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}),
+      onFiled: (id, title) => {
+        try { d.retitle?.(id, title); } catch (err) { d.log(`tasks: chat title of manager ${id} not set from the filed request: ${(err as Error).message}`); }
+      } }, a),
     "tasks.doc.new": (a) => docNew(db, a, now(), d.log),
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
