@@ -6,8 +6,8 @@ export type PresenceKey = "remotes" | "peers" | "telegram";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
 export interface NavTab { path: string; label: string; also?: string[]; hideWhenEmpty?: PresenceKey }
-/** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, unread notices (going away), or reminders that are due. */
-export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "notices" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
+/** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
+export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }

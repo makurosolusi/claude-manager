@@ -3,9 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow as ManagerRecord } from "../src/server/managers.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { DivisionView } from "../src/server/divisions.types.ts";
-import type { AuditRow } from "../src/server/policy.types.ts";
-import { collapseFeed } from "../src/web/components/home.feed.tsx";
-import { HomeTeams } from "../src/web/components/home.teams.tsx";
 import { notInTable, plainSessions } from "../src/web/components/live.outside.tsx";
 import { ManagerList } from "../src/web/components/managers.list.tsx";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
@@ -101,23 +98,6 @@ describe("live sessions", () => {
   test("an outside session already in the table is not listed again", () => {
     const items = plainSessions([{ sessionId: "a", kind: "session" }, { sessionId: "b", kind: "session" }, { sessionId: "m", kind: "manager" }] as const);
     expect(notInTable(items, new Set(["a"])).map((o) => o.sessionId)).toEqual(["b"]);
-  });
-});
-
-describe("home", () => {
-  test("repeated notices collapse into one line with a count", () => {
-    const row = (id: number, agent: string) => ({ id, ts: "2026-11-28T10:00:00.000Z", role: "main", cap: null, decision: "notice", rule: "manager-change:managers.start", detail: { agent } }) as unknown as AuditRow;
-    const lines = collapseFeed([row(1, "frontend-manager"), row(2, "frontend-manager"), row(3, "manager")]);
-    expect(lines.map((l) => l.times)).toEqual([2, 1]);
-    expect(lines[0]!.text).not.toBe(lines[1]!.text);
-    expect(lines[0]!.text).toStartWith(managerPersona("frontend").nickname);
-  });
-  test("teams show their lead, roster faces and a link into the division", () => {
-    const h = renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set(["coder"]), calls: ["parrot"] } }} />);
-    for (const s of ["Your teams", "Default", "Frontend", "parrot is running", "Not running", 'href="#/divisions/frontend"', "Frontend team: Cody and Tess"]) expect(h).toContain(s);
-    // The call name, never the role's persona ("Max", the division manager's nickname).
-    for (const s of ["Max", managerPersona("frontend").nickname]) expect(h).not.toContain(s);
-    expect(renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set() } }} />)).toContain("Frontend manager is running");
   });
 });
 

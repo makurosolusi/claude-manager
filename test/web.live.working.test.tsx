@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { HomeCard } from "../src/web/components/home.card.tsx";
 import { NavLiveBadge } from "../src/web/components/nav.live.badge.tsx";
 import { WorkingList } from "../src/web/components/presence.menu.tsx";
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
@@ -97,15 +96,5 @@ describe("one name for a manager", () => {
     expect(callNameOf(rec("a", { callName: " parrot " }))).toBe("parrot");
     expect(callNameOf(rec("a"))).toBe("Max");
     expect(callNameOf(rec("a"), "Ezra")).toBe("Ezra");
-  });
-
-  test("a Home card names the manager by its call name", () => {
-    const html = renderToStaticMarkup(createElement(HomeCard, {
-      m: rec("app", { callName: "parrot", animal: "parrot" }), name: "app", detail: undefined, activity: undefined, health: undefined, spentUsd: 0, canWrite: true,
-      ctl: { busyId: null, pending: {}, health: () => {}, resume: () => {}, stop: () => {} } as never, ask: () => {},
-    }));
-    expect(html).toContain("parrot");
-    expect(html).toContain('aria-label="Open parrot (app)"');
-    expect(html).not.toContain("Max");
   });
 });

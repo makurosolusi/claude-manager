@@ -2,7 +2,7 @@ import {
   Activity, ArrowDown, Bug, ClipboardCheck, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Download, Ellipsis, Feather, FilePen, FilePlus, FileText, FolderGit2, FolderOpen, FolderSearch, FunnelX,
-  Gauge, Gem, GitBranch, Globe, Group, Hammer, HardDrive, House, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
+  Gauge, Gem, GitBranch, Globe, Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
@@ -31,7 +31,7 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare, home: House, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe };
+export const NAV_ICON = { notes: NotebookPen, workspace: MessageSquare,reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, nodes: Server, contacts: Users, messages: Mail, telegram: Send, market: Store, faces: Smile, settings: Settings, browser: Globe };
 /** Icons for the app shell (sidebar, drawer, top bar). */
 export const SHELL_ICON = { menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, host: Server, hostDown: ServerOff };
 /** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */

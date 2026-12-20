@@ -1,8 +1,4 @@
-import { useSyncExternalStore } from "react";
-import type { AuditResponse } from "../../server/policy.types.ts";
-import { useApi } from "./api.client.ts";
-
-// How many notices this browser has not shown yet. Looking at the first page of "What happened" reads them.
+// When this browser last showed notices. Looking at the first page of "What happened" reads them.
 
 const KEY = "cm.notices.seen";
 const DAY_MS = 86_400_000;
@@ -28,14 +24,4 @@ export function markSeen(ts: string): void {
     // storage blocked: read again after a reload
   }
   for (const fn of listeners) fn();
-}
-
-const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
-const firstLook = seenAt();
-
-/** Unread notices; 0 while loading or on an error. */
-export function useUnreadNotices(tick: number): number {
-  const seen = useSyncExternalStore(subscribe, () => memory ?? firstLook, () => firstLook);
-  const since = new Date(Date.parse(seen) + 1).toISOString();
-  return useApi<AuditResponse>("/api/policy/audit", { since, size: 1 }, tick).data?.total ?? 0;
 }

@@ -1,7 +1,7 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
-import { openHref } from "@/components/home.card.tsx";
 import { costText } from "@/components/managers.cells.tsx";
 import { liveWorkers } from "@/components/managers.list.tsx";
 import { managerFace, projectOf } from "@/components/managers.persona.ts";
@@ -9,14 +9,19 @@ import { SourceBadge, StatusDot, TeamChip } from "@/components/managers.unified.
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { cn } from "@/lib/cn.ts";
+import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import type { UnifiedRow } from "@/lib/managers.unified.ts";
 
 const LINK = "rounded-sm text-sm underline underline-offset-4 outline-hidden max-sm:inline-flex max-sm:min-h-11 max-sm:items-center focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/** Where Open goes: the manager's chat in Workspace, or its own page for a terminal manager (Workspace cannot type to a terminal). */
+export const openHref = (m: Pick<ManagerRow, "id" | "cwd" | "mode">): string => (m.mode === "terminal" ? managerHash(m.id) : workspaceHref(m.cwd, m.id));
 
 interface Props {
   /** The row to show; null keeps the panel closed. */
