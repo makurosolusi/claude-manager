@@ -47,6 +47,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         <span className="font-medium">{e.name}</span>
         <ToneBadge tone={chip.tone}>{chip.text}</ToneBadge>
         <FieldHint label="connection states" text={HELP.state} />
+        {e.api === "openai" && <ToneBadge tone="info">OpenAI</ToneBadge>}
         {manual && preferred && <ToneBadge tone="info">Preferred</ToneBadge>}
         <span className="ml-auto flex items-center gap-1">
           {canWrite && (
@@ -63,6 +64,9 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         {expiry && <span className={expiry.warn ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
         <span>Quota: {e.quota}</span>
       </div>
+      {e.api === "openai" && e.models && (
+        <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>
+      )}
       <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
       {sameNote && <p role="note" className="text-xs text-tone-warning-fg">{sameNote}</p>}
       {e.duplicateOf && (

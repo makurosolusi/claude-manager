@@ -71,7 +71,7 @@ describe("connections api", () => {
 
   test("an agent caller is refused on every write and on backups/history; a read-only session too", async () => {
     await put(two, "none");
-    for (const [method, path] of [["PUT", "/api/claude/connections"], ["POST", "/api/claude/connections/restore"], ["POST", "/api/claude/connections/use"], ["POST", "/api/claude/connections/import-env"], ["POST", "/api/claude/connections/test"]] as const) {
+    for (const [method, path] of [["PUT", "/api/claude/connections"], ["POST", "/api/claude/connections/restore"], ["POST", "/api/claude/connections/use"], ["POST", "/api/claude/connections/import-env"], ["POST", "/api/claude/connections/test"], ["POST", "/api/claude/connections/detect"]] as const) {
       const req = new Request(`${BASE}${path}`, { method, headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": "x" }, body: "{}" });
       markActor(req, "manager:m1");
       const res = await makeClaudeConnectionModule().write(req, db, path, RW, PORT);
@@ -124,5 +124,38 @@ describe("connections api", () => {
     expect(JSON.parse(text)).toMatchObject({ ok: false, errorClass: "auth", fp: v.entries[0]!.fingerprint });
     expect(text).not.toContain(SECRET);
     expect((await mod.write(req(), db, "/api/claude/connections/test", RW, PORT)).status).toBe(429);
+  });
+
+  test("detect: an OpenAI-type server gives openai with suggestions; a saved token is used without being echoed; a changed host is refused", async () => {
+    const seenAuth: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        seenAuth.push(req.headers.get("authorization") ?? "");
+        if (new URL(req.url).pathname === "/v1/models") return Response.json({ object: "list", data: [{ id: "gpt-6.2-sol" }, { id: "gpt-5.5" }, { id: "gpt-5.4-mini" }] });
+        return new Response("nope", { status: 404 });
+      },
+    });
+    try {
+      const local = `http://127.0.0.1:${server.port}`;
+      const typed = await send("POST", "/api/claude/connections/detect", { baseUrl: local, token: SECRET });
+      expect(typed.status).toBe(200);
+      const r = (await typed.json()) as { api: string; baseUrl: string; suggested: Record<string, string> };
+      expect(r).toMatchObject({ api: "openai", baseUrl: `${local}/v1` });
+      expect(r.suggested.haiku).toBe("gpt-5.4-mini");
+      expect(seenAuth.some((a) => a.includes(SECRET))).toBe(true);
+
+      const v = (await (await put({ mode: "auto", entries: [{ name: "L", kind: "token", baseUrl: local, token: SECRET2 }] }, "none")).json()) as ConnectionsView;
+      const saved = await send("POST", "/api/claude/connections/detect", { baseUrl: local, id: v.entries[0]!.id });
+      expect(await saved.json()).toMatchObject({ api: "openai" });
+      expect(seenAuth.some((a) => a.includes(SECRET2))).toBe(true);
+
+      const moved = await send("POST", "/api/claude/connections/detect", { baseUrl: URL_OK, id: v.entries[0]!.id });
+      expect(moved.status).toBe(400);
+      expect(await moved.text()).toContain("host changed");
+      expect((await send("POST", "/api/claude/connections/detect", { baseUrl: local })).status).toBe(400);
+    } finally {
+      await server.stop(true);
+    }
   });
 });

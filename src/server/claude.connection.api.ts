@@ -13,11 +13,12 @@ import { applyNow, hostEnvNow, importHostEnvNow, recordCheck, usedByNow, useConn
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
+import { detectConnection } from "./claude.connections.detect.api.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // The owner's connection list. GET /api/claude/connections[?cwd=] (fingerprints, health, expiry, usedBy, quota "unknown"),
 // PUT it (the whole list, If-Match; a token undefined keeps the saved one), POST /test {id}, GET /backups, POST /restore {id},
-// POST /import-env {scope, cwd?}, POST /use {id} (Switch now), GET /history?limit=, GET /host-env, POST /import-host-env. Tokens go in, never out. Every write and the backups and history
+// POST /import-env {scope, cwd?}, POST /detect {baseUrl, token?, id?} (API type and models; no If-Match needed), POST /use {id} (Switch now), GET /history?limit=, GET /host-env, POST /import-host-env. Tokens go in, never out. Every write and the backups and history
 // reads are the owner's: an agent caller gets 403 (and ops.catalog keeps the writes dashboard-only).
 
 export const CONNECTIONS_PATH = "/api/claude/connections";
@@ -29,8 +30,9 @@ const HISTORY = `${CONNECTIONS_PATH}/history`;
 const USE = `${CONNECTIONS_PATH}/use`;
 const HOST_ENV = `${CONNECTIONS_PATH}/host-env`;
 const IMPORT_HOST_ENV = `${CONNECTIONS_PATH}/import-host-env`;
-const PATHS = [CONNECTIONS_PATH, TEST, BACKUPS, RESTORE, IMPORT_ENV, HISTORY, USE, HOST_ENV, IMPORT_HOST_ENV];
-const POSTS = [TEST, RESTORE, IMPORT_ENV, USE, IMPORT_HOST_ENV];
+const DETECT = `${CONNECTIONS_PATH}/detect`;
+const PATHS = [CONNECTIONS_PATH, TEST, BACKUPS, RESTORE, IMPORT_ENV, HISTORY, USE, HOST_ENV, IMPORT_HOST_ENV, DETECT];
+const POSTS = [TEST, RESTORE, IMPORT_ENV, USE, IMPORT_HOST_ENV, DETECT];
 const UNAVAILABLE = 503;
 /** 503 for a route that needs the running host (its own environment lives only there). */
 const hostDown = (err: HostDownError) => fail(UNAVAILABLE, `the claude-manager host is not running, so its environment can't be read; start it and try again (${err.message})`);
@@ -127,6 +129,7 @@ export function makeClaudeConnectionModule(run?: Run): ApiModule {
       if (!checked.ok) return checked.res;
       const body = checked.body;
       if (!isObj(body)) return fail(STATUS.badRequest, "body must be a JSON object");
+      if (path === DETECT) return detectConnection(body).catch((err) => errorResponse(err, `POST ${path}`)); // a probe, not a change: no If-Match needed
       const etag = req.headers.get("if-match");
       if (etag === null) return fail(STATUS.noEtag, "If-Match header is required");
       try {

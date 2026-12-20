@@ -17,7 +17,7 @@ const USAGE = `Usage: claude-manager connection [list] [--json]
 
 This machine's Claude connections in failover order. Never shows a token; the owner edits the list in
 Settings › Claude › Connections.
-  list   name, fingerprint, state, until and expiry
+  list   name, API (anthropic or openai), fingerprint, state, until and expiry
   test   owner only: one real request through <name>: fingerprint, latency, error class (spends a few tokens)
   use    owner only: make <name> the current connection; new chats use it at once, running ones at their next turn`;
 
@@ -32,10 +32,10 @@ function stateOf(e: ConnEntryView, active: string | null): string {
 export function renderConnections(view: ConnectionsView): string {
   if (!view.entries.length) return "No connections saved: chats use the environment as before. Add one in Settings › Claude › Connections.";
   const rows = view.entries.map((e, i) => [
-    `${i + 1}. ${e.name}`, e.kind === "login" ? "Claude login" : (e.fingerprint ?? "-"), stateOf(e, view.active), e.health.until ?? "-",
+    `${i + 1}. ${e.name}`, e.kind === "login" ? "-" : e.api, e.kind === "login" ? "Claude login" : (e.fingerprint ?? "-"), stateOf(e, view.active), e.health.until ?? "-",
     e.expiresOn ? `${e.expiresOn} (${e.expiresInDays}d)` : "-",
   ]);
-  const head = ["NAME", "FINGERPRINT", "STATE", "UNTIL", "EXPIRES"];
+  const head = ["NAME", "API", "FINGERPRINT", "STATE", "UNTIL", "EXPIRES"];
   const widths = head.map((h, c) => Math.max(h.length, ...rows.map((r) => r[c]!.length)));
   const line = (r: string[]) => r.map((v, c) => v.padEnd(widths[c]!)).join("  ").trimEnd();
   const mode = view.mode === "manual" ? `manual (preferred: ${view.entries.find((e) => e.id === view.preferred)?.name ?? "-"})` : "auto";

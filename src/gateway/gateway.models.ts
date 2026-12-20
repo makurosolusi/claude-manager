@@ -1,5 +1,5 @@
-// TODO(T-628 C): import from connections.types
-export type TierModels = Partial<Record<"opus" | "sonnet" | "haiku", string>>;
+import type { TierModels } from "../claude/connections.types";
+export type { TierModels };
 
 export type Tier = "opus" | "sonnet" | "haiku";
 
