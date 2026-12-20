@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { TeamStrip } from "../src/web/components/activity.team.tsx";
+import { WorkerPopover } from "../src/web/components/activity.chips.tsx";
+import type { Chip } from "../src/web/lib/activity.strip.ts";
 
 const speaker = { nickname: "Max", name: "manager" } as never;
 const w = (taskId: string, o: Partial<WorkerView> = {}): WorkerView => ({
@@ -34,5 +36,22 @@ describe("TeamStrip", () => {
   });
   test("no data, nothing shown", () => {
     expect(renderToStaticMarkup(createElement(TeamStrip, { ...base, live: false, workers: null }))).toBe("");
+  });
+});
+
+describe("WorkerPopover chip", () => {
+  const chip = (o: Partial<Chip> = {}): Chip => ({ taskId: "t1", role: "coder", nick: "Cody", title: "T-592 Phase 2B: fix the chip title", state: "running", lastTool: null, startedAt: new Date().toISOString(), ...o });
+  test("a missing or unreadable start time shows no time, never NaN", () => {
+    for (const c of [chip({ startedAt: "" }), chip({ startedAt: "not a date" }), chip({ state: "done", endedAt: "bad" })]) {
+      expect(renderToStaticMarkup(createElement(WorkerPopover, { chip: c }))).not.toContain("NaN");
+    }
+    expect(renderToStaticMarkup(createElement(WorkerPopover, { chip: chip() }))).toContain("0s");
+  });
+  test("a narrow chip gives the plain title room and shows its time only when it fits", () => {
+    const html = renderToStaticMarkup(createElement(WorkerPopover, { chip: chip() }));
+    expect(html).toContain("Fix the chip title");
+    expect(html).toContain("@container/chip");
+    expect(html).toContain("hidden @[20rem]/chip:inline");
+    expect(renderToStaticMarkup(createElement(WorkerPopover, { chip: chip(), row: true }))).not.toContain("hidden @[20rem]/chip:inline");
   });
 });

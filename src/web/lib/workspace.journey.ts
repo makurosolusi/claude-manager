@@ -9,7 +9,7 @@ export const STEP_WORD: Record<JourneyStepState, string> = {
 
 /** Tone of a whole request's status dot. */
 export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger" };
-export const JOURNEY_WORD: Record<Journey["state"], string> = { working: "Working on it", waiting: "Waiting on you", done: "Done", stuck: "Stuck" };
+export const JOURNEY_WORD: Record<Journey["state"], string> = { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck" };
 
 /** "45 min", "1 h", "1 h 15 min". */
 export function minutesText(min: number): string {
@@ -30,9 +30,19 @@ export function etaText(eta: JourneyEta | null): string | null {
 /** The bar's fill in whole percent, 0 to 100. */
 export const progressPct = (done: number, total: number): number => (total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : 0);
 
-/** "Step 3 of 5" while it runs (the step being worked on), "All 5 steps done" once finished. */
+/** The one step count the card shows: "2 of 5 done" while it runs (the bar's count), "All 5 steps done" once finished. */
 export const stepsText = (j: Pick<Journey, "done" | "total" | "state">): string =>
-  j.state === "done" ? `All ${j.total} ${j.total === 1 ? "step" : "steps"} done` : `${Math.min(j.done + 1, j.total)} of ${j.total} steps`;
+  j.state === "done" ? `All ${j.total} ${j.total === 1 ? "step" : "steps"} done` : `${j.done} of ${j.total} done`;
+
+/** While the request waits on the owner the time left means nothing: this replaces it. */
+export const PAUSED_TEXT = "Paused until you answer";
+
+/** The time line under the head: paused while waiting on the owner, the measured time left while it runs, else nothing. */
+export function timeText(j: Pick<Journey, "state" | "eta" | "waiting">): string | null {
+  if (j.state === "done") return null;
+  if (j.state === "waiting" || j.waiting.length > 0) return PAUSED_TEXT;
+  return etaText(j.eta);
+}
 
 /** Open requests first (the one that needs the owner, then the newest), then the finished ones. */
 export function orderJourneys(journeys: readonly Journey[] | undefined): Journey[] {

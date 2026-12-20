@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronRight, Circle, CircleAlert, CircleCheck, CirclePause, LoaderCircle, ScanSearch, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
@@ -7,7 +7,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
-import { etaText, JOURNEY_TONE, JOURNEY_WORD, orderJourneys, progressPct, STEP_WORD, stepsText } from "@/lib/workspace.journey.ts";
+import { JOURNEY_TONE, JOURNEY_WORD, orderJourneys, progressPct, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 /** Icon and tone per step state; the word beside it carries the meaning, the colour only backs it up. */
@@ -21,8 +21,10 @@ const STEP: Record<JourneyStepState, { icon: LucideIcon; tone: string }> = {
 };
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-/** The card never grows past this share of the screen; a long journey scrolls inside it. */
-const MAX_H = "max-h-[45vh]";
+/** The card never grows past this share of the screen (less on phones); a long journey scrolls inside it. */
+const MAX_H = "max-h-[30vh] sm:max-h-[45vh]";
+/** Scroll left below this many px still counts as the end (sub-pixel rounding). */
+const END_SLACK_PX = 2;
 
 /**
  * The owner's request as a journey, above the chat: title, steps done / now / next, a progress bar, the measured time left
@@ -36,12 +38,17 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true 
   const [allEvents, setAllEvents] = useState(false);
   const bodyId = useId();
   const now = useNow(NOW_TICK_MS);
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
   const j = list[Math.min(pick, list.length - 1)];
+  const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
+  useEffect(checkMore, [open, j, allEvents]);
   if (!j) return null;
   const mask = (t: string) => taskText(t, hidePaths);
   const pct = progressPct(j.done, j.total);
-  const eta = j.state === "done" ? null : etaText(j.eta);
+  const eta = timeText(j);
   const tone = JOURNEY_TONE[j.state];
+  const waiting = j.waiting.length > 0;
   const others = list.filter((x) => x !== j);
   return (
     <section aria-label="Your request" className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card/90 shadow-xs backdrop-blur", open && MAX_H)}>
@@ -50,17 +57,17 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true 
         <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
         <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{mask(j.title)}</span>
-        {j.waiting.length > 0 && <ToneBadge tone="warning" className="max-sm:hidden">Waiting on you</ToneBadge>}
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{j.done}/{j.total}</span>
+        <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : JOURNEY_WORD[j.state]}</ToneBadge>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
       </button>
       <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.done} aria-valuetext={stepsText(j)} className="h-1 w-full bg-muted">
         <div style={{ width: `${pct}%` }} className={cn("h-full rounded-r-full motion-safe:transition-[width] motion-safe:duration-500", TONE_CLASSES[tone].dot)} />
       </div>
-      <div id={bodyId} hidden={!open} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={body} id={bodyId} hidden={!open} aria-live="polite" onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 px-3 py-3">
-          <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-            <span>{stepsText(j)}</span>
-            {eta && <span aria-label={eta}>· {eta}</span>}
+          <p className={cn("flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground", !eta && "sm:hidden")}>
+            <span className="sm:hidden">{stepsText(j)}</span>
+            {eta && <span><span aria-hidden className="sm:hidden">· </span>{eta}</span>}
           </p>
           {j.asked && <p className="text-xs text-muted-foreground">You asked: <span className="text-foreground">{mask(j.asked)}</span></p>}
           {j.waiting.length > 0 && (
@@ -102,6 +109,11 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true 
             </div>
           )}
         </div>
+        {more && (
+          <div aria-hidden className="pointer-events-none sticky bottom-0 -mt-8 flex h-8 items-end justify-center bg-linear-to-t from-card to-transparent pb-1 text-[11px] text-muted-foreground">
+            More below
+          </div>
+        )}
       </div>
     </section>
   );
