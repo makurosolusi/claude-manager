@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { buildJourneys } from "../src/board/journey.host.ts";
+import { JOURNEYS_OPEN_MAX } from "../src/board/journey.types.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TaskSource, TaskStatus } from "../src/tasks/tasks.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+// T-622: the card shows live owner work of this chat only; finished, closed and the manager's own tasks never head it.
+const home = useTempHome();
+const T0 = Date.parse("2026-12-01T10:00:00.000Z"); // test-only
+const MID = "m-1";
+
+function setup() {
+  const db = openTasksDb(join(home.app, "tasks", "tasks.db"));
+  let n = 0;
+  const add = (title: string, status: TaskStatus, extra: { kind?: "request"; source?: TaskSource; parentId?: number; managerId?: string } = {}) =>
+    upsertTask(db, { project: "pk", cwd: "/w", title, source: extra.source ?? "manager", managerId: extra.managerId ?? MID, status, extId: `x${++n}`, ...extra }, "test", T0 + n).task;
+  const request = (title: string, status: TaskStatus, extra: { source?: TaskSource; managerId?: string } = {}) => add(title, status, { kind: "request", source: "owner", ...extra });
+  return { db, add, request, journeys: () => buildJourneys(db, MID, T0 + 1000, []) };
+}
+
+describe("buildJourneys picks live owner work only", () => {
+  test("a request left in review with its one step done yields no card", () => {
+    const s = setup();
+    const r = s.request("Next up card: make it a widget", "review");
+    s.add("Build it", "done", { parentId: r.id });
+    expect(s.journeys()).toEqual([]);
+  });
+
+  test("closed and cancelled requests yield no card; a live one does", () => {
+    const s = setup();
+    s.request("Old work", "done");
+    s.request("Dropped work", "cancelled");
+    const live = s.request("Add login", "in_progress");
+    s.add("Build form", "in_progress", { parentId: live.id });
+    s.add("Check it", "todo", { parentId: live.id });
+    const js = s.journeys();
+    expect(js.map((j) => [j.title, j.state, j.done, j.total])).toEqual([["Add login", "working", 0, 2]]);
+  });
+
+  test("the manager's internal tasks yield no headline, nor does a request the manager made itself", () => {
+    const s = setup();
+    s.add("Internal refactor", "in_progress");
+    s.add("Internal sub-task", "todo");
+    s.add("Manager-made request", "in_progress", { kind: "request", source: "manager" });
+    expect(s.journeys()).toEqual([]);
+  });
+
+  test("internal tasks appear as steps inside the owner's request", () => {
+    const s = setup();
+    s.request("Fix login", "in_progress");
+    s.add("Internal step", "in_progress");
+    const [j] = s.journeys();
+    expect(j!.title).toBe("Fix login");
+    expect(j!.steps.map((x) => x.title)).toEqual(["Internal step"]);
+  });
+
+  test("stale open requests do not take the live slots; another chat's requests never show", () => {
+    const s = setup();
+    for (let i = 0; i < 5; i++) s.add("done step", "done", { parentId: s.request(`Stale ${i}`, "review").id });
+    s.request("Other chat", "in_progress", { managerId: "m-2" });
+    const live = s.request("Live work", "todo");
+    s.add("Do it", "todo", { parentId: live.id });
+    const js = s.journeys();
+    expect(js.map((j) => j.title)).toEqual(["Live work"]);
+    expect(js.length).toBeLessThanOrEqual(JOURNEYS_OPEN_MAX);
+  });
+});

@@ -46,10 +46,9 @@ export interface RoleTime { runs: number; medianMs: number; p90Ms: number }
 
 export const ASKED_MAX = 160;
 export const JOURNEY_EVENTS_MAX = 30;
-/** Open requests and recently done requests shown. */
+/** Live requests shown; a finished or closed request is never shown (the closing reply in the chat says it is done). */
 export const JOURNEYS_OPEN_MAX = 3;
-export const JOURNEYS_DONE_MAX = 2;
-/** A done request stays on the card this long. */
-export const JOURNEY_DONE_KEEP_MS = 24 * 60 * 60_000;
+/** Open requests read to find the live ones (a request left open after its work finished is skipped). */
+export const JOURNEYS_SCAN_MAX = 20;
 /** A role needs this many measured runs before its time is not marked "at least". */
 export const ETA_MIN_RUNS = 3;

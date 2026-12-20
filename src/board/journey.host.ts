@@ -3,7 +3,7 @@ import { getTask, listHistory, listTasks, runsOf, subtasksOf } from "../tasks/ta
 import { OPEN_STATUSES, TASKS_PAGE_MAX, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { roleStats, STATS_WINDOW_MS } from "../workers/workers.stats.ts";
 import { buildJourney, fallbackSteps } from "./journey.build.ts";
-import { JOURNEY_DONE_KEEP_MS,JOURNEYS_DONE_MAX, JOURNEYS_OPEN_MAX, type Journey, type RoleTime } from "./journey.types.ts";
+import { JOURNEYS_OPEN_MAX, JOURNEYS_SCAN_MAX, type Journey, type RoleTime } from "./journey.types.ts";
 
 // The host side of the journey card: reads tasks.db for one manager's owner requests and builds a Journey for each (no model tokens).
 
@@ -30,20 +30,24 @@ export function roleTimes(db: Database, now: number): Map<string, RoleTime> {
   return times;
 }
 
-/** The manager's request tasks: open ones, then the ones done in the last 24 h, each group newest first. */
-function requestsOf(db: Database, managerId: string, now: number): { shown: Task[]; all: Task[] } {
+/**
+ * The manager's open owner requests (filed from the owner's own words, source "owner"), newest first, up to JOURNEYS_SCAN_MAX:
+ * the caller drops the ones whose work is already finished, so a stale request left open does not take a slot.
+ */
+function requestsOf(db: Database, managerId: string): { shown: Task[]; all: Task[] } {
   const ids = (sql: string, ...binds: (string | number)[]) => db.query<{ id: number }, (string | number)[]>(sql).all(...binds).map((r) => r.id);
-  const open = ids(`SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' AND status IN (${OPEN_STATUSES.map(() => "?").join(",")}) ORDER BY id DESC LIMIT ?`, managerId, ...OPEN_STATUSES, JOURNEYS_OPEN_MAX);
-  const done = ids("SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' AND status = 'done' AND done_at > ? ORDER BY done_at DESC LIMIT ?", managerId, now - JOURNEY_DONE_KEEP_MS, JOURNEYS_DONE_MAX);
+  const open = ids(`SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' AND source = 'owner' AND status IN (${OPEN_STATUSES.map(() => "?").join(",")}) ORDER BY id DESC LIMIT ?`, managerId, ...OPEN_STATUSES, JOURNEYS_SCAN_MAX);
   const get = (id: number) => getTask(db, id)!;
-  const shown = [...open, ...done].map(get);
   const all = ids("SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' ORDER BY id", managerId).map(get);
-  return { shown, all };
+  return { shown: open.map(get), all };
 }
 
-/** The journeys of one manager's owner requests (≤ 3 open and 2 recently done); `approvals` = its pending approvals ("waits on you: <tool>"). */
+/**
+ * The journeys of one manager's live owner requests (≤ JOURNEYS_OPEN_MAX): a request whose steps are all done, or that is closed,
+ * is left out; `approvals` = its pending approvals ("waits on you: <tool>").
+ */
 export function buildJourneys(db: Database, managerId: string, now: number, approvals: string[]): Journey[] {
-  const { shown, all } = requestsOf(db, managerId, now);
+  const { shown, all } = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
   const loose = listTasks(db, { managerId, docs: "hide", limit: TASKS_PAGE_MAX }).items;
@@ -57,5 +61,5 @@ export function buildJourneys(db: Database, managerId: string, now: number, appr
       history.set(t.id, listHistory(db, t.id).items);
     }
     return buildJourney({ now, request, steps, runs, history, approvals, times });
-  });
+  }).filter((j) => j.state !== "done").slice(0, JOURNEYS_OPEN_MAX);
 }

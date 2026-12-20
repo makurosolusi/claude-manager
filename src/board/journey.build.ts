@@ -140,7 +140,9 @@ export function buildJourney(i: JourneyInput): Journey {
     ...i.approvals.map((a) => TEXT.approval(plain(a.replace(APPROVAL_PREFIX, "")))),
     ...rows.filter((r) => r.step.state === "waiting").map((r) => (r.step.why ? `${r.step.title} (${r.step.why})` : r.step.title)),
   ];
-  const done = request.status === "done";
+  // Every step done and nothing waiting on the owner is finished work, even when the request row was never closed (left in review).
+  const allDone = rows.length > 0 && rows.every((r) => r.step.state === "done");
+  const done = request.status === "done" || (allDone && !waiting.length);
   const eta = done ? null : etaOf(rows.map(({ t, runs, step }) => ({
     step, since: runs.find((r) => r.endedAt === null)?.startedAt ?? t.startedAt,
     role: step.state === "checking" ? CHECK_ROLE : t.assigneeRole ?? runs.at(-1)?.role ?? null,

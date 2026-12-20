@@ -27,12 +27,32 @@ export function etaText(eta: JourneyEta | null): string | null {
   return `${eta.partial ? "At least" : "About"} ${range} left`;
 }
 
-/** The bar's fill in whole percent, 0 to 100. */
-export const progressPct = (done: number, total: number): number => (total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : 0);
-
-/** The one step count the card shows: "2 of 5 done" while it runs (the bar's count), "All 5 steps done" once finished. */
+/** The one step count the card shows: "2 of 5 done" while it runs, "Not started" before it has steps, "All 5 steps done" once finished. */
 export const stepsText = (j: Pick<Journey, "done" | "total" | "state">): string =>
-  j.state === "done" ? `All ${j.total} ${j.total === 1 ? "step" : "steps"} done` : `${j.done} of ${j.total} done`;
+  j.state === "done" ? `All ${j.total} ${j.total === 1 ? "step" : "steps"} done` : j.total === 0 ? "Not started" : `${j.done} of ${j.total} done`;
+
+/** Live work only: not finished, or still waiting on the owner. Also guards against an older host that still sends finished requests. */
+export const isLiveJourney = (j: Journey): boolean => j.waiting.length > 0 || (j.state !== "done" && !(j.total > 0 && j.done >= j.total));
+
+/** localStorage key of the newest request the owner dismissed the card for, per chat. */
+export const dismissKey = (chatId: string): string => `cm-journey-dismissed:${chatId}`;
+
+/** The newest request id the card was dismissed at in this chat (0 = never). */
+export function readDismissed(chatId: string, store?: Pick<Storage, "getItem">): number {
+  try {
+    const v = Number((store ?? localStorage).getItem(dismissKey(chatId)));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch { /* storage blocked: the card shows */ }
+  return 0;
+}
+
+export function saveDismissed(chatId: string, requestId: number, store?: Pick<Storage, "setItem">): void {
+  try { (store ?? localStorage).setItem(dismissKey(chatId), String(requestId)); } catch { /* storage blocked: the card comes back on reload */ }
+}
+
+/** Dismissed until a request newer than the one it was dismissed at starts in the chat. */
+export const isDismissed = (journeys: readonly Journey[], dismissedAt: number): boolean =>
+  dismissedAt > 0 && journeys.every((j) => j.requestId <= dismissedAt);
 
 /** While the request waits on the owner the time left means nothing: this replaces it. */
 export const PAUSED_TEXT = "Paused until you answer";
@@ -44,10 +64,10 @@ export function timeText(j: Pick<Journey, "state" | "eta" | "waiting">): string 
   return etaText(j.eta);
 }
 
-/** Open requests first (the one that needs the owner, then the newest), then the finished ones. */
+/** Live requests only: the one that needs the owner first, then stuck, then the newest. */
 export function orderJourneys(journeys: readonly Journey[] | undefined): Journey[] {
-  const rank = (j: Journey) => (j.state === "waiting" ? 0 : j.state === "stuck" ? 1 : j.state === "working" ? 2 : 3);
-  return [...(journeys ?? [])].sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
+  const rank = (j: Journey) => (j.state === "waiting" || j.waiting.length ? 0 : j.state === "stuck" ? 1 : 2);
+  return (journeys ?? []).filter(isLiveJourney).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
 
 /** "5m ago" for a millisecond epoch. */

@@ -51,6 +51,17 @@ describe("buildJourney steps", () => {
     expect(j.eta).toBeNull();
   });
 
+  test("a request left open in review whose every step is done is finished, never 'working' with N of N done", () => {
+    const request = task({ kind: "request", status: "review" });
+    const step = task({ parentId: request.id, status: "done", doneAt: T0 });
+    const j = buildJourney(input({ request, steps: [step] }));
+    expect([j.state, j.done, j.total]).toEqual(["done", 1, 1]);
+    expect(j.eta).toBeNull();
+    const asked = buildJourney(input({ request, steps: [step], approvals: ["waits on you: Bash"] }));
+    expect(asked.state).toBe("waiting");
+    expect(buildJourney(input({ request })).state).toBe("working"); // filed, no steps yet: still live
+  });
+
   test("pending approvals wait on the owner and set the state", () => {
     const request = task({ kind: "request", status: "in_progress" });
     const j = buildJourney(input({ request, steps: [task({ parentId: request.id, status: "in_progress" })], approvals: ["waits on you: Bash"] }));
