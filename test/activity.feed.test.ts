@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, mergeFeed, shownSources, type SourceState } from "../src/web/lib/activity.feed.ts";
+import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -59,4 +59,12 @@ test("daySections cuts by local day with Today and Yesterday labels", () => {
   const s = daySections(decisions(at(20, 14), at(20, 9), at(19, 20), at(10, 8)), now);
   expect(s.map((d) => [d.label, d.items.length])).toEqual([["Today", 2], ["Yesterday", 1], [s[2]!.label, 1]]);
   expect(s[2]!.label).not.toBe("Today");
+});
+
+test("a chip click from all narrows to that source, then toggles sources in and out, and none left returns to all", () => {
+  expect(toggleShown([...FEED_SOURCES], "decisions")).toBe("decisions");
+  expect(toggleShown(["decisions"], "answers")).toBe("decisions,answers");
+  expect(toggleShown(["decisions", "answers"], "decisions")).toBe("answers");
+  expect(toggleShown(["decisions"], "decisions")).toBeUndefined();
+  expect(toggleShown(["notices", "decisions", "answers"], "reminders")).toBeUndefined();
 });

@@ -9,7 +9,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
@@ -156,9 +156,7 @@ export function ActivityAll({ tick }: { tick: number }) {
   const errors = shown.filter((src) => states[src]?.error);
 
   const toggle = (id: FeedSource) => {
-    const next = shown.includes(id) ? shown.filter((s) => s !== id) : [...shown, id];
-    const picked = FEED_SOURCES.filter((s) => next.includes(s));
-    location.hash = hashHref(route.path, { show: picked.length === 0 || picked.length === FEED_SOURCES.length ? undefined : picked.join(",") });
+    location.hash = hashHref(route.path, { show: toggleShown(shown, id) });
   };
   const retry = (src: FeedSource) => {
     if (src === "answers") return setAnswersRetry((n) => n + 1);

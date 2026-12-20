@@ -11,7 +11,10 @@ const q = (s: string) => new URLSearchParams(s);
 test("the source lives in the hash and an unknown or missing one falls back to All", () => {
   expect(["all", "notices", "decisions", "answers", "reminders", "x", ""].map((s) => logSource(q(`source=${s}`)))).toEqual(["all", "notices", "decisions", "answers", "reminders", "all", "all"]);
   expect(logSource(q(""))).toBe("all");
-  expect(logSource(q("tab=answers"))).toBe("all");
+  expect(logSource(q("tab=answers"))).toBe("answers"); // an old ?tab=<source> link
+  expect(logSource(q("tab=notices"))).toBe("notices");
+  expect(logSource(q("tab=bogus"))).toBe("all");
+  expect(logSource(q("source=decisions&tab=answers"))).toBe("decisions");
 });
 
 test("old activity links map tab= to source= and keep the range; an unknown tab is What happened", () => {

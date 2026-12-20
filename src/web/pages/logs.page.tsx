@@ -21,8 +21,11 @@ const SOURCES = [
   ["reminders", "Reminders", "Every change to reminders."],
 ] as const;
 export type LogSource = (typeof SOURCES)[number][0];
-/** The source in the URL; unknown or missing = All. */
-export const logSource = (params: URLSearchParams): LogSource => SOURCES.find(([id]) => id === params.get("source"))?.[0] ?? "all";
+/** The source in the URL (an old `?tab=<source>` link counts when `?source=` is absent); unknown or missing = All. */
+export const logSource = (params: URLSearchParams): LogSource => {
+  const want = params.get("source") ?? params.get("tab");
+  return SOURCES.find(([id]) => id === want)?.[0] ?? "all";
+};
 
 /** Where an old `#/activity?tab=` link goes: the old tab names are the source names (an unknown one is What happened), and the range is kept. */
 export function logsHrefFromActivity(params: URLSearchParams): string {
