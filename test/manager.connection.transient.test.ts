@@ -38,7 +38,7 @@ describe("transient failures heal by themselves", () => {
     const s = scene(port, 1);
     await failThenResend(s, [overloaded], "fail");
     expect(port.marks).toEqual([]); // one spell: a hypothesis, not a mark
-    expect(s.turns.get("m0")?.error).toMatchObject({ class: "server", retrying: true, message: "Claude connection A failed the request (5xx); switching to B" });
+    expect(s.turns.get("m0")?.error).toMatchObject({ class: "server", retrying: true, message: "A sedang tidak terjangkau, sementara pakai koneksi B." });
     expect(s.announced.map((e) => [e.kind, e.cause, e.from?.id, e.to?.id])).toEqual([["switch", "5xx", "a", "b"]]);
     await s.advance(3000);
     await s.finishAll();
@@ -120,6 +120,6 @@ describe("transient failures heal by themselves", () => {
     await s.flush();
     expect(port.marks).toEqual([]);
     expect(port.current).toBe("b");
-    expect(s.turns.get("m0")?.error?.message).toBe("Claude connection A failed the request (401); switching to B");
+    expect(s.turns.get("m0")?.error?.message).toBe("Token A ditolak; sementara pakai koneksi B. Ganti token di Settings › Claude.");
   });
 });
