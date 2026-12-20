@@ -6,6 +6,7 @@ import type { TelegramFollow } from "./telegram.follow.ts";
 import type { PendingStore, RelayRecovery } from "./telegram.pending.ts";
 import { withoutRecap } from "./telegram.status.text.ts";
 import { pickLang, t as notes } from "./telegram.lang.ts";
+import { plainMarkers } from "../voice/voice.plain.ts";
 import { phoneChunk } from "./telegram.phone.ts";
 import { createRunning } from "./telegram.running.ts";
 import { asMarkdown } from "./telegram.text.ts";
@@ -108,8 +109,8 @@ export interface TelegramRelay extends RelayRecovery {
 }
 
 /** The reply as sent: cut past RELAY_MAX_CHARS with a note. */
-export function relayText(text: string): string {
-  const t = text.trim();
+export function relayText(text: string, lang?: "id" | "en"): string {
+  const t = plainMarkers(text, lang).trim();
   return t.length <= RELAY_MAX_CHARS ? t : `${t.slice(0, RELAY_MAX_CHARS - RELAY_CUT_NOTE.length).trimEnd()}${RELAY_CUT_NOTE}`;
 }
 
@@ -191,7 +192,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const last = t.msgs.at(-1) ?? "";
     const interrupted = interruptedOf(ev);
     if (interrupted || ev.isError) rest = null;
-    if (interrupted) return finish(t, say().interrupted(name, last ? relayText(last) : "")), true;
+    if (interrupted) return finish(t, say().interrupted(name, last ? relayText(last, lang()) : "")), true;
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
       const f = classifyTurn({ result, events: t.events, tools: t.tools, exit: null, stderr: "", garbled: ev.garbled ?? 0, retried: t.retried, ...(ev.userMessageUuid ? {} : { noResend: NO_UUID_REASON }) });
@@ -204,7 +205,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const answer = turnReply(t.msgs);
     if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
-    finish(t, answer ? phone(relayText(answer)) : say().noAnswer(name));
+    finish(t, answer ? phone(relayText(answer, lang())) : say().noAnswer(name));
     return true;
   }
 
@@ -217,7 +218,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const text = withoutRecap(full);
     if (!text || NOTHING_RE.test(norm(text)) || d.follow.seen(managerId, text) || d.follow.seen(managerId, full)) return;
     // Whole (the outbox splits it), so a held follow-up never takes over an unread /more rest; the pointer says one waits.
-    const body = asMarkdown(`${relayText(text)}${rest ? MORE_STILL : ""}`);
+    const body = asMarkdown(`${relayText(text, lang())}${rest ? MORE_STILL : ""}`);
     const sent = { keys: [text, full, ...msgs], exchange: text };
     if (d.followUp) return d.followUp(managerId, body, sent);
     d.push({ kind: "other", text: body, urgent: false });

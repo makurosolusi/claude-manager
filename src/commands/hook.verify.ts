@@ -9,6 +9,8 @@ import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
 import { saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
 import { REPORT_CAP_CHARS, ridOf } from "../verify/verify.types.ts";
 import { buildRecord, closeBoard, resolveReviews, trackOutcomes } from "./hook.verify.record.ts";
+import { lintVoice, voiceNudge } from "../voice/voice.lint.ts";
+import { lastOwnerText } from "../voice/voice.owner.ts";
 import { noteCmds } from "../pack/pack.cmds.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
@@ -102,7 +104,17 @@ async function stop(input: Input, env: Env, main: string | undefined): Promise<s
     if (g.block) return JSON.stringify({ decision: "block", reason: g.block });
   }
   await closeBoard(key, input);
+  nudgeVoice(key, input);
   return "";
+}
+
+/** Queues one plain-words nudge for the next prompt when the reply is full of ids or jargon, or not in the owner's language. Never blocks. */
+function nudgeVoice(key: string, input: Input): void {
+  const reply = str(input.last_assistant_message);
+  if (!reply) return;
+  let found = lintVoice(reply);
+  if (!found.fires) found = lintVoice(reply, lastOwnerText(str(input.transcript_path))); // the transcript is read only when the cheap check passed
+  if (found.fires) appendAlert(key, { kind: "voice", text: voiceNudge(found) });
 }
 
 const HANDLERS = { "verify-subagent": subagentStop, "verify-post": postAgent, "verify-stop": stop } as const;

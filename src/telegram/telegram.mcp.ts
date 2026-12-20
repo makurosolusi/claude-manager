@@ -87,7 +87,7 @@ export function telegramTools(d: ToolDeps): McpTool[] {
       if (!text) return toolError("text is required.");
       try {
         const r = (await d.call({ verb: "telegram.send", args: { managerId: d.managerId, text, ...(d.project ? { cwd: d.project } : {}) } })) as SendResult;
-        return toolOk(sendAnswer(r));
+        return toolOk(sendAnswer(r, text));
       } catch (err) {
         return toolError(`telegram_send failed: ${err instanceof Error ? err.message : String(err)}`);
       }
