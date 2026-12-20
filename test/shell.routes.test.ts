@@ -113,7 +113,7 @@ test("the old Protection tabs activity and decisions redirect to Logs, keeping t
     const el = renderPage(parseHash(hash), ctx) as { type: { name: string }; props: { params: URLSearchParams } };
     return [el.type.name, logsHrefFromActivity(el.props.params)];
   };
-  expect(to("#/policy/activity")).toEqual(["ActivityRedirect", "#/logs"]);
+  expect(to("#/policy/activity")).toEqual(["ActivityRedirect", "#/logs?source=notices"]);
   expect(to("#/policy/decisions")).toEqual(["ActivityRedirect", "#/logs?source=decisions"]);
   expect(to("#/policy/decisions?range=7d")).toEqual(["ActivityRedirect", "#/logs?source=decisions&range=7d"]);
   expect((renderPage(parseHash("#/reminders"), ctx) as { type: { name: string } }).type.name).toBe("RemindersPage");
