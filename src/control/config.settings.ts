@@ -36,7 +36,7 @@ const [ON_HOST, ON_DASHBOARD] = ["host restart", "dashboard restart"] as const;
 const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[number]>, Omit<Setting, "key" | "default" | "get" | "range">> = {
   hostMaxManagers: { type: "int", summary: "Managers that may run at once", applies: ON_HOST },
   brainMirrorToAutoMemory: { type: "bool", summary: "Copy a project's brain into Claude Code's auto memory", applies: ON_HOST },
-  dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD },
+  dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface)", applies: ON_DASHBOARD },
   allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD },
   allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD },
   notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = the system notifier)", applies: ON_HOST, ownerOnly: "the dashboard" },
@@ -48,7 +48,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   soundMessage: { type: "text", nullable: true, summary: "Sound when a friend's message waits for your review in Messages (sound id, none = off)", applies: "now" },
   soundBrowserOpen: { type: "text", nullable: true, summary: "Sound when an agent opens a browser, or a browser with a known starter is detected (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
-  ownerLanguage: { type: "text", nullable: true, summary: "Language managers and workers use toward you, such as id or Indonesian (none = follow your messages)", applies: "now", ownerOnly: "the dashboard" },
+  ownerLanguage: { type: "text", nullable: true, summary: "Language managers write to you in, such as id or Indonesian (none = follow your messages)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovals: { type: "bool", summary: "A manager may answer its own workers' permission prompts, with a reason (each answer is logged)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
   browserHistoryDays: { type: "int", summary: "Days a closed browser session's log and page thumbnails are kept (1-365)", applies: "now" },
