@@ -97,6 +97,10 @@ describe("anthropicError", () => {
     [400, { code: "context_length_exceeded", message: "x" }],
     [400, { type: "invalid_request_error", message: "This model's maximum context length is 128000 tokens. Please reduce the length of the messages." }],
     [413, { message: "Input is too long for the requested model" }],
+    [413, { code: "payload_too_large", type: "invalid_request_error", message: "Body exceeds the size limit" }],
+    [413, null],
+    [429, { code: "insufficient_quota", message: "You exceeded your current quota (limit: key/tokens)" }],
+    [429, { type: "insufficient_quota", message: "Request too large for this key" }],
     [422, { message: "prompt is too long: 300000 tokens" }],
   ])("context overflow %p %o -> 400 'prompt is too long'", (status, upstream) => {
     const e = anthropicError(status, upstream);
@@ -109,6 +113,14 @@ describe("anthropicError", () => {
   test("a context-like message on a non-client status is not a context overflow", () => {
     expect(anthropicError(500, { message: "maximum context length" }).body.error.message).toBe("OpenAI-type upstream answered 500");
     expect(anthropicError(400, { message: "bad tool schema" }).body.error.message).toBe("OpenAI-type upstream answered 400");
+  });
+
+  test("a quota or 402 failure that is not about request size stays billing", () => {
+    const billing = anthropicError(429, { code: "insufficient_quota", message: "You exceeded your current quota, please check your plan and billing details." });
+    expect(billing.status).toBe(402);
+    expect(billing.body.error.type).toBe("billing_error");
+    expect(anthropicError(402, { message: "too many tokens" }).body.error.type).toBe("billing_error");
+    expect(anthropicError(429, { code: "rate_limit_exceeded", message: "tokens per min" }).body.error.type).toBe("rate_limit_error");
   });
 
   test("429 without retry-after sends no header", () => {

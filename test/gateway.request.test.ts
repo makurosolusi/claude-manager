@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toOpenAI } from "../src/gateway/gateway.request.ts";
+import { MAX_TOOLS, toOpenAI } from "../src/gateway/gateway.request.ts";
 import { fromOpenAI } from "../src/gateway/gateway.response.ts";
 import type { AnthropicRequest, AnthropicToolChoice, OpenAIToolChoice } from "../src/gateway/gateway.types.ts";
 
@@ -199,21 +199,50 @@ describe("toOpenAI tools", () => {
     );
     const names = r.tools!.map((t) => t.function.name);
     for (const n of names) expect(n).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(names[0]).toMatch(/^mcp__server__x+_[0-9a-f]{8}$/);
-    expect(names[1]).toMatch(/^a_b_[0-9a-f]{8}$/);
+    expect(names[0]).toMatch(/^a_b_[0-9a-f]{8}$/);
+    expect(names[1]).toMatch(/^mcp__server__x+_[0-9a-f]{8}$/);
     const call = r.messages[0];
-    expect(call?.role === "assistant" && call.tool_calls?.[0]?.function.name).toBe(names[1]!);
+    expect(call?.role === "assistant" && call.tool_calls?.[0]?.function.name).toBe(names[0]!);
     expect(toolNames.size).toBe(2);
 
     const back = fromOpenAI(
       {
         choices: [
-          { message: { tool_calls: [{ id: "c", function: { name: names[0]!, arguments: "{}" } }] }, finish_reason: "tool_calls" },
+          { message: { tool_calls: [{ id: "c", function: { name: names[1]!, arguments: "{}" } }] }, finish_reason: "tool_calls" },
         ],
       },
       { model: "claude-opus-5-5", toolNames },
     );
     expect(back.content[0]).toMatchObject({ type: "tool_use", name: longName });
+  });
+
+  test(`at most ${MAX_TOOLS} tools: built-in first, then MCP in order; a left-out tool's call still maps back`, () => {
+    const mcpTools = Array.from({ length: MAX_TOOLS }, (_, i) => ({ name: `mcp__s__t${i}`, input_schema: {} }));
+    const builtins = [{ name: "Read", input_schema: {} }, { name: "Bash", input_schema: {} }];
+    const dropped = `mcp__s__${"y".repeat(70)}`;
+    const { req: r, toolNames } = toOpenAI(req({ tools: [...mcpTools.slice(0, 3), ...builtins, ...mcpTools.slice(3), { name: dropped, input_schema: {} }] }), {
+      model: MODEL,
+    });
+    const names = r.tools!.map((t) => t.function.name);
+    expect(names).toHaveLength(MAX_TOOLS);
+    expect(names.slice(0, 4)).toEqual(["Read", "Bash", "mcp__s__t0", "mcp__s__t1"]);
+    expect(names.at(-1)).toBe(`mcp__s__t${MAX_TOOLS - 3}`);
+    const safeDropped = [...toolNames].find(([, orig]) => orig === dropped)?.[0];
+    expect(safeDropped).toBeDefined();
+    const back = fromOpenAI(
+      { choices: [{ message: { tool_calls: [{ id: "c", function: { name: safeDropped!, arguments: "{}" } }] }, finish_reason: "tool_calls" }] },
+      { model: "claude-opus-5-5", toolNames },
+    );
+    expect(back.content[0]).toMatchObject({ type: "tool_use", name: dropped });
+  });
+
+  test("a tool forced by tool_choice is kept past the cap", () => {
+    const tools = Array.from({ length: MAX_TOOLS + 5 }, (_, i) => ({ name: `mcp__s__t${i}`, input_schema: {} }));
+    const forced = `mcp__s__t${MAX_TOOLS + 4}`;
+    const { req: r } = toOpenAI(req({ tools, tool_choice: { type: "tool", name: forced } }), { model: MODEL });
+    expect(r.tools).toHaveLength(MAX_TOOLS);
+    expect(r.tools!.map((t) => t.function.name)).toContain(forced);
+    expect(r.tool_choice).toEqual({ type: "function", function: { name: forced } });
   });
 
   test("valid names are kept and not put in the map", () => {

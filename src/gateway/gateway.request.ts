@@ -27,6 +27,13 @@ const IMAGE_MOVED = "[image in the next user message]";
 /** Thinking budgets below these map to `low` and `medium` reasoning effort; anything larger is `high`. */
 const LOW_EFFORT_BELOW = 4_000;
 const MEDIUM_EFFORT_BELOW = 16_000;
+/**
+ * Most tools sent upstream in one request. OpenAI-type endpoints reject more (a measured proxy answered 400
+ * "Request body is not valid for this endpoint" at 129 tools; 128 passed). Claude Code's built-in tools are kept
+ * first, then MCP tools (`mcp__` names) in their given order; the rest are left out of that request.
+ */
+export const MAX_TOOLS = 128;
+const MCP_PREFIX = "mcp__";
 
 export interface ToOpenAIOptions {
   /** The upstream model name (already mapped from the Claude tier). */
@@ -155,6 +162,20 @@ function toolOf(t: AnthropicTool, names: Map<string, string>): OpenAITool {
   return { type: "function", function: fn };
 }
 
+/**
+ * The tools to send: built-in tools before MCP tools, capped at `MAX_TOOLS`. A tool forced by `tool_choice` is always
+ * kept. Every tool's name is registered in `names` first, so a call to a left-out tool still maps back to its name.
+ */
+function cappedTools(tools: AnthropicTool[], forced: string | undefined, names: Map<string, string>): OpenAITool[] {
+  const all = tools.map((t) => ({ name: t.name, tool: toolOf(t, names) }));
+  const mcp = (t: { name: string }) => t.name.startsWith(MCP_PREFIX);
+  const ordered = [...all.filter((t) => !mcp(t)), ...all.filter(mcp)];
+  const kept = ordered.slice(0, MAX_TOOLS);
+  const force = kept.some((t) => t.name === forced) ? undefined : ordered.find((t) => t.name === forced);
+  if (force) kept[kept.length - 1] = force;
+  return kept.map((t) => t.tool);
+}
+
 function toolChoiceOf(c: AnthropicToolChoice, names: Map<string, string>): OpenAIToolChoice {
   switch (c.type) {
     case "any":
@@ -184,7 +205,8 @@ export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: Ope
     } else messages.push(...userMessages(m));
   }
   const req: OpenAIChatRequest = { model: o.model, messages };
-  const tools = (body.tools ?? []).filter(isCustomTool).map((t) => toolOf(t, toolNames));
+  const forced = body.tool_choice?.type === "tool" ? body.tool_choice.name : undefined;
+  const tools = cappedTools((body.tools ?? []).filter(isCustomTool), forced, toolNames);
   if (tools.length > 0) {
     req.tools = tools;
     if (body.tool_choice) req.tool_choice = toolChoiceOf(body.tool_choice, toolNames);

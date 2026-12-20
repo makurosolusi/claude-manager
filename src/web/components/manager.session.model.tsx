@@ -78,10 +78,12 @@ function reduceChat(v: ChatView, ev: WireEvent): ChatView {
   if (ev.type !== "turn_end") return { ...v, chat };
   // A terminal manager's synthetic turn end has no cost or duration: no footer, and the running total stays (applyTurnEnd).
   if (isSyntheticTurnEnd(ev)) return { ...v, chat };
-  // `total_cost_usd` is per process and grows each turn (fixture: 0.0011 then 0.0023), so a turn costs the difference.
+  // A turn's own cost is its per-model split (`model_usage_since_last_result`). `total_cost_usd` is the process's running
+  // total, so without the split a turn costs the difference; a view opened mid-chat has no earlier total and would
+  // otherwise show the whole chat's cost as this turn's.
   // ponytail: after a respawn the total restarts at 0 and the first turn shows its own total, which is right.
   const prev = v.chat.costUsd;
-  const costUsd = ev.costUsd >= prev ? ev.costUsd - prev : ev.costUsd;
+  const costUsd = ev.models ? ev.models.reduce((n, m) => n + m.costUsd, 0) : ev.costUsd >= prev ? ev.costUsd - prev : ev.costUsd;
   return { ...v, chat, footers: [...v.footers, { afterId: v.chat.messages.at(-1)?.id ?? null, costUsd, durationMs: ev.durationMs, isError: ev.isError }] };
 }
 

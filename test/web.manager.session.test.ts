@@ -54,6 +54,15 @@ describe("session view model", () => {
     expect(v.footers[1]!.costUsd).toBeCloseTo(0.03);
   });
 
+  test("a view opened mid-chat shows the turn's own cost, not the process total", () => {
+    const end = { ...turnEnd("u1", 1949.18, 3000), isError: true, models: [{ model: "gpt-5", costUsd: 0 }] };
+    const v = mergeSnapshot(emptyView(), [...EVENTS.slice(0, -1), end]);
+    expect(v.footers[0]!.costUsd).toBe(0);
+    expect(v.chat.costUsd).toBe(1949.18);
+    const next = reduceView(reduceView(v, { type: "user", uuid: "u2", text: "again" } as never), { ...turnEnd("u2", 1950.02), models: [{ model: "gpt-5", costUsd: 0.5 }, { model: "haiku", costUsd: 0.34 }] } as never);
+    expect(next.footers[1]!.costUsd).toBeCloseTo(0.84);
+  });
+
   test("worker events group per parent call; a snapshot replaces the group instead of doubling it", () => {
     const w = (kind: string) => ({ type: "worker", parentToolUseId: "t9", kind });
     let v = mergeSnapshot(emptyView(), [w("assistant"), w("user")]);
