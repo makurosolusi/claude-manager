@@ -5,9 +5,11 @@ import type {
   AnthropicRequest,
   AnthropicTool,
   AnthropicToolChoice,
+  AnthropicToolResultBlock,
   OpenAIChatRequest,
   OpenAIContentPart,
   OpenAIMessage,
+  OpenAIReasoningEffort,
   OpenAITool,
   OpenAIToolCall,
   OpenAIToolChoice,
@@ -21,12 +23,26 @@ const TOOL_NAME_MAX = 64;
 const HASH_HEX = 8;
 const DOCUMENT_OMITTED = "[document omitted]";
 const IMAGE_OMITTED = "[image omitted]";
+const IMAGE_MOVED = "[image in the next user message]";
+/** Thinking budgets below these map to `low` and `medium` reasoning effort; anything larger is `high`. */
+const LOW_EFFORT_BELOW = 4_000;
+const MEDIUM_EFFORT_BELOW = 16_000;
 
 export interface ToOpenAIOptions {
   /** The upstream model name (already mapped from the Claude tier). */
   model: string;
   /** Send `max_tokens` instead of `max_completion_tokens` (providers that reject the newer name). */
   legacyMaxTokens?: boolean;
+  /** Leave out `reasoning_effort` (providers that reject the parameter). */
+  noReasoningEffort?: boolean;
+}
+
+/** `thinking: {type: "enabled", budget_tokens}` as an OpenAI reasoning effort; undefined for anything else. */
+export function reasoningEffortOf(thinking: unknown): OpenAIReasoningEffort | undefined {
+  const t = thinking as { type?: unknown; budget_tokens?: unknown } | null | undefined;
+  if (t?.type !== "enabled" || typeof t.budget_tokens !== "number") return undefined;
+  if (t.budget_tokens < LOW_EFFORT_BELOW) return "low";
+  return t.budget_tokens < MEDIUM_EFFORT_BELOW ? "medium" : "high";
 }
 
 /** The provider-safe name for `name`, recording a renamed one in `names` (safe name -> original). */
@@ -58,27 +74,45 @@ function imagePart(b: Extract<AnthropicBlock, { type: "image" }>): OpenAIContent
   return null;
 }
 
-/** A tool result's content as plain text; images inside it are replaced in phase 1. */
-function toolResultText(content: string | AnthropicBlock[] | undefined): string {
-  return blocksOf(content)
-    .map((b) => (b.type === "text" ? b.text : b.type === "image" ? IMAGE_OMITTED : b.type === "document" ? DOCUMENT_OMITTED : ""))
-    .filter(Boolean)
-    .join("\n");
+/**
+ * A tool result's content as plain text. OpenAI `tool` messages cannot carry images, so each usable image is replaced
+ * by a marker and appended to `moved` (labelled with the result's id) for the user message that follows.
+ */
+function toolResultText(b: AnthropicToolResultBlock, moved: OpenAIContentPart[]): string {
+  const texts: string[] = [];
+  for (const c of blocksOf(b.content)) {
+    if (c.type === "text") texts.push(c.text);
+    else if (c.type === "document") texts.push(DOCUMENT_OMITTED);
+    else if (c.type === "image") {
+      const p = imagePart(c);
+      if (!p) texts.push(IMAGE_OMITTED);
+      else {
+        texts.push(IMAGE_MOVED);
+        moved.push({ type: "text", text: `(image from tool result ${b.tool_use_id})` }, p);
+      }
+    }
+  }
+  return texts.filter(Boolean).join("\n");
 }
 
-/** A user turn: its tool results first (as `tool` messages, right after the assistant's calls), then its own content. */
+/**
+ * A user turn: its tool results first (as `tool` messages, right after the assistant's calls), then one user message
+ * with the images moved out of those results followed by the turn's own content.
+ */
 function userMessages(m: AnthropicInMessage): OpenAIMessage[] {
   if (typeof m.content === "string") return [{ role: "user", content: m.content }];
   const out: OpenAIMessage[] = [];
   const parts: OpenAIContentPart[] = [];
+  const moved: OpenAIContentPart[] = [];
   for (const b of blocksOf(m.content)) {
-    if (b.type === "tool_result") out.push({ role: "tool", tool_call_id: b.tool_use_id, content: toolResultText(b.content) });
+    if (b.type === "tool_result") out.push({ role: "tool", tool_call_id: b.tool_use_id, content: toolResultText(b, moved) });
     else if (b.type === "text") parts.push({ type: "text", text: b.text });
     else if (b.type === "image") {
       const p = imagePart(b);
       if (p) parts.push(p);
     } else if (b.type === "document") parts.push({ type: "text", text: DOCUMENT_OMITTED });
   }
+  parts.unshift(...moved);
   if (parts.length === 1 && parts[0]?.type === "text") out.push({ role: "user", content: parts[0].text });
   else if (parts.length > 0) out.push({ role: "user", content: parts });
   return out;
@@ -152,6 +186,8 @@ export function toOpenAI(body: AnthropicRequest, o: ToOpenAIOptions): { req: Ope
   if (body.stop_sequences?.length) req.stop = body.stop_sequences;
   if (typeof body.temperature === "number") req.temperature = body.temperature;
   if (typeof body.top_p === "number") req.top_p = body.top_p;
+  const effort = o.noReasoningEffort ? undefined : reasoningEffortOf(body.thinking);
+  if (effort) req.reasoning_effort = effort;
   if (body.stream) {
     req.stream = true;
     req.stream_options = { include_usage: true };

@@ -16,6 +16,13 @@ import type {
 export const NETWORK_FAILURE = 0;
 const BILLING_CODE = /insufficient_quota|billing/i;
 const ID_HEX = 24;
+const CONTEXT_CODE = /context_length_exceeded|context_window_exceeded|string_above_max_length/i;
+const CONTEXT_TEXT = /context[ _]length|context window|maximum context|prompt is too long|too many (input )?tokens|input (is )?too long|reduce the length/i;
+/**
+ * Claude Code's reactive compaction keys on Anthropic's "prompt is too long" wording; the `capability_rejected` token
+ * is the stable form the gateway protocol doc names for rewritten upstream errors.
+ */
+const PROMPT_TOO_LONG = "prompt is too long: the OpenAI-type upstream rejected the request as over its context window (capability_rejected: prompt_too_long)";
 
 export interface FromOpenAIOptions {
   /** The Claude model name Claude Code asked for; the answer names it. */
@@ -97,7 +104,16 @@ export function fromOpenAI(res: OpenAIChatResponse, o: FromOpenAIOptions): Anthr
   };
 }
 
-function mapped(status: number, upstream: { code?: string; type?: string } | null): { status: number; type: AnthropicErrorType } {
+/** An upstream error body's fields; read only to classify the failure, never copied into an answer. */
+export interface UpstreamError { code?: string; type?: string; message?: string }
+
+/** The provider ran out of context window; Claude Code compacts on Anthropic's "prompt is too long" text. */
+function contextExceeded(status: number, upstream: UpstreamError | null): boolean {
+  if (status !== 400 && status !== 413 && status !== 422) return false;
+  return CONTEXT_CODE.test(upstream?.code ?? "") || CONTEXT_CODE.test(upstream?.type ?? "") || CONTEXT_TEXT.test(upstream?.message ?? "");
+}
+
+function mapped(status: number, upstream: UpstreamError | null): { status: number; type: AnthropicErrorType } {
   const billing = BILLING_CODE.test(upstream?.code ?? "") || BILLING_CODE.test(upstream?.type ?? "");
   if (status === 401) return { status, type: "authentication_error" };
   if (status === 403) return { status, type: "permission_error" };
@@ -118,13 +134,16 @@ function mapped(status: number, upstream: { code?: string; type?: string } | nul
  */
 export function anthropicError(
   status: number,
-  upstream: { code?: string; type?: string } | null,
+  upstream: UpstreamError | null,
   retryAfter?: string | null,
 ): { status: number; body: AnthropicErrorBody; headers: Record<string, string> } {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (contextExceeded(status, upstream)) {
+    return { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }, headers };
+  }
   const m = mapped(status, upstream);
   const message =
     status === NETWORK_FAILURE ? "OpenAI-type upstream could not be reached" : `OpenAI-type upstream answered ${status}`;
-  const headers: Record<string, string> = { "content-type": "application/json" };
   if (m.status === 429 && retryAfter) headers["retry-after"] = retryAfter;
   return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers };
 }

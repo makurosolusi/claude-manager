@@ -73,7 +73,10 @@ export interface OpenAIChatRequest {
   top_p?: number;
   stream?: boolean;
   stream_options?: { include_usage: boolean };
+  reasoning_effort?: OpenAIReasoningEffort;
 }
+
+export type OpenAIReasoningEffort = "low" | "medium" | "high";
 
 export interface OpenAIUsage {
   prompt_tokens?: number;

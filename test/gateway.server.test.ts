@@ -211,6 +211,33 @@ describe("upstream call", () => {
     expect(w.seen.map((s) => "max_completion_tokens" in s.body)).toEqual([true, false, true, false]);
   });
 
+  test("a 400 naming reasoning_effort: one retry without it, then remembered", async () => {
+    const w = world((body) => ("reasoning_effort" in body ? Response.json({ error: { message: "Unrecognized request argument supplied: reasoning_effort" } }, { status: 400 }) : chat("ok")));
+    const thinking = { type: "enabled", budget_tokens: 8_000 };
+    expect((await w.call(ask({ thinking }))).status).toBe(200);
+    expect((await w.call(ask({ thinking }))).status).toBe(200);
+    expect(w.seen.map((s) => s.body.reasoning_effort)).toEqual(["medium", undefined, undefined]);
+  });
+
+  test("both fallbacks in one call: max_tokens first, then without reasoning_effort", async () => {
+    const w = world((body) =>
+      "max_completion_tokens" in body ? Response.json({ error: { message: "Unsupported parameter: max_completion_tokens" } }, { status: 400 })
+      : "reasoning_effort" in body ? Response.json({ error: { message: "reasoning_effort is not supported by this model" } }, { status: 400 })
+      : chat("ok"));
+    expect((await w.call(ask({ thinking: { type: "enabled", budget_tokens: 20_000 } }))).status).toBe(200);
+    expect(w.seen.map((s) => ["max_completion_tokens" in s.body, s.body.reasoning_effort])).toEqual([[true, "high"], [false, "high"], [false, undefined]]);
+  });
+
+  test("a context-length 400 becomes 'prompt is too long' without a retry", async () => {
+    const w = world(() => Response.json({ error: { code: "context_length_exceeded", message: "maximum context length is 8192 tokens" } }, { status: 400 }));
+    const r = await w.call(ask());
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: { type: string; message: string } };
+    expect(body.error.type).toBe("invalid_request_error");
+    expect(body.error.message).toStartWith("prompt is too long");
+    expect(w.seen.length).toBe(1);
+  });
+
   test("an upstream redirect is never followed: the key stays with the base URL and the answer is 502", async () => {
     const elsewhere: string[] = [];
     const other = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (elsewhere.push(req.headers.get("authorization") ?? ""), chat("x")) });
