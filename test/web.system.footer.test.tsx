@@ -139,7 +139,7 @@ describe("footer rendering", () => {
   const render = (rail: boolean) => {
     setSystemTime(new Date(NOW));
     try {
-      return renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail, canToggle: true, onToggle: () => {}, meta: meta() }));
+      return renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail, canToggle: true, onToggle: () => {}, meta: meta(), onSearch: () => {} }));
     } finally {
       setSystemTime(); // no argument: back to the real clock
     }

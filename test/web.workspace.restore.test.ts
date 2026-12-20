@@ -72,7 +72,7 @@ describe("no localStorage at all (server render)", () => {
       expect(readLastChat("p")).toBeUndefined();
       expect(() => { rememberRoot("p"); rememberChat("p", "c"); }).not.toThrow();
       expect(workspaceNavHref()).toBe("#/workspace");
-      const html = renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail: false, canToggle: false, onToggle: () => {}, meta: undefined }));
+      const html = renderToStaticMarkup(createElement(Sidebar, { path: "/", range: "30d", rail: false, canToggle: false, onToggle: () => {}, meta: undefined, onSearch: () => {} }));
       expect(html).toContain("#/workspace");
     } finally {
       if (had) Object.defineProperty(g, "localStorage", had);

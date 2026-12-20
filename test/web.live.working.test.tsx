@@ -22,12 +22,12 @@ const roots = [{ id: "/w/shop", name: "shop", path_display: "/w/shop" }];
 describe("sidebar live counts", () => {
   test("each item counts its own thing and a zero count is left out", () => {
     const managers = [rec("a", { status: "working" }), rec("b", { status: "working" }), rec("c")];
-    const live = navLive({ managers, now: NOW, browser: 3, jobs: 0 });
+    const live = navLive({ managers, now: NOW, browser: 3 });
     expect(live["/workspace"]).toEqual({ count: 2, word: "working", pulse: true });
-    expect(live["/managers"]?.count).toBeGreaterThanOrEqual(2);
     expect(live["/browser"]).toEqual({ count: 3, word: "live", pulse: true });
-    expect("/jobs" in live).toBe(false);
-    expect(navLive({ managers: [], now: NOW, browser: 0, jobs: 2 })).toEqual({ "/jobs": { count: 2, word: "active", pulse: false } });
+    // Managers and Jobs show no running count any more (T-592).
+    expect(Object.keys(live).sort()).toEqual(["/browser", "/workspace"]);
+    expect(navLive({ managers: [], now: NOW, browser: 0 })).toEqual({});
   });
 
   test("the badge says its count in words after the label and pulses only without reduced motion", () => {

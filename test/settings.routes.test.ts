@@ -87,7 +87,7 @@ describe("shortcuts", () => {
 });
 
 describe("sidebar", () => {
-  const side = (rail: boolean, canToggle = true, path = "/") => renderToStaticMarkup(createElement(Sidebar, { path, range: "30d", rail, canToggle, onToggle: noop, meta: undefined }));
+  const side = (rail: boolean, canToggle = true, path = "/") => renderToStaticMarkup(createElement(Sidebar, { path, range: "30d", rail, canToggle, onToggle: noop, meta: undefined, onSearch: noop }));
 
   test("Collapse sits at the top beside the logo, before the nav, with its label, state and shortcut", () => {
     const html = side(false);
@@ -99,12 +99,12 @@ describe("sidebar", () => {
     expect(html).not.toContain(">Collapse<");
   });
 
-  test("collapsed: the logo stays as a Home link above the expand button", () => {
+  test("collapsed: the logo stays as a Workspace link above the expand button", () => {
     const html = side(true);
     expect(html).toMatch(/aria-label="Expand sidebar" aria-expanded="false"/);
     expect(html.indexOf('aria-label="Expand sidebar"')).toBeLessThan(html.indexOf('aria-label="Main"'));
-    expect(html).toContain('aria-label="claude-manager, Home"');
-    expect(html.indexOf('aria-label="claude-manager, Home"')).toBeLessThan(html.indexOf('aria-label="Expand sidebar"'));
+    expect(html).toContain('aria-label="claude-manager, Workspace"');
+    expect(html.indexOf('aria-label="claude-manager, Workspace"')).toBeLessThan(html.indexOf('aria-label="Expand sidebar"'));
   });
 
   test("too narrow to expand: the logo, no toggle", () => {
@@ -117,12 +117,12 @@ describe("sidebar", () => {
     const html = side(false, true, "/settings/budget");
     const footer = html.slice(html.indexOf("</nav>"));
     expect(footer).toMatch(/<a href="#\/settings" aria-current="page"[^>]*><svg[^>]*lucide-settings/);
-    expect(html).not.toContain("Devices");
+    expect(footer).not.toContain("Devices");
     expect(side(false, true, "/")).not.toMatch(/href="#\/settings" aria-current/);
   });
 
   test("the mobile drawer pins Settings too, as a 44px row", () => {
-    const html = renderToStaticMarkup(createElement(Drawer, { open: true, onClose: noop, path: "/", range: "30d", meta: undefined }));
+    const html = renderToStaticMarkup(createElement(Drawer, { open: true, onClose: noop, path: "/", range: "30d", meta: undefined, onSearch: noop }));
     expect(html.slice(html.indexOf("</nav>"))).toMatch(/<a href="#\/settings"[^>]*min-h-11/);
   });
 });

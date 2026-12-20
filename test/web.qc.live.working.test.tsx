@@ -34,7 +34,7 @@ describe("QC T-408: a manager that waits on its running workers", () => {
   });
 
   test("the sidebar Workspace item counts it, like the working menu does", () => {
-    expect(navLive({ managers: [parrot], now: NOW, browser: 0, jobs: 0 })["/workspace"]?.count).toBe(1);
+    expect(navLive({ managers: [parrot], now: NOW, browser: 0 })["/workspace"]?.count).toBe(1);
   });
 
   test("the pill does not call it idle while its workers run", () => {
@@ -42,9 +42,9 @@ describe("QC T-408: a manager that waits on its running workers", () => {
     expect(presenceSummary([parrot], NOW)).toMatchObject({ text: "1 working · 2 workers", live: true });
   });
 
-  test("the Managers item counts it once, and a manager without workers still reads idle", () => {
+  test("a manager without workers still reads idle, and the sidebar shows no Managers count", () => {
     const quiet = rec("quiet", { status: "waiting" });
-    expect(navLive({ managers: [parrot, quiet], now: NOW, browser: 0, jobs: 0 })["/managers"]?.count).toBe(1);
+    expect(navLive({ managers: [parrot, quiet], now: NOW, browser: 0 })).not.toHaveProperty("/managers");
     expect(presenceSummary([quiet], NOW).text).toBe("1 manager idle");
   });
 });

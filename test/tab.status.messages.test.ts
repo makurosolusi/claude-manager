@@ -26,7 +26,7 @@ describe("tab", () => {
 
 describe("sidebar", () => {
   test("Messages shows how many wait, without the pulse; at zero it shows nothing", () => {
-    const base = { managers: [], now: NOW, browser: 0, jobs: 0 };
+    const base = { managers: [], now: NOW, browser: 0 };
     expect(navLive({ ...base, messages: 3 })["/messages"]).toEqual({ count: 3, word: "waiting", pulse: false });
     expect(navLive({ ...base, messages: 0 })).not.toHaveProperty("/messages");
     expect(navLive(base)).not.toHaveProperty("/messages");

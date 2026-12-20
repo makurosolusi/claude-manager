@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, BrushCleaning, ChevronDown, ChevronRight, House, Search, SquarePen } from "lucide-react";
+import { Archive, BrushCleaning, ChevronDown, ChevronRight, Menu, Search, SquarePen } from "lucide-react";
+import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -204,7 +205,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         </button>
         <TasksToggle onNavigate={onNavigate} />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
-        <a href="#/managers" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
+        <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />Menu</button>
       </div>
       <ConfirmDialog open={ask !== null} destructive title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "Delete"} onCancel={() => setAsk(null)}
         onConfirm={() => { const a = ask; setAsk(null); if (a) (a.op === "delete" ? clean.del : clean.archive)(a.picks); }} />
