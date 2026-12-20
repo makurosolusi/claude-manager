@@ -193,7 +193,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {/* One footer under a whole reply, not under each of its messages. */}
                 {end && (
                   <ReplyFooter
-                    model={crew.model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
+                    model={chat.messages.find((x) => x.id === end.ids.at(-1))?.model ?? crew.model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
                     tokens={end === lastReply ? chat.lastModels?.reduce((n, x) => n + (x.inputTokens ?? 0) + (x.outputTokens ?? 0), 0) : undefined}
                     tools={toolTally(calls)} copyText={text || undefined} onRetry={end === lastReply && retryText ? () => onRetry!(retryText) : undefined}
                     bots={crew.roster ?? []} pool={crew.pool} onAsk={crew.onAsk} changes={footer && end.user ? footer(end.user) : undefined}

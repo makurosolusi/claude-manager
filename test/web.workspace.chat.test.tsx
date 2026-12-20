@@ -10,7 +10,8 @@ import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { MentionText } from "../src/web/components/workspace.mention.chips.tsx";
 import { PlanCard } from "../src/web/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "../src/web/components/workspace.reply.tsx";
-import type { ToolCall } from "../src/web/lib/managers.model.ts";
+import { SessionBody } from "../src/web/components/workspace.dock.cards.tsx";
+import { applyEvent, emptyChat, type ToolCall } from "../src/web/lib/managers.model.ts";
 import { heroOf } from "../src/web/lib/workspace.hero.ts";
 import { mentionSegments } from "../src/web/lib/workspace.mention.ts";
 import { botLabel, CLAUDE_SPEAKER, speakerOf } from "../src/web/lib/workspace.persona.ts";
@@ -265,5 +266,23 @@ describe("markdown", () => {
     expect(html).toContain("<blockquote");
     expect(html).toContain("<hr");
     expect(html).toContain("<p>para</p><ul");
+  });
+});
+
+describe("the real model", () => {
+  test("chat state keeps the served model and each message's own model", () => {
+    const a = applyEvent(emptyChat(), { type: "message", msgId: "m1", text: "hi", toolUses: [], model: "gpt-5.5" });
+    expect(a.servedModel).toBe("gpt-5.5");
+    expect(a.messages[0]?.model).toBe("gpt-5.5");
+    const b = applyEvent(a, { type: "message", msgId: "m2", text: "more", toolUses: [] });
+    expect(b.servedModel).toBe("gpt-5.5");
+    expect(b.messages[1]?.model).toBeUndefined();
+  });
+
+  test("the dock Model row explains a reroute", () => {
+    const html = renderToStaticMarkup(<SessionBody session={{ model: "gpt-5.5", requested: "claude-opus-4-5", usedPct: null, costUsd: 0 }} />);
+    expect(html).toContain("Requested");
+    expect(html).toContain("gpt-5.5");
+    expect(renderToStaticMarkup(<SessionBody session={{ model: "claude-opus-4-5", requested: "claude-opus-4-5", usedPct: null, costUsd: 0 }} />)).not.toContain("Requested");
   });
 });

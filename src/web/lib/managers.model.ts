@@ -23,6 +23,8 @@ export interface ChatMessage {
   at?: number;
   /** The compaction summary a `compact` row carries (capped by the host); unset for other messages. */
   summary?: string;
+  /** The model that really answered this message; unset when the host sent none. */
+  model?: string;
   /** Images the owner attached (a user message); unset when none. */
   images?: AttachmentRef[];
 }
@@ -53,6 +55,8 @@ export interface ChatState {
    * `user_message_uuid` (a turn a task notification triggered, PLAN/13 §2.2) leaves the chat running while one is open.
    */
   pending: string[];
+  /** The model of the latest assistant message: what really answered, which a backup connection makes differ from the one asked for. */
+  servedModel: string | null;
   /** Cost the last `turn_end` reported, in USD. */
   costUsd: number;
   /** Context window used, in percent, as the last `turn_end` reported it; null until the host sends one (older hosts never do). */
@@ -69,7 +73,7 @@ export interface ChatState {
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
 export type WireEvent = UiEvent & { id?: string; offset?: number; at?: number };
 
-export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], costUsd: 0, contextPct: null, retry: null, lastModels: null, rateLimit: null, seen: [] });
+export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], servedModel: null, costUsd: 0, contextPct: null, retry: null, lastModels: null, rateLimit: null, seen: [] });
 
 /** Host `system` kinds that carry no text of their own get this one (`brain` always arrives with its change count). */
 const SYSTEM_FALLBACK: Record<string, string> = { compact: "Context compacted" };
@@ -127,14 +131,14 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & 
     for (const t of newTools) tools[t.id] ??= openTool(t, ev.at);
     const text = newText ? (prior.text ? `${prior.text}\n${ev.text}` : ev.text) : prior.text;
     const toolAt = { ...prior.toolAt, ...Object.fromEntries(newTools.map((t) => [t.id, text.length])) };
-    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(ev.error ? { error: ev.error } : {}) };
-    return { ...s, streaming, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
+    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(ev.error ? { error: ev.error } : {}), ...(ev.model && !prior.model ? { model: ev.model } : {}) };
+    return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
   }
   const tools = { ...s.tools };
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t, ev.at);
   const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, ev.text.length]));
-  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}) };
-  return { ...s, streaming, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
+  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
+  return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
 }
 
 function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }> & { at?: number }): ChatState {
