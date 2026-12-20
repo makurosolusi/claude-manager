@@ -59,6 +59,7 @@ describe("row actions", () => {
 describe("Managers ↔ Live tabs", () => {
   test("the tab picked is focused again once, after the route changed", () => {
     const g = globalThis as Record<string, unknown>;
+    const had = "location" in g;
     const saved = g.location;
     g.location = { hash: "" };
     try {
@@ -68,7 +69,7 @@ describe("Managers ↔ Live tabs", () => {
       expect((g.location as { hash: string }).hash).toBe("#/live");
       expect(takeRefocus("live")).toBe("live");
       expect(takeRefocus("live")).toBeNull();
-    } finally { g.location = saved; }
+    } finally { if (had) g.location = saved; else delete g.location; } // an own `location: undefined` would leak into later files
   });
 });
 
