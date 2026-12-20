@@ -1,0 +1,74 @@
+import type { AuditRow } from "../../server/policy.types.ts";
+import type { AnswerRow } from "./answer.detail.ts";
+import type { DecisionRecord } from "./decisions.client.ts";
+import { groupNotices, type NoticeGroup } from "./notice.detail.ts";
+import type { HistoryLine } from "./reminders.client.ts";
+import { dayKey, dayLabel } from "./telegram.history.client.ts";
+
+// Activity "All": the four newest-first sources merged in the browser. A source pages on its own, so an item is
+// only shown when nothing older from a source that still has more could land above it (the "safe floor").
+
+export const FEED_SOURCES = ["notices", "decisions", "answers", "reminders"] as const;
+export type FeedSource = (typeof FEED_SOURCES)[number];
+export type FeedItem = { key: string; at: string } & (
+  | { source: "notices"; group: NoticeGroup } | { source: "decisions"; record: DecisionRecord }
+  | { source: "answers"; answer: AnswerRow } | { source: "reminders"; line: HistoryLine });
+/** What a source has loaded so far; `done` = nothing older is left; `error` = it failed (counts as done, its items are left out). */
+export interface SourceState { items: FeedItem[]; done: boolean; error?: string }
+
+/** Audit rows (newest first, de-duplicated by id when pages drift) as grouped notices. */
+export function fromAudit(rows: readonly AuditRow[]): FeedItem[] {
+  const seen = new Set<string>();
+  const unique = rows.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  return groupNotices(unique).map((group) => ({ key: `n:${group.row.id}`, at: group.row.ts, source: "notices", group }));
+}
+export const fromDecisions = (records: readonly DecisionRecord[]): FeedItem[] =>
+  records.map((record) => ({ key: `d:${record.id}`, at: record.at, source: "decisions", record }));
+export const fromReminders = (lines: readonly HistoryLine[]): FeedItem[] =>
+  lines.map((line, i) => ({ key: `r:${line.at}-${line.id}-${i}`, at: line.at, source: "reminders", line }));
+/** Answers without a time are left out; they still show in the Answers view. */
+export const fromAnswers = (rows: readonly AnswerRow[]): FeedItem[] =>
+  rows.flatMap((answer) => (answer.at ? [{ key: `a:${answer.kind}:${answer.id}`, at: answer.at, source: "answers" as const, answer }] : []));
+
+const time = (at: string) => Date.parse(at) || 0;
+
+/**
+ * The items safe to show, newest first, and the sources whose oldest loaded item sets the floor (load those to see more).
+ * The floor is the newest "oldest loaded at" among shown sources that are not done; a source with nothing loaded yet holds everything back.
+ */
+export function mergeFeed(s: Partial<Record<FeedSource, SourceState>>, shown: readonly FeedSource[]): { items: FeedItem[]; more: FeedSource[] } {
+  const live = shown.filter((id) => !s[id]?.error);
+  const oldest = new Map<FeedSource, number>();
+  for (const id of live) {
+    const st = s[id];
+    if (st?.done) continue;
+    const first = st?.items.length ? Math.min(...st.items.map((i) => time(i.at))) : Infinity;
+    if (first === Infinity) return { items: [], more: [id] };
+    oldest.set(id, first);
+  }
+  const floor = oldest.size ? Math.max(...oldest.values()) : -Infinity;
+  const more = [...oldest].filter(([, t]) => t === floor).map(([id]) => id);
+  const seen = new Set<string>();
+  const items = live.flatMap((id) => s[id]?.items ?? [])
+    .filter((i) => time(i.at) >= floor && !seen.has(i.key) && !!seen.add(i.key))
+    .sort((a, b) => time(b.at) - time(a.at));
+  return { items, more };
+}
+
+/** `?show=notices,answers`; missing, invalid or empty means all four. */
+export function shownSources(p: URLSearchParams): FeedSource[] {
+  const want = (p.get("show") ?? "").split(",");
+  const picked = FEED_SOURCES.filter((id) => want.includes(id));
+  return picked.length ? picked : [...FEED_SOURCES];
+}
+
+/** The feed cut into local days with "Today" / "Yesterday" / date labels. */
+export function daySections(items: readonly FeedItem[], now: number): { key: string; label: string; items: FeedItem[] }[] {
+  const days: { key: string; label: string; items: FeedItem[] }[] = [];
+  for (const item of items) {
+    const key = dayKey(item.at);
+    if (days.at(-1)?.key !== key) days.push({ key, label: dayLabel(item.at, now), items: [] });
+    days.at(-1)!.items.push(item);
+  }
+  return days;
+}

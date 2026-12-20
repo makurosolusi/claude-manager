@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ActivityAll } from "@/components/activity.all.tsx";
 import { AnswersLog } from "@/components/answers.log.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ReminderHistoryList } from "@/components/reminder.history.tsx";
@@ -13,19 +14,20 @@ import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 export const LOGS_PATH = "/logs";
 const SOURCES = [
+  ["all", "All", "Everything, newest first: what happened, decisions, your answers and reminders."],
   ["notices", "What happened", "What your agents did, in plain sentences, newest first."],
   ["decisions", "Manager decisions", "What managers decided on their own, and why."],
   ["answers", "Your answers", "Approvals and requests you answered."],
   ["reminders", "Reminders", "Every change to reminders."],
 ] as const;
 export type LogSource = (typeof SOURCES)[number][0];
-/** The source in the URL; unknown or missing = What happened. */
-export const logSource = (params: URLSearchParams): LogSource => SOURCES.find(([id]) => id === params.get("source"))?.[0] ?? "notices";
+/** The source in the URL; unknown or missing = All. */
+export const logSource = (params: URLSearchParams): LogSource => SOURCES.find(([id]) => id === params.get("source"))?.[0] ?? "all";
 
-/** Where an old `#/activity?tab=` link goes: the old tab names are the source names, and the range is kept. */
+/** Where an old `#/activity?tab=` link goes: the old tab names are the source names (an unknown one is What happened), and the range is kept. */
 export function logsHrefFromActivity(params: URLSearchParams): string {
-  const source = logSource(new URLSearchParams({ source: params.get("tab") ?? "" }));
-  return hashHref(LOGS_PATH, { source: source === "notices" ? undefined : source, range: params.get("range") ?? undefined });
+  const tab = SOURCES.find(([id]) => id !== "all" && id === params.get("tab"))?.[0] ?? "notices";
+  return hashHref(LOGS_PATH, { source: tab, range: params.get("range") ?? undefined });
 }
 
 /** Sends an old `#/activity` link to Logs, replacing the history entry so Back does not bounce; app.routes matches it with startsWith, so the route table need not list a redirect-only page. */
@@ -40,7 +42,7 @@ export function LogSources({ source, range }: { source: LogSource; range: Range 
   return (
     <nav aria-label="Log source" className="flex gap-1 overflow-x-auto border-b">
       {SOURCES.map(([id, label]) => (
-        <a key={id} href={hashHref(LOGS_PATH, { source: id === "notices" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
+        <a key={id} href={hashHref(LOGS_PATH, { source: id === "all" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
             source === id ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
           {label}
@@ -64,7 +66,8 @@ export function LogsPage(props: PageProps) {
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.logs} title="Activity" description={purpose} />
       <LogSources source={source} range={props.range} />
-      {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} seen />}
+      {source === "all" && <ActivityAll tick={props.dataVersion} />}
+      {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} extra={{ source: "notices" }} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
       {source === "answers" && <Answers tick={props.dataVersion} />}
       {source === "reminders" && <div className="rounded-lg border bg-card p-4"><ReminderHistoryList tick={props.dataVersion} /></div>}

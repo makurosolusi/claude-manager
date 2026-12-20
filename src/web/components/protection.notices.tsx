@@ -26,9 +26,9 @@ const label = (id: keyof typeof FACET, v: string) =>
   (id === "decision" ? OUTCOME[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
 
 /** "What happened": every recorded notice and decision, newest first, identical neighbours grouped. Only Activity passes `seen`: looking at it there reads the sidebar's count. */
-export function WhatHappened({ since, range, dataVersion, params, path, seen = false }: PageProps & { path?: string; seen?: boolean }) {
+export function WhatHappened({ since, range, dataVersion, params, path, extra, seen = false }: PageProps & { path?: string; extra?: Record<string, string>; seen?: boolean }) {
   const state = parseTableQuery(params, AUDIT_SPEC);
-  const go = (patch: Partial<TableState>) => (location.hash = auditHref(patchTable(state, patch), range, path));
+  const go = (patch: Partial<TableState>) => (location.hash = auditHref(patchTable(state, patch), range, path, extra));
   const [retry, setRetry] = useState(0);
   const req = auditApi(since, state, range);
   const { data, loading, stale, error } = useApi<AuditResponse>(req.path, req.query, dataVersion + retry);

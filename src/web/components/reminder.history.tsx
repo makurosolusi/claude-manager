@@ -1,12 +1,28 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ReminderModal } from "@/components/reminder.modal.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
-import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type ReminderHistory } from "@/lib/reminders.client.ts";
+import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
 
 export const NO_REMINDER_HISTORY = "No reminder changes yet.";
+
+/** One reminder change: what happened, to which reminder, when and by whom. */
+export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: ReactNode }) {
+  const { title, changes } = describeChange(h);
+  return (
+    <li className="flex flex-col gap-0.5 py-2.5 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-medium">{title}</span>
+        <span className="text-muted-foreground">{h.id}{h.after ? `: ${h.after.text}` : ""}</span>
+      </div>
+      <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> by {whoLabel(h.by)}</div>
+      {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}
+      {footer}
+    </li>
+  );
+}
 
 /** Every change to reminders (or to one, with `id`), newest first, with "Load more" for older ones. `tick` refetches the first page. */
 export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: number }) {
@@ -37,19 +53,7 @@ export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: numb
   return (
     <div className="flex flex-col gap-3">
       <ol className="flex flex-col divide-y">
-        {items.map((h, i) => {
-          const { title, changes } = describeChange(h);
-          return (
-            <li key={`${h.at}-${h.id}-${i}`} className="flex flex-col gap-0.5 py-2.5 text-sm">
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{title}</span>
-                <span className="text-muted-foreground">{h.id}{h.after ? `: ${h.after.text}` : ""}</span>
-              </div>
-              <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> by {whoLabel(h.by)}</div>
-              {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}
-            </li>
-          );
-        })}
+        {items.map((h, i) => <ReminderChangeItem key={`${h.at}-${h.id}-${i}`} h={h} />)}
       </ol>
       {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}
       {next !== undefined && <div><Button size="sm" variant="outline" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>}
