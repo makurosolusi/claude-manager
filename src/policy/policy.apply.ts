@@ -5,7 +5,7 @@ import { realPath } from "../storage/path.real.ts";
 import { CliError } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
-import { type Config, configPath, loadConfig } from "../config/config.store.ts";
+import { type Config, configPath, loadConfig, storedConfig } from "../config/config.store.ts";
 import { backupPath, loadManifest, type Manifest, type PolicyRecord, saveManifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText, resolveTarget } from "../install/install.target.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
@@ -223,7 +223,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
       } else delete manifest.policy;
       if (JSON.stringify(next) !== JSON.stringify(config)) {
         if (configText !== undefined) await Bun.write(backupPath("config.json"), configText);
-        await writeJson(cfgPath, next);
+        await writeJson(cfgPath, storedConfig(next));
       }
       if (write || revert) await saveManifest(manifest);
     } catch (err) {

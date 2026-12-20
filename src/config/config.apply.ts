@@ -14,7 +14,7 @@ import { appendEvent } from "../events/events.log.ts";
 import { assertNoForeignAgents, desiredProjectAgents, planProjectAgents, syncProjectAgents } from "../divisions/divisions.agent.ts";
 import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
 import { configEvents } from "./config.events.ts";
-import { type Config, configPath, loadConfig } from "./config.store.ts";
+import { type Config, configPath, loadConfig, storedConfig } from "./config.store.ts";
 
 /** Config backups kept in the backups dir; older ones are deleted on the next apply. Install backups are never pruned. */
 export const MAX_CONFIG_BACKUPS = 20;
@@ -168,7 +168,7 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     }
     const snapshotBefore = await readText(policySnapshotPath());
     try {
-      await writeJson(path, next);
+      await writeJson(path, storedConfig(next));
       const applied = (await reapplyAll(next)).length;
       await syncProjectAgents(next, await loadManifest(), { force: new Set(opts.forceAgentSetting ? changed.map((c) => c.path) : []) });
       await refreshPolicySnapshot(next);

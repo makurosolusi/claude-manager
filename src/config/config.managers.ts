@@ -22,7 +22,7 @@ export interface ManagersSettings {
   dashboardHost: string;
   allowedHosts: string[];
   allowedOrigins: string[];
-  /** Exec form (argv), never a shell string; null = no notifications. */
+  /** Exec form (argv), never a shell string; null = the OS notifier. */
   notifyCommand: string[] | null;
   /** Who may type, resize or take the keyboard of a terminal manager: the local browser only, or paired devices too. */
   terminalInput: TerminalInput;

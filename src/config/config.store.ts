@@ -157,5 +157,13 @@ export function loadConfigSync(): Config {
   return parseConfig(readFileSync(path, "utf8"), path);
 }
 
-export const saveConfig = (config: Config) => writeJson(configPath(), config);
+/** What goes into config.json: tiers equal to the current defaults are left out, so a later default change reaches installs that never chose one. Idempotent; the effective config is unchanged. */
+export function storedConfig(c: Config): Config {
+  const tiers: Partial<Record<Tier, string>> = {};
+  for (const [t, model] of Object.entries(c.tiers ?? {}) as [Tier, string][]) if (model !== DEFAULT_TIER_MODELS[t]) tiers[t] = model;
+  const { tiers: _all, ...rest } = c;
+  return (Object.keys(tiers).length ? { ...rest, tiers } : rest) as Config;
+}
+
+export const saveConfig = (config: Config) => writeJson(configPath(), storedConfig(config));
 
