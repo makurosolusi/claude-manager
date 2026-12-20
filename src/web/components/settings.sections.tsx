@@ -218,7 +218,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;
     case "notifications": return <Notifications {...p} />;
-    case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<AdvancedFold><FeedbackServer config={p.config} write={p.write} /></AdvancedFold>} /></>;
+    case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<FeedbackServer config={p.config} write={p.write} />} /></>;
     case "market": return <Market {...p} />;
     case "system": return <System {...p} />;
   }

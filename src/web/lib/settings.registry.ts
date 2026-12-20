@@ -54,8 +54,9 @@ export interface SettingEntry {
 }
 
 /** Whether to show an entry now. Remote-only ones need a remote (unknown counts as present); Terminal input needs phone pairing, or a saved "paired". */
-export const entryShown = (e: SettingEntry, remotes: boolean | undefined, saved?: unknown): boolean =>
-  !(e.when === "remotes" && remotes === false) && !(e.configKey === "terminalInput" && !PHONE_UI_ENABLED && saved !== "paired");
+export const entryShown = (e: SettingEntry, remotes: boolean | undefined, saved?: unknown, autopilot?: boolean): boolean =>
+  !(e.when === "remotes" && remotes === false) && !(e.configKey === "terminalInput" && !PHONE_UI_ENABLED && saved !== "paired")
+  && !(autopilot === false && e.section === "managers" && e.configKey && !e.advanced); // Autopilot off hides the rows under it (Keep going, ...)
 
 const cfg = (section: SectionId, configKey: string, label: string, help: string, keywords?: readonly string[], more: Partial<SettingEntry> = {}): SettingEntry =>
   ({ id: configKey, section, label, help, keywords, store: "config", scope: "machine", gate: "local", configKey, ...more });
@@ -119,13 +120,16 @@ export const sectionOf = (id: SectionId) => SECTIONS.find((s) => s.id === id)!;
 /** Every config.json key an entry gives a home to. */
 export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
 
-/** Entries whose label, help, keywords or keys, or a server row's key and summary, hold every word of `q`. */
-export function searchSettings(q: string, rows: readonly { key: string; summary: string }[] = []): SettingEntry[] {
+/** Entries whose label, help, keywords or keys, or a server row's key and summary, hold every word of `q`. Entries hidden right now (see `entryShown`) are left out. */
+export function searchSettings(q: string, rows: readonly { key: string; summary: string; value?: unknown }[] = [], remotes?: boolean): SettingEntry[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const summary = new Map(rows.map((r) => [r.key, r.summary]));
+  const value = new Map(rows.map((r) => [r.key, r.value]));
+  const autopilot = value.get("autopilot");
   return ENTRIES.filter((e) => {
     if (e.store === "devices" && !PHONE_UI_ENABLED) return false;
+    if (!entryShown(e, remotes, e.configKey ? value.get(e.configKey) : undefined, typeof autopilot === "boolean" ? autopilot : undefined)) return false;
     const keys = keysOf(e);
     const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));

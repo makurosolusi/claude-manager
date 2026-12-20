@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FeedbackInbox } from "@/components/feedback.inbox.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
-import { SettingGroup } from "@/components/settings.generic.tsx";
+import { AdvancedFold, SettingGroup } from "@/components/settings.generic.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -174,10 +174,6 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
   return (
     <>
       {locked && <p className="text-xs text-fg-subtle">This dashboard is read-only; change feedback on the computer that runs claude-manager.</p>}
-      <SettingGroup title="Server">
-        {urlRow}
-        <Block id="feedback-test"><TestButton which="url" disabled={locked} label="Test the server" /></Block>
-      </SettingGroup>
       {!v && (view.error
         ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load the feedback settings. {failureText(view.error)}</p>
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)}
@@ -192,6 +188,10 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
           </SettingGroup>
         </>
       )}
+      <AdvancedFold>
+        {urlRow}
+        <Block id="feedback-test"><TestButton which="url" disabled={locked} label="Test the server" /></Block>
+      </AdvancedFold>
     </>
   );
 }

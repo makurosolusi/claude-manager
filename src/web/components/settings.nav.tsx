@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bell, Bot, MessageSquareWarning, Search, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
@@ -16,13 +17,14 @@ const entryLink = (e: SettingEntry) => settingsHref(e.section, { focus: e.id });
 interface Props {
   active: SectionId;
   /** Server rows, so search also matches keys and summaries. */
-  rows?: readonly { key: string; summary: string }[];
+  rows?: readonly { key: string; summary: string; value?: unknown }[];
 }
 
 /** Settings search and section list: a left column on wide screens, a search field over a horizontal tab row on phones. */
 export function SettingsNav({ active, rows }: Props) {
   const [q, setQ] = useState("");
-  const results = searchSettings(q, rows);
+  const { remotes } = useNavPresenceValue();
+  const results = searchSettings(q, rows, remotes);
   const go = (e: SettingEntry) => {
     setQ("");
     const to = entryLink(e);

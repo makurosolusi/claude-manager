@@ -64,6 +64,19 @@ describe("settings registry", () => {
     expect(ids("dashboard port")).toEqual(["dashboardPort"]);
   });
 
+  test("search leaves out entries hidden right now, so a result never links to a missing row", () => {
+    const ids = (q: string, rows?: { key: string; summary: string; value?: unknown }[], remotes?: boolean) => searchSettings(q, rows, remotes).map((e) => e.id);
+    expect(ids("escalate node", [], false)).toEqual([]);
+    expect(ids("escalate node", [], true)).toContain("nodes.escalateAfterMin");
+    expect(ids("escalate node")).toContain("nodes.escalateAfterMin"); // unknown counts as present
+    expect(ids("terminal input")).toEqual([]); // pairing off, nothing saved
+    expect(ids("terminal input", [{ key: "terminalInput", summary: "", value: "paired" }])).toContain("terminalInput");
+    expect(ids("keep going")).toContain("drive");
+    expect(ids("keep going", [{ key: "autopilot", summary: "", value: false }])).not.toContain("drive");
+    expect(ids("keep going", [{ key: "autopilot", summary: "", value: true }])).toContain("drive");
+    expect(ids("autopilot", [{ key: "autopilot", summary: "", value: false }])).toContain("autopilot");
+  });
+
   test("phone pairing is on hold: the flag is off and search no longer finds Paired devices", () => {
     expect(PHONE_UI_ENABLED).toBe(false);
     expect(ENTRIES.some((e) => e.id === "devices")).toBe(true); // kept, so turning the flag on needs no other change
