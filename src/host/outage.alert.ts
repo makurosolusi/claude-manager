@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import type { ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
 import { announce, type AnnounceDeps } from "./connection.announce.ts";
+import { plainSwitch, type PlainFacts } from "./connection.plain.ts";
 import { hostDir } from "./host.paths.ts";
 
 // The one alert when every Claude connection is out (a chat parks because none is usable) and the one "kembali normal"
@@ -14,6 +15,8 @@ import { hostDir } from "./host.paths.ts";
 export type OutageCause = "rejected" | "rate-limit" | "network";
 /** How long a sent alert of one cause is not repeated. */
 export const OUTAGE_DEDUPE_MS = 6 * 3_600_000;
+/** How long a switch notice for one destination entry is not repeated. */
+export const SWITCH_DEDUPE_MS = 30 * 60_000;
 
 const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "rejected", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network" };
 const FIX = "Settings > Claude > Connections";
@@ -21,7 +24,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
 
 /** What survives a restart: when each cause was last alerted, and the cause of the alert a heal note still owes. */
-export interface AlertState { sent: Partial<Record<OutageCause, number>>; open: OutageCause | null }
+export interface AlertState { sent: Partial<Record<OutageCause, number>>; open: OutageCause | null; /** destination entry id -> when its switch notice was last sent */ moved?: Record<string, number> }
 export interface AlertStore { load(): AlertState; save(s: AlertState): void }
 
 /** The state in `<hostDir>/connection.alerts.json`; a missing file is an empty state, a bad one throws with its path. */
@@ -37,7 +40,7 @@ export function fileAlertStore(path: string = join(hostDir(), "connection.alerts
       }
       try {
         const j = JSON.parse(text) as Partial<AlertState>;
-        return { sent: j.sent && typeof j.sent === "object" ? j.sent : {}, open: typeof j.open === "string" ? j.open : null };
+        return { sent: j.sent && typeof j.sent === "object" ? j.sent : {}, open: typeof j.open === "string" ? j.open : null, moved: j.moved && typeof j.moved === "object" ? j.moved : {} };
       } catch (err) {
         throw new Error(`parse connection alert state ${path}: ${(err as Error).message}`, { cause: err });
       }
@@ -61,28 +64,34 @@ export interface OutageAlertDeps {
   report: (title: string, body: string) => void;
   /** When the earliest rate limit ends (ms epoch), for "until HH:MM"; null when unknown. */
   until?: () => number | null;
+  /** What is known about an entry (its model and image support), for the switch sentence; left out when missing. */
+  facts?: (entryId: string) => Pick<PlainFacts, "model" | "vision"> | undefined;
+  /** When the top entry is usable again (ms epoch), for "kembali otomatis sekitar jam"; null when unknown. */
+  topUntil?: () => number | null;
   store: AlertStore;
   now?: () => number;
   log: (line: string) => void;
 }
 
 /** What `onEvent` did with an event. */
-export type AlertResult = "alerted" | "deduped" | "healed" | null;
+export type AlertResult = "alerted" | "deduped" | "healed" | "switched" | null;
 
 /** Alerts once per cause, notes the heal once; both on every channel, a failed channel logged and the others still sent. */
 export class OutageAlerts {
   private cached: AlertState | null = null;
   constructor(private readonly d: OutageAlertDeps) {}
 
-  /** "out" for the event of a spell that parks chats, "heal" for a working connection after an alert, else null. */
-  kindOf(ev: ConnSwitchEvent): "out" | "heal" | null {
+  /** "out" for the event of a spell that parks chats, "heal" for a working connection after an alert, "move" for a chat moved to a backup or back, else null. */
+  kindOf(ev: ConnSwitchEvent): "out" | "heal" | "move" | null {
     if (ev.kind === "all-exhausted") return "out";
-    return this.state().open && ev.to && ["switch", "back-to-primary", "owner-pick"].includes(ev.kind) ? "heal" : null;
+    if (this.state().open && ev.to && ["switch", "back-to-primary", "owner-pick"].includes(ev.kind)) return "heal";
+    return ev.to && ["switch", "dead", "back-to-primary"].includes(ev.kind) ? "move" : null;
   }
 
   onEvent(ev: ConnSwitchEvent): AlertResult {
     const kind = this.kindOf(ev);
     if (kind === "heal") return this.heal(ev);
+    if (kind === "move") return this.move(ev);
     return kind === "out" ? this.out(ev) : null;
   }
 
@@ -116,13 +125,25 @@ export class OutageAlerts {
     const until = cause === "rate-limit" ? this.d.until?.() ?? null : null;
     const sent = this.send("Claude connections: all out", this.text(cause, until), ev, this.owner(cause, until));
     // Deduped only once every channel took it: a failed send is tried again at the next all-out, never dropped for 6 h.
-    this.persist({ sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause });
+    this.persist({ ...s, sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause });
     return "alerted";
+  }
+
+  /** The plain Indonesian line on the notification and Telegram, once per destination entry for SWITCH_DEDUPE_MS. */
+  private move(ev: ConnSwitchEvent): AlertResult {
+    const to = ev.to!.id;
+    const s = this.state();
+    const last = s.moved?.[to];
+    if (last !== undefined && this.now() - last < SWITCH_DEDUPE_MS) return "deduped";
+    const text = plainSwitch(ev, { ...this.d.facts?.(to), until: this.d.topUntil?.() ?? null });
+    if (!text) return null;
+    if (this.send("Claude connections: pindah", text, ev, [text, ""], false)) this.persist({ ...s, moved: { ...s.moved, [to]: this.now() } });
+    return "switched";
   }
 
   private heal(ev: ConnSwitchEvent): AlertResult {
     const s = this.state();
-    this.persist({ sent: s.sent, open: null });
+    this.persist({ ...s, open: null });
     const n = ev.managers.length;
     this.send("Claude connections: kembali normal", `Kembali normal: Claude connection ${ev.to!.name} works again; ${n} chat${n === 1 ? "" : "s"} resumed.`, ev, ["Koneksi Claude kembali normal.", "Manager lanjut."]);
     return "healed";
@@ -143,7 +164,7 @@ export class OutageAlerts {
   }
 
   /** Every channel, each failure logged and the others still sent; true when none failed. */
-  private send(title: string, body: string, ev: ConnSwitchEvent, owner?: [string, string]): boolean {
+  private send(title: string, body: string, ev: ConnSwitchEvent, owner?: [string, string], report = true): boolean {
     let ok = true;
     const step = (what: string, fn: () => void) => {
       try {
@@ -158,7 +179,7 @@ export class OutageAlerts {
       // Only a refused push failed; "off" (no Telegram here) and "node" (its report is the alert) have nothing to send.
       if (this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body) === "refused") throw new Error("the Telegram outbox refused it");
     });
-    step("reporting to the principal", () => this.d.report(title, body));
+    if (report) step("reporting to the principal", () => this.d.report(title, body));
     this.d.log(`${title}: ${body}`);
     return ok;
   }

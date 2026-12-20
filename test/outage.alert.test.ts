@@ -12,7 +12,7 @@ const ref = (name: string) => ({ id: name, name, fp: null });
 const ev = (kind: ConnSwitchEvent["kind"], cause: ConnSwitchCause, o: Partial<ConnSwitchEvent> = {}): ConnSwitchEvent =>
   ({ at: new Date(T0).toISOString(), host: "h", from: ref("A"), to: null, cause, managers: ["m1"], workers: 0, kind, ...o });
 const out = (cause: ConnSwitchCause = "401") => ev("all-exhausted", cause);
-const heal = (n = 2) => ev("switch", "429", { from: null, to: ref("B"), managers: Array.from({ length: n }, (_, i) => `m${i}`) });
+const heal = (n = 2) => ev("owner-pick", "owner", { from: null, to: ref("B"), managers: Array.from({ length: n }, (_, i) => `m${i}`) });
 
 function rig(store: AlertStore = memoryStore(), clock = { t: T0 }, until: number | null = null) {
   const sent = { notify: [] as string[], telegram: [] as string[][], report: [] as string[][], log: [] as string[] };
@@ -157,6 +157,51 @@ describe("a connection works again: one kembali normal", () => {
   });
 });
 
+describe("a chat moves to a backup: one plain Indonesian line", () => {
+  const sw = (cause: ConnSwitchCause = "429", to = "openai") => ev("switch", cause, { from: ref("Claude"), to: ref(to) });
+
+  test("Telegram and the notification get the sentence, with the facts when wired; no node report", () => {
+    const { alerts, sent } = rig();
+    const wired = new OutageAlerts({
+      notify: (t) => sent.notify.push(t), telegram: (t, b) => sent.telegram.push([t, b]), report: (t, b) => sent.report.push([t, b]),
+      facts: (id) => (id === "openai" ? { model: "gpt-6.2-sol", vision: true } : undefined), topUntil: () => new Date(2026, 11, 16, 14, 0).getTime(),
+      store: memoryStore(), now: () => T0, log: () => undefined,
+    });
+    expect(alerts.onEvent(sw())).toBe("switched");
+    expect(sent.telegram[0]![0]).toBe("Kuota Claude habis, sementara pakai koneksi openai.");
+    expect(sent.report).toHaveLength(0);
+    expect(wired.onEvent(sw())).toBe("switched");
+    expect(sent.notify[1]).toBe("Kuota Claude habis, sementara pakai gpt-6.2-sol lewat koneksi openai; gambar tetap terbaca. Kembali otomatis sekitar jam 14:00.");
+  });
+
+  test("once per destination for 30 minutes, another destination is not held back, and it survives a restart", () => {
+    const a = rig();
+    expect(a.alerts.onEvent(sw())).toBe("switched");
+    a.clock.t += 29 * 60_000;
+    expect(a.alerts.onEvent(sw("401"))).toBe("deduped");
+    expect(a.alerts.onEvent(sw("429", "gemini"))).toBe("switched");
+    expect(rig(a.store, a.clock).alerts.onEvent(sw())).toBe("deduped");
+    a.clock.t += 2 * 60_000;
+    expect(a.alerts.onEvent(sw())).toBe("switched");
+    expect(a.sent.telegram).toHaveLength(3);
+  });
+
+  test("a rejected token and the return to the top", () => {
+    const { alerts, sent } = rig();
+    alerts.onEvent(ev("dead", "401", { from: ref("X"), to: ref("Y") }));
+    expect(sent.telegram[0]![0]).toBe("Token X ditolak; sementara pakai koneksi Y. Ganti token di Settings › Claude.");
+    alerts.onEvent(ev("back-to-primary", "429", { from: ref("Y"), to: ref("Claude") }));
+    expect(sent.telegram[1]![0]).toBe("Kembali ke Claude.");
+  });
+
+  test("a failed send is not counted as sent, so the next event tries again", () => {
+    const store = memoryStore();
+    const alerts = new OutageAlerts({ notify: () => { throw new Error("no notifier"); }, report: () => undefined, store, now: () => T0, log: () => undefined });
+    alerts.onEvent(sw());
+    expect(store.state.moved).toBeUndefined();
+  });
+});
+
 describe("announcer and file store", () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -167,9 +212,10 @@ describe("announcer and file store", () => {
     const announce = outageAnnouncer(alerts, base);
     announce(out());
     announce(ev("dead", "401", { to: ref("B") }));
-    expect(sent.log.filter((l) => l.startsWith("history:"))).toEqual(["history:all-exhausted", "history:dead"]);
-    expect(sent.notify.filter((n) => n.startsWith("base:"))).toHaveLength(1); // only the dead event's own notice
-    expect(sent.notify.filter((n) => !n.startsWith("base:"))).toHaveLength(1); // the one alert
+    announce(ev("dead", "401", { from: null, to: null }));
+    expect(sent.log.filter((l) => l.startsWith("history:"))).toEqual(["history:all-exhausted", "history:dead", "history:dead"]);
+    expect(sent.notify.filter((n) => n.startsWith("base:"))).toHaveLength(1); // only the event without a destination keeps its own notice
+    expect(sent.notify.filter((n) => !n.startsWith("base:"))).toHaveLength(2); // the all-out alert and the plain switch line
   });
 
   test("the file store round-trips, treats a missing file as empty and names the path of a bad one", () => {
@@ -177,8 +223,8 @@ describe("announcer and file store", () => {
     dirs.push(dir);
     const store = fileAlertStore(join(dir, "alerts.json"));
     expect(store.load()).toEqual({ sent: {}, open: null });
-    store.save({ sent: { rejected: T0 }, open: "rejected" });
-    expect(store.load()).toEqual({ sent: { rejected: T0 }, open: "rejected" });
+    store.save({ sent: { rejected: T0 }, open: "rejected", moved: { b: T0 } });
+    expect(store.load()).toEqual({ sent: { rejected: T0 }, open: "rejected", moved: { b: T0 } });
     void Bun.write(join(dir, "bad.json"), "{nope");
     expect(() => fileAlertStore(join(dir, "bad.json")).load()).toThrow(/bad\.json/);
   });

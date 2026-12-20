@@ -2,7 +2,8 @@ import type { ConnEntry, ConnFailure, ConnRef, ConnSwitchCause } from "../claude
 import type { UiEvent } from "./chat.events.ts";
 import { ModelBlocks } from "./connection.blocks.ts";
 import { failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
-import { fromRef, SwitchNotices, VERB } from "./connection.notices.ts";
+import { plainMove } from "./connection.plain.ts";
+import { fromRef,SwitchNotices, VERB } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
 import { resumeJob } from "./connection.resume.ts";
@@ -238,7 +239,7 @@ export class ConnectionFailover {
     const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : "Every Claude connection is exhausted";
     const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
     this.turns.error(id, to
-      ? { class: m.cls, message: `${failed}; ${m.working ? "it answers a check, so the turn runs again" : `switching to ${to.name}`}`, retrying: true }
+      ? { class: m.cls, message: m.working ? `${failed}; it answers a check, so the turn runs again` : plainMove(m.cause, m.from.name, to.name), retrying: true }
       : { class: m.cls, message: waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
     this.d.log(`manager ${id}: connection ${job.from} ${m.why}; stopping to switch`);
     void this.d.registry.stop(id, "connection")
