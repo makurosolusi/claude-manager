@@ -9,7 +9,7 @@ import { NAV_ICON } from "../src/web/lib/icon.map.ts";
 import { logsHrefFromActivity } from "../src/web/pages/logs.page.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
-import { activeNav, crumbs, NAV_GROUPS, showCrumbs, showRange, showsCost } from "../src/web/lib/shell.routes.ts";
+import { activeNav, crumbs, itemShown, NAV_GROUPS, navPlace, shownTabs, showCrumbs, showRange, showsCost, stripFor, type NavPresence } from "../src/web/lib/shell.routes.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
@@ -21,13 +21,14 @@ afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.
 const ROUTES: [string, string | undefined][] = [
-  ["/", "/"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
-  ["/projects", "/projects"], ["/sessions", "/sessions"], ["/sessions/abc-123", "/sessions"],
-  ["/roles", "/agents"], ["/agents", "/agents"], ["/agents/reviewer", "/agents"],
-  ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
-  ["/managers", "/managers"], ["/managers/needs-you", "/managers"],
-  ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/machine", "/machine"], ["/remotes", "/remotes"], ["/nodes", "/remotes"], ["/telegram", "/telegram"], ["/nope", undefined],
+  ["/", "/workspace"], ["/workspace", "/workspace"], ["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
+  ["/notes", "/notes"], ["/projects", "/analytics"], ["/sessions", "/analytics"], ["/sessions/abc-123", "/analytics"],
+  ["/roles", "/managers"], ["/agents", "/managers"], ["/agents/reviewer", "/managers"], ["/divisions", "/managers"], ["/divisions/frontend", "/managers"], ["/market", "/managers"],
+  ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/reminders"], ["/jobs/j3", "/reminders"],
+  ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/work", "/managers"],
+  ["/managers/brain/proj", "/notes"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
+  ["/machine", "/machine"], ["/remotes", "/machine"], ["/nodes", "/machine"],
+  ["/messages", "/messages"], ["/contacts", "/messages"], ["/telegram", "/messages"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
@@ -41,19 +42,49 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   const page = (hash: string) => (renderPage(parseHash(hash), ctx) as { type: { name: string } }).type.name;
   for (const [path, nav] of ROUTES) expect([path, page(`#${path}?range=7d`) === "NotFoundPage"]).toEqual([path, nav === undefined]);
   expect([page(""), page("#/"), page("#/analytics"), page("#/memory/proj"), page("#/memory/_global"), page("#/managers/brain/proj"), page("#/roles")])
-    .toEqual(["HomePage", "HomePage", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
+    .toEqual(["SettingsRedirect", "SettingsRedirect", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
   expect([page("#/nodes"), page("#/remotes")]).toEqual(["RemotesPage", "RemotesPage"]);
 });
 
-test("nav groups put Home first, then Team and Activity, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
-  expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Workspace", "Notes", "Browser"]],
-    ["Team", ["Managers", "Agents", "Divisions", "Market"]],
-    ["Activity", ["Logs", "Reminders", "Jobs", "Memory"]],
-    ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Machine", "Remotes", "Contacts", "Messages", "Telegram"]],
+test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
+  expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
+    ["Work", [["Workspace"], ["Browser"], ["Inbox", "Messages", "Contacts", "Telegram"]]],
+    ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Jobs"], ["Knowledge", "Notes", "Memory"]]],
+    ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
+  expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(9);
+  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Team", "needs"], ["Schedule", "reminders"]]);
+  expect(NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Team")!.action).toEqual({ label: "Hire", path: "/market" });
+});
+
+test("navPlace picks the most specific home; stripFor is undefined on record pages and untabbed items", () => {
+  expect(navPlace("/managers/brain/proj")?.tab?.label).toBe("Memory"); // longer start beats /managers
+  expect(navPlace("/managers/needs-you")?.tab?.label).toBe("Managers");
+  expect(navPlace("/market")?.item.label).toBe("Team");
+  expect(navPlace("/market")?.tab).toBeUndefined();
+  expect(navPlace("/")?.item.label).toBe("Workspace");
+  expect(stripFor("/agents")).toMatchObject({ item: { label: "Team" }, tab: { label: "Agents" } });
+  expect(stripFor("/roles")?.tab?.label).toBe("Agents");
+  expect(stripFor("/live")?.tab?.label).toBe("Managers");
+  expect(stripFor("/nodes")?.tab?.label).toBe("Remotes");
+  expect(stripFor("/market")?.item.label).toBe("Team");
+  expect(stripFor("/market")?.tab).toBeUndefined();
+  for (const p of ["/agents/coder", "/memory/proj", "/managers/m-1", "/managers/brain/proj", "/jobs/j3", "/sessions/abc", "/divisions/x", "/logs", "/workspace", "/nope"]) expect([p, stripFor(p)]).toEqual([p, undefined]);
+});
+
+test("hide-empty: unknown shows, empty hides, the current page and its item stay, and an item hides when all its tabs do", () => {
+  const item = (label: string) => NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === label)!;
+  const labels = (l: string, p: NavPresence, path: string) => shownTabs(item(l), p, path).map((t) => t.label);
+  expect(labels("Devices", {}, "/machine")).toEqual(["Machine", "Remotes"]); // unknown
+  expect(labels("Devices", { remotes: false }, "/machine")).toEqual(["Machine"]);
+  expect(labels("Devices", { remotes: false }, "/remotes")).toEqual(["Machine", "Remotes"]); // current page stays
+  expect(labels("Schedule",{ remotes: false, peers: false, telegram: false }, "/")).toEqual(["Reminders", "Jobs"]); // never hidden
+  const empty: NavPresence = { peers: false, telegram: false };
+  expect(itemShown(item("Inbox"), empty, "/")).toBe(false);
+  expect(itemShown(item("Inbox"), { peers: false }, "/")).toBe(true); // Telegram unknown
+  expect(itemShown(item("Inbox"), empty, "/contacts")).toBe(true);
+  expect(itemShown(item("Devices"), { remotes: false }, "/")).toBe(true);
+  expect(itemShown(item("Activity"), empty, "/")).toBe(true);
 });
 
 test("Bot faces is not in the sidebar but its route, title and palette entry still work", () => {
@@ -94,8 +125,8 @@ test("the cost note shows on cost pages only", () => {
   for (const p of ["/", "/agents", "/machine", "/logs", "/managers"]) expect([p, showsCost(p)]).toEqual([p, false]);
 });
 
-test("Reminders sits in Activity with the bell icon, a due badge and a crumb", () => {
-  expect(NAV_GROUPS.find((g) => g.id === "activity")!.items.find((i) => i.path === "/reminders")).toMatchObject({ label: "Reminders", badge: "reminders", icon: NAV_ICON.reminders });
+test("Reminders sits in Schedule with the bell icon, a due badge and a crumb", () => {
+  expect(NAV_GROUPS.find((g) => g.id === "manage")!.items.find((i) => i.path === "/reminders")).toMatchObject({ label: "Schedule", badge: "reminders", icon: NAV_ICON.reminders });
   expect(crumbs("/reminders")).toEqual([{ label: "Reminders" }]);
   expect(showRange("/reminders")).toBe(false);
   expect(showRange("/logs", new URLSearchParams("source=reminders"))).toBe(false);
@@ -121,7 +152,8 @@ test("detail routes show the parent crumb as a link", () => {
   expect(crumbs("/agents/code%20reviewer")).toEqual([{ label: "Agents", path: "/agents" }, { label: "code reviewer" }]);
   expect(crumbs("/settings/protection")).toEqual([{ label: "Settings" }]);
   expect(crumbs("/live")[0]).toEqual({ label: "Managers", path: "/managers" });
-  expect(crumbs("/")).toEqual([{ label: "Home" }]);
+  expect(crumbs("/")).toEqual([{ label: "Workspace" }]);
+  expect(crumbs("/managers/brain/proj")).toEqual([{ label: "Memory", path: "/memory" }, { label: "Brain" }]);
   expect(crumbs("/roles")).toEqual([{ label: "Agents", path: "/agents" }, { label: "Roles" }]);
   expect(crumbs("/memory/proj")).toEqual([{ label: "Memory", path: "/memory" }, { label: "Notes" }]);
   expect(crumbs("/nope")).toEqual([{ label: "Not found" }]);
@@ -130,18 +162,18 @@ test("detail routes show the parent crumb as a link", () => {
 test("sidebar links keep a non-default range, mark the active link, and use the grouped markup", () => {
   const html = renderToStaticMarkup(createElement(NavGroups, { path: "/sessions", range: "7d" }));
   expect(html).toContain('aria-label="Main"');
-  expect(html).toContain('href="#/projects?range=7d"');
-  expect(html).toMatch(/<a href="#\/sessions\?range=7d" aria-current="page"/);
+  expect(html).toContain('href="#/logs?range=7d"');
+  expect(html).toMatch(/<a href="#\/analytics\?range=7d" aria-current="page"/); // Sessions lights up its section, Usage
   expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   expect(html.match(/<h2/g)).toHaveLength(NAV_GROUPS.length);
   expect(html.match(/<ul aria-labelledby/g)).toHaveLength(NAV_GROUPS.length);
   // The default range stays out of the URL.
-  expect(renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }))).toContain('href="#/projects"');
+  expect(renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }))).toContain('href="#/logs"');
 });
 
 test("rail mode keeps labels for screen readers and turns headings sr-only", () => {
   const html = renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d", rail: true }));
-  expect(html).toContain('<span class="sr-only">Home</span>');
+  expect(html).toContain('<span class="sr-only">Workspace</span>');
   expect(html).toMatch(/<h2[^>]*class="sr-only"/);
 });
 

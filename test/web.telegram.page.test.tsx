@@ -25,9 +25,10 @@ const empty = (p: TgHistoryPage | null, over: { rows?: number; q?: string; error
   html(createElement(TgEmpty, { page: p, rows: over.rows ?? 0, q: over.q ?? "", error: over.error ?? null, onRetry: noop, onClear: noop }));
 
 describe("Telegram page: nav", () => {
-  test("sits in the System group right after Messages", () => {
-    const sys = NAV_GROUPS.find((g) => g.id === "system")!.items.map((i) => i.path);
-    expect(sys.indexOf("/telegram")).toBe(sys.indexOf("/messages") + 1);
+  test("is a tab of Inbox right after Messages and Contacts, hidden only when no owner is linked", () => {
+    const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
+    expect(inbox.tabs!.map((t) => t.path)).toEqual(["/messages", "/contacts", "/telegram"]);
+    expect(inbox.tabs![2]).toMatchObject({ hideWhenEmpty: "telegram" });
   });
 });
 

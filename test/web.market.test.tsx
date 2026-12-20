@@ -133,10 +133,11 @@ describe("Hire, update and fire previews", () => {
 });
 
 describe("Route and nav", () => {
-  test("Market sits under Team with its own nav entry and crumb", () => {
-    const work = NAV_GROUPS.find((g) => g.id === "team")!;
-    expect(work.items.some((i) => i.path === "/market" && i.label === "Market")).toBe(true);
-    expect(activeNav("/market")).toBe("/market");
+  test("Market is Team's Hire action (not a tab), lights up Team, and keeps its crumb", () => {
+    const team = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Team")!;
+    expect(team.action).toEqual({ label: "Hire", path: "/market" });
+    expect(team.tabs!.some((t) => t.path === "/market")).toBe(false);
+    expect(activeNav("/market")).toBe(team.path);
     expect(crumbs("/market")).toEqual([{ label: "Market" }]);
   });
   test("#/market renders the Market page, not the not-found note", () => {

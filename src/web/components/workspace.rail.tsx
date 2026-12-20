@@ -204,7 +204,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         </button>
         <TasksToggle onNavigate={onNavigate} />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
-        <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
+        <a href="#/managers" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>
       <ConfirmDialog open={ask !== null} destructive title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "Delete"} onCancel={() => setAsk(null)}
         onConfirm={() => { const a = ask; setAsk(null); if (a) (a.op === "delete" ? clean.del : clean.archive)(a.picks); }} />

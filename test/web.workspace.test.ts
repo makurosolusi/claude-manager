@@ -33,9 +33,10 @@ const composer = (over: Record<string, unknown> = {}) => renderToStaticMarkup(cr
 } as never));
 
 describe("workspace nav", () => {
-  test("Workspace sits right after Home and owns its path", () => {
-    expect(NAV_GROUPS[0]!.items[1]).toMatchObject({ path: "/workspace", label: "Workspace" });
+  test("Workspace is the first item and owns its path and the root", () => {
+    expect(NAV_GROUPS[0]!.items[0]).toMatchObject({ path: "/workspace", label: "Workspace" });
     expect(activeNav("/workspace")).toBe("/workspace");
+    expect(activeNav("/")).toBe("/workspace");
     expect(crumbs("/workspace")).toEqual([{ label: "Workspace" }]);
   });
 });
