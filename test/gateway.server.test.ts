@@ -3,6 +3,7 @@ import { entryEnv } from "../src/claude/connection.env.ts";
 import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
 import { routeEnv } from "../src/gateway/gateway.env.ts";
 import { gateway, resetGateway } from "../src/gateway/gateway.server.ts";
+import { MODELS_TIMEOUT_MS } from "../src/gateway/gateway.upstream.ts";
 
 // The local gateway against a fake OpenAI-type upstream (Bun.serve): security, translation, errors, fallback, abort.
 
@@ -15,14 +16,17 @@ afterEach(() => {
 
 interface Seen { path: string; auth: string; body: Record<string, unknown> }
 
-function world(handler: (body: Record<string, unknown>, req: Request) => Response | Promise<Response>, entry: Partial<ConnEntry> = {}) {
+const MODEL_LIST = () => Response.json({ object: "list", data: [{ id: "gpt-9" }, { id: "gpt-8" }, { id: "gpt-9-mini" }] });
+
+function world(handler: (body: Record<string, unknown>, req: Request) => Response | Promise<Response>, entry: Partial<ConnEntry> = {}, models: () => Response | Promise<Response> = MODEL_LIST) {
   const seen: Seen[] = [];
+  let modelCalls = 0;
   const up = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (req) => {
       const path = new URL(req.url).pathname;
-      if (path.endsWith("/models")) return Response.json({ object: "list", data: [{ id: "gpt-9" }, { id: "gpt-8" }, { id: "gpt-9-mini" }] });
+      if (path.endsWith("/models")) return (modelCalls++, models());
       const body = (await req.json()) as Record<string, unknown>;
       seen.push({ path, auth: req.headers.get("authorization") ?? "", body });
       return handler(body, req);
@@ -36,7 +40,7 @@ function world(handler: (body: Record<string, unknown>, req: Request) => Respons
   const g = gateway({ list: () => list });
   const call = (body: unknown, headers: Record<string, string> = {}, init: RequestInit = {}) =>
     fetch(`${g.url("o1")}/v1/messages?beta=true`, { method: "POST", headers: { authorization: `Bearer ${g.secret}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body), ...init });
-  return { g, seen, list, call };
+  return { g, seen, list, call, modelCalls: () => modelCalls };
 }
 
 const chat = (content: string, extra: Record<string, unknown> = {}) => Response.json({ choices: [{ message: { content, ...extra }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 3 } });
@@ -98,6 +102,24 @@ describe("translation end to end", () => {
     await w.call(ask({ model: "claude-haiku-4-5" }));
     expect(w.seen.map((s) => s.body.model)).toEqual(["gpt-8", "gpt-9-mini"]);
   });
+
+  test("a failed /models lookup passes the name through and is not repeated on the next request", async () => {
+    const w = world(() => chat("x"), { models: undefined }, () => new Response("no", { status: 500 }));
+    await w.call(ask({ model: "claude-sonnet-4-5" }));
+    const afterFirst = w.modelCalls();
+    await w.call(ask({ model: "claude-sonnet-4-5" }));
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(w.modelCalls()).toBe(afterFirst);
+    expect(w.seen.map((s) => s.body.model)).toEqual(["claude-sonnet-4-5", "claude-sonnet-4-5"]);
+  });
+
+  test("a hanging /models lookup gives up after MODELS_TIMEOUT_MS and the request still goes through", async () => {
+    const w = world(() => chat("x"), { models: undefined }, () => new Promise<Response>(() => undefined));
+    const started = Date.now();
+    expect((await w.call(ask({ model: "claude-sonnet-4-5" }))).status).toBe(200);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(MODELS_TIMEOUT_MS - 100);
+    expect(w.seen.map((s) => s.body.model)).toEqual(["claude-sonnet-4-5"]);
+  }, MODELS_TIMEOUT_MS * 3);
 
   test("a tool call with a renamed tool comes back under its original name; an image becomes image_url", async () => {
     const long = `mcp__server__${"x".repeat(70)}`;
@@ -171,6 +193,39 @@ describe("upstream call", () => {
     expect((await w.call(ask())).status).toBe(200);
     expect((await w.call(ask())).status).toBe(200);
     expect(w.seen.map((s) => ["max_completion_tokens" in s.body, s.body.max_tokens])).toEqual([[true, undefined], [false, 100], [false, 100]]);
+  });
+
+  test("a 400 rejecting the max_completion_tokens value (too large) is answered as is, without a retry", async () => {
+    const w = world(() => Response.json({ error: { message: "max_completion_tokens is too large: 100 > 50" } }, { status: 400 }));
+    const r = await w.call(ask());
+    expect(r.status).toBe(400);
+    expect(await r.json()).toMatchObject({ error: { type: "invalid_request_error" } });
+    expect(w.seen.length).toBe(1);
+  });
+
+  test("the legacy choice is remembered per token: a replaced token tries max_completion_tokens again", async () => {
+    const w = world((body) => ("max_completion_tokens" in body ? Response.json({ error: { message: "Unknown parameter: max_completion_tokens" } }, { status: 400 }) : chat("ok")));
+    await w.call(ask());
+    w.list.entries[0]!.token = "sk-openai-real-key-3333";
+    await w.call(ask());
+    expect(w.seen.map((s) => "max_completion_tokens" in s.body)).toEqual([true, false, true, false]);
+  });
+
+  test("an upstream redirect is never followed: the key stays with the base URL and the answer is 502", async () => {
+    const elsewhere: string[] = [];
+    const other = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (elsewhere.push(req.headers.get("authorization") ?? ""), chat("x")) });
+    stops.push(() => other.stop(true));
+    const w = world(() => new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${other.port}/v1/chat/completions` } }));
+    const r = await w.call(ask());
+    expect(r.status).toBe(502);
+    expect(elsewhere).toEqual([]);
+  });
+
+  test("a 2xx that is not JSON says so", async () => {
+    const w = world(() => new Response("<html>login</html>", { status: 200 }));
+    const r = await w.call(ask());
+    expect(r.status).toBe(502);
+    expect(((await r.json()) as { error: { message: string } }).error.message).toContain("not JSON");
   });
 
   test("a replaced token is used on the next request", async () => {
