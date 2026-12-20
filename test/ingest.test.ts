@@ -72,6 +72,19 @@ describe("pricing", () => {
     expect(ratesFor(DEFAULT_PRICING, "claude-opus-4-6[1m]")).toBe(DEFAULT_PRICING["claude-opus-4-6"]);
     expect(ratesFor(DEFAULT_PRICING, "claude-opus-9-9")).toBeUndefined();
   });
+
+  test("provider models a connection served get a family estimate; an exact table entry overrides it", () => {
+    const mini = ratesFor(DEFAULT_PRICING, "gpt-5.4-mini-2026-03-17")!;
+    expect([mini.inputTokens, mini.outputTokens, mini.promptCacheReadTokens]).toEqual([0.25, 2, 0.025]);
+    expect(requestCost(u({ input: 1e6, output: 1e6 }), ratesFor(DEFAULT_PRICING, "gpt-6.2-sol"))).toBeCloseTo(11.25, 10);
+    expect(ratesFor(DEFAULT_PRICING, "deepseek/deepseek-chat")?.outputTokens).toBe(0.42);
+    expect(ratesFor(DEFAULT_PRICING, "glm-4.5-air")?.inputTokens).toBe(0.2);
+    expect(ratesFor(DEFAULT_PRICING, "glm-4.7")?.inputTokens).toBe(0.6);
+    expect(ratesFor(DEFAULT_PRICING, "kimi-k2-turbo")?.inputTokens).toBe(0.6);
+    expect(ratesFor(DEFAULT_PRICING, "mystery-model")).toBeUndefined();
+    const own = { ...DEFAULT_PRICING["claude-haiku-4-5"]!, inputTokens: 9 };
+    expect(ratesFor({ ...DEFAULT_PRICING, "gpt-5.4-mini": own }, "gpt-5.4-mini")).toBe(own);
+  });
 });
 
 describe("sync", () => {

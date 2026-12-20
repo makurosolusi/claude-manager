@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readList } from "../claude/connection.store.ts";
 import type { ConnEntry, ConnList } from "../claude/connections.types.ts";
 import type { AnthropicErrorType } from "./gateway.types.ts";
+import { countTokens, listModels } from "./gateway.local.ts";
 import { passthrough } from "./gateway.passthrough.ts";
 import { forward, newMemory } from "./gateway.upstream.ts";
 
@@ -12,7 +13,7 @@ import { forward, newMemory } from "./gateway.upstream.ts";
 
 const LOOPBACK = "127.0.0.1";
 const SECRET_BYTES = 32;
-const ROUTE = /^\/c\/([^/]+)\/v1\/messages(\/count_tokens)?$/;
+const ROUTE = /^\/c\/([^/]+)\/v1\/(messages|messages\/count_tokens|models)$/;
 
 export interface GatewayDeps { list?: () => ConnList; fetch?: typeof fetch }
 export interface Gateway {
@@ -62,11 +63,12 @@ function start(deps: GatewayDeps): Gateway {
       if (req.method === "HEAD" && path === "/api/hello") return new Response(null, { status: 200 });
       if (!sameSecret(presented(req), secretBuf)) return err(401, "authentication_error", "Missing or wrong local gateway token");
       const m = ROUTE.exec(path);
-      if (!m || req.method !== "POST") return err(404, "not_found_error", "Not found");
+      const isModels = m?.[2] === "models";
+      if (!m || req.method !== (isModels ? "GET" : "POST")) return err(404, "not_found_error", "Not found");
       const entry = list().entries.find((e) => e.id === decodeURIComponent(m[1]!));
       if (!entry || !routed(entry) || !entry.baseUrl || !entry.token) return err(404, "not_found_error", "No routed connection with this id");
-      if (mapsModels(entry)) return passthrough(entry, req, `/v1/messages${m[2] ?? ""}`, f);
-      if (m[2]) return err(404, "not_found_error", "Token counting is not supported by this connection");
+      if (isModels) return Response.json(await listModels(entry, { fetch: f, signal: req.signal, mem }));
+      if (mapsModels(entry)) return passthrough(entry, req, `/v1/${m[2]}`, f);
       let body: unknown;
       try {
         body = await req.json();
@@ -74,6 +76,7 @@ function start(deps: GatewayDeps): Gateway {
         return err(400, "invalid_request_error", "Request body is not JSON");
       }
       if (!body || typeof body !== "object" || Array.isArray(body)) return err(400, "invalid_request_error", "Request body is not an object");
+      if (m[2] === "messages/count_tokens") return Response.json(countTokens(body as Parameters<typeof countTokens>[0]));
       return forward(entry, body as Parameters<typeof forward>[1], { fetch: f, signal: req.signal, mem });
     },
   });

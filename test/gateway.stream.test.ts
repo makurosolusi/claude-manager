@@ -148,4 +148,37 @@ describe("translateStream", () => {
   });
 });
 
+// Real gpt-5.4-mini streams from an OpenAI-type proxy (ids, timestamps and host scrubbed).
+describe("translateStream on recorded provider output", () => {
+  const input = (evs: Ev[], i: number) =>
+    JSON.parse(evs.filter((e) => e.event === "content_block_delta" && e.data.index === i).map((e) => (e.data.delta as { partial_json: string }).partial_json).join(""));
+  const final = (evs: Ev[]) => evs.find((e) => e.event === "message_delta")!.data;
+
+  test("text reply", async () => {
+    const evs = await run(fixture("recorded-text.sse"));
+    const text = evs.filter((e) => e.event === "content_block_delta").map((e) => (e.data.delta as { text: string }).text);
+    expect(text.join("")).toBe("Hello, world");
+    expect(final(evs)).toMatchObject({ delta: { stop_reason: "end_turn" }, usage: { input_tokens: 13, output_tokens: 6 } });
+    expect(evs.at(-1)!.event).toBe("message_stop");
+  });
+
+  test("one tool call", async () => {
+    const evs = await run(fixture("recorded-tool-call.sse"));
+    const starts = evs.filter((e) => e.event === "content_block_start").map((e) => e.data.content_block);
+    expect(starts).toEqual([{ type: "tool_use", id: "call_rec002", name: "get_weather", input: {} }]);
+    expect(input(evs, 0)).toEqual({ city: "Paris" });
+    expect(final(evs)).toMatchObject({ delta: { stop_reason: "tool_use" }, usage: { input_tokens: 134, output_tokens: 17 } });
+  });
+
+  test("parallel tool calls: one block each, in order, each closed before the next", async () => {
+    const evs = await run(fixture("recorded-tools-parallel.sse"));
+    const starts = evs.filter((e) => e.event === "content_block_start").map((e) => e.data.content_block as { id: string; name: string });
+    expect(starts.map((s) => [s.id, s.name])).toEqual([["call_rec002", "get_weather"], ["call_rec003", "get_weather"]]);
+    expect([input(evs, 0), input(evs, 1)]).toEqual([{ city: "Paris" }, { city: "Tokyo" }]);
+    const order = evs.filter((e) => e.event.startsWith("content_block_") && e.event !== "content_block_delta").map((e) => `${e.event}:${e.data.index}`);
+    expect(order).toEqual(["content_block_start:0", "content_block_stop:0", "content_block_start:1", "content_block_stop:1"]);
+    expect(final(evs)).toMatchObject({ delta: { stop_reason: "tool_use" }, usage: { input_tokens: 141, output_tokens: 47 } });
+  });
+});
+
 const fixtureText = await Bun.file(`${FIXTURES}/text.sse`).text();

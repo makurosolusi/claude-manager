@@ -71,10 +71,12 @@ describe("security", () => {
     expect(w.seen.length).toBe(1);
   });
 
-  test("count_tokens, an unknown entry and an Anthropic-type entry answer 404 not_found_error", async () => {
+  test("an unknown entry, a GET on messages and an Anthropic-type entry answer 404 not_found_error", async () => {
     const w = world(() => chat("x"));
     const post = (path: string) => fetch(`http://127.0.0.1:${w.g.port}${path}`, { method: "POST", headers: { authorization: `Bearer ${w.g.secret}` }, body: "{}" });
-    for (const p of ["/c/o1/v1/messages/count_tokens", "/c/nope/v1/messages", "/other"]) {
+    const get = await fetch(`${w.g.url("o1")}/v1/messages`, { headers: { authorization: `Bearer ${w.g.secret}` } });
+    expect(get.status).toBe(404);
+    for (const p of ["/c/o1/v1/models", "/c/nope/v1/messages", "/other"]) {
       const r = await post(p);
       expect([p, r.status, ((await r.json()) as { error: { type: string } }).error.type]).toEqual([p, 404, "not_found_error"]);
     }
@@ -85,13 +87,54 @@ describe("security", () => {
   });
 });
 
+describe("local endpoints", () => {
+  const get = (w: ReturnType<typeof world>, path: string) => fetch(`${w.g.url("o1")}${path}`, { headers: { authorization: `Bearer ${w.g.secret}` } });
+
+  test("count_tokens: a chars/4 estimate in Anthropic's shape; the upstream is never called", async () => {
+    const w = world(() => chat("x"));
+    const body = { model: "claude-opus-5-5", system: "s".repeat(40), messages: [{ role: "user", content: "m".repeat(80) }], tools: [{ name: "t", input_schema: { type: "object" } }] };
+    const r = await fetch(`${w.g.url("o1")}/v1/messages/count_tokens`, { method: "POST", headers: { authorization: `Bearer ${w.g.secret}` }, body: JSON.stringify(body) });
+    expect(r.status).toBe(200);
+    // 40 system + role(4+4) + content(7+80) + tool name(4+1) + input_schema(12) = 152 chars -> 38 tokens
+    expect(await r.json()).toEqual({ input_tokens: 38 });
+    expect(w.seen).toEqual([]);
+  });
+
+  test("count_tokens counts an image as a fixed attachment, not its base64 length", async () => {
+    const w = world(() => chat("x"));
+    const img = { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(100_000) } };
+    const r = await fetch(`${w.g.url("o1")}/v1/messages/count_tokens`, { method: "POST", headers: { authorization: `Bearer ${w.g.secret}` }, body: JSON.stringify({ messages: [{ role: "user", content: [img] }] }) });
+    expect(((await r.json()) as { input_tokens: number }).input_tokens).toBeLessThan(2000);
+  });
+
+  test("GET /v1/models: tier models first, then the provider's list, all with the claude-via- prefix Claude Code keeps", async () => {
+    const w = world(() => chat("x"), { models: { opus: "gpt-9", haiku: "gpt-9-mini" } });
+    const r = await get(w, "/v1/models?limit=1000");
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as { data: { type: string; id: string; display_name: string; description: string }[]; has_more: boolean; first_id: string };
+    expect(b.data.map((d) => d.id)).toEqual(["claude-via-gpt-9", "claude-via-gpt-9-mini", "claude-via-gpt-8"]);
+    expect(b.data[0]).toMatchObject({ type: "model", display_name: "gpt-9", description: "Heavy model of Proxy" });
+    expect(b.data[2]!.description).toBe("Served by Proxy");
+    expect(b).toMatchObject({ has_more: false, first_id: "claude-via-gpt-9" });
+  });
+
+  test("GET /v1/models: a failing provider list still answers the tier map; an Anthropic-type entry lists its map only", async () => {
+    const w = world(() => chat("x"), {}, () => new Response("no", { status: 500 }));
+    const ids = async () => ((await (await get(w, "/v1/models")).json()) as { data: { id: string }[] }).data.map((d) => d.id);
+    expect(await ids()).toEqual(["claude-via-big-model", "claude-via-mid-model", "claude-via-small-model"]);
+    w.list.entries[0]!.api = "anthropic";
+    w.list.entries[0]!.models = { sonnet: "glm-4.7" };
+    expect(await ids()).toEqual(["claude-via-glm-4.7"]);
+  });
+});
+
 describe("translation end to end", () => {
-  test("non-stream text: real key upstream, the tier model mapped, the Claude name answered", async () => {
+  test("non-stream text: real key upstream, the tier model mapped and named in the answer (so cost is priced on it)", async () => {
     const w = world(() => chat("hello there"));
     const r = await w.call(ask());
     expect(r.status).toBe(200);
     const m = (await r.json()) as Record<string, unknown>;
-    expect(m).toMatchObject({ type: "message", model: "claude-opus-5-5", content: [{ type: "text", text: "hello there" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 3 } });
+    expect(m).toMatchObject({ type: "message", model: "big-model", content: [{ type: "text", text: "hello there" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 3 } });
     expect(w.seen[0]).toMatchObject({ path: "/v1/chat/completions", auth: `Bearer ${TOKEN}`, body: { model: "big-model", max_completion_tokens: 100 } });
     await w.call(ask({ model: "claude-haiku-4-5" }));
     expect(w.seen[1]!.body.model).toBe("small-model");
@@ -102,6 +145,13 @@ describe("translation end to end", () => {
     await w.call(ask({ model: "claude-sonnet-4-5" }));
     await w.call(ask({ model: "claude-haiku-4-5" }));
     expect(w.seen.map((s) => s.body.model)).toEqual(["gpt-8", "gpt-9-mini"]);
+  });
+
+  test("a claude-via- name from /v1/models reaches exactly that provider model", async () => {
+    const w = world(() => chat("x"));
+    const r = await w.call(ask({ model: "claude-via-gpt-9-mini" }));
+    expect(((await r.json()) as { model: string }).model).toBe("gpt-9-mini");
+    expect(w.seen[0]!.body.model).toBe("gpt-9-mini");
   });
 
   test("a failed /models lookup passes the name through and is not repeated on the next request", async () => {

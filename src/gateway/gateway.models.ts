@@ -11,8 +11,15 @@ export function tierOf(model: string): Tier {
   return "sonnet";
 }
 
-/** The provider model for a requested Claude model; unmapped tiers pass the request through. */
+/**
+ * Prefix of the ids the gateway's `/v1/models` lists: Claude Code's model discovery keeps only ids that contain
+ * "claude", so a provider model "gpt-5.5" is offered as "claude-via-gpt-5.5" and requested by that name.
+ */
+export const VIA_PREFIX = "claude-via-";
+
+/** The provider model for a requested Claude model: a `VIA_PREFIX` name as named, else by tier; unmapped tiers pass the request through. */
 export function mapModel(requested: string, map: TierModels | undefined): string {
+  if (requested.startsWith(VIA_PREFIX) && requested.length > VIA_PREFIX.length) return requested.slice(VIA_PREFIX.length);
   return map?.[tierOf(requested)] || requested;
 }
 

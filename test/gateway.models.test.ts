@@ -40,6 +40,8 @@ test("tierOf and mapModel", () => {
   expect(mapModel("claude-opus-5", map)).toBe("o");
   expect(mapModel("claude-sonnet-5", map)).toBe("claude-sonnet-5");
   expect(mapModel("claude-sonnet-5", undefined)).toBe("claude-sonnet-5");
+  expect(mapModel("claude-via-gpt-5.5-opus", map)).toBe("gpt-5.5-opus");
+  expect(mapModel("claude-via-", map)).toBe("claude-via-");
 });
 
 test("model lists: the OpenAI shape needs object list; the Anthropic one takes {data: [{id}]} at {root}/v1/models", async () => {

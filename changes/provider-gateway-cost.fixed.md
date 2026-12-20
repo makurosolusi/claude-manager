@@ -1,0 +1,1 @@
+**Chats on an OpenAI-type connection (GPT, DeepSeek, GLM, Kimi) are now priced at that provider's rates, not Claude's.** Costs use built-in estimates per model family; put exact rates for a model in `~/.claude-manager/pricing.json` to override. [Open Connections](#/settings/claude)
