@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronRight, Circle, CircleAlert, CircleCheck, CirclePause, LoaderCircle, ScanSearch, type LucideIcon } from "lucide-react";
+import { ChevronRight, Circle, CircleAlert, CircleCheck, CirclePause, LoaderCircle, ScanSearch, X, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -7,7 +7,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
-import { JOURNEY_TONE, JOURNEY_WORD, orderJourneys, progressPct, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
+import { isDismissed, JOURNEY_TONE, JOURNEY_WORD, orderJourneys, readDismissed, saveDismissed, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 /** Icon and tone per step state; the word beside it carries the meaning, the colour only backs it up. */
@@ -27,13 +27,14 @@ const MAX_H = "max-h-[30vh] sm:max-h-[45vh]";
 const END_SLACK_PX = 2;
 
 /**
- * The owner's request as a journey, above the chat: title, steps done / now / next, a progress bar, the measured time left
- * and what waits on him. Open by default; the head folds it to one line. Text is masked in privacy mode (the host does not).
- * Nothing to show, nothing drawn.
+ * The owner's live request as a journey, above the chat: one slim line (title, state word, "2 of 5 done") that opens to the steps,
+ * the measured time left and what waits on him. Closed by default; × hides it for this chat until a new request starts there
+ * (`chatId`). Text is masked in privacy mode (the host does not). Nothing live, nothing drawn.
  */
-export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true }: { journeys: readonly Journey[] | undefined; hidePaths: boolean | undefined; onAnswer?: () => void; defaultOpen?: boolean }) {
+export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen = false }: { journeys: readonly Journey[] | undefined; hidePaths: boolean | undefined; onAnswer?: () => void; chatId?: string; defaultOpen?: boolean }) {
   const list = orderJourneys(journeys);
   const [open, setOpen] = useState(defaultOpen);
+  const [dismissedAt, setDismissedAt] = useState(() => (chatId ? readDismissed(chatId) : 0));
   const [pick, setPick] = useState(0);
   const [allEvents, setAllEvents] = useState(false);
   const bodyId = useId();
@@ -43,25 +44,35 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, defaultOpen = true 
   const j = list[Math.min(pick, list.length - 1)];
   const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
   useEffect(checkMore, [open, j, allEvents]);
-  if (!j) return null;
+  if (!j || isDismissed(list, dismissedAt)) return null;
   const mask = (t: string) => taskText(t, hidePaths);
-  const pct = progressPct(j.done, j.total);
   const eta = timeText(j);
   const tone = JOURNEY_TONE[j.state];
   const waiting = j.waiting.length > 0;
   const others = list.filter((x) => x !== j);
+  const dismiss = () => {
+    if (!chatId) return;
+    const newest = Math.max(...list.map((x) => x.requestId));
+    saveDismissed(chatId, newest);
+    setDismissedAt(newest);
+  };
   return (
-    <section aria-label="Your request" className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card/90 shadow-xs backdrop-blur", open && MAX_H)}>
-      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}
-        className={cn("flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-surface-hover", FOCUS, "focus-visible:-outline-offset-2")}>
-        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-        <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{mask(j.title)}</span>
-        <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : JOURNEY_WORD[j.state]}</ToneBadge>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
-      </button>
-      <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.done} aria-valuetext={stepsText(j)} className="h-1 w-full bg-muted">
-        <div style={{ width: `${pct}%` }} className={cn("h-full rounded-r-full motion-safe:transition-[width] motion-safe:duration-500", TONE_CLASSES[tone].dot)} />
+    <section aria-label="Your request" className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open && MAX_H)}>
+      <div className="flex min-w-0 items-center">
+        <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}
+          className={cn("flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 text-left hover:bg-surface-hover max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
+          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+          <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
+          <span className="min-w-0 flex-1 truncate text-sm">{mask(j.title)}</span>
+          <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : JOURNEY_WORD[j.state]}</ToneBadge>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
+        </button>
+        {chatId && (
+          <button type="button" aria-label="Hide for this chat" title="Hide for this chat (back when a new request starts)" onClick={dismiss}
+            className={cn("inline-flex size-9 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11", FOCUS, "focus-visible:-outline-offset-2")}>
+            <X aria-hidden className="size-4" />
+          </button>
+        )}
       </div>
       <div ref={body} id={bodyId} hidden={!open} aria-live="polite" onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 px-3 py-3">

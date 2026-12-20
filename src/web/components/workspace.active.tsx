@@ -193,7 +193,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
-      {!empty && !startup && board.board?.journeys?.length ? <div className={`${CHAT_COLUMN} pt-2`}><JourneyCard journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={focusComposer} /></div> : null}
+      {!empty && !startup && board.board?.journeys?.length ? <div className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={focusComposer} /></div> : null}
       <PathContext.Provider value={{ root: root?.id, onOpenFile }}>
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
