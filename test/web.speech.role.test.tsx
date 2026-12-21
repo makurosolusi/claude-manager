@@ -50,7 +50,7 @@ describe("Listening and Speaking", () => {
     expect(html).toContain("Using Groq · Whisper Large v3 Turbo · $0.04 per hour of audio · min 10 s");
     expect(html).toContain("If it fails: OpenRouter.");
     const choices = [...html.matchAll(/<label class="([^"]*)"><input type="radio" class="sr-only"[^>]*\/>([^<]+)<\/label>/g)];
-    expect(choices.map((c) => c[2])).toEqual(["Automatic", "OpenRouter", "Groq", "Custom"]);
+    expect(choices.map((c) => c[2])).toEqual(["Automatic", "Groq", "OpenRouter", "Custom"]); // the Providers cards' order
     for (const c of choices) expect(c[1]).toContain("min-h-11");
     expect(html).toContain("grid grid-cols-2");
     expect(html).toContain("Automatic picks the cheapest model that understands Indonesian from the providers you connected, and switches when one fails.");
@@ -68,7 +68,7 @@ describe("Listening and Speaking", () => {
 
   test("a provider without a key still lists its models, but Use and Try stay off and Add key leads to its card", () => {
     const html = render("listen", LISTEN);
-    expect(html).toContain("Add a OpenRouter key in Providers to use these models.");
+    expect(html).toContain("Add an OpenRouter key in Providers to use these models.");
     expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Try Whisper 1"/);
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Try Whisper Large v3 Turbo"/);
     expect(html).toContain("Set Custom&#x27;s address in Providers to list its models.");
@@ -80,8 +80,10 @@ describe("Listening and Speaking", () => {
     expect(html).toContain("Speaks Indonesian");
     expect(html).toContain("Free variant, limited");
     expect(html).not.toContain("Orpheus English");
-    expect(html).toContain("Show models for all languages (1)");
-    expect(html).toContain("Only Indonesian");
+    expect(html).toContain("1 speaking model from Groq, 0 in Indonesian");
+    expect(html).toContain("Show all 1"); // one control: no separate "Only Indonesian" box
+    expect(html).not.toContain("Only Indonesian");
+    expect(html).toContain("$15 per 1M characters · ≈ $0.81 per hour of speech"); // 15 characters a second
     expect(html).toContain("This server lists no speaking models. Type the model name:");
     expect(html).toContain("Nothing can speak yet. Add a key in Providers.");
     expect(html).toContain("Halo, ini suara manajermu. Tugasmu sudah selesai dan siap dicek.");
@@ -106,7 +108,9 @@ describe("Listening and Speaking", () => {
     expect(failed).toContain("Couldn&#x27;t get the models: GET failed (500).");
     expect(failed).toContain(">Try again</button>");
     const lists = render("listen", { ...LISTEN, providers: [{ id: "openrouter", state: "failed", fetchedAt: null, why: "timeout" }, { ...ok("groq"), state: "stale" }] });
-    expect(lists).toContain("Couldn&#x27;t get OpenRouter&#x27;s models: timeout.");
+    expect(lists).toContain("Couldn&#x27;t get OpenRouter&#x27;s models right now.");
+    expect(lists).not.toContain("timeout");
+    expect(lists.indexOf("from Groq")).toBeLessThan(lists.indexOf("Couldn&#x27;t get OpenRouter")); // a failed list goes last
     expect(lists).toContain("Showing the list from 1 h ago; Groq isn&#x27;t answering.");
     const only = render("listen", LISTEN, { view: { ...VIEW, choice: { ...VIEW.choice!, listen: { primary: "groq", models: {}, voices: {} } } } });
     expect(only).not.toContain("Whisper 1");

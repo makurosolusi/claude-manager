@@ -119,6 +119,47 @@ export function priceWords(p: ModelPrice | null): string {
   return `${dollars(p.usd)} per 1M audio tokens`;
 }
 
+/** Speaking estimates assume this average speaking rate, in characters per second of speech. */
+export const CHARS_PER_SECOND = 15;
+const CHARS_PER_HOUR = CHARS_PER_SECOND * 3600;
+/** A price per 1M characters or audio tokens at or above this is likely in the wrong unit: shown as "Check price", ranked last. */
+export const SUSPECT_USD_PER_M = 100;
+
+/** True when a per-1M price looks implausible for speech. */
+export const checkPrice = (p: ModelPrice | null): boolean => !!p && p.unit !== "audio-hour" && p.usd >= SUSPECT_USD_PER_M;
+
+/** Estimated dollars per hour of audio (listening) or speech (speaking); null for a token price, no price or a price to check. */
+export function hourUsd(p: ModelPrice | null): number | null {
+  if (!p || checkPrice(p)) return null;
+  if (p.unit === "audio-hour") return p.usd;
+  return p.unit === "mchar" ? (p.usd * CHARS_PER_HOUR) / 1_000_000 : null;
+}
+
+/** One plain estimate beside the raw price, to compare models: "≈ $0.81 per hour of speech"; "" when the raw price already is one. */
+export function estimateWords(p: ModelPrice | null, role: SpeechRole): string {
+  if (!p || p.usd === 0 || checkPrice(p) || p.unit === "audio-hour") return "";
+  if (p.unit === "mtoken-audio") return "Price per audio token";
+  return `≈ ${dollars(hourUsd(p)!)} per hour of ${role === "speak" ? "speech" : "audio"}`;
+}
+
+const isFreeVariant = (id: string) => id.endsWith(":free");
+/** 0 a comparable price, 1 a token price, no price or a limited free variant, 2 a price to check. */
+const priceClass = (m: SpeechModel) => (checkPrice(m.price) ? 2 : hourUsd(m.price) === null || isFreeVariant(m.id) ? 1 : 0);
+
+/** Models best first: those that `fit` the language, then comparable prices cheapest first, then the rest, then prices to check. */
+export function rankModels(models: readonly SpeechModel[], fit: (m: SpeechModel) => boolean): SpeechModel[] {
+  return [...models].sort((a, b) => Number(fit(b)) - Number(fit(a)) || priceClass(a) - priceClass(b)
+    || (hourUsd(a.price) ?? 0) - (hourUsd(b.price) ?? 0) || a.name.localeCompare(b.name));
+}
+
+/** The one model to start with when nothing is recommended yet (no key): the cheapest known price that fits the language. */
+export function suggestModel(models: readonly SpeechModel[], fit: (m: SpeechModel) => boolean): SpeechModel | null {
+  return rankModels(models.filter((m) => fit(m) && priceClass(m) === 0), fit)[0] ?? null;
+}
+
+/** "a" or "an" before a word, by its first letter: "an OpenRouter key", "a Groq key". */
+export const article = (word: string): string => (/^[aeiou]/i.test(word) ? "an" : "a");
+
 /** What one call cost: "$0.0001", "≈ $0.0010" when computed here, "free tier", or "cost not reported". */
 export function costWords(usd: number | null | undefined, o: { approx?: boolean; freeTier?: boolean } = {}): string {
   if (usd === null || usd === undefined) return o.freeTier ? "free tier" : "cost not reported";

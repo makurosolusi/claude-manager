@@ -12,8 +12,9 @@ import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechP
 
 const ROLES: readonly SpeechRole[] = ["listen", "speak"];
 
-function statusOf(id: SpeechProviderId, print: string | null, all: readonly UsageRow[], now: number): { status: ProviderStatus; until: string | null } {
-  if (print === null) return { status: "needs-key", until: null };
+/** `open`: the provider needs no key (Custom with "No key needed" on), so a missing key is not "needs-key". */
+function statusOf(id: SpeechProviderId, print: string | null, open: boolean, all: readonly UsageRow[], now: number): { status: ProviderStatus; until: string | null } {
+  if (print === null && !open) return { status: "needs-key", until: null };
   const rows = all.filter((r) => !r.try); // a Settings try says nothing about health
   const newest = ROLES.map((r) => lastRow(rows, id, r)).filter((r) => r !== undefined).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   if (!newest || newest.ok) return { status: "ready", until: null };
@@ -53,6 +54,7 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
   });
   const thisMonth = monthRows(rows, now);
   const month = summariseUsage(thisMonth);
+  const open = customOpen(c);
   const providers: ProviderView[] = SPEECH_PROVIDER_IDS.map((id) => {
     const p = SPEECH_PROVIDERS[id];
     const print = keyPrint(id);
@@ -63,7 +65,7 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
       lastOkAt: s.lastOkAt, lastFail: s.lastFail, p50Ms: s.p50Ms, calls7d: s.calls, okRate7d: s.calls ? s.ok / s.calls : null,
       month: { usd: m?.usd ?? 0, listenSec: m?.listen.seconds ?? 0, speakChars: m?.speak.chars ?? 0, unpriced: m?.unpriced ?? 0 },
     };
-    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, print, rows, now), health, free: p.free === true };
+    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, print, id === "server" && open, rows, now), health, free: p.free === true };
   });
   const voice = voiceSettings(c);
   const ready = (role: SpeechRole) => providers.some((v) => v[role] !== null && v.keySaved && v.status !== "refused");
@@ -71,7 +73,7 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
     providers, listenReady: ready("listen"), speakReady: ready("speak"),
     auto: order.auto, saved: savedOrder(c), last: { listen: lastUse(rows, "listen"), speak: lastUse(rows, "speak") }, monthUsd: month.totalUsd,
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
-    custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open: customOpen(c) },
+    custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open },
     monthByRole: byRole(thisMonth),
   };
 }

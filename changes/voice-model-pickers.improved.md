@@ -1,0 +1,1 @@
+Listening and Speaking now show a suggested model first, a few of each provider's best-ranked models with an hourly cost estimate, and the rest behind "Show all"; Custom with "No key needed" no longer says it needs a key, in [Open Voice settings](#/settings/voice).

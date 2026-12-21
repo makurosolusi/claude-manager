@@ -9,7 +9,10 @@ import { focusSpot } from "@/components/voice.abilities.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd } from "@/lib/format.ts";
 import { speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
-import { langName, langWords, priceWords, useModels, type ChoiceBody, type ModelsAnswer, type SpeechModel } from "@/lib/speech.models.client.ts";
+import { inOrder } from "@/components/speech.providers.tsx";
+import {
+  article, checkPrice, estimateWords, langName, langWords, priceWords, rankModels, suggestModel, useModels, type ChoiceBody, type ModelsAnswer, type SpeechModel,
+} from "@/lib/speech.models.client.ts";
 import { agoText } from "@/lib/voice.client.ts";
 
 // Settings › Voice › Listening and Speaking: what is used now and what takes over, the provider to choose with, each
@@ -24,6 +27,8 @@ const WORDS = {
 const GROQ_PRICE_SOURCE = "Prices from Groq's price list (Dec 2026).";
 const AUTO = "auto";
 const TAP = "max-sm:min-h-11";
+/** Models a provider shows before "Show all n". */
+const TOP_MODELS = 3;
 const keyOf = (id: SpeechProviderId, model: string) => `${id}|${model}`;
 
 /** True when a model serves `lang`: any language, the language listed, or (speaking) a voice in it. */
@@ -87,10 +92,19 @@ function ProviderPick({ role, primary, providers, disabled, onPick }: { role: Sp
 }
 
 interface Group { p: ProviderView; usable: boolean; list: ModelsAnswer["providers"][number] | undefined; models: SpeechModel[] }
+type Ref = { id: SpeechProviderId; model: string } | null;
+const is = (r: Ref, m: SpeechModel) => !!r && r.id === m.provider && r.model === m.id;
 
-/** One provider's models: its list state, the language filter, a row per model with price, languages, tags and Try. */
-function ModelGroup({ g, a, role, view, now, write, focusKey, onUse, onTry, onRefresh }: {
-  g: Group; a: ModelsAnswer; role: SpeechRole; view: SpeechView; now: number; write: boolean; focusKey: string | null;
+/** A provider whose model list failed, in plain words: a refusal (401/403) points at the address or key. */
+export function failWords(p: Pick<ProviderView, "id" | "name">, why: string | undefined): string {
+  const who = p.id === "server" ? "Custom server" : p.name;
+  if (/\b40[13]\b/.test(why ?? "")) return `${who} didn't accept the request — check its ${p.id === "server" ? "address or key" : "key"} in Providers.`;
+  return `Couldn't get ${who}'s models right now.`;
+}
+
+/** One provider's models, best first: the top few (the chosen and suggested pinned), the rest behind Show all; price, languages, tags and Try. */
+function ModelGroup({ g, a, role, view, now, write, focusKey, suggested, onUse, onTry, onRefresh }: {
+  g: Group; a: ModelsAnswer; role: SpeechRole; view: SpeechView; now: number; write: boolean; focusKey: string | null; suggested: Ref;
   onUse: (id: SpeechProviderId, model: string) => void; onTry: (m: SpeechModel) => void; onRefresh: () => void;
 }) {
   const name = useId();
@@ -98,30 +112,28 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, onUse, onTry, onRe
   const [typed, setTyped] = useState("");
   const { p, list } = g;
   const lang = a.lang;
-  const fitting = g.models.filter((m) => fitsLang(m, lang));
-  const shown = all || !lang ? g.models : fitting;
+  const fit = (m: SpeechModel) => fitsLang(m, lang);
   const chosen = chosenModel(a, view, p.id);
-  const is = (r: { id: SpeechProviderId; model: string } | null, m: SpeechModel) => !!r && r.id === m.provider && r.model === m.id;
+  const pinned = (m: SpeechModel) => m.id === chosen || is(a.recommended, m) || is(suggested, m);
+  const ranked = rankModels(g.models, fit);
+  const ordered = [...ranked.filter(pinned), ...ranked.filter((m) => !pinned(m))];
+  const fitting = ordered.filter((m) => fit(m) || pinned(m));
+  const top = fitting.slice(0, TOP_MODELS);
+  const shown = all ? ordered : top;
+  const inLang = g.models.filter(fit).length;
   const state = list?.state;
   const source = p.id === "groq" ? GROQ_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-foreground">{g.models.length ? `${shown.length} ${WORDS[role].list} model${shown.length === 1 ? "" : "s"} from ${p.name}` : p.name}</span>
-        <span className="flex flex-wrap items-center gap-2">
-          {lang && fitting.length !== g.models.length && (
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-8">
-              <input type="checkbox" checked={!all} onChange={() => setAll(!all)} />Only {langName(lang)}
-            </label>
-          )}
-          <Button type="button" variant="ghost" size="sm" className={TAP} aria-label={`Refresh ${p.name}'s models`} onClick={onRefresh}><RefreshCw aria-hidden />Refresh</Button>
-        </span>
+        <span className="text-sm font-medium text-foreground">{g.models.length ? `${g.models.length} ${WORDS[role].list} model${g.models.length === 1 ? "" : "s"} from ${p.name}${lang && inLang !== g.models.length ? `, ${inLang} in ${langName(lang)}` : ""}` : p.name}</span>
+        <Button type="button" variant="ghost" size="sm" className={TAP} aria-label={`Refresh ${p.name}'s models`} onClick={onRefresh}><RefreshCw aria-hidden />Refresh</Button>
       </div>
       {!g.usable && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add a {p.name} key in Providers to use these models.
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(p.name)} {p.name} key in Providers to use these models.
           <Button type="button" variant="outline" size="sm" className={TAP} onClick={() => void focusSpot(`speech-${p.id}`)}>Add key</Button></p>
       )}
-      {state === "failed" && <p role="alert" className="flex flex-wrap items-center gap-2 break-words text-sm text-tone-danger-fg">Couldn't get {p.name}'s models: {list?.why ?? "no answer"}.
+      {state === "failed" && <p role="alert" className="flex flex-wrap items-center gap-2 break-words text-sm text-tone-danger-fg">{failWords(p, list?.why)}
         <Button type="button" variant="outline" size="sm" className={TAP} onClick={onRefresh}>Try again</Button></p>}
       {state === "stale" && <p className="text-sm text-tone-warning-fg">Showing the list from {agoText(list?.fetchedAt, now)}; {p.name} isn't answering.</p>}
       {state === "no-address" && <p className="text-sm text-muted-foreground">Set {p.name}'s address in Providers to list its models.</p>}
@@ -141,12 +153,14 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, onUse, onTry, onRe
                 <input type="radio" name={name} checked={chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
                 <span className="flex min-w-0 flex-col">
                   <span className="break-words text-sm font-medium text-foreground">{m.name}</span>
-                  <span className="break-words text-xs text-muted-foreground">{priceWords(m.price)}</span>
+                  <span className="break-words text-xs text-muted-foreground">{[priceWords(m.price), estimateWords(m.price, role)].filter(Boolean).join(" · ")}</span>
                   <span className="break-words text-xs text-muted-foreground">{langWords(m, lang)}</span>
                 </span>
               </label>
               <span className="flex flex-wrap items-center gap-1.5">
                 {is(a.recommended, m) && <ToneBadge tone="success">Recommended</ToneBadge>}
+                {!a.recommended && is(suggested, m) && <ToneBadge tone="success">Suggested</ToneBadge>}
+                {checkPrice(m.price) && <ToneBadge tone="warning">Check price</ToneBadge>}
                 {is(a.using, m) && <ToneBadge tone="info">In use</ToneBadge>}
                 {m.id.endsWith(":free") && <ToneBadge tone="neutral">Free variant, limited</ToneBadge>}
               </span>
@@ -155,8 +169,8 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, onUse, onTry, onRe
           ))}
         </ul>
       )}
-      {lang && !all && fitting.length < g.models.length && (
-        <Button type="button" variant="link" size="sm" className={cn(TAP, "self-start px-0")} onClick={() => setAll(true)}>Show models for all languages ({g.models.length})</Button>
+      {ordered.length > top.length && (
+        <Button type="button" variant="link" size="sm" className={cn(TAP, "self-start px-0")} aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${ordered.length}`}</Button>
       )}
       {source && g.models.length > 0 && <p className="text-xs text-muted-foreground">{source}</p>}
     </div>
@@ -192,7 +206,8 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
   const choose = (body: Omit<ChoiceBody, "role">) => { setError(null); onChoice({ role, ...body }).catch((e: unknown) => setError(speechError(e))); };
   const lead = a ? [a.using?.id, ...a.then] : [];
   const rank = (id: SpeechProviderId) => { const i = lead.indexOf(id); return i < 0 ? lead.length : i; };
-  const groups: Group[] = (primary ? providers.filter((p) => p.id === primary) : [...providers].sort((x, y) => rank(x.id) - rank(y.id)))
+  const failed = (id: SpeechProviderId) => Number(a?.providers.find((l) => l.id === id)?.state === "failed");
+  const groups: Group[] = (primary ? providers.filter((p) => p.id === primary) : [...providers].sort((x, y) => failed(x.id) - failed(y.id) || rank(x.id) - rank(y.id)))
     .map((p) => ({ p, usable: usableOf(view, p), list: a?.providers.find((l) => l.id === p.id), models: a?.models.filter((m) => m.provider === p.id && m.role === role) ?? [] }));
   const pickRef = a ? (focus ?? (a.using ? keyOf(a.using.id, a.using.model) : a.recommended ? keyOf(a.recommended.id, a.recommended.model) : null)) : null;
   const target = a?.models.find((m) => keyOf(m.provider, m.id) === pickRef) ?? null;
@@ -202,10 +217,15 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
   const tryable = a ? a.models.filter((m) => usableId(m.provider)) : [];
   const voice = target && a ? voiceOfModel(target, chosenVoice(a, view, target.provider), a.lang) : null;
   const onTry = (m: SpeechModel) => { setFocus(keyOf(m.provider, m.id)); void focusSpot(`speech-try-${role}`); };
+  // Without a key nothing is recommended: suggest the cheapest known price in the language, so a fresh install has a start.
+  const hint = a && !a.recommended ? suggestModel(a.models.filter((m) => m.role === role), (m) => fitsLang(m, a.lang)) : null;
+  const suggested: Ref = a?.recommended ?? (hint ? { id: hint.provider, model: hint.id } : null);
+  const top = a && suggested ? a.models.find((m) => is(suggested, m)) : undefined;
+  const topUsable = top ? usableId(top.provider) : false;
   return (
     <section className="flex flex-col gap-2" aria-label={ROLE_TITLE[role]}>
       <div className="flex flex-col gap-0.5 px-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-        <h2 className="text-[13px] font-medium text-muted-foreground">{ROLE_TITLE[role]}</h2>
+        <h2 className="text-base font-semibold text-foreground">{ROLE_TITLE[role]}</h2>
         {month && <span className="text-xs tabular-nums text-muted-foreground">{month}</span>}
       </div>
       <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
@@ -214,7 +234,14 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
             {words ? <><span className="break-words font-medium text-foreground">{words.using}</span>{words.then && <span className="break-words text-muted-foreground">{words.then}</span>}</>
               : <span className="text-muted-foreground">{models.error ? `Couldn't get the models: ${models.error.message}.` : "Getting the models…"}</span>}
           </div>
-          <ProviderPick role={role} primary={primary} providers={providers} disabled={!write} onPick={(id) => choose({ primary: id })} />
+          {!primary && a && !a.using && top && (
+            <p className="flex flex-wrap items-center gap-2 break-words text-sm">
+              <ToneBadge tone="success">Suggested</ToneBadge>
+              <span className="font-medium text-foreground">{[name(top.provider), top.name, estimateWords(top.price, role) || priceWords(top.price)].join(" · ")}</span>
+              {!topUsable && <span className="text-muted-foreground">Add {article(name(top.provider))} {name(top.provider)} key in Providers to use it.</span>}
+            </p>
+          )}
+          <ProviderPick role={role} primary={primary} providers={inOrder(providers)} disabled={!write} onPick={(id) => choose({ primary: id })} />
           {!primary && a && <p className="text-xs text-muted-foreground">Automatic picks the cheapest model that {WORDS[role].does} {langName(a.lang)} from the providers you connected, and switches when one fails.</p>}
           {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">{error}</p>}
           {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
@@ -223,7 +250,7 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
         {a && (
           <div className="flex flex-col divide-y" data-spot={`speech-model-${role}`}>
             {groups.map((g) => (
-              <ModelGroup key={g.p.id} g={g} a={a} role={role} view={view} now={now} write={write} focusKey={pickRef}
+              <ModelGroup key={g.p.id} g={g} a={a} role={role} view={view} now={now} write={write} focusKey={pickRef} suggested={suggested}
                 onUse={(id, model) => { setFocus(keyOf(id, model)); choose({ id, model }); }} onTry={onTry} onRefresh={onRefresh} />
             ))}
           </div>
