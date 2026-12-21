@@ -27,6 +27,7 @@ import { switchNote, switchTarget } from "./manager.switch.ts";
 import { kickJobTick } from "./job.tick.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
+import { recordSpoken } from "../voice/voice.spoken.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -193,6 +194,8 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
       if (a.dictated !== undefined && typeof a.dictated !== "boolean") bad("dictated must be true or false");
       if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
+      // Before delivery: the prompt hook reads it as the turn starts and tells the manager the text came from speech-to-text.
+      if (a.dictated === true) recordSpoken(id, text, d.log ?? hostLog);
       await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
       if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];

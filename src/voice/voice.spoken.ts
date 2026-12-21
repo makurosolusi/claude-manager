@@ -1,0 +1,63 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { atomicWrite } from "../server/workspace.atomic.ts";
+
+// Which owner message was spoken (speech-to-text) rather than typed, per manager: the host writes it when a dictated
+// message is sent, the UserPromptSubmit hook (hook.context.ts) reads it to tell the manager. Only a hash and the length
+// of the text are kept, never the text.
+
+/** How long a recorded spoken message still marks the prompt that carries it. */
+export const SPOKEN_TTL_MS = 10 * 60_000;
+
+/** Told on a turn whose owner message was spoken and transcribed. */
+export const SPOKEN_LINE = "This owner message was spoken and transcribed (speech-to-text): expect mis-heard words; answer short and easy to listen to; ask back if a key word is unclear.";
+
+interface SpokenEntry { at: number; hash: string; len: number }
+type SpokenMap = Record<string, SpokenEntry>;
+
+export const spokenPath = (): string => join(appDir(), "voice", "spoken.json");
+const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
+
+function readSpoken(): SpokenMap {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(spokenPath(), "utf8"));
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as SpokenMap) : {};
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw err;
+  }
+}
+
+/** Records `text` as the last spoken message to `managerId`; entries past SPOKEN_TTL_MS are dropped. A failure is one log line. */
+export function recordSpoken(managerId: string, text: string, log: (line: string) => void, now = Date.now()): void {
+  const owner = text.trim();
+  if (!owner) return;
+  try {
+    let map: SpokenMap = {};
+    try {
+      map = readSpoken();
+    } catch (err) {
+      log(`voice: spoken.json unreadable (${(err as Error).name}); starting it over`);
+    }
+    const kept: SpokenMap = Object.fromEntries(Object.entries(map).filter(([, e]) => typeof e?.at === "number" && now - e.at < SPOKEN_TTL_MS));
+    kept[managerId] = { at: now, hash: sha256(owner), len: owner.length };
+    mkdirSync(dirname(spokenPath()), { recursive: true });
+    atomicWrite(spokenPath(), new TextEncoder().encode(JSON.stringify(kept)), { mode: 0o600 });
+  } catch (err) {
+    log(`voice: recording the spoken message for ${managerId} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`);
+  }
+}
+
+/**
+ * True when `prompt` carries the spoken message recorded for `managerId` less than SPOKEN_TTL_MS ago. The host may put
+ * labels or a note ahead of the owner's text, so the prompt matches when it is that text or ends with it on its own line.
+ */
+export function wasSpoken(managerId: string, prompt: string, now = Date.now()): boolean {
+  const e = readSpoken()[managerId];
+  if (!e || typeof e.at !== "number" || typeof e.hash !== "string" || typeof e.len !== "number" || now - e.at >= SPOKEN_TTL_MS || now < e.at) return false;
+  const p = prompt.trim();
+  if (p.length < e.len || sha256(p.slice(p.length - e.len)) !== e.hash) return false;
+  return p.length === e.len || p[p.length - e.len - 1] === "\n";
+}

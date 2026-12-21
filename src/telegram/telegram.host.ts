@@ -46,6 +46,7 @@ import { createWatchdog } from "./telegram.watchdog.ts";
 import { withBugEvents } from "./telegram.bugevent.ts";
 import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
 import { TELEGRAM_VERBS } from "./telegram.verbs.types.ts";
+import { recordSpoken } from "../voice/voice.spoken.ts";
 
 // The Telegram owner channel inside the host: builds the services over telegram.db, runs the poller and the outbox while a
 // token is stored, routes updates (inbound), relays replies, turns host events into notifications and serves the
@@ -252,7 +253,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
-    listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }),
+    listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }), spoken: (id, text) => recordSpoken(id, text, d.log),
   });
 
   async function stopLoops(): Promise<void> {

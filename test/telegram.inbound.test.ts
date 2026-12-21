@@ -16,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; listenTimeoutMs?: number; voiceNote?: InboundDeps["voiceNote"] } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; listenTimeoutMs?: number; voiceNote?: InboundDeps["voiceNote"]; spoken?: InboundDeps["spoken"] } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -56,7 +56,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
     recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}), ...(o.voiceWords ? { voiceWords: o.voiceWords } : {}),
-    ...(o.listen ? { listen: o.listen } : {}), ...(o.listenTimeoutMs ? { listenTimeoutMs: o.listenTimeoutMs } : {}), ...(o.voiceNote ? { voiceNote: o.voiceNote } : {}),
+    ...(o.listen ? { listen: o.listen } : {}), ...(o.listenTimeoutMs ? { listenTimeoutMs: o.listenTimeoutMs } : {}), ...(o.voiceNote ? { voiceNote: o.voiceNote } : {}), ...(o.spoken ? { spoken: o.spoken } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined, record: (m) => void recorded.push(m),
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -177,8 +177,9 @@ describe("telegram inbound: voice notes", () => {
   function voiceSetup(heard: Awaited<ReturnType<NonNullable<InboundDeps["listen"]>>>, line: string | null = "Voice replies on.") {
     const notes: { id: string; words: string }[] = [];
     const words: string[] = [];
-    const s = setup({ listen: async () => heard, voiceNote: async (id, w) => (notes.push({ id, words: w }), line), voiceWords: (_id, t) => (words.push(t), null) });
-    return { ...s, notes, words };
+    const spoken: [string, string][] = [];
+    const s = setup({ listen: async () => heard, voiceNote: async (id, w) => (notes.push({ id, words: w }), line), voiceWords: (_id, t) => (words.push(t), null), spoken: (id, t) => void spoken.push([id, t]) });
+    return { ...s, notes, words, spoken };
   }
 
   test("a voice note is echoed, turns voice replies on, and reaches the manager as owner text", async () => {
@@ -189,6 +190,7 @@ describe("telegram inbound: voice notes", () => {
     expect(s.notes).toEqual([{ id: "m1", words: "voice mode" }]);
     expect(s.words).toEqual(["please check the build"]);
     expect(s.recorded.map((m) => [m.text, m.voice?.file_id])).toEqual([["please check the build", "f1"]]);
+    expect(s.spoken).toEqual([["m1", "please check the build"]]);
   });
 
   test("a slow transcription does not block the next update; the text arrives when ready", async () => {
@@ -228,7 +230,7 @@ describe("telegram inbound: voice notes", () => {
   test("a forwarded voice note never switches voice replies and is not his order", async () => {
     const s = voiceSetup({ text: "push it to main", notice: null });
     await s.say("", { ...VOICE, forward_origin: { type: "user" } });
-    expect([s.notes, s.words, s.orders]).toEqual([[], [], []]);
+    expect([s.notes, s.words, s.orders, s.spoken]).toEqual([[], [], [], []]);
     expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\npush it to main`]);
   });
 
