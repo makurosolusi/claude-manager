@@ -20,13 +20,23 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     ttsStatus: 200,
     modelRuns: 0,
     voices: [{ id: "F1", gender: "female" }, "F2", "M1", { id: "X9", gender: "male", description: "deep" }] as unknown[],
+    /** Speech calls running now, the most at once, and an optional hold: the status a call answers once it settles. */
+    inFlight: 0,
+    maxInFlight: 0,
+    hold: null as null | ((input: string) => Promise<number>),
   };
   const fetchFake = (async (url: string, init: RequestInit) => {
     if (url.endsWith("/audio/voices")) return Response.json({ voices: r.voices });
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "supertonic-3" }] });
     const body = JSON.parse(String(init.body));
     r.speech.push({ input: body.input, voice: body.voice });
-    return r.ttsStatus === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.ttsStatus });
+    r.maxInFlight = Math.max(r.maxInFlight, ++r.inFlight);
+    try {
+      const status = r.hold ? await r.hold(body.input) : r.ttsStatus;
+      return status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status });
+    } finally {
+      r.inFlight--;
+    }
   }) as unknown as typeof fetch;
   const host = startVoice({
     settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", enabled: false, ...settings }),
@@ -177,7 +187,7 @@ describe("openReply (streamed spoken replies)", () => {
     s.end();
     const r = await s.done;
     expect(r.spoken).toBe(false);
-    expect(h.speech).toHaveLength(1);
+    expect(h.speech).toHaveLength(2); // both were being made at once; neither is played
     expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
   });
 
@@ -208,6 +218,104 @@ describe("openReply (streamed spoken replies)", () => {
     expect(await s.done).toEqual({ spoken: true, where: "computer" });
     expect(h.played).toBe(1);
     expect(h.frames).toEqual([]);
+  });
+});
+
+describe("openReply makes clips ahead (T-827)", () => {
+  const WORDS = ["Satu.", "Dua.", "Tiga.", "Empat.", "Lima.", "Enam."];
+  /** A rig whose speech calls wait until the test settles them by input. */
+  async function held() {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    const gates = new Map<string, (status: number) => void>();
+    h.hold = (input) => new Promise<number>((res) => gates.set(input, res));
+    const settle = async (input: string, status = 200) => {
+      gates.get(input)!(status);
+      await Bun.sleep(5);
+    };
+    return Object.assign(h, { settle });
+  }
+  const tick = () => Bun.sleep(5);
+
+  test("at most three calls at once; clips go out in order even when a later one is made first", async () => {
+    const h = await held();
+    const s = h.x.openReply("web", "m1");
+    for (const w of WORDS.slice(0, 5)) s.say(w);
+    s.end();
+    await tick();
+    expect(h.speech.map((x) => x.input)).toEqual(["Satu.", "Dua.", "Tiga."]);
+    await h.settle("Tiga.");
+    await h.settle("Dua.");
+    expect(h.frames).toEqual([]); // Dua and Tiga are made, but Satu is not yet
+    expect(h.speech).toHaveLength(5);
+    await h.settle("Satu.");
+    await h.settle("Lima.");
+    await h.settle("Empat.");
+    expect(await s.done).toEqual({ spoken: true, where: "browser" });
+    expect(h.maxInFlight).toBe(3);
+    expect(h.frames.map((f) => [f.seq, f.text, f.end ?? false])).toEqual([[0, "Satu.", false], [1, "Dua.", false], [2, "Tiga.", false], [3, "Empat.", false], [4, "Lima.", false], [5, "", true]]);
+  });
+
+  test("cancel mid-flight drops the calls not started and the clips still being made", async () => {
+    const h = await held();
+    const s = h.x.openReply("web", "m1");
+    for (const w of WORDS.slice(0, 5)) s.say(w);
+    await tick();
+    s.cancel();
+    for (const w of ["Dua.", "Satu.", "Tiga."]) await h.settle(w);
+    expect((await s.done).spoken).toBe(false);
+    expect(h.speech).toHaveLength(3);
+    expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
+  });
+
+  test("a 429 drops the turn to one call at a time; the failed chunk stops the rest, the end frame still goes", async () => {
+    const h = await held();
+    const s = h.x.openReply("web", "m1");
+    for (const w of WORDS) s.say(w);
+    s.end();
+    await tick();
+    await h.settle("Dua.", 429);
+    await h.settle("Tiga.");
+    expect(h.speech).toHaveLength(3); // Satu still runs: nothing new starts beside it
+    await h.settle("Satu.");
+    expect(h.speech.map((x) => x.input)).toEqual(["Satu.", "Dua.", "Tiga.", "Empat."]);
+    expect(h.inFlight).toBe(1);
+    await h.settle("Empat.");
+    expect(await s.done).toEqual({ spoken: true, where: "browser" });
+    expect(h.speech).toHaveLength(4);
+    expect(h.frames.map((f) => [f.text, f.end ?? false])).toEqual([["Satu.", false], ["", true]]);
+  });
+
+  test("each browser turn's speed is kept and shown in the status", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    const s = h.x.openReply("web", "m1", { ownerAt: h.t - 4000 });
+    s.say("Satu.");
+    s.say("Dua.");
+    s.end();
+    await s.done;
+    const [t, ...rest] = (await h.host.handlers["voice.status"]()).timing ?? [];
+    expect(rest).toEqual([]);
+    expect(t).toEqual({ turn: h.frames[0]!.turn!, managerId: "m1", ownerAt: h.t - 4000, firstDeltaAt: h.t, firstClipReadyAt: h.t, firstClipSentAt: h.t, chunks: 2, ttsMs: [0, 0] });
+  });
+
+  test("the status keeps the last 20 turns only; a turn on this Mac is not timed", async () => {
+    const h = rig();
+    const mac = h.x.openReply("web", "m1");
+    mac.say("Halo.");
+    mac.end();
+    await mac.done;
+    expect((await h.host.handlers["voice.status"]()).timing).toEqual([]);
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    for (let i = 0; i < 22; i++) {
+      const s = h.x.openReply("web", `m${i}`);
+      s.say("Halo.");
+      s.end();
+      await s.done;
+    }
+    const list = (await h.host.handlers["voice.status"]()).timing ?? [];
+    expect(list).toHaveLength(20);
+    expect(list[0]!.managerId).toBe("m2");
   });
 });
 

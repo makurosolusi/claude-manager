@@ -18,6 +18,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Voice › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
 //   GET  /api/voice            { settings, keySaved, speakReady, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
+//                              status.timing: the last spoken reply turns' speed (voice.timing.ts), shown as Response speed
 //   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
 //   DELETE /api/voice/key      -> { removed }
 //   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)

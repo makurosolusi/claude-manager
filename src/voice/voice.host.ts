@@ -13,6 +13,7 @@ import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResul
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
+import { createTimings } from "./voice.timing.ts";
 import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
 import { audioType, listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
@@ -107,6 +108,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   let timerAt = 0;
   let chain: Promise<void> = Promise.resolve();
   const clips = createClips(now);
+  const timings = createTimings();
   let webSeenAt: number | null = null;
   let browserAt: number | null = null;
   let pausedUntil = 0;
@@ -189,7 +191,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const tag = { ...(o.managerId ? { managerId: o.managerId } : {}), ...(o.turn ? { turn: o.turn, seq: o.seq ?? 0 } : {}) };
     if (o.end) return where === "browser" ? d.toBrowser({ id: crypto.randomUUID(), text: "", at: now(), ...tag, end: true }) : undefined; // the reply is over: no audio
     if (where === "computer") return playSentences(cfg, text);
-    const audio = await tts(cfg, text);
+    const audio = await (o.audio ?? tts(cfg, text));
     if (o.onClip) return o.onClip(clips.put(audio));
     d.toBrowser({ id: clips.put(audio), text, at: now(), ...tag });
   }
@@ -284,7 +286,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const token = await d.token();
     const offered = token && !s.addressProblem ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [] };
     const presence = await probe();
-    return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered.models) };
+    return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered.models), timing: timings.list() };
   };
 
   const serial = <R,>(fn: () => Promise<R>): Promise<R> => {
@@ -293,7 +295,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return p;
   };
   const explicit = createExplicit({
-    settings: d.settings, token: speakToken, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now,
+    settings: d.settings, token: speakToken, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
     secrets: d.secrets ?? readableVaultValues,

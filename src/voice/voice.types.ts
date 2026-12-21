@@ -1,4 +1,5 @@
 import type { PresenceFacts } from "./voice.presence.ts";
+import type { TurnTiming } from "./voice.timing.ts";
 
 /** One owner notice the voice may speak. `key` dedupes it; `at` is epoch ms. */
 export interface VoiceItem {
@@ -53,6 +54,8 @@ export interface VoiceStatus {
   /** Models the server lists (empty when it has no list) and the one speaking uses now (`voice.model`, or the pick for "auto"). */
   models: string[];
   model: string;
+  /** How fast the last spoken reply turns were (oldest first, at most 20); missing from older hosts and the stand-in. */
+  timing?: TurnTiming[];
 }
 export type VoiceLang = "id" | "en";
 
