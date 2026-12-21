@@ -91,6 +91,14 @@ export async function fetchClip(id: string): Promise<Blob | null> {
   return res.ok ? res.blob() : null;
 }
 
+let herePlayer: ClipPlayer | null = null;
+/** Plays one clip in this tab now (a preview or a test the owner clicked); the click itself unlocks sound. */
+export function playClipHere(id: string): void {
+  noteInput();
+  herePlayer ??= new ClipPlayer({ audio: new Audio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) });
+  herePlayer.enqueue(id);
+}
+
 /** What to do with one live event: the toast when the tab is visible, the sound when the switch is on and the tab is visible or unlocked. */
 export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (id: string) => void; toast: (t: { id: string; text: string }) => void }): void {
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;

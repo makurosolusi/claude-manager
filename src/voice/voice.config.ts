@@ -32,6 +32,10 @@ export const TTS_TOKEN_SECRET = "tts-token";
 export const VOICE_RANGES = { awayMin: [1, 120], maxPerHour: [1, 30] } as const;
 /** Voice names offered when the server does not list its own. */
 export const FALLBACK_VOICES: readonly string[] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
+/** `voice.model` value that lets the engine pick a speech model the server lists. */
+export const AUTO_MODEL = "auto";
+/** The model used when "auto" finds none (or the server has no model list). */
+export const DEFAULT_MODEL = "supertonic-3";
 
 export const VOICE_DEFAULTS: VoiceSettings = {
   enabled: true,
@@ -41,7 +45,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   whenPresent: false,
   telegram: false,
   baseUrl: "https://nguomong.malikkurosaki.com/v1",
-  model: "supertonic-3",
+  model: "auto",
   voice: "F1",
   lang: null,
   addressProblem: null,
@@ -99,7 +103,7 @@ export const VOICE_SETTINGS: readonly Setting[] = [
     const why = addressRefusal(normalizeBase(v));
     if (why) throw new Error(`The speech server address can't be used: ${why}`);
   }, get: (c) => voiceSettings(c).baseUrl },
-  { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },
+  { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model; auto picks the speech model the server lists, else supertonic-3", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },
   { key: "voice.voice", type: "text", default: VOICE_DEFAULTS.voice, summary: "Voice name", applies: "now", get: (c) => voiceSettings(c).voice },
   { key: "voice.lang", type: "text", nullable: true, default: null, summary: "Spoken language (none = your language)", applies: "now", get: (c) => voiceSettings(c).lang },
 ];

@@ -175,6 +175,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/feedback/ask", reason: "owner only, dashboard only: Ask the manager on a report sends it to its project's manager as the owner's own message (filed as a request); an agent messages a manager with its own send command" },
   { method: "PUT", path: "/api/voice/settings", reason: "owner only: the voice.* keys include the speech server address, which receives the key; from Terminal the owner runs `claude-manager config set voice.where telegram` (refused in an agent session)" },
   { method: "POST", path: "/api/voice/test", reason: "owner only, dashboard only: Test voice speaks one fixed sentence through the speech server with the owner's key, so an agent must not trigger it" },
+  { method: "POST", path: "/api/voice/preview", reason: "owner only, dashboard only: a voice preview is made through the speech server with the owner's key and played in the asking tab" },
   { method: "POST", path: "/api/voice/seen", reason: "dashboard only: the open tab tells the host the owner is here and sound can play; it is the owner's own presence, which an agent must not report" },
   { method: "PUT", path: "/api/voice/key", reason: "owner only: the speech server key, which an agent must neither set nor read; the owner pastes it in Settings › Notifications › Manager voice" },
   { method: "DELETE", path: "/api/voice/key", reason: "owner only: the owner's own removal of the speech server key (Settings › Notifications › Manager voice)" },

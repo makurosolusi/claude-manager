@@ -4,6 +4,7 @@ import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
 import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type RowLock, type SettingChange } from "@/lib/settings.client.ts";
@@ -47,10 +48,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
 /** Rare settings of a section, collapsed. A link to a row inside opens it (see useFocusEntry). */
 export function AdvancedFold({ children }: { children: ReactNode }) {
   return (
-    <details className="overflow-hidden rounded-lg border bg-card">
-      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[13px] font-medium text-muted-foreground focus-ring-inset">Advanced</summary>
-      <div className="flex flex-col divide-y border-t">{children}</div>
-    </details>
+    <Fold title="Advanced" className="overflow-hidden rounded-lg border bg-card">{children}</Fold>
   );
 }
 

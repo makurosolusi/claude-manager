@@ -2,7 +2,6 @@ import { claudeCmd } from "../claude/claude.bin.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { readRole } from "../nodes/nodes.role.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
@@ -22,8 +21,7 @@ export interface StartVoiceFor {
   withdraw: (code: string) => void;
   toBrowser: (clip: BrowserClip) => void;
   log: (line: string) => void;
-  /** Test seams: the role check, the token read and the engine. */
-  isNode?: () => boolean;
+  /** Test seams: the token read and the engine. */
   token?: () => Promise<string | null>;
   start?: (d: VoiceDeps) => VoiceHost;
 }
@@ -31,10 +29,28 @@ export interface StartVoiceFor {
 export const VOICE_NOTICE_CODE = "voice";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** The running voice, or undefined on a node machine or when starting it failed (logged). */
-export function startVoiceFor(o: StartVoiceFor): VoiceHost | undefined {
+/** A voice that could not start: the verbs still answer, so Settings says why instead of "after the next update". */
+export function stoppedVoice(reason: string): VoiceHost {
+  const no = { ok: false, ms: 0, error: reason };
+  return {
+    offerItem: () => {},
+    onCard: () => {},
+    handlers: {
+      "voice.status": async () => ({ running: false, reason, enabled: false, token: false, route: "text", presence: { hidIdleMs: null, locked: null, mediaAwake: false }, lastSpokenAt: null, lastError: null, lastErrorKind: null, spokenThisHour: 0, browser: false, voices: [], models: [], model: "" }),
+      "voice.test": async () => no,
+      "voice.preview": async () => no,
+      "voice.seen": async () => ({}),
+      "voice.clip": async () => null,
+    },
+    clip: () => null,
+    flush: async () => {},
+    dispose: () => {},
+  };
+}
+
+/** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */
+export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   try {
-    if ((o.isNode ?? (() => readRole()?.role === "node"))()) return undefined;
     const config = () => loadConfigSync();
     const off: VoiceTelegram = { sendable: () => false, sendVoice: () => Promise.reject(new Error("telegram is not running")), ownerActiveAt: () => null };
     const nameOf = (id: string | null) => {
@@ -59,6 +75,6 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost | undefined {
     });
   } catch (err) {
     o.log(`voice: not started, updates stay text only: ${msg(err)}`);
-    return undefined;
+    return stoppedVoice(`The voice could not start: ${msg(err)}`.slice(0, 200));
   }
 }

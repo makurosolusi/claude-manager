@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import type { Card } from "../src/board/board.types.ts";
 import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
-import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
+import { DEFAULT_MODEL, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { startVoice, type VoiceDeps } from "../src/voice/voice.host.ts";
 
 const MIN = 60_000;
@@ -349,6 +349,78 @@ describe("verbs", () => {
     expect((await q.host.handlers["voice.test"]({})).ok).toBe(false);
     q.clock.t += 11_000;
     expect((await q.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
+  });
+});
+
+describe("picking the model and previewing voices (T-696)", () => {
+  /** A speech server that lists models and voices; every speech request's model and voice are kept. */
+  function serverRig(settings: Partial<VoiceSettings> = {}) {
+    const spoke: { model: string; voice: string }[] = [];
+    const asked: string[] = [];
+    const fetchServer = (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      asked.push(`${init.method} ${path}`);
+      if (path.endsWith("/models")) return Response.json({ data: [{ id: "whisper-1" }, { id: "tts-x" }] });
+      if (path.endsWith("/audio/voices")) return Response.json(["F1", "M2"]);
+      const body = JSON.parse(String(init.body));
+      spoke.push({ model: body.model, voice: body.voice });
+      return new Response(new Uint8Array([1, 2, 3]));
+    }) as unknown as typeof fetch;
+    return Object.assign(rig({ fetch: fetchServer }, settings), { spoke, asked });
+  }
+
+  test("auto speaks with the speech model the server lists; status shows the list and the pick", async () => {
+    const h = serverRig();
+    const s = await h.host.handlers["voice.status"]();
+    expect(s).toMatchObject({ running: true, voices: ["F1", "M2"], models: ["whisper-1", "tts-x"], model: "tts-x" });
+    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
+    expect(h.spoke.every((x) => x.model === "tts-x")).toBe(true);
+    expect(h.asked.filter((a) => a.endsWith("/models"))).toHaveLength(1); // cached
+  });
+
+  test("a model the owner named is used as is; a server without a model list falls back to the default", async () => {
+    const named = serverRig({ model: "my-model" });
+    expect((await named.host.handlers["voice.status"]()).model).toBe("my-model");
+    const plain = rig(); // its fake server answers no model list
+    expect((await plain.host.handlers["voice.status"]()).model).toBe(DEFAULT_MODEL);
+  });
+
+  test("a new key asks the server again at once", async () => {
+    const h = serverRig();
+    await h.host.handlers["voice.status"]();
+    h.token = "another-key";
+    await h.host.handlers["voice.status"]();
+    expect(h.asked.filter((a) => a.endsWith("/audio/voices"))).toHaveLength(2);
+  });
+
+  test("a preview is a clip for the asking tab in that voice, at most one per 3 s, and never counts toward the hourly cap", async () => {
+    const h = serverRig({ maxPerHour: 1 });
+    const a = await h.host.handlers["voice.preview"]({ voice: "M2" });
+    expect(a.ok).toBe(true);
+    expect(h.host.clip(a.id!)).not.toBeNull();
+    expect(h.spoke.at(-1)).toEqual({ model: "tts-x", voice: "M2" });
+    expect(h.browserClips).toEqual([]); // not broadcast to other tabs
+    expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).error).toContain("Wait");
+    h.clock.t += 3000;
+    expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).ok).toBe(true);
+    expect((await h.host.handlers["voice.status"]()).spokenThisHour).toBe(0);
+    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true); // the cap of 1 is still free
+  });
+
+  test("a preview without a key or a voice name says so", async () => {
+    const h = serverRig();
+    expect((await h.host.handlers["voice.preview"]({})).ok).toBe(false);
+    h.token = null;
+    expect((await h.host.handlers["voice.preview"]({ voice: "F1" })).error).toBe("No speech key is stored yet");
+  });
+
+  test("voice.test where=here hands the clip to the asking tab without a ready tab or a broadcast", async () => {
+    const h = serverRig();
+    const r = await h.host.handlers["voice.test"]({ where: "here" });
+    expect(r.ok).toBe(true);
+    expect(h.host.clip(r.id!)).not.toBeNull();
+    expect(h.browserClips).toEqual([]);
+    expect((await h.host.handlers["voice.status"]()).spokenThisHour).toBe(1);
   });
 });
 

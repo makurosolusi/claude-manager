@@ -109,8 +109,8 @@ export interface ManagerHostOptions {
   shutdownTimeoutMs?: number;
   /** Awaited (up to HANDOFF_HOOK_TIMEOUT_MS) before a restart handoff, so work in flight (a poller's send) ends first. */
   handoffHooks?: (() => Promise<void>)[];
-  /** test-only: the voice's role check, token read and engine. */
-  voice?: Pick<StartVoiceFor, "isNode" | "token" | "start">;
+  /** test-only: the voice's token read and engine. */
+  voice?: Pick<StartVoiceFor, "token" | "start">;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -317,7 +317,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     if (n.sound) void previewSound({ event: "message" }).catch((err: unknown) => log(`peers: the message sound for ${a.fromDevice}:${a.msgId} did not play: ${msg(err)}`));
   });
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
-  // The manager voice (not on a node): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
+  // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg && { sendable: () => tg!.voiceSendable(), sendVoice: (a, c) => tg!.sendVoice(a, c), ownerActiveAt: () => tg!.ownerActiveAt() }, sleeping, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
   const show = showVerbs({ emit: (e) => subscribers.emit(e), tabs: () => Number(subscribers.has(GLOBAL_FEED)), nameOf: (id) => reg.list().find((m) => m.id === id)?.callName });
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).

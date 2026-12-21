@@ -124,6 +124,22 @@ describe("POST /api/voice/test and /seen", () => {
     expect((await send("POST", "/api/voice/test", { where: "auto" })).status).toBe(400);
   });
 
+  test("test where=here and a preview pass through and answer the clip id; an agent may not preview", async () => {
+    reply = () => ({ ok: true, ms: 300, id: "clip-1" });
+    expect((await send("POST", "/api/voice/test", { where: "here" })).body).toEqual({ ok: true, ms: 300, id: "clip-1" });
+    expect((await send("POST", "/api/voice/preview", { voice: " M2 " })).body).toEqual({ ok: true, ms: 300, id: "clip-1" });
+    expect(calls.at(-1)).toEqual({ verb: "voice.preview", args: { voice: "M2" }, opts: { timeoutMs: 40_000 } });
+    expect((await send("POST", "/api/voice/preview", {})).status).toBe(400);
+    expect((await send("POST", "/api/voice/preview", { voice: "F1" }, { agent: true })).status).toBe(409);
+  });
+
+  test("a host whose voice could not start passes its reason through instead of the update text", async () => {
+    reply = () => ({ ...STATUS, running: false, reason: "The voice could not start: boom" });
+    const r = await get();
+    expect(r.body.status).toMatchObject({ running: false, reason: "The voice could not start: boom" });
+    expect(r.body.hostOld).toBeUndefined();
+  });
+
   test("test on a host without voice says it starts after the next update", async () => {
     reply = () => { throw new HostCallError('unknown verb "voice.test"', 400); };
     const r = await send("POST", "/api/voice/test", {});
