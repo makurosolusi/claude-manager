@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { audioReady, claimClips, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { audioReady, claimClips, ClipPlayer, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import type { QueuedClip } from "../src/web/lib/voice.queue.ts";
 
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const g = globalThis as Record<string, unknown>;
@@ -22,9 +23,64 @@ const ev = (extra: Partial<VoiceEvent> = {}): VoiceEvent => ({ type: "voice", id
 function deliver(e: VoiceEvent) {
   const queued: string[] = [];
   const toasts: string[] = [];
-  onVoiceEvent(e, { visible: true, enqueue: (id) => queued.push(id), toast: (t) => toasts.push(t.id) });
+  onVoiceEvent(e, { visible: true, enqueue: (c) => queued.push(c.id), toast: (t) => toasts.push(t.id) });
   return { queued, toasts };
 }
+
+test("a streamed reply shows one toast per turn; its end frame is queued only to close the turn, never toasted", () => {
+  const t = { managerId: "m-1", turn: "t-1" };
+  expect(deliver(ev({ id: "s0", seq: 0, ...t }))).toEqual({ queued: ["s0"], toasts: ["s0"] });
+  expect(deliver(ev({ id: "s1", seq: 1, ...t }))).toEqual({ queued: ["s1"], toasts: [] });
+  expect(deliver(ev({ id: "e1", text: "", seq: 2, end: true, ...t }))).toEqual({ queued: ["e1"], toasts: [] });
+  expect(deliver(ev({ id: "n0", seq: 0, managerId: "m-1", turn: "t-2" }))).toEqual({ queued: ["n0"], toasts: ["n0"] });
+});
+
+/** An audio element whose clips end as soon as they start; `played` holds the fetched ids in play order. */
+function fakePlayer(fetchFor: (id: string) => Promise<Blob | null> = async (id) => new Blob([id])) {
+  const fetched: string[] = [];
+  const played: string[] = [];
+  const audio = { src: "", onended: null as ((e: Event) => unknown) | null, onerror: null, play() { played.push(this.src); queueMicrotask(() => this.onended?.(new Event("ended"))); return Promise.resolve(); } };
+  const player = new ClipPlayer({ audio, fetchClip: (id) => { fetched.push(id); return fetchFor(id); }, makeUrl: (b) => (b as Blob & { id: string }).id, revoke: () => undefined });
+  return { player, fetched, played };
+}
+const named = (id: string) => Object.assign(new Blob([id]), { id });
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+test("the player plays a turn in seq order whatever the arrival order, and never fetches the end frame", async () => {
+  const p = fakePlayer(async (id) => named(id));
+  const at = (id: string, seq: number, end = false): QueuedClip => ({ id, managerId: "m", turn: "t", seq, ...(end ? { end } : {}) });
+  p.player.enqueue(at("c1", 1));
+  p.player.enqueue(at("c0", 0));
+  p.player.enqueue(at("c2", 2));
+  p.player.enqueue(at("end", 3, true));
+  await tick();
+  expect(p.played).toEqual(["c0", "c1", "c2"]);
+  expect(p.fetched).not.toContain("end");
+});
+
+test("the player fetches the next clip while one plays", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const fetched: string[] = [];
+  const audio = { src: "", onended: null as ((e: Event) => unknown) | null, onerror: null, async play() { await gate; queueMicrotask(() => this.onended?.(new Event("ended"))); } };
+  const player = new ClipPlayer({ audio, fetchClip: async (id) => { fetched.push(id); return new Blob([id]); }, makeUrl: () => "blob:x", revoke: () => undefined });
+  player.enqueue({ id: "c0", turn: "t", seq: 0 });
+  await tick();
+  player.enqueue({ id: "c1", turn: "t", seq: 1 });
+  await tick();
+  expect(fetched).toEqual(["c0", "c1"]); // c0 still playing
+  release();
+});
+
+test("the player waits a moment for a missing chunk, then plays the ones after it", async () => {
+  const p = fakePlayer(async (id) => named(id));
+  p.player.enqueue({ id: "c1", turn: "t", seq: 1 });
+  await tick();
+  expect(p.played).toEqual([]);
+  p.player.enqueue({ id: "end", turn: "t", seq: 2, end: true }); // the end frame says seq 0 is not coming
+  await tick();
+  expect(p.played).toEqual(["c1"]);
+});
 
 test("a claimed clip is neither queued nor toasted; the claim sees managerId", () => {
   const seen: VoiceEvent[] = [];

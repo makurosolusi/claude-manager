@@ -137,7 +137,7 @@ describe("browser voice", () => {
   const ev: VoiceEvent = { type: "voice", id: "c1", text: "Rina is done", at: NOW };
   const run = (visible: boolean) => {
     const out = { queued: [] as string[], toasts: [] as string[] };
-    onVoiceEvent(ev, { visible, enqueue: (id) => out.queued.push(id), toast: (t) => out.toasts.push(t.text) });
+    onVoiceEvent(ev, { visible, enqueue: (c) => out.queued.push(c.id), toast: (t) => out.toasts.push(t.text) });
     return out;
   };
 
