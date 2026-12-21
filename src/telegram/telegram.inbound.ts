@@ -85,6 +85,8 @@ export interface InboundDeps {
   /** Longest a voice note may take to be heard, all providers together (default LISTEN_TOTAL_MS). */
   listenTimeoutMs?: number;
   voiceNote?: (managerId: string, words: string) => Promise<string | null>;
+  /** His own voice note's transcript to `managerId`, recorded so the manager hears it was spoken (voice.spoken.ts). */
+  spoken?: (managerId: string, text: string) => void;
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
   onCandidate: (c: PairCandidate) => void;
@@ -179,6 +181,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     const target = forwarded ? null : d.target();
     const line = target && (await d.voiceNote?.(target, voiceOnWords(r.text)).catch((err: unknown) => (d.log(`telegram: voice replies not switched on: ${msg(err)}`), null)));
     if (line) say(line);
+    if (target) d.spoken?.(target, r.text);
     return onText(r.text, forwarded, by);
   }
 

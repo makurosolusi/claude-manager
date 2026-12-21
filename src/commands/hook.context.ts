@@ -7,6 +7,7 @@ import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
+import { SPOKEN_LINE, wasSpoken } from "../voice/voice.spoken.ts";
 import { anyDue, eventsBlock } from "./hook.reminders.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
 import { readStdin } from "./hook.stdin.ts";
@@ -66,6 +67,18 @@ export function voiceFirstLine(input: Input, env: Env): string {
   return raw?.version === 1 && raw.web?.[id]?.on === true ? VOICE_FIRST_LINE : "";
 }
 
+/** SPOKEN_LINE when this host child's prompt carries the owner message the host recorded as spoken (voice.spoken.ts); "" otherwise. */
+export function spokenLine(input: Input, env: Env, now = Date.now()): string {
+  const id = env[HOST_SESSION_ENV];
+  if (!id || typeof input.prompt !== "string") return "";
+  try {
+    return wasSpoken(id, input.prompt, now) ? SPOKEN_LINE : "";
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: voice/spoken.json unreadable (${(err as Error).name}); no spoken hint\n`);
+    return "";
+  }
+}
+
 /** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
 export function preToolContext(input: Input, env: Env): string {
   try {
@@ -88,7 +101,7 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     const owned = ownedOrEmpty();
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
       if (anyDue()) await sweepDue();
-      const text = [voiceFirstLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
+      const text = [voiceFirstLine(input, process.env), spokenLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
       if (text) out = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
     }
   } catch (err) {

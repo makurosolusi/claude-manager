@@ -1,0 +1,1 @@
+When you speak a message (chat mic, conversation mode or a Telegram voice note), the manager now knows it was transcribed: it answers short, allows for misheard words and asks back when a key word is unclear.
