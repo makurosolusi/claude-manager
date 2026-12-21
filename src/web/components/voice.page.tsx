@@ -5,6 +5,7 @@ import { SpeechProviderRows, type CustomWrites } from "@/components/speech.provi
 import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
 import { SoundCues } from "@/components/voice.cues.tsx";
+import { SubtitlesSetting } from "@/components/subtitle.setting.tsx";
 import { TextRow, VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { VoiceStatus } from "@/components/voice.status.tsx";
@@ -131,6 +132,7 @@ export function VoicePage({ write, config, Anchor }: {
         </Anchor>
       ))}
       <Anchor id="voice-cues"><SoundCues view={config.view} disabled={!write} /></Anchor>
+      <Anchor id="voice-subtitles"><SubtitlesSetting /></Anchor>
       <Anchor id="voice">
         <SettingGroup title="Spoken updates">
           {voiceView ? <VoiceRows view={voiceView} now={now} disabled={!write} message={message} browser={browser} onSet={onSet} />

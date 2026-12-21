@@ -1,0 +1,97 @@
+import { X } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
+import { findSpoken, flash, MANUAL_HOLD_MS } from "@/lib/subtitle.scroll.ts";
+import { hideSubtitles, SUBTITLES_EVENT, subtitlesOn, useSubtitle, type SubtitleLine } from "@/lib/subtitle.store.ts";
+import { splitWords, wordAt } from "@/lib/subtitle.timing.ts";
+
+// The spoken reply as a subtitle over the composer (T-848): the sentence being read, its word lit as the voice reaches it, the sentence
+// before it faded above. Click it to see the message in the chat; ✕ hides it until this conversation ends.
+
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The per-browser Subtitles setting, redrawn when Settings changes it. */
+export function useSubtitlesPref(): boolean {
+  const [on, setOn] = useState(subtitlesOn);
+  useEffect(() => {
+    const again = () => setOn(subtitlesOn());
+    window.addEventListener(SUBTITLES_EVENT, again);
+    return () => window.removeEventListener(SUBTITLES_EVENT, again);
+  }, []);
+  return on;
+}
+
+/** The word heard now, read from the player's clock each frame; -1 when none (the clip ended). */
+function useWordIndex(cur: SubtitleLine | null): number {
+  const [i, setI] = useState(-1);
+  useEffect(() => {
+    const clock = cur?.clock;
+    if (!cur || !clock) { setI(-1); return; }
+    let raf = 0;
+    const step = () => { setI(wordAt(cur.times, clock())); raf = requestAnimationFrame(step); };
+    step();
+    return () => cancelAnimationFrame(raf);
+  }, [cur]);
+  return i;
+}
+
+/** The time the owner last scrolled the chat by hand (wheel, finger, keys). */
+function useManualScroll(box: RefObject<HTMLElement | null>): RefObject<number> {
+  const at = useRef(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const mark = () => { at.current = Date.now(); };
+    const kinds = ["wheel", "touchmove", "keydown"] as const;
+    kinds.forEach((k) => el.addEventListener(k, mark, { passive: true }));
+    return () => kinds.forEach((k) => el.removeEventListener(k, mark));
+  }, [box]);
+  return at;
+}
+
+/** `box`: the chat's scroll box; `managerId`: whose chat it is (the chat follows only its own manager's voice). */
+export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | null>; managerId: string }) {
+  const { cur, prev, hidden } = useSubtitle();
+  const on = useSubtitlesPref();
+  const word = useWordIndex(cur);
+  const manualAt = useManualScroll(box);
+  const lines = useRef<HTMLSpanElement>(null);
+  const shown = on && !hidden && !!cur;
+  const mine = !!cur && (cur.managerId === undefined || cur.managerId === managerId);
+
+  useEffect(() => { // a new sentence: the chat follows to it, unless the owner just scrolled away
+    if (!shown || !mine || Date.now() - manualAt.current < MANUAL_HOLD_MS || !box.current) return;
+    findSpoken(box.current, cur.text)?.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
+  }, [cur?.id, shown]); // eslint-disable-line react-hooks/exhaustive-deps -- once per sentence
+
+  useEffect(() => { // a long sentence: keep the lit word's line in the two lines shown
+    const lit = lines.current?.children[word] as HTMLElement | undefined;
+    if (lines.current && lit) lines.current.scrollTop = Math.max(0, lit.offsetTop - lit.offsetHeight);
+  }, [word]);
+
+  if (!shown) return null;
+  const show = () => {
+    const el = box.current && findSpoken(box.current, cur.text);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+    flash(el, reduced());
+  };
+  return (
+    <div role="region" aria-label="Subtitles" className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 shadow-sm">
+      <button type="button" onClick={show} disabled={!mine} title={mine ? "Show this message in the chat" : undefined}
+        className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+        {prev && <span className="truncate text-xs text-muted-foreground opacity-80">{prev}</span>}
+        <span ref={lines} aria-live="off" className="relative max-h-[2.8em] overflow-hidden text-base leading-[1.4] text-foreground sm:text-lg">
+          {splitWords(cur.text).map((w, i) => (
+            <Fragment key={i}><span data-lit={i === word || undefined} className={cn("rounded-sm px-px motion-safe:transition-colors motion-safe:duration-150", i === word && SELECTED_FILL)}>{w}</span>{" "}</Fragment>
+          ))}
+        </span>
+      </button>
+      <button type="button" aria-label="Hide subtitles" title="Hide subtitles for this conversation" onClick={hideSubtitles}
+        className="-mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+        <X aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}
