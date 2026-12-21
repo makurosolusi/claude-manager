@@ -19,7 +19,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
     token: "tok" as string | null,
     spoken: [] as { text: string; scope: VoiceScope; managerId?: string }[],
     /** Every streamed reply opened: its chunks in order and how it closed. */
-    streams: [] as { chunks: string[]; closed: "end" | "cancel" | null }[],
+    streams: [] as { chunks: string[]; closed: "end" | "cancel" | null; ownerAt?: number }[],
     samples: [] as { scope: VoiceScope; match?: string }[],
     events: [] as VoiceModeEvent[],
     voiceSet: [] as string[],
@@ -27,8 +27,8 @@ function rig(over: Partial<RepliesDeps> = {}) {
   };
   const explicit: Explicit = {
     speak: async (text, scope, o) => (r.spoken.push({ text, scope, managerId: o?.managerId }), { spoken: true, where: "browser" }),
-    openReply: (scope, managerId) => {
-      const s = { chunks: [] as string[], closed: null as "end" | "cancel" | null };
+    openReply: (scope, managerId, o) => {
+      const s = { chunks: [] as string[], closed: null as "end" | "cancel" | null, ownerAt: o?.ownerAt };
       r.streams.push(s);
       return {
         say: (chunk) => void (s.chunks.push(chunk), r.spoken.push({ text: chunk, scope, managerId })),
@@ -201,6 +201,18 @@ describe("spoken replies", () => {
       h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "bacakan" }));
       return h;
     };
+
+    test("his turn's stream carries when he sent the message (Response speed); a turn the manager started does not", () => {
+      const h = on();
+      const sentAt = h.t;
+      h.t += 1500;
+      delta(h.v, "Saya cek dulu ya. ");
+      expect(h.streams[0]!.ownerAt).toBe(sentAt);
+      h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+      delta(h.v, "Satu kabar lagi untukmu. ");
+      expect(h.streams).toHaveLength(2);
+      expect(h.streams[1]!.ownerAt).toBeUndefined();
+    });
 
     test("deltas are spoken in order before the turn ends, and turn_end closes the stream", () => {
       const h = on();
