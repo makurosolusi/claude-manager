@@ -1,15 +1,18 @@
 // Pure part of the conversation mic (docs/plans/conversation-mic-t756.md): the states, the timings, the words on screen, and the voice-activity
 // detector that decides when the owner's turn is over. RMS against an adaptive noise floor: no dependency, enough for one person at a desk.
 
-export type ConvState = "off" | "starting" | "listening" | "hearing" | "sending" | "thinking" | "speaking";
+/** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays. */
+export type ConvState = "off" | "starting" | "listening" | "adding" | "hearing" | "sending" | "thinking" | "speaking";
 
 export const CONV = {
   /** How often the detector reads the mic level. */
   TICK_MS: 50,
   /** Sound this long counts as speech (a cough or a click is shorter). */
   SPEECH_START_MS: 250,
-  /** Silence this long after speech ends the owner's turn. */
-  END_SILENCE_MS: 1500,
+  /** Silence this long after speech ends the owner's turn (long enough to pause and think). */
+  END_SILENCE_MS: 3000,
+  /** A pause this long shows the countdown to sending (shorter gaps are breaths between words). */
+  COUNTDOWN_AFTER_MS: 500,
   /** A turn with less speech than this is dropped, not sent. */
   MIN_SPEECH_MS: 400,
   /** No speech for this long: the recording starts over (keeps clips small). */
@@ -68,6 +71,8 @@ export interface Vad {
   feed(rms: number, t: number): VadResult;
   /** Milliseconds of speech so far (first to last loud frame). */
   heard(): number;
+  /** Milliseconds since the last loud frame once speech started; null before it. */
+  quiet(t: number): number | null;
   floor(): number | null;
 }
 
@@ -94,9 +99,14 @@ export function createVad(t0: number, floor: number | null = null): Vad {
       return t - lastLoud >= CONV.END_SILENCE_MS ? "end" : "speech";
     },
     heard: () => (started === null ? 0 : lastLoud - started),
+    quiet: (t) => (started === null ? null : t - lastLoud),
     floor: () => noise,
   };
 }
+
+/** Whole seconds left before a pause of `quietMs` sends the turn; null while there is no pause worth showing. */
+export const countdownOf = (quietMs: number | null): number | null =>
+  quietMs === null || quietMs < CONV.COUNTDOWN_AFTER_MS ? null : Math.max(1, Math.ceil((CONV.END_SILENCE_MS - quietMs) / 1000));
 
 const END_WORDS = ["stop", "selesai", "berhenti", "udahan", "cukup", "pakai teks", "text only", "end conversation", "thats all"];
 const END_RE = new RegExp(`^(?:${END_WORDS.join("|")})(?: (?:dulu|ya|percakapan))*$`);
@@ -111,6 +121,7 @@ const LABELS: Record<ConvState, string> = {
   off: "",
   starting: "Starting…",
   listening: "Listening…",
+  adding: "Still listening — add more",
   hearing: "Hearing you…",
   sending: "Sending…",
   thinking: "Waiting for the reply…",
