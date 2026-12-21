@@ -4,9 +4,10 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { FILES_SIZES, type FilesSize, type FilesViewMode } from "@/lib/files.view.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const SEG = `inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-xs max-sm:h-11 max-sm:min-w-11 ${FOCUS}`;
-const on = "bg-accent text-foreground";
+const on = SELECTED_FILL;
 const off = "text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 
 /** One segment: a pressed-state button with a tooltip. */

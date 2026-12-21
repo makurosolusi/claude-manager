@@ -152,7 +152,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
         {shownChats.map((c) => {
           const callText = c.call || managerMarkOf(c.agent, h.teams)?.label; // the manager's name beside its face, readable without hovering
           return (
-            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.call ? `, ${c.call}` : ""}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-auto min-h-7 flex-col items-stretch justify-center gap-0.5 py-1 pl-6 max-sm:h-auto max-sm:min-h-11", c.id === chatId ? "bg-accent/60" : activityFill(c))}>
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.call ? `, ${c.call}` : ""}${managerMarkOf(c.agent, h.teams) ? `, ${managerMarkOf(c.agent, h.teams)!.label}` : ""}${c.terminal ? ", in terminal" : ""}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={c.terminal ? undefined : (at) => h.onChatMenu(at, c)} extra={chatDragProps(c)} className={cn("h-auto min-h-7 flex-col items-stretch justify-center gap-0.5 py-1 pl-6 max-sm:h-auto max-sm:min-h-11", c.id === chatId ? "bg-tone-info-bg" : activityFill(c))}>
               {cd && <><DropLine edge={cd.edgeOf(c.id)} /><DragHandle /></>}
               {/* Row 1: the icons and the age; row 2: the title at full width, two lines at most. */}
               <div className="flex min-w-0 items-center gap-2">
@@ -188,7 +188,7 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   return (
     <Item itemClass={cn("relative", !worktree && "my-0.5", isSel && "rounded-lg border bg-card shadow-xs", !isSel && !worktree && "rounded-lg border border-border/60 bg-muted/30 dark:bg-white/[0.03]")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel && !chatShown}
         expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={dragProps} group={kids}
-        className={cn(worktree && "pl-6", twoLines && "h-auto min-h-8 py-1", isSel && (chatShown ? "bg-accent/25" : "bg-accent/60"))}>
+        className={cn(worktree && "pl-6", twoLines && "h-auto min-h-8 py-1", isSel && (chatShown ? "bg-tone-info-bg/40" : "bg-tone-info-bg"))}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
         <StatusGlyph m={markers} live={node.live} repo={!!git} />

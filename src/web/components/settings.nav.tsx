@@ -62,7 +62,7 @@ export function SettingsNav({ active, rows }: Props) {
                 className={cn(
                   "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-hit md:rounded-md md:px-2.5",
                   "max-md:-mb-px max-md:border-b-2",
-                  on ? "font-medium text-foreground max-md:border-foreground md:bg-surface-hover" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
+                  on ? "font-medium text-tone-info-fg max-md:border-tone-info-fg md:bg-tone-info-bg" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
                   FOCUS,
                 )}>
                 <Icon aria-hidden className="size-4 shrink-0" />{s.label}

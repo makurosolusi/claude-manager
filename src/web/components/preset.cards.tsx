@@ -2,6 +2,7 @@ import { useRef, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 import type { PresetView } from "../../server/presets.types.ts";
 
 const TAP = "min-h-11 sm:min-h-8";
@@ -15,7 +16,7 @@ function Card({ preset: p, checked, tabIndex, locked, onPick }: CardProps) {
   return (
     <button type="button" role="radio" aria-checked={checked} aria-disabled={off} tabIndex={tabIndex} data-preset={p.id}
       onClick={() => { if (!off && !checked) onPick(); }}
-      className={cn("flex min-h-11 w-full flex-col gap-1.5 rounded-md border p-3 text-left text-sm", FOCUS, checked ? "border-foreground bg-surface-hover" : !off && "cursor-pointer hover:bg-surface-hover")}>
+      className={cn("flex min-h-11 w-full flex-col gap-1.5 rounded-md border p-3 text-left text-sm", FOCUS, checked ? SELECTED : !off && "cursor-pointer hover:bg-surface-hover")}>
       <span className="flex flex-wrap items-center gap-x-2 font-medium">
         <span className="min-w-0 break-words">{p.name}</span>
         {checked && <span className="inline-flex items-center gap-1 text-xs"><Check aria-hidden className="size-3.5" />Active</span>}

@@ -63,7 +63,7 @@ export function RepeatChip({ value, onChange }: { value: Repeat; onChange: (r: R
       {REPEATS.map((r) => (
         <li key={r.id}>
           <button type="button" aria-pressed={value === r.id} onClick={() => onChange(r.id)}
-            className="focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch aria-pressed:border-primary aria-pressed:text-foreground motion-safe:transition-colors motion-safe:duration-(--motion-press)">{r.label}</button>
+            className="focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch aria-pressed:border-tone-info-border aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg motion-safe:transition-colors motion-safe:duration-(--motion-press)">{r.label}</button>
         </li>
       ))}
     </ul>

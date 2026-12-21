@@ -66,7 +66,7 @@ export function WhenSection({ f, set, errors, tz, now, editing }: Props) {
             <div role="group" aria-label="Days" className="flex flex-wrap gap-1.5">
               {WEEKDAY_SHORT.map((d, i) => (
                 <button key={d} type="button" aria-pressed={f.days.includes(i)} onClick={() => toggleDay(i)}
-                  className="min-h-11 min-w-11 rounded-md border text-sm outline-hidden aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 sm:min-w-12">{d}</button>
+                  className="min-h-11 min-w-11 rounded-md border text-sm outline-hidden aria-pressed:border-tone-info-border aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 sm:min-w-12">{d}</button>
               ))}
             </div>
           )}

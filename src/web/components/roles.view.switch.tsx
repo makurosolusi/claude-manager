@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { ROLES_VIEWS, VIEW_LABEL, viewForKey, type RolesView } from "@/lib/roles.view.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 /** Segmented "By role / By model / By tier" control: an ARIA tablist with roving tabindex and arrow/Home/End keys. */
 export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v: RolesView) => void }) {
@@ -28,7 +29,7 @@ export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v
             onClick={() => onChange(v)}
             className={cn(
               "h-10 max-sm:min-h-11 flex-1 rounded-sm px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-7",
-              on ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              on ? SELECTED_FILL : "text-muted-foreground hover:text-foreground",
             )}
           >
             {VIEW_LABEL[v]}

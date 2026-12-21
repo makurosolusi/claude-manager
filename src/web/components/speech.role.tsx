@@ -84,7 +84,7 @@ function ProviderPick({ role, primary, providers, disabled, onPick }: { role: Sp
       <div role="radiogroup" aria-labelledby={label} className="grid grid-cols-2 gap-0.5 rounded-md border bg-muted p-0.5 sm:flex">
         {options.map((o) => (
           <label key={o.name} className={cn("flex min-h-11 cursor-pointer items-center justify-center rounded-sm px-3 text-center text-sm font-medium text-muted-foreground transition-colors sm:min-h-8",
-            "hover:text-foreground has-[:checked]:bg-background has-[:checked]:text-foreground has-[:checked]:shadow-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60")}>
+            "hover:text-foreground has-[:checked]:bg-tone-info-bg has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60")}>
             <input type="radio" className="sr-only" name={label} checked={primary === o.id} disabled={disabled} onChange={() => onPick(o.id)} />{o.name}
           </label>
         ))}

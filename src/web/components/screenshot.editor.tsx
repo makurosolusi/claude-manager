@@ -4,6 +4,7 @@ import { COLORS, emptyHistory, pushShape, redo, shapeFromDrag, strokeFor, undo, 
 import { exportPng, paint, type Source } from "@/lib/screenshot.render.ts";
 import { IMAGE_MAX_BYTES } from "@/lib/workspace.attach.ts";
 import { Z } from "@/lib/layers.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const TOOL_UI: { tool: Tool; label: string; Icon: typeof Square }[] = [
   { tool: "box", label: "Box", Icon: Square }, { tool: "arrow", label: "Arrow", Icon: ArrowUpRight }, { tool: "pen", label: "Pen", Icon: Pencil },
@@ -12,7 +13,7 @@ const TOOL_UI: { tool: Tool; label: string; Icon: typeof Square }[] = [
 const BTN = "inline-flex size-9 items-center justify-center rounded-md outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-40 max-sm:size-11";
 /** The toolbar: an opaque card surface with theme text (a translucent bar over the dark backdrop was hard to read). */
 export const TOOLBAR = "flex flex-wrap items-center gap-1 border-b border-border bg-card px-3 py-2 text-card-foreground";
-const PRESSED = "bg-primary text-primary-foreground hover:bg-primary";
+const PRESSED = `${SELECTED_FILL} hover:bg-tone-info-bg`;
 
 /** Preview-only marks: the dashed crop frame and the blur outline (never exported). */
 function overlay(ctx: CanvasRenderingContext2D, shapes: readonly Shape[], live: Shape | null) {

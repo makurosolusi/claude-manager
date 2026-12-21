@@ -125,8 +125,8 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       <Bar path={path}>
         {md && (
           <div role="group" aria-label="Markdown view" className="mr-1 flex rounded-md bg-muted p-0.5">
-            <button type="button" aria-pressed={preview === null} onClick={() => setPreview(null)} className={`${SEG} ${preview === null ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>Edit</button>
-            <button type="button" aria-pressed={preview !== null} disabled={state !== "ready"} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>Preview</button>
+            <button type="button" aria-pressed={preview === null} onClick={() => setPreview(null)} className={`${SEG} ${preview === null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>Edit</button>
+            <button type="button" aria-pressed={preview !== null} disabled={state !== "ready"} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>Preview</button>
           </div>
         )}
         {actions}

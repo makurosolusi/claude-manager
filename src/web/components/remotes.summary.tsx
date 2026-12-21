@@ -2,6 +2,7 @@ import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import { REMOTE_FILTERS, type RemoteFilter, type RemotesSummary } from "@/lib/remotes.view.ts";
 
 /** The four numbers on top of the page; blockers turn red when there are any. */
@@ -33,7 +34,7 @@ export function RemotesFilterBar(p: { query: string; onQuery: (q: string) => voi
       </label>
       <div role="group" aria-label="Filter remotes" className="flex flex-wrap gap-1">
         {REMOTE_FILTERS.map((f) => (
-          <Button key={f.id} type="button" size="sm" variant={p.filter === f.id ? "secondary" : "ghost"} aria-pressed={p.filter === f.id} className="max-sm:min-h-11" onClick={() => p.onFilter(f.id)}>{f.label}{f.id === "attention" && p.attention > 0 && <span className="ml-1 rounded-full bg-tone-warning-bg px-1.5 text-[11px] leading-4 font-medium text-tone-warning-fg tabular-nums">{p.attention}</span>}</Button>
+          <Button key={f.id} type="button" size="sm" variant="ghost" aria-pressed={p.filter === f.id} className={cn("max-sm:min-h-11", p.filter === f.id && SELECTED_BUTTON)} onClick={() => p.onFilter(f.id)}>{f.label}{f.id === "attention" && p.attention > 0 && <span className="ml-1 rounded-full bg-tone-warning-bg px-1.5 text-[11px] leading-4 font-medium text-tone-warning-fg tabular-nums">{p.attention}</span>}</Button>
         ))}
       </div>
       <span role="status" className="text-xs text-muted-foreground tabular-nums">{p.shown === p.total ? `${p.total}` : `${p.shown} of ${p.total}`}</span>

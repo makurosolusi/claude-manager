@@ -5,6 +5,7 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import {
   actOnItem, askManager, FEEDBACK_POLL_MS, getInbox, getItem, inboxFailureText, type InboxAction, type InboxDetail, type InboxItem, type InboxRow as FeedbackRow,
 } from "@/lib/feedback.client.ts";
@@ -233,7 +234,7 @@ export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
         {STATUS_FILTERS.map((f) => (
-          <Button key={f.label} type="button" size="sm" variant={f.value === status ? "default" : "outline"} className={BTN} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
+          <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
         ))}
         <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
         {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}

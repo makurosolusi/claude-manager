@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Switch } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import {
   moved, orderLine, orderOf, ROLE_ING, ROLE_WORDS, savedDiffers, seedOrder,
   type SpeechProviderId, type SpeechRole, type SpeechView,
@@ -42,7 +43,7 @@ export function OrderMode({ view, disabled, onAuto, onOrder }: { view: SpeechVie
     <button key={label} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={view.auto === auto} tabIndex={view.auto === auto ? 0 : -1}
       disabled={disabled} onClick={() => pick(auto)} onKeyDown={onKey}
       className={cn("min-h-11 rounded-sm px-3 text-sm font-medium transition-colors focus-ring sm:min-h-8 disabled:opacity-50",
-        view.auto === auto ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>{label}</button>
+        view.auto === auto ? SELECTED_FILL : "text-muted-foreground hover:text-foreground")}>{label}</button>
   );
   return (
     <div className="flex flex-col gap-2 px-4 py-3" data-spot="speech-auto">

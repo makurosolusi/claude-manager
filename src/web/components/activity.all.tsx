@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
@@ -53,7 +54,7 @@ export function FeedChips({ shown, onToggle, onAll }: { shown: readonly FeedSour
   const chip = (key: string, label: string, pressed: boolean, onClick: () => void) => (
     <button key={key} type="button" aria-pressed={pressed} onClick={onClick}
       className={cn("focus-ring inline-flex min-h-11 items-center rounded-full border px-3 text-sm sm:min-h-8",
-        pressed ? "border-foreground bg-accent font-medium" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+        pressed ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
       {label}
     </button>
   );

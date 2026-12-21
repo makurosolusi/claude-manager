@@ -57,7 +57,7 @@ export function PreviewTab({ pv, entry, onError, onOpenFile, onAsk }: {
           {pv.items.map((p) => <option key={p.id} value={p.id}>{label(p)}{p.state === "down" ? " (down)" : ""}</option>)}
         </select>
         <div role="group" aria-label="Width" className="flex rounded-md bg-muted p-0.5">
-          {WIDTHS.map((w) => <button key={w.label} type="button" aria-pressed={width === w.px} onClick={() => setWidth(w.px)} className={`h-6 rounded px-2 text-xs max-sm:min-h-11 ${FOCUS} ${width === w.px ? "bg-background font-medium shadow-xs" : "text-muted-foreground hover:text-foreground"}`}>{w.label}</button>)}
+          {WIDTHS.map((w) => <button key={w.label} type="button" aria-pressed={width === w.px} onClick={() => setWidth(w.px)} className={`h-6 rounded px-2 text-xs max-sm:min-h-11 ${FOCUS} ${width === w.px ? "bg-tone-info-bg font-medium text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{w.label}</button>)}
         </div>
         <span className="flex-1" />
         <IconButton label="Reload" disabled={!up} onClick={() => { setLog([]); setNonce((n) => n + 1); }}><RefreshCw aria-hidden /></IconButton>

@@ -48,7 +48,7 @@ export function LiveRow({ m, title, stamp, mark, href, current, onNavigate, onRe
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
   return (
     <li className="group/row relative" onContextMenu={openMenu}>
-      <a href={href} role={select.mode ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9", (current || select.on) && "bg-accent", current && "font-medium")}
+      <a href={href} role={select.mode ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9", (current || select.on) && "bg-tone-info-bg", current && "font-medium")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && <SelectMark on={select.on} />}
         {state && <span role="img" aria-label={state.label} className={cn("size-1.5 flex-none rounded-full", state.dot)} />}
@@ -71,7 +71,7 @@ export function PastRow({ title, stamp, mark, lastTs, busy, disabled, onOpen, on
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
   return (
     <li className="group/row relative" onContextMenu={openMenu}>
-      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9 disabled:opacity-60", select.on && "bg-accent")}
+      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9 disabled:opacity-60", select.on && "bg-tone-info-bg")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
         {mark && <ManagerMarkFace mark={mark} />}

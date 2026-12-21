@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { ProjectsMode } from "@/lib/projects.table.ts";
 import { SORT_CHOICES } from "@/lib/projects.view.ts";
+import { SELECTED, SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const FOCUS = "focus-ring";
 const BTN = `inline-flex h-10 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap sm:h-8 ${FOCUS}`;
@@ -11,7 +12,7 @@ const VIEWS = [{ v: "grid", label: "Grid", icon: LayoutGrid }, { v: "list", labe
 
 function Toggle({ on, icon: Icon, onClick, children }: { on: boolean; icon: LucideIcon; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn(BTN, "border", on ? "border-ring bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn(BTN, "border", on ? SELECTED : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
       <Icon aria-hidden className="size-4" />
       {children}
     </button>
@@ -38,7 +39,7 @@ export function ProjectsModeBar({ mode, onMode, sort, onSort, tempCount, hiddenC
       <div role="group" aria-label="Layout" className="inline-flex rounded-md border bg-muted/40 p-0.5">
         {VIEWS.map(({ v, label, icon: Icon }) => (
           <button key={v} type="button" aria-pressed={mode.view === v} onClick={() => onMode({ view: v })}
-            className={cn("inline-flex h-9 max-sm:min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-medium sm:h-7", FOCUS, mode.view === v ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("inline-flex h-9 max-sm:min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-medium sm:h-7", FOCUS, mode.view === v ? SELECTED_FILL : "text-muted-foreground hover:text-foreground")}>
             <Icon aria-hidden className="size-4" />
             {label}
           </button>

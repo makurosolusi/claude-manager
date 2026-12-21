@@ -59,7 +59,7 @@ export function HistoryList({ sessions, managers, openId, onOpen, now }: ListPro
                 <li key={s.id}>
                   <button type="button" aria-pressed={openId === s.id} onClick={() => onOpen(s.id)}
                     aria-label={`${driver.call}, ${outcomeLabel(s.outcome)}, ${place}, ${plural(s.actions, "step")}, ${fmtDuration(s.durationMs)}`}
-                    className="flex min-h-11 w-full min-w-0 flex-col gap-1 px-3 py-2.5 text-left hover:bg-accent/60 aria-pressed:bg-accent focus-ring-inset">
+                    className="flex min-h-11 w-full min-w-0 flex-col gap-1 px-3 py-2.5 text-left hover:bg-accent/60 aria-pressed:bg-tone-info-bg focus-ring-inset">
                     <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums" title="Last activity">{clock(s.lastTs)}</span></span>
                     <span className="flex min-w-0 items-center gap-2"><OutcomePill outcome={s.outcome} /><span className="truncate text-xs text-foreground">{place}</span></span>
                     <span className="text-xs text-muted-foreground tabular-nums">{plural(s.actions, "step")} · {fmtDuration(s.durationMs)}{s.thumbs > 0 && ` · ${plural(s.thumbs, "picture")}`}</span>
