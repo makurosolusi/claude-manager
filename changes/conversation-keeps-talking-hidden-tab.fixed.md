@@ -1,0 +1,1 @@
+**A conversation keeps talking and listening when you switch to another tab or dashboard page.** The reply plays on and your next words are still heard; if you prefer the old behaviour, turn on "End conversation when I leave the tab" in [Settings › Voice](#/settings/voice?focus=voice-leave).
