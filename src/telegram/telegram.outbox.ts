@@ -171,14 +171,14 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
 
 /** How `sendPhoto` sends: as a photo (default) or a file, under which name, silently, with what timeout. */
 export interface PhotoOptions {
-  method?: "sendPhoto" | "sendDocument" | "sendVideo" | "sendAnimation";
+  method?: "sendPhoto" | "sendDocument" | "sendVideo" | "sendAnimation" | "sendVoice";
   filename?: string;
   silent?: boolean;
   timeoutMs?: number;
 }
 
 /** The form field each upload method takes its file in. */
-const FILE_FIELD = { sendPhoto: "photo", sendDocument: "document", sendVideo: "video", sendAnimation: "animation" } as const;
+const FILE_FIELD = { sendPhoto: "photo", sendDocument: "document", sendVideo: "video", sendAnimation: "animation", sendVoice: "voice" } as const;
 
 /** Sends a photo (or a file, video or animation) with a redacted caption cut to 1024 characters; not queued (phase 2 screenshots). Returns the message id. */
 export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redact">, photo: Blob, caption: string, o: PhotoOptions = {}): Promise<number> {
@@ -205,3 +205,7 @@ export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redac
     return send();
   }
 }
+
+/** Sends an mp3 voice note with a masked caption; not queued. Returns the message id. */
+export const sendVoice = (deps: Pick<OutboxDeps, "api" | "chatId" | "redact">, audio: Blob, caption: string): Promise<number> =>
+  sendPhoto(deps, audio, caption, { method: "sendVoice", filename: "voice.mp3" });
