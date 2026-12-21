@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { VoiceRows } from "../src/web/components/voice.settings.tsx";
+import { editDistance, wordHit } from "../src/web/lib/palette.match.ts";
+import { settingItems } from "../src/web/lib/palette.settings.ts";
+import { mergeItems } from "../src/web/lib/palette.sources.ts";
+import { ENTRIES, entryOnDashboard, focusSection } from "../src/web/lib/settings.registry.ts";
+
+const ids = (q: string) => settingItems(q).map((i) => i.id);
+
+test("every setting on this dashboard is found by its own label, linked to its section with ?focus=", () => {
+  for (const e of ENTRIES.filter(entryOnDashboard)) {
+    const row = settingItems(e.label).find((i) => i.id === `set:${e.id}`);
+    expect(row).toMatchObject({ group: "Settings", label: e.label, href: `#/settings/${e.section}?focus=${encodeURIComponent(e.id)}` });
+    expect(row?.hint).toMatch(/^Settings › /);
+  }
+  expect(ids("Paired devices")).not.toContain("set:devices"); // phone pairing is on hold
+});
+
+test("the voice entry reads Settings › Notifications and its spots are rows of their own", () => {
+  expect(settingItems("Manager voice")[0]).toMatchObject({ label: "Manager voice", hint: "Settings › Notifications", href: "#/settings/notifications?focus=voice" });
+  const server = settingItems("speech server address").find((i) => i.id === "set:voice:voice-server");
+  expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Notifications › Manager voice", href: "#/settings/notifications?focus=voice-server" });
+  for (const q of ["Test voice", "Send voice notes on Telegram", "Also speak while I'm at the screen", "Speech server key"]) expect(settingItems(q)[0]?.label).toBe(q);
+});
+
+test("typos find their targets: spech, speach, telgram", () => {
+  expect(ids("spech")).toContain("set:voice");
+  expect(ids("spech")).toContain("set:voice:voice-key");
+  expect(ids("speach")).toContain("set:voice");
+  expect(ids("telgram")[0]).toBe("set:telegram");
+  expect(mergeItems("spech", [], []).some((i) => i.id === "set:voice")).toBe(true);
+});
+
+test("help, group and section words match whole words only; nonsense matches nothing", () => {
+  expect(ids("afplay")).toContain("set:sounds"); // a keyword
+  expect(ids("quiet")).toContain("set:telegram");
+  expect(ids("zzqx")).toEqual([]);
+  expect(settingItems("  ")).toEqual([]);
+});
+
+test("exact and fuzzy hits rank above typo hits", () => {
+  for (const q of ["code", "voice", "spech", "copy", "telgram"]) {
+    const real = settingItems(q, false).map((i) => i.id);
+    expect(settingItems(q).map((i) => i.id).slice(0, real.length)).toEqual(real);
+  }
+  expect(settingItems("cody", false)).toEqual([]); // "copy" and "code" are typos of it, not hits
+  expect(settingItems("cody").length).toBeGreaterThan(0);
+});
+
+test("the whole palette shows typo hits only when nothing matched for real", () => {
+  const team = { pool: [{ name: "coder", kind: "preset", description: "Builds" }], items: [] } as never;
+  expect(mergeItems("cody", [], [], team)[0]).toMatchObject({ group: "Agents", label: "Cody" });
+  for (const [q, id] of [["spech", "set:voice"], ["speach", "set:voice"], ["telgram", "set:telegram"]]) expect(mergeItems(q!, [], []).map((i) => i.id)).toContain(id!);
+});
+
+test("Settings rows sit between Pages and Managers and only for a query", () => {
+  expect(mergeItems("", [], []).some((i) => i.group === "Settings")).toBe(false);
+  const groups = mergeItems("telegram", [], []).map((i) => i.group);
+  expect(groups.lastIndexOf("Pages")).toBeLessThan(groups.indexOf("Settings"));
+});
+
+test("editDistance and wordHit: one edit for 4 to 6 letters, two for longer, none under 4", () => {
+  expect(editDistance("spech", "speech", 1)).toBe(1);
+  expect(editDistance("speach", "speech", 1)).toBe(1);
+  expect(editDistance("telgram", "telegram", 2)).toBe(1);
+  expect(editDistance("abcd", "wxyz", 1)).toBe(2);
+  expect(wordHit("spe", ["speech"])).toBe(2);
+  expect(wordHit("spech", ["speech"])).toBe(1);
+  expect(wordHit("spx", ["spa"])).toBe(-1); // 3 letters: no typo allowed
+  expect(wordHit("speexx", ["speech"])).toBe(-1); // 2 edits on 6 letters
+  expect(wordHit("telegrxx", ["telegram"])).toBe(1); // 2 edits on 8 letters
+});
+
+test("every voice spot in the registry has a data-spot on the voice card, and focusSection finds it", () => {
+  const html = renderToStaticMarkup(createElement(VoiceRows, {
+    view: { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, telegram: false, baseUrl: "https://tts.example/v1", model: "m", voice: "F1", lang: null }, status: null } as never,
+    now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {}, onTest: () => {},
+  }));
+  const spots = ENTRIES.find((e) => e.id === "voice")?.spots ?? [];
+  expect(spots.map((s) => s.id)).toEqual(["voice-key", "voice-server", "voice-test", "voice-telegram", "voice-present"]);
+  for (const s of spots) {
+    expect(html).toContain(`data-spot="${s.id}"`);
+    expect(focusSection(s.id)).toBe("notifications");
+  }
+  expect(focusSection("telegram")).toBe("notifications");
+  expect(focusSection("nope")).toBeUndefined();
+});

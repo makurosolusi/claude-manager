@@ -55,7 +55,7 @@ export const FEATURES: Feature[] = [
     line: () => "Cost, tokens: `claude-manager usage --since 7d`." },
   { id: "reminders", words: ["ingatkan", "pengingat", "reminder", "remind", "remind me"], commands: ["remind"], pages: ["/reminders"],
     line: () => "Reminders: `claude-manager remind add \"<text>\" --at \"tomorrow 9am\"`." },
-  { id: "notes", words: ["catat", "catatan", "tulis", "note", "notes", "knowledge", "pengetahuan"], commands: [], pages: ["/notes"],
+  { id: "notes", words: ["catat", "catatan", "tulis", "note", "notes", "knowledge", "pengetahuan"], commands: ["notes"], pages: ["/notes"],
     line: () => "Notes (catat = brain+copy): `claude-manager app change notes.create --title \"<t>\"`." },
   { id: "brain", words: ["brain", "ingat ini", "otak"], commands: ["brain", "lessons"], pages: ["/memory"],
     line: () => "Brain: `claude-manager brain add \"<text>\"`." },
@@ -85,7 +85,7 @@ const exempt = (why: string, keys: string[]): [string, string][] => keys.map((k)
 
 /** CLI commands and pages with no feature line, each with why; the coverage test fails on a name in neither table. */
 export const NOT_FEATURES: Record<string, string> = Object.fromEntries([
-  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export"]),
+  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export", "/feedback"]),
   ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs"]),
 ]);
 

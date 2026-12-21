@@ -1,0 +1,1 @@
+**⌘K finds settings.** Search now lists every setting and key voice controls (such as "Speech server key" or "Test voice"), forgives small typos like "spech" or "telgram", and opening a result scrolls to that control, unfolds it and briefly rings it. [Open Settings › Notifications](#/settings/notifications?focus=voice)
