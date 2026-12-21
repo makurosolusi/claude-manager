@@ -15,6 +15,9 @@ export interface TasksListArgs {
   cursor?: string;
 }
 
+/** The task filed from one owner message, with the commits of its runs. */
+export interface MessageTask { uuid: string; taskId: number; status: TaskStatus; commits: string[] }
+
 /**
  * The task system's host verbs. `HostVerbs` extends this. Errors: 400 bad args (title ≤200, body ≤4000, comment ≤2000 after
  * control characters are stripped), 404 unknown task or manager. `by` = `owner:<deviceId|loopback>`.
@@ -33,6 +36,8 @@ export interface TasksVerbs {
   /** An owner message becomes an inbox row, unless it is a question, an acknowledgement or a slash command, or its `uuid` is known. */
   "tasks.capture": { args: { managerId: string; uuid: string; text: string; channel: InboxChannel; question?: boolean }; result: { captured: boolean; id?: number } };
   "tasks.inbox": { args: { managerId?: string; project?: string; limit?: number }; result: { items: InboxItem[] } };
+  /** The tasks filed from these owner messages (at most 200 uuids); a message not filed yet is absent. Read-only. */
+  "tasks.byMessage": { args: { uuids: string[] }; result: { items: MessageTask[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
   "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */

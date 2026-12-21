@@ -2,8 +2,9 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { bestContained } from "./tasks.link.ts";
-import { addHistory, getTask, listTasks, setOrigin, upsertTask } from "./tasks.store.ts";
+import { addHistory, getTask, listTasks, runsOf, setOrigin, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
+import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
   INBOX_KEEP_MS, INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, TASK_COMMENT_MAX, taskRef,
   type InboxChannel, type InboxItem, type InboxState, type Task, type TaskPriority,
@@ -16,6 +17,7 @@ const ACKS = new Set(["ok", "oke", "okay", "ya", "yes", "y", "lanjut", "sip", "s
 const ACK_WORDS_MAX = 3;
 const MIN_TITLE_WORDS = 3;
 const NUDGE_ROWS_MAX = 5;
+const BY_MESSAGE_MAX = 200;
 /** A title that points back at an earlier sentence (the tail of a split note) is not standalone. */
 const FRAGMENT_RE = /^(it|this|that|them|those|these|also|and|but|then|so|do (it|that|this)|and then)\b/i;
 const COLS = `id, manager_id AS managerId, project, cwd, channel, msg_uuid AS msgUuid, text, at, state, task_id AS taskId,
@@ -57,6 +59,21 @@ export function listInbox(db: Database, a: { managerId?: string; project?: strin
   if (a.project) { w.push("project = ?"); binds.push(a.project); }
   const limit = Math.min(50, Math.max(1, a.limit ?? 50));
   return db.query<InboxItem, (string | number)[]>(`SELECT ${COLS} FROM task_inbox WHERE ${w.join(" AND ")} ORDER BY at, id LIMIT ?`).all(...binds, limit);
+}
+
+/** `tasks.byMessage`: the task each owner message was filed as (filed or merged) with the commits of its runs; unfiled or unknown uuids are left out. */
+export function tasksByMessage(db: Database, uuids: unknown): MessageTask[] {
+  if (!Array.isArray(uuids) || uuids.length > BY_MESSAGE_MAX || uuids.some((u) => typeof u !== "string")) throw new CliError(`uuids must be a list of at most ${BY_MESSAGE_MAX} strings`);
+  const wanted = [...new Set(uuids as string[])];
+  if (!wanted.length) return [];
+  const rows = db.query<{ uuid: string; taskId: number }, string[]>(`SELECT msg_uuid AS uuid, task_id AS taskId FROM task_inbox
+    WHERE task_id IS NOT NULL AND msg_uuid IN (${wanted.map(() => "?").join(",")})`).all(...wanted);
+  return rows.flatMap((r) => {
+    const task = getTask(db, r.taskId);
+    if (!task) return [];
+    const commits = [...new Set(runsOf(db, task.id).flatMap((run) => run.evidence?.commits ?? []))];
+    return [{ uuid: r.uuid, taskId: task.id, status: task.status, commits }];
+  });
 }
 
 /** The one-line title of a new request, or a 400 saying what is wrong with it. */
