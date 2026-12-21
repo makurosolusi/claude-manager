@@ -1,1 +1,0 @@
-The dashboard mic, Telegram voice notes and spoken updates now use the model and voice you chose for each speech provider (or the recommended one for your language), and spoken updates also play Groq's wav audio.

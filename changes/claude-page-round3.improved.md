@@ -1,1 +1,0 @@
-The Claude Code page now lists only the settings you have set plus a few common ones; the rest sit in a closed "More settings" fold, and its texts, tap targets and Hooks names are plainer. [Open Claude Code](#/settings/claude-code)

@@ -1,1 +1,0 @@
-Voice now picks the listening and speaking provider order by itself (working, free and fast first), so speaking keeps working when your speech server is down; your own order is kept as "My order" in [Open Settings › Voice](#/settings/voice).

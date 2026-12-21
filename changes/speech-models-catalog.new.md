@@ -1,1 +1,0 @@
-Voice can now use a chosen first provider, model and voice per role, with live model lists and prices from OpenRouter, Groq and your own server (now called "Custom", which can also listen and run without a key); with nothing chosen it works as before. See the `speech.*` keys in the configuration guide.

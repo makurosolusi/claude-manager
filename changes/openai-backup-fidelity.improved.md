@@ -1,1 +1,0 @@
-**OpenAI-type backup connections behave more like Claude.** Thinking budgets now set the provider's reasoning effort (skipped automatically if the provider does not support it), screenshots and other images from tools reach the model instead of being left out, and a conversation that outgrows the provider's context window is compacted automatically instead of failing.

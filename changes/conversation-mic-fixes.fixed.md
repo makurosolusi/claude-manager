@@ -1,1 +1,0 @@
-**Conversation mic fixes.** The Conversation button now shows in manager chats, a reply that never finishes playing no longer leaves it stuck on "Speaking…", it can't record at the same time as the plain mic, and saying "sudah" is sent as an answer instead of ending the conversation. [Open Chats](#/workspace)

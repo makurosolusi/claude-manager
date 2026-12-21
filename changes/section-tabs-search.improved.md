@@ -1,1 +1,0 @@
-**Section tabs and a Search row.** Pages that share a sidebar item (Team, Schedule, Knowledge, Inbox, Usage, Devices) now have a tab strip on top, tabs for things you don't have (remote machines, contacts, Telegram) stay hidden, and Search ⌘K sits at the top of the sidebar and menu. [Open Team](#/managers)

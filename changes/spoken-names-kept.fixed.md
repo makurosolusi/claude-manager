@@ -1,1 +1,0 @@
-- Spoken replies keep names as written: a node called "office" is read "office", not translated.

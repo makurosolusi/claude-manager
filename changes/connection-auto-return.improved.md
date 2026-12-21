@@ -1,1 +1,0 @@
-After a failover, chats go back to your top Claude connection by themselves once it works again (unless you picked the backup yourself), and a new or re-tokened connection is tested as soon as you save it. [Open Connections](#/settings/claude)

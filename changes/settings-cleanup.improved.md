@@ -1,1 +1,0 @@
-**Settings is smaller and smarter.** New Notifications and System sections, a Language group, and rare settings tucked under a collapsed Advanced fold that opens when a link points inside. Node escalation shows only when you have a remote, and Keep going only while Autopilot is on. [Open Settings](#/settings)

@@ -1,1 +1,0 @@
-Settings › Voice Listening and Speaking in Automatic now mark one model only: Recommended, In use and the selected choice sit on the model that runs, the Using line says when it runs on a free tier, and the note explains the real order.

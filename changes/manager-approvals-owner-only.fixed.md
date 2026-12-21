@@ -1,1 +1,0 @@
-- A manager can no longer change "Manager answers workers" or its wait time itself, and `claude-manager open --list` shows the Feedback tab again.

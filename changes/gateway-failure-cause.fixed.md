@@ -1,1 +1,0 @@
-A chat on an OpenAI-type connection whose turn broke off mid-stream or lost the gateway now names the real cause and is resent once, and a chat left on an old gateway address restarts when quiet after a host restart.

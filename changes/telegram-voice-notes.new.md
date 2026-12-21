@@ -1,1 +1,0 @@
-**Talk to Telegram.** Send a voice note to the bot: it answers "Heard: …", passes your words to the manager and turns voice replies on; add a free Groq key in Settings › Speech providers. [Open Settings](#/settings)

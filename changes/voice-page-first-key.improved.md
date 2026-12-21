@@ -1,1 +1,0 @@
-The Voice page now starts with one step, pasting the free Groq key; Test everything appears once a key is saved, each ability shows what it needs, and Telegram voice notes say when Telegram isn't set up. [Open Voice](#/settings/voice)

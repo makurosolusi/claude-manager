@@ -1,1 +1,0 @@
-**Spoken replies start within a second or two.** In a chat with voice replies on, the manager's answer is now read sentence by sentence while it is still being written, as written (up to about 1500 characters; code and tables are skipped).

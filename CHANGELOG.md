@@ -6,6 +6,114 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.29.0] - 2026-12-21
+
+### Added
+- **Activity opens on "All", one timeline of what happened, manager decisions, your answers and reminder changes.** Pick which kinds to show with the chips above it. [Open Activity](#/logs)
+- **Anthropic-type providers with their own model names (GLM, Kimi, MiniMax, Qwen).** Pick the heavy, normal and light models for such a connection and chats use them; leave them empty and the connection works exactly as before. [Open Connections](#/settings/claude)
+- claude-manager now updates itself a day after a release when nothing is running, and tells you; turn it off in [Open Settings](#/settings/system).
+- **Type `#fb` in a chat to mention a feedback report.** Pick an open report and the message tells the manager how to read it. [Open Workspace](#/workspace)
+- Settings › Claude › Connections detects whether a URL speaks the Anthropic or OpenAI API and picks the heavy, normal and light models for you. [Open Connections](#/settings/claude)
+- **Conversation mic.** In a manager chat, click the wave button next to the mic and talk: your words are sent when you pause, the reply is read aloud in this tab, and it listens again until you click it, press Esc or say "stop". [Open Chats](#/workspace)
+- In conversation mode say "manager jeda" to pause listening and "manager lanjut" (or click Resume) to go on; the sounds are now short robot bleeps, and you can pick robot, soft or off for each in [Open Settings › Voice](#/settings/voice?focus=voice-cues).
+- After a page reload, a chat whose conversation mode was on in the last 10 minutes shows "Resume conversation" beside the conversation button; one click picks it up again. Ending it yourself (the button, Esc or "stop") does not offer it.
+- Conversation mode now plays a soft two-note tone when you finish speaking and your words are sent.
+- **You can ask a project's manager about a feedback report, and each report shows its folder, the manager you asked and the fix it produced.** The server side of the new Feedback tab.
+- Feedback reports now have their own page under Inbox: ask the project's manager first, then take, resolve or read the details; [Open Feedback](#/feedback).
+- Managers can read a feedback report with `claude-manager feedback show <id>`, and an agent can resolve one only when its note names a commit or a T-n task.
+- The Inbox gets a Feedback tab with a new-report count on computers that can read feedback reports.
+- **One Inbox list.** Inbox opens on All: every conversation with friends' managers, messages waiting for your review and Telegram, newest first. [Open Inbox](#/inbox)
+- **Your request now has a progress card at the top of the chat.** It shows the steps done, in progress and next, a progress bar, the time left, what waits on you and what happened so far; behind-the-scenes work folds into one quiet "3 work steps" line, and helper chips show what they are doing in plain words.
+- Words you say into the chat mic (and in conversation mode) now appear in the message box as you speak; turn it off in [Open Voice settings](#/settings/voice?focus=speech-live).
+- When you speak a message (chat mic, conversation mode or a Telegram voice note), the manager now knows it was transcribed: it answers short, allows for misheard words and asks back when a key word is unclear.
+- Managers can now speak short updates when they are done or need you; set it up and try it in [Open Settings](#/settings/notifications).
+- **Manager voice: short spoken updates when you are away**, played on this computer, in a dashboard tab or sent as a Telegram voice note. [Open Settings](#/settings)
+- **OpenAI-compatible connections.** A Claude connection whose provider speaks the OpenAI API now works for chats, Test and failover; its key stays in claude-manager and never reaches Claude Code.
+- **⌘K finds settings.** Search now lists every setting and key voice controls (such as "Speech server key" or "Test voice"), forgives small typos like "spech" or "telgram", and opening a result scrolls to that control, unfolds it and briefly rings it. [Open Settings › Notifications](#/settings/notifications?focus=voice)
+- **Ask a manager "where is X?" and it can show you on the dashboard you have open.** A small prompt names the manager and the spot; the page opens and the spot is highlighted only when you click Show me.
+- Voice now picks the listening and speaking provider order by itself (working, free and fast first), so speaking keeps working when your speech server is down; your own order is kept as "My order" in [Open Settings › Voice](#/settings/voice).
+- Voice can now use a chosen first provider, model and voice per role, with live model lists and prices from OpenRouter, Groq and your own server (now called "Custom", which can also listen and run without a key); with nothing chosen it works as before. See the `speech.*` keys in the configuration guide.
+- **Speech providers in Settings: add a free Groq or OpenRouter key so your voice can be turned into text, and choose which service goes first.** When one is at its limit or fails, the next one takes over. [Open Speech providers](#/settings/notifications?focus=speech-providers)
+- **Talk to Telegram.** Send a voice note to the bot: it answers "Heard: …", passes your words to the manager and turns voice replies on; add a free Groq key in Settings › Speech providers. [Open Settings](#/settings)
+- Settings › Voice now lists the live listening and speaking models of OpenRouter, Groq and your own Custom server with their prices and languages, lets you pick a model and a voice per provider, and try any of them in place: record or upload a clip to read the transcript, or type a sentence to hear it, with the time and cost. [Open Voice](#/settings/voice?focus=speech-listen)
+- **Ask a manager to answer by voice.** Say "bacakan" or "voice mode" in the chat or on Telegram and its replies are spoken until you say "pakai teks" (or 6 hours pass without a message); you can also ask it to read something aloud or play the voices so you pick one by number.
+- **Voice settings show whether voice works and test it in place.** The top of the page says in one sentence if you can talk and be answered, who heard and spoke last and this month's cost; "Test everything" checks every key and speaks a test sentence, "Try the mic" records 3 seconds and shows what was heard, by which provider and how fast; "What voice can do" lists the mic, conversation mode, spoken replies, spoken updates and Telegram voice notes, each with a Ready badge or a one-tap fix. [Open Voice settings](#/settings/voice)
+- Manager voice can now also speak while you are at the screen: turn on "Also speak while I'm at the screen" in [Open Settings](#/settings/notifications).
+
+### Changed
+- **The Claude Code page reads plainly.** Hooks are grouped by who they come from (an app, a plugin, your own, or claude-manager's safety checks) with a one-line summary and no raw patterns; settings say "On by default" or "Skip all permission prompts" instead of raw values; connections no longer show token fingerprints or an unknown quota. [Open Claude Code settings](#/settings/claude-code)
+- Settings > Claude Code now says why a row or MCP server can't be changed, shows whether Claude Code auto-updates (with a one-click Turn on for Homebrew), offers Update now and an update channel setting, and hides "Update on remotes" when you have no remotes.
+- The Claude Code page now lists only the settings you have set plus a few common ones; the rest sit in a closed "More settings" fold, and its texts, tap targets and Hooks names are plainer. [Open Claude Code](#/settings/claude-code)
+- The Claude Code settings tab now lists only what you can change there, in plain names; the rest sits behind one short line per group, and hooks and plugins link to their own tabs: [Open Claude Code settings](#/settings/claude-code).
+- Settings > Claude Code is easier to read. Skills show real descriptions and say in plain words how they get used. Plugin commands are grouped under their plugin, and built-in plugins fold into one line. Each hook says what it does and when, with the command behind "Show command". The MCP tab explains what a server gives you, and the version card is now labelled "Claude Code updates".
+- After a failover, chats go back to your top Claude connection by themselves once it works again (unless you picked the backup yourself), and a new or re-tokened connection is tested as soon as you save it. [Open Connections](#/settings/claude)
+- Chats on an OpenAI-type connection learn the provider's real size limit and compact before it fails, so long chats stop ending in "prompt is too long". [Open Connections](#/settings/claude)
+- **Each connection row now says whether it reads images ("Reads images" or "No images") and its estimated price per 1M tokens.** [Open Connections](#/settings/claude)
+- When you send a picture while a backup connection is active, the chat uses a connection that can read images (and skips one that can't, like DeepSeek's heavy model); when none can, it says so instead. [Open Connections](#/settings/claude)
+- Conversation mode in the chat gives you time to think: it sends what you said after a 3-second pause, counting down on the status chip ("Sending in 3…"), and clicking the chip or pressing Enter sends at once. While the manager works on it, the mic keeps listening ("Still listening — add more"), and anything you add is sent as another message until the reply starts playing.
+- **Conversation mode sends your turn sooner when your sentence sounds finished**: after a second and a half of quiet instead of three when you end with a question, "ya", "oke", "thanks" or "itu saja"; any other pause still waits the full three seconds.
+- **`claude-manager open` knows the new sidebar names.** `open team`, `inbox`, `schedule`, `knowledge`, `activity`, `usage`, `devices` and `hire` open the matching page, and plain `open` lands on Workspace. [Open Workspace](#/workspace)
+- **OpenAI-type backup connections behave more like Claude.** Thinking budgets now set the provider's reasoning effort (skipped automatically if the provider does not support it), screenshots and other images from tools reach the model instead of being left out, and a conversation that outgrows the provider's context window is compacted automatically instead of failing.
+- The closing card and sidebar line now use plain words ("Done, 1 question for you"), and a chat's title follows your latest request unless you renamed it.
+- **When a chat moves to a backup connection, or returns, you get one short Indonesian line on Telegram and in the chat.** For example "Kuota Claude habis, sementara pakai koneksi openai." [Open Claude settings](#/settings)
+- **Managers now write to you in plain words.** Replies open with the result, recap what it is about, and skip ids, hashes and jargon; the word list is in `claude-manager guide plain-words`.
+- Replies from managers read in plain words: markers like "[unverified r-…]" now show as "not double-checked yet" in the chat and on Telegram, and a manager is nudged when its reply is full of ids or jargon or not in your language.
+- **Section tabs and a Search row.** Pages that share a sidebar item (Team, Schedule, Knowledge, Inbox, Usage, Devices) now have a tab strip on top, tabs for things you don't have (remote machines, contacts, Telegram) stay hidden, and Search ⌘K sits at the top of the sidebar and menu. [Open Team](#/managers)
+- **Settings is smaller and smarter.** New Notifications and System sections, a Language group, and rare settings tucked under a collapsed Advanced fold that opens when a link points inside. Node escalation shows only when you have a remote, and Keep going only while Autopilot is on. [Open Settings](#/settings)
+- **A simpler sidebar.** 20 items became 9 (Workspace, Browser, Inbox, Team, Schedule, Knowledge, Activity, Usage, Devices) plus Settings, and opening the dashboard lands on Workspace. Every old page address still works. [Open Workspace](#/workspace)
+- Selected tabs, pickers, filter chips and "on" buttons now show a soft blue tint everywhere in the dashboard, not only darker or lighter, so the chosen option is easy to spot in both themes.
+- The dashboard mic, Telegram voice notes and spoken updates now use the model and voice you chose for each speech provider (or the recommended one for your language), and spoken updates also play Groq's wav audio.
+- Spoken replies now allow up to 120 per hour (was 30), so a long voice conversation is not cut short.
+- Listening and Speaking now show a suggested model first, a few of each provider's best-ranked models with an hourly cost estimate, and the rest behind "Show all"; Custom with "No key needed" no longer says it needs a key, in [Open Voice settings](#/settings/voice).
+- The Voice page now starts with one step, pasting the free Groq key; Test everything appears once a key is saved, each ability shows what it needs, and Telegram voice notes say when Telegram isn't set up. [Open Voice](#/settings/voice)
+- Speech providers now show each service's health, speed and this month's use, pick the best working order by themselves (or your own order), and Spoken updates is shorter with rare options folded away. [Open Voice](#/settings/voice)
+- Spoken replies start sooner and flow without gaps, and a new Response speed card shows how fast the manager answered aloud in [Open Settings › Voice](#/settings/voice).
+- Spoken replies in the dashboard now start within a second or two and play sentence by sentence, and a conversation listens again as soon as the reply is over.
+- Voice has its own Settings page: speech providers and Manager voice moved there from Notifications, and spoken updates and replies now play only in your browser or on this computer, never as Telegram voice notes (Telegram gets text). [Open Voice settings](#/settings/voice)
+- **Spoken replies start within a second or two.** In a chat with voice replies on, the manager's answer is now read sentence by sentence while it is still being written, as written (up to about 1500 characters; code and tables are skipped).
+- Telegram voice notes are now off until you turn them on in [Open Settings](#/settings/notifications).
+
+### Fixed
+- A screenshot pasted into the chat box now shows its picture again after you leave the page and come back, and an image that can no longer come back says so on its chip.
+- Saving settings no longer pins the current default models into your config, so future default model updates reach you automatically.
+- **Agents are no longer stopped for listing file names, and a block says why.** A `find` or `ls` that only lists names (for example the log files in the app folder) and a filed request that merely mentions the app folder in its text now go through; reading the saved sign-in keys is still stopped. When one step is stopped, the chat says so in plain words ("Stopped one step that could read your saved sign-in keys. Nothing was read.") instead of "Bash is not allowed here", with the agent's message in a closed Details fold.
+- **Conversation mode shows your words while you speak in any browser.** Where the browser's own speech recognition is missing or fails, a short preview from your listening provider fills the chat box every few seconds while you talk (never during silence), and a soft tone tells you when it is your turn to speak. [Open Voice settings](#/settings/voice)
+- **Conversation mic fixes.** The Conversation button now shows in manager chats, a reply that never finishes playing no longer leaves it stuck on "Speaking…", it can't record at the same time as the plain mic, and saying "sudah" is sent as an answer instead of ending the conversation. [Open Chats](#/workspace)
+- Talking in turns speaks the manager's answers again: starting a conversation turns Voice replies on (and back off when it ends, if they were off).
+- A failed work step in the Workspace chat now says what failed ("Couldn't save a brain note") instead of showing a success title.
+- A chat on an OpenAI-type connection whose turn broke off mid-stream or lost the gateway now names the real cause and is resent once, and a chat left on an old gateway address restarts when quiet after a host restart.
+- Live words now show while you speak into the chat mic in every browser: where the browser's own speech recognition is missing, fails or hears nothing (some Chromium browsers, Firefox), the audio so far goes to your listening provider every 3 seconds instead (a small extra cost; the previews stop at the provider's rate limit so the final text keeps its budget), and the mic says why when neither works; see [Open Voice settings](#/settings/voice?focus=speech-live).
+- A manager can no longer change "Manager answers workers" or its wait time itself, and `claude-manager open --list` shows the Feedback tab again.
+- Managers can now set the language they write to you in (Settings › General › Language) when you ask, instead of sending you to the dashboard.
+- Asking a manager to merge a request into a finished task now says to file it as a new task, instead of telling it to retry the same merge.
+- The chat mic and Telegram voice notes now write down what you said in the language you spoke (no more English translation when no owner language is set), and a chat message you dictated with the mic turns on spoken replies for that chat.
+- The dashboard no longer reloads by itself while you are talking, recording or in a conversation; the Reload banner stays until you finish.
+- A manager can now look at a picture you paste into a note and send to it: it runs `claude-manager notes asset <sha>` and reads the file it prints.
+- **A long chat on an OpenAI-type connection now compacts and carries on instead of failing every turn with a billing error.** Chats with many MCP tools keep working too (at most 128 tools are sent, built-in tools first), and the cost under each reply shows that turn's own cost, not the whole chat's.
+- A manager is told about workers an outage stopped only once, only if they stopped in the last 24 hours, and not if you already relaunched the same work.
+- **⌘K "mic" opens Voice, not Inbox.** Search no longer matches page names by stray letters spread across words, so "mic", "microphone" and "talk" go straight to Settings › Voice.
+- **Chats on an OpenAI-type connection (GPT, DeepSeek, GLM, Kimi) are now priced at that provider's rates, not Claude's.** Costs use built-in estimates per model family; put exact rates for a model in `~/.claude-manager/pricing.json` to override. [Open Connections](#/settings/claude)
+- When a backup connection answers, the chat now shows the model that really replied (in the reply footer and the Model row of the side panel) instead of the one you picked.
+- Plain on/off settings such as "Manager answers workers" can be changed again from your dashboard (also through your ssh tunnel), and a locked setting now says its real reason instead of "holds a path".
+- Telegram links, the approval refusal text and the docs now point to the new Settings sections (Notifications, Protection, System).
+- Settings search no longer lists settings that are hidden right now, and Feedback keeps the server address and its check under Advanced.
+- Settings › Voice Listening and Speaking in Automatic now mark one model only: Recommended, In use and the selected choice sit on the model that runs, the Using line says when it runs on a free tier, and the note explains the real order.
+- Speech: a newly saved key no longer shows "Key refused", and the mic no longer records if you leave the chat while the browser asks for permission.
+- The mic now tells you right away when no speech key is saved, with a link to add one, and Speech providers explains in plain text why a switch is locked.
+- Spoken replies keep names as written: a node called "office" is read "office", not translated.
+- **Spoken replies keep one voice.** Spoken replies keep one automatic voice instead of switching between a male and a female speaker.
+- An open dashboard tab now picks up a newly installed version by itself: it reloads when you are not typing (or shows "A new version is ready — Reload"), keeping the page you were on.
+- Voice notes sent to the Telegram bot no longer hold up approvals and buttons while they are being read.
+- Manager voice now works on every computer, picks the speech model and lists the voices by itself, lets you preview each voice, and says in one line whether it is ready; see [Open Settings](#/settings/notifications).
+- Manager voice never sends your key to a server you did not choose: an unusable speech server address now stays silent with a plain message under Speech server, and Test voice says "Can't reach the speech server" when it can't connect.
+- Speaking into the chat mic no longer turns spoken replies on; they stay off until you switch them on.
+- **Voice works with any speaking key, and its notes say what is missing.** Manager voice counts an OpenRouter key as ready to speak. Conversation says whether it needs a key that listens or one that speaks, and links to that row. A refused key shows as Refused with the server's plain reason. "Listening…" no longer covers the chat chips. [Open Voice settings](#/settings/voice)
+- With voice replies on, a manager now says a short first sentence (what it is about to do) before it starts working, so you hear it within seconds instead of after its tool work.
+- Voice replies is easier to read in the chat composer: when on, the toggle shows a soft blue tone.
+- Voice replies now has an on/off toggle in the chat composer, off by default.
+- Settings › Voice: badges wrap on small screens, ready providers come first, and Telegram says when it can't be checked.
+- **Manager voice settings stay on after you turn them on.** "Also speak while I'm at the screen", "Send voice notes on Telegram" and the other voice settings were saved but read back as their defaults.
+
 ### Changed
 - Settings now has nine sections: General, Notifications, Managers, Protection, Budget, Claude Code, Market, Feedback and System. System replaces Access and Service; old `/settings/access` and `/settings/service` links open it. Telegram moved to Notifications.
 

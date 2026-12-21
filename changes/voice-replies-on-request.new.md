@@ -1,1 +1,0 @@
-**Ask a manager to answer by voice.** Say "bacakan" or "voice mode" in the chat or on Telegram and its replies are spoken until you say "pakai teks" (or 6 hours pass without a message); you can also ask it to read something aloud or play the voices so you pick one by number.

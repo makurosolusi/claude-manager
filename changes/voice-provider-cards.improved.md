@@ -1,1 +1,0 @@
-Speech providers now show each service's health, speed and this month's use, pick the best working order by themselves (or your own order), and Spoken updates is shorter with rare options folded away. [Open Voice](#/settings/voice)

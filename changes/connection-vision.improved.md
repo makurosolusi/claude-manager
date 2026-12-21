@@ -1,1 +1,0 @@
-When you send a picture while a backup connection is active, the chat uses a connection that can read images (and skips one that can't, like DeepSeek's heavy model); when none can, it says so instead. [Open Connections](#/settings/claude)
