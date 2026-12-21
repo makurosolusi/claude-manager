@@ -141,7 +141,8 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     if (how === "new" || how === "brain") {
       const started = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
       // The new session is the same manager to the owner: it takes the call name and animal, the old record gets a new pair.
-      const fresh = old.callName ? await reg.callName(started.id, old.callName, "recover", id) : started;
+      const named = old.callName ? await reg.callName(started.id, old.callName, "recover", id) : started;
+      const fresh = old.central ? await reg.markCentral(named.id) : named; // T-854: Central stays Central (flag and pin move over)
       if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
       const pinned = reg.pin(fresh.id, true); // the brain takeover always replaces the project's pin
       await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID());

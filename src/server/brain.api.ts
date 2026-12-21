@@ -5,9 +5,11 @@ import { searchAllBrains } from "../brain/brain.search.ts";
 import { BRAIN_HISTORY_DEFAULT_LIMIT, listBrains, readBrain, readHistory } from "../brain/brain.store.ts";
 import type { BrainListRow } from "../brain/brain.types.ts";
 import { hostCall } from "../host/host.client.ts";
-import type { HostCall } from "../host/host.types.ts";
+import type { HostCall, ManagerRecord } from "../host/host.types.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
+import type { CrossTarget } from "../host/central.rules.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { actorOf } from "./access.guard.ts";
+import { actorOf, callerOfRequest } from "./access.guard.ts";
 import { keyOfPage, pageKey } from "./brain.keys.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostErrorResponse, isObject } from "./managers.service.ts";
@@ -130,6 +132,14 @@ function plan(pathname: string, body: unknown): { verb: string; args: Record<str
   return { verb: "brain.item", args: { key: keyOfPage(undo[1]!), action: "undo", ts: b.ts } };
 }
 
+/** Whose project a write touches: the checkpoint's manager, else the manager whose brain (or project) the key is, else that project key. */
+function brainTarget(args: Record<string, unknown>, list: readonly ManagerRecord[]): CrossTarget {
+  if (typeof args.managerId === "string") return { managerId: args.managerId };
+  const key = String(args.key);
+  const owner = list.find((m) => m.brainKey === key) ?? list.find((m) => m.projectKey === key);
+  return owner ? { managerId: owner.id } : { projectKey: key };
+}
+
 /** The module, with the host caller injectable for tests. */
 export function makeBrainModule(call: BrainHostCaller): ApiModule {
   return {
@@ -142,6 +152,8 @@ export function makeBrainModule(call: BrainHostCaller): ApiModule {
       const planned = plan(pathname, checked.body);
       if (planned instanceof Response) return planned;
       try {
+        const refused = await crossProjectResponse(callerOfRequest(req), (list) => brainTarget(planned.args, list), listVia(call)); // T-854
+        if (refused) return refused;
         const by = actorOf(req); // a command or an MCP tool; a page has none
         const out = await call(by && planned.verb !== "checkpoint" ? { ...planned, args: { ...planned.args, by } } : planned);
         return Response.json(isObject(out) ? hideCwd(out) : out);

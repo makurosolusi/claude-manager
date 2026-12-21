@@ -1,7 +1,8 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { requestInfo } from "./access.guard.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { deviceOf } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -40,6 +41,8 @@ export function makeModeModule(call: ModeHostCaller): ApiModule {
       const force = (checked.body as Record<string, unknown>).force;
       if (force !== undefined && typeof force !== "boolean") return fail("force: expected a boolean");
       try {
+        const refused = await crossProjectResponse(callerOfRequest(req), { managerId }, listVia(call)); // T-854
+        if (refused) return refused;
         // A host 409 (switching would lose live work) passes through below so the UI can offer "Switch anyway" (force: true).
         return Response.json(await call({ verb: "mode", args: { managerId, mode: mode as "chat" | "terminal", by: actedBy(req), ...(force ? { force } : {}) } }));
       } catch (err) {

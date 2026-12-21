@@ -6,6 +6,8 @@ import type { Config } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall, ManagerRecord } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -49,6 +51,8 @@ async function postModel(req: Request, pathname: string, body: unknown, deps: Sm
   const model = isObj(body) ? body.model : undefined;
   if (model !== null && (typeof model !== "string" || !model.trim())) return bad("model: expected a model name or null");
   try {
+    const refused = await crossProjectResponse(callerOfRequest(req), { managerId }, listVia(deps.call)); // T-854
+    if (refused) return refused;
     const rec = await deps.call({ verb: "model", args: { managerId, model: model === null ? null : (model as string).trim(), by: actedBy(req) } });
     return Response.json(isObj(rec) && typeof rec.cwd === "string" ? privateRecord(rec as unknown as ManagerRecord) : rec);
   } catch (e) {

@@ -208,9 +208,9 @@ describe("cross-project guard while a Central exists (T-854)", () => {
   // ID and UUID share project k; OTHER is project o; CLEARED is Central.
   const team = (central = true) => [record(), record({ id: UUID }), record({ id: OTHER, cwd: "/tmp/o", projectKey: "o", brainKey: "o" }), ...(central ? [record({ id: CLEARED, cwd: "/tmp/central", projectKey: "c", brainKey: "c", central: true })] : [])];
   /** A request from manager `id`, as the in-process app tools send it. */
-  const agentReq = (id: string, path: string, body: unknown) => {
-    const r = new Request(`http://${HOST}${path}`, { method: "POST", headers: { host: HOST, origin: `http://${HOST}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
-    markActor(r, `manager:${id}`, { agent: true, id, by: `manager:${id}` });
+  const agentReq = (id: string | null, path: string, body?: unknown, method = "POST") => {
+    const r = new Request(`http://${HOST}${path}`, { method, headers: { host: HOST, origin: `http://${HOST}`, "x-cm-token": TOKEN, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    markActor(r, `manager:${id ?? "unknown"}`, { agent: true, id, by: `manager:${id ?? "unknown"}` });
     return r;
   };
   const withList = async <T>(list: ManagerRecord[], fn: () => Promise<T>) => {
@@ -219,14 +219,46 @@ describe("cross-project guard while a Central exists (T-854)", () => {
     try { return await fn(); } finally { HANDLERS.list = listed; }
   };
 
-  test("an agent acting on another project's manager gets 403 with the hint; its own project and Central are fine", async () => {
+  test("an agent acting on another project's manager gets 403 with the hint; its own project is fine", async () => {
     await withList(team(), async () => {
       const refused = await call(agentReq(ID, `/api/managers/${OTHER}/interrupt`, {}));
       expect(refused).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
       expect(calls.some((c) => c.verb === "interrupt")).toBe(false);
       expect((await call(agentReq(ID, `/api/managers/${UUID}/interrupt`, {}))).status).toBe(202);
-      expect((await call(agentReq(ID, `/api/managers/${CLEARED}/interrupt`, {}))).status).toBe(202);
       expect((await call(agentReq(CLEARED, `/api/managers/${OTHER}/interrupt`, {}))).status).toBe(202); // Central itself
+    });
+  });
+
+  test("on Central a project manager may only send a message: forget, stop, interrupt and unpin are refused", async () => {
+    await withList(team(), async () => {
+      const forbidden = { status: 403, body: { error: CENTRAL_HINT } };
+      expect(await call(agentReq(ID, `/api/managers/${CLEARED}`, undefined, "DELETE"))).toEqual(forbidden);
+      for (const sub of ["stop", "interrupt"]) expect(await call(agentReq(ID, `/api/managers/${CLEARED}/${sub}`, {}))).toEqual(forbidden);
+      expect(await call(agentReq(ID, `/api/managers/${CLEARED}/pin`, { pinned: false }))).toEqual(forbidden);
+      expect(calls.some((c) => ["forget", "stop", "interrupt", "pin"].includes(c.verb))).toBe(false);
+      expect((await call(agentReq(ID, `/api/managers/${CLEARED}/messages`, { text: "done: checkout fixed", uuid: UUID }))).status).toBe(202);
+    });
+  });
+
+  test("an agent with no id or an unknown id is refused while a Central exists (fail-closed); the owner is not", async () => {
+    await withList(team(), async () => {
+      expect((await call(agentReq(null, `/api/managers/${ID}/interrupt`, {}))).status).toBe(403);
+      expect((await call(agentReq("e0e0e0e0-0000-4000-8000-000000000000", `/api/managers/${ID}/interrupt`, {}))).status).toBe(403);
+      expect((await call(req("POST", `/api/managers/${CLEARED}/stop`, {}))).status).toBe(200);
+    });
+  });
+
+  test("continue without cwd of a session the host doesn't know: judged by its transcript's folder, refused when there is none", async () => {
+    const unknown = "f1f1f1f1-0000-4000-8000-000000000000"; // test-only
+    await withList(team(), async () => {
+      expect(await call(agentReq(ID, "/api/managers/continue", { sessionId: unknown, mode: "fork" }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      const dir = join(home.claude, "projects", "-tmp-o");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${unknown}.jsonl`), `${JSON.stringify({ type: "user", cwd: "/tmp/o" })}\n`);
+      expect(await call(agentReq(ID, "/api/managers/continue", { sessionId: unknown, mode: "fork" }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      writeFileSync(join(dir, `${unknown}.jsonl`), `${JSON.stringify({ type: "user", cwd: "/tmp/p/sub" })}\n`);
+      expect((await call(agentReq(ID, "/api/managers/continue", { sessionId: unknown, mode: "fork" }))).status).toBe(201);
+      expect(lastCall()).toEqual({ verb: "continue", args: { sessionId: unknown, mode: "fork", cwd: "/tmp/p/sub" } }); // the folder judged is the one used
     });
   });
 

@@ -246,7 +246,10 @@ function listGrantsTool(d: ToolDeps): McpTool {
 
 /**
  * The tools this server offers; `approve` only when the dormant flag (or the override) is on. While a Central exists, only it
- * drives the owner's dashboard (show_owner, drive_dashboard); the others get central_report instead (T-854).
+ * drives the owner's dashboard (show_owner, drive_dashboard); the others get central_report instead (T-854). `role` is read
+ * once, when this MCP server starts (the tool list is fixed for the session): a manager already running when a Central appears
+ * keeps show_owner/drive_dashboard and has no central_report until its next start. The host is the real gate: ui.show and
+ * ui.drive re-check Central on every call (host.show.ts, host.drive.ts), and central.* verbs check the caller's role too.
  */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED, role: CentralRole = centralRole(d.managerId)): McpTool[] {
   const dashboard = role === "member" ? [] : [showTool(d), driveTool(d)];

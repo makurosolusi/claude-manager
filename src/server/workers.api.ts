@@ -5,7 +5,8 @@ import { claudeDir } from "../app.paths.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { readSubagent } from "../managers/subagent.read.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { requestInfo } from "./access.guard.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import { refuseAgent } from "./terminal.api.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { deviceOf } from "./devices.store.ts";
@@ -105,6 +106,8 @@ export function makeWorkersModule(call: WorkersHostCaller): ApiModule {
       const args = plan(pathname, checked.body, actedBy(req));
       if (args instanceof Response) return args;
       try {
+        const refused = await crossProjectResponse(callerOfRequest(req), { managerId: String(args.managerId) }, listVia(call)); // T-854
+        if (refused) return refused;
         return Response.json(await call({ verb: "workers.control", args }));
       } catch (err) {
         return hostFailure(err);

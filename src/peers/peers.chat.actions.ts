@@ -72,12 +72,13 @@ export function assertSameProject(me: string, managers: readonly LocalManager[],
   const list = records().filter((m) => !!m);
   const central = centralOf(list);
   const sender = managers.find((m) => managerHandle(me, m.label) === from.handle);
-  if (!central || !sender || sender.id === central.id) return;
-  // A manager here is judged by its record's project key; one on another device only has its project name.
+  if (!central || sender?.id === central.id) return;
+  // A manager here is judged by its record's project key; one on another device only has its project name. A sender that
+  // matches no manager here may only write to Central (fail-closed).
   const local = (t: Entry) => managers.find((m) => managerHandle(me, m.label) === t.handle);
   const away = targets.find((t) => {
     const m = local(t);
-    return m ? crossProjectRefusal(sender.id, { managerId: m.id }, list) !== null : t.project !== sender.project;
+    return m ? crossProjectRefusal(sender?.id, { managerId: m.id }, list, "message") !== null : !sender || t.project !== sender.project;
   });
   if (away) throw new CliError(`${show(away.address)} is in another project. ${CENTRAL_HINT}`, 1, "conflict");
 }
