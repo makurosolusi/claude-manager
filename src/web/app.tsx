@@ -6,6 +6,7 @@ import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
 import { DriveLayer } from "@/components/drive.layer.tsx";
+import { CompanionLayer } from "@/components/companion.layer.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
@@ -103,6 +104,7 @@ export function App() {
       <SleepAmbience />
       <ShowOffers />
       <DriveLayer />
+      <CompanionLayer route={route} />
       {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );

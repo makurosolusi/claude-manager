@@ -1,5 +1,6 @@
 import { CONV } from "@/lib/conversation.vad.ts";
 import { clipEnded, clipStarted } from "@/lib/subtitle.store.ts";
+import { mouthTap } from "@/lib/companion.mouth.ts";
 
 /**
  * Plays one decoded reply through the conversation's AudioContext. The context is resumed first (iOS can hold it after the mic opened or
@@ -25,7 +26,7 @@ export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void
       if (over) return;
       const s = ctx.createBufferSource();
       s.buffer = audio;
-      s.connect(ctx.destination);
+      s.connect(mouthTap(ctx)); // through the companion's mouth analyser to the speakers
       s.onended = () => finish(true);
       src = s;
       s.start();

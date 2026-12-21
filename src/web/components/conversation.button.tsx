@@ -1,27 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
-import { CONV_SAY, labelOf, type ConvState } from "@/lib/conversation.vad.ts";
+import type { ConvDeps } from "@/lib/conversation.loop.ts";
+import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
-import { endedOnPurpose, forgetOn, rememberOn, resumeLeft } from "@/lib/conversation.resume.ts";
+import { resumeLeft } from "@/lib/conversation.resume.ts";
+import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 
-/** The conversation of one chat: state, the last note (and the settings link it needs), start and stop. Ends on Esc, a hidden tab or leaving. */
+/** The app's one conversation (conversation.app.ts) as this chat shows it: state, the last note (and the settings link it needs), start
+ *  and stop. The chat lends it its send, `working` and live box while mounted; leaving the chat does not end it (Esc, a hidden tab or
+ *  leaving the page do). */
 export function useConversation({ managerId, send, working, onLive }: { managerId: string; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
-  const [state, setState] = useState<ConvState>("off");
-  const [hearing, setHearing] = useState(false); // live words are flowing (or were, for the turn being written down)
-  const liveRef = useRef(onLive);
-  liveRef.current = onLive;
-  const [note, setNote] = useState<{ text: string; href: string | null } | null>(null);
-  const [pause, setPause] = useState<number | null>(null); // seconds before the pause sends the turn
-  const pauseRef = useRef(pause);
-  pauseRef.current = pause;
-  const sendRef = useRef(send);
-  sendRef.current = send;
-  const workRef = useRef(working);
-  workRef.current = working;
+  const app = useAppConversation();
+  const lent = useRef({ send, working, onLive });
+  lent.current = { send, working, onLive };
+  useEffect(() => attachChat(managerId, { send: (t) => lent.current.send(t), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }), [managerId]);
   // It was on before this page loaded (a reload): one click resumes it (the browser needs the click for the mic and the sound).
   const [resumable, setResumable] = useState(() => resumeLeft(managerId) > 0);
   useEffect(() => {
@@ -31,48 +26,23 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
     const t = setTimeout(() => setResumable(false), left);
     return () => clearTimeout(t);
   }, [managerId]);
-  const conv = useRef<ReturnType<typeof createConversation> | null>(null);
-  useEffect(() => {
-    const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current,
-      onState: (s) => { setState(s); if (s !== "off") { rememberOn(managerId); setResumable(false); } },
-      onNote: (text, href) => { if (endedOnPurpose(text)) forgetOn(managerId); setNote(text ? { text, href } : null); },
-      onLive: liveRef.current ? (t) => { setHearing(t !== ""); liveRef.current?.(t); } : undefined, onPause: setPause });
-    conv.current = c;
-    return () => { c.stop(); conv.current = null; };
-  }, [managerId]);
+  const mine = app.activeId === managerId;
+  const state: ConvState = mine ? app.state : "off";
   const running = state !== "off";
-  useEffect(() => {
-    const c = conv.current;
-    if (!running || !c) return;
-    // Leaving or reloading is not the owner ending it: the time is kept, so the reloaded page offers to resume.
-    const leave = () => { rememberOn(managerId); c.stop(CONV_SAY.hidden); };
-    const hide = () => { if (document.visibilityState === "hidden") leave(); };
-    // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); c.stop(CONV_SAY.stopped); }
-      else if (sendsNow(e, pauseRef.current)) { e.preventDefault(); e.stopPropagation(); c.sendNow(); }
-    };
-    document.addEventListener("visibilitychange", hide);
-    window.addEventListener("pagehide", leave);
-    window.addEventListener("keydown", key, true);
-    return () => {
-      document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("pagehide", leave);
-      window.removeEventListener("keydown", key, true);
-    };
-  }, [running, managerId]);
+  useEffect(() => { if (running) setResumable(false); }, [running]);
+  const note = mine || app.activeId === null ? app.note : null;
   return {
     state,
-    hearing,
+    hearing: mine && app.hearing,
     resumable: resumable && !running,
     note: note?.text ?? null,
     noteHref: note?.href ?? null,
-    pause: running ? pause : null,
-    sendNow: () => conv.current?.sendNow(),
-    resume: () => conv.current?.resume(),
-    start: () => conv.current?.start(),
-    stop: () => conv.current?.stop(CONV_SAY.stopped),
-    dismiss: () => setNote(null),
+    pause: running ? app.pause : null,
+    sendNow: sendNowConversation,
+    resume: resumeConversation,
+    start: () => startConversation(managerId),
+    stop: stopConversation,
+    dismiss: dismissConversationNote,
   };
 }
 
@@ -82,9 +52,7 @@ export const liveLabel = (s: ConvState, hearing: boolean): string => (hearing &&
 /** The chip while a pause counts down to sending the turn. */
 export const pauseLabel = (left: number): string => `Sending in ${left}…`;
 export const SEND_NOW = "Send now (Enter)";
-/** A plain Enter while the pause counts down sends the turn at once. */
-export const sendsNow = (e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing">, left: number | null): boolean =>
-  left !== null && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
+export { sendsNow };
 
 /** Composer icon button: 32 px on desktop with a visible focus ring, 44 px on phones. */
 export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:min-w-11";
