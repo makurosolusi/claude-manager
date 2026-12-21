@@ -5,6 +5,7 @@ import { interruptKey } from "@/lib/conversation.bargein.ts";
 import { speechActive, stopAllSpeech } from "@/lib/voice.stop.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
+import { loadEndOnLeave } from "@/lib/conversation.leave.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
@@ -14,7 +15,7 @@ import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 // The app's one conversation (T-857): it lives here, not in the chat's composer, so it keeps running while the owner moves between
 // pages. It talks to the bound manager (the open chat's, or whoever `bindConversation` names). While that chat is on screen its composer
 // lends its send, its `working` and its live-words box (`attachChat`); elsewhere the words go straight to the host and `working` comes
-// from the shared managers list. A hidden tab or leaving the page still ends it, except while the companion's pop-out window is open.
+// from the shared managers list. Leaving the page ends it; a hidden tab only with "End conversation when I leave the tab" on.
 
 /** What an open chat lends the conversation while it is on screen. */
 export interface ChatLink { send: ConvDeps["send"]; working: () => boolean; onLive?: (text: string) => void }
@@ -127,12 +128,14 @@ export const COMPANION_ATTR = "data-companion";
 let unlisten: (() => void) | null = null;
 
 /** While running: Esc ends it (while a reply is spoken, Esc or Space first cuts the reply and listens: T-877), Enter sends a
- *  counting-down turn, a hidden tab (no pop-out) or leaving the page ends it. */
+ *  counting-down turn, leaving the page ends it (a hidden tab only when the owner asked for that). */
 function listen(id: string): void {
   if (unlisten || typeof window === "undefined" || typeof document === "undefined") return;
   // Leaving or reloading is not the owner ending it: the time is kept, so the reloaded page offers to resume.
   const leave = () => { rememberOn(id); conv?.stop(CONV_SAY.hidden); };
-  const hide = () => { if (document.visibilityState === "hidden" && !snap.popOut) leave(); };
+  // A hidden tab ends it only with "End conversation when I leave the tab" on (off by default, T-913): it talks and listens on.
+  const hidden = () => document.visibilityState === "hidden" && !snap.popOut;
+  const hide = () => { if (hidden()) void loadEndOnLeave().then((on) => { if (on && hidden()) leave(); }); };
   // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return; // the app-wide Space/Esc handler (voice.stop.ts) already stopped a reply with this key

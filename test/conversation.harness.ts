@@ -4,6 +4,7 @@ import { CONV, type ConvState } from "../src/web/lib/conversation.vad.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { resetBargeIn } from "../src/web/lib/conversation.bargein.ts";
+import { resetEndOnLeave } from "../src/web/lib/conversation.leave.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 
 // Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
@@ -169,6 +170,7 @@ export function useConversationFakes(): void {
     timers = [];
     resetCuePrefs();
     resetBargeIn();
+    resetEndOnLeave();
     Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, RTCPeerConnection: Peer, Audio: El, fetch: fakeFetch,
       setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
       setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });

@@ -228,6 +228,23 @@ export function createConversation(d: ConvDeps) {
   }
 
   let offStop: (() => void) | null = null;
+  let offWake: (() => void) | null = null;
+
+  /** A hidden tab keeps talking and listening (T-913): Chrome keeps a running AudioContext and a live mic going there, and throttles
+   *  the tick to once a second, which the detector tolerates (its times are clock times, the neural probe keeps the loudest frame since
+   *  the last read). Back from a frozen page ("resume") or a shown tab, the audio is resumed if the browser suspended it, and a freeze
+   *  does not count as the owner's quiet. */
+  function wake(e: Event): void {
+    if (!live() || !ctx) return;
+    if (e.type === "resume") quietSince = Date.now();
+    if (ctx.state !== "running") ctx.resume().catch(warn("the audio could not resume"));
+  }
+  function watchPage(): void {
+    if (offWake || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+    document.addEventListener("resume", wake);
+    document.addEventListener("visibilitychange", wake);
+    offWake = () => { document.removeEventListener("resume", wake); document.removeEventListener("visibilitychange", wake); offWake = null; };
+  }
 
   /** Space, Esc or a tap while a reply plays: every player in the tab stops (this reply too) and the owner's turn starts. False when
    *  nothing was playing. */
@@ -319,6 +336,7 @@ export function createConversation(d: ConvDeps) {
     claimClips(null);
     offStop?.();
     offStop = null;
+    offWake?.();
     setAudioSession("auto");
     setConversationOn(false);
     if (wasOn === false) putReplies(d.managerId, false).catch(warn(`voice replies of ${d.managerId} could not be turned off`));
@@ -343,6 +361,7 @@ export function createConversation(d: ConvDeps) {
     go("starting");
     setConversationOn(true);
     setAudioSession("play-and-record");
+    watchPage();
     void (async () => {
       const p = await prepare(d.managerId, (note) => d.onNote(note, null), () => g === gen && state === "starting");
       if (!p) return;
