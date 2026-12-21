@@ -173,6 +173,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[13px] font-medium text-muted-foreground focus-ring-inset">Speech server</summary>
         <div className="flex flex-col divide-y border-t">
+          {s.addressProblem && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{s.addressProblem}</p>}
           <TextRow label="Address" hint="Where the text is turned into speech. The default is nguomong; any OpenAI-compatible speech service works." value={s.baseUrl} disabled={disabled} onSave={(v) => onSet("baseUrl", v)} />
           <TextRow label="Model" value={s.model} disabled={disabled} onSave={(v) => onSet("model", v)} />
           <TextRow label="Language" hint="Empty follows the language managers write to you in." value={s.lang ?? ""} placeholder="Same as managers" disabled={disabled} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} />

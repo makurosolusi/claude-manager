@@ -45,7 +45,7 @@ export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], 
         <p role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-info-border bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
           <span>This computer is signed in with {hostEnv.map(hostEnvText).join(", ")}. Chats do not use it; add it as a connection to use it.</span>
           <details className="w-full text-xs"><summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">Details</summary><p className="break-words">Set in the environment of claude-manager: {hostEnv.map(hostEnvDetail).join(", ")}</p></details>
-          {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>Add from host environment</Button>}
+          {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>Use this computer's key</Button>}
         </p>
       )}
       {hostEnvError && <p role="status" className="text-xs text-muted-foreground">{hostEnvError}</p>}
