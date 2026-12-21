@@ -157,11 +157,68 @@ describe("order", () => {
     expect(r.body.providers.find((p: any) => p.id === "openrouter").listen).toBe(0);
   });
 
+  test("ordering by hand turns Automatic off; PUT /auto turns it back on and answers the view", async () => {
+    expect((await view()).body).toMatchObject({ auto: true, saved: { speak: ["server", "openrouter"] }, monthUsd: 0, last: { listen: null, speak: null } });
+    await json("PUT", "/api/speech/order", { role: "speak", ids: ["openrouter"] });
+    expect(cfg.speech).toMatchObject({ speak: ["openrouter"], auto: false });
+    const r = await json("PUT", "/api/speech/auto", { auto: true });
+    expect(r.status).toBe(200);
+    expect(cfg.speech?.auto).toBe(true);
+    expect(r.body).toMatchObject({ auto: true, saved: { speak: ["openrouter"] } });
+    expect(r.body.providers.find((p: any) => p.id === "server")).toMatchObject({ speak: 0, free: false, health: { calls7d: 0 } });
+    expect((await json("PUT", "/api/speech/auto", { auto: "yes" })).status).toBe(400);
+  });
+
   test("refuses a wrong role, an unknown or duplicate id, an empty list and a provider that can't do the role", async () => {
     for (const body of [{ role: "sing", ids: ["groq"] }, { role: "listen", ids: ["x"] }, { role: "listen", ids: ["groq", "groq"] }, { role: "listen", ids: [] }, { role: "listen", ids: ["server"] }, { role: "speak", ids: ["groq"] }]) {
       expect((await json("PUT", "/api/speech/order", body)).status).toBe(400);
     }
     expect(cfg.speech).toBeUndefined();
+  });
+});
+
+describe("POST /api/speech/check", () => {
+  const runCheck = (o?: SendOpts) => json("POST", "/api/speech/check", {}, o); // the write guard wants a JSON body
+  test("checks each provider with a key, never echoes one, writes no usage, and marks a refused key", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openrouter", BAD_KEY);
+    vault.set("tts-token", GROQ_KEY);
+    cfg = { voice: { baseUrl: `http://127.0.0.1:${fake.port}` } } as Config;
+    const r = await runCheck();
+    expect(r.status).toBe(200);
+    const by = Object.fromEntries(r.body.results.map((x: any) => [x.id, x]));
+    expect(by.groq).toMatchObject({ works: true, ms: expect.any(Number) });
+    expect(by.server).toMatchObject({ works: true, ms: expect.any(Number) }); // reachable at /models
+    expect(by.openrouter).toMatchObject({ works: false, ms: null, why: expect.stringContaining("refused") });
+    expect(JSON.stringify(r.body)).not.toContain(GROQ_KEY);
+    expect(JSON.stringify(r.body)).not.toContain(BAD_KEY);
+    expect(rows).toEqual([]);
+    expect((await view()).body.providers.find((p: any) => p.id === "openrouter").status).toBe("refused");
+  });
+
+  test("no keys: no results; two calls at once share one run", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const [a, b] = await Promise.all([runCheck(), runCheck()]);
+    expect(a.body).toEqual(b.body);
+    expect(seenAuth).toHaveLength(1);
+    vault.clear();
+    expect((await runCheck()).body).toEqual({ results: [] });
+  });
+
+  test("a speech server that does not answer: works null with a plain reason", async () => {
+    vault.set("tts-token", GROQ_KEY);
+    cfg = { voice: { baseUrl: "http://127.0.0.1:1" } } as Config; // nothing listens on port 1
+    expect((await runCheck()).body.results).toEqual([{ id: "server", works: null, ms: null, why: "Speech server is not answering." }]);
+  });
+
+  test("an agent gets 409 and another machine 403, before any provider is asked", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const w = watched();
+    expect((await send("POST", "/api/speech/check", w.body, { agent: true })).status).toBe(409);
+    expect(w.read()).toBe(false);
+    expect((await send("PUT", "/api/speech/auto", JSON.stringify({ auto: false }), { agent: true })).status).toBe(409);
+    expect((await runCheck({ headers: { "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+    expect(seenAuth).toEqual([]);
   });
 });
 

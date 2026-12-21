@@ -7,7 +7,8 @@ import { ENTRIES, focusSection } from "../src/web/lib/settings.registry.ts";
 import { firstOf, orderOf, speechError, statusWords, toggled, type ProviderView, type SpeechView } from "../src/web/lib/speech.client.ts";
 
 const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can">): ProviderView =>
-  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, ...over });
+  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, free: false,
+    health: { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } }, ...over });
 const VIEW: SpeechView = {
   providers: [
     p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, keySaved: true, status: "ready" }),
@@ -16,6 +17,10 @@ const VIEW: SpeechView = {
   ],
   listenReady: false,
   speakReady: true,
+  auto: false,
+  saved: { listen: ["groq", "openrouter"], speak: ["server", "openrouter"] },
+  last: { listen: null, speak: null },
+  monthUsd: 0,
 };
 const render = (view = VIEW) => renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, onOrder: () => {}, onChanged: () => {} }));
 

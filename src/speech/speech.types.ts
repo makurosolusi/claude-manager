@@ -36,6 +36,8 @@ export interface UsageRow {
   print?: string;
   /** True when an earlier provider in the list was skipped or failed. */
   fallback?: boolean;
+  /** How long the call took, in milliseconds (older rows have none). */
+  ms?: number;
 }
 
 export type ProviderStatus = "ready" | "needs-key" | "limit" | "refused" | "down";
@@ -51,11 +53,38 @@ export interface ProviderView {
   keyUrl: string | null;
   status: ProviderStatus;
   until: string | null;
+  health: ProviderHealthView;
+  /** Has a free tier (catalog `free`). */
+  free: boolean;
+}
+/** A provider's record from the usage ledger (both roles): the last STATS_DAYS days, and this calendar month. */
+export interface ProviderHealthView {
+  lastOkAt: string | null;
+  lastFail: { at: string; cls: SpeechFail } | null;
+  p50Ms: number | null;
+  calls7d: number;
+  /** ok / calls over the last 7 days; null when there were no calls. */
+  okRate7d: number | null;
+  month: { usd: number; listenSec: number; speakChars: number; unpriced: number };
+}
+/** The newest successful call of a role. */
+export interface LastUse {
+  id: SpeechProviderId;
+  at: string;
+  fallback: boolean;
+  ms: number | null;
 }
 export interface SpeechView {
   providers: ProviderView[];
   listenReady: boolean;
   speakReady: boolean;
+  /** speech.auto: the order is picked automatically (ProviderView.listen/.speak are then the automatic places). */
+  auto: boolean;
+  /** The owner's own order ("My order"), used when auto is off. */
+  saved: Record<SpeechRole, SpeechProviderId[]>;
+  last: Record<SpeechRole, LastUse | null>;
+  /** Cost of this calendar month, all providers. */
+  monthUsd: number;
 }
 
 export interface SpeechUsage {

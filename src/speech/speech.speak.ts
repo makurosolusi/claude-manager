@@ -134,9 +134,10 @@ export function speakChain(d: SpeakDeps): SpeakChain {
             }
             cfg = { baseUrl: baseOf(id), model: pick.model, voice: pick.voice, lang: server.lang, token: key };
           }
+          const started = now();
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
-          await record({ id, ok: true, chars: input.length, usd: null, ...fallback });
+          await record({ id, ok: true, chars: input.length, usd: null, ...fallback, ms: now() - started });
           note = id === first ? null : fellBack(first!, id, print(first!));
           return audio;
         } catch (err) {

@@ -5,6 +5,9 @@ import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conv
 import { MicButton } from "../src/web/components/mic.button.tsx";
 import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 
+/** The SpeechView fields these readiness tests don't look at. */
+const VIEW_REST = { auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
+
 test("format pick: webm/opus first, mp4 for Safari, empty when nothing is known", () => {
   expect(pickMime(() => true)).toBe("audio/webm;codecs=opus");
   expect(pickMime((t) => t === "audio/mp4")).toBe("audio/mp4");
@@ -81,7 +84,7 @@ test("speechReady reads both roles; a conversation names the missing key and lin
   const { speechReady, resetListenCheck } = await import("../src/web/lib/speech.client.ts");
   const { missingKeys, hostWhy } = await import("../src/web/lib/conversation.loop.ts");
   resetListenCheck();
-  expect(await speechReady(async () => ({ providers: [], listenReady: true, speakReady: false }))).toEqual({ listen: true, speak: false });
+  expect(await speechReady(async () => ({ ...VIEW_REST, providers: [], listenReady: true, speakReady: false }))).toEqual({ listen: true, speak: false });
   resetListenCheck();
   // Only a Groq key: listening works, speaking does not; the note says so and points at OpenRouter, not "the speech key".
   const groqOnly = missingKeys({ listen: true, speak: false });
@@ -98,7 +101,7 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
   resetListenCheck();
   let calls = 0;
   let t = 1000;
-  const load = (ready: boolean) => async () => { calls++; return { providers: [], listenReady: ready, speakReady: true }; };
+  const load = (ready: boolean) => async () => { calls++; return { ...VIEW_REST, providers: [], listenReady: ready, speakReady: true }; };
   expect(await listenReady(load(false), () => t)).toBe(false);
   expect(await listenReady(load(true), () => t + 1)).toBe(false); // cached
   expect(calls).toBe(1);

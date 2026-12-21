@@ -65,12 +65,17 @@ The voice runs on every computer, a node included: you hear it on whichever one 
 
 ## Speech providers
 
-Two ordered lists choose who turns your voice into text and who speaks updates. The first one in a list is tried first; when it is at its limit, refuses its key or does not answer, the next one is used by itself, and you get one short notice (and another when the first one works again). A provider missing from a list is off for that role.
+Two ordered lists choose who turns your voice into text and who speaks updates. The first one in a list is tried first; when it is at its limit, refuses its key or does not answer, the next one is used by itself, and you get one short notice (and another when the first one works again).
+
+**Automatic order** (`speech.auto`, on by default, also on an existing install). Every provider that can listen or speak is in the list, best first, from the last 7 days of use: a provider that failed more than 1 in 5 of at least 3 calls goes last; then free ones (Groq, your own speech server) before paid ones (OpenRouter); then the faster one (in half-second steps); then the default order. A provider with no key, one that is cooling down or whose key was refused is still skipped when it is its turn. Your own lists below are kept as "My order" and are used once Automatic is off; arranging the order by hand in Settings › Voice › Speech providers turns Automatic off, and one tap on Automatic turns it back on. With My order, a provider missing from a list is off for that role.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `speech.listen` | `["groq","openrouter"]` | Listening (voice to text), in order. Owner only. |
-| `speech.speak` | `["server","openrouter"]` | Speaking, in order. `server` is the speech server of [Manager voice](#manager-voice) (`voice.baseUrl`, its key). Owner only. |
+| `speech.auto` | `true` | Pick the order automatically. `false` uses `speech.listen` and `speech.speak` as saved. Owner only. |
+| `speech.listen` | `["groq","openrouter"]` | My order for listening (voice to text). Used when `speech.auto` is `false`. Owner only. |
+| `speech.speak` | `["server","openrouter"]` | My order for speaking. `server` is the speech server of [Manager voice](#manager-voice) (`voice.baseUrl`, its key). Used when `speech.auto` is `false`. Owner only. |
+
+The usage ledger (`<appDir>/speech/usage.jsonl`) also notes how long each call took, which feeds the automatic order and the "typical" time on each provider. Checking the keys (Test everything) asks each provider with a key for its model list, which costs nothing and writes no usage; for the speech server it proves the server answers, not that it takes the key.
 
 Groq and OpenRouter each need their own key, kept in the secret vault (`speech-key-groq`, `speech-key-openrouter`); agents can't read them. Groq has a free tier.
 

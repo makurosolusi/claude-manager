@@ -58,7 +58,7 @@ describe("transcribe", () => {
     expect(r).toMatchObject({ text: SPOKEN, via: "groq", seconds: 3.5, notice: null });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ who: "groq", auth: `Bearer ${KEYS.groq}`, fileName: "voice.ogg", fields: { model: "whisper-large-v3-turbo", language: "id", response_format: "verbose_json", temperature: "0" } });
-    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "groq", ok: true, seconds: 3.5, usd: (10 / 3600) * 0.04 }]);
+    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "groq", ok: true, seconds: 3.5, usd: (10 / 3600) * 0.04, ms: 0 }]); // the test clock stands still
   });
 
   test("429 with retry-after moves to OpenRouter, shows one notice, and skips Groq until it recovers", async () => {
