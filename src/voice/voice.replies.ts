@@ -63,8 +63,12 @@ export interface RepliesDeps {
 
 type Handlers = { [K in "voice.speak" | "voice.replies" | "voice.samples" | "voice.use"]: (a: VoiceVerbs[K]["args"]) => Promise<VoiceVerbs[K]["result"]> };
 export interface VoiceReplies {
-  /** The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode. `line` = what to tell him. */
-  ownerText(managerId: string, text: string, scope: VoiceScope): { flip: "on" | "off" | null; line: string | null };
+  /**
+   * The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode.
+   * `dictated`: he spoke it into the chat mic, which turns spoken replies on like a voice note (unless the words turn them off).
+   * `line` = what to tell him.
+   */
+  ownerText(managerId: string, text: string, scope: VoiceScope, dictated?: boolean): { flip: "on" | "off" | null; line: string | null };
   /** Host events: finished turns of a conversation with voice replies on are spoken. */
   onEvent(e: { type: string; managerId?: string; ev?: unknown; status?: unknown }): void;
   handlers: Handlers;
@@ -206,13 +210,13 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   };
 
   return {
-    ownerText(managerId, text, scope) {
+    ownerText(managerId, text, scope, dictated = false) {
       owner.set(managerId, { at: now(), scope });
       if (scope === "telegram") telegramManager = managerId;
       const current = modeIn(scope, managerId);
       if (current) current.at = now(); // he is still here: the idle switch-off counts from now
       void refreshReady();
-      const flip = voiceSwitch(text);
+      const flip = voiceSwitch(text) ?? (dictated && !current ? "on" : null);
       if (!flip) {
         if (current) save();
         return { flip, line: null };

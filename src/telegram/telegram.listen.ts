@@ -8,7 +8,7 @@ import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, transcribe } from "../speech/speech
 import type { Heard, HeardFail, SpeechProviderId } from "../speech/speech.types.ts";
 import { appendUsage } from "../speech/speech.usage.ts";
 import { plainLang } from "../voice/voice.plain.ts";
-import { pickLang } from "./telegram.lang.ts";
+import { listenLang } from "./telegram.lang.ts";
 import type { TgApi, TgMessage } from "./telegram.types.ts";
 
 // A Telegram voice note becomes owner text: size and length are checked first, then the file is downloaded into memory
@@ -70,7 +70,7 @@ export function hostTranscriber(log: (line: string) => void): Transcribe {
     const order = speechSettings(c).listen;
     const keys = new Map<SpeechProviderId, string | null>(await Promise.all(order.map(async (id) => [id, await readVaultValue(SPEECH_PROVIDERS[id].keyName)] as const)));
     return transcribe(audio, mime, hint, {
-      order, key: (id) => keys.get(id) ?? null, lang: pickLang(managersSettings(c).settings.ownerLanguage, ""), health,
+      order, key: (id) => keys.get(id) ?? null, lang: listenLang(managersSettings(c).settings.ownerLanguage), health,
       usage: (row) => appendUsage(row), log: (line) => log(`telegram: ${line}`),
     });
   };

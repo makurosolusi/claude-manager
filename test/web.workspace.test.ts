@@ -339,6 +339,8 @@ describe("workspace client wire shapes", () => {
       const { uuid } = await sendWorkspaceMessage("m1", "look", [{ id: "img-1" }, { id: "img-2" }]);
       expect(posted[0]!.url).toBe("/api/managers/m1/messages");
       expect(posted[0]!.body).toEqual({ text: "look", uuid, attachments: ["img-1", "img-2"] });
+      await sendWorkspaceMessage("m1", "spoken", undefined, false, false, "u2", true);
+      expect(posted[1]!.body).toEqual({ text: "spoken", uuid: "u2", dictated: true });
     } finally {
       globalThis.fetch = real;
     }

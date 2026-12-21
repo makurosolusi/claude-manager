@@ -94,8 +94,8 @@ export interface DispatchDeps extends ContinueDeps {
   loadSnapshot?: () => PolicySnapshot | null;
   /** Host log for owner-order write failures; defaults to `hostLog`. */
   log?: (m: string) => void;
-  /** The owner's own dashboard message (`send` with `owner: true`), for voice replies; never agent or peer text. */
-  voiceOwner?: (managerId: string, text: string) => void;
+  /** The owner's own dashboard message (`send` with `owner: true`), for voice replies; never agent or peer text. `dictated`: spoken into the chat mic. */
+  voiceOwner?: (managerId: string, text: string, dictated: boolean) => void;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -191,9 +191,10 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
+      if (a.dictated !== undefined && typeof a.dictated !== "boolean") bad("dictated must be true or false");
       if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
       await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
-      if (ownerArg(a)) d.voiceOwner?.(id, text);
+      if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },

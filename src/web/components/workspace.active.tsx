@@ -213,8 +213,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <WorkspaceComposer
             draftKey={chatDraftKey(id)}
             allowQuestion
-            onSend={(t, images, question) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question); }}
-            onSendNow={(t, images, question) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question); }}
+            onSend={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated); }}
+            onSendNow={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated); }}
             working={working}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}
