@@ -11,8 +11,8 @@ import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, Voic
 // Speech the owner asked for: the Settings test and preview, "speak this now", numbered voice samples and spoken replies.
 // It skips the notice rules (away only, quiet hours, the hourly setting) but keeps its own host-wide cap.
 
-/** Spoken-on-request clips per hour across the host (a constant, not a setting). */
-export const EXPLICIT_PER_HOUR = 30;
+/** Spoken-on-request clips per hour across the host (a constant, not a setting). Guards against loops; a conversation speaks every turn. */
+export const EXPLICIT_PER_HOUR = 120;
 /** Longest text `speak` reads out. */
 export const SPEAK_MAX_CHARS = 1000;
 /** Longest spoken reply. */
@@ -50,6 +50,8 @@ export interface DeliverOptions {
   count?: boolean;
   /** Telegram caption (default: the spoken text). */
   caption?: string;
+  /** The manager the clip answers; sent with the browser clip so its conversation tab can claim it. */
+  managerId?: string;
 }
 
 /** What the engine (voice.host.ts) lends this module. */
@@ -87,7 +89,7 @@ export interface ExplicitCore {
 
 export interface Explicit {
   /** Speaks `text` now in the conversation `scope`; `summarize` turns a written reply into a short spoken one. */
-  speak(text: string, scope: VoiceScope, o?: { summarize?: boolean }): Promise<SpeakResult>;
+  speak(text: string, scope: VoiceScope, o?: { summarize?: boolean; managerId?: string }): Promise<SpeakResult>;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
   /** The voices the server offers. */
@@ -124,7 +126,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return "why" in place ? place : { s, token, where: place.where };
   }
 
-  async function speak(text: string, scope: VoiceScope, o: { summarize?: boolean } = {}): Promise<SpeakResult> {
+  async function speak(text: string, scope: VoiceScope, o: { summarize?: boolean; managerId?: string } = {}): Promise<SpeakResult> {
     const r = await ready(scope);
     if ("why" in r) return no(r.why);
     hits.push(c.now());
@@ -134,7 +136,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const spoken = o.summarize ? (await spokenReply(masked, lang, { model: c.model, claudeBin: c.claudeBin, run: c.run })).text.slice(0, REPLY_MAX_CHARS) : cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no("nothing in the text can be read out");
     const cfg = await c.ttsCfg(r.s, r.token, lang);
-    const ok = await c.serial(() => c.guarded(r.where, cfg, spoken, { count: false }));
+    const ok = await c.serial(() => c.guarded(r.where, cfg, spoken, { count: false, managerId: o.managerId }));
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 

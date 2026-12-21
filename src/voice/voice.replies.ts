@@ -161,7 +161,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       ? modeIn(t.scope!, managerId) ? [t.scope!] : []
       : d.quiet() ? [] : [...(web.has(managerId) ? ["web" as const] : []), ...(telegram && telegramManager === managerId ? ["telegram" as const] : [])];
     for (const scope of where) {
-      void x.speak(text, scope, { summarize: true }).then(
+      void x.speak(text, scope, { summarize: true, managerId }).then(
         (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
         (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
       );
@@ -180,7 +180,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       lastSpeak.set(a.managerId, now());
       const turn = turns.get(a.managerId);
       if (turn) turn.spoke = true; // this turn's reply is not spoken again
-      return x.speak(text, o.scope);
+      return x.speak(text, o.scope, { managerId: a.managerId });
     },
     "voice.replies": async (a) => {
       if (typeof a?.on !== "boolean") return state();

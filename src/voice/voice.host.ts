@@ -189,7 +189,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     if (where === "computer") return playSentences(cfg, text);
     const audio = await tts(cfg, text);
     if (where === "browser" && o.onClip) return o.onClip(clips.put(audio));
-    if (where === "browser") return d.toBrowser({ id: clips.put(audio), text, at: now() });
+    if (where === "browser") return d.toBrowser({ id: clips.put(audio), text, at: now(), ...(o.managerId ? { managerId: o.managerId } : {}) });
     await d.telegram.sendVoice(new Blob([audio], { type: "audio/mpeg" }), o.caption ?? text);
   }
 
