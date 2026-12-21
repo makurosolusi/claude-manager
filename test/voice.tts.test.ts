@@ -50,6 +50,14 @@ describe("synthesize", () => {
     mode = "empty";
     expect(await code(synthesize(cfg(), "x"))).toBe("format");
   });
+  test("429 is rate with its retry-after, 402 is billing, 400/413/422 are input", async () => {
+    const answer = (status: number, headers: Record<string, string> = {}) => (async () => new Response("x", { status, headers })) as unknown as typeof fetch;
+    const err = (await synthesize(cfg(), "x", { fetch: answer(429, { "retry-after": "90" }) }).catch((e) => e)) as TtsError;
+    expect([err.code, err.retryAfterS]).toEqual(["rate", 90]);
+    expect(((await synthesize(cfg(), "x", { fetch: answer(429) }).catch((e) => e)) as TtsError).retryAfterS).toBeNull();
+    expect(await code(synthesize(cfg(), "x", { fetch: answer(402) }))).toBe("billing");
+    for (const s of [400, 413, 422]) expect(await code(synthesize(cfg(), "x", { fetch: answer(s) }))).toBe("input");
+  });
   test("a redirect is not followed and is a server error", async () => {
     let calls = 0;
     const f = (async (_u: string, init: RequestInit) => {

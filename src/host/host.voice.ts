@@ -6,6 +6,10 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
+import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { speechSettings } from "../speech/speech.config.ts";
+import { anySpeakKey } from "../speech/speech.speak.ts";
+import { appendUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
@@ -26,8 +30,9 @@ export interface StartVoiceFor {
   withdraw: (code: string) => void;
   toBrowser: (clip: BrowserClip) => void;
   log: (line: string) => void;
-  /** Test seams: the token read and the engine. */
+  /** Test seams: the token read, the other speaking keys' read and the engine. */
   token?: () => Promise<string | null>;
+  vault?: (name: string) => Promise<string | null>;
   start?: (d: VoiceDeps) => VoiceHost;
 }
 
@@ -57,6 +62,7 @@ export function stoppedVoice(reason: string): VoiceHost {
 export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   try {
     const config = () => loadConfigSync();
+    const vault = o.vault ?? (o.token ? async () => null : readVaultValue); // a test that fakes the token has no other keys
     const off: VoiceTelegram = { sendable: () => false, sendVoice: () => Promise.reject(new Error("telegram is not running")), ownerActiveAt: () => null };
     const nameOf = (id: string | null) => {
       const m = id === null ? undefined : o.list().find((r) => r.id === id);
@@ -77,6 +83,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       claudeBin: claudeCmd(o.claudeBin),
       model: config().tiers.basic,
       volume: () => managersSettings(config()).settings.soundVolume,
+      speech: { order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row) },
     });
   } catch (err) {
     o.log(`voice: not started, updates stay text only: ${msg(err)}`);
@@ -110,7 +117,7 @@ export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
     const d: RepliesDeps = {
       explicit: () => o.voice()?.explicit,
       settings: () => voiceSettings(config()),
-      token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
+      token: o.token ?? (() => anySpeakKey(speechSettings(config()).speak, readVaultValue)), // ready when any speaking provider has a key
       lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
       known: (id) => o.list().some((r) => r.id === id),

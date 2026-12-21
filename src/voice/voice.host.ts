@@ -13,7 +13,8 @@ import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResul
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
-import { listModels, listVoices, pickModel, synthesize, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
+import { listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
@@ -24,6 +25,7 @@ const BATCH_MAX = 5;
 const QUEUE_MAX = 20;
 const FAILS_BEFORE_PAUSE = 3;
 const HOUR_MS = 3_600_000;
+const RETRIED: ReadonlySet<string> = new Set(["server", "network", "timeout"]);
 /** The engine's own host notices start with this tag; `offerItem` never speaks an item that does. */
 export const VOICE_NOTICE_PREFIX = "Manager voice:";
 const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the key; update it in Settings › Notifications › Manager voice`;
@@ -62,6 +64,8 @@ export interface VoiceDeps {
   canPlay?: () => boolean;
   /** Vault values masked before speech on request (default: every readable vault value). */
   secrets?: () => Promise<readonly string[]>;
+  /** Speaking providers after the speech server (speech.speak); absent = the speech server only. */
+  speech?: Omit<SpeakDeps, "now" | "log">;
 }
 export interface VoiceHost {
   offerItem(item: OutItem): void;
@@ -115,6 +119,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   /** What the server offers, per address and key: a new key or address is asked again at once. */
   let server: { of: string; at: number; voices: string[]; models: string[] } | null = null;
   let disposed = false;
+  const speaker = speakChain({ order: () => ["server"], key: async () => null, ...d.speech, now, log: d.log });
 
   const tabReady = () => browserAt !== null && now() - browserAt < BROWSER_READY_MS;
   const perHour = () => {
@@ -139,17 +144,19 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   }
   const modelOf = (s: VoiceSettings, models: readonly string[]) => (s.model === AUTO_MODEL ? pickModel(models, DEFAULT_MODEL) : s.model);
   const ttsCfg = async (s: VoiceSettings, token: string, lang: VoiceLang, voice = s.voice): Promise<TtsConfig> =>
-    ({ baseUrl: s.baseUrl, model: s.model === AUTO_MODEL ? modelOf(s, (await offer(s, token)).models) : s.model, voice, lang, token });
+    ({ baseUrl: s.baseUrl, model: s.model === AUTO_MODEL ? modelOf(s, token ? (await offer(s, token)).models : []) : s.model, voice, lang, token });
   const langOf = (s: VoiceSettings): VoiceLang => (s.lang ? (/^(en|english|inggris)/i.test(s.lang) ? "en" : "id") : d.lang());
 
   const ttsOptions = (): TtsOptions => ({ fetch: d.fetch, signal: abort.signal });
+  /** The server token; "" when it has none but a fallback provider has a key; null when nothing can speak. */
+  const speakToken = async (): Promise<string | null> => (await d.token()) ?? ((await speaker.hasFallback()) ? "" : null);
   async function tts(cfg: TtsConfig, input: string): Promise<Uint8Array<ArrayBuffer>> {
     try {
-      return await synthesize(cfg, input, ttsOptions());
+      return await speaker.speak(cfg, input, ttsOptions());
     } catch (err) {
-      if (!(err instanceof TtsError) || err.code === "auth" || err.code === "format" || abort.signal.aborted) throw err;
-      await Bun.sleep(T.retryMs); // one retry for a network, timeout or 5xx failure
-      return await synthesize(cfg, input, ttsOptions());
+      if (!(err instanceof TtsError) || !RETRIED.has(err.code) || abort.signal.aborted || (await speaker.hasFallback())) throw err;
+      await Bun.sleep(T.retryMs); // one retry for a network, timeout or 5xx failure when no other provider can speak
+      return await speaker.speak(cfg, input, ttsOptions());
     }
   }
 
@@ -195,6 +202,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       lastError = err instanceof Error ? err.message.slice(0, 200) : "voice failed";
       lastKind = err instanceof TtsError ? err.code : null;
       d.log(`voice: ${where} failed: ${lastError}`);
+      const note = speaker.notice();
       if (err instanceof TtsError && err.code === "auth") {
         pausedUntil = now() + T.authPauseMs;
         say(AUTH_NOTICE);
@@ -202,14 +210,15 @@ export function startVoice(d: VoiceDeps): VoiceHost {
         pausedUntil = now() + T.failPauseMs;
         fails = 0;
         say(DOWN_NOTICE);
-      }
+      } else if (note) say(`${VOICE_NOTICE_PREFIX} ${note}`);
       return false;
     }
     fails = 0;
     lastError = null;
     lastKind = null;
     lastSpokenAt = now();
-    say(null);
+    const note = speaker.notice();
+    say(note ? `${VOICE_NOTICE_PREFIX} ${note}` : null);
     return true;
   }
 
@@ -222,8 +231,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const s = d.settings();
     if (disposed || !s.enabled || s.addressProblem || now() < pausedUntil || perHour() >= s.maxPerHour) return;
     const items = batch.filter((i) => now() - i.at < T.staleMs);
-    const token = items.length ? await d.token() : null;
-    if (!token) return; // no token: nothing runs; Settings shows how to set it
+    const token = items.length ? await speakToken() : null;
+    if (token === null) return; // no speaking key: nothing runs; Settings shows how to set it
     const where = await routeNow(s);
     if (where === "text") return; // the owner reads it as text; no summary is paid for
     const lang = langOf(s);
@@ -283,7 +292,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return p;
   };
   const explicit = createExplicit({
-    settings: d.settings, token: d.token, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now,
+    settings: d.settings, token: speakToken, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now,
     sendable: () => d.telegram.sendable(),
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),

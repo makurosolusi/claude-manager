@@ -55,6 +55,7 @@ export interface DeliverOptions {
 /** What the engine (voice.host.ts) lends this module. */
 export interface ExplicitCore {
   settings: () => VoiceSettings;
+  /** The server token; "" when only another provider has a key (speech.speak); null when nothing can speak. */
   token: () => Promise<string | null>;
   langOf: (s: VoiceSettings) => VoiceLang;
   ttsCfg: (s: VoiceSettings, token: string, lang: VoiceLang, voice?: string) => Promise<TtsConfig>;
@@ -116,8 +117,8 @@ export function createExplicit(c: ExplicitCore): Explicit {
   async function ready(scope: VoiceScope): Promise<{ s: VoiceSettings; token: string; where: Where } | { why: string }> {
     const s = c.settings();
     if (s.addressProblem) return { why: ADDRESS_PROBLEM_TEXT };
-    const token = await c.token();
-    if (!token) return { why: NO_KEY_WHY };
+    const token = await c.token(); // "" = no server token, but another provider can speak
+    if (token === null) return { why: NO_KEY_WHY };
     if (used() >= EXPLICIT_PER_HOUR) return { why: CAP_WHY };
     const place = await placeOf(scope);
     return "why" in place ? place : { s, token, where: place.where };
@@ -182,7 +183,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const token = await c.token();
     const want = named ? (a.where as VoiceTestWhere) : s.where;
     const where = want === "auto" ? (c.tabReady() ? "browser" : c.canPlay() || !s.telegram ? "computer" : "telegram") : want;
-    if (!token) return refuse("No speech key is stored yet");
+    if (token === null) return refuse("No speech key is stored yet");
     if (where === "telegram" && !c.sendable()) return refuse("Telegram is not ready to send a voice note");
     if (where === "computer" && !c.canPlay()) return refuse("This computer cannot play sound right now");
     if (where === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");

@@ -1,0 +1,167 @@
+import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
+import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { keyPrint, SpeechHealth } from "./speech.health.ts";
+import type { SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
+
+// Speaking with automatic fallback down speech.speak: `server` with today's voice settings, then OpenRouter through the
+// same OpenAI-style `synthesize`. OpenRouter's voice for the spoken language comes from GET /audio/speech/models (kept a
+// day); with none, OpenRouter is skipped with a plain note. Usage rows keep the character count, never the text.
+
+/** How long OpenRouter's voice pick (or "none") is kept. */
+export const VOICE_CACHE_MS = 24 * 3_600_000;
+/** Language names a model list may use instead of a code. */
+const LANG_WORD: Readonly<Record<string, string>> = { id: "indonesian", en: "english" };
+const LANG_NAME: Readonly<Record<string, string>> = { id: "Indonesian", en: "English" };
+
+export interface SpeakDeps {
+  /** speech.speak, in order (speechSettings(c).speak). */
+  order: () => readonly SpeechProviderId[];
+  /** The saved key of a provider other than `server` (whose key is the TtsConfig token), null when none. */
+  key: (id: SpeechProviderId) => Promise<string | null>;
+  /** API base per provider instead of the catalog's (tests: a local fake server). */
+  base?: Partial<Record<SpeechProviderId, string>>;
+  health?: SpeechHealth;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** Records a usage row (appendUsage); a failure is logged, speaking goes on. */
+  usage?: (row: UsageRow) => void | Promise<void>;
+}
+
+export interface SpeakChain {
+  /** The audio of `input` from the first provider that answers; throws the last `TtsError` when none does. */
+  speak(server: TtsConfig, input: string, o?: TtsOptions): Promise<Uint8Array<ArrayBuffer>>;
+  /** True when a provider after `server` in the order has a key (a fallback exists). */
+  hasFallback(): Promise<boolean>;
+  /** The plain note of the last speak (a fallback in use, or none possible); null when the first provider is fine. */
+  notice(): string | null;
+}
+
+const FAIL_OF: Readonly<Record<TtsErrorCode, SpeechFail>> = { auth: "auth", rate: "rate", billing: "billing", input: "input", server: "server", format: "server", network: "network", timeout: "timeout" };
+const nameOf = (id: SpeechProviderId) => SPEECH_PROVIDERS[id].name;
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+interface Pick { model: string; voice: string }
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 128 ? v : null);
+/** Language tags of a list entry (language, languages, locale, ...), lower case. */
+const tagsOf = (rec: Record<string, unknown>): string[] =>
+  ["language", "languages", "locale", "locales", "lang", "supported_languages"].flatMap((k) => (Array.isArray(rec[k]) ? rec[k] : [rec[k]])).map(str).filter((v): v is string => v !== null).map((v) => v.toLowerCase());
+const speaks = (tags: readonly string[], lang: string) => tags.some((t) => t === lang || t.startsWith(`${lang}-`) || t.startsWith(`${lang}_`) || (LANG_WORD[lang] !== undefined && t.includes(LANG_WORD[lang]!)));
+
+/**
+ * The model and voice for `lang` in a speech model list (`{ data: [...] }` or an array). A voice speaks it when its
+ * language tags or its id (e.g. `id-ID-...`) name it; a model that names it with untagged voices gives its first voice.
+ * The catalog's model is preferred. Null when nothing speaks `lang`.
+ */
+export function pickVoice(json: unknown, lang: string, prefer: string | undefined): Pick | null {
+  const data = Array.isArray(json) ? json : json && typeof json === "object" && Array.isArray((json as { data?: unknown }).data) ? (json as { data: unknown[] }).data : [];
+  const models = data.filter((m): m is Record<string, unknown> => !!m && typeof m === "object" && str((m as { id?: unknown }).id) !== null);
+  models.sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
+  for (const m of models) {
+    const voices = (Array.isArray(m.voices) ? m.voices : []).map((v) => (typeof v === "string" ? { id: v } : v && typeof v === "object" ? (v as Record<string, unknown>) : {}));
+    const hit = voices.find((v) => {
+      const id = str(v.id) ?? str(v.voice_id) ?? str(v.name);
+      return id !== null && (speaks(tagsOf(v), lang) || id.toLowerCase().startsWith(`${lang}-`));
+    });
+    if (hit) return { model: m.id as string, voice: (str(hit.id) ?? str(hit.voice_id) ?? str(hit.name))! };
+    const untagged = voices.every((v) => tagsOf(v).length === 0);
+    const first = voices.map((v) => str(v.id) ?? str(v.voice_id) ?? str(v.name)).find((v) => v !== null);
+    if (untagged && first && speaks(tagsOf(m), lang)) return { model: m.id as string, voice: first };
+  }
+  return null;
+}
+
+/** A speaker with its own provider health and voice cache (one per host). */
+export function speakChain(d: SpeakDeps): SpeakChain {
+  const now = d.now ?? Date.now;
+  const health = d.health ?? new SpeechHealth(now);
+  const voices = new Map<string, { pick: Pick | null; at: number }>();
+  let note: string | null = null;
+  const baseOf = (id: SpeechProviderId) => (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
+  const order = () => d.order().filter((id) => canDo(id, "speak"));
+
+  /** OpenRouter's voice for `lang`, cached a day ("none" too); a failed list throws, so it counts as that provider failing. */
+  async function voiceFor(id: SpeechProviderId, key: string, lang: string, o: TtsOptions): Promise<Pick | null> {
+    const of = `${baseOf(id)}\n${lang}`;
+    const hit = voices.get(of);
+    if (hit && now() - hit.at < VOICE_CACHE_MS) return hit.pick;
+    const res = await call(`${baseOf(id)}/audio/speech/models`, { method: "GET" }, key, o);
+    if (!res.ok) throw new TtsError("server", `speech model list answered ${res.status}`);
+    const pick = pickVoice(await res.json().catch(() => null), lang, SPEECH_PROVIDERS[id].speakModel);
+    voices.set(of, { pick, at: now() });
+    return pick;
+  }
+
+  const record = async (row: Omit<UsageRow, "at" | "role">) => {
+    try {
+      await d.usage?.({ at: new Date(now()).toISOString(), role: "speak", ...row });
+    } catch (err) {
+      d.log?.(`speech: usage row not written: ${(err as Error).message}`);
+    }
+  };
+  const fellBack = (first: SpeechProviderId, via: SpeechProviderId, print: string | null): string => {
+    const v = health.view(first, print);
+    const state = v.status === "limit" ? `is at its limit until ${clock(v.until!)}` : v.status === "refused" ? "refused its key" : v.status === "needs-key" ? "has no key" : "is not answering";
+    return `${nameOf(first)} ${state}; ${nameOf(via)} speaks meanwhile.`;
+  };
+
+  return {
+    async speak(server, input, o = {}) {
+      const ids = order();
+      const keys = new Map<SpeechProviderId, string | null>();
+      for (const id of ids) keys.set(id, id === "server" ? server.token || null : await d.key(id));
+      const print = (id: SpeechProviderId) => (keys.get(id) ? keyPrint(keys.get(id)!) : null);
+      const first = ids[0];
+      let last: TtsError | null = null;
+      let noVoice: SpeechProviderId | null = null;
+      for (const id of health.plan(ids, print)) {
+        const key = keys.get(id)!;
+        const fallback = id !== first ? { fallback: true as const } : {};
+        try {
+          let cfg = server;
+          if (id !== "server") {
+            const pick = await voiceFor(id, key, server.lang, o);
+            if (!pick) {
+              noVoice = id;
+              d.log?.(`speech: ${id} lists no ${server.lang} voice; skipped`);
+              continue;
+            }
+            cfg = { baseUrl: baseOf(id), model: pick.model, voice: pick.voice, lang: server.lang, token: key };
+          }
+          const audio = await synthesize(cfg, input, o);
+          health.ok(id);
+          await record({ id, ok: true, chars: input.length, usd: null, ...fallback });
+          note = id === first ? null : fellBack(first!, id, print(first!));
+          return audio;
+        } catch (err) {
+          if (!(err instanceof TtsError) || o.signal?.aborted) throw err;
+          last = err;
+          const cls = FAIL_OF[err.code];
+          // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
+          const alone = !ids.some((x) => x !== id && keys.get(x));
+          const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
+          await record({ id, ok: false, cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback });
+          d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
+        }
+      }
+      note = noVoice ? `${nameOf(noVoice)} has no ${LANG_NAME[server.lang] ?? server.lang} voice, so it can't speak instead.` : null;
+      throw last ?? new TtsError(noVoice ? "server" : "auth", noVoice ? "no provider could speak" : "every speaking key was refused");
+    },
+    async hasFallback() {
+      for (const id of order()) if (id !== "server" && (await d.key(id))) return true;
+      return false;
+    },
+    notice: () => note,
+  };
+}
+
+/** The first saved key among speech.speak's providers, null when none: speaking is possible at all. */
+export async function anySpeakKey(order: readonly SpeechProviderId[], read: (name: string) => Promise<string | null>): Promise<string | null> {
+  for (const id of order) {
+    const v = canDo(id, "speak") ? await read(SPEECH_PROVIDERS[id].keyName) : null;
+    if (v) return v;
+  }
+  return null;
+}
