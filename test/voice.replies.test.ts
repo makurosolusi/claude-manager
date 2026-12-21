@@ -106,17 +106,15 @@ describe("switching by the owner's words", () => {
     expect(h.events).toEqual([]);
   });
 
-  test("a message dictated with the chat mic turns replies on in his language; a typed one changes nothing", async () => {
+  test("a message dictated with the chat mic leaves replies off; his switch words still flip them", async () => {
     const h = rig();
     await tick();
-    expect(h.v.ownerText("m1", "cek status deploy ya", "web")).toEqual({ flip: null, line: null });
+    expect(h.v.ownerText("m1", "saya mau cek status deploy", "web", true)).toEqual({ flip: null, line: null });
     expect((await h.v.state()).web).toEqual({});
-    const on = h.v.ownerText("m1", "saya mau cek status deploy", "web", true);
-    expect(on).toEqual({ flip: "on", line: 'Oke, balasan suara aktif. Bilang "pakai teks" untuk berhenti.' });
+    expect(h.v.ownerText("m1", "bacakan balasannya", "web", true).flip).toBe("on");
     expect((await h.v.state()).web.m1).toMatchObject({ on: true, by: "owner" });
-    // Already on: another dictated message says nothing again; a typed one keeps it on; stop words still turn it off.
+    // Already on: a dictated message keeps it on; stop words still turn it off.
     expect(h.v.ownerText("m1", "lanjut", "web", true)).toEqual({ flip: null, line: null });
-    expect(h.v.ownerText("m1", "lanjut", "web")).toEqual({ flip: null, line: null });
     expect((await h.v.state()).web.m1?.on).toBe(true);
     expect(h.v.ownerText("m1", "pakai teks", "web", true).flip).toBe("off");
     expect((await h.v.state()).web).toEqual({});

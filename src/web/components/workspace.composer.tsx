@@ -94,7 +94,7 @@ interface Props {
   /** The manager of this chat: its feedback reports come first in the `#fb` menu. */
   managerId?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
-  /** `dictated`: the mic wrote into this message (the host then turns spoken replies on for the chat). */
+  /** `dictated`: the mic wrote into this message (it does not change spoken replies). */
   onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;

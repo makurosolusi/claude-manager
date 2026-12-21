@@ -60,7 +60,7 @@ type Handlers = { [K in "voice.speak" | "voice.replies" | "voice.samples" | "voi
 export interface VoiceReplies {
   /**
    * The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode.
-   * `dictated`: he spoke it into the chat mic, which turns spoken replies on like a voice note (unless the words turn them off).
+   * `dictated`: he spoke it into the chat mic; that alone changes nothing, only his switch words turn spoken replies on or off.
    * `line` = what to tell him.
    */
   ownerText(managerId: string, text: string, scope: VoiceScope, dictated?: boolean): { flip: "on" | "off" | null; line: string | null };
@@ -253,13 +253,13 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   };
 
   return {
-    ownerText(managerId, text, scope, dictated = false) {
+    ownerText(managerId, text, scope) {
       owner.set(managerId, { at: now(), scope });
       if (scope === "telegram") return { flip: null, line: null }; // Telegram stays text: his words there switch nothing
       const current = modeIn(scope, managerId);
       if (current) current.at = now(); // he is still here: the idle switch-off counts from now
       void refreshReady();
-      const flip = voiceSwitch(text) ?? (dictated && !current ? "on" : null);
+      const flip = voiceSwitch(text);
       if (!flip) {
         if (current) save();
         return { flip, line: null };
