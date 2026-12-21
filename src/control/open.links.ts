@@ -58,6 +58,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },
   "/settings/claude-code": { page: "claude", what: "Settings, Claude Code: connection, location, status line, settings.json, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
   "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
+  "/feedback": { what: "Inbox, Feedback: reports sent from this computer, what still waits and the reader inbox", command: "feedback inbox" },
   "/settings/feedback": { page: "settings-feedback", what: "Settings, Feedback: inbox, reports still waiting, reader token; server address under Advanced", command: "feedback status" },
   "/settings/system": { page: "settings-system", what: "Settings, System: the background service, dashboard address and port, allowed hosts and origins, terminal input", command: "service" },
   "/machine": { what: "Devices, Machine: processes, disk use, cleanup, trash", command: "machine system" },
