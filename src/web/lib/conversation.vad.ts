@@ -11,6 +11,10 @@ export const CONV = {
   SPEECH_START_MS: 250,
   /** Silence this long after speech ends the owner's turn (long enough to pause and think). */
   END_SILENCE_MS: 3000,
+  /** Silence this long ends the turn when the live words read as a finished sentence (conversation.endpoint.ts). */
+  QUICK_SILENCE_MS: 1200,
+  /** Live words that came this long before the speech ended are stale: the full pause applies. */
+  LIVE_STALE_MS: 1500,
   /** A pause this long shows the countdown to sending (shorter gaps are breaths between words). */
   COUNTDOWN_AFTER_MS: 500,
   /** A turn with less speech than this is dropped, not sent. */
@@ -66,9 +70,9 @@ export const thresholdOf = (floor: number | null): number => Math.max(CONV.MIN_L
 
 export type VadResult = "quiet" | "speech" | "end" | "idle" | "max";
 export interface Vad {
-  /** One level reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after the closing silence,
-   *  "idle" when nothing was said for IDLE_RESTART_MS, "max" when the turn hits TURN_MAX_MS. */
-  feed(rms: number, t: number): VadResult;
+  /** One level reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after `endMs` of closing silence
+   *  (END_SILENCE_MS by default), "idle" when nothing was said for IDLE_RESTART_MS, "max" when the turn hits TURN_MAX_MS. */
+  feed(rms: number, t: number, endMs?: number): VadResult;
   /** Milliseconds of speech so far (first to last loud frame). */
   heard(): number;
   /** Milliseconds since the last loud frame once speech started; null before it. */
@@ -83,7 +87,7 @@ export function createVad(t0: number, floor: number | null = null): Vad {
   let started: number | null = null;
   let lastLoud = t0;
   return {
-    feed(rms, t) {
+    feed(rms, t, endMs = CONV.END_SILENCE_MS) {
       const loud = rms >= thresholdOf(noise);
       if (!loud) noise = noise === null ? rms : noise * (1 - CONV.FLOOR_WEIGHT) + rms * CONV.FLOOR_WEIGHT;
       if (started === null) {
@@ -96,7 +100,7 @@ export function createVad(t0: number, floor: number | null = null): Vad {
       }
       if (loud) lastLoud = t;
       if (t - started >= CONV.TURN_MAX_MS) return "max";
-      return t - lastLoud >= CONV.END_SILENCE_MS ? "end" : "speech";
+      return t - lastLoud >= endMs ? "end" : "speech";
     },
     heard: () => (started === null ? 0 : lastLoud - started),
     quiet: (t) => (started === null ? null : t - lastLoud),
@@ -104,9 +108,9 @@ export function createVad(t0: number, floor: number | null = null): Vad {
   };
 }
 
-/** Whole seconds left before a pause of `quietMs` sends the turn; null while there is no pause worth showing. */
-export const countdownOf = (quietMs: number | null): number | null =>
-  quietMs === null || quietMs < CONV.COUNTDOWN_AFTER_MS ? null : Math.max(1, Math.ceil((CONV.END_SILENCE_MS - quietMs) / 1000));
+/** Whole seconds left before a pause of `quietMs` sends the turn after `endMs`; null while there is no pause worth showing. */
+export const countdownOf = (quietMs: number | null, endMs: number = CONV.END_SILENCE_MS): number | null =>
+  quietMs === null || quietMs < CONV.COUNTDOWN_AFTER_MS ? null : Math.max(1, Math.ceil((endMs - quietMs) / 1000));
 
 const END_WORDS = ["stop", "selesai", "berhenti", "udahan", "cukup", "pakai teks", "text only", "end conversation", "thats all"];
 const END_RE = new RegExp(`^(?:${END_WORDS.join("|")})(?: (?:dulu|ya|percakapan))*$`);

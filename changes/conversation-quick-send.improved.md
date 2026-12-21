@@ -1,0 +1,1 @@
+**Conversation mode sends your turn sooner when your sentence sounds finished**: after about a second of quiet instead of three, while a pause after "and", "terus" or "em" still waits the full three seconds.
