@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { McpServer } from "../../server/claude.types.ts";
+import { mcpWhyReadOnly, type McpServer } from "../../server/claude.types.ts";
 import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { NO_MATCHES } from "@/components/claude.hooks.group.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
@@ -29,6 +29,7 @@ export function mcpItems(servers: McpServer[], o: { readOnly: boolean; pending: 
   for (const s of servers) if (s.status !== "shadowed" && !first.has(s.name)) first.set(s.name, s.scope);
   return servers.map((s) => {
     const on = s.status === "configured" || s.status === "disabled"; // /mcp-off is still approved
+    const why = mcpWhyReadOnly(s);
     return {
       id: `${s.scope}:${s.name}`,
       name: s.name,
@@ -44,7 +45,7 @@ export function mcpItems(servers: McpServer[], o: { readOnly: boolean; pending: 
       status: <><SourceBadge scope={s.scope} /><StatusBadge s={s} by={first.get(s.name)} /></>,
       actions: s.toggle && !o.readOnly
         ? <Switch on={on} label={`${s.name} ${on ? "enabled" : "disabled"}`} busy={o.pending !== null} onToggle={() => o.onToggle(s, !on)} />
-        : undefined,
+        : <span className="text-xs text-muted-foreground">Read-only: {s.toggle ? "this dashboard was started read-only." : why ?? "this server has no switch here."}</span>,
     };
   });
 }

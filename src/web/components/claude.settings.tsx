@@ -12,6 +12,8 @@ import { etagForScope, noOpText, patchEnv, patchSetting, useClaude, useClaudeWri
 import { matchesQuery } from "@/lib/claude.params.ts";
 import { catalogEntry } from "@/lib/claude.settings.catalog.ts";
 
+/** The one banner a read-only dashboard shows instead of a reason on every row. */
+export const READ_ONLY_BANNER = "This dashboard was started read-only, so settings can be read but not changed here.";
 export const APPROX_NOTE = "Approximation; /status in a session is authoritative. --settings and env vars are not visible here.";
 
 /** `view` with only the keys whose key, label or description match the search text. */
@@ -43,6 +45,7 @@ export function SettingsTab({ project, readOnly, q = "" }: { project: string | u
       <Async state={state} what="settings" reload={reload}>
         {(view) => (
           <>
+            {readOnly && <p role="status" className="text-xs text-muted-foreground">{READ_ONLY_BANNER}</p>}
             {view.warnings.map((m) => <p key={m} role="status" className="text-xs text-tone-warning-fg">{m}</p>)}
             {raw ? <SettingsRaw sources={view.sources} /> : (
               <SettingsGroups onChanged={reload}

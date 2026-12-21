@@ -93,6 +93,29 @@ export function editableKind(key: string): EditableKind | null {
   return parts.every((p) => SEGMENT_RE.test(p) && !PROTO_KEYS.has(p) && !RISKY_KEY_RE.test(p)) ? JSON_KIND : null;
 }
 
+/** Fallback reason for a key the page never writes. */
+const PLAIN_WHY = "it runs code, holds a secret, or is not a plain setting; edit the settings file";
+
+/**
+ * Why the page can't edit `key` (a short sentence for the row), or null when it can. Mirrors `editableKind`, so every
+ * read-only row has a reason computed in one place.
+ */
+export function whyNotEditable(key: string): string | null {
+  if (editableKind(key)) return null;
+  if (key.startsWith("env.")) {
+    const name = key.slice(4);
+    if (!ENV_NAME_RE.test(name)) return "not a valid environment variable name; edit the settings file";
+    return `${name} can run code or move Claude Code's config, so it is edited in the settings file`;
+  }
+  if (key.startsWith(PLUGIN_PREFIX)) return "this plugin id has characters the page can't write; manage it on the Plugins tab";
+  const parts = key.split(".");
+  const parent = parts.map((_, i) => SETTING_SPECS[parts.slice(0, i + 1).join(".")]?.readOnly).find(Boolean);
+  if (parent) return parent;
+  if (Object.hasOwn(SETTING_SPECS, key)) return "a group of settings; edit the keys inside it";
+  if (parts.some((p) => !SEGMENT_RE.test(p) || PROTO_KEYS.has(p))) return "the key name has characters the page can't write; edit the settings file";
+  return PLAIN_WHY;
+}
+
 const patternHint = (key: string): string => (key === "model" ? "a model id (letters, digits and . - _ : @ [ ])" : `a valid ${key} (pick one of the suggestions, or custom:<name>)`);
 
 const hasMasked =(v: unknown): boolean => (typeof v === "string" ? v.includes(MASKED) : v !== null && typeof v === "object" && Object.values(v).some(hasMasked));
@@ -101,7 +124,7 @@ const hasMasked =(v: unknown): boolean => (typeof v === "string" ? v.includes(MA
 export function validateKeyValue(key: unknown, value: unknown): asserts key is string {
   if (typeof key !== "string") throw new CliError("key: expected a string");
   const kind = editableKind(key);
-  if (!kind) throw new CliError(`key "${key}" can't be edited here${SETTING_SPECS[key]?.readOnly ? `: ${SETTING_SPECS[key].readOnly}` : " (it runs code, holds a secret, or is not a plain setting); edit the settings file"}`);
+  if (!kind) throw new CliError(`key "${key}" can't be edited here${SETTING_SPECS[key]?.readOnly ? `: ${SETTING_SPECS[key].readOnly}` : ` (${PLAIN_WHY})`}`);
   if (kind.type === "env") throw new CliError(`${key}: env values are set through PATCH /api/claude/settings/env`);
   if (value === null) return;
   const bad = (want: string) => new CliError(`${key}: expected ${want}`);

@@ -40,6 +40,7 @@ const LABELS: Readonly<Record<string, Labels>> = {
   skipDangerousModePermissionPrompt: e(PERM, "Skip bypass-mode warning", "Skip the confirmation before bypassPermissions mode."),
   autoMemoryEnabled: e(MEM, "Auto memory", "Let Claude save memories on its own."),
   respectGitignore: e(MEM, "Respect .gitignore", "Leave git-ignored files out of file search."),
+  autoUpdatesChannel: e("Other", "Update channel", "Release channel Claude Code updates from: latest, or stable (about a week behind)."),
   cleanupPeriodDays: e(MEM, "Keep transcripts (days)", "How long session transcripts are kept."),
   claudeMdExcludes: e(MEM, "CLAUDE.md excludes", "CLAUDE.md files that are never loaded."),
   theme: e(UI, "Theme", "Color theme of the terminal interface."),

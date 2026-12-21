@@ -15,6 +15,8 @@ import { UI_ICON } from "@/lib/icon.map.ts";
 export const NOT_SET = "not set";
 /** Env values never reach the browser; the row says so instead of showing a placeholder. */
 export const VALUE_HIDDEN = "value hidden";
+/** Only when an older server sent no reason; the server's `why` is the real one. */
+const READ_ONLY_FALLBACK = "edit the settings file";
 const SCOPE_NAME: Record<string, string> = { managed: "managed", user: "user", project: "project", local: "local" };
 
 /** What a row's writes call back with: a value (null deletes) and the file to save to. */
@@ -46,7 +48,7 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
   const name = env ? k.key.slice(ENV_PREFIX.length) : entry?.exact ? entry.label : k.key;
   let actions: ReactNode = null;
   if (!readOnly && k.lockedBy) actions = <LockReason by={k.lockedBy} />;
-  else if (!readOnly && !k.editable && entry?.readOnly) actions = <span className="text-xs text-muted-foreground">Read-only: {entry.readOnly}</span>;
+  else if (!readOnly && !k.editable) actions = <span className="text-xs text-muted-foreground">Read-only: {k.why ?? entry?.readOnly ?? READ_ONLY_FALLBACK}</span>;
   else if (!readOnly && k.editable) {
     const hasProject = view.project !== null;
     actions = (

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { editableKind, whyNotEditable } from "../src/claude/settings.keys.ts";
 import { LEAF_TYPES, SETTING_SPECS } from "../src/claude/settings.schema.ts";
 import { etagOf } from "../src/claude/text.file.ts";
 import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
@@ -151,5 +152,19 @@ describe("server validation and reset", () => {
     expect((await send("custom.deep", 1)).status).toBe(409); // custom is a number in the file; it is never overwritten
     expect(onDisk().custom).toBe(1);
     expect(existsSync(userPath())).toBe(true);
+  });
+});
+
+describe("whyNotEditable", () => {
+  test("every key the page refuses has a reason; editable keys have none", () => {
+    expect(whyNotEditable("model")).toBeNull();
+    expect(whyNotEditable("env.MY_VAR")).toBeNull();
+    expect(whyNotEditable("autoUpdatesChannel")).toBeNull();
+    expect(editableKind("autoUpdatesChannel")).toEqual({ type: "enum", values: ["latest", "stable"] });
+    for (const key of ["hooks.PreToolUse", "statusLine.command", "apiKeyHelper", "extraKnownMarketplaces.x", "env.NODE_OPTIONS", "env.1BAD", "enabledPlugins.bad id", "my.tokenValue", "a.__proto__", "bad key", "sandbox", "enabledPlugins"]) {
+      expect({ key, why: typeof whyNotEditable(key) }).toEqual({ key, why: "string" });
+    }
+    expect(whyNotEditable("env.NODE_OPTIONS")).toContain("NODE_OPTIONS");
+    expect(whyNotEditable("hooks.PreToolUse")).toContain("Agents or Protection");
   });
 });

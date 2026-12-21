@@ -64,6 +64,7 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   autoMemoryEnabled: flag(true),
   respectGitignore: flag(true),
   // 30 is the long-standing documented default; this docs excerpt does not repeat it (checked 2026-12).
+  autoUpdatesChannel: { type: "enum", default: "latest", options: ["latest", "stable"] },
   cleanupPeriodDays: { type: "number", default: 30, min: 1, max: MAX_CLEANUP_DAYS },
   claudeMdExcludes: list(),
   spinnerTipsEnabled: flag(true),

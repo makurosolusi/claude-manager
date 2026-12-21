@@ -185,3 +185,16 @@ describe("GET /api/claude/settings", () => {
     expect((await get(mod(), db, `/api/claude/settings${projectQuery(ctx.home)}`)).status).toBe(404);
   });
 });
+
+describe("GET /api/claude/settings: why a row is read-only", () => {
+  test("a refused key carries a server reason; editable rows do not; env values stay out", async () => {
+    put(join(ctx.claude, "settings.json"), { model: "m", apiKeyHelper: "x", env: { NODE_OPTIONS: "--secret-flag", MY_VAR: "1" }, odd: { tokenValue: 1 } });
+    const v = await view(null);
+    expect(key(v, "model").why).toBeUndefined();
+    expect(key(v, "env.MY_VAR").why).toBeUndefined();
+    expect(key(v, "apiKeyHelper").why).toContain("JSON file");
+    expect(key(v, "env.NODE_OPTIONS").why).toContain("NODE_OPTIONS");
+    expect(key(v, "odd.tokenValue").why).toContain("settings file");
+    expect(JSON.stringify(v)).not.toContain("--secret-flag");
+  });
+});

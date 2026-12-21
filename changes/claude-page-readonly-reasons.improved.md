@@ -1,0 +1,1 @@
+Settings > Claude Code now says why a row or MCP server can't be changed, shows whether Claude Code auto-updates (with a one-click Turn on for Homebrew), offers Update now and an update channel setting, and hides "Update on remotes" when you have no remotes.
