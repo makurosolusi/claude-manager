@@ -43,8 +43,10 @@ describe("probe and risky names", () => {
     expect(riskyName("hover", info("Delete"), "@e1")).toBeNull();
     expect(riskyName("check", info("Confirm order"), "@e1")).toBe("Confirm order");
     expect(riskyName("click", null, "text=Sign in")).toBe("text=Sign in"); // a failed probe still checks the selector
-    // Typing is not held (secrets go through browser.secret.ts); the log-in click after it is.
-    expect(riskyName("fill", { box: null, name: "password field", password: true }, "@e2")).toBeNull();
+    // Plain typing into a password field is held, found by the probe or by execVerb's own type check; other fields are not.
+    expect(riskyName("fill", { box: null, name: "password field", password: true }, "@e2")).toBe("password field");
+    expect(riskyName("type", null, "@e2", true)).toBe("password field");
+    expect(riskyName("fill", { box: null, name: "Email", password: false }, "@e1")).toBeNull();
   });
 });
 

@@ -5,8 +5,9 @@ import type { Runner } from "./browser.runner.ts";
 import type { BrowserCursor, BrowserGate } from "./browser.types.ts";
 
 // T-857: before the agent acts on an element, its box and accessible name are read in one `get` batch. The box becomes
-// the manager cursor on the owner's live view; a click on something risky (log in, pay, send, delete…) is held until
-// the owner says yes in the live view. A password field is only ever named "password field". A probe that fails holds nothing (the action runs
+// the manager cursor on the owner's live view; a click on something risky (log in, pay, send, delete…) or plain typing
+// into a password field is held until the owner says yes in the live view. A password field is only ever named
+// "password field"; a secret typed through browser.secret.ts is not held. A probe that fails holds nothing (the action runs
 // as before), so a page where `get box` cannot answer still works; only the name in the selector is then checked.
 
 /** Verbs that act on one element: the manager cursor goes to it. */
@@ -74,11 +75,12 @@ export async function probeTarget(run: Runner, id: string, sel: string): Promise
 }
 
 /**
- * The name the owner is asked about, or null when the action needs no yes. Typing (even into a password field, which
- * goes through browser.secret.ts) is not held: the log-in or submit click after it is.
+ * The name the owner is asked about, or null when the action needs no yes. Plain typing into a password field is held
+ * (`password`: execVerb's own type check); a secret from browser.secret.ts never reaches this check.
  */
-export function riskyName(verb: string, info: TargetInfo | null, sel: string): string | null {
+export function riskyName(verb: string, info: TargetInfo | null, sel: string, password = false): string | null {
   const name = info?.name || sel;
+  if (verb === "fill" || verb === "type") return info?.password || password ? PASSWORD_NAME : null;
   if (!GATED_VERBS.includes(verb)) return null;
   return RISKY_RE.test(info?.name ?? "") || RISKY_RE.test(sel) ? name : null;
 }
@@ -106,7 +108,8 @@ export function answerGate(s: StoredSession, allow: boolean, now: number): boole
 }
 
 export const heldMessage = (verb: string, name: string) =>
-  `held: waiting for the owner's yes to ${verb} "${name}". The live view asks them; tell them why, then run the same command again once they answer.`;
+  `held: waiting for the owner's yes to ${verb} "${name}". The live view asks them; tell them why, then run the same command again once they answer.` +
+  (name === PASSWORD_NAME ? " For a stored password use --secret-env NAME or --secret-stdin instead: that is not held." : "");
 export const refusedMessage = (verb: string, name: string) => `the owner said no to ${verb} "${name}"; do not retry it. Ask the owner what to do instead.`;
 
 /** The manager cursor for an action, its label masked like the session's other output. */

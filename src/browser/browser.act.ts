@@ -31,7 +31,7 @@ export interface BeforeAction {
  * Probes the element of an action verb, then under the session lock: checks the yes-gate, and when it passes sets the
  * manager cursor and takes the narration slot. Verbs without an element return {} at once.
  */
-export async function beforeAction(id: string, verb: string, args: string[], deps: BrowserDeps): Promise<BeforeAction> {
+export async function beforeAction(id: string, verb: string, args: string[], password: boolean, deps: BrowserDeps): Promise<BeforeAction> {
   const sel = actionSelector(verb, args);
   if (sel === null) return {};
   const info = await probeTarget(deps.run, id, sel);
@@ -41,7 +41,7 @@ export async function beforeAction(id: string, verb: string, args: string[], dep
   let speak = false;
   let named = "";
   updateSession(id, (s) => {
-    const risky = riskyName(verb, info, sel);
+    const risky = riskyName(verb, info, sel, password);
     if (risky !== null) {
       asked = maskedName(s, risky);
       verdict = checkGate(s, `${verb} ${sel}`, verb, asked, now);
