@@ -56,7 +56,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const sockets = new Set<Ws>();
   const subscribe = opts.subscribe ?? hostSubscribe;
   // The registry sends `pty.keyboard` on the chat stream too; both streams go through terms.keyboard, once per socket.
-  const feeds = createFeeds({ ...opts, subscribe: (id, onEvent, o) => subscribe(id, (ev) => (ev.type === "pty.keyboard" ? terms.keyboard(ev) : onEvent(ev)), o) });
+  const feeds = createFeeds({ ...opts, voiceTo: () => (session.readOnly || session.token === null ? [] : sockets), subscribe: (id, onEvent, o) => subscribe(id, (ev) => (ev.type === "pty.keyboard" ? terms.keyboard(ev) : onEvent(ev)), o) });
   const { send } = feeds;
   const terms = createTerms(send, session.readOnly || session.token === null, sockets, opts);
 
