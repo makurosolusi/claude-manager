@@ -1,0 +1,1 @@
+**Conversation mode sends your turn sooner when your sentence sounds finished**: after a second and a half of quiet instead of three when you end with a question, "ya", "oke", "thanks" or "itu saja"; any other pause still waits the full three seconds.

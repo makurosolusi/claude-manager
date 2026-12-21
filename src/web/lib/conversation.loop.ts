@@ -12,12 +12,13 @@ import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
 import { startConvLive } from "@/lib/conversation.live.ts";
+import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { playCue, playSentCue } from "@/lib/conversation.cue.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
 // playback to the earpiece while a mic is live) and opened again for each listening turn. Replies play through one AudioContext made in the
-// start click, which is what unlocks sound in Safari. A turn ends after a 3 s pause (counted down on screen, or sent at once with sendNow);
+// start click, which is what unlocks sound in Safari. A turn ends after a 3 s pause, 1.5 s after a finished sentence (T-827) (counted down on screen, or sent at once with sendNow);
 // while the manager works on it the mic stays open ("adding"), and anything more the owner says goes as another message (T-819).
 
 export { hostWhy, missingKeys } from "@/lib/conversation.keys.ts";
@@ -55,6 +56,7 @@ export function createConversation(d: ConvDeps) {
   let mic: Mic | null = null;
   let preview: LivePreview | null = null; // the live preview of this listening turn (browser, else the server once speech starts)
   let liveWords = ""; // its words when the mic closed
+  let heard = "", heardAt: number | null = null; // the latest live words of this turn and when they came (conversation.endpoint.ts)
   let timer: ReturnType<typeof setInterval> | null = null;
   let wait: ReturnType<typeof setTimeout> | null = null;
   let stopPlay: (() => void) | null = null;
@@ -115,6 +117,8 @@ export function createConversation(d: ConvDeps) {
     go(s);
     quietSince = Date.now();
     const my = ++turn;
+    heard = "";
+    heardAt = null;
     if (cue) {
       await playCue(ctx); // "your turn", ended before the mic opens so it is neither recorded nor heard as speech
       if (my !== turn || state !== s || !ctx) return;
@@ -138,7 +142,7 @@ export function createConversation(d: ConvDeps) {
     const m = mic;
     if (!l || my !== turn || !m) return; // the mic may have closed meanwhile: then nothing starts
     preview = startConvLive({ browser: l, chunks: m.chunks, type: m.rec.mimeType || "audio/webm", recAt: () => m.recAt, send: previewSend,
-      onText: (t) => d.onLive?.(t), onReason: (line) => d.onNote(line, null) });
+      onText: (t) => { if (my === turn) { heard = t; heardAt = Date.now(); } d.onLive?.(t); }, onReason: (line) => d.onNote(line, null) });
     if ((state as ConvState) === "hearing") preview.speech(); // speech began while the settings were read
   }
 
@@ -254,9 +258,12 @@ export function createConversation(d: ConvDeps) {
     const m = mic;
     if (!m || (state !== "listening" && state !== "adding" && state !== "hearing")) return;
     m.analyser.getFloatTimeDomainData(m.buf);
-    const r = m.vad.feed(rmsOf(m.buf), now);
+    // The pause that ends this turn, from the live words so far; measured before this frame, which only matters if loud (then no pause).
+    const q = m.vad.quiet(now);
+    const endMs = q === null ? CONV.END_SILENCE_MS : endSilenceOf(heard, heardAt, now - q);
+    const r = m.vad.feed(rmsOf(m.buf), now, endMs);
     if (r === "speech" && state !== "hearing") { go("hearing"); d.onNote(null, null); preview?.speech(); }
-    else if (r === "speech") countdown(countdownOf(m.vad.quiet(now))); // a pause counts down; more speech cancels it
+    else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
     else if (r === "idle") {
       // While the manager works a quiet owner is waiting, not gone: only a quiet owner's own turn ends the conversation.
