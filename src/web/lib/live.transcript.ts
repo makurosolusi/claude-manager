@@ -1,5 +1,6 @@
 // Live words while the owner speaks: the browser's own speech recognition (Chrome, Safari, Edge) shows interim text in the chat box.
-// It is only a preview: the server transcript (speech.client / mic.record) stays the final text. Unsupported or failing: a quiet no-op.
+// It is only a preview: the server transcript (speech.client / mic.record) stays the final text. Unsupported or failing: `onFail` says why
+// (live.fallback then takes over with the listening provider).
 
 interface RecognitionResult { readonly isFinal: boolean; readonly 0: { readonly transcript: string } }
 interface RecognitionEvent { readonly resultIndex: number; readonly results: ArrayLike<RecognitionResult> }
@@ -38,8 +39,9 @@ export function langTag(setting: string | null | undefined, browser: string | un
 }
 
 export interface Live {
-  /** Starts listening; `onText` gets all the words so far, and whether they are final. Never throws. */
-  start(onText: (text: string, isFinal: boolean) => void): void;
+  /** Starts listening; `onText` gets all the words so far, and whether they are final; `onFail` once, with the reason, when the browser
+   * can't listen (no recognition, it would not start, or a fatal error such as "network": a Chromium browser without Google's speech service). Never throws. */
+  start(onText: (text: string, isFinal: boolean) => void, onFail?: (reason: string) => void): void;
   /** Stops; returns the words heard. Never throws. */
   stop(): string;
 }
@@ -51,6 +53,8 @@ export function createLive({ ctor = browserRecognition(), lang = "" }: { ctor?: 
   let before = ""; // words of earlier sessions (the browser restarted the recognition)
   let words = "";
   let restarts = 0;
+  let fail: ((reason: string) => void) | undefined;
+  const failed = (reason: string) => { const f = fail; fail = undefined; f?.(reason); };
 
   const join = (a: string, b: string) => (a && b ? `${a} ${b}` : a || b);
   function begin(emit: (text: string, isFinal: boolean) => void): void {
@@ -67,7 +71,12 @@ export function createLive({ ctor = browserRecognition(), lang = "" }: { ctor?: 
         words = join(before, text);
         emit(words, !!last?.isFinal);
       };
-      r.onerror = (e) => { if (e.error && FATAL.has(e.error)) active = false; };
+      r.onerror = (e) => {
+        if (!active || !e.error || !FATAL.has(e.error)) return;
+        active = false;
+        console.warn(`live transcript: the browser's speech recognition failed: ${e.error}`);
+        failed(`the browser's speech recognition failed (${e.error})`);
+      };
       r.onend = () => {
         if (!active || restarts >= LIVE_MAX_RESTARTS) { active = false; return; }
         restarts++;
@@ -78,18 +87,23 @@ export function createLive({ ctor = browserRecognition(), lang = "" }: { ctor?: 
       r.start();
     } catch (err) {
       active = false;
-      console.warn(`live transcript: could not start: ${err instanceof Error ? err.message : String(err)}`);
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`live transcript: could not start: ${why}`);
+      failed(`the browser's speech recognition would not start (${why})`);
     }
   }
 
   return {
-    start(onText) {
-      if (active || !ctor) return;
+    start(onText, onFail) {
+      if (active) return;
+      if (!ctor) { onFail?.("this browser has no speech recognition"); return; }
       active = true;
+      fail = onFail;
       begin(onText);
     },
     stop() {
       active = false;
+      fail = undefined;
       const r = rec;
       rec = null;
       if (r) {
