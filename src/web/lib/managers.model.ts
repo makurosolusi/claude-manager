@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
+import { denialKind } from "../../policy/policy.denial.ts";
 import type { RetryInfo } from "./claude.retry.ts";
 import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
 
@@ -168,6 +169,22 @@ function applySystem(s: ChatState, ev: WireEvent): ChatState {
 
 /** Start of the notice a `denied` event becomes: the Protection matrix refused a tool without asking (its hook denies before any approval exists). */
 export const BLOCKED_PREFIX = "Blocked by policy: ";
+
+/**
+ * The agent message a block came with, when the stopped tool call is in this chat: the latest errored call of `tool` since the owner's
+ * last message, read at notice `at`, whose result is a claude-manager guard message. Null when none (a matrix deny has no such text).
+ */
+export function blockedReason(chat: Pick<ChatState, "messages" | "tools">, at: number, tool: string): string | null {
+  for (let i = at; i >= 0; i--) {
+    const m = chat.messages[i]!;
+    if (m.role === "user") return null;
+    for (const id of [...m.toolIds].reverse()) {
+      const t = chat.tools[id];
+      if (t && t.name === tool && t.status === "error" && denialKind(t.preview)) return t.preview ?? null;
+    }
+  }
+  return null;
+}
 
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {

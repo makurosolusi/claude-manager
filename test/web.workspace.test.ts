@@ -11,7 +11,8 @@ import { Greeting, Starters } from "../src/web/components/workspace.empty.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { SlashMenu } from "../src/web/components/workspace.slash.tsx";
 import { ConnectingSkeleton, CrashedStrip, HostDownCard, ProblemCard, ReconnectingStrip, UsageStrip } from "../src/web/components/workspace.states.tsx";
-import { applyEvent, BLOCKED_PREFIX, emptyChat } from "../src/web/lib/managers.model.ts";
+import { CONNECTION_GUARD_MESSAGE } from "../src/policy/policy.denial.ts";
+import { applyEvent, BLOCKED_PREFIX, blockedReason, emptyChat } from "../src/web/lib/managers.model.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { FILE_MAX_BYTES, IMAGE_MAX_BYTES, IMAGES_PER_MESSAGE, textWithFiles, validateAttachment, type Attachment } from "../src/web/lib/workspace.attach.ts";
 import { alwaysLabel } from "../src/web/lib/approval.always.ts";
@@ -279,6 +280,33 @@ describe("approval card: Always and Protection", () => {
     const html = renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false }));
     expect(html).toContain("Blocked by Protection");
     expect(html).toContain('href="#/settings/protection"');
+    // No reason is known: it never says the tool "is not allowed here" (Bash is allowed; one step was stopped).
+    expect(html).not.toContain("is not allowed here");
+  });
+
+  test("a connection-guard block says why in plain words, with the agent's own message in a closed Details fold", () => {
+    const thread = (state: ReturnType<typeof emptyChat>) => renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false }));
+    const events = [
+      { type: "user", uuid: "u1", text: "look" },
+      { type: "message", msgId: "m1", text: "", toolUses: [{ id: "t1", name: "Bash", input: { command: "cat x" } }] },
+      { type: "tool_result", toolUseId: "t1", isError: true, preview: CONNECTION_GUARD_MESSAGE },
+      { type: "denied", tool: "Bash" },
+    ];
+    const state = events.reduce((s, ev) => applyEvent(s, ev as never), emptyChat());
+    const at = state.messages.findIndex((m) => m.text.startsWith(BLOCKED_PREFIX));
+    expect(blockedReason(state, at, "Bash")).toBe(CONNECTION_GUARD_MESSAGE);
+    const html = thread(state);
+    expect(html).toContain("Stopped one step that could read your saved sign-in keys. Nothing was read.");
+    expect(html).not.toContain("is not allowed here");
+    expect(html).toMatch(/<details[^>]*>(?!.*open)/);
+    expect(html).toContain("<summary");
+    expect(html).toContain("Details");
+    expect(html).toContain(CONNECTION_GUARD_MESSAGE.split("›")[0]!.slice(0, 40));
+    // The denied event may come before its result; and an ordinary tool error is no reason.
+    const early = [events[0]!, events[1]!, events[3]!, events[2]!].reduce((s, ev) => applyEvent(s, ev as never), emptyChat());
+    expect(blockedReason(early, early.messages.findIndex((m) => m.text.startsWith(BLOCKED_PREFIX)), "Bash")).toBe(CONNECTION_GUARD_MESSAGE);
+    const plain = [events[0]!, events[1]!, { ...events[2]!, preview: "exit 1" }, events[3]!].reduce((s, ev) => applyEvent(s, ev as never), emptyChat());
+    expect(blockedReason(plain, plain.messages.length - 1, "Bash")).toBeNull();
   });
 });
 
