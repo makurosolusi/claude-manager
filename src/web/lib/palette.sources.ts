@@ -7,11 +7,12 @@ import { getJson } from "./api.client.ts";
 import { managerPersona, personaFor } from "./bot.persona.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { listManagers } from "./managers.client.ts";
-import { fuzzyScore } from "./palette.match.ts";
+import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
+import { settingItems } from "./palette.settings.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Actions", "Pages", "Managers", "Agents", "Divisions", "Sessions"] as const;
+export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Managers", "Agents", "Divisions", "Sessions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 export interface PaletteItem {
   id: string;
@@ -36,7 +37,7 @@ export interface PaletteItem {
 export type PaletteTeam = Pick<DivisionsResponse, "items" | "pool">;
 
 /** Rows shown per group; sessions are capped by the request's pageSize. */
-const GROUP_MAX: Record<PaletteGroup, number> = { Actions: 4, Pages: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
+const GROUP_MAX: Record<PaletteGroup, number> = { Actions: 4, Pages: 6, Settings: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
 /** Typed-verb rows shown (palette.verbs.ts), ahead of the other Actions. */
 const VERB_MAX = 6;
 /** Wait after the last keystroke before asking the server for sessions. */
@@ -94,23 +95,30 @@ const keywordScore = (q: string, words: string | undefined): number => {
   const s = words ? fuzzyScore(q, words) : -1;
   return s < 0 ? -1 : Math.max(0, s - 1);
 };
-const rank = (q: string, items: PaletteItem[]) => q.replace(/\s+/g, "") === "" ? items : items
-  .map((it) => ({ it, s: Math.max(fuzzyScore(q, it.label), keywordScore(q, it.keywords)) }))
+/** Label or keyword hit; failing both and with `typos`, a typo of a label or keyword word (see wordHit) scores 0. */
+const itemScore = (q: string, it: PaletteItem, typos: boolean): number => {
+  const s = Math.max(fuzzyScore(q, it.label), keywordScore(q, it.keywords));
+  return s >= 0 ? s : typos && wordHit(q, wordsOf(`${it.label} ${it.keywords ?? ""}`)) >= 0 ? 0 : -1;
+};
+const rank = (q: string, items: PaletteItem[], typos = false) => q.replace(/\s+/g, "") === "" ? items : items
+  .map((it) => ({ it, s: itemScore(q, it, typos) }))
   .filter((x) => x.s >= 0)
   .sort((a, b) => b.s - a.s)
   .map((x) => x.it);
 
-/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
+/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Settings show only for a query (palette.settings.ts). Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
 export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam, actions: PaletteItem[] = [], verbs: PaletteItem[] = []): PaletteItem[] {
-  return [
-    ...verbs.slice(0, VERB_MAX),
-    ...rank(q, actions).slice(0, GROUP_MAX.Actions),
-    ...rank(q, pageItems()).slice(0, GROUP_MAX.Pages),
-    ...rank(q, managerItems(managers)).slice(0, GROUP_MAX.Managers),
-    ...rank(q, agentItems(team)).slice(0, GROUP_MAX.Agents),
-    ...rank(q, divisionItems(team)).slice(0, GROUP_MAX.Divisions),
-    ...sessionItems(sessions).slice(0, GROUP_MAX.Sessions),
+  const ranked = (typos: boolean) => [
+    ...rank(q, actions, typos).slice(0, GROUP_MAX.Actions),
+    ...rank(q, pageItems(), typos).slice(0, GROUP_MAX.Pages),
+    ...settingItems(q, typos).slice(0, GROUP_MAX.Settings),
+    ...rank(q, managerItems(managers), typos).slice(0, GROUP_MAX.Managers),
+    ...rank(q, agentItems(team), typos).slice(0, GROUP_MAX.Agents),
+    ...rank(q, divisionItems(team), typos).slice(0, GROUP_MAX.Divisions),
   ];
+  const exact = ranked(false);
+  // Typo hits only when nothing matched for real, so a near-miss in an earlier group never sits above a real hit in a later one.
+  return [...verbs.slice(0, VERB_MAX), ...(exact.length ? exact : ranked(true)), ...sessionItems(sessions).slice(0, GROUP_MAX.Sessions)];
 }
 
 /** Splits a flat list into groups, keeping each item's flat index (the keyboard cursor runs over the flat list). */

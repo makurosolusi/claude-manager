@@ -15,9 +15,9 @@ const ROW = "flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justif
 const AWAY_MIN = 1;
 const AWAY_MAX = 120;
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Row({ label, hint, spot, children }: { label: string; hint?: string; spot?: string; children: ReactNode }) {
   return (
-    <div className={ROW}>
+    <div className={ROW} data-spot={spot}>
       <div className="flex min-w-0 flex-col gap-0.5"><span className="text-sm font-medium text-foreground">{label}</span>{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</div>
       <div className="min-w-0 sm:max-w-[60%]">{children}</div>
     </div>
@@ -75,7 +75,7 @@ function KeyRow({ saved, disabled, onChanged }: { saved: boolean; disabled: bool
     try { await removeVoiceKey(); setReplacing(false); onChanged(); } catch (err) { fail(err); } finally { setBusy(false); }
   }
   return (
-    <div className={ROW}>
+    <div className={ROW} data-spot="voice-key">
       <div className="flex min-w-0 flex-col gap-0.5">
         <label htmlFor={id} className="text-sm font-medium text-foreground">Speech server key</label>
         <span className="text-xs text-muted-foreground">Saved on this computer and never shown again.</span>
@@ -138,7 +138,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
         {!keySaved && <p className="text-sm text-muted-foreground">{VOICE_NEEDS_KEY_TEXT}</p>}
       </div>
       <KeyRow saved={keySaved} disabled={disabled} onChanged={onKeyChanged} />
-      <Row label="Speak updates" hint="A short spoken note when a manager is done or needs you.">
+      <Row label="Speak updates" spot="voice-enabled" hint="A short spoken note when a manager is done or needs you.">
         <SwitchRow on={s.enabled} label="Speak updates" disabled={disabled} onToggle={() => onSet("enabled", !s.enabled)} />
       </Row>
       <div className={ROW}>
@@ -147,14 +147,14 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
           {(Object.keys(WHERE_LABELS) as VoiceWhere[]).filter((w) => w !== "telegram" || s.telegram || s.where === "telegram").map((w) => <option key={w} value={w}>{WHERE_LABELS[w]}</option>)}
         </select>
       </div>
-      <Row label="Play voice in this browser" hint="Saved in this browser only. Sound needs one click on the page first.">
+      <Row label="Play voice in this browser" spot="voice-browser" hint="Saved in this browser only. Sound needs one click on the page first.">
         <SwitchRow on={browser.on} label="Play voice in this browser" disabled={false} onToggle={() => browser.set(!browser.on)} />
         {browser.on && browser.blocked && <p role="status" className="text-xs text-tone-danger-fg">{BLOCKED_TEXT}</p>}
       </Row>
-      <Row label="Also speak while I'm at the screen" hint="Speak updates even when you are using this computer or the dashboard.">
+      <Row label="Also speak while I'm at the screen" spot="voice-present" hint="Speak updates even when you are using this computer or the dashboard.">
         <SwitchRow on={s.whenPresent} label="Also speak while I'm at the screen" disabled={disabled} onToggle={() => onSet("whenPresent", !s.whenPresent)} />
       </Row>
-      <Row label="Send voice notes on Telegram" hint="When you are away and no browser or this computer can play it, send the update as a Telegram voice note.">
+      <Row label="Send voice notes on Telegram" spot="voice-telegram" hint="When you are away and no browser or this computer can play it, send the update as a Telegram voice note.">
         <SwitchRow on={s.telegram} label="Send voice notes on Telegram" disabled={disabled} onToggle={() => onSet("telegram", !s.telegram)} />
       </Row>
       <div className={ROW}>
@@ -169,13 +169,13 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
       </div>
       <div className="flex flex-col gap-2 px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={disabled || testing || !status} onClick={onTest}>{testing ? "Speaking…" : "Test voice"}</Button>
+          <Button type="button" variant="outline" data-spot="voice-test" className="max-sm:min-h-11" disabled={disabled || testing || !status} onClick={onTest}>{testing ? "Speaking…" : "Test voice"}</Button>
           {message && <p role={message.tone === "bad" ? "alert" : "status"} className={message.tone === "bad" ? "min-w-0 break-words text-sm text-tone-danger-fg" : "min-w-0 break-words text-sm text-muted-foreground"}>{message.text}</p>}
         </div>
       </div>
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[13px] font-medium text-muted-foreground focus-ring-inset">Speech server</summary>
-        <div className="flex flex-col divide-y border-t">
+        <div className="flex flex-col divide-y border-t" data-spot="voice-server">
           {s.addressProblem && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{s.addressProblem}</p>}
           <TextRow label="Address" hint="Where the text is turned into speech. The default is nguomong; any OpenAI-compatible speech service works." value={s.baseUrl} disabled={disabled} onSave={(v) => onSet("baseUrl", v)} />
           <TextRow label="Model" value={s.model} disabled={disabled} onSave={(v) => onSet("model", v)} />

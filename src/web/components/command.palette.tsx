@@ -8,6 +8,8 @@ import { colorOf } from "@/lib/divisions.view.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { paletteActions } from "@/lib/palette.actions.ts";
 import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
+import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
+import { useFocusFromUrl } from "@/lib/spotlight.ts";
 
 const FOCUS = "focus-ring";
 
@@ -50,7 +52,14 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   const listRef = useRef<HTMLDivElement>(null);
   const optId = (i: number) => `${id}-opt-${i}`;
   useEffect(() => { listRef.current?.querySelector(`[id="${optId(active)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [active]);
-  const go = (i: number) => { const it = items[i]; if (!it) return; dispatch({ type: "close" }); if (it.run) it.run(); else location.hash = it.href; };
+  const go = (i: number) => {
+    const it = items[i];
+    if (!it) return;
+    dispatch({ type: "close" });
+    if (it.run) it.run();
+    else if (location.hash === it.href) dispatchEvent(new Event(REFOCUS_EVENT)); // same address: no hashchange, so show its ?focus= again
+    else location.hash = it.href;
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); go(active); }
@@ -60,7 +69,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
       <input
         autoFocus
         role="combobox"
-        aria-label="Search pages, bots, divisions and sessions"
+        aria-label="Search pages, settings, bots, divisions and sessions"
         aria-autocomplete="list"
         aria-expanded={items.length > 0}
         aria-controls={`${id}-list`}
@@ -68,7 +77,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
         value={state.query}
         onChange={(e) => dispatch({ type: "query", query: e.target.value })}
         onKeyDown={onKey}
-        placeholder="Search pages, bots (try “Cody”), divisions, sessions"
+        placeholder="Search pages, settings, bots (try “Cody”), divisions, sessions"
         className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground"
       />
       <div ref={listRef} className="overflow-y-auto p-1">
@@ -96,7 +105,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
           ))}
         </div>
         <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
-          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, a bot's name, a division or a session."}
+          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, a setting, a bot's name, a division or a session."}
           {failed && " Some results could not load."}
         </p>
       </div>
@@ -109,9 +118,13 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   );
 }
 
-/** ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, managers, agents (by nickname), divisions and sessions in one fuzzy list. The body mounts only while open, so data loads on open. */
+/**
+ * ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, settings, managers, agents (by nickname), divisions and sessions in one fuzzy list.
+ * The body mounts only while open, so data loads on open. Mounted once on every page, it also runs the `?focus=` spotlight its rows link to.
+ */
 export function CommandPalette({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusFromUrl();
   const [toast, setToast] = useState<VerbToast | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   useEffect(() => {

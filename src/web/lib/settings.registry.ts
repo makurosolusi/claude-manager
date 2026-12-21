@@ -51,6 +51,8 @@ export interface SettingEntry {
   advanced?: true;
   /** Shown only while this exists: `remotes` = at least one remote machine is registered. */
   when?: "remotes";
+  /** Nested controls with a label of their own: each is a ⌘K row and a `?focus=<id>` target (`data-spot="<id>"` on the page). */
+  spots?: readonly { id: string; label: string; keywords?: readonly string[] }[];
 }
 
 /** Whether to show an entry now. Remote-only ones need a remote (unknown counts as present); Terminal input needs phone pairing, or a saved "paired". */
@@ -75,7 +77,14 @@ export const ENTRIES: readonly SettingEntry[] = [
 
   { id: "telegram", section: "notifications", label: "Telegram", help: "Get notifications and talk to your manager from Telegram.", keywords: ["telegram", "bot", "chat", "notification", "afk", "quiet hours", "screenshot", "remote link", "reminder"], store: "config", scope: "machine", gate: "local", covers: ["telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots", "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders"], group: "Telegram" },
   { id: "sounds", section: "notifications", label: "Sounds", help: "Play a sound when Claude asks for confirmation, a turn ends, all tasks are done, a friend's message waits for review or a browser opens.", keywords: ["sound", "audio", "notification", "volume", "afplay"], store: "config", scope: "machine", gate: "write", covers: ["soundConfirm", "soundTurnEnd", "soundAllDone", "soundMessage", "soundBrowserOpen", "soundVolume"], group: "Sounds" },
-  { id: "voice", section: "notifications", label: "Manager voice", help: "A short spoken update when a manager is done or needs you, played on this computer or sent to Telegram while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.telegram","voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Manager voice" },
+  { id: "voice", section: "notifications", label: "Manager voice", help: "A short spoken update when a manager is done or needs you, played on this computer or sent to Telegram while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.telegram","voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Manager voice",
+    spots: [
+      { id: "voice-key", label: "Speech server key", keywords: ["key", "token", "secret", "api"] },
+      { id: "voice-server", label: "Speech server address / model / language", keywords: ["address", "url", "model", "language", "tts"] },
+      { id: "voice-test", label: "Test voice", keywords: ["test", "try", "play", "speak"] },
+      { id: "voice-telegram", label: "Send voice notes on Telegram", keywords: ["telegram", "voice note", "away"] },
+      { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
+    ] },
   cfg("notifications", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 
@@ -117,6 +126,13 @@ export const ENTRIES: readonly SettingEntry[] = [
 export const isSettingsSection = (x: string | null | undefined): x is SectionId => SECTIONS.some((s) => s.id === x);
 
 export const sectionOf = (id: SectionId) => SECTIONS.find((s) => s.id === id)!;
+
+/** The section holding a `?focus=` target: an entry id or one of its spot ids. */
+export const focusSection = (id: string | null): SectionId | undefined =>
+  id ? ENTRIES.find((e) => e.id === id || e.spots?.some((s) => s.id === id))?.section : undefined;
+
+/** Whether an entry is on this dashboard at all, before config is known (searchSettings applies the same rules with values). */
+export const entryOnDashboard = (e: SettingEntry): boolean => !(e.store === "devices" && !PHONE_UI_ENABLED) && entryShown(e, undefined);
 
 /** Every config.json key an entry gives a home to. */
 export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
