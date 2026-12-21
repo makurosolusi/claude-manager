@@ -1,0 +1,1 @@
+**Ask a manager "where is X?" and it can show you on the dashboard you have open.** A small prompt names the manager and the spot; the page opens and the spot is highlighted only when you click Show me.

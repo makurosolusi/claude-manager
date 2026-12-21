@@ -33,5 +33,7 @@ export type HostEvent =
   | { type: "sleep"; event: SleepEvent }
   /** Broadcast to every subscriber: a spoken update is ready for a dashboard tab; the tab fetches the mp3 by `id` (`voice.clip`). One tab may get it once per manager it watches: dedupe by `id`. */
   | { type: "voice"; id: string; text: string; at: number }
+  /** Broadcast to every subscriber (`ui.show`): a manager offers to show the owner `path` (a dashboard hash route) and `focus` on it; the tab asks first. Dedupe by `id`. */
+  | { type: "show"; id: string; path: string; focus?: string; label: string; by: string; at: number }
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
   | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };

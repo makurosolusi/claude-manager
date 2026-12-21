@@ -4,6 +4,7 @@ import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
+import { ShowOffers } from "@/components/show.toast.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
@@ -99,6 +100,7 @@ export function App() {
       <WhatsnewToast dataVersion={dataVersion} />
       <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
+      <ShowOffers />
       {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );
