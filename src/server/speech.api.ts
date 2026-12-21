@@ -12,7 +12,7 @@ import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speec
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { SpeechProviderId, SpeechRole, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
-import { pickLang } from "../telegram/telegram.lang.ts";
+import { listenLang } from "../telegram/telegram.lang.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -128,7 +128,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const order = speechSettings(c).listen;
     const saved = await keys(order);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
-      order, key: (id) => saved.get(id) ?? null, lang: pickLang(managersSettings(c).settings.ownerLanguage, ""), health: d.health,
+      order, key: (id) => saved.get(id) ?? null, lang: listenLang(managersSettings(c).settings.ownerLanguage), health: d.health,
       base: d.base, fetch: d.fetch, usage: d.usage,
     });
     if (!("why" in r)) return Response.json(r);

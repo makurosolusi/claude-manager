@@ -1,0 +1,1 @@
+The chat mic and Telegram voice notes now write down what you said in the language you spoke (no more English translation when no owner language is set), and a chat message you dictated with the mic turns on spoken replies for that chat.

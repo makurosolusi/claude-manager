@@ -23,6 +23,7 @@ let rows: UsageRow[];
 let mod: ReturnType<typeof makeSpeechModule>;
 let transcribeStatus = 200;
 let seenAuth: string[] = [];
+let seenLang: unknown[] = [];
 let fake: ReturnType<typeof Bun.serve>;
 
 beforeAll(() => {
@@ -36,7 +37,7 @@ beforeAll(() => {
       if (path === "/models") return Response.json({ data: [] });
       if (path === "/audio/transcriptions") {
         if (transcribeStatus !== 200) return new Response("busy", { status: transcribeStatus, headers: { "retry-after": "120" } });
-        return Response.json({ text: "halo dunia", duration: 3 });
+        return req.formData().then((f) => { seenLang.push(f.get("language")); return Response.json({ text: "halo dunia", duration: 3 }); });
       }
       return new Response("not found", { status: 404 });
     },
@@ -51,6 +52,7 @@ beforeEach(() => {
   rows = [];
   transcribeStatus = 200;
   seenAuth = [];
+  seenLang = [];
   const base = `http://127.0.0.1:${fake.port}`;
   mod = makeSpeechModule({
     vault: { read: async (n) => vault.get(n) ?? null, put: async (n, v) => void vault.set(n, v), remove: async (n) => vault.delete(n) },
@@ -174,6 +176,19 @@ describe("POST /api/speech/transcribe", () => {
     expect(r.body).toMatchObject({ text: "halo dunia", via: "groq", seconds: 3 });
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain("halo");
+  });
+
+  test("no owner language set: no language goes to the provider, so it detects the spoken one", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).status).toBe(200);
+    expect(seenLang).toEqual([null]);
+  });
+
+  test("owner language Indonesian: the provider is asked for id", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    cfg = { ownerLanguage: "Indonesian" } as Config;
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).status).toBe(200);
+    expect(seenLang).toEqual(["id"]);
   });
 
   test("a provider at its limit gives code rate", async () => {

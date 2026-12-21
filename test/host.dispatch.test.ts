@@ -105,14 +105,16 @@ describe("voice replies hooks", () => {
   useTempHome(); // `send` records owner orders under the app dir
 
   test("only a send marked owner reaches voiceOwner; owner:false and an unmarked send never flip", async () => {
-    const seen: [string, string][] = [];
+    const seen: [string, string, boolean][] = [];
     const reg = { ...registry, send: async () => undefined } as unknown as ManagerRegistry;
-    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, voiceOwner: (id, text) => void seen.push([id, text]) });
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, voiceOwner: (id, text, dictated) => void seen.push([id, text, dictated]) });
     const send = (args: Record<string, unknown>) => h.send!({ managerId: "m1", uuid: crypto.randomUUID(), ...args } as never, {} as HandlerContext);
     await send({ text: "bacakan ya", owner: false });
     await send({ text: "voice mode" });
     await send({ text: "bacakan jawabannya", owner: true });
-    expect(seen).toEqual([["m1", "bacakan jawabannya"]]);
+    await send({ text: "cek status", owner: true, dictated: true });
+    expect(seen).toEqual([["m1", "bacakan jawabannya", false], ["m1", "cek status", true]]);
+    await expect(send({ text: "x", owner: true, dictated: "yes" })).rejects.toThrow("dictated must be true or false");
   });
 
   test("a voiceMode event goes to every subscriber, whichever manager it watches", () => {

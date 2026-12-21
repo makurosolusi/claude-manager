@@ -21,10 +21,16 @@ export function detectLang(text: string): OwnerLang {
 
 /** The owner's language: the configured one when it names Indonesian or English, else detected from `lastOwnerText`. */
 export function pickLang(configured: string | null | undefined, lastOwnerText: string): OwnerLang {
+  return listenLang(configured) || detectLang(lastOwnerText);
+}
+
+/**
+ * The language code to hand a transcriber: the configured one when it names Indonesian or English, else "" so the provider
+ * detects the spoken language itself (a guessed "en" makes Whisper translate Indonesian speech to English).
+ */
+export function listenLang(configured: string | null | undefined): OwnerLang | "" {
   const c = configured?.trim() ?? "";
-  if (ID_NAME_RE.test(c)) return "id";
-  if (EN_NAME_RE.test(c)) return "en";
-  return detectLang(lastOwnerText);
+  return ID_NAME_RE.test(c) ? "id" : EN_NAME_RE.test(c) ? "en" : "";
 }
 
 /** The configured `ownerLanguage`, null when unset or when the config cannot be read (logged; detection takes over). */

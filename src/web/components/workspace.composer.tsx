@@ -93,14 +93,15 @@ interface Props {
   /** The manager of this chat: its feedback reports come first in the `#fb` menu. */
   managerId?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
-  onSend: (text: string, images: DraftImage[], question?: boolean) => void | Promise<boolean>;
+  /** `dictated`: the mic wrote into this message (the host then turns spoken replies on for the chat). */
+  onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: DraftImage[], question?: boolean) => void | Promise<boolean>;
+  onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
   /** Offers the "Question only" toggle: the message is a question, so the host does not file it as a task request. Off by default. */
   allowQuestion?: boolean;
   /** `/clear`. */
@@ -134,6 +135,9 @@ export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix"
 export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
+  /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
+  const [dictated, setDictated] = useState(false);
+  useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
   const draft = useChatDraft(draftKey, text, attach);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -200,7 +204,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question);
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated);
     setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
@@ -295,7 +299,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
             </Tooltip>
           )}
           <div className="ml-auto flex items-center gap-1">
-            <MicButton onText={(t) => { setText((cur) => appendTranscript(cur, t)); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+            <MicButton onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
             {working && canSend && onSendNow && (
               <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
                 <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>

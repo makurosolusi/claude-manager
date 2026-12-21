@@ -89,6 +89,22 @@ describe("switching by the owner's words", () => {
     const h = rig();
     expect(h.v.ownerText("m1", "deploy ke staging", "web")).toEqual({ flip: null, line: null });
   });
+
+  test("a message dictated with the chat mic turns replies on in his language; a typed one changes nothing", async () => {
+    const h = rig();
+    await tick();
+    expect(h.v.ownerText("m1", "cek status deploy ya", "web")).toEqual({ flip: null, line: null });
+    expect((await h.v.state()).web).toEqual({});
+    const on = h.v.ownerText("m1", "saya mau cek status deploy", "web", true);
+    expect(on).toEqual({ flip: "on", line: 'Oke, balasan suara aktif. Bilang "pakai teks" untuk berhenti.' });
+    expect((await h.v.state()).web.m1).toMatchObject({ on: true, by: "owner" });
+    // Already on: another dictated message says nothing again; a typed one keeps it on; stop words still turn it off.
+    expect(h.v.ownerText("m1", "lanjut", "web", true)).toEqual({ flip: null, line: null });
+    expect(h.v.ownerText("m1", "lanjut", "web")).toEqual({ flip: null, line: null });
+    expect((await h.v.state()).web.m1?.on).toBe(true);
+    expect(h.v.ownerText("m1", "pakai teks", "web", true).flip).toBe("off");
+    expect((await h.v.state()).web).toEqual({});
+  });
 });
 
 describe("the 15-minute window", () => {

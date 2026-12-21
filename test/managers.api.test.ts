@@ -105,6 +105,9 @@ describe("managers REST, happy path", () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
     expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID, by: "loopback", owner: true } });
+    expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: true }))).status).toBe(202);
+    expect(lastCall().args).toMatchObject({ owner: true, dictated: true });
+    expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: "yes" }))).status).toBe(400);
     expect((await call(req("POST", `${base}/interrupt`, {}))).status).toBe(202);
     expect(lastCall().verb).toBe("interrupt");
     const stopped = await call(req("POST", `${base}/stop`, {}));
