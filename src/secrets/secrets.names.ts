@@ -12,7 +12,7 @@ export const DOCTOR_PROBE_SECRET = "claude-manager-doctor-probe";
 export const SIGN_KEYCHAIN_SECRET = "claude-manager-signing-keychain";
 
 /** Secrets only the host reads, in-process: `secret exec` and `get` refuse them for everyone, agents and owner (H2). */
-export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, "tts-token"];
+export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, "tts-token", "speech-key-groq", "speech-key-openrouter"];
 
 /**
  * Modules and helpers that read or write vault values in-process. Runtime code an agent runs (`bun -e`, a heredoc, a script

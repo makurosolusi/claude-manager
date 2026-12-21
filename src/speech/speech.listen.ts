@@ -1,0 +1,179 @@
+import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { keyPrint, type SpeechHealth } from "./speech.health.ts";
+import { SpeechCallError, speechCall } from "./speech.http.ts";
+import type { Heard, HeardFail, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
+
+// Listening: audio to text with automatic fallback down speech.listen. Audio stays in memory; logs and usage rows keep
+// provider, seconds, ms and the character count, never the transcript or a key.
+
+/** The Bot API download maximum. */
+export const AUDIO_MAX_BYTES = 20 * 1024 * 1024;
+export const AUDIO_MAX_SECONDS = 600;
+/** How long an OpenRouter listening-model pick is kept. */
+const MODEL_CACHE_MS = 24 * 3_600_000;
+
+export interface ListenDeps {
+  /** speech.listen, in order (speechSettings(c).listen). */
+  order: readonly SpeechProviderId[];
+  /** The provider's saved key, null when none (the caller reads the vault). */
+  key: (id: SpeechProviderId) => string | null;
+  /** Spoken language code, e.g. pickLang(ownerLanguage, "") = "id". */
+  lang: string;
+  health: SpeechHealth;
+  /** API base per provider instead of the catalog's (tests: a local fake server). */
+  base?: Partial<Record<SpeechProviderId, string>>;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** Records a usage row (appendUsage); a failure is logged, the transcript still returns. */
+  usage?: (row: UsageRow) => void | Promise<void>;
+  /** The notice of the first provider changed: a text to show, or null to withdraw the shown one. */
+  onNotice?: (text: string | null) => void;
+}
+
+const FILE_NAMES: Readonly<Record<string, string>> = {
+  "audio/webm": "voice.webm", "video/webm": "voice.webm",
+  "audio/ogg": "voice.ogg", "audio/opus": "voice.ogg", "application/ogg": "voice.ogg",
+  "audio/mp4": "voice.m4a", "audio/m4a": "voice.m4a", "audio/x-m4a": "voice.m4a", "audio/aac": "voice.m4a", "video/mp4": "voice.m4a",
+  "audio/mpeg": "voice.mp3", "audio/mp3": "voice.mp3",
+  "audio/wav": "voice.wav", "audio/x-wav": "voice.wav", "audio/wave": "voice.wav",
+};
+/** The upload file name for an audio type (parameters such as `;codecs=opus` ignored); null = not readable. */
+export const audioFileName = (mime: string): string | null => FILE_NAMES[mime.split(";")[0]!.trim().toLowerCase()] ?? null;
+
+/** Phrases Whisper invents on silence (compared without case and punctuation). */
+const SILENCE: ReadonlySet<string> = new Set([
+  "terima kasih telah menonton", "terima kasih sudah menonton", "terima kasih telah menyaksikan", "sampai jumpa di video berikutnya",
+  "thank you for watching", "thanks for watching", "please subscribe", "subtitles by the amaraorg community",
+]);
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+/** True for an empty transcript or one Whisper makes up on silence. */
+export const isSilence = (text: string): boolean => !bare(text) || SILENCE.has(bare(text));
+
+const SETTINGS_PLACE = "Settings › Speech providers";
+export const SAY = {
+  type: "This kind of audio can't be read; send ogg, webm, m4a, mp3 or wav.",
+  big: `Audio up to ${AUDIO_MAX_BYTES / 1024 / 1024} MB and ${AUDIO_MAX_SECONDS / 60} minutes is read; send it in parts or type it.`,
+  silence: "Didn't catch any words.",
+} as const;
+
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const nameOf = (id: SpeechProviderId) => SPEECH_PROVIDERS[id].name;
+const addKey = (id: SpeechProviderId) => `To use voice, add a ${SPEECH_PROVIDERS[id].free ? "free " : ""}${nameOf(id)} key in ${SETTINGS_PLACE}.`;
+
+/** The notice for the first provider's state; null when it is fine (or simply has no key while another one works). */
+function noticeText(first: SpeechProviderId, status: string, until: number | null, via: SpeechProviderId | null): string | null {
+  const meanwhile = via ? `Listening now uses ${nameOf(via)}: ` : "";
+  if (status === "limit") return `${meanwhile}${nameOf(first)}'s ${SPEECH_PROVIDERS[first].free ? "free " : ""}limit is used up until ${clock(until!)}.`;
+  if (status === "down") return `${meanwhile}${nameOf(first)} is not answering; it is tried again after ${clock(until!)}.`;
+  if (status === "refused") return `${nameOf(first)} refused its key. Paste a new one in ${SETTINGS_PLACE}.${via ? ` Listening uses ${nameOf(via)} meanwhile.` : ""}`;
+  return null;
+}
+
+const FAIL_WHY: Readonly<Record<SpeechFail, string>> = {
+  rate: "Every listening provider is at its limit right now; try again later or type it.",
+  billing: "Every listening provider is at its limit right now; try again later or type it.",
+  auth: `The listening key was refused. Paste a new one in ${SETTINGS_PLACE}.`,
+  input: "The audio could not be read; try again or type it.",
+  server: "Listening is not answering right now; try again or type it.",
+  network: "Listening is not answering right now; try again or type it.",
+  timeout: "Listening is not answering right now; try again or type it.",
+};
+
+interface Answer { text: string; duration: number | null; usageSeconds: number | null; cost: number | null }
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+
+const modelCache = new Map<string, { model: string; at: number }>();
+/** OpenRouter's best listening model from its list (cached a day); the catalog's when the list can't be read. */
+async function openrouterModel(base: string, key: string, d: ListenDeps, now: number): Promise<string> {
+  const fallback = SPEECH_PROVIDERS.openrouter.listenModel!;
+  const hit = modelCache.get(base);
+  if (hit && now - hit.at < MODEL_CACHE_MS) return hit.model;
+  try {
+    const res = await speechCall(`${base}/audio/transcriptions/models`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs });
+    const json = (await res.json()) as { data?: { id?: unknown }[] };
+    const ids = (Array.isArray(json?.data) ? json.data : []).map((m) => m?.id).filter((v): v is string => typeof v === "string");
+    const model = pickListenModel(ids, fallback);
+    modelCache.set(base, { model, at: now });
+    return model;
+  } catch (err) {
+    d.log?.(`speech: openrouter model list not read, using ${fallback}: ${(err as Error).message}`);
+    return fallback;
+  }
+}
+
+async function ask(id: SpeechProviderId, key: string, audio: Uint8Array, mime: string, file: string, d: ListenDeps, now: number): Promise<Answer> {
+  const base = (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
+  const model = id === "openrouter" ? await openrouterModel(base, key, d, now) : SPEECH_PROVIDERS[id].listenModel!;
+  const form = new FormData();
+  form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), file);
+  form.append("model", model);
+  if (d.lang) form.append("language", d.lang);
+  form.append("response_format", "verbose_json");
+  form.append("temperature", "0");
+  const res = await speechCall(`${base}/audio/transcriptions`, { method: "POST", body: form }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs, now: d.now });
+  const json = (await res.json().catch(() => null)) as { text?: unknown; duration?: unknown; usage?: { seconds?: unknown; cost?: unknown } } | null;
+  if (!json || typeof json.text !== "string") throw new SpeechCallError("server", "answered without a transcript");
+  return { text: json.text.trim(), duration: num(json.duration), usageSeconds: num(json.usage?.seconds), cost: num(json.usage?.cost) };
+}
+
+/** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. */
+export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, d: ListenDeps): Promise<Heard | HeardFail> {
+  const now = d.now ?? Date.now;
+  const file = audioFileName(mime);
+  if (!file) return { why: SAY.type, notice: null };
+  if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
+  const order = d.order.filter((id) => canDo(id, "listen"));
+  const keys = new Map(order.map((id) => [id, d.key(id)]));
+  const print = (id: SpeechProviderId) => (keys.get(id) ? keyPrint(keys.get(id)!) : null);
+  const first = order[0];
+  const withKey = order.find((id) => keys.get(id));
+  if (!first || !withKey) {
+    const why = addKey(first ?? "groq");
+    return { why, notice: d.health.firstChanged("listen", "no-key") ? why : null };
+  }
+  const record = async (row: Omit<UsageRow, "at" | "role">) => {
+    try {
+      await d.usage?.({ at: new Date(now()).toISOString(), role: "listen", ...row });
+    } catch (err) {
+      d.log?.(`speech: usage row not written: ${(err as Error).message}`);
+    }
+  };
+  const notice = (via: SpeechProviderId | null): string | null => {
+    const v = d.health.view(first, print(first));
+    const text = noticeText(first, v.status, v.until, via);
+    if (!d.health.firstChanged("listen", text === null ? "ready" : `${v.status}:${via ?? ""}`)) return null;
+    d.onNotice?.(text);
+    return text;
+  };
+
+  let tries = Infinity; // an input failure allows one more provider, not the whole list
+  let last: SpeechFail = "auth"; // an empty plan means every provider with a key refused it
+  for (const id of d.health.plan(order, print)) {
+    if (tries-- <= 0) break;
+    const started = now();
+    try {
+      const a = await ask(id, keys.get(id)!, audio, mime, file, d, started);
+      const ms = now() - started;
+      d.health.ok(id);
+      const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
+      await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd: a.cost ?? listenPrice(id, seconds), ...(id !== first ? { fallback: true } : {}) });
+      d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
+      const shown = notice(id);
+      if (isSilence(a.text)) return { why: SAY.silence, notice: shown };
+      return { text: a.text, via: id, seconds, ms, notice: shown };
+    } catch (err) {
+      const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
+      last = e.cls;
+      const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}) });
+      d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
+      if (e.cls === "input") tries = Math.min(tries, 1);
+    }
+  }
+  return { why: FAIL_WHY[last], notice: notice(null) };
+}

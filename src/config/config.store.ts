@@ -88,6 +88,8 @@ export interface Config extends Partial<ManagersSettings> {
   telegram?: Partial<TelegramSettings>;
   /** Manager voice (src/voice/voice.config.ts), kept raw; `voiceSettings` validates. Absent = defaults. */
   voice?: Partial<import("../voice/voice.config.ts").VoiceSettings>;
+  /** Speech provider order (src/speech/speech.config.ts), kept raw; `speechSettings` validates. Owner-only. Absent = defaults. */
+  speech?: { listen?: unknown; speak?: unknown };
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
   migrations?: string[];
 }
@@ -135,6 +137,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(typeof saved.feedbackUrl === "string" && saved.feedbackUrl ? { feedbackUrl: saved.feedbackUrl } : {}),
     ...(saved.telegram !== undefined ? { telegram: saved.telegram } : {}), // raw; `telegramSettings` validates
     ...(saved.voice !== undefined ? { voice: saved.voice } : {}), // raw; `voiceSettings` validates
+    ...(saved.speech !== undefined ? { speech: saved.speech } : {}), // raw; `speechSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
     ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
   };

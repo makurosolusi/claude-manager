@@ -85,6 +85,7 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "voice-telegram", label: "Send voice notes on Telegram", keywords: ["telegram", "voice note", "away"] },
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
+  { id: "speech-providers", section: "notifications", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak"], group: "Manager voice" },
   cfg("notifications", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 

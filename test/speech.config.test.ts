@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import { runConfig } from "../src/commands/config.command.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { findSetting } from "../src/control/config.settings.ts";
+import { HOST_ONLY_SECRETS } from "../src/secrets/secrets.names.ts";
+import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../src/speech/speech.catalog.ts";
+import { SPEECH_DEFAULTS, speechSettings } from "../src/speech/speech.config.ts";
+import { speechView } from "../src/speech/speech.view.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+
+const cfg = (speech: unknown) => ({ speech }) as unknown as Config;
+
+describe("speechSettings", () => {
+  test("defaults when absent, empty or broken", () => {
+    for (const raw of [undefined, {}, { listen: [], speak: "server" }, { listen: ["nope"], speak: [7] }]) expect(speechSettings(cfg(raw))).toEqual({ ...SPEECH_DEFAULTS });
+  });
+  test("keeps the order; drops ids that can't do the role and duplicates", () => {
+    expect(speechSettings(cfg({ listen: ["openrouter", "server", "groq", "openrouter"], speak: ["openrouter", "groq"] }))).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+  });
+  test("settings rows are owner-only lists", () => {
+    for (const key of ["speech.listen", "speech.speak"]) expect(findSetting(key)).toMatchObject({ type: "list", ownerOnly: expect.any(String) });
+  });
+});
+
+// Regression guard: withDefaults once dropped the nested `voice` field; `speech` must survive a load and other writes.
+describe("persist", () => {
+  const set = (key: string, value: string) => runConfig(["set", key, value], { out: () => {}, env: {} });
+  test("speech.listen and speech.speak save and read back, and survive another write", async () => {
+    expect(await set("speech.listen", "openrouter,groq")).toBe(0);
+    expect(await set("speech.speak", "openrouter")).toBe(0);
+    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+    expect(await set("storePromptText", "false")).toBe(0);
+    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+  });
+});
+
+describe("keys", () => {
+  test("every provider key is host-only, so agents can't read it", () => {
+    for (const id of SPEECH_PROVIDER_IDS) expect(HOST_ONLY_SECRETS).toContain(SPEECH_PROVIDERS[id].keyName);
+  });
+});
+
+describe("speechView", () => {
+  const now = Date.UTC(2026, 11, 21);
+  const at = new Date(now - 1000).toISOString();
+  test("places, saved keys and status from the newest row", () => {
+    const v = speechView(cfg({ listen: ["openrouter", "groq"] }), (id) => id !== "server", [
+      { at, id: "groq", role: "listen", ok: false, cls: "rate", usd: null, until: new Date(now + 60_000).toISOString() },
+      { at, id: "openrouter", role: "listen", ok: false, cls: "auth", usd: null },
+    ], now);
+    const by = Object.fromEntries(v.providers.map((p) => [p.id, p]));
+    expect(by.groq).toMatchObject({ listen: 1, speak: null, keySaved: true, status: "limit", until: new Date(now + 60_000).toISOString(), keyUrl: "https://console.groq.com/keys" });
+    expect(by.openrouter).toMatchObject({ listen: 0, speak: 1, status: "refused" });
+    expect(by.server).toMatchObject({ listen: null, speak: 0, keySaved: false, status: "needs-key" });
+    expect(v).toMatchObject({ listenReady: true, speakReady: false });
+  });
+});
