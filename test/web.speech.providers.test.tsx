@@ -39,13 +39,13 @@ describe("Speech providers card", () => {
     expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
   });
 
-  test("every speech spot in the registry is on the card and in Notifications", () => {
+  test("every speech spot in the registry is on the card and in Voice", () => {
     const html = render();
     const spots = ENTRIES.find((e) => e.id === "speech-providers")?.spots ?? [];
     expect(spots.map((s) => s.id)).toEqual(["speech-groq", "speech-openrouter", "speech-server"]);
     for (const s of spots) {
       expect(html).toContain(`data-spot="${s.id}"`);
-      expect(focusSection(s.id)).toBe("notifications");
+      expect(focusSection(s.id)).toBe("voice");
     }
   });
 

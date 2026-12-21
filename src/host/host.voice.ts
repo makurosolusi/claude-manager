@@ -22,7 +22,7 @@ import type { ManagerRecord } from "./host.types.ts";
 export interface StartVoiceFor {
   /** The registry's list. */
   list: () => ManagerRecord[];
-  /** The Telegram host's voice hooks; late-bound, because Telegram starts before the voice but may be off. */
+  /** When the owner last wrote on Telegram (he is reading there); late-bound, because Telegram starts before the voice but may be off. */
   telegram: () => VoiceTelegram | undefined;
   sleeping: () => boolean;
   claudeBin: string;
@@ -63,7 +63,6 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   try {
     const config = () => loadConfigSync();
     const vault = o.vault ?? (o.token ? async () => null : readVaultValue); // a test that fakes the token has no other keys
-    const off: VoiceTelegram = { sendable: () => false, sendVoice: () => Promise.reject(new Error("telegram is not running")), ownerActiveAt: () => null };
     const nameOf = (id: string | null) => {
       const m = id === null ? undefined : o.list().find((r) => r.id === id);
       return m?.name || (m ? m.cwd.split("/").filter(Boolean).pop() ?? m.id.slice(0, 8) : "manager");
@@ -73,7 +72,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
       lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
-      telegram: { sendable: () => (o.telegram() ?? off).sendable(), sendVoice: (a, c) => (o.telegram() ?? off).sendVoice(a, c), ownerActiveAt: () => (o.telegram() ?? off).ownerActiveAt() },
+      telegram: { ownerActiveAt: () => o.telegram()?.ownerActiveAt() ?? null },
       toBrowser: o.toBrowser,
       nameOf,
       isChat: (id) => o.list().some((r) => r.id === id && r.mode === "chat"),
@@ -98,8 +97,6 @@ export interface StartRepliesFor {
   sleeping: () => boolean;
   /** Sends a `voiceMode` event to every tab. */
   emit: (e: VoiceModeEvent) => void;
-  /** A line for the owner's Telegram chat (its voice replies switched off after the quiet stretch). */
-  tell: (line: string) => void;
   log: (line: string) => void;
   /** Test seams: the token read and the state file. */
   token?: () => Promise<string | null>;
@@ -118,12 +115,10 @@ export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
       explicit: () => o.voice()?.explicit,
       settings: () => voiceSettings(config()),
       token: o.token ?? (() => anySpeakKey(speechSettings(config()).speak, readVaultValue)), // ready when any speaking provider has a key
-      lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
       known: (id) => o.list().some((r) => r.id === id),
       setVoice: async (voice) => void (await applyConfig((c) => ({ ...c, voice: { ...c.voice, voice } }), { skipUnchanged: true })),
       emit: o.emit,
-      tell: o.tell,
       file: o.file ?? repliesFile(),
       log: (line) => o.log(`voice: ${line}`),
       ...(o.now ? { now: o.now } : {}),

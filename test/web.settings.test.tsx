@@ -133,6 +133,12 @@ describe("nav, about and page", () => {
     expect(n.indexOf('id="setting-telegram"')).toBeGreaterThan(-1);
     expect(n.indexOf('id="setting-telegram"')).toBeLessThan(n.indexOf(">Sounds</h2>"));
     expect(n).not.toContain('id="setting-nodes.escalateAfterMin"');
+    expect(n).not.toContain('id="setting-voice"');
+    expect(n).not.toContain('id="setting-speech-providers"');
+    const v = renderToStaticMarkup(<SettingsPage {...ctx} section="voice" />);
+    expect(v).toContain('id="setting-speech-providers"');
+    expect(v).toContain('id="setting-voice"');
+    expect(v).toContain("Talk to your managers");
     const g = renderToStaticMarkup(<SettingsPage {...ctx} />);
     for (const t of [">Language</h2>", ">Privacy &amp; data</h2>"]) expect(g).toContain(t);
     expect(g).toContain('id="setting-copy-select"');

@@ -96,18 +96,13 @@ describe("startVoiceFor", () => {
     expect(r.withdrawn).toEqual([VOICE_NOTICE_CODE]);
   });
 
-  test("telegram is late-bound: off until it exists, then used", async () => {
+  test("telegram is late-bound and read only for presence: null until it exists, then the owner's last message", () => {
     let tg: VoiceDeps["telegram"] | undefined;
     const { r } = rig({ telegram: () => tg });
-    expect(r.deps?.telegram.sendable()).toBe(false);
     expect(r.deps?.telegram.ownerActiveAt()).toBeNull();
-    await expect(r.deps!.telegram.sendVoice(new Blob(["x"]), "c")).rejects.toThrow("not running");
-    const sent: string[] = [];
-    tg = { sendable: () => true, sendVoice: async (_a, c) => void sent.push(c), ownerActiveAt: () => 42 };
-    expect(r.deps?.telegram.sendable()).toBe(true);
+    tg = { ownerActiveAt: () => 42 };
     expect(r.deps?.telegram.ownerActiveAt()).toBe(42);
-    await r.deps!.telegram.sendVoice(new Blob(["x"]), "caption");
-    expect(sent).toEqual(["caption"]);
+    expect(Object.keys(r.deps!.telegram)).toEqual(["ownerActiveAt"]);
   });
 });
 

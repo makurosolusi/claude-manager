@@ -13,7 +13,7 @@ import { fail, STATUS, trim } from "./policy.api.ts";
 import { hostFailure, localOnly, OWNER_PAGE, ownerPlace } from "./telegram.api.guard.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
-// Settings › Notifications › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
+// Settings › Voice › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
 //   GET  /api/voice            { settings, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
 //   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
 //   DELETE /api/voice/key      -> { removed }
@@ -42,7 +42,7 @@ const NOT_SERVED = 501;
 const BAD_REQUEST = 400;
 
 /** The voice.* keys PUT /api/voice/settings writes (without the prefix). */
-export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "telegram", "baseUrl", "model", "voice", "lang"] as const;
+export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "baseUrl", "model", "voice", "lang"] as const;
 /** GET /api/voice; `status` is the host's `voice.status` answer, passed through. */
 export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; hostDown?: true; hostOld?: true }
 
@@ -94,7 +94,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
 
   async function test(body: Record<string, unknown>): Promise<Response> {
     const where = body.where;
-    if (where !== undefined && where !== "computer" && where !== "browser" && where !== "telegram" && where !== "here") return fail(STATUS.badRequest, "where: expected computer, browser, telegram or here");
+    if (where !== undefined && where !== "computer" && where !== "browser" && where !== "here") return fail(STATUS.badRequest, "where: expected computer, browser or here");
     try {
       return Response.json(await verb("voice.test", where ? { where } : {}, { timeoutMs: VOICE_TEST_TIMEOUT_MS }));
     } catch (err) {

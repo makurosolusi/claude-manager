@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import type { ProviderView, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 
-// Client of /api/speech (src/server/speech.api.ts) and the plain words of Settings › Notifications › Speech providers.
+// Client of /api/speech (src/server/speech.api.ts) and the plain words of Settings › Voice › Speech providers.
 
 export type { ProviderView, SpeechProviderId, SpeechRole, SpeechView };
 export const SPEECH_API = "/api/speech";
 /** The speech server row of the providers card; `voice-key` (the old speech server key spot) lands there too. */
-export const SPEECH_SERVER_HREF = "#/settings/notifications?focus=speech-server";
+export const SPEECH_SERVER_HREF = "#/settings/voice?focus=speech-server";
 const ANY = "*";
 const FORBIDDEN = 403;
 

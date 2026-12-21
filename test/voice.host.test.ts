@@ -18,13 +18,11 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     summaries: [] as string[],
     requests: [] as { input: string; auth: string | null }[],
     played: [] as { file: string; mode: number; exists: boolean }[],
-    voiceNotes: [] as { size: number; caption: string }[],
     browserClips: [] as { id: string; text: string; at: number; managerId?: string }[],
     status: 200,
     facts: { ...IDLE } as typeof IDLE,
     token: "tts-secret" as string | null,
     quiet: false,
-    sendable: true,
     ownerAt: null as number | null,
   };
   const run: OneshotRun = async (_a, o) => {
@@ -36,11 +34,11 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     return r.status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.status });
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", telegram: true, ...settings }),
+    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }),
     token: async () => r.token,
     lang: () => "id",
     quiet: () => r.quiet,
-    telegram: { sendable: () => r.sendable, sendVoice: async (b, caption) => void r.voiceNotes.push({ size: b.size, caption }), ownerActiveAt: () => r.ownerAt },
+    telegram: { ownerActiveAt: () => r.ownerAt },
     toBrowser: (c) => void r.browserClips.push(c),
     nameOf: (id) => id ?? "Mgr",
     isChat: (id) => id !== "unattended",
@@ -74,7 +72,6 @@ describe("playing on this Mac", () => {
     expect(h.requests.every((q) => q.auth === "Bearer tts-secret")).toBe(true);
     expect(h.played.map((p) => [p.mode, p.exists])).toEqual([[0o600, true], [0o600, true]]);
     expect(h.played.some((p) => existsSync(p.file))).toBe(false);
-    expect(h.voiceNotes).toHaveLength(0);
     h.host.dispose();
   });
   test("items inside one window are one batch, and a sixth waits for the next", async () => {
@@ -126,7 +123,6 @@ describe("when nothing is spoken", () => {
     await h.host.flush();
     expect(h.summaries).toHaveLength(0); // decided before the summary, so it costs nothing
     expect(h.requests).toHaveLength(0);
-    expect(h.voiceNotes).toHaveLength(0);
     h.host.dispose();
   };
   test("quiet hours", async () => silent(rig({ quiet: () => true })));
@@ -166,14 +162,15 @@ describe("when nothing is spoken", () => {
 });
 
 describe("Telegram", () => {
-  test("a locked Mac gets one voice note with the spoken text as caption", async () => {
+  test("a locked Mac with no tab stays text: no voice note, no summary, nothing synthesized", async () => {
     const h = rig();
     h.facts = { ...IDLE, locked: true };
     h.host.offerItem(ask("a"));
     await h.host.flush();
-    expect(h.voiceNotes).toEqual([{ size: 3, caption: "Satu kabar. Dua kabar." }]);
+    expect(h.summaries).toHaveLength(0);
+    expect(h.requests).toHaveLength(0);
     expect(h.played).toHaveLength(0);
-    expect(h.requests).toHaveLength(1);
+    expect(h.browserClips).toHaveLength(0);
   });
 });
 
@@ -186,7 +183,6 @@ describe("browser", () => {
     await h.host.flush();
     expect(h.requests.map((q) => q.input)).toEqual(["Satu kabar. Dua kabar."]);
     expect(h.played).toHaveLength(0);
-    expect(h.voiceNotes).toHaveLength(0);
     expect(h.browserClips).toHaveLength(1);
     const c = h.browserClips[0]!;
     expect(c.text).toBe("Satu kabar. Dua kabar.");
@@ -251,7 +247,7 @@ describe("failures", () => {
     h.status = 401;
     h.host.offerItem(ask("a"));
     await h.host.flush();
-    expect(h.notices).toEqual(["Manager voice: the speech server refused the key; update it in Settings › Notifications › Manager voice"]);
+    expect(h.notices).toEqual(["Manager voice: the speech server refused the key; update it in Settings › Voice › Manager voice"]);
     const before = h.requests.length;
     h.host.offerItem(ask("b"));
     await h.host.flush();
@@ -343,8 +339,9 @@ describe("verbs", () => {
     expect(h.requests.length).toBeGreaterThan(0);
     expect((await h.host.handlers["voice.test"]({})).ok).toBe(false);
     h.clock.t += 11_000;
-    expect((await h.host.handlers["voice.test"]({ where: "telegram" })).ok).toBe(true);
-    expect(h.voiceNotes).toHaveLength(1);
+    const playedBefore = h.played.length;
+    expect((await h.host.handlers["voice.test"]({})).ok).toBe(true); // auto with no tab: this computer, never Telegram
+    expect(h.played.length).toBeGreaterThan(playedBefore);
   });
   test("a failed voice.test returns the error and its kind, and Last problem shows it", async () => {
     const h = rig();
@@ -467,7 +464,7 @@ describe("hardening", () => {
     }
     expect(h.summaries).toHaveLength(3); // the fourth is paused
     expect(h.notices).toHaveLength(1);
-    const cap = rig({ telegram: { sendable: () => true, sendVoice: async () => { throw new Error("telegram down"); }, ownerActiveAt: () => null }, probe: async () => ({ ...IDLE, locked: true }) }, { maxPerHour: 2 });
+    const cap = rig({ play: async () => { throw new Error("audio player exited with 1"); } }, { maxPerHour: 2 });
     for (const k of ["a", "b", "c"]) {
       cap.host.offerItem(ask(k));
       await cap.host.flush();

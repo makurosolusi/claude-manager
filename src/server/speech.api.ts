@@ -19,7 +19,7 @@ import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { OWNER_PAGE, ownerPlace } from "./telegram.api.guard.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
-// Settings › Notifications › Speech providers, and the dashboard mic. Owner only, from this computer or the owner's own ssh
+// Settings › Voice › Speech providers, and the dashboard mic. Owner only, from this computer or the owner's own ssh
 // tunnel; an agent caller gets 409 before any body is read.
 //   GET    /api/speech                 -> SpeechView
 //   PUT    /api/speech/key/:id         { token } -> { saved, works: boolean | null, why? }   (the key into the vault; never echoed)

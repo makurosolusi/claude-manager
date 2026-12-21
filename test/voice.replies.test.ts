@@ -20,13 +20,12 @@ function rig(over: Partial<RepliesDeps> = {}) {
     spoken: [] as { text: string; scope: VoiceScope; summarize: boolean; managerId?: string }[],
     samples: [] as { scope: VoiceScope; match?: string }[],
     events: [] as VoiceModeEvent[],
-    told: [] as string[],
     voiceSet: [] as string[],
     file: join(dir, `replies-${n++}.json`),
   };
   const explicit: Explicit = {
-    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true, managerId: o?.managerId }), { spoken: true, where: scope === "web" ? "browser" : "telegram" }),
-    samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "telegram" }),
+    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true, managerId: o?.managerId }), { spoken: true, where: "browser" }),
+    samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "browser" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),
     preview: async () => ({ ok: true, ms: 0 }),
@@ -36,12 +35,10 @@ function rig(over: Partial<RepliesDeps> = {}) {
       explicit: () => explicit,
       settings: () => VOICE_DEFAULTS,
       token: async () => r.token,
-      lang: () => "en",
       quiet: () => r.quiet,
       known: (id) => id !== "gone",
       setVoice: async (v) => void r.voiceSet.push(v),
       emit: (e) => void r.events.push(e),
-      tell: (l) => void r.told.push(l),
       file: r.file,
       log: () => {},
       now: () => r.t,
@@ -76,11 +73,11 @@ describe("switching by the owner's words", () => {
     h.token = null;
     h.v = h.make();
     await tick();
-    const r = h.v.ownerText("m1", "voice mode", "telegram");
-    expect(r.line).toContain("Settings › Notifications › Manager voice");
+    const r = h.v.ownerText("m1", "voice mode", "web");
+    expect(r.line).toContain("Settings › Voice › Manager voice");
     expect(r.line).not.toMatch(/claude-manager|\brun\b/);
     const s = await h.v.state();
-    expect(s.telegram?.on).toBe(true);
+    expect(s.web.m1?.on).toBe(true);
     expect(s.ready).toBe(false);
     expect(s.why).toContain("Settings");
   });
@@ -88,6 +85,13 @@ describe("switching by the owner's words", () => {
   test("an ordinary message flips nothing", () => {
     const h = rig();
     expect(h.v.ownerText("m1", "deploy ke staging", "web")).toEqual({ flip: null, line: null });
+  });
+
+  test("on Telegram his words switch nothing: that chat stays text", async () => {
+    const h = rig();
+    expect(h.v.ownerText("m1", "voice mode", "telegram")).toEqual({ flip: null, line: null });
+    expect(await h.v.state()).toMatchObject({ web: {} });
+    expect(h.events).toEqual([]);
   });
 
   test("a message dictated with the chat mic turns replies on in his language; a typed one changes nothing", async () => {
@@ -111,12 +115,20 @@ describe("the 15-minute window", () => {
   test("a manager turns replies on only while the owner wrote to it in the last 15 minutes; off always works", async () => {
     const h = rig();
     await expect(h.v.handlers["voice.replies"]({ managerId: "m1", on: true })).rejects.toThrow("15 minutes");
-    h.v.ownerText("m1", "halo", "telegram");
+    h.v.ownerText("m1", "halo", "web");
     const s = await h.v.handlers["voice.replies"]({ managerId: "m1", on: true });
-    expect(s.telegram).toMatchObject({ on: true, by: "manager" }); // the channel he used
+    expect(s.web.m1).toMatchObject({ on: true, by: "manager" });
     h.t += FRESH_MS;
     await expect(h.v.handlers["voice.replies"]({ managerId: "m1", scope: "web", on: true })).rejects.toThrow();
-    expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: false })).telegram).toBeNull();
+    expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "web", on: false })).web).toEqual({});
+  });
+
+  test("the Telegram chat can't turn voice replies on, even right after he wrote there", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "halo", "telegram");
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", on: true })).rejects.toThrow("Telegram chat stays text");
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: true })).rejects.toThrow("Telegram chat stays text");
+    expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: false })).web).toEqual({});
   });
 
   test("speak, samples and use need the window too", async () => {
@@ -130,12 +142,12 @@ describe("the 15-minute window", () => {
 
   test("speak goes where he wrote, at most once per 5 seconds", async () => {
     const h = rig();
-    h.v.ownerText("m1", "halo", "telegram");
+    h.v.ownerText("m1", "halo", "web");
     expect((await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Sudah." })).spoken).toBe(true);
     expect((await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Lagi." })).why).toContain("5 seconds");
     h.t += 5000;
     await h.v.handlers["voice.speak"]({ managerId: "m1", text: "x".repeat(5000) });
-    expect(h.spoken.map((s) => [s.scope, s.text.length])).toEqual([["telegram", 6], ["telegram", 1000]]);
+    expect(h.spoken.map((s) => [s.scope, s.text.length])).toEqual([["web", 6], ["web", 1000]]);
     expect(h.spoken.map((s) => s.managerId)).toEqual(["m1", "m1"]);
   });
 
@@ -149,9 +161,9 @@ describe("the 15-minute window", () => {
 
   test("samples play in the conversation he used and pass the match on", async () => {
     const h = rig();
-    h.v.ownerText("m1", "kasih contoh suara perempuan", "telegram");
+    h.v.ownerText("m1", "kasih contoh suara perempuan", "web");
     await h.v.handlers["voice.samples"]({ managerId: "m1", match: "perempuan" });
-    expect(h.samples).toEqual([{ scope: "telegram", match: "perempuan" }]);
+    expect(h.samples).toEqual([{ scope: "web", match: "perempuan" }]);
   });
 });
 
@@ -164,11 +176,12 @@ describe("spoken replies", () => {
     expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", summarize: true, managerId: "m1" }]);
   });
 
-  test("a Telegram turn is spoken on Telegram, not on the dashboard", () => {
+  test("a Telegram turn is never spoken, even with the dashboard conversation on", () => {
     const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
     h.v.ownerText("m1", "voice mode", "telegram");
     turn(h.v, "m1", `${TELEGRAM_LABEL}\nvoice mode`, "Oke.");
-    expect(h.spoken.map((s) => s.scope)).toEqual(["telegram"]);
+    expect(h.spoken).toEqual([]);
   });
 
   test("a conversation that is off is not spoken", () => {
@@ -178,7 +191,7 @@ describe("spoken replies", () => {
     expect(h.spoken).toEqual([]);
   });
 
-  test("its own follow-ups follow quiet hours, and go to Telegram too while Telegram is on", () => {
+  test("its own follow-ups follow quiet hours and go to the dashboard only", () => {
     const h = rig();
     h.v.ownerText("m1", "bacakan", "web");
     h.v.ownerText("m1", "voice mode", "telegram");
@@ -187,7 +200,7 @@ describe("spoken replies", () => {
     expect(h.spoken).toEqual([]);
     h.quiet = false;
     turn(h.v, "m1", null, "Worker selesai.");
-    expect(h.spoken.map((s) => s.scope).sort()).toEqual(["telegram", "web"]);
+    expect(h.spoken.map((s) => s.scope)).toEqual(["web"]);
   });
 
   test("no double speech: a turn that used speak is not spoken again", async () => {
@@ -211,18 +224,17 @@ describe("spoken replies", () => {
 });
 
 describe("idle switch-off and persistence", () => {
-  test("off after 6 hours with no owner message there; an owner message restarts the count; Telegram gets a line", async () => {
+  test("off after 6 hours with no owner message there; an owner message restarts the count", async () => {
     const h = rig();
     h.v.ownerText("m1", "bacakan", "web");
-    h.v.ownerText("m1", "voice mode", "telegram");
+    h.v.ownerText("m2", "bacakan", "web");
     h.t += REPLIES_IDLE_MS - 1000;
     h.v.ownerText("m1", "lanjut", "web");
     h.t += 1000;
     const s = await h.v.state();
     expect(s.web.m1?.on).toBe(true);
-    expect(s.telegram).toBeNull();
-    expect(h.told).toEqual(["Voice replies switched off after 6 hours without a message."]);
-    expect(h.events.at(-1)).toMatchObject({ scope: "telegram", on: false, reason: "idle" });
+    expect(s.web.m2).toBeUndefined();
+    expect(h.events.at(-1)).toMatchObject({ managerId: "m2", scope: "web", on: false, reason: "idle" });
     h.t += REPLIES_IDLE_MS;
     expect((await h.v.state()).web).toEqual({});
   });
@@ -239,7 +251,19 @@ describe("idle switch-off and persistence", () => {
     again.dispose();
     writeFileSync(h.file, "{nope");
     const broken = h.make();
-    expect(await broken.state()).toMatchObject({ web: {}, telegram: null });
+    expect(await broken.state()).toMatchObject({ web: {} });
     broken.dispose();
+  });
+
+  test("an older file with a Telegram mode still loads; the Telegram part is dropped when saved", async () => {
+    const h = rig();
+    h.v.dispose();
+    writeFileSync(h.file, JSON.stringify({ version: 1, web: { m1: { on: true, at: h.t, by: "owner" } }, telegram: { on: true, at: h.t, by: "owner" } }));
+    const old = h.make();
+    const s = await old.state();
+    expect(s).toEqual({ web: { m1: { on: true, at: h.t, by: "owner" } }, ready: true, why: null });
+    old.ownerText("m1", "pakai teks", "web");
+    expect(JSON.parse(readFileSync(h.file, "utf8"))).not.toHaveProperty("telegram");
+    old.dispose();
   });
 });

@@ -12,7 +12,7 @@ export interface VoiceToolDeps {
 }
 
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const PLACE: Record<NonNullable<SpeakResult["where"]>, string> = { browser: "his dashboard tab", computer: "this computer", telegram: "Telegram (voice note)" };
+const PLACE: Record<NonNullable<SpeakResult["where"]>, string> = { browser: "his dashboard tab", computer: "this computer" };
 
 /** One line for a `voice.speak` answer. */
 export const speakLine = (r: SpeakResult): string => (r.spoken ? `Spoken on ${PLACE[r.where!]}.` : `Not spoken: ${r.why ?? "it did not play"}.`);
@@ -20,7 +20,7 @@ export const speakLine = (r: SpeakResult): string => (r.spoken ? `Spoken on ${PL
 /** One line for a `voice.replies` answer, as seen from `managerId`. */
 export function repliesLine(s: RepliesState, managerId: string): string {
   const onOff = (on: boolean) => (on ? "on" : "off");
-  const line = `Voice replies: dashboard ${onOff(!!s.web[managerId]?.on)}, Telegram ${onOff(!!s.telegram?.on)}.`;
+  const line = `Voice replies: dashboard ${onOff(!!s.web[managerId]?.on)} (Telegram stays text).`;
   return s.ready ? line : `${line} Not ready: ${s.why ?? "the speech server is not set up"}.`;
 }
 

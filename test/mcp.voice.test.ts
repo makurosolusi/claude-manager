@@ -6,7 +6,7 @@ import type { RepliesState } from "../src/voice/voice.types.ts";
 
 // The speak, voice_samples and voice_use tools: the host verbs they call and what the manager reads back.
 
-const STATE: RepliesState = { web: { m1: { on: true, at: 1, by: "manager" } }, telegram: null, ready: true, why: null };
+const STATE: RepliesState = { web: { m1: { on: true, at: 1, by: "manager" } }, ready: true, why: null };
 
 function setup(answer: (req: HostCall) => unknown) {
   const sent: HostCall[] = [];
@@ -28,7 +28,7 @@ describe("voice tools", () => {
   test("speak replies on switches voice replies as the manager, then speaks text in the same call", async () => {
     const s = setup((req) => (req.verb === "voice.replies" ? STATE : { spoken: false, where: null, why: "no open dashboard tab" }));
     const r = await s.call("speak", { replies: "on", text: "Oke" });
-    expect(r).toEqual({ error: false, text: "Voice replies: dashboard on, Telegram off.\nNot spoken: no open dashboard tab." });
+    expect(r).toEqual({ error: false, text: "Voice replies: dashboard on (Telegram stays text).\nNot spoken: no open dashboard tab." });
     expect(s.sent.map((x) => x.verb)).toEqual(["voice.replies", "voice.speak"]);
     expect(s.sent[0]!.args).toEqual({ managerId: "m1", on: true, by: "manager" });
   });
@@ -44,10 +44,10 @@ describe("voice tools", () => {
   });
 
   test("voice_samples lists the numbers played; none played is an error with the reason", async () => {
-    const s = setup(() => ({ samples: [{ n: 1, id: "F1", gender: "female" }, { n: 2, id: "F2", gender: "female", description: "calm" }], where: "telegram" }));
+    const s = setup(() => ({ samples: [{ n: 1, id: "F1", gender: "female" }, { n: 2, id: "F2", gender: "female", description: "calm" }], where: "computer" }));
     const r = await s.call("voice_samples", { match: "suara perempuan" });
     expect(r.error).toBe(false);
-    expect(r.text).toStartWith("Played on Telegram (voice note): 1 = F1 (female); 2 = F2 (female), calm.");
+    expect(r.text).toStartWith("Played on this computer: 1 = F1 (female); 2 = F2 (female), calm.");
     expect(s.sent[0]).toEqual({ verb: "voice.samples", args: { managerId: "m1", match: "suara perempuan" } });
     const none = setup(() => ({ samples: [], where: null, why: "samples just played; wait half a minute" }));
     expect(await none.call("voice_samples", {})).toEqual({ error: true, text: "No samples played: samples just played; wait half a minute." });

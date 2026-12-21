@@ -11,7 +11,7 @@ import type { VoiceVerbs } from "./voice.verbs.types.ts";
 import { voiceSwitch } from "./voice.words.ts";
 
 // Voice replies: the owner asks a manager to answer aloud ("bacakan", "voice mode") and to stop ("pakai teks"). Kept per
-// conversation (each manager's dashboard chat, and the Telegram chat), saved to disk, switched off after a quiet stretch.
+// manager's dashboard chat, saved to disk, switched off after a quiet stretch. The Telegram chat stays text: nothing is spoken there.
 // Every request a manager makes works only while the owner wrote to it in the last FRESH_MS.
 
 /** The owner wrote to that manager this recently: speech on request may run. */
@@ -22,19 +22,17 @@ export const REPLIES_IDLE_MS = 6 * 3_600_000;
 export const SPEAK_GAP_MS = 5000;
 const SWEEP_MS = 60_000;
 
-type Line = "on" | "onNoKey" | "off" | "idle";
+type Line = "on" | "onNoKey" | "off";
 const LINES: Record<VoiceLang, Record<Line, string>> = {
   id: {
     on: 'Oke, balasan suara aktif. Bilang "pakai teks" untuk berhenti.',
-    onNoKey: "Balasan suara aktif, tapi kunci suara belum ada: tambahkan di Settings › Notifications › Manager voice.",
+    onNoKey: "Balasan suara aktif, tapi kunci suara belum ada: tambahkan di Settings › Voice › Manager voice.",
     off: "Oke, balasan teks saja.",
-    idle: "Balasan suara mati sendiri setelah 6 jam tanpa pesan.",
   },
   en: {
     on: 'Voice replies on. Say "text only" to stop.',
-    onNoKey: "Voice replies on, but there is no speech key yet: add it in Settings › Notifications › Manager voice.",
+    onNoKey: "Voice replies on, but there is no speech key yet: add it in Settings › Voice › Manager voice.",
     off: "Voice replies off.",
-    idle: "Voice replies switched off after 6 hours without a message.",
   },
 };
 
@@ -43,8 +41,6 @@ export interface RepliesDeps {
   explicit: () => Explicit | undefined;
   settings: () => VoiceSettings;
   token: () => Promise<string | null>;
-  /** The owner's language, for the lines this module writes on its own. */
-  lang: () => VoiceLang;
   /** Quiet hours or sleep mode: replies to turns he did not start stay silent then. */
   quiet: () => boolean;
   /** False for a manager the registry no longer has (dropped when the file loads). */
@@ -53,8 +49,6 @@ export interface RepliesDeps {
   setVoice: (voice: string) => Promise<void>;
   /** Sends a `voiceMode` event to every tab. */
   emit: (e: VoiceModeEvent) => void;
-  /** A line for the Telegram chat when its voice replies switch off by themselves. */
-  tell?: (line: string) => void;
   /** `<appDir>/voice/replies.json`. */
   file: string;
   log: (line: string) => void;
@@ -86,23 +80,19 @@ const modeOf = (v: unknown): ReplyMode | null => {
 export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const now = d.now ?? Date.now;
   const web = new Map<string, ReplyMode>();
-  let telegram: ReplyMode | null = null;
   /** When and where the owner last wrote to each manager. */
   const owner = new Map<string, { at: number; scope: VoiceScope }>();
-  /** The manager the owner last wrote to on Telegram: its own follow-ups go there too. */
-  let telegramManager: string | null = null;
   const turns = new Map<string, Turn>();
   const lastSpeak = new Map<string, number>();
   let ready = { ready: false, why: NO_KEY_WHY as string | null };
 
   try {
-    const raw = JSON.parse(readFileSync(d.file, "utf8")) as { version?: unknown; web?: Record<string, unknown>; telegram?: unknown };
+    const raw = JSON.parse(readFileSync(d.file, "utf8")) as { version?: unknown; web?: Record<string, unknown> }; // an older file's `telegram` is ignored
     if (raw.version === 1) {
       for (const [id, v] of Object.entries(raw.web ?? {})) {
         const m = modeOf(v);
         if (m && d.known(id)) web.set(id, m);
       }
-      telegram = modeOf(raw.telegram);
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") d.log(`voice replies: ${d.file} unreadable, all off: ${(err as Error).message}`);
@@ -110,7 +100,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
 
   const save = () => {
     try {
-      writeSecretFile(d.file, JSON.stringify({ version: 1, web: Object.fromEntries(web), telegram }));
+      writeSecretFile(d.file, JSON.stringify({ version: 1, web: Object.fromEntries(web) }));
     } catch (err) {
       d.log(`voice replies: not saved: ${(err as Error).message}`);
     }
@@ -121,27 +111,22 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     return ready;
   }
   void refreshReady();
-  const modeIn = (scope: VoiceScope, id: string | null) => (scope === "telegram" ? telegram : id ? (web.get(id) ?? null) : null);
+  /** The Telegram chat never has voice replies: it stays text. */
+  const modeIn = (scope: VoiceScope, id: string | null) => (scope === "web" && id ? (web.get(id) ?? null) : null);
   const fresh = (id: string | undefined) => {
     const o = id ? owner.get(id) : undefined;
     return o && now() - o.at < FRESH_MS ? o : null;
   };
 
-  function set(scope: VoiceScope, id: string | null, on: boolean, by: ReplyMode["by"], reason?: "idle") {
-    const mode: ReplyMode = { on: true, at: now(), by };
-    if (scope === "telegram") telegram = on ? mode : null;
-    else if (on) web.set(id!, mode);
-    else web.delete(id!);
+  function set(id: string, on: boolean, by: ReplyMode["by"], reason?: "idle") {
+    if (on) web.set(id, { on: true, at: now(), by });
+    else web.delete(id);
     save();
-    d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: scope === "web" ? id : null, scope, on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
+    d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: id, scope: "web", on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
   }
   function sweep() {
     const t = now();
-    for (const [id, m] of web) if (t - m.at >= REPLIES_IDLE_MS) set("web", id, false, m.by, "idle");
-    if (telegram && t - telegram.at >= REPLIES_IDLE_MS) {
-      set("telegram", null, false, telegram.by, "idle");
-      d.tell?.(LINES[d.lang()].idle);
-    }
+    for (const [id, m] of web) if (t - m.at >= REPLIES_IDLE_MS) set(id, false, m.by, "idle");
   }
   const timer = setInterval(sweep, SWEEP_MS);
   timer.unref?.();
@@ -149,7 +134,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   async function state(): Promise<RepliesState> {
     sweep();
     const r = await refreshReady();
-    return { web: Object.fromEntries(web), telegram, ready: r.ready, why: r.why };
+    return { web: Object.fromEntries(web), ready: r.ready, why: r.why };
   }
 
   function speakReply(managerId: string, t: Turn) {
@@ -157,15 +142,12 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     const x = d.explicit();
     if (!text || t.spoke || !x) return;
     const isOwnerTurn = t.owner && t.scope !== null && fresh(managerId) !== null;
-    const where: VoiceScope[] = isOwnerTurn
-      ? modeIn(t.scope!, managerId) ? [t.scope!] : []
-      : d.quiet() ? [] : [...(web.has(managerId) ? ["web" as const] : []), ...(telegram && telegramManager === managerId ? ["telegram" as const] : [])];
-    for (const scope of where) {
-      void x.speak(text, scope, { summarize: true, managerId }).then(
-        (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
-        (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
-      );
-    }
+    const speak = isOwnerTurn ? modeIn(t.scope!, managerId) !== null : !d.quiet() && web.has(managerId);
+    if (!speak) return;
+    void x.speak(text, "web", { summarize: true, managerId }).then(
+      (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
+      (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
+    );
   }
 
   const handlers: Handlers = {
@@ -186,10 +168,13 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (typeof a?.on !== "boolean") return state();
       const id = a.managerId ?? null;
       const scope: VoiceScope = a.scope ?? (id ? (owner.get(id)?.scope ?? "web") : "web");
-      if (scope === "web" && !id) throw new Error("voice.replies: a managerId is needed for a dashboard conversation");
-      if (a.on && !(id && fresh(id))) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
-      if (a.on && scope === "telegram") telegramManager = id;
-      if (a.on || modeIn(scope, id)) set(scope, id, a.on, a.by === "owner" ? "owner" : "manager");
+      if (scope === "telegram") {
+        if (a.on) throw new Error("voice replies play only in a dashboard tab or on this computer; the Telegram chat stays text");
+        return state();
+      }
+      if (!id) throw new Error("voice.replies: a managerId is needed for a dashboard conversation");
+      if (a.on && !fresh(id)) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
+      if (a.on || modeIn(scope, id)) set(id, a.on, a.by === "owner" ? "owner" : "manager");
       return state();
     },
     "voice.samples": async (a): Promise<SamplesResult> => {
@@ -212,7 +197,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   return {
     ownerText(managerId, text, scope, dictated = false) {
       owner.set(managerId, { at: now(), scope });
-      if (scope === "telegram") telegramManager = managerId;
+      if (scope === "telegram") return { flip: null, line: null }; // Telegram stays text: his words there switch nothing
       const current = modeIn(scope, managerId);
       if (current) current.at = now(); // he is still here: the idle switch-off counts from now
       void refreshReady();
@@ -223,10 +208,10 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       }
       const L = LINES[plainLang(text)];
       if (flip === "off") {
-        if (current) set(scope, managerId, false, "owner");
+        if (current) set(managerId, false, "owner");
         return { flip, line: L.off };
       }
-      set(scope, managerId, true, "owner");
+      set(managerId, true, "owner");
       return { flip, line: ready.ready ? L.on : L.onNoKey };
     },
     onEvent(e) {

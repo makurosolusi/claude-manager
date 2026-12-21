@@ -7,11 +7,12 @@ const cfg = (baseUrl?: unknown): Config => ({ voice: baseUrl === undefined ? {} 
 const row = VOICE_SETTINGS.find((s) => s.key === "voice.baseUrl")!;
 
 describe("the speech server address", () => {
-  test("Telegram voice notes are off by default and only a real boolean turns them on", () => {
-    expect(VOICE_DEFAULTS.telegram).toBe(false);
-    expect(voiceSettings(cfg()).telegram).toBe(false);
-    expect(voiceSettings({ voice: { telegram: "yes" } } as unknown as Config).telegram).toBe(false);
-    expect(voiceSettings({ voice: { telegram: true } } as unknown as Config).telegram).toBe(true);
+  test("an old saved voice.telegram or where=telegram still loads: the key is dropped and where reads as auto", () => {
+    const old = voiceSettings({ voice: { telegram: true, where: "telegram", awayMin: 9 } } as unknown as Config);
+    expect(old).not.toHaveProperty("telegram");
+    expect(old.where).toBe("auto");
+    expect(old.awayMin).toBe(9);
+    expect(VOICE_SETTINGS.some((s) => s.key === "voice.telegram")).toBe(false);
   });
   test("only a missing address reads as the default server", () => {
     expect(voiceSettings(cfg()).baseUrl).toBe(VOICE_DEFAULTS.baseUrl);
@@ -44,7 +45,7 @@ function host(settings: ReturnType<typeof voiceSettings>, over: Partial<VoiceDep
     token: async () => "tts-secret",
     lang: () => "id",
     quiet: () => false,
-    telegram: { sendable: () => true, sendVoice: async () => {}, ownerActiveAt: () => null },
+    telegram: { ownerActiveAt: () => null },
     toBrowser: () => {},
     nameOf: (id) => id ?? "Mgr",
     isChat: () => true,

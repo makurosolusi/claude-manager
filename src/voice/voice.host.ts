@@ -18,7 +18,7 @@ import { listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOp
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
-// audio and plays it on this Mac or hands an mp3 to Telegram. Telegram is injected; nothing here imports it.
+// audio and plays it on this Mac or in a dashboard tab. It only asks Telegram (injected) whether the owner is there.
 
 export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, authPauseMs: 30 * 60_000, failPauseMs: 15 * 60_000, testGapMs: 10_000, previewGapMs: 3000, playKillMs: 60_000, voicesTtlMs: 10 * 60_000 };
 const BATCH_MAX = 5;
@@ -28,7 +28,7 @@ const HOUR_MS = 3_600_000;
 const RETRIED: ReadonlySet<string> = new Set(["server", "network", "timeout"]);
 /** The engine's own host notices start with this tag; `offerItem` never speaks an item that does. */
 export const VOICE_NOTICE_PREFIX = "Manager voice:";
-const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the key; update it in Settings › Notifications › Manager voice`;
+const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the key; update it in Settings › Voice › Manager voice`;
 const DOWN_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server is not answering; updates stay text only for now`;
 export type { VoiceTestResult, VoiceTestWhere } from "./voice.explicit.ts";
 export type { BrowserClip, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
@@ -188,9 +188,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   async function deliver(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string, o: DeliverOptions): Promise<void> {
     if (where === "computer") return playSentences(cfg, text);
     const audio = await tts(cfg, text);
-    if (where === "browser" && o.onClip) return o.onClip(clips.put(audio));
-    if (where === "browser") return d.toBrowser({ id: clips.put(audio), text, at: now(), ...(o.managerId ? { managerId: o.managerId } : {}) });
-    await d.telegram.sendVoice(new Blob([audio], { type: "audio/mpeg" }), o.caption ?? text);
+    if (o.onClip) return o.onClip(clips.put(audio));
+    d.toBrowser({ id: clips.put(audio), text, at: now(), ...(o.managerId ? { managerId: o.managerId } : {}) });
   }
 
   /** Runs one delivery with the failure rules; true when it was spoken. */
@@ -224,7 +223,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   async function routeNow(s: VoiceSettings): Promise<VoiceRoute> {
     const facts: PresenceFacts = { ...(await probe()), webSeenAt, browserAt, telegramAt: d.telegram.ownerActiveAt() };
-    return route(facts, s, { now: now(), quiet: d.quiet(), telegram: d.telegram.sendable(), canPlay: canPlay() });
+    return route(facts, s, { now: now(), quiet: d.quiet(), canPlay: canPlay() });
   }
 
   async function process(batch: VoiceItem[]): Promise<void> {
@@ -293,7 +292,6 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   };
   const explicit = createExplicit({
     settings: d.settings, token: speakToken, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now,
-    sendable: () => d.telegram.sendable(),
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
     secrets: d.secrets ?? readableVaultValues,

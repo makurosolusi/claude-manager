@@ -8,15 +8,15 @@ import { VOICE_API } from "./voice.client.ts";
 // live `voiceMode` frames. The shapes are defined here, not imported, so the page works against an older host (the chip hides).
 
 export const REPLIES_API = `${VOICE_API}/replies`;
-/** Where a chip without a speech key sends the owner: Settings › Notifications › Manager voice, on the key field. */
-export const VOICE_KEY_HREF = "#/settings/notifications?focus=voice-key";
+/** Where a chip without a speech key sends the owner: Settings › Voice › Manager voice, on the key field. */
+export const VOICE_KEY_HREF = "#/settings/voice?focus=voice-key";
 export const IDLE_OFF_TEXT = "Voice replies turned off after a quiet stretch";
 export const NO_KEY_TEXT = "Voice replies need the speech key";
 const ANY = "*";
 const FORBIDDEN = 403;
 
 export interface ReplyMode { on: boolean; at: number; by: "owner" | "manager" }
-export interface RepliesState { web: Record<string, ReplyMode>; telegram: ReplyMode | null; ready: boolean; why: string | null }
+export interface RepliesState { web: Record<string, ReplyMode>; ready: boolean; why: string | null }
 export interface VoiceModeFrame { type: "voiceMode"; id: string; managerId: string | null; scope: "web" | "telegram"; on: boolean; ready: boolean; at: number; reason?: "idle" }
 
 /** What the chip knows about one conversation; `null` for the whole thing means "hide": the host does not know voice replies. */

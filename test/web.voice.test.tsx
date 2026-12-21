@@ -7,7 +7,7 @@ import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoic
 import { agoText, problemWords, statusLines, summaryLine, voiceLabel, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
-const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, telegram: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
+const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
 const status: VoiceStatus = { enabled: true, token: true, route: "computer", lastSpokenAt: NOW - 3 * 60_000, lastError: null, voices: ["F1", "F2", "M1"] };
 const noop = () => {};
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
@@ -17,7 +17,7 @@ const render = (view: Parameters<typeof VoiceRows>[0]["view"], disabled = false)
 describe("Manager voice settings", () => {
   test("shows status in plain words, every control and a collapsed Advanced fold", () => {
     const html = render({ settings, status });
-    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Open Speech providers"]) expect(html).toContain(t);
+    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Open Speech providers"]) expect(html).toContain(t);
     expect(html).toMatch(/<input type="radio"[^>]*value="M1"[^>]*\/>Male 1<\/label>/);
     expect(html).toContain('aria-label="Preview Female 2"');
     expect(html).toContain("Ready. Right now it would speak on this computer.");
@@ -32,7 +32,7 @@ describe("Manager voice settings", () => {
     expect(html).toContain("Paused: add the speech server key.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
     expect(html).toContain("On, but it needs the speech server key");
-    expect(html).toContain('href="#/settings/notifications?focus=speech-server"');
+    expect(html).toContain('href="#/settings/voice?focus=speech-server"');
     expect(html).toContain("Add the key in Speech providers");
     expect(html).not.toMatch(/type="password"/);
     expect(html).not.toContain("secret set");
@@ -112,13 +112,12 @@ describe("Manager voice settings", () => {
     expect(on).toContain("no dashboard tab with sound on");
   });
 
-  test("the Telegram switch is shown; Where hides Telegram while it is off and Speaks now says why", () => {
+  test("no Telegram anywhere on the card: no switch, no Where choice, no voice-note wording", () => {
     const html = render({ settings, status }, true);
-    expect(html).toContain("Send voice notes on Telegram");
-    expect(html).not.toContain(">Telegram</option>");
-    expect(render({ settings: { ...settings, telegram: true }, status }, true)).toContain(">Telegram</option>");
-    expect(statusLines({ ...status, route: "text" }, NOW).find((l) => l.label === "Speaks now")!.value).toContain("Telegram voice notes are off");
-    expect(statusLines({ ...status, route: "text" }, NOW, false, true).find((l) => l.label === "Speaks now")!.value).not.toContain("Telegram voice notes are off");
+    expect(html).not.toContain("Telegram");
+    expect(html).not.toContain("voice note");
+    expect(html).toContain(">This browser</option>");
+    expect(statusLines({ ...status, route: "text" }, NOW).find((l) => l.label === "Speaks now")!.value).not.toContain("Telegram");
   });
 
   test("the status lines say off, text-only and never spoken", () => {
