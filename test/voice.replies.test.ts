@@ -17,14 +17,26 @@ function rig(over: Partial<RepliesDeps> = {}) {
     t: 1_000_000_000,
     quiet: false,
     token: "tok" as string | null,
-    spoken: [] as { text: string; scope: VoiceScope; summarize: boolean; managerId?: string }[],
+    spoken: [] as { text: string; scope: VoiceScope; managerId?: string }[],
+    /** Every streamed reply opened: its chunks in order and how it closed. */
+    streams: [] as { chunks: string[]; closed: "end" | "cancel" | null }[],
     samples: [] as { scope: VoiceScope; match?: string }[],
     events: [] as VoiceModeEvent[],
     voiceSet: [] as string[],
     file: join(dir, `replies-${n++}.json`),
   };
   const explicit: Explicit = {
-    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true, managerId: o?.managerId }), { spoken: true, where: "browser" }),
+    speak: async (text, scope, o) => (r.spoken.push({ text, scope, managerId: o?.managerId }), { spoken: true, where: "browser" }),
+    openReply: (scope, managerId) => {
+      const s = { chunks: [] as string[], closed: null as "end" | "cancel" | null };
+      r.streams.push(s);
+      return {
+        say: (chunk) => void (s.chunks.push(chunk), r.spoken.push({ text: chunk, scope, managerId })),
+        end: () => void (s.closed ??= "end"),
+        cancel: () => void (s.closed ??= "cancel"),
+        done: Promise.resolve({ spoken: true, where: "browser" }),
+      };
+    },
     samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "browser" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),
@@ -168,12 +180,93 @@ describe("the 15-minute window", () => {
 });
 
 describe("spoken replies", () => {
-  test("his turn in a conversation that is on is spoken there, summarized; quiet hours do not stop it", async () => {
+  test("his turn in a conversation that is on is spoken there as written; quiet hours do not stop it", async () => {
     const h = rig();
     h.quiet = true;
     h.v.ownerText("m1", "bacakan", "web");
     turn(h.v, "m1", "bacakan", "Deploy selesai.");
-    expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", summarize: true, managerId: "m1" }]);
+    expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", managerId: "m1" }]);
+    expect(h.streams.map((s) => s.closed)).toEqual(["end"]);
+  });
+
+  describe("streamed", () => {
+    const delta = (v: VoiceReplies, text: string, msgId = "m") => v.onEvent(ev("m1", { type: "delta", msgId, kind: "text", text }));
+    const on = () => {
+      const h = rig();
+      h.v.ownerText("m1", "bacakan", "web");
+      h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "bacakan" }));
+      return h;
+    };
+
+    test("deltas are spoken in order before the turn ends, and turn_end closes the stream", () => {
+      const h = on();
+      delta(h.v, "Saya cek dulu ya. Satu momen");
+      expect(h.spoken.map((s) => s.text)).toEqual(["Saya cek dulu ya."]);
+      delta(h.v, " lagi. Selesai");
+      h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Saya cek dulu ya. Satu momen lagi. Selesai", toolUses: [] }));
+      h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+      expect(h.streams).toHaveLength(1);
+      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu ya.", "Satu momen lagi. Selesai"]);
+      expect(h.streams[0]!.closed).toBe("end");
+    });
+
+    test("thinking deltas are not read, and the finished messages are not spoken again", () => {
+      const h = on();
+      h.v.onEvent(ev("m1", { type: "delta", msgId: "m", kind: "thinking", text: "Rahasia dalam pikiran. " }));
+      delta(h.v, "Jawaban untukmu.");
+      h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Jawaban untukmu.", toolUses: [] }));
+      h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+      expect(h.streams[0]!.chunks).toEqual(["Jawaban untukmu."]);
+    });
+
+    test("a short line before a tool call is spoken at its own message end, the next message starts fresh", () => {
+      const h = on();
+      delta(h.v, "Saya cek dulu");
+      h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Saya cek dulu", toolUses: [] }));
+      delta(h.v, "Hasilnya aman.", "m2");
+      h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+      expect(h.streams[0]!.chunks).toEqual(["Saya cek dulu", "Hasilnya aman."]);
+    });
+
+    test("a new owner message cancels the chunks still queued", () => {
+      const h = on();
+      delta(h.v, "Kalimat pertama yang panjang. ");
+      h.v.onEvent(ev("m1", { type: "user", uuid: "u2", text: "stop dulu" }));
+      expect(h.streams[0]!.closed).toBe("cancel");
+      delta(h.v, "Balasan baru yang lain. ");
+      expect(h.streams[0]!.chunks).toEqual(["Kalimat pertama yang panjang."]); // nothing more goes to the old reply
+      expect(h.streams[1]!.chunks).toEqual(["Balasan baru yang lain."]);
+    });
+
+    test("an interrupted turn cancels; so does turning voice replies off, and a manager's own speak", async () => {
+      const a = on();
+      delta(a.v, "Kalimat pertama yang panjang. ");
+      a.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
+      expect(a.streams[0]!.closed).toBe("cancel");
+
+      const b = on();
+      delta(b.v, "Kalimat pertama yang panjang. ");
+      b.v.ownerText("m1", "pakai teks", "web");
+      expect(b.streams[0]!.closed).toBe("cancel");
+
+      const c = on();
+      delta(c.v, "Kalimat pertama yang panjang. ");
+      await c.v.handlers["voice.speak"]({ managerId: "m1", text: "Sudah." });
+      expect(c.streams[0]!.closed).toBe("cancel");
+    });
+
+    test("a conversation that is off, or a Telegram turn, opens no stream", () => {
+      const h = rig();
+      h.v.ownerText("m1", "halo", "web");
+      h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "halo" }));
+      delta(h.v, "Hai juga. ");
+      h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+      const t = on();
+      t.v.onEvent(ev("m1", { type: "user", uuid: "u", text: `${TELEGRAM_LABEL}\nhalo` }));
+      delta(t.v, "Hai juga. ");
+      expect([h.streams.length, t.streams.length]).toEqual([0, 0]);
+      expect(t.spoken).toEqual([]);
+    });
   });
 
   test("a Telegram turn is never spoken, even with the dashboard conversation on", () => {

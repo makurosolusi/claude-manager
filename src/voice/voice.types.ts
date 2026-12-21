@@ -27,6 +27,11 @@ export interface BrowserClip {
   at: number;
   /** The manager whose reply this is, when known: a tab in conversation mode claims clips of its own manager. */
   managerId?: string;
+  /** A streamed reply: the id shared by all clips of one reply turn, and this clip's order in it (from 0). */
+  turn?: string;
+  seq?: number;
+  /** The last frame of that turn: no audio (`text` is empty, the id is not a clip); the reply is over. */
+  end?: true;
 }
 
 export interface VoiceStatus {

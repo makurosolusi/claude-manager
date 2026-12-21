@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { EXPLICIT_PER_HOUR, genderOfMatch, NO_KEY_WHY, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
+import type { BrowserClip } from "../src/voice/voice.types.ts";
 
 const SECRET = "vault-value-123456";
 
@@ -15,6 +16,9 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     played: 0,
     clips: [] as string[],
     clipOwners: [] as (string | undefined)[],
+    frames: [] as BrowserClip[],
+    ttsStatus: 200,
+    modelRuns: 0,
     voices: [{ id: "F1", gender: "female" }, "F2", "M1", { id: "X9", gender: "male", description: "deep" }] as unknown[],
   };
   const fetchFake = (async (url: string, init: RequestInit) => {
@@ -22,7 +26,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "supertonic-3" }] });
     const body = JSON.parse(String(init.body));
     r.speech.push({ input: body.input, voice: body.voice });
-    return new Response(new Uint8Array([1, 2, 3]));
+    return r.ttsStatus === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.ttsStatus });
   }) as unknown as typeof fetch;
   const host = startVoice({
     settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", enabled: false, ...settings }),
@@ -30,7 +34,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     lang: () => "id",
     quiet: () => true, // speech on request ignores quiet hours
     telegram: { ownerActiveAt: () => null },
-    toBrowser: (c) => void (r.clips.push(c.text), r.clipOwners.push(c.managerId)),
+    toBrowser: (c) => void (r.clips.push(c.text), r.clipOwners.push(c.managerId), r.frames.push(c)),
     nameOf: () => "Mgr",
     isChat: () => true,
     notice: () => {},
@@ -42,7 +46,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     volume: () => 0.5,
     timing: { retryMs: 0 },
     fetch: fetchFake,
-    run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }),
+    run: async () => (r.modelRuns++, { code: 1, stdout: "", stderr: "no model in tests" }),
     probe: async () => ({ hidIdleMs: 0, locked: r.locked, mediaAwake: false }),
     play: async () => void r.played++,
     canPlay: () => r.canPlay,
@@ -104,10 +108,106 @@ describe("speak", () => {
     expect((await h.x.speak("Jam baru.", "web")).spoken).toBe(true);
   });
 
-  test("summarize: a short plain reply is spoken as it is, without a model run", async () => {
+});
+
+describe("openReply (streamed spoken replies)", () => {
+  const tab = async (h: ReturnType<typeof rig>) => void (await h.host.handlers["voice.seen"]({ visible: true, audio: true }));
+
+  test("chunks become ordered clips of one turn, then the end frame; no model run", async () => {
     const h = rig();
-    await h.x.speak("Deploy sudah selesai dan semua tes lulus.", "web", { summarize: true });
-    expect(h.speech[0]!.input).toBe("Deploy sudah selesai dan semua tes lulus.");
+    await tab(h);
+    const s = h.x.openReply("web", "m1");
+    s.say("Saya cek dulu ya.");
+    s.say("Hasilnya **aman**, lihat `src/a.ts`.");
+    s.end();
+    expect(await s.done).toEqual({ spoken: true, where: "browser" });
+    expect(h.speech.map((x) => x.input)).toEqual(["Saya cek dulu ya.", "Hasilnya aman, lihat."]);
+    expect(h.frames.map((f) => [f.seq, f.text, f.end ?? false, f.managerId])).toEqual([[0, "Saya cek dulu ya.", false, "m1"], [1, "Hasilnya aman, lihat.", false, "m1"], [2, "", true, "m1"]]);
+    expect(new Set(h.frames.map((f) => f.turn)).size).toBe(1);
+    expect(h.frames[0]!.turn).toBeTruthy();
+    expect(h.modelRuns).toBe(0);
+  });
+
+  test("two turns have different turn ids", async () => {
+    const h = rig();
+    await tab(h);
+    for (const t of ["Satu.", "Dua."]) {
+      const s = h.x.openReply("web", "m1");
+      s.say(t);
+      s.end();
+      await s.done;
+    }
+    expect(h.frames[0]!.turn).not.toBe(h.frames[2]!.turn);
+  });
+
+  test("the hourly cap counts one per turn, not per chunk", async () => {
+    const h = rig();
+    await tab(h);
+    for (let i = 0; i < EXPLICIT_PER_HOUR; i++) {
+      const s = h.x.openReply("web", "m1");
+      for (const c of ["Satu.", "Dua.", "Tiga."]) s.say(c);
+      s.end();
+      expect((await s.done).spoken).toBe(true);
+    }
+    const over = h.x.openReply("web", "m1");
+    over.say("Satu lagi.");
+    over.end();
+    expect((await over.done).why).toContain("hourly");
+    expect(h.speech).toHaveLength(EXPLICIT_PER_HOUR * 3);
+  });
+
+  test("cancel drops the chunks not yet spoken", async () => {
+    const h = rig();
+    await tab(h);
+    const s = h.x.openReply("web", "m1");
+    s.say("Kalimat satu.");
+    s.say("Kalimat dua.");
+    s.cancel();
+    await s.done;
+    expect(h.speech).toEqual([]);
+  });
+
+  test("a failed chunk stops the rest of the turn but still sends the end frame", async () => {
+    const h = rig();
+    await tab(h);
+    h.ttsStatus = 401;
+    const s = h.x.openReply("web", "m1");
+    s.say("Kalimat satu.");
+    s.say("Kalimat dua.");
+    s.end();
+    const r = await s.done;
+    expect(r.spoken).toBe(false);
+    expect(h.speech).toHaveLength(1);
+    expect(h.frames.map((f) => f.end ?? false)).toEqual([true]);
+  });
+
+  test("a turn is read up to 1500 characters, secrets masked, code skipped", async () => {
+    const h = rig();
+    await tab(h);
+    const s = h.x.openReply("web", "m1");
+    s.say(`Tokennya ${SECRET} sudah diganti.`);
+    for (let i = 0; i < 12; i++) s.say(`${"kata ".repeat(40)}akhir${i}.`);
+    s.end();
+    await s.done;
+    expect(h.speech[0]!.input).not.toContain(SECRET);
+    const total = h.speech.reduce((n, x) => n + x.input.length, 0);
+    expect(total).toBeLessThanOrEqual(1500);
+    expect(total).toBeGreaterThan(1300);
+    expect(h.speech.length).toBeLessThan(13);
+  });
+
+  test("Telegram is never spoken, and the computer route plays without an end frame", async () => {
+    const h = rig();
+    const tg = h.x.openReply("telegram", "m1");
+    tg.say("Halo.");
+    tg.end();
+    expect((await tg.done).why).toBe(NO_TELEGRAM_WHY);
+    const s = h.x.openReply("web", "m1");
+    s.say("Halo dari komputer.");
+    s.end();
+    expect(await s.done).toEqual({ spoken: true, where: "computer" });
+    expect(h.played).toBe(1);
+    expect(h.frames).toEqual([]);
   });
 });
 
