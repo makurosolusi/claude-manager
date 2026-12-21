@@ -16,6 +16,8 @@ import { setHolderCheck } from "../src/browser/browser.profiles.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
 import { ensureAgentBrowser } from "../src/browser/browser.install.ts";
 import { closeById, execVerb, openSession } from "../src/browser/browser.session.ts";
+import { HELD_EXIT } from "../src/browser/browser.gate.ts";
+import { gateRoute } from "../src/server/browser.gate.ts";
 import { start, type PageServer } from "./browser/page.server";
 
 const chrome = await findChrome();
@@ -69,12 +71,17 @@ afterAll(async () => {
 
 describe.skipIf(!chrome)("browser smoke (real Chrome)", () => {
   test("log in, close, reopen the same profile: still logged in", async () => {
-    const deps = realDeps();
+    const deps = { ...realDeps(), narrate: undefined }; // no step is spoken to a real host from a test
     const first = await openSession({ url: `${site.url}/login`, profile: "smoke", task: "smoke test" }, CALLER, deps);
     opened.push(first.id);
-    const fill = async (selector: string, text: string) => expect((await execVerb(first.id, ["fill", selector, text], CALLER, deps)).code).toBe(0);
-    await fill("input[name=user]", "alice");
-    await fill("input[name=pass]", PASSWORD);
+    expect((await execVerb(first.id, ["fill", "input[name=user]", "alice"], CALLER, deps)).code).toBe(0);
+    // The password goes the stored-secret way (browser.secret.ts), which is not held.
+    expect((await execVerb(first.id, ["fill", "input[name=pass]"], CALLER, deps, PASSWORD)).code).toBe(0);
+    // "Sign in" is held for the owner's yes (browser.gate.ts); the owner says yes, then the same click runs.
+    const held = await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps);
+    expect(held.code).toBe(HELD_EXIT);
+    expect(held.err).toContain('"Sign in"');
+    expect(gateRoute(first.id, { allow: true }, Date.now()).status).toBe(200);
     expect((await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps)).code).toBe(0);
     const url = await execVerb(first.id, ["get", "url"], CALLER, deps);
     expect(url.out).toContain("/account");

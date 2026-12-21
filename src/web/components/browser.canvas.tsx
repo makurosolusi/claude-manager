@@ -8,6 +8,8 @@ import { useBlankWatch } from "@/lib/browser.flat.ts";
 import { usePinchZoom } from "@/lib/use.pinch.zoom.ts";
 import { useBrowserCanvas, useStageResize, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import type { BrowserCursor } from "../../browser/browser.types.ts";
+import { CursorLayer, usePointClicks } from "@/components/browser.hands.tsx";
 
 const CHIP: Record<ViewStatus, string> = {
   live: "bg-tone-success-bg text-tone-success-fg", idle: "bg-muted text-muted-foreground", connecting: "bg-muted text-muted-foreground",
@@ -40,6 +42,14 @@ export interface BrowserCanvasProps {
   className?: string;
   /** Called with true when the picture has been one flat colour for 5 s, and with false when it is not any more. */
   onBlank?: (blank: boolean) => void;
+  /** The element of the agent's last action: the manager cursor is drawn on it while fresh (stage only). */
+  cursor?: BrowserCursor | null;
+  /** The cursor's name chip ("Manager"). */
+  by?: string;
+  /** Every click points instead of clicking (the Point toggle); Alt-click always points when `onPoint` is set. */
+  pointing?: boolean;
+  /** Called with the page point the owner pointed at. */
+  onPoint?: (p: { x: number; y: number }) => void;
 }
 
 /** The chip names a problem with the picture (connecting, reconnecting, ended). "Live" and "Idle" only said whether frames were arriving on a still page, which contradicted the status pill, so the pill alone says what the agent is doing. */
@@ -49,7 +59,7 @@ export const showChip = (status: ViewStatus): boolean => status !== "live" && st
 export const fitsPage = (variant: BrowserCanvasProps["variant"], input: boolean, resize: boolean): boolean => variant === "stage" && input && resize;
 
 /** A live session drawn on a canvas, with a status chip; on the stage, also fullscreen and (for the control holder) input. */
-export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className, onBlank }: BrowserCanvasProps) {
+export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className, onBlank, cursor, by = "Manager", pointing = false, onPoint }: BrowserCanvasProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -71,6 +81,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
   useStageResize(feed, id, wrap, fitsPage(variant, input, resize));
   usePinchZoom(wrap, canvas, stage && !input, id);
   useBlankWatch(id, !!onBlank && view.size !== null, onBlank);
+  usePointClicks({ on: stage && !!onPoint, pointing, wrap, canvas, size: view.size, onPoint: (p) => onPoint?.(p) });
   const fullscreen = () => {
     const el = fullscreenRef?.current ?? wrap.current;
     if (!el) return;
@@ -88,9 +99,11 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
           view.size ? "block" : "hidden",
           stage ? "max-h-full max-w-full" : "size-full object-cover object-top",
           input && "cursor-default touch-none",
+          pointing && "cursor-crosshair",
           input && focused && "outline-2 outline-solid outline-tone-warning-fg",
         )}
       />
+      {stage && <CursorLayer cursor={cursor} by={by} wrap={wrap} canvas={canvas} size={view.size} />}
       {!view.size && <span className="text-xs text-muted-foreground">{placeholder}</span>}
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}

@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { Power, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Crosshair, Power, X } from "lucide-react";
+import { GatePromptView, useHands } from "@/components/browser.hands.tsx";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
@@ -67,6 +68,9 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const countdown = mine ? handBackText(s.handBackAt, now) : null;
   const call = liveCallName(s, managers);
   const who = whoOf(s, call);
+  const [pointing, setPointing] = useState(false);
+  const hands = useHands(s.id);
+  const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
 
   return (
     <div role="dialog" aria-modal="true" aria-label={browserName(s, call)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
@@ -76,6 +80,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
         <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s, call)}</span>
         <span className="min-w-0 flex-1" />
+        {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={() => setPointing((v) => !v)} title="Click something on the page to show it to the manager (or Alt-click any time)" className="max-sm:min-h-11"><Crosshair aria-hidden /><span className="max-sm:sr-only">Point</span></Button>}
         {mode !== "login" && <RecordButton id={s.id} />}
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />
         {countdown &&<span role="status" className="text-xs text-muted-foreground">Hands back to the agent in {countdown}</span>}
@@ -91,7 +96,9 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
+      {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
+        {s.gate && <GatePromptView name={s.gate.name} busy={hands.busy} error={hands.gateError} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas
@@ -104,6 +111,10 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           label={`Live view of ${s.url || "the page"}`}
           placeholder="Waiting for a picture…"
           onShortcut={onShortcut}
+          cursor={s.cursor}
+          by={call ?? "Manager"}
+          pointing={pointing}
+          onPoint={mode === "login" ? undefined : onPoint}
         />
       </div>
       <p className="text-xs text-muted-foreground max-sm:text-sm">{stageHint(mode, driving, s.profile, handVerb(s))}</p>

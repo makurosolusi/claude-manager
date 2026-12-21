@@ -43,6 +43,38 @@ export interface SessionRec {
   attached?: AttachedAgent | null;
   /** True for a "Log in to a profile" session: closing it (Done) records the profile's lastLoginAt. */
   login?: boolean;
+  /** The element the agent last acted on (page CSS pixels), for the manager cursor on the live view. */
+  cursor?: BrowserCursor | null;
+  /** A risky action held for the owner's yes (browser.gate.ts); null or absent when none is. */
+  gate?: BrowserGate | null;
+  /** What the owner last pointed at in the live view, told to the agent on its next command. */
+  pointed?: OwnerPoint | null;
+}
+
+/** The box of the element an action targets and a short label ("click Sign in"). */
+export interface BrowserCursor {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  at: number;
+}
+
+/** One held action: `key` is verb plus selector; the owner's answer is null until given. */
+export interface BrowserGate {
+  key: string;
+  verb: string;
+  name: string;
+  at: number;
+  answer: "yes" | "no" | null;
+  answeredAt?: number;
+}
+
+/** "button "Sign in"": role and accessible name, never an input value. */
+export interface OwnerPoint {
+  text: string;
+  at: number;
 }
 
 /** A Chrome found on this machine. */

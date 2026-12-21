@@ -26,6 +26,8 @@ export type StoredSession = SessionRec & {
   loop?: LoopState | null;
   /** Salted hashes of the secrets typed here, so later output stays masked (browser.mask.ts); never the values. */
   secrets?: SecretVault | null;
+  /** When the last step was told aloud (browser.narrate.ts), so narration stays at one line per NARRATE_GAP_MS. */
+  narratedAt?: number | null;
 };
 
 const ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;

@@ -1,0 +1,59 @@
+import type { BrowserDeps } from "./browser.deps.ts";
+import { actionSelector, checkGate, cursorOf, heldMessage, HELD_EXIT, maskedName, probeTarget, refusedMessage, riskyName, type GateVerdict } from "./browser.gate.ts";
+import { claimNarration, narrationLine } from "./browser.narrate.ts";
+import { updateSession } from "./browser.registry.ts";
+
+// T-857: what execVerb does before an agent's action on an element (cursor, yes-gate, narration) and the one note that
+// tells the agent what the owner pointed at in the live view.
+
+/** A pointing older than this is not told any more. */
+export const POINT_TTL_MS = 5 * 60_000;
+
+/** Takes what the owner pointed at, so exactly one command prints it; null when nothing fresh is pending. */
+export function claimPointed(id: string, now: number): string | null {
+  let text: string | null = null;
+  updateSession(id, (s) => {
+    if (!s.pointed) return;
+    if (now - s.pointed.at <= POINT_TTL_MS) text = s.pointed.text;
+    s.pointed = null;
+  });
+  return text === null ? null : `Owner points at: ${text}.`;
+}
+
+export interface BeforeAction {
+  /** Set when the action must not run now: the exit code and message for the agent. */
+  stop?: { code: number; err: string; note: "held" | "owner-no" };
+  /** The narration line being spoken, if any; awaited before the command returns. */
+  spoken?: Promise<void>;
+}
+
+/**
+ * Probes the element of an action verb, then under the session lock: checks the yes-gate, and when it passes sets the
+ * manager cursor and takes the narration slot. Verbs without an element return {} at once.
+ */
+export async function beforeAction(id: string, verb: string, args: string[], password: boolean, deps: BrowserDeps): Promise<BeforeAction> {
+  const sel = actionSelector(verb, args);
+  if (sel === null) return {};
+  const info = await probeTarget(deps.run, id, sel);
+  const now = deps.now();
+  let verdict = "pass" as GateVerdict; // set inside the lock callback
+  let asked = "";
+  let speak = false;
+  let named = "";
+  updateSession(id, (s) => {
+    const risky = riskyName(verb, info, sel, password);
+    if (risky !== null) {
+      asked = maskedName(s, risky);
+      verdict = checkGate(s, `${verb} ${sel}`, verb, asked, now);
+    }
+    if (verdict !== "pass") return;
+    named = maskedName(s, info?.name ?? "");
+    if (info) s.cursor = cursorOf(s, verb, info, now);
+    speak = claimNarration(s, now);
+  });
+  if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" } };
+  if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" } };
+  const say = deps.narrate;
+  const line = speak && say ? narrationLine(verb, named) : null;
+  return line && say ? { spoken: say(line) } : {};
+}

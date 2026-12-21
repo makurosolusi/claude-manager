@@ -3,6 +3,7 @@ import { processCommandOf } from "../system/proc.info.ts";
 import { findChrome } from "./browser.chrome.ts";
 import { runtimeDir } from "./browser.launch.ts";
 import { acquireProfile, setHolderCheck, sweepClones } from "./browser.profiles.ts";
+import { narrate } from "./browser.narrate.ts";
 import { readSession } from "./browser.registry.ts";
 import { realRunner, type Runner } from "./browser.runner.ts";
 import type { ChromeInfo } from "./browser.types.ts";
@@ -31,6 +32,8 @@ export interface BrowserDeps {
   chrome: () => Promise<ChromeInfo | null>;
   totalMem: () => number;
   now: () => number;
+  /** Speaks one step line to the owner when voice replies are on (browser.narrate.ts); absent = silent (tests). */
+  narrate?: (line: string) => Promise<void>;
 }
 
 /** The command line of one pid via `ps`; "" when there is no such process. */
@@ -72,5 +75,6 @@ export function realDeps(): BrowserDeps {
     chrome: () => findChrome(),
     totalMem: totalmem,
     now: Date.now,
+    narrate: (line) => narrate(line),
   };
 }
