@@ -7,6 +7,12 @@ const cfg = (baseUrl?: unknown): Config => ({ voice: baseUrl === undefined ? {} 
 const row = VOICE_SETTINGS.find((s) => s.key === "voice.baseUrl")!;
 
 describe("the speech server address", () => {
+  test("Telegram voice notes are off by default and only a real boolean turns them on", () => {
+    expect(VOICE_DEFAULTS.telegram).toBe(false);
+    expect(voiceSettings(cfg()).telegram).toBe(false);
+    expect(voiceSettings({ voice: { telegram: "yes" } } as unknown as Config).telegram).toBe(false);
+    expect(voiceSettings({ voice: { telegram: true } } as unknown as Config).telegram).toBe(true);
+  });
   test("only a missing address reads as the default server", () => {
     expect(voiceSettings(cfg()).baseUrl).toBe(VOICE_DEFAULTS.baseUrl);
     expect(voiceSettings(cfg("  ")).addressProblem).toBeNull();

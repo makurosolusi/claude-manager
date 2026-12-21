@@ -7,7 +7,7 @@ import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoic
 import { agoText, problemWords, statusLines, VOICE_DOWN_TEXT, VOICE_NEEDS_KEY_TEXT, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
-const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
+const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, telegram: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
 const status: VoiceStatus = { enabled: true, token: true, route: "computer", lastSpokenAt: NOW - 3 * 60_000, lastError: null, voices: ["F1", "F2", "M1"] };
 const noop = () => {};
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
@@ -79,6 +79,15 @@ describe("Manager voice settings", () => {
     const on = statusLines({ ...status, route: "text" }, NOW, true).find((l) => l.label === "Speaks now")!.value;
     expect(off).toContain("you are here");
     expect(on).toContain("no dashboard tab with sound on");
+  });
+
+  test("the Telegram switch is shown; Where hides Telegram while it is off and Speaks now says why", () => {
+    const html = render({ settings, status }, true);
+    expect(html).toContain("Send voice notes on Telegram");
+    expect(html).not.toContain(">Telegram</option>");
+    expect(render({ settings: { ...settings, telegram: true }, status }, true)).toContain(">Telegram</option>");
+    expect(statusLines({ ...status, route: "text" }, NOW).find((l) => l.label === "Speaks now")!.value).toContain("Telegram voice notes are off");
+    expect(statusLines({ ...status, route: "text" }, NOW, false, true).find((l) => l.label === "Speaks now")!.value).not.toContain("Telegram voice notes are off");
   });
 
   test("the status lines say off, text-only and never spoken", () => {

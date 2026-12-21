@@ -5,7 +5,7 @@ const NOW = 10_000_000;
 const MIN = 60_000;
 const away: PresenceFacts = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false, webSeenAt: null, telegramAt: null, browserAt: null };
 const env: RouteEnv = { now: NOW, quiet: false, telegram: true, canPlay: true };
-const S = { where: "auto", awayMin: 5, whenPresent: false } as const;
+const S = { where: "auto", awayMin: 5, whenPresent: false, telegram: true } as const;
 const P = { ...S, whenPresent: true } as const;
 
 describe("route", () => {
@@ -15,6 +15,13 @@ describe("route", () => {
   test("a locked Mac goes to Telegram; without Telegram it stays text", () => {
     expect(route({ ...away, locked: true }, S, env)).toBe("telegram");
     expect(route({ ...away, locked: true }, S, { ...env, telegram: false })).toBe("text");
+  });
+  test("with voice.telegram off, auto goes tab, Mac, then text and never Telegram", () => {
+    const off = { ...S, telegram: false };
+    expect(route({ ...away, browserAt: NOW - MIN, locked: true }, off, env)).toBe("browser");
+    expect(route(away, off, env)).toBe("computer");
+    expect(route({ ...away, locked: true }, off, env)).toBe("text");
+    expect(route(away, { ...off, where: "telegram" }, env)).toBe("text");
   });
   test("quiet hours or sleep mean text", () => {
     expect(route(away, S, { ...env, quiet: true })).toBe("text");

@@ -121,7 +121,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
   if (s.awayMin !== awaySeen) { setAwaySeen(s.awayMin); setAway(String(s.awayMin)); }
   const voices = status?.voices?.length ? status.voices : [s.voice];
   const voiceChoices = voices.includes(s.voice) ? voices : [s.voice, ...voices];
-  const now1 = status ? statusLines(status, now, s.whenPresent) : [];
+  const now1 = status ? statusLines(status, now, s.whenPresent, s.telegram) : [];
   const commitAway = () => {
     const n = Math.round(Number(away));
     if (!Number.isFinite(n) || n < AWAY_MIN || n > AWAY_MAX) { setAway(String(s.awayMin)); return; }
@@ -144,7 +144,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
       <div className={ROW}>
         <label htmlFor={whereId} className="text-sm font-medium text-foreground">Where</label>
         <select id={whereId} className={SELECT} value={s.where} disabled={disabled} onChange={(e) => onSet("where", e.target.value as VoiceWhere)}>
-          {(Object.keys(WHERE_LABELS) as VoiceWhere[]).map((w) => <option key={w} value={w}>{WHERE_LABELS[w]}</option>)}
+          {(Object.keys(WHERE_LABELS) as VoiceWhere[]).filter((w) => w !== "telegram" || s.telegram || s.where === "telegram").map((w) => <option key={w} value={w}>{WHERE_LABELS[w]}</option>)}
         </select>
       </div>
       <Row label="Play voice in this browser" hint="Saved in this browser only. Sound needs one click on the page first.">
@@ -153,6 +153,9 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
       </Row>
       <Row label="Also speak while I'm at the screen" hint="Speak updates even when you are using this computer or the dashboard.">
         <SwitchRow on={s.whenPresent} label="Also speak while I'm at the screen" disabled={disabled} onToggle={() => onSet("whenPresent", !s.whenPresent)} />
+      </Row>
+      <Row label="Send voice notes on Telegram" hint="When you are away and no browser or this computer can play it, send the update as a Telegram voice note.">
+        <SwitchRow on={s.telegram} label="Send voice notes on Telegram" disabled={disabled} onToggle={() => onSet("telegram", !s.telegram)} />
       </Row>
       <div className={ROW}>
         <div className="flex min-w-0 flex-col gap-0.5"><label htmlFor={awayId} className="text-sm font-medium text-foreground">Away after (minutes)</label><span className="text-xs text-muted-foreground">It stays quiet while you are active, then speaks once you have been away this long.</span></div>
