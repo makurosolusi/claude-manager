@@ -156,8 +156,8 @@ function Notifications({ config, write }: SectionProps) {
       <SettingGroup title="Telegram">
         <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
       </SettingGroup>
-      <SoundsSettings write={write} />
-      <VoiceSettings write={write} />
+      <Whole id="sounds"><SoundsSettings write={write} /></Whole>
+      <Whole id="voice"><VoiceSettings write={write} /></Whole>
       <ConfigFold section="notifications" config={config} write={write} />
     </>
   );
