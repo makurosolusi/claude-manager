@@ -30,7 +30,7 @@ const MATCH_TEXT: Record<string, string> = {
   Edit: "file editing", Write: "file editing", MultiEdit: "file editing", NotebookEdit: "file editing",
   Bash: "shell commands", BashOutput: "shell commands", KillShell: "shell commands", WebFetch: "web", WebSearch: "web",
   Task: "helper agents", Agent: "helper agents", TodoWrite: "to-do list",
-  startup: "new sessions", resume: "resumed sessions", clear: "after clearing", compact: "after compacting",
+  startup: "first starts", resume: "resumed sessions", clear: "after clearing", compact: "after compacting",
 };
 /** Most matcher words a title names before "and others". */
 const MATCH_MAX = 3;

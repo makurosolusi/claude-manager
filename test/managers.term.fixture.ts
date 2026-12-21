@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import type { Server } from "bun";
+import { GLOBAL_FEED } from "../src/host/host.dispatch.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { serveHost, type HandlerContext, type HostHandlers } from "../src/host/host.socket.ts";
 import { allowlists } from "../src/server/access.guard.ts";
@@ -20,11 +21,12 @@ export const cleanups: (() => void)[] = [];
 type Call = { verb: string; args: Record<string, unknown> };
 /** A host on the temp socket: term.subscribe pushes a snapshot then one chunk; input verbs are recorded. */
 export function fakeHost(over: Partial<HostHandlers> = {}) {
-  const st = { holder: null as unknown, termSubs: 0, closes: 0, term: [] as HandlerContext[], chat: [] as HandlerContext[], calls: [] as Call[] };
+  const st = { holder: null as unknown, termSubs: 0, closes: 0, term: [] as HandlerContext[], chat: [] as HandlerContext[], global: [] as HandlerContext[], calls: [] as Call[] };
   const keyboard = (ev: HostEvent) => [...st.term, ...st.chat].forEach((c) => c.push(ev));
   const handlers: HostHandlers = {
     subscribe: (args, ctx) => {
-      st.chat.push(ctx);
+      // A hello'd owner tab also holds the host-wide feed (voice clips, show offers); chat counts one manager's feed only.
+      (args.managerId === GLOBAL_FEED ? st.global : st.chat).push(ctx);
       ctx.push({ type: "snapshot", managerId: args.managerId, events: [] });
       return { subscribed: true };
     },

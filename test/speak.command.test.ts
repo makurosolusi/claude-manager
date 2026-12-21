@@ -35,7 +35,7 @@ describe("speak command", () => {
       { verb: "voice.samples", args: { managerId: "m1", match: "laki-laki" } },
       { verb: "voice.use", args: { managerId: "m1", voice: "M1" } },
     ]);
-    expect(s.printed()).toContain("Voice replies: dashboard off, Telegram off. Not ready: add the speech key.");
+    expect(s.printed()).toContain("Voice replies: dashboard off (Telegram stays text). Not ready: add the speech key.");
     expect(s.printed()).toContain("The manager voice is now M1.");
   });
 

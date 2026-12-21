@@ -80,6 +80,6 @@ test("the selected chat sub-row is current and filled; its project row steps bac
     handlers={{ onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop }} />);
   expect(html).toMatch(/aria-label="chat c1"[^>]*aria-current="page"/);
   expect(html).not.toMatch(/aria-label="api"[^>]*aria-current="page"/);
-  expect(html).toMatch(/data-tree-id="chat:c1"[^>]*><div class="[^"]*bg-accent\/60"[\s\S]*?font-medium text-foreground[^>]*>chat c1/);
-  expect(html).toContain("bg-accent/25");
+  expect(html).toMatch(/data-tree-id="chat:c1"[^>]*><div class="[^"]*bg-tone-info-bg"[\s\S]*?font-medium text-foreground[^>]*>chat c1/);
+  expect(html).toContain("bg-tone-info-bg/40");
 });

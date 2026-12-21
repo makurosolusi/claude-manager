@@ -43,7 +43,7 @@ describe("hooks tab list", () => {
     expect(eventText({ event: "PreToolUse", matcher: "Bash" })).toBe("before each tool: shell commands only");
     expect(eventText({ event: "PreToolUse", matcher: "^(Read|Grep|Glob)$" })).toBe("before each tool: file reading only");
     expect(eventText({ event: "PreToolUse", matcher: "Edit|Write|Bash|WebFetch|Task" })).toBe("before each tool: file editing, shell commands, web and others only");
-    expect(eventText({ event: "SessionStart", matcher: "startup|resume" })).toBe("when a session starts: new sessions, resumed sessions only");
+    expect(eventText({ event: "SessionStart", matcher: "startup|resume" })).toBe("when a session starts: first starts, resumed sessions only");
     expect(eventText({ event: "PostCompact", matcher: null })).toBe("after the chat is compacted");
     expect(eventText({ event: "Elicitation", matcher: null })).toBe("when Claude asks you for input");
     for (const m of ["^(Read|Grep)$", "mcp__.*", "startup|resume|clear|compact"]) expect(eventText({ event: "PreToolUse", matcher: m })).not.toMatch(/[\^$|()*\\]|mcp__/);
