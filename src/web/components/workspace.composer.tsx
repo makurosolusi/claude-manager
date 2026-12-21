@@ -7,6 +7,10 @@ import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
+import { FeedbackMenu, fbOptionId } from "@/components/workspace.feedback.menu.tsx";
+import { getInbox, type InboxRow } from "@/lib/feedback.client.ts";
+import { fbQuery, filterFb, withFb } from "@/lib/workspace.feedback.pick.ts";
+import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
@@ -63,7 +67,29 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
   return over;
 }
 
+/** How long the report list of the `#fb` menu is kept before it is read again. */
+const FB_CACHE_MS = 60_000;
+let fbCache: { at: number; rows: InboxRow[] } | null = null;
+
+/** The reports the `#fb` menu offers: read once when it opens (kept for a minute); a failed read leaves the list empty. */
+function useFeedbackRows(open: boolean): { rows: InboxRow[]; loading: boolean } {
+  const [state, setState] = useState<{ rows: InboxRow[]; loading: boolean }>({ rows: fbCache?.rows ?? [], loading: false });
+  useEffect(() => {
+    if (!open || (fbCache && Date.now() - fbCache.at < FB_CACHE_MS)) { if (open && fbCache) setState({ rows: fbCache.rows, loading: false }); return; }
+    const ctrl = new AbortController();
+    setState((s) => ({ ...s, loading: true }));
+    getInbox("", ctrl.signal).then(
+      (rows) => { fbCache = { at: Date.now(), rows }; setState({ rows, loading: false }); },
+      () => { if (!ctrl.signal.aborted) setState({ rows: [], loading: false }); },
+    );
+    return () => ctrl.abort();
+  }, [open]);
+  return state;
+}
+
 interface Props {
+  /** The manager of this chat: its feedback reports come first in the `#fb` menu. */
+  managerId?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
   onSend: (text: string, images: DraftImage[], question?: boolean) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
@@ -103,7 +129,7 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   const draft = useChatDraft(draftKey, text, attach);
@@ -117,7 +143,12 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
 
   const query = dismissed ? null : slashQuery(text);
   const matches = query === null ? [] : filterSlash(slashItems(meta), query);
-  const menu = query !== null;
+  const fbq = useNavPresenceValue().feedback === true && !dismissed ? fbQuery(text) : null;
+  const fb = useFeedbackRows(fbq !== null);
+  const fbMatches = fbq === null ? [] : filterFb(fb.rows, fbq, managerId);
+  const menu = query !== null || fbq !== null;
+  const count = fbq !== null ? fbMatches.length : matches.length;
+  const optionId = (i: number) => (fbq !== null ? fbOptionId : slashOptionId)(listId, i);
 
   useEffect(() => {
     const el = ref.current;
@@ -182,12 +213,22 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
     setActive(0);
     ref.current?.focus();
   };
+  const pickFb = (r: InboxRow) => {
+    setText((cur) => withFb(cur, r));
+    setActive(0);
+    ref.current?.focus();
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (menu && matches.length > 0) {
-      const step = slashStep(e.key, active, matches.length);
+    if (menu && count > 0) {
+      const step = slashStep(e.key, active, count);
       if (step !== null) { e.preventDefault(); setActive(step); return; }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(matches[Math.min(active, matches.length - 1)]!); return; }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const i = Math.min(active, count - 1);
+        if (fbq !== null) pickFb(fbMatches[i]!); else pick(matches[i]!);
+        return;
+      }
     }
     if (menu && e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
@@ -209,7 +250,8 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
         </div>
       )}
       <MentionDropZone {...drag} />
-      {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
+      {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
+      {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
@@ -223,7 +265,7 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
           aria-autocomplete="list"
           aria-expanded={menu}
           aria-controls={menu ? listId : undefined}
-          aria-activedescendant={menu && matches.length > 0 ? slashOptionId(listId, Math.min(active, matches.length - 1)) : undefined}
+          aria-activedescendant={menu && count > 0 ? optionId(Math.min(active, count - 1)) : undefined}
           placeholder={placeholder}
           enterKeyHint="enter"
           onChange={(e) => { setText(e.target.value); setDismissed(false); setActive(0); }}
