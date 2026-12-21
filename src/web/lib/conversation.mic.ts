@@ -20,17 +20,30 @@ export function hear(m: Pick<Mic, "analyser" | "buf" | "probe">): Hear {
   return { rms: rmsOf(m.buf), prob: m.probe.read() };
 }
 
-/** The mic kept open while a reply plays (T-877): the strongest echo cancellation the browser grants ("all" where Chrome knows it, else
- *  on), noise suppression on and gain control off, so our own reply stays quiet next to the owner's voice. */
-export async function bargeStream(): Promise<MediaStream> {
-  const audio = (echoCancellation: unknown) => ({ echoCancellation, noiseSuppression: true, autoGainControl: false }) as MediaTrackConstraints;
-  try {
-    return await navigator.mediaDevices.getUserMedia({ audio: audio("all") });
-  } catch (err) {
-    const name = (err as Error)?.name;
-    if (name !== "TypeError" && name !== "OverconstrainedError") throw err; // denied or no mic: the same answer again
-    return navigator.mediaDevices.getUserMedia({ audio: audio(true) });
-  }
+/** The mic kept open while a reply plays (T-877): echo cancellation on (it cancels peer-connection audio, which is how the reply plays,
+ *  conversation.out.ts), noise suppression on and gain control off, so our own reply stays quiet next to the owner's voice. Never "all":
+ *  on macOS Chrome builds it from a system-audio tap that can end the track or deliver silence. */
+export function bargeStream(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+}
+
+/** What the browser actually granted on `stream`'s mic, for the talk-over logs. */
+export interface MicReport { ec: string; agc: boolean | null; ns: boolean | null; rate: number | null; state: string; muted: boolean; label: string }
+
+/** Reads `stream`'s first audio track: its granted processing, sample rate and whether it is live; "none" when there is no track. */
+export function micReport(stream: MediaStream): MicReport {
+  const track = stream.getAudioTracks()[0];
+  if (!track) return { ec: "none", agc: null, ns: null, rate: null, state: "none", muted: false, label: "" };
+  const s = (typeof track.getSettings === "function" ? track.getSettings() : {}) as MediaTrackSettings & { echoCancellation?: unknown };
+  return {
+    ec: s.echoCancellation === undefined ? "unknown" : String(s.echoCancellation),
+    agc: s.autoGainControl ?? null,
+    ns: s.noiseSuppression ?? null,
+    rate: s.sampleRate ?? null,
+    state: track.readyState,
+    muted: track.muted,
+    label: track.label,
+  };
 }
 
 /** A level reader and the neural speech detector on `stream`, for the voice detectors. */
