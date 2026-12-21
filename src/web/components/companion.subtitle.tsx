@@ -3,25 +3,29 @@ import { keepLitInView, LitWords, useWordIndex } from "@/components/subtitle.bar
 import type { SubtitleLine } from "@/lib/subtitle.store.ts";
 
 // The companion's speech bubble (T-879): the same subtitle line as the Workspace's SubtitleBar (subtitle.store.ts) with the same word
-// highlight as the voice reaches it, on every page. Two lines tall, always showing the newest words: the lit word's line, or the end
-// once the clip stopped. On an open chat the SubtitleBar shows the line instead (companion.layer.tsx bubbleLine), so the two never show at once.
+// highlight as the voice reaches it, on every page, and under it the owner's own live words while he speaks (T-911). Each is two lines
+// tall, always showing the newest words: the lit word's line, or the end once the clip stopped. On an open chat the SubtitleBar and the
+// composer show them instead (companion.layer.tsx bubbleLine, liveWords), so the two never show at once.
 
-/** The speech bubble: the sentence being read with its spoken word lit, or the owner's live words; nothing when neither. */
+const LINE = "block max-h-[2.8em] overflow-hidden leading-[1.4]";
+
+/** The speech bubble: the manager's sentence being read with its spoken word lit, and the owner's live words; nothing when neither. */
 export function SpeechBubble({ cur, live }: { cur: SubtitleLine | null; live: string }) {
   const word = useWordIndex(cur);
-  const box = useRef<HTMLSpanElement>(null);
+  const said = useRef<HTMLSpanElement>(null);
+  const heard = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const el = box.current;
+    const el = said.current;
     if (!el) return;
-    if (cur && word >= 0) keepLitInView(el, word);
-    else el.scrollTop = el.scrollHeight; // the clip ended, or the owner's live words: their newest end
-  }, [cur, word, live]);
+    if (word >= 0) keepLitInView(el, word);
+    else el.scrollTop = el.scrollHeight; // the clip ended: its newest end
+  }, [cur, word]);
+  useEffect(() => { if (heard.current) heard.current.scrollTop = heard.current.scrollHeight; }, [live]); // the owner's newest words
   if (!cur && !live) return null;
   return (
-    <div role="region" aria-label="Companion speech" className="relative max-w-64 rounded-2xl border border-tone-info-border bg-card/95 px-3 py-1.5 text-sm text-foreground shadow-lg backdrop-blur-sm">
-      <span ref={box} aria-live="off" className={`block max-h-[2.8em] overflow-hidden leading-[1.4] ${cur ? "" : "italic text-muted-foreground"}`}>
-        {cur ? <LitWords text={cur.text} lit={word} /> : live}
-      </span>
+    <div role="region" aria-label="Companion speech" className="relative flex max-w-64 flex-col gap-1 rounded-2xl border border-tone-info-border bg-card/95 px-3 py-1.5 text-sm text-foreground shadow-lg backdrop-blur-sm">
+      {cur && <span ref={said} aria-live="off" data-line="manager" className={LINE}><LitWords text={cur.text} lit={word} /></span>}
+      {live && <span ref={heard} aria-live="off" data-line="owner" className={`${LINE} italic text-muted-foreground`}><span className="sr-only">You: </span>{live}</span>}
     </div>
   );
 }

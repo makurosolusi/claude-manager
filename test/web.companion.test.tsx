@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
 import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
@@ -173,6 +173,56 @@ describe("speech bubble", () => {
     expect(html.match(/<span class="rounded-sm/g)?.length).toBe(3);
     expect(renderToStaticMarkup(<SpeechBubble cur={null} live="what I say" />)).toContain("what I say");
     expect(renderToStaticMarkup(<SpeechBubble cur={null} live="" />)).toBe("");
+  });
+
+  test("on a page other than /workspace (/browser): the manager's lit line and the owner's live words, both at once (T-911)", () => {
+    const conv = { hearing: true, live: "buka halaman login" };
+    const said = bubbleLine(sub(), true, false), live = liveWords(conv, true, false);
+    expect(live).toBe("buka halaman login");
+    const html = renderToStaticMarkup(<SpeechBubble cur={said} live={live} />);
+    expect(html.indexOf('data-line="manager"')).toBeGreaterThan(-1);
+    expect(html.indexOf('data-line="owner"')).toBeGreaterThan(html.indexOf('data-line="manager"'));
+    expect(html.match(/<span class="rounded-sm/g)?.length).toBe(3); // the manager's words, each lit in turn
+    expect(html).toContain("buka halaman login");
+  });
+
+  test("the owner's live words: none on the open chat (the composer shows them), with subtitles off, or when he is not speaking", () => {
+    expect(liveWords({ hearing: true, live: "hi" }, true, true)).toBe("");
+    expect(liveWords({ hearing: true, live: "hi" }, false, false)).toBe("");
+    expect(liveWords({ hearing: false, live: "" }, true, false)).toBe("");
+  });
+});
+
+describe("on top of every page (T-911)", () => {
+  const el = (tagName: string) => ({ tagName }) as unknown as HTMLElement;
+  const fakeDoc = (o: { full?: HTMLElement | null; modals?: HTMLElement[] }) => {
+    const body = el("BODY");
+    const doc = { fullscreenElement: o.full ?? null, body, querySelectorAll: (q: string) => (q === "dialog:modal" ? o.modals ?? [] : []) };
+    return { doc: doc as unknown as Document, body };
+  };
+
+  test("a top-layer popover root with the toast z-index, clickable even under pointer-events-none", () => {
+    expect(COMPANION_ROOT).toContain("z-(--z-toast)"); // above the browser's live view (Z.toast) where popovers are missing
+    expect(COMPANION_ROOT).not.toContain("z-(--z-sticky)");
+    expect(COMPANION_ROOT).toContain("pointer-events-auto");
+    for (const reset of ["inset-auto", "m-0", "p-0", "border-0", "bg-transparent", "overflow-visible"]) expect(COMPANION_ROOT).toContain(reset);
+  });
+
+  test("mounts in the body with nothing over the page", () => {
+    const { doc, body } = fakeDoc({});
+    expect(companionHost(doc)).toBe(body);
+  });
+
+  test("a modal dialog is open: mounts inside the topmost one, so it is not inert", () => {
+    const first = el("DIALOG"), top = el("DIALOG");
+    expect(companionHost(fakeDoc({ modals: [first, top] }).doc)).toBe(top);
+  });
+
+  test("the browser's live view is full screen: mounts inside it, before any dialog; a bare canvas or video cannot hold it", () => {
+    const stage = el("DIV");
+    expect(companionHost(fakeDoc({ full: stage, modals: [el("DIALOG")] }).doc)).toBe(stage);
+    const { doc, body } = fakeDoc({ full: el("CANVAS") });
+    expect(companionHost(doc)).toBe(body);
   });
 });
 
