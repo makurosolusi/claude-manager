@@ -186,10 +186,12 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   /** `here` gives the clip to `onClip` (the asking tab plays it) instead of broadcasting it. */
   async function deliver(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string, o: DeliverOptions): Promise<void> {
+    const tag = { ...(o.managerId ? { managerId: o.managerId } : {}), ...(o.turn ? { turn: o.turn, seq: o.seq ?? 0 } : {}) };
+    if (o.end) return where === "browser" ? d.toBrowser({ id: crypto.randomUUID(), text: "", at: now(), ...tag, end: true }) : undefined; // the reply is over: no audio
     if (where === "computer") return playSentences(cfg, text);
     const audio = await tts(cfg, text);
     if (o.onClip) return o.onClip(clips.put(audio));
-    d.toBrowser({ id: clips.put(audio), text, at: now(), ...(o.managerId ? { managerId: o.managerId } : {}) });
+    d.toBrowser({ id: clips.put(audio), text, at: now(), ...tag });
   }
 
   /** Runs one delivery with the failure rules; true when it was spoken. */

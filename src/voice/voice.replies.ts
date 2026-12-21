@@ -4,7 +4,8 @@ import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { turnReply } from "../telegram/telegram.relay.ts";
 import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
-import { NO_KEY_WHY, SPEAK_MAX_CHARS, type Explicit } from "./voice.explicit.ts";
+import { createChunker, type Chunker } from "./voice.chunks.ts";
+import { NO_KEY_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
 import { plainLang } from "./voice.plain.ts";
 import type { RepliesState, ReplyMode, SamplesResult, SpeakResult, VoiceLang, VoiceModeEvent, VoiceScope } from "./voice.types.ts";
 import type { VoiceVerbs } from "./voice.verbs.types.ts";
@@ -70,7 +71,17 @@ export interface VoiceReplies {
   dispose(): void;
 }
 
-interface Turn { scope: VoiceScope | null; owner: boolean; msgs: string[]; spoke: boolean }
+interface Turn {
+  scope: VoiceScope | null;
+  owner: boolean;
+  msgs: string[];
+  spoke: boolean;
+  /** The spoken stream of this turn, once its first text delta decided that it is read out; false = decided not to. */
+  stream: { reply: ReplyStream; chunker: Chunker; msgId: string } | false | null;
+  /** Text deltas arrived, so the turn is spoken as it streamed, not from the finished messages. */
+  streamed: boolean;
+}
+const newTurn = (scope: VoiceScope | null, owner: boolean): Turn => ({ scope, owner, msgs: [], spoke: false, stream: null, streamed: false });
 
 const modeOf = (v: unknown): ReplyMode | null => {
   const m = v as Partial<ReplyMode> | null;
@@ -120,7 +131,10 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
 
   function set(id: string, on: boolean, by: ReplyMode["by"], reason?: "idle") {
     if (on) web.set(id, { on: true, at: now(), by });
-    else web.delete(id);
+    else {
+      web.delete(id);
+      stopStream(turns.get(id)); // voice replies off: what is still queued is not read out
+    }
     save();
     d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: id, scope: "web", on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
   }
@@ -137,17 +151,58 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     return { web: Object.fromEntries(web), ready: r.ready, why: r.why };
   }
 
-  function speakReply(managerId: string, t: Turn) {
-    const text = turnReply(t.msgs).trim();
-    const x = d.explicit();
-    if (!text || t.spoke || !x) return;
+  /** Whether this turn's reply is read out: his turn in a conversation that is on, or its own follow-up outside quiet hours. */
+  function speaksTurn(managerId: string, t: Turn): boolean {
     const isOwnerTurn = t.owner && t.scope !== null && fresh(managerId) !== null;
-    const speak = isOwnerTurn ? modeIn(t.scope!, managerId) !== null : !d.quiet() && web.has(managerId);
-    if (!speak) return;
-    void x.speak(text, "web", { summarize: true, managerId }).then(
+    return isOwnerTurn ? modeIn(t.scope!, managerId) !== null : !d.quiet() && web.has(managerId);
+  }
+  function openStream(managerId: string, t: Turn, msgId: string) {
+    const x = d.explicit();
+    if (t.spoke || !x || !speaksTurn(managerId, t)) return void (t.stream = false);
+    const reply = x.openReply("web", managerId);
+    void reply.done.then(
       (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
       (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
     );
+    t.stream = { reply, chunker: createChunker(), msgId };
+  }
+  const say = (t: Turn, chunks: string[]) => {
+    if (t.stream) for (const c of chunks) t.stream.reply.say(c);
+  };
+  /** The turn is stale: chunks not spoken yet are dropped. */
+  function stopStream(t: Turn | undefined) {
+    if (t?.stream) t.stream.reply.cancel();
+    if (t) t.stream = false;
+  }
+  /** A text delta of the live reply: the first one decides if the turn is read out; each is chunked and queued at once. */
+  function onDelta(managerId: string, ev: { msgId?: unknown; text?: unknown }) {
+    const msgId = typeof ev.msgId === "string" ? ev.msgId : "";
+    if (!turns.has(managerId)) turns.set(managerId, newTurn(null, false)); // a turn it started by itself
+    const t = turns.get(managerId)!;
+    t.streamed = true;
+    if (t.stream === null) openStream(managerId, t, msgId);
+    if (!t.stream || t.spoke) return;
+    if (t.stream.msgId !== msgId) {
+      say(t, t.stream.chunker.flush()); // the next message of the turn (after a tool call): the last one is finished
+      t.stream.msgId = msgId;
+    }
+    say(t, t.stream.chunker.push(ev.text as string));
+  }
+  function turnEnded(managerId: string, t: Turn | undefined, interrupted: boolean) {
+    if (!t) return;
+    if (interrupted || t.spoke) return stopStream(t);
+    if (t.streamed) {
+      if (!t.stream) return;
+      say(t, t.stream.chunker.flush());
+      return t.stream.reply.end();
+    }
+    // No deltas (a turn the host did not stream): the finished reply is chunked now.
+    const text = turnReply(t.msgs).trim();
+    if (!text) return;
+    openStream(managerId, t, "");
+    if (!t.stream) return;
+    say(t, [...t.stream.chunker.push(text), ...t.stream.chunker.flush()]);
+    t.stream.reply.end();
   }
 
   const handlers: Handlers = {
@@ -161,7 +216,10 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (now() - (lastSpeak.get(a.managerId) ?? -Infinity) < SPEAK_GAP_MS) return { spoken: false, where: null, why: "one speak every 5 seconds" };
       lastSpeak.set(a.managerId, now());
       const turn = turns.get(a.managerId);
-      if (turn) turn.spoke = true; // this turn's reply is not spoken again
+      if (turn) {
+        turn.spoke = true; // this turn's reply is not spoken again
+        stopStream(turn);
+      }
       return x.speak(text, o.scope, { managerId: a.managerId });
     },
     "voice.replies": async (a) => {
@@ -217,21 +275,29 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     onEvent(e) {
       const id = e.managerId;
       if (!id) return;
-      if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) return void turns.delete(id);
+      if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
+        stopStream(turns.get(id));
+        return void turns.delete(id);
+      }
       if (e.type !== "ev" || !e.ev || typeof e.ev !== "object") return;
-      const ev = e.ev as { type?: string; text?: unknown; isError?: unknown; subtype?: unknown };
+      const ev = e.ev as { type?: string; text?: unknown; kind?: unknown; msgId?: unknown; isError?: unknown; subtype?: unknown };
       if (ev.type === "user" && typeof ev.text === "string") {
+        stopStream(turns.get(id)); // a new owner message: what is still queued from the last reply is stale
         const tg = ev.text.startsWith(TELEGRAM_LABEL);
         const fwd = ev.text.startsWith(FORWARDED_LABEL);
-        turns.set(id, { scope: tg || fwd ? "telegram" : "web", owner: tg || (!fwd && !isDeliveredPrompt(ev.text)), msgs: [], spoke: false });
+        turns.set(id, newTurn(tg || fwd ? "telegram" : "web", tg || (!fwd && !isDeliveredPrompt(ev.text))));
+      } else if (ev.type === "delta" && ev.kind === "text" && typeof ev.text === "string") {
+        onDelta(id, ev);
       } else if (ev.type === "message" && typeof ev.text === "string" && ev.text.trim()) {
-        if (!turns.has(id)) turns.set(id, { scope: null, owner: false, msgs: [], spoke: false }); // a turn it started by itself
-        turns.get(id)!.msgs.push(ev.text.trim());
+        if (!turns.has(id)) turns.set(id, newTurn(null, false)); // a turn it started by itself
+        const t = turns.get(id)!;
+        t.msgs.push(ev.text.trim());
+        if (t.stream && t.stream.msgId === (typeof ev.msgId === "string" ? ev.msgId : "")) say(t, t.stream.chunker.flush()); // the message is complete: speak its tail now
       } else if (ev.type === "turn_end") {
         const t = turns.get(id);
         turns.delete(id);
         sweep();
-        if (t && ev.isError !== true && ev.subtype !== "interrupted") speakReply(id, t);
+        turnEnded(id, t, ev.isError === true || ev.subtype === "interrupted");
       }
     },
     handlers,

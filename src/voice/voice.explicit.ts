@@ -4,7 +4,7 @@ import type { ClipStore } from "./voice.clips.ts";
 import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
 import { plainLang } from "./voice.plain.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
-import { cleanForSpeech, spokenReply } from "./voice.speech.ts";
+import { cleanForSpeech } from "./voice.speech.ts";
 import { listVoiceInfo, synthesize, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, VoiceSample, VoiceScope } from "./voice.types.ts";
 
@@ -15,8 +15,10 @@ import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, Voic
 export const EXPLICIT_PER_HOUR = 120;
 /** Longest text `speak` reads out. */
 export const SPEAK_MAX_CHARS = 1000;
-/** Longest spoken reply. */
-export const REPLY_MAX_CHARS = 450;
+/** Most characters of one reply turn that are read out (what is left stays text). */
+export const REPLY_STREAM_MAX_CHARS = 1500;
+/** Longest single spoken chunk of a reply. */
+const REPLY_CHUNK_MAX_CHARS = 260;
 /** One samples call per this long; at most this many voices in it. */
 export const SAMPLES_GAP_MS = 30_000;
 export const SAMPLES_MAX = 10;
@@ -51,6 +53,11 @@ export interface DeliverOptions {
   count?: boolean;
   /** The manager the clip answers; sent with the browser clip so its conversation tab can claim it. */
   managerId?: string;
+  /** A streamed reply (`openReply`): the turn id and the clip's order in it, sent with the browser clip. */
+  turn?: string;
+  seq?: number;
+  /** Sends the turn's closing frame (no audio) to the tabs instead of speaking. */
+  end?: boolean;
 }
 
 /** What the engine (voice.host.ts) lends this module. */
@@ -85,9 +92,23 @@ export interface ExplicitCore {
   previewGapMs: number;
 }
 
+/** A reply being read out chunk by chunk while the manager still writes it. */
+export interface ReplyStream {
+  /** Queues one chunk of the written reply (cleaned, masked and spoken in order after what is queued). Returns at once. */
+  say(chunk: string): void;
+  /** The reply is complete: after the last chunk the tabs get the closing `end` frame. */
+  end(): void;
+  /** The reply is stale (a new owner message, an interrupt, voice replies off): chunks not yet spoken are dropped, then the `end` frame goes out. */
+  cancel(): void;
+  /** Settles after `end` or `cancel` once the queue is done: whether anything was spoken, else why not. */
+  done: Promise<SpeakResult>;
+}
+
 export interface Explicit {
-  /** Speaks `text` now in the conversation `scope`; `summarize` turns a written reply into a short spoken one. */
-  speak(text: string, scope: VoiceScope, o?: { summarize?: boolean; managerId?: string }): Promise<SpeakResult>;
+  /** Speaks `text` now in the conversation `scope`, as written (cleaned and masked, no rewrite). */
+  speak(text: string, scope: VoiceScope, o?: { managerId?: string }): Promise<SpeakResult>;
+  /** Starts a streamed reply for `managerId`'s dashboard chat; the readiness, cap and language are settled at the first chunk. */
+  openReply(scope: VoiceScope, managerId: string): ReplyStream;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
   /** The voices the server offers. */
@@ -124,18 +145,72 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return "why" in place ? place : { s, token, where: place.where };
   }
 
-  async function speak(text: string, scope: VoiceScope, o: { summarize?: boolean; managerId?: string } = {}): Promise<SpeakResult> {
+  async function speak(text: string, scope: VoiceScope, o: { managerId?: string } = {}): Promise<SpeakResult> {
     const r = await ready(scope);
     if ("why" in r) return no(r.why);
     hits.push(c.now());
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const masked = createRedactor(() => secrets)(text);
     const lang = r.s.lang ? c.langOf(r.s) : plainLang(masked);
-    const spoken = o.summarize ? (await spokenReply(masked, lang, { model: c.model, claudeBin: c.claudeBin, run: c.run })).text.slice(0, REPLY_MAX_CHARS) : cleanForSpeech(masked, SPEAK_MAX_CHARS);
+    const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no("nothing in the text can be read out");
     const cfg = await c.ttsCfg(r.s, r.token, lang);
     const ok = await c.serial(() => c.guarded(r.where, cfg, spoken, { count: false, managerId: o.managerId }));
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
+  }
+
+  function openReply(scope: VoiceScope, managerId: string): ReplyStream {
+    const turn = crypto.randomUUID();
+    type Ctx = { where: Where; cfg: TtsConfig; redact: (t: string) => string };
+    let ctx: Ctx | null | undefined; // undefined = not opened yet; null = it cannot speak
+    let dead = false;
+    let why: string | null = null;
+    let seq = 0;
+    let chars = 0;
+    let spoken = false;
+    let closed = false;
+    const tag = { count: false, managerId, turn };
+
+    /** Settled at the first chunk, inside the queue: readiness, the one cap hit for the turn, the language and the voice for the whole reply. */
+    async function open(first: string): Promise<Ctx | null> {
+      const r = await ready(scope);
+      if ("why" in r) return (why = r.why), null;
+      hits.push(c.now());
+      const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
+      const redact = createRedactor(() => secrets);
+      const lang = r.s.lang ? c.langOf(r.s) : plainLang(redact(first));
+      return { where: r.where, cfg: await c.ttsCfg(r.s, r.token, lang), redact };
+    }
+    async function speakChunk(chunk: string): Promise<void> {
+      if (dead) return;
+      ctx ??= await open(chunk);
+      if (!ctx) return void (dead = true);
+      let text = cleanForSpeech(ctx.redact(chunk), REPLY_CHUNK_MAX_CHARS);
+      if (chars + text.length > REPLY_STREAM_MAX_CHARS) {
+        dead = true; // the cap: this chunk is cut, nothing after it is read
+        text = cleanForSpeech(ctx.redact(chunk), Math.min(REPLY_CHUNK_MAX_CHARS, REPLY_STREAM_MAX_CHARS - chars));
+      }
+      if (!text) return;
+      chars += text.length;
+      if (await c.guarded(ctx.where, ctx.cfg, text, { ...tag, seq: seq++ })) spoken = true;
+      else (why = c.problem().error ?? "it did not play"), (dead = true); // a failed chunk stops the rest of the turn
+    }
+    const fail = (err: unknown) => void ((dead = true), (why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
+    function close(): void {
+      if (closed) return;
+      closed = true;
+      done = c.serial(async () => {
+        if (ctx) await c.guarded(ctx.where, ctx.cfg, "", { ...tag, seq, end: true }); // the tab stops waiting for more; no audio, browser route only
+        return spoken ? { spoken: true, where: ctx!.where } : no(why ?? "nothing in the reply can be read out");
+      }).catch((err: unknown): SpeakResult => (fail(err), no(why!)));
+    }
+    let done: Promise<SpeakResult> = new Promise(() => {});
+    return {
+      say: (chunk) => void c.serial(() => speakChunk(chunk)).catch(fail),
+      end: close,
+      cancel: () => ((dead = true), close()),
+      get done() { return done; },
+    };
   }
 
   async function voices(): Promise<VoiceInfo[]> {
@@ -212,5 +287,5 @@ export function createExplicit(c: ExplicitCore): Explicit {
     }
   };
 
-  return { speak, samples, voices, test, preview };
+  return { speak, openReply, samples, voices, test, preview };
 }

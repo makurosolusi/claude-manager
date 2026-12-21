@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
-import { cleanForSpeech, spokenReply, spokenSummary, splitSentences, SPEECH_MAX_CHARS } from "../src/voice/voice.speech.ts";
+import { cleanForSpeech, spokenSummary, splitSentences, SPEECH_MAX_CHARS } from "../src/voice/voice.speech.ts";
 import type { VoiceItem } from "../src/voice/voice.types.ts";
 
 const item = (over: Partial<VoiceItem> = {}): VoiceItem => ({ key: "k", kind: "done", who: "Mgr", text: "Tests passed.", at: 0, ...over });
@@ -55,29 +55,6 @@ describe("splitSentences", () => {
   });
 });
 
-describe("spokenReply", () => {
-  test("a short plain reply is spoken as it is, with no model run", async () => {
-    const seen: string[] = [];
-    const r = await spokenReply("Deploy selesai, semua tes lulus.", "id", opts(runOk("never", seen)));
-    expect(r).toEqual({ text: "Deploy selesai, semua tes lulus.", costUsd: 0, via: "template" });
-    expect(seen).toEqual([]);
-  });
-  test("a reply with code, links or markup goes through the model, first person, cleaned", async () => {
-    const seen: string[] = [];
-    const r = await spokenReply("**Done.** See `src/a.ts` and https://x.y/z", "en", opts(runOk("I finished it. Look at https://x.y/z", seen)));
-    expect(r.via).toBe("model");
-    expect(r.text).toBe("I finished it. Look at");
-    expect(seen[0]).toContain("Done.");
-  });
-  test("a model failure speaks the cleaned reply, at most the spoken length", async () => {
-    const fail: OneshotRun = async () => ({ code: 1, stdout: "", stderr: "down" });
-    const r = await spokenReply(`**Selesai.** ${"Kalimat panjang sekali. ".repeat(40)}`, "id", opts(fail));
-    expect(r.via).toBe("template");
-    expect(r.text).toStartWith("Selesai.");
-    expect(r.text.length).toBeLessThanOrEqual(SPEECH_MAX_CHARS);
-  });
-});
-
 describe("spokenSummary", () => {
   test("uses the model's speech, cleaned, and reports the cost", async () => {
     const seen: string[] = [];
@@ -107,16 +84,15 @@ describe("spokenSummary", () => {
 });
 
 describe("names stay as written (T-766)", () => {
-  test("both spoken prompts tell the model never to translate names such as the node office", async () => {
+  test("the notice summary prompt tells the model never to translate names such as the node office", async () => {
     const argvs: string[] = [];
     const run: OneshotRun = async (argv, o) => {
       argvs.push([...argv, o.stdin].join(" "));
       return { code: 0, stdout: envelope({ speech: "Sudah terpasang di office." }), stderr: "" };
     };
-    await spokenReply("**Selesai.** Lihat `src/a.ts`, sudah terpasang di office.", "id", opts(run));
     await spokenSummary([item({ text: "Installed on office." }), item({ key: "k2" })], "id", opts(run));
-    expect(argvs.length).toBe(2);
-    for (const a of argvs) expect(a).toContain("Never translate names");
-    for (const a of argvs) expect(a).toContain("office stays office");
+    expect(argvs.length).toBe(1);
+    expect(argvs[0]).toContain("Never translate names");
+    expect(argvs[0]).toContain("office stays office");
   });
 });

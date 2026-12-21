@@ -225,19 +225,21 @@ describe("browser", () => {
 });
 
 describe("clip store", () => {
-  test("clips expire after 10 minutes and the store keeps at most 12 (a full set of samples)", async () => {
+  test("clips expire after 10 minutes and the store keeps at most CLIP_MAX (a streamed reply or a full set of samples)", async () => {
     let t = 0;
-    const { createClips } = await import("../src/voice/voice.clips.ts");
+    const { createClips, CLIP_MAX } = await import("../src/voice/voice.clips.ts");
+    expect(CLIP_MAX).toBe(32);
     const s = createClips(() => t);
-    const ids = Array.from({ length: 13 }, (_, i) => s.put(new Uint8Array([i])));
+    const last = CLIP_MAX;
+    const ids = Array.from({ length: CLIP_MAX + 1 }, (_, i) => s.put(new Uint8Array([i])));
     expect(s.get(ids[0]!)).toBeNull();
     expect([...s.get(ids[1]!)!]).toEqual([1]);
-    expect([...s.get(ids[12]!)!]).toEqual([12]);
-    expect(new Set(ids).size).toBe(13);
+    expect([...s.get(ids[last]!)!]).toEqual([last]);
+    expect(new Set(ids).size).toBe(CLIP_MAX + 1);
     t += 10 * 60_000 - 1;
-    expect(s.get(ids[12]!)).not.toBeNull();
+    expect(s.get(ids[last]!)).not.toBeNull();
     t += 1;
-    expect(s.get(ids[12]!)).toBeNull();
+    expect(s.get(ids[last]!)).toBeNull();
   });
 });
 
