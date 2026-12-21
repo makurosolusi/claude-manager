@@ -1,0 +1,1 @@
+Settings › Voice now lists the live listening and speaking models of OpenRouter, Groq and your own Custom server with their prices and languages, lets you pick a model and a voice per provider, and try any of them in place: record or upload a clip to read the transcript, or type a sentence to hear it, with the time and cost. [Open Voice](#/settings/voice?focus=speech-listen)

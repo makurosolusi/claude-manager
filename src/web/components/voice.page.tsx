@@ -1,22 +1,23 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
-import { SpeechProviderRows } from "@/components/speech.providers.tsx";
+import { SpeechProviderRows, type CustomWrites } from "@/components/speech.providers.tsx";
+import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
-import { VoiceRows } from "@/components/voice.settings.tsx";
+import { TextRow, VoiceRows } from "@/components/voice.settings.tsx";
 import { VoiceStatus } from "@/components/voice.status.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
-import { putSpeechAuto, putSpeechOrder, resetListenCheck, speechError, useSpeech, type SpeechView } from "@/lib/speech.client.ts";
+import { putSpeechAuto, putSpeechOrder, resetListenCheck, speechError, useSpeech, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { putChoice, putCustomOpen } from "@/lib/speech.models.client.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { abilitiesOf, checkSpeech, claimAutoCheck, keyFixes, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
-import { browserVoiceOn, playClipHere, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
-import {
-  PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, summaryLine, useVoice, voiceLabel,
-  type VoiceSettings as Settings, type VoiceTestResult, type VoiceView,
-} from "@/lib/voice.client.ts";
+import { browserVoiceOn, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
+import { putVoiceSetting, summaryLine, useVoice, type VoiceSettings as Settings, type VoiceView } from "@/lib/voice.client.ts";
 import { getReplies } from "@/lib/voice.replies.ts";
 
-// Settings › Voice: the status hero, What voice can do, Speech providers and Spoken updates. Owns the data of all four
-// (GET /api/speech, GET /api/voice, one GET /api/voice/replies) and every write; the sections are pure.
+// Settings › Voice: the status hero, What voice can do, Providers, Listening, Speaking and Spoken updates. Owns the data
+// (GET /api/speech, GET /api/voice, one GET /api/voice/replies; each role reads its models) and every write.
+
+const ROLES: readonly SpeechRole[] = ["listen", "speak"];
 
 type Message = { tone: "ok" | "bad"; text: string };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -65,8 +66,6 @@ export function VoicePage({ write, config, Anchor }: {
   const [message, setMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [lines, setLines] = useState<CheckLine[]>([]);
-  const [previewing, setPreviewing] = useState<string | null>(null);
-  const lastPreview = useRef(0);
   const view = localSpeech ?? speech.data;
   const voiceView = voice.data && { ...voice.data, settings: localVoice ?? voice.data.settings };
   const telegramOn = config.view?.settings.find((r) => r.key === "telegram.enabled")?.value === true;
@@ -80,15 +79,11 @@ export function VoicePage({ write, config, Anchor }: {
   const onSet = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     putVoiceSetting(key, value).then((r) => { setLocalVoice(r.settings); setMessage(null); reload(); }, (e: unknown) => setMessage({ tone: "bad", text: errText(e) }));
   };
-  const played = (r: VoiceTestResult, ok: string) => {
-    if (r.ok && r.id) playClipHere(r.id);
-    setMessage(r.ok ? { tone: "ok", text: ok } : { tone: "bad", text: problemWords(r.kind, r.error ?? "The preview did not play") });
-  };
-  const onPreview = (v: string) => {
-    if (Date.now() - lastPreview.current < PREVIEW_GAP_MS) return;
-    lastPreview.current = Date.now();
-    setPreviewing(v); setMessage(null);
-    previewVoice(v).then((r) => played(r, `Playing ${voiceLabel(v)}.`), (e: unknown) => setMessage({ tone: "bad", text: errText(e) })).finally(() => setPreviewing(null));
+  /** A speech write whose answer is the new view: applied, then the models are read again (Using, In use). */
+  const viewWrite = (p: Promise<SpeechView>) => p.then((v) => { setLocalSpeech(v); reload(); });
+  const custom: CustomWrites = {
+    onAddress: (baseUrl) => putVoiceSetting("baseUrl", baseUrl).then((r) => { setLocalVoice(r.settings); fresh(); }),
+    onOpen: (open) => viewWrite(putCustomOpen(open)),
   };
   const onTest = () => {
     if (!view) return;
@@ -119,15 +114,22 @@ export function VoicePage({ write, config, Anchor }: {
         {abilities && view && <AbilityRows abilities={abilities} disabled={!write} shared={keyFixes(view)} updates={voiceView ? { on: voiceView.settings.enabled, onToggle: () => onSet("enabled", !voiceView.settings.enabled) } : null} />}
       </Anchor>
       <Anchor id="speech-providers">
-        <SettingGroup title="Speech providers">
+        <SettingGroup title="Providers">
           {view ? <SpeechProviderRows view={view} disabled={!write} note={note} checking={checking} now={now} onAuto={(a) => void applySpeech(putSpeechAuto(a))}
-            onOrder={(r, ids) => void applySpeech(putSpeechOrder(r, ids))} onChanged={onChanged} />
-            : speech.error ? failed("Speech providers", speech.error) : loading}
+            onOrder={(r, ids) => void applySpeech(putSpeechOrder(r, ids))} onChanged={onChanged} custom={custom} />
+            : speech.error ? failed("Providers", speech.error) : loading}
         </SettingGroup>
       </Anchor>
+      {ROLES.map((role) => (
+        <Anchor key={role} id={`speech-${role}`}>
+          {!view ? <SettingGroup title={ROLE_TITLE[role]}>{speech.error ? failed(ROLE_TITLE[role], speech.error) : loading}</SettingGroup> : <RoleSection role={role} view={view} write={write} tick={tick} now={now} onChoice={(body) => viewWrite(putChoice(body))}
+            extra={role === "speak" && voiceView ? <TextRow label="Language" hint="Empty follows the language managers write to you in." value={voiceView.settings.lang ?? ""}
+              placeholder="Same as managers" disabled={!write} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} /> : undefined} />}
+        </Anchor>
+      ))}
       <Anchor id="voice">
         <SettingGroup title="Spoken updates">
-          {voiceView ? <VoiceRows view={voiceView} now={now} disabled={!write} message={message} browser={browser} onSet={onSet} onPreview={onPreview} previewing={previewing} />
+          {voiceView ? <VoiceRows view={voiceView} now={now} disabled={!write} message={message} browser={browser} onSet={onSet} />
             : voice.error ? failed("Spoken updates", voice.error) : loading}
         </SettingGroup>
       </Anchor>
