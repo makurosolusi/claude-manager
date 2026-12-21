@@ -89,3 +89,13 @@ test("focusFromUrl reads ?focus= from any page's hash", async () => {
   expect(await focusFromUrl("#/workspace?focus=card")).toBe(true);
   expect(await focusFromUrl("#/workspace")).toBe(false);
 });
+
+test("moves keyboard focus to the target without scrolling, making a plain row focusable", async () => {
+  const el = new FakeEl("DIV") as FakeEl & { tabIndex: number; focused?: unknown; focus(o: unknown): void; hasAttribute(k: string): boolean };
+  el.tabIndex = -1;
+  el.hasAttribute = (k) => el.attrs.has(k);
+  el.focus = (o) => { el.focused = o; };
+  spots.row = el;
+  expect(await spotlight("row")).toBe(true);
+  expect(el.focused).toEqual({ preventScroll: true });
+});

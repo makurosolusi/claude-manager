@@ -4,7 +4,7 @@ import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import {
-  firstOf, putSpeechKey, putSpeechOrder, removeSpeechKey, ROLE_WORDS, statusWords, toggled, useSpeech,
+  firstOf, putSpeechKey, putSpeechOrder, removeSpeechKey, resetListenCheck, ROLE_WORDS, statusWords, toggled, useSpeech,
   type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView,
 } from "@/lib/speech.client.ts";
 
@@ -18,6 +18,9 @@ const HINT: Readonly<Record<SpeechProviderId, string>> = {
   openrouter: "Turns your voice into text and speaks updates; takes over when the others are at their limit.",
   server: "Your own speech server from Manager voice; speaks updates.",
 };
+
+/** Why the last provider of a role cannot be switched off; shown as a line (a `title` never shows on a phone). */
+const keepOne = (role: SpeechRole) => `Keep at least one provider that ${ROLE_WORDS[role].toLowerCase()}`;
 
 /** The masked key field of one provider; `spot` keeps old links (voice-key) landing on the server key. */
 function KeyField({ p, disabled, spot, onChanged }: { p: ProviderView; disabled: boolean; spot?: string; onChanged: (note: string | null) => void }) {
@@ -68,7 +71,7 @@ function ProviderRow({ view, p, disabled, onOrder, onChanged }: { view: SpeechVi
           return (
             <div key={role} className="flex items-center gap-2">
               <Button type="button" size="sm" variant={place !== null ? "default" : "outline"} aria-pressed={place !== null} className={TAP} disabled={disabled || next === null}
-                title={next === null ? `Keep at least one provider that ${ROLE_WORDS[role].toLowerCase()}` : undefined} onClick={() => next && onOrder(role, next)}>
+                title={next === null ? keepOne(role) : undefined} onClick={() => next && onOrder(role, next)}>
                 {ROLE_WORDS[role]}{place !== null ? ` · ${PLACE[place] ?? `${place + 1}th`}` : ""}
               </Button>
               {place !== null && place > 0 && (
@@ -78,6 +81,7 @@ function ProviderRow({ view, p, disabled, onOrder, onChanged }: { view: SpeechVi
           );
         })}
       </div>
+      {p.can.map((role) => toggled(view, role, p.id) === null && <p key={role} className="text-xs text-muted-foreground">{keepOne(role)}</p>)}
       <KeyField p={p} disabled={disabled} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onChanged} />
     </div>
   );
@@ -105,7 +109,7 @@ export function SpeechProviders({ write }: { write: boolean }) {
   const onOrder = (role: SpeechRole, ids: SpeechProviderId[]) => {
     putSpeechOrder(role, ids).then((v) => { setLocal(v); setNote(null); }, (e: unknown) => setNote(e instanceof Error ? e.message : String(e)));
   };
-  const onChanged = (text: string | null) => { setNote(text); setLocal(null); setTick((t) => t + 1); };
+  const onChanged = (text: string | null) => { resetListenCheck(); setNote(text); setLocal(null); setTick((t) => t + 1); };
   return (
     <SettingGroup title="Speech providers">
       {view ? <SpeechProviderRows view={view} disabled={!write} note={note} onOrder={onOrder} onChanged={onChanged} />

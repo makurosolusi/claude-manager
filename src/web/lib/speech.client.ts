@@ -34,6 +34,25 @@ export async function getSpeech(signal?: AbortSignal): Promise<SpeechView> {
   return (await res.json()) as SpeechView;
 }
 
+/** How long "a listening key is saved" is trusted before GET /api/speech is asked again. */
+export const LISTEN_CHECK_TTL_MS = 30_000;
+let listenCache: { at: number; ready: boolean } | null = null;
+
+/** Forget the cached answer (a key was just saved or removed, or a test starts). */
+export const resetListenCheck = (): void => { listenCache = null; };
+
+/** Whether a listening provider has a key, cached for LISTEN_CHECK_TTL_MS. When it cannot be checked this says true: the server's 422 is the backstop. */
+export async function listenReady(load: () => Promise<SpeechView> = getSpeech, now: () => number = Date.now): Promise<boolean> {
+  if (listenCache && now() - listenCache.at < LISTEN_CHECK_TTL_MS) return listenCache.ready;
+  try {
+    const ready = (await load()).listenReady;
+    listenCache = { at: now(), ready };
+    return ready;
+  } catch {
+    return true; // not cached: ask again next click
+  }
+}
+
 /** The providers view, re-read whenever `tick` changes. */
 export function useSpeech(tick: number): { data: SpeechView | undefined; error: Error | undefined } {
   const [state, setState] = useState<{ data: SpeechView | undefined; error: Error | undefined }>({ data: undefined, error: undefined });
