@@ -16,6 +16,7 @@ const STATUS = { enabled: true, token: true, route: "computer", presence: {}, la
 let db: Database;
 let calls: { verb: string; args: unknown; opts?: CallOptions }[];
 let writes: [string, unknown][];
+let vaultKey: string | null; // the fake secret vault
 let reply: (req: HostCall) => unknown;
 let mod: ReturnType<typeof makeVoiceModule>;
 
@@ -40,8 +41,10 @@ beforeEach(() => {
   db = openDb();
   calls = [];
   writes = [];
+  vaultKey = null;
   reply = () => STATUS;
-  mod = makeVoiceModule(async (req, opts) => { calls.push({ verb: req.verb, args: req.args, opts }); return reply(req); }, async (key, value) => { writes.push([key, value]); });
+  mod = makeVoiceModule(async (req, opts) => { calls.push({ verb: req.verb, args: req.args, opts }); return reply(req); }, async (key, value) => { writes.push([key, value]); },
+    { has: async () => vaultKey !== null, put: async (k) => { vaultKey = k; }, remove: async () => { const had = vaultKey !== null; vaultKey = null; return had; } });
 });
 afterEach(() => db.close());
 
@@ -49,16 +52,36 @@ describe("GET /api/voice", () => {
   test("answers the settings (defaults when none are saved) and the host status", async () => {
     const r = await get();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, status: STATUS });
+    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: STATUS });
     expect(VOICE_DEFAULTS.enabled).toBe(true);
     expect(calls.map((c) => c.verb)).toEqual(["voice.status"]);
   });
 
-  test("a stopped host and a host that does not know voice yet both give status null", async () => {
+  test("a stopped host says hostDown; a host that does not know voice yet says hostOld; both give status null", async () => {
     reply = () => { throw new HostDownError("down"); };
-    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, status: null, hostDown: true });
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: null, hostDown: true });
     reply = () => { throw new HostCallError('unknown verb "voice.status"', 400); };
-    expect((await get()).body.status).toBeNull();
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: null, hostOld: true });
+  });
+
+  test("the speech server key goes to the vault, is never returned, and an agent is refused", async () => {
+    const KEY = "k".repeat(20); // test-only
+    const r = await send("PUT", "/api/voice/key", { token: ` ${KEY} ` });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ saved: true });
+    expect(JSON.stringify(r.body)).not.toContain(KEY);
+    expect(vaultKey).toBe(KEY);
+    const view = await get();
+    expect(view.body.keySaved).toBe(true);
+    expect(JSON.stringify(view.body)).not.toContain(KEY);
+    const bad = await send("PUT", "/api/voice/key", { token: "has space in it 1234" });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).not.toContain("has space");
+    expect((await send("PUT", "/api/voice/key", { token: KEY + "z" }, { agent: true })).status).toBe(409);
+    expect(vaultKey).toBe(KEY);
+    expect((await send("DELETE", "/api/voice/key", undefined, { agent: true })).status).toBe(409);
+    expect((await send("DELETE", "/api/voice/key")).body).toEqual({ removed: true });
+    expect(vaultKey).toBeNull();
   });
 
   test("an agent gets 409, and a browser that is not on this computer is refused", async () => {

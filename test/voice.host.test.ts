@@ -312,6 +312,23 @@ describe("verbs", () => {
     expect((await h.host.handlers["voice.test"]({ where: "telegram" })).ok).toBe(true);
     expect(h.voiceNotes).toHaveLength(1);
   });
+  test("a failed voice.test returns the error and its kind, and Last problem shows it", async () => {
+    const h = rig();
+    h.status = 401;
+    const a = await h.host.handlers["voice.test"]({ where: "computer" });
+    expect(a).toMatchObject({ ok: false, kind: "auth" });
+    expect(a.error).toContain("speech server");
+    const s = await h.host.handlers["voice.status"]();
+    expect(s.lastError).toBe(a.error!);
+    expect(s.lastErrorKind).toBe("auth");
+  });
+  test("a refused voice.test (no key) records the reason as the last problem", async () => {
+    const h = rig();
+    h.token = null;
+    const a = await h.host.handlers["voice.test"]({ where: "computer" });
+    expect(a).toEqual({ ok: false, ms: 0, error: "No speech key is stored yet" });
+    expect((await h.host.handlers["voice.status"]()).lastError).toBe("No speech key is stored yet");
+  });
   test("voice.status reports the token as a flag, never the value, and voice.seen keeps updates as text", async () => {
     const h = rig();
     await h.host.handlers["voice.seen"]({});

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceRows } from "../src/web/components/voice.settings.tsx";
 import { inputDue, SEEN_EVERY_MS } from "../src/web/lib/use.voice.seen.ts";
 import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoiceEvent, resetVoiceBrowser, setBrowserVoice, soundBlocked, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
-import { agoText, statusLines, VOICE_TOKEN_CLI, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
+import { agoText, problemWords, statusLines, VOICE_DOWN_TEXT, VOICE_NEEDS_KEY_TEXT, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
 const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
@@ -17,31 +17,60 @@ const render = (view: Parameters<typeof VoiceRows>[0]["view"], disabled = false)
 describe("Manager voice settings", () => {
   test("shows status in plain words, every control and a collapsed Advanced fold", () => {
     const html = render({ settings, status });
-    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Advanced", "Speech server", "Model", "Language"]) expect(html).toContain(t);
+    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Replace", "Remove"]) expect(html).toContain(t);
     expect(html).toContain('<option value="M1">M1</option>');
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).not.toContain("voice.");
-    expect(html).not.toContain(VOICE_TOKEN_CLI);
+    expect(html).not.toContain(">Advanced<"); // one fold only: the page level one
+    expect(html).not.toContain("claude-manager");
   });
 
-  test("without a token one plain line gives the command, not starting with the program name", () => {
+  test("without a key the card asks for it with a masked field and shows no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
-    expect(html).toContain(VOICE_TOKEN_CLI);
-    expect(html).toContain("On, but it needs a speech token");
-    expect(html).toMatch(/<p[^>]*>Run <code[^>]*>claude-manager secret set tts-token<\/code> in a terminal/);
+    expect(html).toContain(VOICE_NEEDS_KEY_TEXT);
+    expect(html).toContain("On, but it needs the speech server key");
+    expect(html).toMatch(/<input[^>]*type="password"/);
+    expect(html).not.toContain("secret set");
+    expect(html).not.toContain("terminal");
   });
 
-  test("a host that does not answer shows the waiting text and a disabled Test voice", () => {
-    const html = render({ settings, status: null, hostDown: true });
-    expect(html).toContain(VOICE_WAITING_TEXT);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+  test("a saved key shows Key saved with Replace and Remove, and never the key", () => {
+    const html = render({ settings, status, keySaved: true });
+    expect(html).toContain("Key saved");
+    expect(html).not.toMatch(/type="password"/);
+    expect(html).not.toContain(VOICE_NEEDS_KEY_TEXT);
+  });
+
+  test("a stopped service says the voice is paused; an old host keeps the update text; both disable Test voice", () => {
+    const down = render({ settings, status: null, hostDown: true });
+    expect(down).toContain(VOICE_DOWN_TEXT.replace("'", "&#x27;")); // the markup escapes the apostrophe
+    expect(down).not.toContain(VOICE_WAITING_TEXT);
+    expect(down).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+    const old = render({ settings, status: null, hostOld: true });
+    expect(old).toContain(VOICE_WAITING_TEXT);
+    expect(old).not.toContain(VOICE_DOWN_TEXT);
+  });
+
+  test("speech failures read in plain words by kind", () => {
+    expect(problemWords("auth", "speech server: 401")).toBe("The speech server refused the key");
+    expect(problemWords("network", "x")).toBe("Can't reach the speech server");
+    expect(problemWords("timeout", "x")).toBe("Can't reach the speech server");
+    expect(problemWords(null, "No speech key is stored yet")).toBe("No speech key is stored yet");
+    expect(statusLines({ ...status, lastError: "speech server: 401", lastErrorKind: "auth" }, NOW).at(-1)).toEqual({ label: "Last problem", value: "The speech server refused the key", bad: true });
+  });
+
+  test("the switches are 44 px tap areas on phones, not 20 px checkboxes", () => {
+    const html = render({ settings, status });
+    expect(html).toMatch(/role="switch"[^>]*aria-label="Speak updates"[^>]*max-sm:size-11/);
+    expect(html).toMatch(/role="switch"[^>]*aria-label="Play voice in this browser"/);
+    expect(html).not.toContain('type="checkbox"');
   });
 
   test("a read-only page disables every control; a problem shows in words", () => {
     const html = render({ settings, status: { ...status, lastError: "The speech server refused the token" } }, true);
     expect(html).toContain("The speech server refused the token");
     // The only live control is this browser's own switch: it is saved in the browser, not on the server.
-    expect([...html.matchAll(/<(input|select)(?![^>]*disabled)[^>]*>/g)].map((m) => m[0])).toEqual(['<input type="checkbox" role="switch" class="size-5" checked=""/>']);
+    expect([...html.matchAll(/<(input|select|button)(?![^>]*disabled="")[^>]*>/g)].map((m) => m[0])).toEqual([expect.stringContaining('aria-label="Play voice in this browser"')]);
   });
 
   test("the status lines say off, text-only and never spoken", () => {
