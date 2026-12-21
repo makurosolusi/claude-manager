@@ -8,15 +8,19 @@ import { VOICE_API } from "./voice.client.ts";
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
 // with the page token (an <audio> src cannot send it) and played one at a time through one shared Audio element.
 
-export interface VoiceEvent { type: "voice"; id: string; text: string; at: number }
+/** `managerId`: whose reply this clip reads out (a newer host only). */
+export interface VoiceEvent { type: "voice"; id: string; text: string; at: number; managerId?: string }
 export const BROWSER_VOICE_KEY = "cm.voice.browser";
 export const PREF_EVENT = "cm-voice-browser-pref";
 export const BLOCKED_TEXT = "This browser blocked sound. Click anywhere on the page, then try Test voice.";
 const CLIP_ID = /^[\w-]{1,64}$/;
+export const isClipId = (id: string): boolean => CLIP_ID.test(id);
 export const TOAST_MS = 8000;
 
 let unlocked = false;
 let blocked = false;
+/** A conversation in this tab takes the clips it wants (true) before the toast and the shared player see them. */
+let claim: ((ev: VoiceEvent) => boolean) | null = null;
 const safe = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch { return otherwise; } }; // storage can be off in private modes
 
 /** The per-browser switch: on unless the owner turned it off here. */
@@ -32,11 +36,17 @@ export function noteInput(): boolean {
   return first;
 }
 export const audioUnlocked = (): boolean => unlocked;
-/** Sound is allowed here: the switch is on and the page has been clicked. */
-export const audioReady = (): boolean => unlocked && browserVoiceOn();
+/** Sound is allowed here: the page has been clicked and the switch is on (or a conversation is taking clips). */
+export const audioReady = (): boolean => unlocked && (browserVoiceOn() || claim !== null);
 export const soundBlocked = (): boolean => blocked;
 /** Test hook. */
-export function resetVoiceBrowser(): void { unlocked = false; blocked = false; }
+export function resetVoiceBrowser(): void { unlocked = false; blocked = false; claim = null; }
+
+/** Sets (or with null drops) the conversation's claim; tells the host at once, so spoken replies are routed to this tab. */
+export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
+  claim = fn;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
+}
 
 /** The minimal slice of an Audio element the player needs. */
 export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void> }
@@ -102,6 +112,7 @@ export function playClipHere(id: string): void {
 /** What to do with one live event: the toast when the tab is visible, the sound when the switch is on and the tab is visible or unlocked. */
 export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (id: string) => void; toast: (t: { id: string; text: string }) => void }): void {
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;
+  if (claim?.(ev)) return;
   if (d.visible) d.toast({ id: ev.id, text: ev.text });
   if (browserVoiceOn() && (d.visible || unlocked)) d.enqueue(ev.id);
 }

@@ -1,0 +1,1 @@
+**Conversation mic.** In a manager chat, click the wave button next to the mic and talk: your words are sent when you pause, the reply is read aloud in this tab, and it listens again until you click it, press Esc or say "stop". [Open Chats](#/workspace)
