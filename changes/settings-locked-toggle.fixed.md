@@ -1,0 +1,1 @@
+Plain on/off settings such as "Manager answers workers" can be changed again from your dashboard (also through your ssh tunnel), and a locked setting now says its real reason instead of "holds a path".

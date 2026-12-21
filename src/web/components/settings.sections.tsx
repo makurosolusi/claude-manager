@@ -15,7 +15,7 @@ import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
-import { AdvancedFold, GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
@@ -70,10 +70,9 @@ function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pi
       ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">Couldn't load settings. {error.message}<Button size="xs" variant="outline" onClick={reload}>Retry</Button></p>
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   }
-  const canChange = write && view.local;
   return shown.map((e) => {
     const row = view.settings.find((r) => r.key === e.configKey);
-    return row && <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} canChange={canChange} onSaved={reload} />;
+    return row && <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} write={write} onSaved={reload} />;
   });
 }
 
@@ -104,7 +103,7 @@ function General({ config, write }: SectionProps) {
         <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />
       </SettingGroup>
       <SettingGroup title="Privacy & data">
-        <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{REMOTE_NOTE}</span>}>
+        <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{READ_ONLY_NOTE}</span>}>
           <span className="flex items-center gap-2 text-sm text-muted-foreground">{privacy ? "On" : "Off"}<PrivacyToggle on={privacy === true} /></span>
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />

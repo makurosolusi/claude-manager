@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { UpdateLine } from "../src/web/components/settings.about.tsx";
-import { AdvancedFold, GenericSettingRow, REMOTE_NOTE } from "../src/web/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, LOCK_NOTES, READ_ONLY_NOTE } from "../src/web/components/settings.generic.tsx";
 import { SettingsNav } from "../src/web/components/settings.nav.tsx";
 import type { PageProps } from "../src/web/lib/page.props.ts";
 import { appliesNote, type ConfigRowView, draftOf, parseDraft } from "../src/web/lib/settings.client.ts";
@@ -14,8 +14,8 @@ const row = (over: Partial<ConfigRowView>): ConfigRowView => ({
   range: [1, 16], nullable: false, ownerOnly: false, ...over,
 });
 const entryOf = (id: string) => ENTRIES.find((e) => e.id === id)!;
-const render = (r: ConfigRowView, canChange = true) =>
-  renderToStaticMarkup(<GenericSettingRow entry={entryOf(r.key)} row={r} etag="e1" canChange={canChange} onSaved={() => {}} />);
+const render = (r: ConfigRowView, write = true) =>
+  renderToStaticMarkup(<GenericSettingRow entry={entryOf(r.key)} row={r} etag="e1" write={write} onSaved={() => {}} />);
 const ctx = { since: "", range: "7d", dataVersion: 0, params: new URLSearchParams() } as unknown as PageProps;
 
 describe("generic setting row", () => {
@@ -45,16 +45,30 @@ describe("generic setting row", () => {
     expect(html).toContain("<textarea");
     expect(html).toContain('placeholder="None"');
   });
-  test("a read-only or remote dashboard disables the control and says where to change it", () => {
+  test("a read-only dashboard disables the control and says so", () => {
     const html = render(row({ value: 6 }), false);
     expect(html).toContain('disabled=""');
-    expect(html).toContain(REMOTE_NOTE);
+    expect(html).toContain(READ_ONLY_NOTE);
     expect(html).not.toContain("Reset");
   });
-  test("a hidden value is never shown or editable", () => {
-    const html = render(row({ key: "allowedHosts", type: "list", value: null, default: null, hidden: true, range: undefined }));
+  test("a hidden value is never shown or editable, and says it holds a path", () => {
+    const html = render(row({ key: "allowedHosts", type: "list", value: null, default: null, hidden: true, lock: "path", range: undefined }));
     expect(html).toContain('disabled=""');
-    expect(html).toContain("Hidden on this device");
+    expect(html).toContain(LOCK_NOTES.path);
+  });
+  test("a plain switch with no lock is changeable and shows no note", () => {
+    const html = render(row({ key: "managerApprovals", type: "bool", value: false, default: false, range: undefined, ownerOnly: true }));
+    expect(html).not.toContain('disabled=""');
+    for (const note of [...Object.values(LOCK_NOTES), READ_ONLY_NOTE]) expect(html).not.toContain(note);
+  });
+  test("each lock shows its own note, not the path note", () => {
+    const toggle = { key: "managerApprovals", type: "bool", value: true, default: false, range: undefined, ownerOnly: true } as const;
+    for (const lock of ["privacy", "this-computer"] as const) {
+      const html = render(row({ ...toggle, lock }));
+      expect(html).toContain('disabled=""');
+      expect(html).toContain(LOCK_NOTES[lock]);
+      expect(html).not.toContain(LOCK_NOTES.path);
+    }
   });
 });
 

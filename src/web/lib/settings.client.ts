@@ -20,9 +20,12 @@ export interface ConfigRowView {
   range?: readonly [number, number];
   nullable: boolean;
   ownerOnly: boolean;
-  /** The value holds a path and the request is not from this computer: value and default are null. */
+  /** The value can hold a path or program and the request is not from this computer (or privacy mode is on): value and default are null. */
   hidden?: boolean;
+  /** Why this page cannot change the row; absent = changeable (src/server/config.api.ts). */
+  lock?: RowLock;
 }
+export type RowLock = "path" | "privacy" | "this-computer";
 export interface ConfigView { settings: ConfigRowView[]; etag: string; local: boolean }
 export interface UpdateView { current: string; latest: string | null; newer: boolean; url: string | null; error?: string }
 

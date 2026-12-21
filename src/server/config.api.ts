@@ -10,7 +10,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { isPrivacy, maskPaths } from "./privacy.state.ts";
-import { checkWrite } from "./write.guard.ts";
+import { checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // GET /api/config -> every setting of the table in src/control/config.settings.ts with its value (works read-only).
 // PUT /api/config { key, value } or { key, reset: true }, with If-Match: one plain key of config.json, from this computer only.
@@ -19,8 +19,14 @@ export const CONFIG_API_PATH = "/api/config";
 const FORBIDDEN = 403;
 const OWN_ENDPOINT_KEY = "claudePath";
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
+const TUNNEL_PAGE: Caller = { agent: false, id: null, by: "dashboard (tunnel)" };
 
-/** One setting as the page may show it. `hidden`: its value is a path or names a program (notifyCommand, terminalInput, owner-only keys) and the request is not from this computer, or privacy mode is on (value and default are then null). */
+/** Why a row cannot be changed from this page: its value holds a path or program ("path", value hidden), privacy mode hides it ("privacy"), or only the computer running claude-manager may change it ("this-computer"). Absent: changeable. */
+export type RowLock = "path" | "privacy" | "this-computer";
+/** Where a request comes from: this computer, the owner's ssh tunnel, or anything else (phone, LAN, proxy). */
+type Where = "local" | "tunnel" | "other";
+
+/** One setting as the page may show it. `hidden`: its value can hold a path or program and the request is not from this computer, or privacy mode is on (value and default are then null). */
 export interface ConfigRowView extends SettingRow {
   values?: readonly string[];
   range?: readonly [number, number];
@@ -30,6 +36,7 @@ export interface ConfigRowView extends SettingRow {
   /** Only the owner sets it, never an agent (the server refuses agent, MCP and CLAUDECODE callers). */
   ownerOnly: boolean;
   hidden: boolean;
+  lock?: RowLock;
 }
 export interface ConfigView { settings: ConfigRowView[]; etag: string; local: boolean }
 export interface ConfigPutResult extends ConfigView { change: ConfigChange }
@@ -47,41 +54,46 @@ export const holdsPath = (v: unknown): boolean =>
   typeof v === "string" ? /[/\\]/.test(v) && !NETWORK_URL.test(v) : Array.isArray(v) && v.some(holdsPath);
 const maskDeep = (v: unknown): unknown => (typeof v === "string" ? maskPaths(v) : Array.isArray(v) ? v.map(maskDeep) : v);
 
-// Keys that name a program or who may type into a terminal: only this computer sees them, and privacy mode hides them too.
-const SENSITIVE_KEYS: ReadonlySet<string> = new Set(["notifyCommand", "terminalInput"]);
-// Network addresses that hold no secret: every dashboard shows them, read-only away from this computer, even when the key
-// is owner-only (the owner must see which feedback server a remote uses). Other owner-only keys stay hidden there.
-const SHOWN_EVERYWHERE: ReadonlySet<string> = new Set(["feedbackUrl", "allowedOrigins"]);
+// Keys that name a program: their value is hidden away from this computer and in privacy mode, whatever it holds now.
+const PROGRAM_KEYS: ReadonlySet<string> = new Set(["notifyCommand", "claudePath", "telegram.screenshotDirs"]);
+// Keys only the computer running claude-manager changes: they pick a program, open the dashboard to the network or decide who types
+// into a terminal. The ssh tunnel is the owner's own, but not a reason to let it change these.
+const COMPUTER_ONLY: ReadonlySet<string> = new Set([...PROGRAM_KEYS, "dashboardHost", "dashboardPort", "allowedHosts", "allowedOrigins", "terminalInput", "feedbackUrl"]);
 
-function rowView(s: Setting, row: SettingRow, local: boolean): ConfigRowView {
-  const sensitive = SENSITIVE_KEYS.has(s.key) || (s.ownerOnly !== undefined && !SHOWN_EVERYWHERE.has(s.key));
-  const hidden = (!local && (sensitive || holdsPath(row.value) || holdsPath(row.default))) || (isPrivacy() && sensitive);
+const whereOf = (req: Request | undefined, url: URL, port?: number): Where =>
+  isLocal(req, url, port) ? "local" : req && isTunnelRequest(req) ? "tunnel" : "other";
+const mayChange = (where: Where, key: string): boolean => where === "local" || (where === "tunnel" && !COMPUTER_ONLY.has(key));
+
+function rowView(s: Setting, row: SettingRow, where: Where): ConfigRowView {
+  const holds = PROGRAM_KEYS.has(s.key) || holdsPath(row.value) || holdsPath(row.default);
+  const hidden = holds && (where !== "local" || isPrivacy());
+  const lock: RowLock | undefined = hidden ? (where !== "local" ? "path" : "privacy") : mayChange(where, s.key) ? undefined : "this-computer";
   const show = (v: unknown) => (hidden ? null : isPrivacy() ? maskDeep(v) : v);
   return {
     ...row, value: show(row.value), default: show(row.default),
     ...(s.values ? { values: s.values } : {}), ...(s.range ? { range: s.range } : {}),
-    nullable: s.nullable === true, op: s.op !== undefined, ownerOnly: s.ownerOnly !== undefined, hidden,
+    nullable: s.nullable === true, op: s.op !== undefined, ownerOnly: s.ownerOnly !== undefined, hidden, ...(lock ? { lock } : {}),
   };
 }
 
-async function view(local: boolean): Promise<ConfigView> {
+async function view(where: Where): Promise<ConfigView> {
   const [config, text, [{ settingRow }, { SETTINGS }]] = await Promise.all([loadConfig(), readText(configPath()), control()]);
-  return { settings: SETTINGS.map((s) => rowView(s, settingRow(s, config), local)), etag: configEtag(text), local };
+  return { settings: SETTINGS.map((s) => rowView(s, settingRow(s, config), where)), etag: configEtag(text), local: where === "local" };
 }
 
 const isWrite = (method: string, p: string) => method === "PUT" && trim(p) === CONFIG_API_PATH;
-const isLocalReq = (req: Request | undefined, url: URL, port?: number) => isLocal(req, url, port);
 
 export const configModule: ApiModule = {
   matches: (p) => trim(p) === CONFIG_API_PATH,
   isWrite,
-  read: (_db, url, req, _session, port) => view(isLocalReq(req, url, port)).then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, `GET ${CONFIG_API_PATH}`)),
+  read: (_db, url, req, _session, port) => view(whereOf(req, url, port)).then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, `GET ${CONFIG_API_PATH}`)),
   async write(req, db: Database, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
     if (!checked.ok) return checked.res;
     // checkWrite also admits a paired phone's origin; some of these settings pick a program or an address.
-    if (!isLocalReq(req, new URL(req.url), port)) return Response.json({ error: "Change settings on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
-    const caller = callerOfRequest(req) ?? OWNER_PAGE;
+    const where = whereOf(req, new URL(req.url), port);
+    if (where === "other") return Response.json({ error: "Change settings on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+    const caller = callerOfRequest(req) ?? (where === "tunnel" ? TUNNEL_PAGE : OWNER_PAGE);
     if (caller.agent) return fail(FORBIDDEN, "An agent may not change settings through the dashboard; use `claude-manager config set` so the change is audited");
     const body = checked.body as { key?: unknown; value?: unknown; reset?: unknown } | null;
     if (typeof body?.key !== "string") return fail(STATUS.badRequest, "body must be { key, value } or { key, reset: true }");
@@ -90,6 +102,7 @@ export const configModule: ApiModule = {
     if (!s) return fail(STATUS.notFound, `no setting "${body.key}"`);
     // Owner-only keys (logDetail) pass the checks above; claudePath has its own endpoint and section.
     if (s.op || s.key === OWN_ENDPOINT_KEY) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
+    if (!mayChange(where, s.key)) return Response.json({ error: `${s.key} is changed on the computer that runs claude-manager, not through a tunnel`, code: "local-only" }, { status: FORBIDDEN });
     const reset = body.reset === true;
     if (!reset && !("value" in body)) return fail(STATUS.badRequest, `${s.key}: send { value } or { reset: true }`);
     const ifMatch = req.headers.get("if-match");
@@ -97,7 +110,7 @@ export const configModule: ApiModule = {
     try {
       await assertEtag(ifMatch); // 412 before the value is looked at
       const change = await changeSetting(s.key, reset ? null : { value: body.value }, { db, caller, dryRun: false, expectedEtag: ifMatch });
-      return Response.json({ ...(await view(true)), change } satisfies ConfigPutResult, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ...(await view(where)), change } satisfies ConfigPutResult, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       return errorResponse(err, `PUT ${CONFIG_API_PATH} ${s.key}`);
     }

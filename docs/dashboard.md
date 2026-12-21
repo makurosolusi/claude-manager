@@ -165,7 +165,7 @@ The Settings page reads and writes `config.json` through two routes. Both need o
 }
 ```
 
-`type` is `bool`, `int`, `number`, `text` or `list`; `values` (a text setting's choices), `range` (`[min, max]`) and `nullable` (null = off or automatic) tell the page how to edit it. `applies` is `now`, `host restart`, `dashboard restart` or `next start`. `op: true` rows (budget, routing, tiers, archive empty sessions) are written by their own section's call, not by `PUT /api/config`. `ownerOnly: true` (`claudePath`) is set from the Claude Code section. `hidden: true` means the value holds a path and the request is not from this computer: `value` and `default` are then null. In privacy mode paths in values are shortened.
+`type` is `bool`, `int`, `number`, `text` or `list`; `values` (a text setting's choices), `range` (`[min, max]`) and `nullable` (null = off or automatic) tell the page how to edit it. `applies` is `now`, `host restart`, `dashboard restart` or `next start`. `op: true` rows (budget, routing, tiers, archive empty sessions) are written by their own section's call, not by `PUT /api/config`. `ownerOnly: true` (`claudePath`) is set from the Claude Code section. `hidden: true` means the value can hold a path or a program (`notifyCommand`, `claudePath`, `telegram.screenshotDirs`, or any value that looks like a path) and the request is not from this computer, or privacy mode is on: `value` and `default` are then null. Switches, numbers and choices are never hidden. `lock` says why a row cannot be changed here: `"path"` (hidden, change it on the computer), `"privacy"` (hidden by privacy mode), or `"this-computer"` (a program, the dashboard's network address or hosts, `terminalInput` or `feedbackUrl`; only the computer running claude-manager changes it). No `lock` means the row can be changed. A plain key can be changed from this computer and through your own ssh tunnel (recorded as "dashboard (tunnel)"); a paired phone, a LAN device or a proxy cannot change any.
 
 **`PUT /api/config`** takes `{ "key": "hostMaxManagers", "value": 6 }`, or `{ "key": "hostMaxManagers", "reset": true }` to go back to the default, with `If-Match: <etag>`. It answers the `GET` body plus `change`:
 
@@ -174,7 +174,7 @@ The Settings page reads and writes `config.json` through two routes. Both need o
   "change": { "ok": true, "key": "hostMaxManagers", "from": 4, "to": 6, "applies": "host restart", "changed": true } }
 ```
 
-Refusals: 403 for read-only, a forbidden origin, a bad token, a request not from this computer (`code: "local-only"`) or an agent session; 400 for a missing key, a missing `value`/`reset` or a value outside the allowed range; 404 for an unknown key; 409 for an `op` or `ownerOnly` key; 412 when `config.json` changed since the etag; 428 without `If-Match`. Nothing is written on a refusal.
+Refusals: 403 for read-only, a forbidden origin, a bad token, a request not from this computer or your ssh tunnel, a locked key through the tunnel (`code: "local-only"`), or an agent session; 400 for a missing key, a missing `value`/`reset` or a value outside the allowed range; 404 for an unknown key; 409 for an `op` or `ownerOnly` key; 412 when `config.json` changed since the etag; 428 without `If-Match`. Nothing is written on a refusal.
 
 **`GET /api/update`** (read-only, cached for an hour; `?fresh=1` asks again) is the About block's check for updates:
 

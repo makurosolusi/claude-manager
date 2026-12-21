@@ -6,13 +6,18 @@ import { BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
-import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type SettingChange } from "@/lib/settings.client.ts";
+import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type RowLock, type SettingChange } from "@/lib/settings.client.ts";
 import { exposureWarning } from "@/lib/settings.exposure.ts";
 import { valueLabel, visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
 
-export const REMOTE_NOTE = "Change this on the computer running claude-manager";
-const HIDDEN_NOTE = "Hidden on this device: it holds a path on the computer running claude-manager.";
+export const READ_ONLY_NOTE = "This dashboard was started read-only.";
+/** What the page says for each reason a row is locked (the server picks the reason: config.api.ts). */
+export const LOCK_NOTES: Record<RowLock, string> = {
+  path: "Holds a path or program on the computer running claude-manager; change it there.",
+  privacy: "Hidden while privacy mode is on.",
+  "this-computer": "Change this on the computer running claude-manager (it picks a program or opens the dashboard to the network).",
+};
 
 /** One entry of a section: label and help, its control, and the anchor `?focus=` scrolls to and highlights. `stack` puts wide content under the label. */
 export function SettingBlock({ entry, note, stack, children }: { entry: SettingEntry; note?: ReactNode; stack?: boolean; children: ReactNode }) {
@@ -53,21 +58,21 @@ interface Props {
   entry: SettingEntry;
   row: ConfigRowView;
   etag: string;
-  /** A writable dashboard opened on this computer. */
-  canChange: boolean;
+  /** The dashboard accepts writes (not started read-only); a row can still be locked (`row.lock`). */
+  write: boolean;
   /** Refetch GET /api/config (after a save, and on a 412). */
   onSaved: () => void;
 }
 
 /** A plain config.json key: switch, choice, number, text or list, with Reset and "Applies after …". Saves through PUT /api/config. */
-export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Props) {
+export function GenericSettingRow({ entry, row, etag, write, onSaved }: Props) {
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SaveFailure | null>(null);
   const [draft, setDraft] = useState(() => draftOf(row));
   const [invalid, setInvalid] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ change: SettingChange; text: string } | null>(null);
-  const locked = !canChange || row.hidden === true;
+  const locked = !write || row.lock !== undefined;
   const off = locked || busy;
 
   const save = async (change: SettingChange) => {
@@ -132,7 +137,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
     <>
       {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
       {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
-      {row.hidden ? <span className="text-xs text-fg-subtle">{HIDDEN_NOTE}</span> : !canChange && <span className="text-xs text-fg-subtle">{REMOTE_NOTE}</span>}
+      {(row.lock || !write) && <span className="text-xs text-fg-subtle">{row.lock ? LOCK_NOTES[row.lock] : READ_ONLY_NOTE}</span>}
       {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
       {failure && (
         <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">

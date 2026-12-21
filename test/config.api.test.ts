@@ -159,7 +159,8 @@ test("a GET from a remote peer with a forged Host is not local: values that name
   const req = fromPeer(new Request(`${BASE}/api/config`, { headers: { origin: BASE, host: `127.0.0.1:${PORT}` } }));
   const v = (await (await handleRequest(req, db, PORT, undefined, RW))!.json()) as ConfigView;
   expect(v.local).toBe(false);
-  for (const key of ["notifyCommand", "terminalInput", "logDetail", "claudePath"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null });
+  for (const key of ["notifyCommand", "claudePath"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null, lock: "path" });
+  for (const key of ["terminalInput", "logDetail", "managerApprovals"]) expect(row(v, key)).toMatchObject({ hidden: false, lock: "this-computer" });
   expect(row(v, "dashboardPort").value).toBe(6000);
 });
 
@@ -177,7 +178,8 @@ test("a remote dashboard sees the URL rows read-only, while a real path row stay
   expect(v.local).toBe(false); // the page draws every row read-only
   expect(row(v, "feedbackUrl")).toMatchObject({ hidden: false, value: url, default: expect.stringMatching(/^https:\/\//), ownerOnly: true });
   expect(row(v, "allowedOrigins")).toMatchObject({ hidden: false, value: ["https://proxy.example"] });
-  for (const key of ["claudePath", "notifyCommand", "logDetail"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null });
+  for (const key of ["claudePath", "notifyCommand"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null, lock: "path" });
+  expect(row(v, "logDetail")).toMatchObject({ hidden: false, lock: "this-computer" });
   const phone = await put({ key: "feedbackUrl", value: "http://127.0.0.1:10" }, { origin: PHONE });
   expect(phone.status).toBe(403); // and the server refuses a write from there
   expect(saved().feedbackUrl).toBe(url);
@@ -201,7 +203,59 @@ test("on this computer notifyCommand and terminalInput show, unless privacy mode
   seed({ notifyCommand: ["/usr/bin/notify"], terminalInput: "paired" });
   expect(row(await get(), "notifyCommand")).toMatchObject({ hidden: false, value: ["/usr/bin/notify"] });
   setPrivacy(true);
-  for (const key of ["notifyCommand", "terminalInput"]) expect(row(await get(), key)).toMatchObject({ hidden: true, value: null });
+  expect(row(await get(), "notifyCommand")).toMatchObject({ hidden: true, value: null, lock: "privacy" });
+  expect(row(await get(), "terminalInput")).toMatchObject({ hidden: false, value: "paired" }); // an enum holds no path
+});
+
+// The owner's ssh tunnel: loopback peer, Host localhost on the laptop's port, no proxy header.
+const TUNNEL_PORT = 5858; // test-only
+const tunnelHost = `localhost:${TUNNEL_PORT}`;
+const viaTunnel = (req: Request): Request => { checkAccess(req, "127.0.0.1", RW.access!, () => false); return req; };
+const tunnelGet = async () => (await (await handleRequest(viaTunnel(new Request(`http://${tunnelHost}/api/config`, { headers: { origin: `http://${tunnelHost}`, host: tunnelHost } })), db, PORT, undefined, RW))!.json()) as ConfigView;
+const tunnelPut = async (body: unknown) => {
+  const etag = (await get()).etag;
+  const req = new Request(`http://${tunnelHost}/api/config`, { method: "PUT", headers: { origin: `http://${tunnelHost}`, host: tunnelHost, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag }, body: JSON.stringify(body) });
+  return (await handleRequest(viaTunnel(req), db, PORT, undefined, RW))!;
+};
+
+test("a plain toggle is changeable from this computer, with no lock, also in privacy mode", async () => {
+  for (const privacy of [false, true]) {
+    setPrivacy(privacy);
+    expect(row(await get(), "managerApprovals")).toMatchObject({ hidden: false, ownerOnly: true });
+    expect(row(await get(), "managerApprovals")).not.toHaveProperty("lock");
+  }
+  setPrivacy(false);
+  expect((await put({ key: "managerApprovals", value: false })).status).toBe(200);
+  expect(saved().managerApprovals).toBe(false);
+});
+
+test("through the ssh tunnel a plain key is changeable and audited as the tunnel; program, path and network keys are locked", async () => {
+  const v = await tunnelGet();
+  expect(v.local).toBe(false);
+  expect(row(v, "managerApprovals")).not.toHaveProperty("lock");
+  expect(row(v, "logDetail")).not.toHaveProperty("lock");
+  for (const key of ["notifyCommand", "claudePath"]) expect(row(v, key)).toMatchObject({ hidden: true, lock: "path" });
+  for (const key of ["dashboardHost", "dashboardPort", "allowedHosts", "allowedOrigins", "terminalInput", "feedbackUrl"]) expect(row(v, key)).toMatchObject({ lock: "this-computer" });
+  const ok = await tunnelPut({ key: "managerApprovals", value: false });
+  expect(ok.status).toBe(200);
+  expect(saved().managerApprovals).toBe(false);
+  expect(((await ok.json()) as ConfigPutResult).change).toMatchObject({ key: "managerApprovals", to: false, changed: true });
+  expect((await tunnelPut({ key: "managerApprovals", value: true })).status).toBe(200);
+  for (const [key, value] of [["terminalInput", "paired"], ["dashboardHost", "0.0.0.0"], ["notifyCommand", ["sh"]], ["allowedHosts", ["x.example"]]] as const) {
+    const res = await tunnelPut({ key, value });
+    expect([key, res.status, ((await res.json()) as { code?: string }).code]).toEqual([key, 403, "local-only"]);
+  }
+  expect(saved()).not.toHaveProperty("dashboardHost");
+  expect(saved()).not.toHaveProperty("notifyCommand");
+});
+
+test("a tunnelled request with a proxy header, and an agent, are still refused", async () => {
+  const etag = (await get()).etag;
+  const headers = { origin: `http://${tunnelHost}`, host: tunnelHost, "x-forwarded-for": "203.0.113.9", "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag };
+  const proxied = new Request(`http://${tunnelHost}/api/config`, { method: "PUT", headers, body: JSON.stringify({ key: "managerApprovals", value: false }) });
+  expect((await handleRequest(viaTunnel(proxied), db, PORT, undefined, RW))!.status).toBe(403);
+  expect((await put({ key: "managerApprovals", value: false }, { actor: "manager:abc" })).status).toBe(403);
+  expect(existsSync(configPath())).toBe(false);
 });
 
 test("notifyCommand is set from this computer (200) and refused for an agent (403)", async () => {
