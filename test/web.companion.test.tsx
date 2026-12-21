@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, moodOf, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
+import { GLOW, glowEye, nextBlinkMs, ROBOT_CSS } from "../src/web/components/companion.robot.tsx";
 import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
@@ -94,6 +95,38 @@ describe("states", () => {
     expect(html).toContain('width="112"');
     expect(html).toContain("prefers-reduced-motion:reduce");
     expect(renderToStaticMarkup(<CompanionFace mood="idle" size={72} />)).not.toContain('data-hearing="true"');
+  });
+
+  test("the face is Central's robot: one glowing eye inside the status ring, static under reduced motion", () => {
+    const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={96} />);
+    expect(html).toContain('data-companion="robot"');
+    expect(html.match(/data-companion="eye"/g)?.length).toBe(1);
+    expect(html).toContain('data-companion="eye-glow"');
+    expect(html).toContain('class="cmp-ring"');
+    expect(html).not.toContain("<image"); // vector only
+    // Reduced motion stills the blink, breathing glow and scan; the speaking hook bails out before its frame loop.
+    expect(ROBOT_CSS).toMatch(/prefers-reduced-motion:reduce\)\{\.cmr-lid,\.cmr-glow,\.cmr-scan\{animation:none!important/);
+  });
+
+  test("speaking: the eye's glow follows the reply's loudness, and blinks come every 2-4 s", () => {
+    const attrs = new Map<string, string>();
+    const el = { setAttribute: (k: string, v: string) => void attrs.set(k, v) };
+    glowEye(el, 0);
+    expect(Number(attrs.get("r"))).toBe(GLOW.r);
+    expect(Number(attrs.get("opacity"))).toBeCloseTo(GLOW.opacity);
+    glowEye(el, 0.5);
+    const mid = Number(attrs.get("r"));
+    expect(mid).toBeGreaterThan(GLOW.r);
+    glowEye(el, 1);
+    expect(Number(attrs.get("r"))).toBe(GLOW.r + GLOW.rGain);
+    expect(Number(attrs.get("r"))).toBeGreaterThan(mid);
+    expect(Number(attrs.get("opacity"))).toBeCloseTo(1);
+    glowEye(el, 9);
+    expect(Number(attrs.get("r"))).toBe(GLOW.r + GLOW.rGain); // clamped
+    glowEye(el, Number.NaN);
+    expect(Number(attrs.get("r"))).toBe(GLOW.r);
+    expect(nextBlinkMs(0)).toBe(2000);
+    expect(nextBlinkMs(0.999)).toBeLessThan(4000);
   });
 
   test("the avatar's label says what the conversation does", () => {
