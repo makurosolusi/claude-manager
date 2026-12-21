@@ -5,6 +5,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { MicButton } from "@/components/mic.button.tsx";
+import { ConversationButton } from "@/components/conversation.button.tsx";
 import { appendTranscript } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
@@ -299,6 +300,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
             </Tooltip>
           )}
           <div className="ml-auto flex items-center gap-1">
+            {managerId && !blockedReason && <ConversationButton managerId={managerId} working={working} send={(t) => onSend(t, [], false, true)} />}
             <MicButton onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
             {working && canSend && onSendNow && (
               <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">

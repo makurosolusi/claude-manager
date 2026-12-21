@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
+import { MicButton } from "../src/web/components/mic.button.tsx";
 import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 
 test("format pick: webm/opus first, mp4 for Safari, empty when nothing is known", () => {
@@ -89,4 +93,16 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
   expect(needsKey(MIC_SAY.noKey, "no-key")).toBe(true);
   expect(needsKey(MIC_SAY.noKey)).toBe(true);
   resetListenCheck();
+});
+
+test("the conversation button starts off, says what it does, and leaves the plain mic usable", () => {
+  const html = renderToStaticMarkup(createElement("div", null,
+    createElement(ConversationButton, { managerId: "m-1", working: false, send: () => undefined }),
+    createElement(MicButton, { onText: () => undefined })));
+  expect(html).toContain('aria-label="Start conversation"');
+  expect(html).toContain('aria-pressed="false"');
+  expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones
+  expect(html).not.toContain('role="status"'); // no state label while off
+  expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
+  expect(CONVERSATION_TIP).toContain("until you stop (Esc)");
 });

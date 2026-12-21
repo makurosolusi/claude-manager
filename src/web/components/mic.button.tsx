@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { fmtClock, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib/mic.record.ts";
+import { useConversationOn } from "@/lib/conversation.loop.ts";
 
 const BTN = "inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11 max-sm:min-w-11";
 
@@ -10,6 +11,7 @@ export function MicButton({ onText }: { onText: (text: string) => void }) {
   const mic = useMic({ onText });
   const recording = mic.state === "recording";
   const busy = mic.state === "asking" || mic.state === "sending";
+  const talking = useConversationOn(); // a conversation holds the mic
 
   // Esc drops the clip; capture phase and preventDefault so the composer's Esc does not also stop the turn.
   useEffect(() => {
@@ -24,7 +26,7 @@ export function MicButton({ onText }: { onText: (text: string) => void }) {
   return (
     <span className="relative inline-flex">
       <Tooltip side="top" content={tip}>
-        <button type="button" aria-label={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy} onClick={mic.toggle}
+        <button type="button" aria-label={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || (talking && !recording)} onClick={mic.toggle}
           className={`${BTN} ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
           {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
             : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}

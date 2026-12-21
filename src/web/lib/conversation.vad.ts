@@ -1,0 +1,116 @@
+// Pure part of the conversation mic (docs/plans/conversation-mic-t756.md): the states, the timings, the words on screen, and the voice-activity
+// detector that decides when the owner's turn is over. RMS against an adaptive noise floor: no dependency, enough for one person at a desk.
+
+export type ConvState = "off" | "starting" | "listening" | "hearing" | "sending" | "thinking" | "speaking";
+
+export const CONV = {
+  /** How often the detector reads the mic level. */
+  TICK_MS: 50,
+  /** Sound this long counts as speech (a cough or a click is shorter). */
+  SPEECH_START_MS: 250,
+  /** Silence this long after speech ends the owner's turn. */
+  END_SILENCE_MS: 1500,
+  /** A turn with less speech than this is dropped, not sent. */
+  MIN_SPEECH_MS: 400,
+  /** No speech for this long: the recording starts over (keeps clips small). */
+  IDLE_RESTART_MS: 15_000,
+  /** No speech for this long: the conversation ends. */
+  IDLE_END_MS: 120_000,
+  /** One turn of the owner is cut here and sent. */
+  TURN_MAX_MS: 120_000,
+  /** A conversation ends after an hour. */
+  SESSION_MAX_MS: 3_600_000,
+  /** After the manager's turn ends with nothing spoken, the owner's turn starts after this. */
+  REPLY_WAIT_MS: 30_000,
+  /** The manager never started working within this: its turn counts as over. */
+  REPLY_START_MS: 20_000,
+  /** Pause after a reply played before the mic opens again (iOS switches audio routes late). */
+  POST_PLAY_MS: 300,
+  /** Lowest level that counts as speech, and how far above the room's noise speech must be. */
+  MIN_LEVEL: 0.015,
+  FLOOR_TIMES: 3,
+  /** Weight of one quiet frame in the running noise floor. */
+  FLOOR_WEIGHT: 0.05,
+} as const;
+
+export const CONV_SAY = {
+  stopped: "Conversation ended.",
+  words: "Conversation ended. Nothing was sent.",
+  quiet: "Conversation ended after 2 minutes of quiet.",
+  hidden: "Conversation ended because you left this tab.",
+  session: "Conversation ended after an hour. Start it again to keep talking.",
+  noSpeechKey: "Spoken replies need the speech key first.",
+  noReply: "The reply was not read out. Your turn.",
+  errors: "Conversation ended: what you said could not be written down twice in a row.",
+  notSent: "Conversation ended: your message could not be sent.",
+  unsupported: "This browser can't hold a spoken conversation here.",
+} as const;
+
+/** Root mean square of one frame of samples (-1..1). */
+export function rmsOf(buf: Float32Array): number {
+  if (buf.length === 0) return 0;
+  let sum = 0;
+  for (const v of buf) sum += v * v;
+  return Math.sqrt(sum / buf.length);
+}
+
+/** The level that counts as speech for a noise floor (null: nothing heard yet). */
+export const thresholdOf = (floor: number | null): number => Math.max(CONV.MIN_LEVEL, (floor ?? 0) * CONV.FLOOR_TIMES);
+
+export type VadResult = "quiet" | "speech" | "end" | "idle" | "max";
+export interface Vad {
+  /** One level reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after the closing silence,
+   *  "idle" when nothing was said for IDLE_RESTART_MS, "max" when the turn hits TURN_MAX_MS. */
+  feed(rms: number, t: number): VadResult;
+  /** Milliseconds of speech so far (first to last loud frame). */
+  heard(): number;
+  floor(): number | null;
+}
+
+/** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. */
+export function createVad(t0: number, floor: number | null = null): Vad {
+  let noise = floor;
+  let run: number | null = null; // start of the current loud stretch, before speech is confirmed
+  let started: number | null = null;
+  let lastLoud = t0;
+  return {
+    feed(rms, t) {
+      const loud = rms >= thresholdOf(noise);
+      if (!loud) noise = noise === null ? rms : noise * (1 - CONV.FLOOR_WEIGHT) + rms * CONV.FLOOR_WEIGHT;
+      if (started === null) {
+        if (!loud) run = null;
+        else {
+          run ??= t;
+          if (t - run >= CONV.SPEECH_START_MS) { started = run; lastLoud = t; return "speech"; }
+        }
+        return t - t0 >= CONV.IDLE_RESTART_MS ? "idle" : "quiet";
+      }
+      if (loud) lastLoud = t;
+      if (t - started >= CONV.TURN_MAX_MS) return "max";
+      return t - lastLoud >= CONV.END_SILENCE_MS ? "end" : "speech";
+    },
+    heard: () => (started === null ? 0 : lastLoud - started),
+    floor: () => noise,
+  };
+}
+
+const END_WORDS = ["stop", "selesai", "berhenti", "sudah", "udahan", "cukup", "pakai teks", "text only", "end conversation", "thats all"];
+const END_RE = new RegExp(`^(?:${END_WORDS.join("|")})(?: (?:dulu|ya|percakapan))*$`);
+
+/** True when the whole transcript is a word that ends the conversation ("stop", "selesai dulu", "That's all."); "stop the build" is not. */
+export function endWords(text: string): boolean {
+  const norm = text.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return END_RE.test(norm);
+}
+
+const LABELS: Record<ConvState, string> = {
+  off: "",
+  starting: "Starting…",
+  listening: "Listening…",
+  hearing: "Hearing you…",
+  sending: "Sending…",
+  thinking: "Waiting for the reply…",
+  speaking: "Speaking…",
+};
+/** The words shown for a state ("" when off). */
+export const labelOf = (s: ConvState): string => LABELS[s];
