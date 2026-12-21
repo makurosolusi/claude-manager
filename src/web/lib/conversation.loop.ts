@@ -1,6 +1,6 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { OPENROUTER_HREF, speechReady, type SpeechReady } from "@/lib/speech.client.ts";
-import { keepStream, MIC_SAY, micError, pickMime, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
+import { keepStream, MIC_SAY, micError, pickMime, previewSend, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, fetchClip, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { getReplies, putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, createVad, endWords, rmsOf, type ConvState, type Vad } from "@/lib/conversation.vad.ts";
@@ -8,7 +8,10 @@ import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { playClip } from "@/lib/conversation.play.ts";
 import { ClipQueue } from "@/lib/voice.queue.ts";
 import { liveFromSettings } from "@/lib/live.options.ts";
-import { finalWords, type Live } from "@/lib/live.transcript.ts";
+import { finalWords } from "@/lib/live.transcript.ts";
+import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
+import { startConvLive } from "@/lib/conversation.live.ts";
+import { playCue } from "@/lib/conversation.cue.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -56,7 +59,7 @@ export function createConversation(d: ConvDeps) {
   let turn = 0; // one per mic open or close: a late mic grant for an old turn is dropped
   let ctx: AudioContext | null = null;
   let mic: Mic | null = null;
-  let preview: Live | null = null; // the browser's live preview of this listening turn
+  let preview: LivePreview | null = null; // the live preview of this listening turn (browser, else the server once speech starts)
   let liveWords = ""; // its words when the mic closed
   let timer: ReturnType<typeof setInterval> | null = null;
   let wait: ReturnType<typeof setTimeout> | null = null;
@@ -77,8 +80,8 @@ export function createConversation(d: ConvDeps) {
     const mime = pickMime((t) => MediaRecorder.isTypeSupported(t));
     const rec = new MediaRecorder(m.stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-    rec.start();
+    rec.ondataavailable = (e) => { if (e.data.size > 0) { chunks.push(e.data); preview?.add(e.data); } };
+    rec.start(d.onLive ? LIVE_FALLBACK.sliceMs : undefined); // timeslices: a server preview can send what was recorded so far
     const recAt = Date.now();
     return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor) }) as Mic;
   }
@@ -104,12 +107,17 @@ export function createConversation(d: ConvDeps) {
     return done;
   }
 
-  async function listen(): Promise<void> {
+  /** Opens the mic for the owner's turn; `cue` (the turn really changed: start, or the reply is over) plays the tone first, not a retry. */
+  async function listen(cue = false): Promise<void> {
     if (!live() || !ctx) return;
     if (queue.pending()) return playNext();
     go("listening");
     quietSince = Date.now();
     const my = ++turn;
+    if (cue) {
+      await playCue(ctx); // "your turn", ended before the mic opens so it is neither recorded nor heard as speech
+      if (my !== turn || state !== "listening" || !ctx) return;
+    }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -126,7 +134,11 @@ export function createConversation(d: ConvDeps) {
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
     stream.getAudioTracks().forEach((t) => { t.onended = () => { if (my === turn) end(MIC_SAY.failed); }; });
     const l = d.onLive ? await liveFromSettings() : null;
-    if (l && my === turn) { preview = l; l.start((t) => d.onLive?.(t)); } // the mic may have closed meanwhile: then nothing starts
+    const m = mic;
+    if (!l || my !== turn || !m) return; // the mic may have closed meanwhile: then nothing starts
+    preview = startConvLive({ browser: l, chunks: m.chunks, type: m.rec.mimeType || "audio/webm", recAt: () => m.recAt, send: previewSend,
+      onText: (t) => d.onLive?.(t), onReason: (line) => d.onNote(line, null) });
+    if ((state as ConvState) === "hearing") preview.speech(); // speech began while the settings were read
   }
 
   async function finishTurn(): Promise<void> {
@@ -212,7 +224,7 @@ export function createConversation(d: ConvDeps) {
   function afterPlay(): void {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
     if (!queue.over(d.managerId) && d.working()) return think(true);
-    later(() => void listen(), CONV.POST_PLAY_MS);
+    later(() => void listen(true), CONV.POST_PLAY_MS);
   }
 
   function tick(): void {
@@ -222,19 +234,20 @@ export function createConversation(d: ConvDeps) {
       if (d.working()) { sawWorking = true; overAt = null; return; }
       if (!sawWorking && now - thinkAt < CONV.REPLY_START_MS) return;
       overAt ??= now;
-      if (now - overAt >= CONV.REPLY_WAIT_MS) { d.onNote(CONV_SAY.noReply, null); void listen(); }
+      if (now - overAt >= CONV.REPLY_WAIT_MS) { d.onNote(CONV_SAY.noReply, null); void listen(true); }
       return;
     }
     const m = mic;
     if (!m || (state !== "listening" && state !== "hearing")) return;
     m.analyser.getFloatTimeDomainData(m.buf);
     const r = m.vad.feed(rmsOf(m.buf), now);
-    if (r === "speech" && state === "listening") { go("hearing"); d.onNote(null, null); }
+    if (r === "speech" && state === "listening") { go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "end" || r === "max") void finishTurn();
     else if (r === "idle") {
       if (now - quietSince >= CONV.IDLE_END_MS) return end(CONV_SAY.quiet);
       m.rec.ondataavailable = null; // a fresh recording keeps the clip small
       m.rec.stop();
+      preview?.reset(); // a new file: its first chunk carries the header
       record(m);
     }
   }
@@ -305,7 +318,7 @@ export function createConversation(d: ConvDeps) {
       wasOn = replies?.web[d.managerId]?.on === true; // unknown counts as off, so the end turns replies back off
       claimClips(onClip);
       timer = setInterval(tick, CONV.TICK_MS);
-      void listen();
+      void listen(true);
     })();
   }
 

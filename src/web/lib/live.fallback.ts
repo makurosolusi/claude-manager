@@ -13,6 +13,8 @@ export const LIVE_FALLBACK = {
   max: 12,
   /** MediaRecorder timeslice: chunks arrive this often, so a preview has audio to send. */
   sliceMs: 1_000,
+  /** Conversation mode: the first preview is asked for this long after the owner starts speaking (never during the silence before). */
+  firstMs: 1_500,
 } as const;
 
 /** What the transcribe route answers (MicResult fits). */
@@ -27,6 +29,8 @@ export interface ServerPreview {
   /** Sends the audio so far unless stopped, a request is in flight, the cap is reached or nothing new was recorded. */
   tick(): Promise<void>;
   stop(): void;
+  /** Forgets the chunks (the recorder started a new file); the count of previews sent stays. */
+  reset(): void;
   readonly sent: number;
 }
 
@@ -63,6 +67,7 @@ export function createServerPreview({ send, onText, onFail, type, max = LIVE_FAL
       }
     },
     stop() { stopped = true; chunks.length = 0; },
+    reset() { chunks.length = 0; sentLen = 0; },
     get sent() { return sent; },
   };
 }
@@ -82,6 +87,10 @@ export interface LivePreview {
   add(chunk: Blob): void;
   /** Ends both paths; returns the words shown last. Safe to call twice. */
   stop(): string;
+  /** With `gated`: the owner started speaking, so the grace and the server previews may start now. */
+  speech(): void;
+  /** The recorder started a new file: the server preview forgets the old chunks. */
+  reset(): void;
   /** "browser", "server", or "none" (neither works; `onReason` said why). */
   readonly mode: "browser" | "server" | "none";
 }
@@ -91,14 +100,17 @@ export const liveReason = (why: string): string => `Live words are off for this 
 
 /** Starts the preview: `browser` (null = none) is tried first; `server` (null = no fallback) makes the server preview, which collects
  * chunks from the start and takes over when the browser fails or hears nothing for `graceMs`. `onText` gets the words so far;
- * `onReason` gets one line when neither path works. */
-export function startLivePreview({ browser, server, onText, onReason, graceMs = LIVE_FALLBACK.graceMs, everyMs = LIVE_FALLBACK.everyMs, timers = realTimers }: {
+ * `onReason` gets one line when neither path works. With `gated` (conversation mode) nothing goes to the server and the grace does not
+ * run until `speech()`, so silence before the owner speaks is never billed; the first server preview comes `firstMs` after it. */
+export function startLivePreview({ browser, server, onText, onReason, graceMs = LIVE_FALLBACK.graceMs, everyMs = LIVE_FALLBACK.everyMs, firstMs = LIVE_FALLBACK.firstMs, gated = false, timers = realTimers }: {
   browser: Live | null;
   server: ((cb: { onText: (text: string) => void; onFail: (reason: string) => void }) => ServerPreview) | null;
   onText: (text: string) => void;
   onReason: (line: string) => void;
   graceMs?: number;
   everyMs?: number;
+  firstMs?: number;
+  gated?: boolean;
   timers?: Timers;
 }): LivePreview {
   let mode: LivePreview["mode"] = "browser";
@@ -107,12 +119,15 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
   let done = false;
   let grace: unknown = null;
   let poll: unknown = null;
+  let kick: unknown = null; // gated: the wait before the first server preview
+  let spoke = !gated;
 
   const srv = server?.({
     onText: (t) => { if (done || mode !== "server") return; words = t; onText(t); },
     onFail: (why) => {
       if (done) return;
       if (poll !== null) { timers.clearInterval(poll as never); poll = null; }
+      if (kick !== null) { timers.clearTimeout(kick as never); kick = null; }
       mode = "none";
       onReason(liveReason(`the listening provider could not preview it (${why})`));
     },
@@ -124,8 +139,20 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
     browser?.stop();
     if (!srv) { mode = "none"; onReason(liveReason(why)); return; }
     mode = "server";
-    poll = timers.setInterval(() => { void srv.tick(); }, everyMs);
+    if (!gated) poll = timers.setInterval(() => { void srv.tick(); }, everyMs);
+    else if (spoke) serverAfter(0); // the browser gave up during speech: a preview now
   }
+
+  /** Gated: the first server preview after `ms`, then one every `everyMs`. */
+  function serverAfter(ms: number): void {
+    kick = timers.setTimeout(() => {
+      kick = null;
+      if (done || mode !== "server" || !srv) return;
+      void srv.tick();
+      poll = timers.setInterval(() => { void srv.tick(); }, everyMs);
+    }, ms);
+  }
+  const startGrace = () => { grace = timers.setTimeout(() => { grace = null; if (!heard) fallback("the browser heard no words"); }, graceMs); };
 
   if (!browser) fallback("this browser has no speech recognition");
   else {
@@ -135,16 +162,24 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
       words = t;
       onText(t);
     }, (why) => fallback(why));
-    if (mode === "browser") grace = timers.setTimeout(() => { grace = null; if (!heard) fallback("the browser heard no words"); }, graceMs);
+    if (mode === "browser" && spoke) startGrace();
   }
 
   return {
     add(chunk) { srv?.add(chunk); },
+    speech() {
+      if (done || spoke) return;
+      spoke = true;
+      if (mode === "browser") startGrace();
+      else if (mode === "server") serverAfter(firstMs);
+    },
+    reset() { srv?.reset(); },
     stop() {
       if (done) return words;
       done = true;
       if (grace !== null) timers.clearTimeout(grace as never);
       if (poll !== null) timers.clearInterval(poll as never);
+      if (kick !== null) timers.clearTimeout(kick as never);
       const b = browser?.stop() ?? "";
       srv?.stop();
       return mode === "browser" ? b || words : words;

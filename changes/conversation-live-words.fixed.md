@@ -1,0 +1,1 @@
+**Conversation mode shows your words while you speak in any browser.** Where the browser's own speech recognition is missing or fails, a short preview from your listening provider fills the chat box every few seconds while you talk (never during silence), and a soft tone tells you when it is your turn to speak. [Open Voice settings](#/settings/voice)
