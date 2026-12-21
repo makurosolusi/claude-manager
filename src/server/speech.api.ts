@@ -4,8 +4,8 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
-import { canDo, isProviderId, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { canDo, isProviderId, NO_KEY, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { customOpen, speechSettings } from "../speech/speech.config.ts";
 import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
@@ -13,6 +13,7 @@ import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
+import { listenModelOf } from "../telegram/telegram.listen.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -77,10 +78,27 @@ const writeSetting = async (key: string, value: unknown, db: Database) => {
   const { changeSetting } = await import("../control/config.change.ts"); // lazy, same import cycle as voice.api.ts
   await changeSetting(key, { value }, { db, caller: OWNER_PAGE, dryRun: false });
 };
-const DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSetting, rows: () => readUsage(0), usage: (row) => appendUsage(row), health: new SpeechHealth() };
+export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSetting, rows: () => readUsage(0), usage: (row) => appendUsage(row), health: new SpeechHealth() };
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
+
+/** The saved keys of `ids`; Custom with speech.customOpen and no key reads NO_KEY (called with no Authorization header). */
+export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderId[], c?: Config): Promise<Map<SpeechProviderId, string | null>> {
+  const open = c ? customOpen(c) : false;
+  return new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
+}
+
+/** GET /api/speech's answer: the view, with a key the save check found refused reading Refused. */
+export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
+  const [c, saved, rows] = await Promise.all([d.config(), speechKeys(d, SPEECH_PROVIDER_IDS), d.rows()]);
+  const print = (id: SpeechProviderId) => (saved.get(id) ? keyPrint(saved.get(id)!) : null);
+  const v = speechView(c, print, rows);
+  // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
+  const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
+  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
+  return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
+}
 
 type Route = "PUT key" | "DELETE key" | "PUT order" | "PUT auto" | "POST check" | "POST transcribe";
 function routeOf(method: string, path: string): Route | undefined {
@@ -95,18 +113,8 @@ function routeOf(method: string, path: string): Route | undefined {
 
 /** The module, with the vault, config, ledger and provider addresses injectable for tests. */
 export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
-  const d: SpeechApiDeps = { ...DEFAULT_DEPS, ...over };
-  const keys = async (ids: readonly SpeechProviderId[]) => new Map(await Promise.all(ids.map(async (id) => [id, await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)] as const)));
-
-  async function view(): Promise<Response> {
-    const [c, saved, rows] = await Promise.all([d.config(), keys(SPEECH_PROVIDER_IDS), d.rows()]);
-    const print = (id: SpeechProviderId) => (saved.get(id) ? keyPrint(saved.get(id)!) : null);
-    const v = speechView(c, print, rows);
-    // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
-    const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
-    const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
-    return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
-  }
+  const d: SpeechApiDeps = { ...SPEECH_DEFAULT_DEPS, ...over };
+  const view = () => speechViewResponse(d);
 
   /** Does the provider take the key? null when it has no check (the save check of the owner's own speech server). */
   async function check(id: SpeechProviderId, key: string, c: Config, path = SPEECH_PROVIDERS[id].keyCheckPath, saving = true): Promise<{ works: boolean | null; why?: string }> {
@@ -153,7 +161,8 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   /** Checks every provider with a saved key, in parallel; no usage rows. A refused key is marked in health, as a save does. */
   async function checkAll(): Promise<CheckResult[]> {
-    const [c, saved] = await Promise.all([d.config(), keys(SPEECH_PROVIDER_IDS)]);
+    const c = await d.config();
+    const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c);
     const keyed = SPEECH_PROVIDER_IDS.filter((id) => saved.get(id));
     return Promise.all(keyed.map(async (id): Promise<CheckResult> => {
       const key = saved.get(id)!;
@@ -169,10 +178,11 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
     const c = await d.config();
     const order = speechSettings(c).listen;
-    const saved = await keys(order);
+    const saved = await speechKeys(d, order, c);
+    const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
-      order, key: (id) => saved.get(id) ?? null, lang: listenLang(managersSettings(c).settings.ownerLanguage), health: d.health,
-      base: d.base, fetch: d.fetch, usage: d.usage,
+      order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: d.base, fetch: d.fetch, usage: d.usage,
+      model: (id, key) => listenModelOf(c, id, lang, key, { base: d.base, fetch: d.fetch }),
     });
     if (!("why" in r)) return Response.json(r);
     const keyed = order.filter((id) => saved.get(id));

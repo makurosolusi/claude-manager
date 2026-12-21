@@ -9,6 +9,7 @@ import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
 import { speechSettings } from "../speech/speech.config.ts";
 import { anySpeakKey } from "../speech/speech.speak.ts";
 import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
+import { audioType } from "../voice/voice.tts.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
@@ -25,7 +26,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
 //   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
-//   GET  /api/voice/clip/:id  -> audio/mpeg | 404                       (a spoken update the host announced; no-store)
+//   GET  /api/voice/clip/:id  -> audio (mpeg|wav) | 404                      (a spoken update the host announced; no-store)
 
 export const VOICE_PATH = "/api/voice";
 const SETTINGS_PATH = "/api/voice/settings";
@@ -161,7 +162,8 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     try {
       const b64 = await verb("voice.clip", { id });
       if (typeof b64 !== "string" || b64 === "") return fail(STATUS.notFound, "That clip is gone");
-      return new Response(Buffer.from(b64, "base64"), { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
+      const audio = Buffer.from(b64, "base64");
+      return new Response(audio, { headers: { "Content-Type": audioType(audio), "Cache-Control": "no-store" } });
     } catch (err) {
       if (err instanceof HostDownError || unknownVerb(err)) return fail(STATUS.notFound, VOICE_WAITING);
       return hostFailure(err, `GET ${VOICE_PATH}/clip`);

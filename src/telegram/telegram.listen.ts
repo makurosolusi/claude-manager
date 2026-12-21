@@ -1,11 +1,13 @@
-import { loadConfigSync } from "../config/config.store.ts";
+import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { NO_KEY, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { customOpen, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { AUDIO_MAX_BYTES, AUDIO_MAX_SECONDS, transcribe } from "../speech/speech.listen.ts";
-import type { Heard, HeardFail, SpeechProviderId } from "../speech/speech.types.ts";
+import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
+import { pickFor } from "../speech/speech.pick.ts";
+import type { Heard, HeardFail, ModelPrice, SpeechProviderId } from "../speech/speech.types.ts";
 import { appendUsage } from "../speech/speech.usage.ts";
 import { plainLang } from "../voice/voice.plain.ts";
 import { listenLang } from "./telegram.lang.ts";
@@ -62,16 +64,29 @@ export async function listenVoice(m: TgMessage, d: ListenVoiceDeps): Promise<Lis
  */
 export const voiceOnWords = (transcript: string): string => (plainLang(transcript) === "id" ? "saya mau mode suara" : "voice mode");
 
+/**
+ * The model and price provider `id` listens with: the owner's choice or the recommended one from its live list
+ * (speech.pick.ts `pickFor`), the catalog's when the list can't be read or is empty; null skips the provider.
+ */
+export async function listenModelOf(c: Config, id: SpeechProviderId, lang: string, key: string, o: Pick<ModelsDeps, "base" | "fetch" | "log"> = {}): Promise<{ model: string; price: ModelPrice | null } | null> {
+  const { models, list } = await providerModels(id, "listen", { config: c, key: () => key, ...o });
+  const p = pickFor(c, id, "listen", lang, list.state === "failed" || list.state === "no-address" || !models.length ? null : models);
+  return p ? { model: p.model, price: p.price } : null;
+}
+
 /** The host's transcriber: speech.listen order and keys read fresh per note, one health record for the process, usage appended. */
 export function hostTranscriber(log: (line: string) => void): Transcribe {
   const health = new SpeechHealth();
   return async (audio, mime, hint) => {
     const c = loadConfigSync();
     const order = speechSettings(c).listen;
-    const keys = new Map<SpeechProviderId, string | null>(await Promise.all(order.map(async (id) => [id, await readVaultValue(SPEECH_PROVIDERS[id].keyName)] as const)));
+    const open = customOpen(c);
+    const keys = new Map<SpeechProviderId, string | null>(await Promise.all(order.map(async (id) => [id, (await readVaultValue(SPEECH_PROVIDERS[id].keyName)) || (id === "server" && open ? NO_KEY : null)] as const)));
+    const lang = listenLang(managersSettings(c).settings.ownerLanguage);
+    const say = (line: string) => log(`telegram: ${line}`);
     return transcribe(audio, mime, hint, {
-      order, key: (id) => keys.get(id) ?? null, lang: listenLang(managersSettings(c).settings.ownerLanguage), health,
-      usage: (row) => appendUsage(row), log: (line) => log(`telegram: ${line}`),
+      order, key: (id) => keys.get(id) ?? null, lang, health, usage: (row) => appendUsage(row), log: say,
+      model: (id, key) => listenModelOf(c, id, lang, key, { log: say }),
     });
   };
 }

@@ -7,7 +7,8 @@ import type { hostSubscribe } from "../src/host/host.client.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
-import { startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
+import { speakPickOf, startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
+import type { Config } from "../src/config/config.store.ts";
 import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -36,6 +37,14 @@ function rig(over: Partial<StartVoiceFor> = {}) {
 }
 
 describe("startVoiceFor", () => {
+  test("the speakers get a model and voice pick (T-779); an explicit choice is trusted when the list can't be read", async () => {
+    expect(typeof rig().r.deps?.speech?.pick).toBe("function");
+    const c = { speech: { models: { speak: { groq: "canopylabs/orpheus-v1-english" } }, voices: { groq: "troy" } } } as unknown as Config;
+    const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+    expect(await speakPickOf(c, "groq", "en", "k".repeat(24), undefined, { fetch: down, base: { groq: "http://127.0.0.1:9" } })).toEqual({ model: "canopylabs/orpheus-v1-english", voice: "troy", price: null });
+    expect(await speakPickOf({} as Config, "openrouter", "id", "k".repeat(24), undefined, { fetch: down, base: { openrouter: "http://127.0.0.1:9" } })).toBeNull();
+  });
+
   test("starts the engine on a normal machine", () => {
     const { r, host } = rig();
     expect(host).toBe(fakeHost);

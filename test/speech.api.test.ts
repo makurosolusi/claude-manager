@@ -169,8 +169,8 @@ describe("order", () => {
     expect((await json("PUT", "/api/speech/auto", { auto: "yes" })).status).toBe(400);
   });
 
-  test("refuses a wrong role, an unknown or duplicate id, an empty list and a provider that can't do the role", async () => {
-    for (const body of [{ role: "sing", ids: ["groq"] }, { role: "listen", ids: ["x"] }, { role: "listen", ids: ["groq", "groq"] }, { role: "listen", ids: [] }, { role: "listen", ids: ["server"] }, { role: "speak", ids: ["groq"] }]) {
+  test("refuses a wrong role, an unknown or duplicate id and an empty list (every provider can now do both roles)", async () => {
+    for (const body of [{ role: "sing", ids: ["groq"] }, { role: "listen", ids: ["x"] }, { role: "listen", ids: ["groq", "groq"] }, { role: "listen", ids: [] }]) {
       expect((await json("PUT", "/api/speech/order", body)).status).toBe(400);
     }
     expect(cfg.speech).toBeUndefined();
@@ -208,7 +208,7 @@ describe("POST /api/speech/check", () => {
   test("a speech server that does not answer: works null with a plain reason", async () => {
     vault.set("tts-token", GROQ_KEY);
     cfg = { voice: { baseUrl: "http://127.0.0.1:1" } } as Config; // nothing listens on port 1
-    expect((await runCheck()).body.results).toEqual([{ id: "server", works: null, ms: null, why: "Speech server is not answering." }]);
+    expect((await runCheck()).body.results).toEqual([{ id: "server", works: null, ms: null, why: "Custom is not answering." }]);
   });
 
   test("an agent gets 409 and another machine 403, before any provider is asked", async () => {
