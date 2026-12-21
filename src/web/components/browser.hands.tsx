@@ -1,0 +1,112 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { BrowserCursor } from "../../browser/browser.types.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine, postGate, postPoint, type CursorSpot } from "@/lib/browser.hands.ts";
+import { scalePoint } from "@/lib/browser.view.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
+
+// T-857: the manager cursor drawn over the live view (the same arrow and name chip as the dashboard drive cursor,
+// drive.layer.tsx), the owner's pointing (Alt-click or the Point toggle) and the Yes/No for a held action.
+
+/** The arrow, its name chip and a ring around the element, at a spot already mapped to the overlay. */
+export function ManagerCursorView({ spot, label, by }: { spot: CursorSpot; label: string; by: string }) {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="absolute rounded-sm outline-2 outline-solid outline-tone-info-fg/70"
+        style={{ left: Math.round(spot.ring.left), top: Math.round(spot.ring.top), width: Math.round(spot.ring.width), height: Math.round(spot.ring.height) }} />
+      <div data-testid="manager-cursor" className="absolute left-0 top-0 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out"
+        style={{ transform: `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)` }}>
+        <svg width="18" height="18" viewBox="0 0 18 18" className="text-tone-info-fg drop-shadow"><path d="M1 1l6 15 2-6 6-2z" fill="currentColor" stroke="white" strokeWidth="1" /></svg>
+        <span className={`ml-3 inline-block max-w-56 truncate rounded-full border px-2 py-0.5 text-xs font-medium ${SELECTED}`}>{label ? `${by}: ${label}` : by}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Draws the cursor of the agent's last action while it is fresh; follows the canvas when the view resizes. */
+export function CursorLayer({ cursor, by, wrap, canvas, size }: { cursor: BrowserCursor | null | undefined; by: string; wrap: RefObject<HTMLElement | null>; canvas: RefObject<HTMLCanvasElement | null>; size: { w: number; h: number } | null }) {
+  const [spot, setSpot] = useState<CursorSpot | null>(null);
+  const [, setTick] = useState(0);
+  useLayoutEffect(() => {
+    const place = () => {
+      const w = wrap.current;
+      const c = canvas.current;
+      setSpot(cursor && w && c ? cursorSpot(cursor, size, c.getBoundingClientRect(), w.getBoundingClientRect()) : null);
+    };
+    place();
+    addEventListener("resize", place);
+    return () => removeEventListener("resize", place);
+  }, [cursor, size, wrap, canvas]);
+  // Hide it once it is stale, without waiting for the next session push.
+  useEffect(() => {
+    if (!cursor) return;
+    const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, cursor.at + CURSOR_SHOW_MS - Date.now()) + 1);
+    return () => clearTimeout(t);
+  }, [cursor]);
+  if (!spot || !cursor || !cursorFresh(cursor, Date.now())) return null;
+  return <ManagerCursorView spot={spot} label={cursor.label} by={by} />;
+}
+
+/**
+ * While `on`, an Alt-click (or any click while `pointing`) on the canvas is a pointing, not a click: caught on `wrap` in the
+ * capture phase so the page input on the canvas never sees it, mapped to a page point and handed to `onPoint`.
+ */
+export function usePointClicks(o: { on: boolean; pointing: boolean; wrap: RefObject<HTMLElement | null>; canvas: RefObject<HTMLCanvasElement | null>; size: { w: number; h: number } | null; onPoint: (p: { x: number; y: number }) => void }): void {
+  const latest = useRef(o);
+  latest.current = o;
+  useEffect(() => {
+    const w = o.wrap.current;
+    if (!o.on || !w) return;
+    const swallow = (e: PointerEvent) => {
+      const { pointing, canvas, size, onPoint } = latest.current;
+      const c = canvas.current;
+      if (!c || e.target !== c || !size || !isPointClick(pointing, e)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.type === "pointerdown") onPoint(scalePoint({ x: e.clientX, y: e.clientY }, c.getBoundingClientRect(), size));
+    };
+    w.addEventListener("pointerdown", swallow, true);
+    w.addEventListener("pointerup", swallow, true);
+    return () => {
+      w.removeEventListener("pointerdown", swallow, true);
+      w.removeEventListener("pointerup", swallow, true);
+    };
+  }, [o.on, o.wrap]);
+}
+
+/** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. */
+export function useHands(id: string) {
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const point = (p: { x: number; y: number }) => {
+    setNote("Looking at what you pointed at…");
+    postPoint(id, p.x, p.y).then(
+      (r) => setNote(pointedLine(r.pointed.text)),
+      (err: Error) => setNote(`Could not tell what is there: ${err.message}`),
+    );
+  };
+  const answer = (allow: boolean) => {
+    setBusy(true);
+    setGateError(null);
+    postGate(id, allow).then(
+      () => setBusy(false),
+      (err: Error) => (setBusy(false), setGateError(err.message)),
+    );
+  };
+  return { note, point, busy, gateError, answer };
+}
+
+/** "Boleh saya klik <name>?" with Yes and No, over the live view. */
+export function GatePromptView({ name, busy, error, onAnswer }: { name: string; busy: boolean; error: string | null; onAnswer: (allow: boolean) => void }) {
+  return (
+    <div role="alertdialog" aria-label="The manager asks before this step" className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[90%] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+      <p className="font-medium">{gateQuestion(name)}</p>
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={busy} onClick={() => onAnswer(true)}>Yes</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false)}>No</Button>
+      </div>
+    </div>
+  );
+}

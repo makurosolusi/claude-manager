@@ -1,0 +1,1 @@
+**Watch and steer your manager in the live browser.** In the Browser page's live view you now see the manager's cursor on what it clicks, hear one short line per step when voice replies are on, Alt-click (or use Point) to show it "this one", and answer Yes or No before it clicks log in, pay, send, submit, publish, delete or confirm. [Open Browser](#/browser)

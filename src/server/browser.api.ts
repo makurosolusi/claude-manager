@@ -16,6 +16,8 @@ import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
 import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { RECORD_RE, recordRoute } from "./browser.record.api.ts";
+import { GATE_RE, gateRoute, handsView } from "./browser.gate.ts";
+import { POINT_RE, pointRoute } from "./browser.point.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { isPrivacy, maskPaths } from "./privacy.state.ts";
@@ -32,6 +34,8 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
 //   POST   /api/browser/sessions/:id/navigate -> { session } (owner only; { url }: the page the owner holds goes to another http(s) page, browser.navigate.api.ts)
 //   POST   /api/browser/sessions/:id/record -> { path, bytes, seconds, summary } (owner only; { seconds? }: a screen recording saved in the shots folder, browser.record.api.ts)
+//   POST   /api/browser/sessions/:id/point -> { pointed } (owner only; { x, y }: the element under that page point, told to the agent next, browser.point.ts)
+//   POST   /api/browser/sessions/:id/gate -> { gate } (owner only; { allow }: Yes or No to an action the agent's command held, browser.gate.ts)
 //   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
 //                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
@@ -84,6 +88,7 @@ export function sessionView(s: StoredSession, handBackAt: number | null = null, 
     startedBy: s.startedBy ?? "agent", attached: s.attached ? { callerId: null, agent: s.attached.agent } : null, login: !!s.login,
     chat: pushed ? (s.owner.callerId ?? s.attached?.callerId ?? null) : null,
     signals: pushed?.signals ?? null, anomalies: pushed?.anomalies ?? [],
+    ...handsView(s),
   };
 }
 
@@ -91,7 +96,7 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
@@ -147,6 +152,10 @@ export const browserModule: ApiModule = {
     if (!checked.ok) return checked.res;
     try {
       if (upload) return await uploadRoute(path, req.headers.get("content-type") ?? "", checked.body as Uint8Array);
+      const pointAt = POINT_RE.exec(path)?.[1];
+      if (pointAt !== undefined) return await pointRoute(decodeURIComponent(pointAt), checked.body, browserApiDeps.deps());
+      const gated = GATE_RE.exec(path)?.[1];
+      if (gated !== undefined) return gateRoute(decodeURIComponent(gated), checked.body, browserApiDeps.deps().now());
       const recording = RECORD_RE.exec(path)?.[1];
       if (recording !== undefined) return await recordRoute(decodeURIComponent(recording), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps());
       const nav = NAVIGATE_RE.exec(path)?.[1];

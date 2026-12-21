@@ -1,5 +1,6 @@
 import type { Caller } from "../control/control.caller.ts";
 import { CliError } from "../cli.error.ts";
+import { beforeAction, claimPointed, type BeforeAction } from "./browser.act.ts";
 import { auditBrowser, errorCode, stepArg } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
 import type { LedgerResult, LedgerStep } from "./browser.ledger.ts";
@@ -68,8 +69,16 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   }
   try {
     const handBackMs = claimHandBack(id);
-    const note = handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`;
+    const pointed = claimPointed(id, deps.now());
+    const note = (handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`) + (pointed ? `${pointed}\n` : "");
     const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
+    // Cursor, yes-gate and narration for a verb on one element (browser.act.ts); held or refused actions stop here.
+    // Typing a secret makes no extra call: its path stays exactly the audited one (browser.secret.ts).
+    const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), deps);
+    if (act.stop) {
+      audit("deny", act.stop.note);
+      return { code: act.stop.code, out: maskRemembered(rec.secrets, note), err: act.stop.err };
+    }
     const argv = withObserve(parsed.rest, verb, parsed.verbAt);
     const observe = argv !== parsed.rest;
     let r: ExecResult;
@@ -102,6 +111,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     audit("allow", failed ? failed.code : secret === undefined ? undefined : SECRET_NOTE, failed ? "error" : "ok", thumb, { ms: deps.now() - stamp, change: kind ?? undefined, ...signals, to: url ?? undefined, timeoutMs: failed?.ms });
     const shown = (text: string) => maskRemembered(done?.secrets, text);
     const err = r.code === 0 ? r.err : withNext(r.err.trim() || `${verb || "the command"} failed (exit ${r.code})`, r.out);
+    await act.spoken;
     return { code: r.code, out: shown(note + r.out), err: shown(err), title: state?.title ?? undefined };
   } finally {
     if (!readOnly) updateSession(id, (s) => void (s.acting === stamp && (s.acting = null)));
