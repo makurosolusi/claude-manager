@@ -19,16 +19,16 @@ const search = (db: never, cwd: string, q: string, dir?: string) => {
 const project = (name?: string) => makeProject(realpathSync(ctx.home), name);
 
 describe("files search route", () => {
-  test("finds a file in an unopened nested folder, case-insensitively, folders too", () => {
+  test("finds a file in an unopened nested folder, case-insensitively, folders too", async () => {
     const { cwd } = project();
     touch(cwd, "uploads/2026/Report-Final.pdf");
     touch(cwd, "src/a.ts");
-    const out = searchFiles(cwd, "report");
+    const out = await searchFiles(cwd, "report");
     expect(out.results).toEqual([{ path: "uploads/2026/Report-Final.pdf", kind: "file" }]);
-    expect(searchFiles(cwd, "uploads").results).toEqual([{ path: "uploads", kind: "dir" }, { path: "uploads/2026", kind: "dir" }, { path: "uploads/2026/Report-Final.pdf", kind: "file" }]);
+    expect((await searchFiles(cwd, "uploads")).results).toEqual([{ path: "uploads", kind: "dir" }, { path: "uploads/2026", kind: "dir" }, { path: "uploads/2026/Report-Final.pdf", kind: "file" }]);
   });
 
-  test("never lists .git, node_modules, build output or names from .gitignore", () => {
+  test("never lists .git, node_modules, build output or names from .gitignore", async () => {
     const { cwd } = project();
     touch(cwd, ".git/needle.txt");
     touch(cwd, "node_modules/pkg/needle.js");
@@ -36,25 +36,25 @@ describe("files search route", () => {
     touch(cwd, "cache/needle.js");
     touch(cwd, "ok/needle.md");
     writeFileSync(join(cwd, ".gitignore"), "cache/\n# c\n");
-    expect(searchFiles(cwd, "needle").results.map((r) => r.path)).toEqual(["ok/needle.md"]);
+    expect((await searchFiles(cwd, "needle")).results.map((r) => r.path)).toEqual(["ok/needle.md"]);
   });
 
-  test("stops at the result cap and says so; the entry budget caps the walk too", () => {
+  test("stops at the result cap and says so; the entry budget caps the walk too", async () => {
     const { cwd } = project();
     for (let i = 0; i < 12; i++) touch(cwd, `d/hit${i}.txt`);
-    const out = searchFiles(cwd, "hit", "", { results: 5, entries: 1000, ms: 5000 });
+    const out = await searchFiles(cwd, "hit", "", { results: 5, entries: 1000, ms: 5000 });
     expect(out.results).toHaveLength(5);
     expect(out.capped).toBe(true);
-    expect(searchFiles(cwd, "hit", "", { results: 100, entries: 3, ms: 5000 }).capped).toBe(true);
-    expect(searchFiles(cwd, "hit").capped).toBe(false);
+    expect((await searchFiles(cwd, "hit", "", { results: 100, entries: 3, ms: 5000 })).capped).toBe(true);
+    expect((await searchFiles(cwd, "hit")).capped).toBe(false);
   });
 
-  test("a link is neither listed nor walked, so nothing outside the project is found", () => {
+  test("a link is neither listed nor walked, so nothing outside the project is found", async () => {
     const { cwd } = project("inside");
     const outside = join(ctx.home, "outside");
     touch(outside, "secret-needle.txt");
     symlinkSync(outside, join(cwd, "link"));
-    expect(searchFiles(cwd, "needle").results).toEqual([]);
+    expect((await searchFiles(cwd, "needle")).results).toEqual([]);
   });
 
   test("a dir that escapes the project is refused over HTTP; a good query answers JSON", async () => {

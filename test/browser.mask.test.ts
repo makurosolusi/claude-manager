@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { HELD_EXIT } from "../src/browser/browser.gate.ts";
 import { maskRemembered, rememberSecrets } from "../src/browser/browser.mask.ts";
 import { readSession } from "../src/browser/browser.registry.ts";
 import { MASK } from "../src/browser/browser.secret.ts";
+import { gateRoute } from "../src/server/browser.gate.ts";
 import { useCommandRig } from "./browser/command.rig";
 
 const t = useCommandRig();
@@ -36,7 +38,10 @@ describe("secrets stay masked for the whole session", () => {
 
   test("typed into a password field as plain text: masked later too, and warned about", async () => {
     await t.run(["open", t.page()]);
-    await t.run(["fill", "@pw1", "plain-typed-pass"]);
+    // Plain typing into a password field waits for the owner's yes (T-857, browser.gate.ts); he says yes, the same fill runs.
+    expect(await t.run(["fill", "@pw1", "plain-typed-pass"])).toBe(HELD_EXIT);
+    expect(gateRoute(ID, { allow: true }, Date.now()).status).toBe(200);
+    expect(await t.run(["fill", "@pw1", "plain-typed-pass"])).toBe(0);
     expect(t.errs.join("\n")).toContain("is a password field");
     await t.run(["click", "@e9"]);
     await t.run(["snapshot"]);

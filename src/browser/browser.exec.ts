@@ -71,10 +71,12 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     const handBackMs = claimHandBack(id);
     const pointed = claimPointed(id, deps.now());
     const note = (handBackMs === null ? "" : `${handBackNote(handBackMs, (await pageState(id, deps)).url ?? rec.url)}\n`) + (pointed ? `${pointed}\n` : "");
-    const password = typing && secret === undefined ? isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : false;
-    // Cursor, yes-gate and narration for a verb on one element (browser.act.ts); held or refused actions stop here.
-    // Typing a secret makes no extra call: its path stays exactly the audited one (browser.secret.ts).
-    const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), password, deps);
+    const typeCheck = typing && secret === undefined ? async () => isPasswordType((await deps.run(["--session", id, "get", "attr", typing.selector, "type"])).out) : null;
+    // Cursor, yes-gate and narration for a verb on one element (browser.act.ts); held or refused actions stop here. Its probe
+    // also says whether plain typing goes into a password field. Typing a secret makes no extra call: its path stays exactly
+    // the audited one (browser.secret.ts).
+    const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), typeCheck, deps);
+    const password = typeCheck ? (act.password ?? (await typeCheck())) : false;
     if (act.stop) {
       audit("deny", act.stop.note);
       return { code: act.stop.code, out: maskRemembered(rec.secrets, note), err: act.stop.err };

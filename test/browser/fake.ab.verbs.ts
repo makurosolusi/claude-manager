@@ -54,6 +54,10 @@ export function batchSteps(s: SessionState, cmds: string[][]): BatchStep[] {
     let result: Record<string, unknown> | null = null;
     if (verb === "get" && args[0] === "url") result = { url: s.url };
     else if (verb === "get" && args[0] === "title") result = { title: "test page" };
+    // The T-857 element probe (browser.gate.ts probeCall): a box, no name, and a selector starting @pw is a password field.
+    else if (verb === "get" && args[0] === "box" && args[1]) result = { x: 10, y: 20, width: 100, height: 30 };
+    else if (verb === "get" && args[0] === "text" && args[1]) result = { text: "" };
+    else if (verb === "get" && args[0] === "attr" && args[1]) result = { value: args[2] === "type" ? (args[1].startsWith("@pw") ? "password" : "text") : "" };
     else if (verb === "fill" && args[0]) {
       const sep = args.indexOf("--");
       const fields = readJson<Record<string, string>>(fieldsFile(s.id), {});

@@ -22,7 +22,6 @@ export function centralOnly(managerId: string | null | undefined, list: (() => r
 // emits a `drive` event (the dashboard server sends it to one owner tab), and waits for that tab's `ui.drive.done`.
 // Every op, refusals included, leaves one audit line. Plan: docs/plans/manager-drives-dashboard-t838.md
 
-export const DRIVE_VERBS = ["ui.drive", "ui.drive.done"] as const;
 
 /** A dashboard hash route: lower-case segments only, so never an external URL (the same rule as `ui.show`). */
 const PATH_RE = /^\/[a-z0-9/_-]*$/;

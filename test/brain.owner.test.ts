@@ -26,7 +26,8 @@ let db: Database;
 let host: { stop(): void } | null = null;
 let t = Date.parse("2026-11-25T10:00:00.000Z");
 const tick = () => new Date((t += 1000));
-const handlers = () => brainHandlers({ now: () => tick().getTime(), checkpoint: () => ({ queued: false }) });
+// The brain write route reads the host's managers for the T-854 cross-project guard; no Central here.
+const handlers = () => ({ ...brainHandlers({ now: () => tick().getTime(), checkpoint: () => ({ queued: false }) }), list: () => ({ managers: [] }) });
 beforeEach(() => { db = openDb(); host = serveHost({ handlers: handlers() as never, log: () => {} }); });
 afterEach(() => { db.close(); host?.stop(); host = null; });
 

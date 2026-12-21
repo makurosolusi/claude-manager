@@ -41,8 +41,8 @@ describe("processes per verb", () => {
     [["snapshot"], 1],
     [["get", "title"], 1],
     [["shot"], 1],
-    [["click", "@e2"], 2], // the click, then one batch for url and title
-    [["fill", "@e4", "alice"], 3], // field type, the batch, url and title
+    [["click", "@e2"], 3], // the element probe (T-857 cursor and yes-gate), the click, then one batch for url and title
+    [["fill", "@e4", "alice"], 3], // the element probe (it also reads the field type), the fill batch, url and title
   ];
   test("open stays within 4: launch, stream off, thumbnail, title", async () => {
     const made = await calls(["open", `${site.url}/login`]);
@@ -61,7 +61,7 @@ describe("processes per verb", () => {
   test("the page line comes from one batched get url + get title", async () => {
     await run(["open", `${site.url}/login`]);
     const made = await calls(["click", "@e2"]);
-    expect(made.filter((a) => a.includes("batch"))).toHaveLength(1);
+    expect(made.filter((a) => a.includes("batch"))).toHaveLength(2); // the T-857 element probe, then url + title
     expect(made.some((a) => a.includes("get"))).toBe(false);
   });
 

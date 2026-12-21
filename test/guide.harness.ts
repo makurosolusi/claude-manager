@@ -71,13 +71,18 @@ function seed(): string {
   return home;
 }
 
+/** True for a whole argument that is a JSON list or object (`drive plan '[...]'`). */
+function isJsonValue(w: string): boolean {
+  try { return typeof JSON.parse(w) === "object"; } catch { return false; }
+}
+
 /** Why the line is wrong, or null. */
 export async function check(line: string): Promise<string | null> {
   const home = seed();
   try {
     const argv = words(line);
     if (argv[0] === "mcp" || argv[0] === "hook") return argv[1] ? null : "no subcommand"; // internal, read stdin
-    if (/[<>[\]$…]/.test(argv.join(" "))) return "holds a placeholder";
+    if (/[<>[\]$…]/.test(argv.filter((w) => !isJsonValue(w)).join(" "))) return "holds a placeholder"; // a JSON list's [ ] is no placeholder
     await Promise.race([run(argv), Bun.sleep(LINE_TIMEOUT_MS)]);
     return null;
   } catch (err) {

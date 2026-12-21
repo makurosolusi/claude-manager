@@ -128,6 +128,7 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
     if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
+    if (isConnRestart(req.method, path)) return await connRestart(req, path); // owner only: an agent is refused before any host read
     const target = idPath(path);
     const refused = target ? await crossProjectRefused(req, { managerId: target.id }, req.method === "POST" && target.sub === "messages" ? "message" : "act") : null;
     if (refused) return refused;
@@ -152,7 +153,7 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
       return refusedContinue ?? Response.json(await withHost(() => callRecord({ verb: "continue", args })), { status: HTTP.created });
     }
     const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
-    return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
+    return await (idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);
   }

@@ -75,7 +75,10 @@ test("the harness is not a rubber stamp: wrong flags, subcommands, caps and plac
 
 test("every command has a synopsis, and every optional and required placeholder has a value", () => {
   for (const c of commands) expect(synopses(c).length).toBeGreaterThan(0);
-  expect(commands.flatMap(expandUsage).filter((l) => /[<>[\]]/.test(l))).toEqual([]);
+  // A quoted JSON list (`drive plan '[...]'`) is a value, not an optional part.
+  const json = (s: string) => { try { return typeof JSON.parse(s) === "object"; } catch { return false; } };
+  const unquoted = (l: string) => l.replace(/'([^']*)'/g, (q, s: string) => (json(s) ? "" : q));
+  expect(commands.flatMap(expandUsage).filter((l) => /[<>[\]]/.test(unquoted(l)))).toEqual([]);
 });
 
 test("hints: a typo names the command meant, a known word is kept, an unsafe or unknown one is not", () => {
