@@ -3,7 +3,7 @@ import { createTgApi } from "../src/telegram/telegram.api.ts";
 import type { OutboxDeps, TelegramOutbox, TelegramStore } from "../src/telegram/telegram.contracts.ts";
 import { visibleLength } from "../src/telegram/telegram.html.split.ts";
 import { asMarkdown } from "../src/telegram/telegram.text.ts";
-import { createOutbox, OUTBOX_MAX_ATTEMPTS, PER_CHAT_GAP_MS, sendPhoto } from "../src/telegram/telegram.outbox.ts";
+import { createOutbox, OUTBOX_MAX_ATTEMPTS, PER_CHAT_GAP_MS, sendPhoto, sendVoice } from "../src/telegram/telegram.outbox.ts";
 import type { OutItem, OutRow, SentRecord, TgApi } from "../src/telegram/telegram.types.ts";
 import { fakeError, startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 
@@ -277,5 +277,34 @@ describe("sendPhoto", () => {
     expect((call.params.document as File).name).toBe("shot.webp");
     expect([call.params.photo, call.params.disable_notification, call.params.caption]).toEqual([undefined, "true", "cap"]);
     expect(fake.callsTo("sendPhoto")).toHaveLength(0);
+  });
+});
+
+describe("sendVoice", () => {
+  /** Records the calls; the fake Bot API has no sendVoice. */
+  const recorder = () => {
+    const calls: { method: string; form: FormData }[] = [];
+    let n = 0;
+    const api: TgApi = { call: async <T>(method: string, p: Record<string, unknown> | FormData) => (calls.push({ method, form: p as FormData }), { message_id: ++n } as T) };
+    return { calls, api };
+  };
+
+  test("sends the mp3 in the voice field with a masked caption", async () => {
+    fake = startFakeTelegram();
+    const r = recorder();
+    const s = setup(undefined, { api: () => r.api });
+    const id = await sendVoice(s.deps, new Blob([new Uint8Array([1, 2])], { type: "audio/mpeg" }), `update ${SECRET}`);
+    expect(id).toBe(1);
+    const form = r.calls[0]!.form;
+    expect(r.calls[0]!.method).toBe("sendVoice");
+    expect((form.get("voice") as File).name).toBe("voice.mp3");
+    expect([form.get("chat_id"), form.get("caption")]).toEqual([String(CHAT), "update [redacted]"]);
+    expect(form.get("photo")).toBeNull();
+  });
+
+  test("refuses when unpaired", async () => {
+    fake = startFakeTelegram();
+    const s = setup();
+    await expect(sendVoice({ ...s.deps, chatId: () => null }, new Blob([]), "x")).rejects.toThrow(/no paired owner/);
   });
 });
