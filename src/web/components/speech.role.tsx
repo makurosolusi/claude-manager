@@ -42,13 +42,15 @@ export function monthLine(view: SpeechView, role: SpeechRole): string {
   return role === "listen" ? `This month ${fmtUsd(m.listen.usd)} · ${Math.round(m.listen.seconds / 60)} min` : `This month ${fmtUsd(m.speak.usd)} · ${fmtInt(m.speak.chars)} characters`;
 }
 
-/** The Using line and the fallback line, in the plan's words. */
-export function usingWords(a: ModelsAnswer, role: SpeechRole, name: (id: SpeechProviderId) => string): { using: string; then: string } {
+/** The Using line and the fallback line, in the plan's words; a provider with a free tier (`free`) runs free until its limit. */
+export function usingWords(a: ModelsAnswer, role: SpeechRole, name: (id: SpeechProviderId) => string, free: (id: SpeechProviderId) => boolean = () => false): { using: string; then: string } {
   const then = a.then.length ? `If it fails: ${a.then.map(name).join(" → ")}.` : "Nothing takes over if it fails. Add another provider's key.";
   if (!a.using) return { using: `Nothing can ${WORDS[role].can} yet. Add a key in Providers.`, then: "" };
   const m = a.models.find((x) => x.provider === a.using!.id && x.id === a.using!.model);
   const voice = a.using.voice ? m?.voices.find((v) => v.id === a.using!.voice)?.label ?? a.using.voice : null;
-  return { using: ["Using " + name(a.using.id), m?.name ?? a.using.model, voice, priceWords(m?.price ?? null)].filter(Boolean).join(" · "), then };
+  const price = priceWords(m?.price ?? null);
+  const cost = free(a.using.id) ? `free tier, then ${price.charAt(0).toLowerCase()}${price.slice(1)}` : price;
+  return { using: ["Using " + name(a.using.id), m?.name ?? a.using.model, voice, cost].filter(Boolean).join(" · "), then };
 }
 
 /** The model a provider runs for this role: the owner's pick, else what is used or recommended there. */
@@ -102,9 +104,12 @@ export function failWords(p: Pick<ProviderView, "id" | "name">, why: string | un
   return `Couldn't get ${who}'s models right now.`;
 }
 
-/** One provider's models, best first: the top few (the chosen and suggested pinned), the rest behind Show all; price, languages, tags and Try. */
-function ModelGroup({ g, a, role, view, now, write, focusKey, suggested, onUse, onTry, onRefresh }: {
-  g: Group; a: ModelsAnswer; role: SpeechRole; view: SpeechView; now: number; write: boolean; focusKey: string | null; suggested: Ref;
+/**
+ * One provider's models, best first: the top few (the chosen and suggested pinned), the rest behind Show all; price, languages,
+ * tags and Try. `rec` carries the Recommended badge; in Automatic (`auto`) only the model in use is checked, across all providers.
+ */
+function ModelGroup({ g, a, role, view, now, write, focusKey, rec, auto, suggested, onUse, onTry, onRefresh }: {
+  g: Group; a: ModelsAnswer; role: SpeechRole; view: SpeechView; now: number; write: boolean; focusKey: string | null; rec: Ref; auto: boolean; suggested: Ref;
   onUse: (id: SpeechProviderId, model: string) => void; onTry: (m: SpeechModel) => void; onRefresh: () => void;
 }) {
   const name = useId();
@@ -114,7 +119,7 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, suggested, onUse, 
   const lang = a.lang;
   const fit = (m: SpeechModel) => fitsLang(m, lang);
   const chosen = chosenModel(a, view, p.id);
-  const pinned = (m: SpeechModel) => m.id === chosen || is(a.recommended, m) || is(suggested, m);
+  const pinned = (m: SpeechModel) => m.id === chosen || is(rec, m) || is(suggested, m);
   const ranked = rankModels(g.models, fit);
   const ordered = [...ranked.filter(pinned), ...ranked.filter((m) => !pinned(m))];
   const fitting = ordered.filter((m) => fit(m) || pinned(m));
@@ -150,7 +155,7 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, suggested, onUse, 
           {shown.map((m) => (
             <li key={m.id} className={cn("flex flex-col gap-1 px-3 py-1.5 sm:flex-row sm:items-center sm:gap-3", focusKey === keyOf(m.provider, m.id) && "bg-muted/50")}>
               <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <input type="radio" name={name} checked={chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
+                <input type="radio" name={name} checked={auto ? is(a.using ?? rec, m) : chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
                 <span className="flex min-w-0 flex-col">
                   <span className="break-words text-sm font-medium text-foreground">{m.name}</span>
                   <span className="break-words text-xs text-muted-foreground">{[priceWords(m.price), estimateWords(m.price, role)].filter(Boolean).join(" · ")}</span>
@@ -158,8 +163,8 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, suggested, onUse, 
                 </span>
               </label>
               <span className="flex flex-wrap items-center gap-1.5">
-                {is(a.recommended, m) && <ToneBadge tone="success">Recommended</ToneBadge>}
-                {!a.recommended && is(suggested, m) && <ToneBadge tone="success">Suggested</ToneBadge>}
+                {is(rec, m) && <ToneBadge tone="success">Recommended</ToneBadge>}
+                {!rec && is(suggested, m) && <ToneBadge tone="success">Suggested</ToneBadge>}
                 {checkPrice(m.price) && <ToneBadge tone="warning">Check price</ToneBadge>}
                 {is(a.using, m) && <ToneBadge tone="info">In use</ToneBadge>}
                 {m.id.endsWith(":free") && <ToneBadge tone="neutral">Free variant, limited</ToneBadge>}
@@ -211,15 +216,17 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
     .map((p) => ({ p, usable: usableOf(view, p), list: a?.providers.find((l) => l.id === p.id), models: a?.models.filter((m) => m.provider === p.id && m.role === role) ?? [] }));
   const pickRef = a ? (focus ?? (a.using ? keyOf(a.using.id, a.using.model) : a.recommended ? keyOf(a.recommended.id, a.recommended.model) : null)) : null;
   const target = a?.models.find((m) => keyOf(m.provider, m.id) === pickRef) ?? null;
-  const words = a && usingWords(a, role, name);
+  const words = a && usingWords(a, role, name, (id) => view.providers.some((p) => p.id === id && p.free));
   const month = monthLine(view, role);
   const usableId = (id: SpeechProviderId) => providers.some((p) => p.id === id && usableOf(view, p));
   const tryable = a ? a.models.filter((m) => usableId(m.provider)) : [];
   const voice = target && a ? voiceOfModel(target, chosenVoice(a, view, target.provider), a.lang) : null;
   const onTry = (m: SpeechModel) => { setFocus(keyOf(m.provider, m.id)); void focusSpot(`speech-try-${role}`); };
   // Without a key nothing is recommended: suggest the cheapest known price in the language, so a fresh install has a start.
-  const hint = a && !a.recommended ? suggestModel(a.models.filter((m) => m.role === role), (m) => fitsLang(m, a.lang)) : null;
-  const suggested: Ref = a?.recommended ?? (hint ? { id: hint.provider, model: hint.id } : null);
+  // In Automatic the Recommended badge sits on the model in use, so the badge, the checked radio and the Using line agree.
+  const rec: Ref = a ? (!primary && a.using ? a.using : a.recommended) : null;
+  const hint = a && !rec ? suggestModel(a.models.filter((m) => m.role === role), (m) => fitsLang(m, a.lang)) : null;
+  const suggested: Ref = rec ?? (hint ? { id: hint.provider, model: hint.id } : null);
   const top = a && suggested ? a.models.find((m) => is(suggested, m)) : undefined;
   const topUsable = top ? usableId(top.provider) : false;
   return (
@@ -242,7 +249,7 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
             </p>
           )}
           <ProviderPick role={role} primary={primary} providers={inOrder(providers)} disabled={!write} onPick={(id) => choose({ primary: id })} />
-          {!primary && a && <p className="text-xs text-muted-foreground">Automatic picks the cheapest model that {WORDS[role].does} {langName(a.lang)} from the providers you connected, and switches when one fails.</p>}
+          {!primary && a && <p className="text-xs text-muted-foreground">Automatic uses the providers you connected reliable first, free tiers before paid, then faster, each with its cheapest model that {WORDS[role].does} {langName(a.lang)}, and switches when one fails.</p>}
           {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">{error}</p>}
           {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
         </div>
@@ -250,7 +257,7 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
         {a && (
           <div className="flex flex-col divide-y" data-spot={`speech-model-${role}`}>
             {groups.map((g) => (
-              <ModelGroup key={g.p.id} g={g} a={a} role={role} view={view} now={now} write={write} focusKey={pickRef} suggested={suggested}
+              <ModelGroup key={g.p.id} g={g} a={a} role={role} view={view} now={now} write={write} focusKey={pickRef} rec={rec} auto={!primary} suggested={suggested}
                 onUse={(id, model) => { setFocus(keyOf(id, model)); choose({ id, model }); }} onTry={onTry} onRefresh={onRefresh} />
             ))}
           </div>

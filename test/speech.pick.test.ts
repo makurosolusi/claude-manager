@@ -30,7 +30,10 @@ describe("recommend", () => {
   });
   test("listening: the cheapest per hour wins (token-priced and unpriced sort last)", () => {
     expect(recommend(listen, "listen", "id", ["groq"])).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
-    expect(recommend(listen, "listen", "id", ["groq", "openrouter"])).toEqual({ id: "openrouter", model: "openai/whisper-large-v3-turbo" });
+    expect(recommend(listen, "listen", "id", ["openrouter"])).toEqual({ id: "openrouter", model: "openai/whisper-large-v3-turbo" });
+  });
+  test("a free tier (Groq) comes before a cheaper paid provider, as the automatic order runs it", () => {
+    expect(recommend(listen, "listen", "id", ["groq", "openrouter"])).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
   });
 });
 

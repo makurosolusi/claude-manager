@@ -47,13 +47,29 @@ describe("Listening and Speaking", () => {
     const html = render("listen", LISTEN);
     expect(html).toContain("Listening · speech to text");
     expect(html).toContain("This month $0.03 · 42 min");
-    expect(html).toContain("Using Groq · Whisper Large v3 Turbo · $0.04 per hour of audio · min 10 s");
+    expect(html).toContain("Using Groq · Whisper Large v3 Turbo · free tier, then $0.04 per hour of audio · min 10 s");
     expect(html).toContain("If it fails: OpenRouter.");
     const choices = [...html.matchAll(/<label class="([^"]*)"><input type="radio" class="sr-only"[^>]*\/>([^<]+)<\/label>/g)];
     expect(choices.map((c) => c[2])).toEqual(["Automatic", "Groq", "OpenRouter", "Custom"]); // the Providers cards' order
     for (const c of choices) expect(c[1]).toContain("min-h-11");
     expect(html).toContain("grid grid-cols-2");
-    expect(html).toContain("Automatic picks the cheapest model that understands Indonesian from the providers you connected, and switches when one fails.");
+    expect(html).toContain("Automatic uses the providers you connected reliable first, free tiers before paid, then faster, each with its cheapest model that understands Indonesian, and switches when one fails.");
+  });
+
+  test("Automatic: Recommended, In use and the one checked radio sit on the same model, even when another provider is cheaper", () => {
+    const NEMO = m({ id: "nvidia/nemotron-3.5-asr", provider: "openrouter", name: "Nemotron 3.5 ASR", price: { usd: 0.012, unit: "audio-hour" } });
+    const view = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, keySaved: true, status: "ready" as const } : x)) };
+    const a: ModelsAnswer = { ...LISTEN, models: [TURBO, LARGE, NEMO, W1], recommended: { id: "openrouter", model: NEMO.id } };
+    const html = render("listen", a, { view });
+    const models = [...html.matchAll(/<input type="radio" name="[^"]*"([^>]*)\/>.*?<span class="break-words text-sm font-medium text-foreground">([^<]+)</g)];
+    expect(models.filter((x) => x[1]!.includes('checked=""')).map((x) => x[2])).toEqual(["Whisper Large v3 Turbo"]);
+    expect(html.match(/>Recommended</g)).toHaveLength(1);
+    const row = html.slice(html.indexOf(">Whisper Large v3 Turbo<"), html.indexOf("aria-label=\"Try Whisper Large v3 Turbo\""));
+    expect(row).toContain(">Recommended<");
+    expect(row).toContain(">In use<");
+    // With a provider chosen, that provider's own pick is checked as before.
+    const only = render("listen", a, { view: { ...view, choice: { ...view.choice!, listen: { primary: "openrouter", models: { openrouter: W1.id }, voices: {} } } } });
+    expect(only).toMatch(/<input type="radio" name="[^"]*" checked=""[^>]*\/>.*?>Whisper 1</);
   });
 
   test("models read their price and languages in words, with Recommended and In use; prices say where they come from", () => {
