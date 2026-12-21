@@ -64,6 +64,19 @@ The voice runs on every computer, a node included: you hear it on whichever one 
 
 **Voice replies.** Say it in plain words ("bacakan", "read it to me") and a manager's answers to you are spoken too, in that conversation only. While it is on, the chat header shows a speaker chip, "Voice replies"; one click turns it off (so does saying "pakai teks"). It also turns itself off after 6 hours without a message from you in that conversation, and the header then says "Voice replies turned off after a quiet stretch" until you close the note. Without the speech key the mode still turns on, and the chip becomes a warning that opens Settings › Notifications › Manager voice on the key field. Turning it on needs a message from you to that manager in the last 15 minutes. An older background service that does not know voice replies simply shows no chip.
 
+## Speech providers
+
+Two ordered lists choose who turns your voice into text and who speaks updates. The first one in a list is tried first; when it is at its limit, refuses its key or does not answer, the next one is used by itself, and you get one short notice (and another when the first one works again). A provider missing from a list is off for that role.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `speech.listen` | `["groq","openrouter"]` | Listening (voice to text), in order. Owner only. |
+| `speech.speak` | `["server","openrouter"]` | Speaking, in order. `server` is the speech server of [Manager voice](#manager-voice) (`voice.baseUrl`, its key). Owner only. |
+
+Groq and OpenRouter each need their own key, kept in the secret vault (`speech-key-groq`, `speech-key-openrouter`); agents can't read them. Groq has a free tier.
+
+**Telegram voice notes.** Send a voice note to the bot and it is turned into text and goes to the manager like a message you typed. The bot first answers "Heard: …" so you can spot a mistake. Notes up to 10 minutes and 20 MB are read. A voice note also turns on [voice replies](#manager-voice) for the Telegram conversation; say "pakai teks" to stop them. A spoken command (such as "/stop") is never run; it is sent as text. A spoken push order still waits for your Confirm. A forwarded voice note is someone else's words: it is sent as forwarded and never switches voice replies or counts as your order. Without a listening key the bot says which key to add.
+
 ## Finding Claude Code
 
 Every part of claude-manager (chats and managers, the connection test, sign-in, plugins, `doctor`, the Update button, `setup status` for the app) finds `claude` the same way, in this order:

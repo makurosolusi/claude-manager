@@ -90,6 +90,61 @@ describe("createTgApi", () => {
   });
 });
 
+describe("createTgApi file", () => {
+  const TOKEN = "123456:file-test-token"; // test-only
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  const asked: string[] = [];
+  afterEach(() => (server?.stop(true), (server = undefined), (asked.length = 0)));
+  /** A file server like api.telegram.org/file: `/file/bot<token>/<path>`; "big" streams 64 bytes with no length header. */
+  function serve(): string {
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        asked.push(path);
+        if (path === `/file/bot${TOKEN}/voice/file_1.oga`) return new Response(new Uint8Array([1, 2, 3]));
+        if (path === `/file/bot${TOKEN}/voice/long.oga`) return new Response(new ReadableStream({ pull: (c) => (c.enqueue(new Uint8Array(32)), c.enqueue(new Uint8Array(32)), c.close()) }));
+        if (path === `/file/bot${TOKEN}/voice/away.oga`) return Response.redirect(`http://127.0.0.1:1/bot${TOKEN}`, 302);
+        return new Response(`no file at ${path}`, { status: 404 });
+      },
+    });
+    return `http://127.0.0.1:${server.port}`;
+  }
+
+  test("downloads a file into memory", async () => {
+    const bytes = await createTgApi(TOKEN, serve()).file!("voice/file_1.oga", 10);
+    expect([...bytes]).toEqual([1, 2, 3]);
+  });
+
+  test("refuses a path outside the allowed shape before any request", async () => {
+    const api = createTgApi(TOKEN, serve());
+    for (const bad of ["../secret", "voice/../../x", "a b", "voice?x=1", "", "x".repeat(201)]) {
+      expect((await rejection(api.file!(bad, 10))).message).toBe("telegram file: refused an unexpected file path");
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("refuses a file over the cap, with or without a length header", async () => {
+    const api = createTgApi(TOKEN, serve());
+    expect((await rejection(api.file!("voice/file_1.oga", 2))).message).toBe("telegram file: larger than 2 bytes");
+    expect((await rejection(api.file!("voice/long.oga", 40))).message).toBe("telegram file: larger than 40 bytes");
+  });
+
+  test("the token never appears in a failed download", async () => {
+    const url = serve();
+    const api = createTgApi(TOKEN, url);
+    const errors = [await rejection(api.file!("voice/missing.oga", 10)), await rejection(api.file!("voice/away.oga", 10))];
+    server!.stop(true);
+    errors.push(await rejection(api.file!("voice/file_1.oga", 10)));
+    expect(errors[0]!.message).toBe("telegram file: HTTP 404");
+    for (const err of errors) {
+      expect(err.message).toStartWith("telegram file: ");
+      expect(err.message).not.toContain(TOKEN.split(":")[1]!);
+      expect(err.cause).toBeUndefined();
+    }
+  });
+});
+
 describe("telegram text", () => {
   test("escapes the HTML parse-mode characters only", () => {
     expect(escapeHtml(`a<b>&c "d" 'e'`)).toBe(`a&lt;b&gt;&amp;c "d" 'e'`);
