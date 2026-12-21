@@ -48,6 +48,19 @@ describe("voice reaches a tab on any page", () => {
     expect(open).toBe(0);
   });
 
+  test("a voiceMode frame reaches every owner tab once, with its idle reason", () => {
+    let push: (e: HostEvent) => void = () => {};
+    const [a, b] = [fakeWs(), fakeWs()];
+    const feeds = createFeeds({ subscribe: ((_: string, onEvent: (e: HostEvent) => void) => ((push = onEvent), () => {})) as never, voiceTo: () => [a.ws, b.ws] });
+    feeds.watchVoice(a.ws);
+    const off = { type: "voiceMode", id: "mode-1", managerId: "m1", scope: "web", on: false, ready: true, at: 1, reason: "idle" } as unknown as HostEvent;
+    push(off);
+    push(off);
+    expect([a.sent.length, b.sent.length]).toEqual([1, 1]);
+    expect(JSON.parse(a.sent[0]!)).toMatchObject({ type: "voiceMode", managerId: "m1", on: false, reason: "idle" });
+    feeds.stop();
+  });
+
   test("a socket that is not an owner (voiceTo empty) gets no frame", () => {
     let push: (e: HostEvent) => void = () => {};
     const feeds = createFeeds({ subscribe: ((_: string, onEvent: (e: HostEvent) => void) => ((push = onEvent), () => {})) as never, voiceTo: () => [] });

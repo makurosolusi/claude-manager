@@ -15,6 +15,7 @@ import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { VoiceRepliesChip } from "@/components/voice.replies.chip.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
@@ -225,7 +226,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             sendLabel={team ? SEND_TO_TEAM : undefined}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
-            chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}
+            chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} />{!readOnly && <VoiceRepliesChip managerId={id} />}</>}
           />
         </div>
       </div>
