@@ -7,8 +7,18 @@ import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 export const VOICE_API = "/api/voice";
 const ANY = "*";
 const FORBIDDEN = 403;
-export const VOICE_TOKEN_CLI = "claude-manager secret set tts-token";
+export const VOICE_NEEDS_KEY_TEXT = "Add the speech server key to turn on manager voice.";
 export const VOICE_WAITING_TEXT = "Manager voice starts after the next update";
+export const VOICE_DOWN_TEXT = "The background service isn't running, so the voice is paused";
+const KIND_WORDS: Record<string, string> = {
+  auth: "The speech server refused the key",
+  network: "Can't reach the speech server",
+  timeout: "Can't reach the speech server",
+  server: "The speech server had a problem and could not make the voice",
+  format: "The speech server sent something that could not be played",
+};
+/** A speech failure in plain words: by its kind when known, else the engine's own text. */
+export const problemWords = (kind: string | null | undefined, text: string): string => (kind ? KIND_WORDS[kind] : undefined) ?? text;
 /** Where the voice would speak right now: nowhere (text only), this computer, or a Telegram voice note. */
 export type VoiceRoute = "text" | "computer" | "browser" | "telegram";
 export type VoiceWhere = "auto" | "computer" | "browser" | "telegram";
@@ -22,11 +32,13 @@ export interface VoiceStatus {
   route: VoiceRoute;
   lastSpokenAt: number | string | null;
   lastError: string | null;
+  /** auth, server, network, timeout or format when the speech server failed. */
+  lastErrorKind?: string | null;
   spokenThisHour?: number;
   voices?: string[];
 }
 export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; baseUrl: string; model: string; voice: string; lang: string | null }
-export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; hostDown?: true }
+export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; /** A speech server key is in the secret vault (never the key itself). */ keySaved?: boolean; hostDown?: true; hostOld?: true }
 export type VoiceKey = keyof VoiceSettings;
 
 const pageToken = async () => (getSession() ?? (await loadSession())).token;
@@ -65,7 +77,9 @@ export function useVoice(tick: number): { data: VoiceView | undefined; error: Er
 
 export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings[K]) =>
   sendJson<{ settings: VoiceSettings }>("PUT", `${VOICE_API}/settings`, { key, value }, ANY);
-export const testVoice = (where?: Exclude<VoiceWhere, "auto">) => sendJson<{ ok: boolean; ms?: number }>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
+export const testVoice = (where?: Exclude<VoiceWhere, "auto">) => sendJson<{ ok: boolean; ms?: number; error?: string; kind?: string }>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
+export const putVoiceKey = (token: string) => sendJson<{ saved: boolean }>("PUT", `${VOICE_API}/key`, { token }, ANY);
+export const removeVoiceKey = () => sendJson<{ removed: boolean }>("DELETE", `${VOICE_API}/key`, undefined, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
 
 const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you are here, so updates stay text)", computer: "on this computer", browser: "in your browser", telegram: "as a Telegram voice note" };
@@ -86,9 +100,9 @@ export function agoText(at: number | string | null | undefined, now: number): st
 export function statusLines(s: VoiceStatus, now: number): { label: string; value: string; bad?: boolean }[] {
   const on = s.enabled && s.token;
   return [
-    { label: "Status", value: !s.enabled ? "Off" : s.token ? "On" : "On, but it needs a speech token" },
+    { label: "Status", value: !s.enabled ? "Off" : s.token ? "On" : "On, but it needs the speech server key" },
     { label: "Speaks now", value: on ? ROUTE_WORDS[s.route] : "nowhere" },
     { label: "Last spoke", value: agoText(s.lastSpokenAt, now) },
-    { label: "Last problem", value: s.lastError ?? "none", bad: s.lastError !== null },
+    { label: "Last problem", value: s.lastError === null ? "none" : problemWords(s.lastErrorKind, s.lastError), bad: s.lastError !== null },
   ];
 }

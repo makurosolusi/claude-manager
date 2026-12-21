@@ -3,7 +3,10 @@ import { loadConfig } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall, type CallOptions } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
-import { voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
+import { isTokenShape } from "../feedback/feedback.tokens.ts";
+import { readVaultValue } from "../feedback/feedback.vault.ts";
+import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
+import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
@@ -11,9 +14,11 @@ import { hostFailure, localOnly, OWNER_PAGE, ownerPlace } from "./telegram.api.g
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Notifications › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
-//   GET  /api/voice            { settings, status | null, hostDown? }   (status is null while the host is down or does not know voice yet)
-//   PUT  /api/voice/settings   { key, value } -> { settings }            (only the voice.* keys below)
-//   POST /api/voice/test       { where? } -> { ok, ms }                  (speaks one fixed sentence)
+//   GET  /api/voice            { settings, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
+//   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
+//   DELETE /api/voice/key      -> { removed }
+//   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
+//   POST /api/voice/test       { where? } -> { ok, ms, error?, kind? }              (speaks one fixed sentence)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
 //   GET  /api/voice/clip/:id   -> audio/mpeg | 404                       (a spoken update the host announced; no-store)
 
@@ -21,6 +26,7 @@ export const VOICE_PATH = "/api/voice";
 const SETTINGS_PATH = "/api/voice/settings";
 const TEST_PATH = "/api/voice/test";
 const SEEN_PATH = "/api/voice/seen";
+const KEY_PATH = "/api/voice/key";
 /** One synthesized sentence plus playback; longer than the usual host call. */
 export const VOICE_TEST_TIMEOUT_MS = 40_000;
 /** GET /api/voice/clip/:id; the id is a short token of letters, digits, _ and -. */
@@ -33,16 +39,21 @@ const BAD_REQUEST = 400;
 /** The voice.* keys PUT /api/voice/settings writes (without the prefix). */
 export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "baseUrl", "model", "voice", "lang"] as const;
 /** GET /api/voice; `status` is the host's `voice.status` answer, passed through. */
-export interface VoiceView { settings: VoiceSettings; status: unknown; hostDown?: true }
+export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; hostDown?: true; hostOld?: true }
 
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST seen";
-const ROUTES: Record<string, Route> = { [SETTINGS_PATH]: "PUT settings", [TEST_PATH]: "POST test", [SEEN_PATH]: "POST seen" };
-const routeOf = (method: string, p: string): Route | undefined => {
-  const r = ROUTES[trim(p)];
-  return r?.startsWith(`${method} `) ? r : undefined;
+type Route = "PUT settings" | "POST test" | "POST seen" | "PUT key" | "DELETE key";
+const ROUTES: Record<string, Route[]> = { [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
+
+/** The speech server key in the secret vault (name `tts-token`); the engine re-reads it on every speak, so a change needs no restart. */
+export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean> }
+const vaultKey: VoiceKeyVault = {
+  has: async () => (await readVaultValue(TTS_TOKEN_SECRET)) !== null,
+  put: (key) => storeSecret(TTS_TOKEN_SECRET, key, { note: "manager voice speech server key" }),
+  remove: () => removeSecret(TTS_TOKEN_SECRET),
 };
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A host that predates voice answers 400 `unknown verb` (or 501). */
@@ -56,7 +67,7 @@ const writeSetting: VoiceSettingWriter = async (key, value, db) => {
 };
 
 /** The module, with the host caller and the config writer injectable for tests. */
-export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter = writeSetting): ApiModule {
+export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter = writeSetting, vault: VoiceKeyVault = vaultKey): ApiModule {
   const verb = (v: string, args: Record<string, unknown> = {}, opts?: CallOptions) => call({ verb: v, args } as unknown as HostCall, opts);
 
   async function settings(db: Database, body: Record<string, unknown>): Promise<Response> {
@@ -65,6 +76,14 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     if (!("value" in body)) return fail(STATUS.badRequest, `${key}: send { key, value }`);
     await write(key, body.value, db);
     return Response.json({ settings: await currentSettings() });
+  }
+
+  /** Stores the pasted key; the answer and every error leave the value out. */
+  async function putKey(body: Record<string, unknown>): Promise<Response> {
+    const key = typeof body.token === "string" ? body.token.trim() : "";
+    if (!isTokenShape(key)) return fail(STATUS.badRequest, "That does not look like a speech server key: 16 or more letters, digits or . _ ~ + / = - with no spaces");
+    await vault.put(key);
+    return Response.json({ saved: true });
   }
 
   async function test(body: Record<string, unknown>): Promise<Response> {
@@ -116,10 +135,12 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       if (port === undefined || !ownerPlace(req!, port)) return localOnly();
       if (clipId) return clip(clipId);
       const view = await currentSettings();
+      const keySaved = await vault.has().catch(() => false);
       try {
-        return Response.json({ settings: view, status: await verb("voice.status") } satisfies VoiceView, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ settings: view, keySaved, status: await verb("voice.status") } satisfies VoiceView, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
-        if (err instanceof HostDownError || unknownVerb(err)) return Response.json({ settings: view, status: null, hostDown: true } satisfies VoiceView);
+        if (err instanceof HostDownError) return Response.json({ settings: view, keySaved, status: null, hostDown: true } satisfies VoiceView);
+        if (unknownVerb(err)) return Response.json({ settings: view, keySaved, status: null, hostOld: true } satisfies VoiceView);
         return hostFailure(err, `GET ${VOICE_PATH}`);
       }
     },
@@ -132,6 +153,8 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (!ownerPlace(req, port)) return localOnly();
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
+        if (route === "PUT key") return await putKey(body);
+        if (route === "DELETE key") return Response.json({ removed: await vault.remove() });
         if (route === "PUT settings") return await settings(db, body);
         if (route === "POST test") return await test(body);
         return await seen(body);

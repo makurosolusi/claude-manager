@@ -78,6 +78,8 @@ export interface VoiceStatus {
   presence: Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">;
   lastSpokenAt: number | null;
   lastError: string | null;
+  /** auth, server, network, timeout or format when the speech server failed; null otherwise. */
+  lastErrorKind: string | null;
   spokenThisHour: number;
   /** A dashboard tab is open, visible and able to play sound. */
   browser: boolean;
@@ -88,7 +90,7 @@ export interface VoiceHost {
   onCard(managerId: string, card: Card): void;
   handlers: {
     "voice.status": () => Promise<VoiceStatus>;
-    "voice.test": (a: { where?: string }) => Promise<{ ok: boolean; ms: number }>;
+    "voice.test": (a: { where?: string }) => Promise<{ ok: boolean; ms: number; error?: string; kind?: string }>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
   };
@@ -126,6 +128,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   let noticeText: string | null = null;
   let lastSpokenAt: number | null = null;
   let lastError: string | null = null;
+  /** The kind of the last speech-server failure (auth, network, timeout, ...), so Settings can word it plainly. */
+  let lastKind: string | null = null;
   let lastTest = 0;
   let voices: { at: number; list: string[] } | null = null;
   let disposed = false;
@@ -192,6 +196,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       await deliver(where, cfg, text);
     } catch (err) {
       lastError = err instanceof Error ? err.message.slice(0, 200) : "voice failed";
+      lastKind = err instanceof TtsError ? err.code : null;
       d.log(`voice: ${where} failed: ${lastError}`);
       if (err instanceof TtsError && err.code === "auth") {
         pausedUntil = now() + T.authPauseMs;
@@ -205,6 +210,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     }
     fails = 0;
     lastError = null;
+    lastKind = null;
     lastSpokenAt = now();
     say(null);
     return true;
@@ -269,27 +275,33 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const token = await d.token();
     if (token && (!voices || now() - voices.at > T.voicesTtlMs)) voices = { at: now(), list: await listVoices(ttsCfg(s, token, langOf(s)), { fetch: d.fetch }).catch(() => [...FALLBACK_VOICES]) };
     const presence = await probe();
-    return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
+    return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError, lastErrorKind: lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
   };
 
   // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
   // quiet hours unless the owner names a place.
-  const test = async (a: { where?: string }): Promise<{ ok: boolean; ms: number }> => {
+  const test = async (a: { where?: string }): Promise<{ ok: boolean; ms: number; error?: string; kind?: string }> => {
     const s = d.settings();
     const t0 = now();
-    if (t0 - lastTest < T.testGapMs) return { ok: false, ms: 0 };
+    if (t0 - lastTest < T.testGapMs) return { ok: false, ms: 0, error: "A test just ran. Wait a few seconds." };
+    /** A refused test is recorded as the last problem, so Settings shows it. */
+    const refuse = (error: string) => { lastError = error; lastKind = null; return { ok: false, ms: 0, error }; };
     const explicit = a.where === "computer" || a.where === "browser" || a.where === "telegram";
-    if (perHour() >= s.maxPerHour || (d.quiet() && !explicit)) return { ok: false, ms: 0 };
+    if (perHour() >= s.maxPerHour) return refuse("The hourly voice limit is reached");
+    if (d.quiet() && !explicit) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;
     const token = await d.token();
     const want = explicit ? (a.where as "computer" | "browser" | "telegram") : s.where;
     const where = want === "auto" ? (tabReady() ? "browser" : canPlay() ? "computer" : "telegram") : want;
-    if (!token || (where === "telegram" && !d.telegram.sendable()) || (where === "computer" && !canPlay()) || (where === "browser" && !tabReady())) return { ok: false, ms: 0 };
+    if (!token) return refuse("No speech key is stored yet");
+    if (where === "telegram" && !d.telegram.sendable()) return refuse("Telegram is not ready to send a voice note");
+    if (where === "computer" && !canPlay()) return refuse("This computer cannot play sound right now");
+    if (where === "browser" && !tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = langOf(s);
     let ok = false;
     chain = chain.then(async () => void (ok = await guarded(where, ttsCfg(s, token, lang), TEST_SPEECH[lang])));
     await chain;
-    return { ok, ms: now() - t0 };
+    return ok ? { ok, ms: now() - t0 } : { ok, ms: now() - t0, error: lastError ?? "The test did not play", ...(lastKind ? { kind: lastKind } : {}) };
   };
 
   return {
