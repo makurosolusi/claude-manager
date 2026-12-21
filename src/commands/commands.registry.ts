@@ -4,6 +4,7 @@ import { configCommand } from "./config.command.ts";
 import { connectionCommand } from "./connections.command.ts";
 import { openCommand } from "./open.command.ts";
 import { showCommand } from "./show.command.ts";
+import { driveCommand } from "./drive.command.ts";
 import { speakCommand } from "./speak.command.ts";
 import { usageCommand } from "./usage.command.ts";
 import { browserCommand } from "./browser.command.ts";
@@ -70,6 +71,6 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, whatsnewCommand, housekeepCommand, storageCommand, setupCommand] },
 ];
 
-commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand, showCommand, speakCommand] });
+commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand, showCommand, driveCommand, speakCommand] });
 
 export const commands: Command[] =commandGroups.flatMap((g) => g.commands);

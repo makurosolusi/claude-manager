@@ -21,6 +21,7 @@ import { jobTools } from "./mcp.jobs.ts";
 import { switchTool } from "./mcp.switch.ts";
 import { sleepTool } from "./mcp.sleep.ts";
 import { showTool } from "./mcp.show.ts";
+import { driveTool } from "./mcp.drive.ts";
 import { terminalTools } from "./mcp.terminal.ts";
 import { voiceTools } from "./mcp.voice.ts";
 import { decisionTool, recordAfterGrant, RISK_CHECK_SCHEMA, SUMMARY_SCHEMA } from "./mcp.decisions.ts";
@@ -244,6 +245,6 @@ function listGrantsTool(d: ToolDeps): McpTool {
 
 /** The tools this server offers; `approve` only when the dormant flag (or the override) is on. */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED): McpTool[] {
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), showTool(d), ...voiceTools(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), showTool(d), driveTool(d), ...voiceTools(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

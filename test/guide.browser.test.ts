@@ -54,6 +54,6 @@ describe("browser guide", () => {
     expect(skill).toContain("# Browse the web");
     for (const line of browserSkillSection().filter(Boolean)) expect(skill).toContain(line);
     expect(skill.match(/^name: /gm)).toHaveLength(1);
-    expect(skill.split("\n").length).toBeLessThan(171); // +1: the speak command's line
+    expect(skill.split("\n").length).toBeLessThan(173); // +1: the speak command's line; +2: the drive intent and command lines (T-838)
   });
 });
