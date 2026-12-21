@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
+import { CompanionBalloon } from "@/components/companion.balloon.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
@@ -337,6 +338,7 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
         {!open && (said || live) && <SpeechBubble cur={said} live={live} />}
       </div>
       <Avatar conv={conv} size={size} label={label} open={open} onPress={press} onPointerDown={begin} />
+      <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} />
       <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
       <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY[moodOf(conv.state)]}</span>
     </div>
