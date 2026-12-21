@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CONV, createVad, endWords, labelOf, rmsOf, thresholdOf, type ConvState, type VadResult } from "../src/web/lib/conversation.vad.ts";
+import { CONV, createVad, endWords, labelOf, rmsOf, thresholdOf, trimWindow, wavOf, type ConvState, type VadResult } from "../src/web/lib/conversation.vad.ts";
 
 const LOUD = 0.2;
 const QUIET = 0.002;
@@ -89,4 +89,42 @@ test("plain words for every state", () => {
     off: "", starting: "Starting…", listening: "Listening…", adding: "Still listening — add more", hearing: "Hearing you…", sending: "Sending…", thinking: "Waiting for the reply…", speaking: "Speaking…", paused: "Paused — say “manager lanjut”",
   };
   for (const [s, text] of Object.entries(want)) expect(labelOf(s as ConvState)).toBe(text);
+});
+
+describe("trimming a clip to its speech (T-882)", () => {
+  const REC_AT = 1000;
+  const PAD = CONV.TRIM_PAD_MS;
+
+  test("leading and trailing silence is cut, the pad kept", () => {
+    const vad = createVad(REC_AT);
+    let r = run(vad, REC_AT, 1000, QUIET);
+    r = run(vad, r.t, 1500, LOUD);
+    r = run(vad, r.t, 3000, QUIET);
+    const last = REC_AT + 2500 - CONV.TICK_MS; // the last loud frame
+    expect(vad.span()).toEqual({ from: REC_AT + 1000, to: last });
+    expect(trimWindow(vad.span(), REC_AT, r.t - REC_AT)).toEqual({ from: 1000 - PAD, to: last - REC_AT + PAD });
+  });
+
+  test("no speech frames (silence, or a click shorter than speech) gives nothing to send", () => {
+    const vad = createVad(REC_AT);
+    let r = run(vad, REC_AT, 1000, QUIET);
+    r = run(vad, r.t, CONV.SPEECH_START_MS - CONV.TICK_MS, LOUD);
+    r = run(vad, r.t, 1000, QUIET);
+    expect(vad.span()).toBeNull();
+    expect(trimWindow(vad.span(), REC_AT, r.t - REC_AT)).toBeNull();
+  });
+
+  test("speech at the clip's very edges stops at its ends", () => {
+    expect(trimWindow({ from: REC_AT + 100, to: REC_AT + 1950 }, REC_AT, 2000)).toEqual({ from: 0, to: 2000 });
+    expect(trimWindow({ from: REC_AT - 400, to: REC_AT + 900 }, REC_AT, 2000)).toEqual({ from: 0, to: 900 + PAD }); // talked over a reply
+  });
+
+  test("a trimmed clip is 16-bit mono WAV", async () => {
+    const wav = new Uint8Array(await wavOf(new Float32Array([0, 1, -1, 2]), 16_000).arrayBuffer());
+    const view = new DataView(wav.buffer);
+    expect(new TextDecoder().decode(wav.slice(0, 4))).toBe("RIFF");
+    expect(new TextDecoder().decode(wav.slice(8, 16))).toBe("WAVEfmt ");
+    expect([view.getUint16(22, true), view.getUint32(24, true), view.getUint16(34, true), view.getUint32(40, true)]).toEqual([1, 16_000, 16, 8]);
+    expect([0, 1, 2, 3].map((i) => view.getInt16(44 + i * 2, true))).toEqual([0, 0x7fff, -0x7fff, 0x7fff]);
+  });
 });

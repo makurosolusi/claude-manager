@@ -4,6 +4,7 @@ import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { createServerPreview, LIVE_FALLBACK, startLivePreview } from "@/lib/live.fallback.ts";
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
+import { CONV, createVad, rmsOf, trimWindow, wavOf } from "@/lib/conversation.vad.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
@@ -21,6 +22,7 @@ export const MIC_SAY = {
   none: "No microphone was found. Plug one in, then try again.",
   unsupported: "This browser can't record audio here.",
   short: "That was too short. Click the mic, talk, then click it again to stop.",
+  quiet: "No speech was heard. Click the mic, talk, then click it again to stop.",
   failed: "The microphone could not start. Try again.",
   noKey: "Voice input needs a free key first. Add one in Settings › Voice.",
   network: "The recording did not reach the dashboard. Try again.",
@@ -96,6 +98,54 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   return typeof body?.code === "string" ? { error, notice, code: body.code } : { error, notice };
 }
 
+/** Rate of a trimmed clip: what Whisper-type models listen at. */
+const TRIM_RATE = 16_000;
+
+/** `clip` cut to `win` (ms offsets, trimWindow) as WAV, so no edge silence reaches the listening model (T-882); the clip unchanged
+ *  when it can't be decoded here. Returns the audio and its length in seconds. */
+export async function trimClip(clip: Blob, win: { from: number; to: number }, clipMs: number): Promise<{ blob: Blob; seconds: number }> {
+  try {
+    const ctx = new OfflineAudioContext(1, 1, TRIM_RATE);
+    const audio = await ctx.decodeAudioData(await clip.arrayBuffer());
+    const pcm = audio.getChannelData(0);
+    const from = Math.floor((win.from / 1000) * TRIM_RATE);
+    const to = Math.min(pcm.length, Math.ceil((win.to / 1000) * TRIM_RATE));
+    if (to <= from) return { blob: clip, seconds: clipMs / 1000 };
+    return { blob: wavOf(pcm.slice(from, to), TRIM_RATE), seconds: (to - from) / TRIM_RATE };
+  } catch (err) {
+    console.warn("[mic] the clip could not be trimmed; sending it whole", err);
+    return { blob: clip, seconds: clipMs / 1000 };
+  }
+}
+
+/** Feeds `stream`'s level to a voice detector from `t0`. `speech(clipMs)` is the part to send (trimWindow; null = no speech), or
+ *  undefined when the level was never read (no AudioContext, or one the browser held suspended): then the clip goes whole. */
+function watchLevel(stream: MediaStream, t0: number): { speech: (clipMs: number) => { from: number; to: number } | null | undefined; close: () => void } {
+  const vad = createVad(t0);
+  let read = false;
+  try {
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      if (ctx.state !== "running") return;
+      analyser.getFloatTimeDomainData(buf);
+      read = true;
+      vad.feed(rmsOf(buf), Date.now());
+    }, CONV.TICK_MS);
+    const close = () => {
+      clearInterval(timer);
+      ctx.close().catch((err: unknown) => console.warn("[mic] the level reader did not close", err));
+    };
+    return { speech: (clipMs) => (read ? trimWindow(vad.span(), t0, clipMs) : undefined), close };
+  } catch (err) {
+    console.warn("[mic] the mic level can't be read; the clip is sent whole", err);
+    return { speech: () => undefined, close: () => {} };
+  }
+}
+
 /** A live preview of the audio so far (live.fallback): the plain transcribe route with the session token, never a try route. */
 export async function previewSend(clip: Blob, seconds: number, fetcher: typeof fetch = fetch): Promise<MicResult> {
   const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
@@ -122,7 +172,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
-  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[] } | null>(null);
+  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[]; level: ReturnType<typeof watchLevel> } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
   const liveCb = useRef(onLive);
@@ -136,6 +186,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const cur = rec.current;
     if (!cur) return;
     cur.timers.forEach(clearInterval);
+    cur.level.close();
     cur.stream.getTracks().forEach((t) => t.stop());
   };
   const gone = useRef(false);
@@ -178,7 +229,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
     const started = Date.now();
-    const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[] };
+    const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started) };
     // Live words: the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
     const live = browserLive ? startLivePreview({
       browser: browserLive,
@@ -192,14 +243,18 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
       rec.current = null;
       const ms = Date.now() - started;
       const words = live?.stop() ?? "";
-      if (!cur.keep || ms < MIC_MIN_MS) liveCb.current?.("");
+      const speech = cur.level.speech(ms);
+      const quiet = speech === null && !words.trim(); // the level was read and no speech was in it: nothing to write down
+      if (!cur.keep || ms < MIC_MIN_MS || quiet) liveCb.current?.("");
       if (!cur.keep) { setState("idle"); return; }
       if (ms < MIC_MIN_MS) { setState("idle"); setMessage(MIC_SAY.short); return; }
+      if (quiet) { setState("idle"); setMessage(MIC_SAY.quiet); return; }
       setState("sending");
       void (async () => {
         const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-        const clip = new Blob(chunks, { type: r.mimeType || mime });
-        const out = await sendAudio(clip, ms / 1000, token, fetch, to.current);
+        const whole = new Blob(chunks, { type: r.mimeType || mime });
+        const { blob: clip, seconds } = speech ? await trimClip(whole, speech, ms) : { blob: whole, seconds: ms / 1000 };
+        const out = await sendAudio(clip, seconds, token, fetch, to.current);
         setState("idle");
         liveCb.current?.(""); // the server's text (or, failing that, the live words) takes the live words' place
         const final = finalWords(out, words);

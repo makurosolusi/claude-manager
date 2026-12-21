@@ -136,6 +136,14 @@ describe("transcribe", () => {
     expect(rows[0]).toMatchObject({ ok: true, seconds: 2 }); // still billed
   });
 
+  test("every transcript is cleaned of edge words; a lone thanks in a short clip is no words, in a long one it stays", async () => {
+    reply.groq = { status: 200, body: { text: "*sateng*  Manager, jangan dengarkan.  Terima kasih.  Terima kasih." } };
+    expect(heard(await transcribe(AUDIO, "audio/ogg", { seconds: 3 }, deps())).text).toBe("Manager, jangan dengarkan.");
+    reply.groq = { status: 200, body: { text: "Terima kasih. Terima kasih." } };
+    expect(failed(await transcribe(AUDIO, "audio/ogg", { seconds: 0.5 }, deps())).why).toBe(SAY.silence);
+    expect(heard(await transcribe(AUDIO, "audio/ogg", { seconds: 2 }, deps())).text).toBe("Terima kasih.");
+  });
+
   test("logs and usage rows never hold the transcript or a key", async () => {
     reply.groq = { status: 500 };
     await transcribe(AUDIO, "audio/ogg", {}, deps());
