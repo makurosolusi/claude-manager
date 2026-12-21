@@ -24,7 +24,7 @@ describe("settings registry", () => {
   });
 
   test("an old Notifications link to a voice or speech spot lands on Voice, ⌘K row or not", () => {
-    for (const id of ["voice", "voice-server", "voice-test", "voice-key", "voice-browser", "voice-enabled", "voice-telegram", "speech-providers", "speech-groq", "speech-server"]) expect({ id, at: focusSection(id) }).toEqual({ id, at: "voice" });
+    for (const id of ["voice", "voice-server", "voice-test", "voice-key", "voice-browser", "voice-enabled", "voice-telegram", "speech-providers", "speech-groq", "speech-server", "voice-status", "voice-try-mic", "speech-auto"]) expect({ id, at: focusSection(id) }).toEqual({ id, at: "voice" });
     expect([focusSection("sounds"), focusSection("telegram"), focusSection("nope"), focusSection(null)]).toEqual(["notifications", "notifications", undefined, undefined]);
   });
 

@@ -81,14 +81,17 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("notifications", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 
-  { id: "voice", section: "voice", label: "Manager voice", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Manager voice",
+  { id: "voice", section: "voice", label: "Spoken updates", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken", "manager voice"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Spoken updates",
     spots: [
+      { id: "voice-status", label: "Voice status", keywords: ["status", "ready", "working", "health"] },
+      { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
+      { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
       { id: "voice-server", label: "Speech server address / model / language", keywords: ["address", "url", "model", "language", "tts"] },
-      { id: "voice-test", label: "Test voice", keywords: ["test", "try", "play", "speak"] },
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
-  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak"], group: "Speech providers",
+  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto"], group: "Speech providers",
     spots: [
+      { id: "speech-auto", label: "Automatic order", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first"] },
       { id: "speech-groq", label: "Groq key (voice to text)", keywords: ["groq", "key", "free", "whisper", "listen", "mic", "microphone", "talk", "conversation", "voice note"] },
       { id: "speech-openrouter", label: "OpenRouter key (voice to text and speech)", keywords: ["openrouter", "key", "fallback", "listen", "speak"] },
       { id: "speech-server", label: "Speech server key", keywords: ["server", "key", "token", "secret", "api", "tts", "speak", "nguomong"] },
