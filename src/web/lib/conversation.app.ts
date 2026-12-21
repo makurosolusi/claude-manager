@@ -6,6 +6,8 @@ import { speechActive, stopAllSpeech } from "@/lib/voice.stop.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
+import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
+import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
 import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 
@@ -77,10 +79,42 @@ function workingOf(id: string): boolean {
 }
 
 /** Sends through the open chat (its pending bubble and draft), else straight to the host as dictated words. */
-function sendTo(id: string, text: string): void | Promise<boolean> {
+function sendTo(id: string, text: string): void | Promise<boolean | { failed: string }> {
   const link = links.get(id);
   if (link) return link.send(text);
-  return sendWorkspaceMessage(id, text, undefined, false, false, undefined, true, takeFocusLine()).then(() => true);
+  const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
+  const context = takeFocusLine();
+  return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, true, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
+    const why = sendWhy(err);
+    console.warn(`conversation: sending to ${id} failed (${why})`, err);
+    keepWords(id, text);
+    return { failed: why };
+  });
+}
+
+/** Waits between asks (ms): about 30 s in all, so a host that restarts (back in 10 to 20 s) still gets the words. */
+export const SEND_WAITS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
+
+/** Why a send failed, in plain words with the HTTP status when there is one. */
+export function sendWhy(err: unknown): string {
+  const e = err instanceof NotConfirmedError && err.cause ? err.cause : err;
+  if (!(e instanceof ManagersApiError)) return `${e instanceof Error ? e.message : String(e)}.`;
+  const s = e.status;
+  if (s === 401 || s === 403) return `Not signed in (${s}).`;
+  if (s === 0) return "Network down (no answer).";
+  if (s === 502 || s === 503 || s === 504 || e.startHost) return `Central is restarting (${s}).`;
+  return `${e.serverMessage} (${s}).`;
+}
+
+/** The owner's words go to the manager's chat draft, so a failed send does not lose them. */
+function keepWords(id: string, text: string): void {
+  try {
+    const key = chatDraftKey(id);
+    const old = loadDraft(key);
+    saveDraft(key, old?.text ? `${old.text}\n\n${text}` : text, old?.images ?? []);
+  } catch (err) {
+    console.warn(`conversation: the words for ${id} could not be kept in its draft`, err);
+  }
 }
 
 /** A plain Enter while the pause counts down sends the turn at once. */
