@@ -80,5 +80,5 @@ test("not found uses the shared empty state with a bot face and the way home", (
   const html = renderToStaticMarkup(createElement(NotFoundPage, { path: "/nope" }));
   expect(html).toContain("<h1");
   expect(html).toContain("Rita looked everywhere");
-  expect(html).toContain('href="#/"');
+  expect(html).toContain('href="#/workspace"');
 });

@@ -46,11 +46,11 @@ export function micError(err: unknown): string {
   return MIC_SAY.failed;
 }
 
-/** True when a message points the owner at the Speech providers settings (no listening key saved). */
-export const needsKey = (msg: string): boolean => /Settings › Speech providers/.test(msg);
+/** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Speech providers. */
+export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › Speech providers/.test(msg));
 export const SPEECH_SETTINGS_HREF = "#/settings/notifications?focus=speech-providers";
 
-export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null };
+export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null; code?: string };
 
 /** Uploads one clip (same headers as `uploadFile`: the session token and the audio type) and reads the answer. */
 export async function sendAudio(clip: Blob, seconds: number, token: string, fetcher: typeof fetch = fetch): Promise<MicResult> {
@@ -64,10 +64,11 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   } catch {
     return { error: MIC_SAY.network, notice: null };
   }
-  const body = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown; notice?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown; notice?: unknown; code?: unknown } | null;
   const notice = typeof body?.notice === "string" ? body.notice : null;
   if (res.ok && typeof body?.text === "string") return { text: body.text, notice };
-  return { error: typeof body?.error === "string" ? body.error : `Writing it down failed (${res.status}).`, notice };
+  const error = typeof body?.error === "string" ? body.error : `Writing it down failed (${res.status}).`;
+  return typeof body?.code === "string" ? { error, notice, code: body.code } : { error, notice };
 }
 
 export type MicState = "idle" | "asking" | "recording" | "sending";
@@ -77,6 +78,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[] } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
@@ -98,6 +100,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
 
   const start = async () => {
     setMessage(null);
+    setCode(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { setMessage(MIC_SAY.unsupported); return; }
     setState("asking");
     let stream: MediaStream;
@@ -127,6 +130,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
         setState("idle");
         if ("text" in out) cb.current(out.text);
         setMessage("error" in out ? out.error : out.notice);
+        setCode("error" in out ? out.code ?? null : null);
       })();
     };
     r.start();
@@ -141,5 +145,5 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
     if (state === "recording") stop(true);
     else if (state === "idle") void start();
   };
-  return { state, elapsed, message, toggle, discard: () => stop(false), dismiss: () => setMessage(null) };
+  return { state, elapsed, message, code, toggle, discard: () => stop(false), dismiss: () => setMessage(null) };
 }

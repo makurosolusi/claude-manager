@@ -47,6 +47,15 @@ test("a 422 gives its plain error and notice; the no-key line points to Settings
   expect(needsKey("Didn't catch any words.")).toBe(false);
 });
 
+test("a 422 carries its code; the code decides the key hint, the text only when the code is missing", async () => {
+  const fake = (async () => Response.json({ error: "No key.", notice: "No key.", code: "no-key" }, { status: 422 })) as unknown as typeof fetch;
+  const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/mp4" }), 1, "t", fake);
+  expect(out).toEqual({ error: "No key.", notice: "No key.", code: "no-key" });
+  expect(needsKey("No key.", "no-key")).toBe(true);
+  expect(needsKey("Add one in Settings › Speech providers.", "rate")).toBe(false);
+  expect(needsKey("Add one in Settings › Speech providers.", null)).toBe(true);
+});
+
 test("a failed request or a non-JSON answer still gives a plain error", async () => {
   const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
   expect(await sendAudio(new Blob([]), 1, "t", down)).toEqual({ error: MIC_SAY.network, notice: null });
