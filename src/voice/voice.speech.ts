@@ -10,9 +10,14 @@ const SUMMARY_BUDGET_USD = 0.02;
 const INPUT_ITEM_CHARS = 400;
 
 const URL_RE = /\b(?:https?:\/\/|www\.)\S+/gi;
-const PATH_RE = /(?:^|\s)(?:~|\.{1,2})?(?:\/[\w.@+-]+){2,}\/?/g;
-const HEX_RE = /\b(?=[0-9a-f]*\d)[0-9a-f]{7,}\b/gi;
-const ID_RE = /\b[a-z]{1,3}-(?=[0-9a-z]*\d)[0-9a-z]{4,40}\b/g;
+const SEG = "[\\w.@+-]+";
+// Absolute (2+ segments), `~/x`, and relative paths (2+ slashes, or one slash and a file extension), after any non-word character.
+const PATH_RE = new RegExp(`(?<![\\w.])(?:(?:~|\\.{1,2})?(?:/${SEG}){2,}/?|~(?:/${SEG})+/?|(?:${SEG}/){2,}${SEG}|${SEG}/[\\w-]+\\.[a-z]\\w{0,4})`, "gi");
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g;
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const HEX_RE = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b/gi;
+const ID_RE = /\b[a-z]{1,5}-(?=[0-9a-z]*\d)[0-9a-z]{2,40}\b/gi;
 const CODE_RE = /```[\s\S]*?```|`[^`]*`/g;
 const MARKUP_RE = /[*_#>|[\]{}<]+/g;
 
@@ -21,7 +26,10 @@ export function cleanForSpeech(text: string, max = SPEECH_MAX_CHARS): string {
   const plain = maskText(text, { prose: true }).text
     .replace(CODE_RE, " ")
     .replace(URL_RE, " ")
-    .replace(PATH_RE, " ")
+    .replace(EMAIL_RE, " ")
+    .replace(IPV4_RE, " ")
+    .replace(PATH_RE, (m) => (/[a-z]/i.test(m) ? " " : m)) // a date like 12/05/2026 stays
+    .replace(UUID_RE, " ")
     .replace(HEX_RE, " ")
     .replace(ID_RE, " ")
     .replace(MARKUP_RE, " ")

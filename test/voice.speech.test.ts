@@ -17,6 +17,24 @@ describe("cleanForSpeech", () => {
     expect(out).toBe("See and, commit done.");
     expect(out).not.toMatch(/https|Users|3f9a|r-ab12|rm -rf/);
   });
+  test("strips paths after any non-word character, ~/x and relative paths", () => {
+    for (const s of ["(/Users/bip/Projects/x/a.ts)", '"/Users/bip/Projects/y"', "at:/var/log/a/b.log", "~/notes.md", "src/voice/voice.host.ts", "path=/Users/bip/Proyek Saya/a/b.ts"]) {
+      const out = cleanForSpeech(`Lihat ${s} sekarang.`);
+      expect(out).not.toMatch(/Users|var|notes|src|voice|\.ts|\.log|\.md|Saya|\/|b\.ts/);
+      expect(out).toContain("Lihat");
+    }
+  });
+  test("keeps dates and plain words with a slash", () => {
+    expect(cleanForSpeech("Tanggal 12/05/2026 dan dan/atau")).toBe("Tanggal 12/05/2026 dan dan/atau");
+  });
+  test("strips report ids in any case, emails and IPv4 addresses", () => {
+    const out = cleanForSpeech("T-696 dan TASK-1234 dan C-12 ke bip@example.com di 192.168.1.20:8080 selesai");
+    expect(out).toBe("dan dan ke di selesai");
+  });
+  test("keeps plain numbers, strips hex runs and whole UUIDs", () => {
+    expect(cleanForSpeech("Total 12500000 rupiah, 1234567 item")).toBe("Total 12500000 rupiah, 1234567 item");
+    expect(cleanForSpeech("run 3f9a1c7d2e dan 123e4567-e89b-42d3-a456-426614174000 ok")).toBe("run dan ok");
+  });
   test("masks a credential and keeps ordinary hyphenated words", () => {
     const out = cleanForSpeech("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 re-check later");
     expect(out).not.toContain("abcdefghijklmnop");

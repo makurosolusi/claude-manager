@@ -14,6 +14,8 @@ export interface TtsConfig {
 export interface TtsOptions {
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Stops the request (the host ends). */
+  signal?: AbortSignal;
 }
 
 export type TtsErrorCode = "auth" | "server" | "network" | "timeout" | "format";
@@ -36,8 +38,9 @@ async function call(url: string, init: RequestInit, token: string, o: TtsOptions
   assertUrlUsable(url, "voice.baseUrl");
   const f = o.fetch ?? fetch;
   try {
-    const res = await f(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(o.timeoutMs ?? TTS_TIMEOUT_MS) });
+    const res = await f(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? TTS_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]) });
     if (res.status === 401 || res.status === 403) throw new TtsError("auth", `refused the token (${res.status})`);
+    if (res.status >= 300 && res.status < 400) throw new TtsError("server", `redirected (${res.status}); use the final address`);
     return res;
   } catch (err) {
     if (err instanceof TtsError) throw err;
