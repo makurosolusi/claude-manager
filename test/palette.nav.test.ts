@@ -8,7 +8,7 @@ const top = (q: string) => pages(q)[0];
 test("every section and every tab is found by its own name", () => {
   for (const g of NAV_GROUPS) for (const i of g.items) {
     expect(pages(i.label).some((p) => p.label === i.label && p.href === `#${i.path}`)).toBe(true);
-    for (const t of i.tabs ?? []) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
+    for (const t of (i.tabs ?? []).filter((t) => !t.showWhen)) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
   }
 });
 
@@ -16,6 +16,10 @@ test("a tab row hints its section", () => {
   expect(top("Agents")).toMatchObject({ label: "Agents", hint: "Team", href: "#/agents" });
   expect(top("Reminders")).toMatchObject({ hint: "Schedule" });
   expect(top("Telegram")).toMatchObject({ hint: "Inbox" });
+});
+
+test("a showWhen tab (Feedback) has no palette row of its own", () => {
+  expect(pages("Feedback").some((p) => p.href === "#/feedback")).toBe(false);
 });
 
 test("a section row is found by its tab names", () => {

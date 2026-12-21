@@ -5,13 +5,18 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import { INBOX_PATH, navPlace, shownTabs, stripFor, type NavItem } from "@/lib/shell.routes.ts";
-import { useWaitingMessages } from "@/lib/use.nav.live.ts";
+import { useFeedbackNew, useWaitingMessages } from "@/lib/use.nav.live.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 
 const LINK = "inline-flex min-h-11 shrink-0 items-center gap-1.5 px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 function WaitingBadge({ tick }: { tick: number }) {
   const count = useWaitingMessages(tick);
   return count > 0 ? <NavLiveBadge live={{ count, word: "waiting", pulse: false }} /> : null;
+}
+
+function FeedbackBadge({ tick }: { tick: number }) {
+  const count = useFeedbackNew(tick);
+  return count > 0 ? <NavLiveBadge live={{ count, word: "new", pulse: false }} /> : null;
 }
 
 /** The item's own count, shown on its first tab like the sidebar shows it on the item. */
@@ -45,6 +50,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
             className={cn(LINK, "rounded-t-md", here ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
             {t.label}
             {i === 0 && <TabBadge item={item} tick={tick} />}
+            {t.showWhen === "feedback" && <FeedbackBadge tick={tick} />}
           </a>
         );
       })}

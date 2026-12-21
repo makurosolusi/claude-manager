@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApi } from "./api.client.ts";
 import { sessionsOf } from "./browser.view.ts";
 import { useManagerRows } from "./managers.list.store.ts";
+import { getFeedback } from "./feedback.client.ts";
 import { navLive, type NavLive } from "./nav.live.ts";
 import { useNow } from "./now.ts";
 import { PEERS_PATH } from "./peers.client.ts";
@@ -29,11 +30,24 @@ export function useWaitingMessages(tick = 0): number {
   return count;
 }
 
+/** New feedback reports from the local view (no call to the feedback server), read again when `tick` or the shared clock changes. A failed read counts none. */
+export function useFeedbackNew(tick = 0): number {
+  const now = useNow();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getFeedback(ctrl.signal).then((v) => setCount(v.newCount ?? 0), () => { if (!ctrl.signal.aborted) setCount(0); });
+    return () => ctrl.abort();
+  }, [tick, now]);
+  return count;
+}
+
 /** Live counts for the sidebar: managers come from the shared list (socket-patched), browser sessions and waiting messages are read again when `tick` changes. */
 export function useNavLive(tick: number): Record<string, NavLive> {
   const managers = useManagerRows() ?? [];
   const now = useNow();
   const browser = sessionsOf(useApi<unknown>(BROWSER_SESSIONS, {}, tick).data).length;
   const messages = useWaitingMessages(tick);
-  return navLive({ managers, now, browser, messages });
+  const feedback = useFeedbackNew(tick);
+  return navLive({ managers, now, browser, messages, feedback });
 }
