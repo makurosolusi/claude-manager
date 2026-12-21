@@ -297,6 +297,16 @@ export class ManagerRegistry extends RegistrySwitch {
     return { ...rec };
   }
 
+  /** T-854: makes `id` the host's Central (flag and pin), persisted and pushed. 404. */
+  async markCentral(id: string): Promise<ManagerRecord> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const rec = this.get(id);
+      rec.central = true;
+      return this.pin(id, true);
+    });
+  }
+
   /** Runs when a pending automatic resume is called off (the crash resumer clears its timer). */
   onResumeCancel(cb: (id: string) => void): () => void {
     this.cancelHooks.add(cb);

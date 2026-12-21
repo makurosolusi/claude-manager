@@ -1,0 +1,1 @@
+**Central, one agent across all your projects.** Central sees every project on this machine (its manager, open tasks, latest reports and notes), thinks through priorities with you and hands the work to the right project manager, who reports back when it is done. Once Central exists, Telegram messages and node reports go to it first, and Autopilot never wakes it.

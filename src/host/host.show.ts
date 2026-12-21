@@ -1,7 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import type { DriveVerbs } from "./drive.types.ts";
-import { DRIVE_VERBS, driveVerbs, type DriveDeps } from "./host.drive.ts";
+import { centralOnly, DRIVE_VERBS, driveVerbs, type DriveDeps } from "./host.drive.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
 // `ui.show`: a manager offers to show the owner a spot on the dashboard he has open. The host broadcasts a `show` event to every
@@ -24,7 +24,7 @@ export const SHOW_LABEL_MAX = 120;
 /** At most one offer per manager in this window. */
 export const SHOW_INTERVAL_MS = 5000;
 
-export interface ShowDeps extends Pick<DriveDeps, "audit" | "timeoutMs" | "log"> {
+export interface ShowDeps extends Pick<DriveDeps, "audit" | "timeoutMs" | "log" | "list"> {
   emit: (e: HostEvent) => void;
   /** How many dashboard servers have an owner tab open (they hold the host-wide feed). */
   tabs: () => number;
@@ -52,6 +52,8 @@ export function showVerbs(d: ShowDeps) {
   return {
     ...driveVerbs(d),
     "ui.show": (args: ShowVerbs["ui.show"]["args"]): ShowVerbs["ui.show"]["result"] => {
+      const notCentral = centralOnly(args.managerId, d.list, "ui.show");
+      if (notCentral) throw notCentral;
       const ok = showArgs(args);
       const key = args.managerId ?? "cli";
       const at = now();

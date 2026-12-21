@@ -74,7 +74,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -210,6 +210,36 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   "grants.revoke": { args: { managerId?: string; id?: string; all?: true; by?: string }; result: { revoked: number } };
 }
 
+/** T-854 one project in `central.overview`; every text is masked and kept to one short line. */
+export interface CentralProject {
+  /** The project folder name. */
+  project: string;
+  projectKey: string;
+  cwd: string;
+  /** Its pinned (else most recently active) manager; null when none runs yet. */
+  manager: { id: string; label: string; status: ManagerRecord["status"]; lastActivity: string | null } | null;
+  openTasks: number;
+  /** The most urgent open tasks, "T-12 [in_progress] title". */
+  topTasks: string[];
+  /** Its latest `central.report` lines since the host started, newest first. */
+  reports: string[];
+  /** Brain headlines: pinned notes first, then the newest. */
+  notes: string[];
+}
+export interface CentralOverview { projects: CentralProject[]; /** Projects left out by the cap. */ more: number }
+
+/** T-854 Central: the owner's cross-project agent (central.ts). `managerId` is the caller; Central-only verbs refuse anyone else with 409. */
+export interface CentralVerbs {
+  /** Finds the Central or starts it (agent "central", its own folder, workspace, pinned). Idempotent. */
+  "central.ensure": { args: { by: string }; result: ManagerRecord };
+  /** Central routes owner requests (its inbox rows, moved) and an optional brief to a project's manager, started when none is pinned. 400, 404 unknown project, 409 ambiguous or not Central. */
+  "central.delegate": { args: { managerId: string; project: string; inbox?: number[]; brief?: string }; result: { managerId: string; label: string; moved: number; delivered: "turn" | "note" | "held" } };
+  /** A project manager reports up: ask, blocker and alert wake Central (capped per hour), the rest wait as a note. 409 when no Central exists or Central calls it. */
+  "central.report": { args: { managerId: string; kind: string; title: string; body?: string }; result: { delivered: "turn" | "note" | "held" } };
+  /** Every project on this host for Central (or the owner, no `managerId`): manager, open tasks, last reports, brain headlines; capped and masked. */
+  "central.overview": { args: { managerId?: string }; result: CentralOverview };
+}
+
 /** What the owner can do to a worker. */
 export type WorkerAction = "stop" | "pause" | "resume";
 /**
@@ -235,7 +265,7 @@ export const HOST_VERBS = [
   "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close",
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote",
-  "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick",
+  "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
   ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
