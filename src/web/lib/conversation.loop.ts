@@ -11,7 +11,7 @@ import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
 import { startConvLive } from "@/lib/conversation.live.ts";
-import { playCue } from "@/lib/conversation.cue.ts";
+import { playCue, playSentCue } from "@/lib/conversation.cue.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -148,6 +148,7 @@ export function createConversation(d: ConvDeps) {
     const words = liveWords; // what the browser heard while the clip was recorded (a preview; the server's text wins)
     if (stale(g)) return;
     if (!clip || clip.heard < CONV.MIN_SPEECH_MS) { d.onLive?.(""); return listen(); }
+    if (ctx) playSentCue(ctx); // a real turn: the mic is closed, so the tone is not recorded
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
     if (stale(g)) return;
     const out = await sendAudio(clip.blob, clip.ms / 1000, token);
