@@ -109,7 +109,7 @@ export const VERSION_TITLE = "Claude Code updates";
 export const VERSION_NOTE = "For Claude Code, the assistant every chat runs. claude-manager's own updates are in";
 const DETAILS_LABEL = "Where it is installed";
 
-/** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; the binary and installs fold under Details. */
+/** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; more than one install folds under "Where it is installed" (hidden otherwise: the location card names the one). */
 export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote, children }: BodyProps) {
   if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
   const s = view.status;
@@ -133,16 +133,16 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
       </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      {(s.path || children) && (
+      {s.installs.length >= 2 && (
         <details className="min-w-0 text-xs">
           <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{DETAILS_LABEL}</summary>
           <div className="mt-2 flex flex-col gap-3">
             {s.path && <p className="break-words">Chats run <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
             <Installs s={s} />
-            {children}
           </div>
         </details>
       )}
+      {children}
     </>
   );
 }

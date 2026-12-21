@@ -38,7 +38,7 @@ interface Props {
   sameNote?: string | null;
 }
 
-/** One connection of the list: name, host, fingerprint, state chip, expiry, who uses it, and its actions. */
+/** One connection of the list: name, host, state chip, expiry, who uses it, and its actions (no token fingerprint, no unknown quota). */
 export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onDedupe, sameNote }: Props) {
   const chip = stateChip(e, active);
   const expiry = expiryText(e);
@@ -72,9 +72,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
         <span>{e.kind === "login" ? "Claude login" : hostOf(e.baseUrl)}</span>
-        {e.fingerprint && <span className="flex items-center gap-1"><code className="font-mono">{e.fingerprint}</code><FieldHint label="the fingerprint" text={HELP.fingerprint} /></span>}
         {expiry && <span className={expiry.warn ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
-        <span>Quota: {e.quota}</span>
       </div>
       {e.models && Object.keys(e.models).length > 0 && (
         <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>

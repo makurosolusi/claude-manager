@@ -17,15 +17,15 @@ export const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager":
 /** Where an edit saves unless the viewer picks another file: Local when a project is open, else User. */
 export const defaultScope = (hasProject: boolean): WritableScope => (hasProject ? "local" : "user");
 
-export const STATUS_LINE_LOCK = "claude-manager keeps this so the status line works";
+export const STATUS_LINE_LOCK = "Kept by claude-manager so the status line works";
 const TIER_MODEL_KEY = /^env\.ANTHROPIC_DEFAULT_(OPUS|SONNET|HAIKU)_MODEL$/;
 
 /** Why a locked key is locked, in plain words, and the page that really changes it (none for managed settings). */
 export function lockReason(by: keyof typeof LOCK_TEXT, key: string): { text: string; href?: string; link?: string } {
   if (by === "managed") return { text: LOCK_TEXT.managed };
   if (key === "statusLine" || key.startsWith("statusLine.")) return { text: STATUS_LINE_LOCK, href: "#/settings/claude-code?focus=statusline", link: "Status line setting" };
-  if (TIER_MODEL_KEY.test(key)) return { text: "claude-manager sets the model behind each tier", href: "#/settings/budget?focus=models", link: "Models setting" };
-  if (key === "agent") return { text: "claude-manager sets the main agent", href: "#/agents", link: "Agents page" };
+  if (TIER_MODEL_KEY.test(key)) return { text: "Set by claude-manager: the model behind each tier", href: "#/settings/budget?focus=models", link: "Models setting" };
+  if (key === "agent") return { text: "Set by claude-manager: the main agent", href: "#/agents", link: "Agents page" };
   return { text: LOCK_TEXT["claude-manager"] };
 }
 
@@ -58,7 +58,7 @@ function EditBody({ k, kind, draft, scope, hasProject, busy, onDraft, onScope }:
         <>
           <SettingControl name={k.key} kind={kind} spec={spec} draft={draft} busy={busy} onChange={onDraft} />
           {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-          {spec && defaultHint(spec) && <p className="text-xs text-muted-foreground">{defaultHint(spec)}</p>}
+          {spec && defaultHint(k.key, spec) && <p className="text-xs text-muted-foreground">{defaultHint(k.key, spec)}</p>}
         </>
       )}
       <SaveTo scope={scope} hasProject={hasProject} onChange={onScope} />

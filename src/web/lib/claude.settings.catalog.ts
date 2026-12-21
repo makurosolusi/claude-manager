@@ -1,7 +1,7 @@
 // Known Claude Code settings keys with a label, a group, one line of help, and the type, allowed values and default the page
 // edits them with (from src/claude/settings.schema.ts; docs: https://code.claude.com/docs/en/settings-reference.md, formerly
 // https://docs.claude.com/en/docs/claude-code/settings). Unknown keys land in "Other" and are edited as JSON.
-import { defaultText, SETTING_SPECS, type SettingSpec } from "../../claude/settings.schema.ts";
+import { SETTING_SPECS, type SettingSpec } from "../../claude/settings.schema.ts";
 
 export const SETTING_GROUPS = [
   "Model and output", "Permissions", "Memory and context", "Interface", "Hooks and automation", "Environment", "Plugins and MCP", "Other",
@@ -37,7 +37,7 @@ const LABELS: Readonly<Record<string, Labels>> = {
   "sandbox.enabled": e(PERM, "Sandbox shell commands", "Run shell commands inside the sandbox (macOS, Linux, WSL2)."),
   "sandbox.autoAllowBashIfSandboxed": e(PERM, "Auto-allow sandboxed commands", "Run sandboxed shell commands without asking."),
   "sandbox.excludedCommands": e(PERM, "Commands outside the sandbox", "Command patterns that run outside the sandbox."),
-  skipDangerousModePermissionPrompt: e(PERM, "Skip bypass-mode warning", "Skip the confirmation before bypassPermissions mode."),
+  skipDangerousModePermissionPrompt: e(PERM, "Skip the no-prompts warning", "Skip the confirmation before “Skip all permission prompts” turns on."),
   autoMemoryEnabled: e(MEM, "Auto memory", "Let Claude save memories on its own."),
   respectGitignore: e(MEM, "Respect .gitignore", "Leave git-ignored files out of file search."),
   autoUpdatesChannel: e("Other", "Update channel", "Release channel Claude Code updates from: latest, or stable (about a week behind)."),
@@ -97,13 +97,43 @@ export function settingLabel(key: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** "Default: X" line for a spec. */
-export const defaultLine = (spec: Pick<SettingSpec, "default" | "defaultNote">): string => `Default: ${defaultText(spec)}`;
+/** Plain labels of the values a key takes; the raw value only shows on hover. */
+const OPTION_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "permissions.defaultMode": {
+    default: "Ask before risky actions", acceptEdits: "Accept file edits without asking", plan: "Plan only, change nothing", auto: "Let Claude decide what is safe",
+    dontAsk: "Only tools you approved", bypassPermissions: "Skip all permission prompts", manual: "Ask every time",
+  },
+  effortLevel: { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high" },
+  autoUpdatesChannel: { latest: "Latest", stable: "Stable (about a week behind)" },
+  theme: {
+    auto: "Follows your system", dark: "Dark", light: "Light", "dark-daltonized": "Dark, color-blind friendly", "light-daltonized": "Light, color-blind friendly",
+    "dark-ansi": "Dark, terminal colors", "light-ansi": "Light, terminal colors",
+  },
+};
 
-/** The default in plain words for a row: "Default: X", "If not set: <note>", or null when the docs give nothing to say. */
-export function defaultHint(spec: Pick<SettingSpec, "default" | "defaultNote">): string | null {
-  if (spec.default !== null) return defaultLine(spec);
-  return spec.defaultNote ? `If not set: ${spec.defaultNote}` : null;
+/** The plain label of `value` for `key`, or null when it has none (the value is shown as it is). */
+export const optionLabel = (key: string, value: unknown): string | null => (typeof value === "string" ? OPTION_LABELS[key]?.[value] ?? null : null);
+
+/** What applies while nothing sets a key, when the docs give nothing more. */
+export const CLAUDE_DEFAULT = "Claude Code's default";
+
+/** A default value in plain words: "On by default", "Off by default" or "Latest (default)". */
+function defaultValueText(key: string, value: unknown): string {
+  if (typeof value === "boolean") return value ? "On by default" : "Off by default";
+  return `${optionLabel(key, value) ?? String(value)} (default)`;
+}
+
+/** What applies while no file sets `key`: its default in plain words, the docs' note, or Claude Code's default. */
+export function unsetText(key: string, spec: Pick<SettingSpec, "default" | "defaultNote"> | null): string {
+  if (spec && spec.default !== null) return defaultValueText(key, spec.default);
+  const note = spec?.defaultNote;
+  return note ? note.charAt(0).toUpperCase() + note.slice(1) : CLAUDE_DEFAULT;
+}
+
+/** The default next to a set value, only when the value differs from it ("Off by default"); null otherwise. */
+export function defaultHint(key: string, spec: Pick<SettingSpec, "default" | "defaultNote">, value?: unknown): string | null {
+  if (spec.default === null || value === spec.default) return null;
+  return defaultValueText(key, spec.default);
 }
 
 /** The catalog entry for `key` (or its nearest listed parent, keeping the parent's group); null when unknown. */

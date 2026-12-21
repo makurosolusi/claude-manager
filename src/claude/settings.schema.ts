@@ -1,5 +1,5 @@
 // Types, allowed values and defaults of the Claude Code settings keys the page edits. Pure data (no node imports): the
-// server validates writes with it and the web bundle picks a control and shows "Default: X" from it.
+// server validates writes with it and the web bundle picks a control and shows the default in plain words from it.
 // Source: https://code.claude.com/docs/en/settings-reference.md (formerly docs.claude.com/en/docs/claude-code/settings), read 2026-12.
 // `default: null` means the docs give no default, so the key is "unset" until someone sets it.
 
@@ -47,7 +47,7 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   alwaysThinkingEnabled: flag(null, "extended thinking stays on"),
   fallbackModel: list(),
   availableModels: list(),
-  includeCoAuthoredBy: flag(null, "deprecated; use attribution"),
+  includeCoAuthoredBy: flag(null, "replaced by Commit attribution"),
   "attribution.commit": str([], 2000),
   "attribution.pr": str([], 2000),
   permissions: { type: "json", default: null },
@@ -55,13 +55,13 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   "permissions.deny": list(),
   "permissions.ask": list(),
   "permissions.additionalDirectories": list(),
-  "permissions.defaultMode": { type: "enum", default: null, options: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", "manual"], defaultNote: "the default for your surface applies" },
+  "permissions.defaultMode": { type: "enum", default: null, options: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", "manual"], defaultNote: "Claude asks before risky actions" },
   autoMode: { type: "json", default: null },
   sandbox: { type: "json", default: null },
   "sandbox.enabled": flag(false),
   "sandbox.autoAllowBashIfSandboxed": flag(false),
   "sandbox.excludedCommands": list(),
-  skipDangerousModePermissionPrompt: flag(null, "a confirmation shows before bypassPermissions mode"),
+  skipDangerousModePermissionPrompt: flag(null, "a warning shows before “Skip all permission prompts” turns on"),
   autoMemoryEnabled: flag(true),
   respectGitignore: flag(true),
   // 30 is the long-standing documented default; this docs excerpt does not repeat it (checked 2026-12).
@@ -70,7 +70,7 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   claudeMdExcludes: list(),
   spinnerTipsEnabled: flag(true),
   prefersReducedMotion: flag(false),
-  theme: { ...str(THEMES, 80), default: "auto", pattern: /^(auto|dark|light|dark-daltonized|light-daltonized|dark-ansi|light-ansi|custom:[\w.:-]+)$/, defaultNote: "auto until first-run setup saves a choice, then dark" },
+  theme: { ...str(THEMES, 80), default: "auto", pattern: /^(auto|dark|light|dark-daltonized|light-daltonized|dark-ansi|light-ansi|custom:[\w.:-]+)$/ },
   statusLine: { type: "json", default: null, readOnly: STATUS_LINE_NOTE },
   spinnerVerbs: { type: "json", default: null },
   companyAnnouncements: list(),
@@ -89,9 +89,3 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
 
 /** Leaf types the page edits with a draft control; `json` and `map` parents are not leaves. */
 export const LEAF_TYPES: ReadonlySet<SettingType> = new Set(["boolean", "enum", "number", "string", "string-list"]);
-
-/** `default` as the line a row shows: "Default: unset" or the value. */
-export function defaultText(spec: Pick<SettingSpec, "default" | "defaultNote">): string {
-  const base = spec.default === null ? "unset" : String(spec.default);
-  return spec.defaultNote ? `${base} (${spec.defaultNote})` : base;
-}

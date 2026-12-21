@@ -23,8 +23,8 @@ const mixed = view([
   key("model", "opus", { editable: { type: "string", max: 100 }, lockedBy: "managed", source: "managed" }),
   key("env.ANTHROPIC_DEFAULT_OPUS_MODEL", "[masked]", { editable: { type: "env" }, lockedBy: "claude-manager" }),
   key("env.LD_PRELOAD", "[masked]", { why: "not allowed here; edit the settings file" }),
-  key("hooks.PreToolUse", [], { lockedBy: "claude-manager" }),
-  key("hooks.Stop", []),
+  key("hooks.PreToolUse", [{ value: { hooks: [{}, {}] }, source: "user" }], { lockedBy: "claude-manager" }),
+  key("hooks.Stop", [{ value: { hooks: [{}] }, source: "user" }]),
   key("enabledPlugins.tool@market", true, { editable: { type: "bool" } }),
   key("extraKnownMarketplaces.market.source.repo", "o/r"),
   key("extraKnownMarketplaces.market.source.source", "github"),
@@ -62,7 +62,7 @@ describe("settings groups list only what the owner can change", () => {
 
   test("hooks and plugin keys become one line linking their tab; empty groups disappear", () => {
     const out = html(mixed);
-    expect(out).toContain("Hooks for 2 events");
+    expect(out).toContain("3 hooks"); // the same count the Hooks tab shows, not the number of events
     expect(out).toContain("1 plugin turned on or off");
     expect(out).toContain("1 plugin source");
     expect(out).toContain('href="#/settings/claude-code?tab=hooks"');

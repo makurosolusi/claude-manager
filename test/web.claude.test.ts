@@ -3,7 +3,8 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ClaudeProject, EffectiveKey, FileView, MdEntry, PluginsView, SettingsView } from "../src/server/claude.types.ts";
 import { MemoryList, indentOf, sizeText } from "../src/web/components/claude.memory.tsx";
-import { NOT_SET, SettingsGroups as SettingsTable } from "../src/web/components/claude.settings.group.tsx";
+import { SettingsGroups as SettingsTable } from "../src/web/components/claude.settings.group.tsx";
+import { CLAUDE_DEFAULT as NOT_SET } from "../src/web/lib/claude.settings.catalog.ts";
 import { SaveTo, SHARED_WARNING } from "../src/web/components/claude.settings.control.tsx";
 import { ClaudeTabs, ProjectPicker } from "../src/web/components/claude.tabs.tsx";
 import { ClaudeNotice } from "../src/web/components/claude.ui.tsx";
@@ -83,11 +84,11 @@ describe("claude settings", () => {
     expect(out).toContain('aria-label="spinnerTipsEnabled"');
     expect(out).not.toContain('aria-label="Edit spinnerTipsEnabled"');
     expect(out).toContain('aria-label="Edit effortLevel"');
-    expect(out).toContain("Default: true");
+    expect(out).not.toContain("Default:");
     expect(out).toContain('aria-label="Reset effortLevel to default"');
     expect(out).not.toContain('aria-label="Edit model"');
     expect(out).toContain("Set by managed settings");
-    expect(out).toContain("Hooks for 1 event");
+    expect(out).toContain("Hooks on 1 event"); // a masked value can't be counted
     expect(count(out, 'role="switch"')).toBe(1);
   });
 
@@ -107,10 +108,11 @@ describe("claude settings", () => {
     expect(user).not.toContain('value="project"');
   });
 
-  test("an unset allowlisted key says not set and still gets its control", () => {
+  test("an unset allowlisted key with no documented default says Claude Code's default and still gets its control", () => {
     const v = { ...view(), effective: [{ key: "language", value: undefined, source: null, overridden: [], editable: { type: "string", max: 40 }, lockedBy: null } satisfies EffectiveKey] };
     const out = html(createElement(SettingsTable, { view: v, readOnly: false, pending: null, onSave: noop }));
-    expect(out).toContain(NOT_SET);
+    expect(out).toContain(NOT_SET.replace("'", "&#x27;"));
+    expect(out).not.toContain("Not set");
     expect(out).toContain('aria-label="Edit language"');
   });
 

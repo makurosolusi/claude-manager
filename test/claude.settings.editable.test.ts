@@ -7,7 +7,7 @@ import { etagOf } from "../src/claude/text.file.ts";
 import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import type { SettingsView } from "../src/server/claude.types.ts";
 import { controlFor, draftError, draftOf, specFor, valueOf } from "../src/web/lib/claude.setting.control.ts";
-import { SETTINGS_CATALOG, defaultLine } from "../src/web/lib/claude.settings.catalog.ts";
+import { CLAUDE_DEFAULT, SETTINGS_CATALOG, defaultHint, optionLabel, unsetText } from "../src/web/lib/claude.settings.catalog.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { BASE, get, makeProject, PORT, put, RW, TOKEN, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -30,11 +30,24 @@ describe("catalog types", () => {
     expect(Object.keys(SETTING_SPECS).sort()).toEqual(Object.keys(SETTINGS_CATALOG).sort());
   });
 
-  test("known defaults and the Default line", () => {
+  test("known defaults read in plain words", () => {
     expect(SETTINGS_CATALOG["sandbox.enabled"]).toMatchObject({ type: "boolean", default: false });
     expect(SETTINGS_CATALOG["permissions.defaultMode"]!.options).toContain("acceptEdits");
-    expect(defaultLine(SETTINGS_CATALOG["autoMemoryEnabled"]!)).toBe("Default: true");
-    expect(defaultLine(SETTINGS_CATALOG["model"]!)).toBe("Default: unset");
+    expect(unsetText("autoMemoryEnabled", SETTINGS_CATALOG["autoMemoryEnabled"]!)).toBe("On by default");
+    expect(unsetText("sandbox.enabled", SETTINGS_CATALOG["sandbox.enabled"]!)).toBe("Off by default");
+    expect(unsetText("theme", SETTINGS_CATALOG["theme"]!)).toBe("Follows your system (default)");
+    expect(unsetText("autoUpdatesChannel", SETTINGS_CATALOG["autoUpdatesChannel"]!)).toBe("Latest (default)");
+    expect(unsetText("model", SETTINGS_CATALOG["model"]!)).toBe(CLAUDE_DEFAULT);
+    expect(unsetText("alwaysThinkingEnabled", SETTINGS_CATALOG["alwaysThinkingEnabled"]!)).toBe("Extended thinking stays on");
+    // A set value equal to its default says it once; a different one names the default.
+    expect(defaultHint("sandbox.enabled", SETTINGS_CATALOG["sandbox.enabled"]!, false)).toBeNull();
+    expect(defaultHint("sandbox.enabled", SETTINGS_CATALOG["sandbox.enabled"]!, true)).toBe("Off by default");
+  });
+
+  test("no default, note or option label shows raw values, true/false, unset or jargon", () => {
+    const texts = Object.entries(SETTINGS_CATALOG).flatMap(([k, s]) => [unsetText(k, s), defaultHint(k, s, Symbol()) ?? "", ...(s.options ?? []).map((o) => optionLabel(k, o) ?? o)]);
+    for (const t of texts) expect(t).not.toMatch(/\b(?:true|false|unset|Not set|bypassPermissions|acceptEdits|dontAsk|xhigh|first-run|surface)\b|Default:/);
+    expect(optionLabel("permissions.defaultMode", "bypassPermissions")).toBe("Skip all permission prompts");
   });
 
   test("hooks, statusLine and command helpers stay read-only with a reason", () => {
