@@ -1,0 +1,149 @@
+import { useSyncExternalStore } from "react";
+import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
+import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
+import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
+import { getManagerRows } from "@/lib/managers.list.store.ts";
+import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
+import { isWorking } from "@/lib/workspace.sidebar.model.ts";
+
+// The app's one conversation (T-857): it lives here, not in the chat's composer, so it keeps running while the owner moves between
+// pages. It talks to the bound manager (the open chat's, or whoever `bindConversation` names). While that chat is on screen its composer
+// lends its send, its `working` and its live-words box (`attachChat`); elsewhere the words go straight to the host and `working` comes
+// from the shared managers list. A hidden tab or leaving the page still ends it, except while the companion's pop-out window is open.
+
+/** What an open chat lends the conversation while it is on screen. */
+export interface ChatLink { send: ConvDeps["send"]; working: () => boolean; onLive?: (text: string) => void }
+
+export interface AppConversation {
+  /** The manager a start talks to (the open chat's, or the one bound last); null before any. */
+  boundId: string | null;
+  /** The manager of the conversation running now, or of the last one (its note); null before any. */
+  activeId: string | null;
+  state: ConvState;
+  /** Live words are flowing (or were, for the turn being written down). */
+  hearing: boolean;
+  /** The live words heard so far this turn ("" = none). */
+  live: string;
+  note: { text: string; href: string | null } | null;
+  /** Seconds before a pause sends the turn; null when none counts down. */
+  pause: number | null;
+  /** The companion's pop-out window is open: a hidden tab does not end the conversation. */
+  popOut: boolean;
+}
+
+const INITIAL: AppConversation = { boundId: null, activeId: null, state: "off", hearing: false, live: "", note: null, pause: null, popOut: false };
+let snap: AppConversation = INITIAL;
+let conv: ReturnType<typeof createConversation> | null = null;
+const links = new Map<string, ChatLink>();
+const subs = new Set<() => void>();
+
+const set = (next: Partial<AppConversation>) => { snap = { ...snap, ...next }; subs.forEach((f) => f()); };
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+export const getAppConversation = (): AppConversation => snap;
+export const useAppConversation = (): AppConversation => useSyncExternalStore(subscribe, getAppConversation, getAppConversation);
+export const isRunning = (s: Pick<AppConversation, "state"> = snap): boolean => s.state !== "off";
+
+/** The manager a start would talk to now. */
+export const targetOf = (s: AppConversation = snap): string | null => (isRunning(s) ? s.activeId : s.boundId);
+
+/** Names the manager the next start talks to (the open chat, later the Central manager); a running conversation keeps its own. */
+export function bindConversation(managerId: string | null): void {
+  if (snap.boundId !== managerId) set({ boundId: managerId });
+}
+
+/** An open chat lends its send, `working` and live box while mounted, and becomes the bound manager; the returned function takes it back. */
+export function attachChat(managerId: string, link: ChatLink): () => void {
+  links.set(managerId, link);
+  bindConversation(managerId);
+  return () => { if (links.get(managerId) === link) links.delete(managerId); };
+}
+
+/** The manager's turn runs: the open chat knows best (its stream and pending sends), else the managers list. */
+function workingOf(id: string): boolean {
+  const link = links.get(id);
+  if (link) return link.working();
+  const row = getManagerRows()?.find((r) => r.id === id);
+  return row ? isWorking(row) : false;
+}
+
+/** Sends through the open chat (its pending bubble and draft), else straight to the host as dictated words. */
+function sendTo(id: string, text: string): void | Promise<boolean> {
+  const link = links.get(id);
+  if (link) return link.send(text);
+  return sendWorkspaceMessage(id, text, undefined, false, false, undefined, true).then(() => true);
+}
+
+/** A plain Enter while the pause counts down sends the turn at once. */
+export const sendsNow = (e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing">, left: number | null): boolean =>
+  left !== null && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
+
+/** Marks the companion's own controls: Esc there closes the companion's panel instead of ending the conversation. */
+export const COMPANION_ATTR = "data-companion";
+
+let unlisten: (() => void) | null = null;
+
+/** While running: Esc ends it, Enter sends a counting-down turn, a hidden tab (no pop-out) or leaving the page ends it. */
+function listen(id: string): void {
+  if (unlisten || typeof window === "undefined" || typeof document === "undefined") return;
+  // Leaving or reloading is not the owner ending it: the time is kept, so the reloaded page offers to resume.
+  const leave = () => { rememberOn(id); conv?.stop(CONV_SAY.hidden); };
+  const hide = () => { if (document.visibilityState === "hidden" && !snap.popOut) leave(); };
+  // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      if (e.target instanceof Element && e.target.closest(`[${COMPANION_ATTR}]`)) return;
+      e.preventDefault(); conv?.stop(CONV_SAY.stopped);
+    } else if (sendsNow(e, snap.pause)) { e.preventDefault(); e.stopPropagation(); conv?.sendNow(); }
+  };
+  document.addEventListener("visibilitychange", hide);
+  window.addEventListener("pagehide", leave);
+  window.addEventListener("keydown", key, true);
+  unlisten = () => {
+    document.removeEventListener("visibilitychange", hide);
+    window.removeEventListener("pagehide", leave);
+    window.removeEventListener("keydown", key, true);
+    unlisten = null;
+  };
+}
+
+/** Starts the conversation with `managerId` (default: the bound manager); must run inside the click. One with another manager ends first. */
+export function startConversation(managerId: string | null = snap.boundId): void {
+  if (!managerId) return;
+  if (conv && isRunning()) {
+    if (snap.activeId === managerId) return;
+    conv.stop(CONV_SAY.stopped);
+  }
+  const id = managerId;
+  const c = createConversation({ managerId: id, send: (t) => sendTo(id, t), working: () => workingOf(id),
+    onState: (s) => {
+      if (conv !== c) return;
+      set({ state: s, ...(s === "off" ? { hearing: false, live: "", pause: null } : {}) });
+      if (s === "off") unlisten?.();
+      else { rememberOn(id); listen(id); }
+    },
+    onNote: (text, href) => { if (conv !== c) return; if (endedOnPurpose(text)) forgetOn(id); set({ note: text ? { text, href } : null }); },
+    onLive: (t) => { if (conv !== c) return; set({ live: t, hearing: t !== "" }); links.get(id)?.onLive?.(t); },
+    onPause: (left) => { if (conv === c) set({ pause: left }); } });
+  conv = c;
+  set({ activeId: id, note: null, hearing: false, live: "", pause: null });
+  c.start();
+}
+
+/** Ends the running conversation as the owner's choice. */
+export const stopConversation = (): void => conv?.stop(CONV_SAY.stopped);
+/** Sends the turn now instead of waiting out the pause. */
+export const sendNowConversation = (): void => conv?.sendNow();
+/** Listens again after "manager jeda". */
+export const resumeConversation = (): void => conv?.resume();
+export const dismissConversationNote = (): void => { if (snap.note) set({ note: null }); };
+/** The companion's pop-out window opened or closed. */
+export const setPopOut = (on: boolean): void => { if (snap.popOut !== on) set({ popOut: on }); };
+
+/** Test hook. */
+export function resetAppConversation(): void {
+  conv?.stop();
+  conv = null;
+  unlisten?.();
+  links.clear();
+  snap = INITIAL;
+}

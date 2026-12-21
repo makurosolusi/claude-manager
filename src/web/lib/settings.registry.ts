@@ -120,6 +120,7 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "voice-cues-set", label: "Sound cue set (robot, soft, off)", keywords: ["robot", "soft", "off", "beep", "tone", "set"] },
     ] },
   { id: "voice-subtitles", section: "voice", label: "Subtitles", help: "While a reply is read out, show it above the message box with the word being spoken lit, and keep the chat on that message. Saved in this browser only.", keywords: ["subtitle", "subtitles", "caption", "captions", "karaoke", "highlight", "read along", "conversation", "spoken reply"], store: "browser", scope: "browser", gate: "none" },
+  { id: "voice-companion", section: "voice", label: "Companion", help: "Show your manager as a floating companion on every page: start or stop a conversation from it, and read what it says in its speech bubble. Saved in this browser only.", keywords: ["companion", "avatar", "floating", "mascot", "assistant", "conversation", "speech bubble", "picture in picture"], store: "browser", scope: "browser", gate: "none" },
 
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
   cfg("managers", "drive", "Keep going", "A manager that stops with open tasks and nothing running is nudged to continue (at most every 20 minutes).", ["drive", "idle", "tasks", "nudge", "wake", "keep managers going"]),
