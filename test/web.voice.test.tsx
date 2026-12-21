@@ -13,16 +13,11 @@ const noop = () => {};
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const render = (view: Parameters<typeof VoiceRows>[0]["view"], disabled = false) =>
   renderToStaticMarkup(createElement(VoiceRows, { view, now: NOW, disabled, browser: { on: true, blocked: false, set: noop }, onSet: noop }));
-const PREVIEW_OFF = /<button(?=[^>]*disabled="")[^>]*aria-label="Preview Female 1"/;
-const PREVIEW_ON = /<button(?![^>]*disabled="")[^>]*aria-label="Preview Female 1"/;
-
 describe("Spoken updates settings", () => {
-  test("shows what it would do now in plain words, every control and closed folds", () => {
+  test("shows what it would do now in plain words, every control and closed folds; the voice grid and Speech server fold are gone", () => {
     const html = render({ settings, status });
-    for (const t of ["on this computer", "Last spoke: 3 min ago", "Last problem: none", "Speak updates when I&#x27;m away", "Where", "This computer", "Away after (minutes)", "More options", "Speech server", "Model", "Language"]) expect(html).toContain(t);
-    for (const t of ["Test voice", "Speech server key", "Open Speech providers", "Speaks now"]) expect(html).not.toContain(t);
-    expect(html).toMatch(/<input type="radio"[^>]*value="M1"[^>]*\/>Male 1<\/label>/);
-    expect(html).toContain('aria-label="Preview Female 2"');
+    for (const t of ["on this computer", "Last spoke: 3 min ago", "Last problem: none", "Speak updates when I&#x27;m away", "Where", "This computer", "Away after (minutes)", "More options"]) expect(html).toContain(t);
+    for (const t of ["Test voice", "Speech server", "Open Speech providers", "Speaks now", "Female 1", "Male 1", "Preview", ">Model<", ">Language<", 'type="radio"']) expect(html).not.toContain(t);
     expect(html).toContain("Ready. Right now it would speak on this computer.");
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).not.toContain("voice.");
@@ -33,7 +28,6 @@ describe("Spoken updates settings", () => {
   test("without a key it says so and points to Speech providers in words; no key row, no link, no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
     expect(html).toContain(NO_SPEAK_KEY_TEXT);
-    expect(html).toMatch(PREVIEW_OFF);
     expect(html).not.toContain("focus=speech-server");
     expect(html).not.toContain("Add the key in Speech providers");
     expect(html).not.toMatch(/type="password"/);
@@ -46,46 +40,37 @@ describe("Spoken updates settings", () => {
     const html = render(view);
     expect(html).not.toContain("Paused");
     expect(html).toContain("Ready. Right now it would speak on this computer.");
-    expect(html).toMatch(PREVIEW_ON);
     expect(statusLines(view.status, NOW, false, true)[0]!.value).toBe("On");
     expect(summaryLine({ ...view, speakReady: false }, true).text).toBe(NO_SPEAK_KEY_TEXT);
   });
 
-  test("More options and Speech server are closed folds that hold the moved rows and keep their spots", () => {
+  test("More options is the one closed fold; it holds the moved rows and keeps their spots", () => {
     const html = render({ settings, status, keySaved: true });
     const more = html.indexOf(">More options</summary>");
-    const server = html.indexOf(">Speech server</summary>");
     expect(more).toBeGreaterThan(html.indexOf('data-spot="voice-enabled"'));
-    for (const spot of ["voice-browser", "voice-present"]) {
-      expect(html.indexOf(`data-spot="${spot}"`)).toBeGreaterThan(more);
-      expect(html.indexOf(`data-spot="${spot}"`)).toBeLessThan(server);
-    }
-    expect(html.indexOf('data-spot="voice-server"')).toBeGreaterThan(server);
+    for (const spot of ["voice-browser", "voice-present"]) expect(html.indexOf(`data-spot="${spot}"`)).toBeGreaterThan(more);
+    expect(html.match(/<summary/g)).toHaveLength(1);
+    expect(html).not.toContain('data-spot="voice-server"'); // the address lives on the Custom provider card
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).not.toContain('data-spot="voice-test"'); // Test everything lives in the Voice status card
   });
 
-  test("a stopped service says the voice is paused; an old host keeps the update text; both disable previews", () => {
+  test("a stopped service says the voice is paused; an old host keeps the update text", () => {
     const down = render({ settings, status: null, hostDown: true, keySaved: true });
     expect(down).toContain("Paused: the background service isn&#x27;t running."); // the markup escapes the apostrophe
     expect(down).not.toContain(VOICE_WAITING_TEXT);
-    expect(down).toMatch(PREVIEW_OFF);
     const old = render({ settings, status: null, hostOld: true, keySaved: true });
     expect(old).toContain(VOICE_WAITING_TEXT);
-    expect(old).toMatch(PREVIEW_OFF);
   });
 
   test("a voice that could not start says why in plain words, never the update text", () => {
     const html = render({ settings, status: { ...status, running: false, reason: "The voice could not start: boom" }, keySaved: true });
     expect(html).toContain("Paused: The voice could not start: boom.");
     expect(html).not.toContain(VOICE_WAITING_TEXT);
-    expect(html).toMatch(PREVIEW_OFF);
   });
 
-  test("voices read as friendly names; the model offers Automatic first, then what the server lists", () => {
+  test("voices read as friendly names", () => {
     expect(["F1", "F5", "M3", "alloy", "F10x"].map(voiceLabel)).toEqual(["Female 1", "Female 5", "Male 3", "alloy", "F10x"]);
-    const html = render({ settings: { ...settings, model: "auto" }, status: { ...status, models: ["whisper-1", "supertonic-3"], model: "supertonic-3" }, keySaved: true });
-    expect(html).toMatch(/<option value="auto" selected="">Automatic \(supertonic-3\)<\/option><option value="whisper-1">whisper-1<\/option><option value="supertonic-3">/);
   });
 
   test("the summary says where it would speak, or why it is quiet", () => {
@@ -95,9 +80,9 @@ describe("Spoken updates settings", () => {
     expect(summaryLine({ ...view, settings: { ...settings, enabled: false } }, true).ok).toBe(false);
   });
 
-  test("the Speech server fold has a chevron that turns and a 44 px summary", () => {
+  test("the More options fold has a chevron that turns and a 44 px summary", () => {
     const html = render({ settings, status });
-    expect(html).toMatch(/<summary class="[^"]*min-h-11[^"]*hover:[^"]*focus-ring-inset[^"]*"><svg[^>]*group-open\/fold:rotate-90[^>]*>.*?<\/svg>Speech server<\/summary>/);
+    expect(html).toMatch(/<summary class="[^"]*min-h-11[^"]*hover:[^"]*focus-ring-inset[^"]*"><svg[^>]*group-open\/fold:rotate-90[^>]*>.*?<\/svg>More options<\/summary>/);
   });
 
   test("speech failures read in plain words by kind", () => {

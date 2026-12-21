@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useMic } from "@/lib/mic.record.ts";
-import type { SpeechView } from "@/lib/speech.client.ts";
+import type { SpeechRole, SpeechView } from "@/lib/speech.client.ts";
 import { factsOf, heardLine, HERO_KEY, heroHoldsKey, heroLine, NOT_HEARD, secondsLeft, type CheckLine } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice › the status hero: one sentence, three live facts, "Test everything", "Try the mic" (3 seconds,
@@ -36,6 +36,18 @@ export function CheckList({ lines }: { lines: readonly CheckLine[] }) {
       })}
     </ul>
   );
+}
+
+const FACT_ROLE: Readonly<Record<string, SpeechRole>> = { "Hears with": "listen", "Speaks with": "speak" };
+/** The hero facts, with the model of the last call after the provider's name ("Groq · whisper-large-v3-turbo · 0.4 s · …"). */
+export function factsWithModel(view: SpeechView, now: number): { label: string; value: string }[] {
+  return factsOf(view, now).map((f) => {
+    const role = FACT_ROLE[f.label];
+    const model = role ? view.last?.[role]?.model : null;
+    if (!model) return f;
+    const [who, ...rest] = f.value.split(" · ");
+    return { label: f.label, value: [who, model, ...rest].join(" · ") };
+  });
 }
 
 /** The mic test: records TRY_MIC_MS, counts down, then shows what was heard. */
@@ -83,7 +95,7 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
       </div>
       {view && !keyed ? null : view ? (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 pb-4 text-sm min-[360px]:grid-cols-[auto_minmax(0,1fr)]">
-          {factsOf(view, now).map((f) => (
+          {factsWithModel(view, now).map((f) => (
             <div key={f.label} className="contents">
               <dt className="text-muted-foreground">{f.label}</dt>
               <dd className="mb-1 min-w-0 break-words text-foreground min-[360px]:mb-0">{f.value}</dd>

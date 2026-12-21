@@ -1,16 +1,13 @@
 import { useId, useState, type ReactNode } from "react";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
-import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { BLOCKED_TEXT } from "@/lib/voice.browser.ts";
-import {
-  AUTO_MODEL, canSpeak, statusLines, summaryLine, voiceLabel, WHERE_LABELS, type VoiceSettings as Settings, type VoiceView, type VoiceWhere,
-} from "@/lib/voice.client.ts";
+import { canSpeak, statusLines, summaryLine, WHERE_LABELS, type VoiceSettings as Settings, type VoiceView, type VoiceWhere } from "@/lib/voice.client.ts";
 
-// Settings › Voice › Spoken updates: the switch and what it would do now, the voice, Where and Away after; the rare
-// switches fold under "More options" and the speech server under "Speech server". Keys live in Speech providers.
+// Settings › Voice › Spoken updates: the switch and what it would do now, Where and Away after; the rare switches fold
+// under "More options". The voice, model and language live in Speaking; keys and the Custom address in Providers.
 
 const ROW = "flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6";
 const AWAY_MIN = 1;
@@ -29,7 +26,7 @@ function Row({ label, hint, spot, children }: { label: string; hint?: ReactNode;
 }
 
 /** A text field saved when it loses focus and only if it changed. */
-function TextRow({ label, hint, value, disabled, placeholder, onSave }: { label: string; hint?: string; value: string; disabled: boolean; placeholder?: string; onSave: (v: string) => void }) {
+export function TextRow({ label, hint, value, disabled, placeholder, onSave }: { label: string; hint?: string; value: string; disabled: boolean; placeholder?: string; onSave: (v: string) => void }) {
   const id = useId();
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
@@ -54,28 +51,20 @@ function SwitchRow({ on, label, disabled, onToggle }: { on: boolean; label: stri
 }
 
 /** The Spoken updates rows. Pure; the page owns the data and the writes. */
-export function VoiceRows({ view, now, disabled, message, browser, onSet, onPreview = () => {}, previewing = null }: {
+export function VoiceRows({ view, now, disabled, message, browser, onSet }: {
   view: VoiceView; now: number; disabled: boolean; message?: { tone: "ok" | "bad"; text: string } | null;
   /** This browser's own switch (not a config key) and whether it blocked sound. */
   browser: { on: boolean; blocked: boolean; set: (on: boolean) => void };
   onSet: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
-  /** Plays a short sample of one voice in this browser; `previewing` is the one being made. */
-  onPreview?: (voice: string) => void; previewing?: string | null;
 }) {
   const { settings: s, status } = view;
   const speaks = canSpeak(view);
   const running = status !== null && status.running !== false;
   const whereId = useId();
-  const voiceId = useId();
-  const modelId = useId();
   const awayId = useId();
   const [away, setAway] = useState(String(s.awayMin));
   const [awaySeen, setAwaySeen] = useState(s.awayMin);
   if (s.awayMin !== awaySeen) { setAwaySeen(s.awayMin); setAway(String(s.awayMin)); }
-  const voices = status?.voices?.length ? status.voices : [s.voice];
-  const voiceChoices = voices.includes(s.voice) ? voices : [s.voice, ...voices];
-  const models = status?.models ?? [];
-  const modelChoices = s.model === AUTO_MODEL || models.includes(s.model) ? models : [s.model, ...models];
   const facts = status && running ? statusLines(status, now, s.whenPresent, speaks).filter((l) => !SAID_BY_SUMMARY.has(l.label)) : [];
   const summary = summaryLine(view, browser.on);
   const commitAway = () => {
@@ -97,22 +86,7 @@ export function VoiceRows({ view, now, disabled, message, browser, onSet, onPrev
           </p>
         )}
       </div>
-      <div className="flex flex-col gap-2 px-4 py-3">
-        <span id={voiceId} className="text-sm font-medium text-foreground">Voice</span>
-        <div role="radiogroup" aria-labelledby={voiceId} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {voiceChoices.map((v) => (
-            <div key={v} className="flex min-h-11 min-w-0 items-center gap-1 rounded-md border px-2">
-              <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm">
-                <input type="radio" name={voiceId} value={v} checked={s.voice === v} disabled={disabled} onChange={() => onSet("voice", v)} />
-                {voiceLabel(v)}
-              </label>
-              <Button type="button" variant="ghost" size="sm" className="size-11 shrink-0 p-0" aria-label={`Preview ${voiceLabel(v)}`} title={`Preview ${voiceLabel(v)}`}
-                disabled={disabled || !speaks || !running || previewing !== null} onClick={() => onPreview(v)}>{previewing === v ? "…" : "▶"}</Button>
-            </div>
-          ))}
-        </div>
-        {message && <p role={message.tone === "bad" ? "alert" : "status"} className={message.tone === "bad" ? "min-w-0 break-words text-sm text-tone-danger-fg" : "min-w-0 break-words text-sm text-muted-foreground"}>{message.text}</p>}
-      </div>
+      {message && <p role={message.tone === "bad" ? "alert" : "status"} className={message.tone === "bad" ? "min-w-0 break-words px-4 py-3 text-sm text-tone-danger-fg" : "min-w-0 break-words px-4 py-3 text-sm text-muted-foreground"}>{message.text}</p>}
       <div className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-2 sm:gap-6">
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={whereId} className="text-sm font-medium text-foreground">Where</label>
@@ -134,18 +108,6 @@ export function VoiceRows({ view, now, disabled, message, browser, onSet, onPrev
         <Row label="Also speak while I'm at the screen" spot="voice-present" hint="Speak updates even when you are using this computer or the dashboard.">
           <SwitchRow on={s.whenPresent} label="Also speak while I'm at the screen" disabled={disabled} onToggle={() => onSet("whenPresent", !s.whenPresent)} />
         </Row>
-      </Fold>
-      <Fold title="Speech server" spot="voice-server">
-        {s.addressProblem && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{s.addressProblem}</p>}
-        <TextRow label="Address" hint="Where the text is turned into speech. The default is nguomong; any OpenAI-compatible speech service works." value={s.baseUrl} disabled={disabled} onSave={(v) => onSet("baseUrl", v)} />
-        <div className={ROW}>
-          <div className="flex min-w-0 flex-col gap-0.5"><label htmlFor={modelId} className="text-sm font-medium text-foreground">Model</label><span className="text-xs text-muted-foreground">Automatic picks the speech model the server offers.</span></div>
-          <select id={modelId} className={SELECT} value={s.model} disabled={disabled} onChange={(e) => onSet("model", e.target.value)}>
-            <option value={AUTO_MODEL}>{status?.model && s.model === AUTO_MODEL ? `Automatic (${status.model})` : "Automatic"}</option>
-            {modelChoices.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </div>
-        <TextRow label="Language" hint="Empty follows the language managers write to you in." value={s.lang ?? ""} placeholder="Same as managers" disabled={disabled} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} />
       </Fold>
     </>
   );

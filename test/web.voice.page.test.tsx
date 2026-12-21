@@ -27,14 +27,19 @@ const hero = (v: SpeechView | undefined, disabled = false, checking = false) =>
 const classOf = (html: string, attr: string) => new RegExp(`<[^>]*${attr}[^>]*class="([^"]*)"|<[^>]*class="([^"]*)"[^>]*${attr}`).exec(html)?.slice(1).find(Boolean) ?? "";
 
 describe("Voice page", () => {
-  test("the page renders its four anchors in order, loading at first", () => {
+  test("the page renders its six anchors in the plan's order, loading at first", () => {
     const html = renderToStaticMarkup(<VoicePage write config={{ view: undefined }} Anchor={Anchor} />);
-    const at = ["voice-status", "voice-abilities", "speech-providers", "voice"].map((id) => html.indexOf(`id="setting-${id}"`));
+    const at = ["voice-status", "voice-abilities", "speech-providers", "speech-listen", "speech-speak", "voice"].map((id) => html.indexOf(`id="setting-${id}"`));
     for (const i of at) expect(i).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(html).toContain("Checking voice…");
-    expect(html).toContain(">Speech providers</h2>");
-    expect(html).toContain(">Spoken updates</h2>");
+    for (const t of [">Providers</h2>", ">Listening · speech to text</h2>", ">Speaking · text to speech</h2>", ">Spoken updates</h2>"]) expect(html).toContain(t);
+  });
+
+  test("the hero names the model of the last call after the provider", () => {
+    const v = view(true);
+    const html = hero({ ...v, last: { listen: { ...v.last.listen!, model: "whisper-large-v3-turbo" }, speak: null } });
+    expect(html).toContain("Groq · whisper-large-v3-turbo · 0.4 s · 2 min ago");
   });
 
   test("the hero: sentence, facts, both buttons with their spots and 44 px phone taps", () => {

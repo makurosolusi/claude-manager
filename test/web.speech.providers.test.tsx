@@ -28,10 +28,12 @@ const VIEW: SpeechView = {
   saved: { listen: ["groq", "openrouter"], speak: ["server", "openrouter"] },
   last: { listen: null, speak: null },
   monthUsd: 0,
+  custom: { baseUrl: "https://tts.example/v1", addressProblem: null, open: false },
 };
 const noop = () => {};
+const custom = { onAddress: async () => {}, onOpen: async () => {} };
 const render = (view = VIEW, checking = false) =>
-  renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, now: NOW, checking, onAuto: noop, onOrder: noop, onChanged: noop }));
+  renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, now: NOW, checking, onAuto: noop, onOrder: noop, onChanged: noop, custom }));
 const mine = (view = VIEW): SpeechView => ({ ...view, auto: false });
 
 describe("provider cards", () => {
@@ -83,6 +85,24 @@ describe("provider cards", () => {
     expect([fmtMs(400), fmtMs(30), fmtMs(1250), fmtMs(12_400), fmtMs(null)]).toEqual(["0.4 s", "0.1 s", "1.3 s", "12 s", ""]);
   });
 
+  test("the plan's hints; the Custom card has Address and No key needed; the order folds last under Fallback order", () => {
+    const html = render();
+    for (const t of ["Many listening and speaking models, paid per use.", "Fast voice to text with a free tier. Its speaking models are English and Arabic only.",
+      "Any OpenAI-compatible server: your own, or a service you pay for."]) expect(html).toContain(t);
+    const server = html.indexOf('data-spot="speech-server"');
+    const address = html.indexOf('data-spot="voice-server"');
+    expect(address).toBeGreaterThan(server);
+    expect(address).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
+    expect(html).toContain('placeholder="https://your-server/v1"');
+    expect(html).toContain('value="https://tts.example/v1"');
+    expect(html).toContain('role="switch" aria-checked="false" aria-label="No key needed"');
+    expect(html.indexOf(">Fallback order</summary>")).toBeGreaterThan(html.indexOf('data-spot="speech-openrouter"'));
+    expect(html.indexOf('data-spot="speech-auto"')).toBeGreaterThan(html.indexOf(">Fallback order</summary>"));
+    const keyless = render({ ...VIEW, providers: [{ ...VIEW.providers[0]!, keySaved: false, status: "needs-key" }, VIEW.providers[1]!, VIEW.providers[2]!] });
+    expect(keyless).toContain('placeholder="Paste the key (optional)"');
+    expect(render({ ...VIEW, custom: { ...VIEW.custom!, addressProblem: "That address can't be used." } })).toContain("That address can&#x27;t be used.");
+  });
+
   test("the old voice-key link lands on the server card's key, and every speech spot is on the card", () => {
     const html = render();
     const server = html.indexOf('data-spot="speech-server"');
@@ -90,7 +110,7 @@ describe("provider cards", () => {
     expect(html.indexOf('data-spot="voice-key"')).toBeGreaterThan(server);
     expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
     const spots = ENTRIES.find((e) => e.id === "speech-providers")?.spots ?? [];
-    expect(spots.map((s) => s.id)).toEqual(["speech-auto", "speech-groq", "speech-openrouter", "speech-server"]);
+    expect(spots.map((s) => s.id)).toEqual(["speech-auto", "speech-groq", "speech-openrouter", "speech-server", "voice-server"]);
     for (const s of spots) {
       expect(html).toContain(`data-spot="${s.id}"`);
       expect(focusSection(s.id)).toBe("voice");

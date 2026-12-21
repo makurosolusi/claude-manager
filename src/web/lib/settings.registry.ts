@@ -81,9 +81,8 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("notifications", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 
-  { id: "voice", section: "voice", label: "Spoken updates", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken", "manager voice"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Spoken updates",
+  { id: "voice", section: "voice", label: "Spoken updates", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken", "manager voice"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent"], group: "Spoken updates",
     spots: [
-      { id: "voice-server", label: "Speech server address / model / language", keywords: ["address", "url", "model", "language", "tts"] },
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
   // The status hero at the top of Voice (voice.status.tsx); its buttons are filed under it, not under Spoken updates.
@@ -92,12 +91,26 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
       { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
     ] },
-  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto"], group: "Speech providers",
+  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto", "speech.customOpen", "voice.baseUrl"], group: "Speech providers",
     spots: [
-      { id: "speech-auto", label: "Automatic order", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first"] },
+      { id: "speech-auto", label: "Fallback order", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first"] },
       { id: "speech-groq", label: "Groq key (voice to text)", keywords: ["groq", "key", "free", "whisper", "listen", "mic", "microphone", "talk", "conversation", "voice note"] },
       { id: "speech-openrouter", label: "OpenRouter key (voice to text and speech)", keywords: ["openrouter", "key", "fallback", "listen", "speak"] },
-      { id: "speech-server", label: "Speech server key", keywords: ["server", "key", "token", "secret", "api", "tts", "speak", "nguomong"] },
+      { id: "speech-server", label: "Custom server key", keywords: ["custom", "server", "key", "token", "secret", "api", "tts", "speak", "nguomong", "speech server"] },
+      { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "nguomong", "speech server"] },
+    ] },
+  { id: "speech-listen", section: "voice", label: "Listening · speech to text", help: "The provider and model that write down what you say, with their prices; try any model on a short recording.", keywords: ["stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
+    covers: ["speech.primary.listen", "speech.models.listen.groq", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
+    spots: [
+      { id: "speech-model-listen", label: "Listening model and price", keywords: ["stt", "whisper", "model", "price", "cost"] },
+      { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "compare", "stt"] },
+    ] },
+  { id: "speech-speak", section: "voice", label: "Speaking · text to speech", help: "The provider, model and voice that speak to you, with their prices and languages; hear any model say a sentence.", keywords: ["tts", "model", "price", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",
+    covers: ["speech.primary.speak", "speech.models.speak.groq", "speech.models.speak.openrouter", "speech.voices.groq", "speech.voices.openrouter", "voice.model", "voice.voice", "voice.lang"], group: "Speech providers",
+    spots: [
+      { id: "speech-model-speak", label: "Speaking model and price", keywords: ["tts", "model", "price", "cost"] },
+      { id: "speech-voice", label: "Voice (female, male)", keywords: ["voice", "female", "male", "sample", "preview", "tts"] },
+      { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
     ] },
 
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
