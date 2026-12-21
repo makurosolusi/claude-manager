@@ -48,14 +48,14 @@ describe("connection row", () => {
     expect(dup + ex).not.toContain(SECRET);
   });
 
-  test("shows name, host, fingerprint, state, used by and quota unknown; never a token", () => {
+  test("shows name, host, state and used by; no fingerprint, no unknown quota, never a token", () => {
     const out = row(entry({ usedBy: { host: true, managers: [{ id: "m1", name: "Max" }], workers: [{ id: "w1", name: "Dev", managerId: "m1" }] } }), { active: true });
     expect(out).toContain("Proxy A");
     expect(out).toContain("proxy.example.test");
-    expect(out).toContain("…7890·1a2b3c4d");
+    expect(out).not.toContain("…7890·1a2b3c4d");
     expect(out).toContain("Active");
     expect(out).toContain("Used by: new chats on this host, manager Max, worker Dev");
-    expect(out).toContain("Quota: unknown");
+    expect(out).not.toContain("Quota");
     expect(out).not.toContain(SECRET);
   });
 

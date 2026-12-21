@@ -67,17 +67,18 @@ describe("skills and commands rows", () => {
 const hook = (over: Partial<HookRow> = {}): HookRow => ({ event: "PreToolUse", matcher: null, type: "command", summary: "ORCA_URL=x bun ~/orca/report.ts", detail: "ORCA_URL=x bun ~/orca/report.ts --all", scope: "user", group: 0, index: 0, ours: false, removable: true, ...over });
 
 describe("hooks in plain words", () => {
-  test("the summary says what runs and when; claude-manager's check is named", () => {
+  test("the summary says whose script runs and when; claude-manager's check is named", () => {
     expect(programOf("ORCA_URL=x bun ~/orca/report.ts")).toBe("report.ts");
-    expect(hookSummary(hook())).toBe("Runs report.ts before each tool");
-    expect(hookPurpose(hook({ ours: true, detail: "/opt/cm/claude-manager hook pre-tool-use" }))).toBe("claude-manager safety check");
-    expect(hookSummary(hook({ ours: true, detail: "claude-manager hook pre-tool-use" }))).toBe("claude-manager safety check before each tool");
+    expect(hookSummary(hook())).toBe("Script from report.ts before each tool");
+    expect(hookPurpose(hook({ ours: true, detail: "/opt/cm/claude-manager hook pre-tool-use" }))).toBe("Safety check");
+    expect(hookSummary(hook({ ours: true, detail: "claude-manager hook pre-tool-use" }))).toBe("Safety check before each tool");
   });
 
   test("one group for the same script on many events; no raw command, All tools or User badge on the row", () => {
     const out = html(createElement(HooksList, { hooks: [hook(), hook({ event: "Stop", index: 1 }), hook({ event: "SessionStart", index: 2 })], readOnly: false, onAskRemove: noop }));
     expect(count(out, "<h3")).toBe(1);
-    expect(out).toContain("Runs report.ts");
+    expect(out).toContain("From report.ts");
+    expect(out).toContain("Runs at 3 moments, such as before each tool and when Claude finishes a reply.");
     expect(out).toContain("When Claude finishes a reply");
     expect(out).not.toContain("ORCA_URL");
     expect(out).not.toContain("All tools");

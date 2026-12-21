@@ -9,11 +9,9 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
-import { catalogEntry, defaultHint, groupSettings, settingLabel } from "@/lib/claude.settings.catalog.ts";
+import { catalogEntry, defaultHint, groupSettings, optionLabel, settingLabel, unsetText } from "@/lib/claude.settings.catalog.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
-
-/** Value cell of an allowlisted key no file sets. */
-export const NOT_SET = "Not set";
+import { hookCount } from "@/components/claude.hooks.group.tsx";
 /** Env values never reach the browser; the row says so instead of showing a placeholder. */
 export const VALUE_HIDDEN = "value hidden";
 /** Only when an older server sent no reason; the server's `why` is the real one. */
@@ -30,18 +28,31 @@ const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCa
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Keys another tab manages: one line with a link to that tab instead of a row each. */
-const ELSEWHERE: { prefix: string; tab: ClaudeTab; link: string; line: (keys: string[]) => string }[] = [
-  { prefix: "hooks.", tab: "hooks", link: "Open Hooks tab", line: (ks) => `Hooks for ${plural(ks.length, "event")}` },
-  { prefix: "enabledPlugins.", tab: "plugins", link: "Open Plugins tab", line: (ks) => `${plural(ks.length, "plugin")} turned on or off` },
-  { prefix: "extraKnownMarketplaces.", tab: "plugins", link: "Open Plugins tab", line: (ks) => plural(new Set(ks.map((k) => k.split(".")[1])).size, "plugin source") },
+const ELSEWHERE: { prefix: string; tab: ClaudeTab; link: string; line: (rows: EffectiveKey[]) => string }[] = [
+  { prefix: "hooks.", tab: "hooks", link: "Open Hooks tab", line: (rows) => {
+    const n = rows.reduce((sum, k) => sum + hooksIn(k.value), 0);
+    return n ? hookCount(n) : `Hooks on ${plural(rows.length, "event")}`; // a fully masked value can't be counted
+  } },
+  { prefix: "enabledPlugins.", tab: "plugins", link: "Open Plugins tab", line: (rows) => `${plural(rows.length, "plugin")} turned on or off` },
+  { prefix: "extraKnownMarketplaces.", tab: "plugins", link: "Open Plugins tab", line: (rows) => plural(new Set(rows.map((k) => k.key.split(".")[1])).size, "plugin source") },
 ];
+
+/** Hook entries in one `hooks.<event>` value (merged `{ value, source }` entries or the raw groups), as the Hooks tab counts them. */
+export function hooksIn(value: unknown): number {
+  if (!Array.isArray(value)) return 0;
+  return value.reduce((n: number, g: unknown) => {
+    const group = g && typeof g === "object" && "source" in g && "value" in g ? (g as { value: unknown }).value : g;
+    const hooks = group && typeof group === "object" ? (group as { hooks?: unknown }).hooks : undefined;
+    return n + (Array.isArray(hooks) ? hooks.length : 0);
+  }, 0);
+}
 
 /** Whether the owner can change this row on this page; every other row leaves the main view. */
 export const changeable = (k: EffectiveKey): boolean => k.editable !== null && k.lockedBy === null;
 
 /** A group's rows split three ways: the ones shown, the locked or read-only ones folded away, and lines for other tabs. */
 export function splitGroup(items: EffectiveKey[]) {
-  const elsewhere = ELSEWHERE.map((e) => ({ ...e, keys: items.filter((k) => k.key.startsWith(e.prefix)).map((k) => k.key) })).filter((e) => e.keys.length);
+  const elsewhere = ELSEWHERE.map((e) => ({ ...e, rows: items.filter((k) => k.key.startsWith(e.prefix)) })).filter((e) => e.rows.length);
   const rest = items.filter((k) => !ELSEWHERE.some((e) => k.key.startsWith(e.prefix)));
   return { shown: rest.filter(changeable), locked: rest.filter((k) => !changeable(k)), elsewhere };
 }
@@ -55,10 +66,15 @@ export function foldLine(locked: EffectiveKey[], more: boolean): string {
   return `${locked.length}${more ? " more" : ""} ${who} (${list})`;
 }
 
-/** The value of one row: not set, the env placeholder, or a ValueView (one line; long values open in Show). */
+/**
+ * The value of one row: what applies while unset ("Off by default"), the env placeholder, a plain option label (raw
+ * value on hover), or a ValueView (one line; long values open in Show).
+ */
 function SettingValue({ k }: { k: EffectiveKey }) {
-  if (k.source === null) return <span className="text-xs text-muted-foreground">{NOT_SET}</span>;
+  if (k.source === null) return <span className="text-xs text-muted-foreground">{unsetText(k.key, specFor(k.key))}</span>;
   if (k.key.startsWith(ENV_PREFIX)) return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />{VALUE_HIDDEN}</span>;
+  const label = optionLabel(k.key, k.value);
+  if (label) return <span title={String(k.value)} className="text-xs">{label}</span>;
   return <ValueView name={settingLabel(k.key)} value={k.value} />;
 }
 
@@ -77,7 +93,7 @@ function Overrides({ k }: { k: EffectiveKey }) {
 function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn, onChanged?: () => void): ClaudeListItem {
   const entry = catalogEntry(k.key);
   const spec = specFor(k.key);
-  const hint = spec ? defaultHint(spec) : null;
+  const hint = spec && k.source !== null ? defaultHint(k.key, spec, k.value) : null;
   const env = k.key.startsWith(ENV_PREFIX);
   const name = settingLabel(k.key);
   let actions: ReactNode = null;
@@ -154,7 +170,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
               {shown.length > 0 && <ClaudeList label={group} heading="h4" items={shown.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
               {elsewhere.map((e) => (
                 <p key={e.prefix} className="text-xs text-muted-foreground">
-                  {e.line(e.keys)} · <a href={claudeHref(e.tab, view.project ?? undefined)} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{e.link}</a>
+                  {e.line(e.rows)} ·<a href={claudeHref(e.tab, view.project ?? undefined)} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{e.link}</a>
                 </p>
               ))}
               {locked.length > 0 && <LockedFold locked={locked} more={shown.length > 0} readOnly={readOnly} />}

@@ -6,6 +6,7 @@ import { Switch } from "@/components/claude.ui.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { controlFor } from "@/lib/claude.setting.control.ts";
+import { CLAUDE_DEFAULT, optionLabel } from "@/lib/claude.settings.catalog.ts";
 
 /**
  * The one control for a setting, chosen by its type: switch (boolean), radio (enum of up to four) or select (more),
@@ -28,8 +29,8 @@ export function SettingControl({ name, kind, spec, draft, busy, onChange }: {
     return (
       <div role="radiogroup" aria-label={name} className="flex flex-wrap gap-x-4">
         {kind.values.map((v) => (
-          <label key={v} className="flex min-h-11 items-center gap-1.5 text-sm sm:min-h-8">
-            <input type="radio" name={id} value={v} checked={draft === v} disabled={busy} onChange={() => onChange(v)} />{v}
+          <label key={v} title={v} className="flex min-h-11 items-center gap-1.5 text-sm sm:min-h-8">
+            <input type="radio" name={id} value={v} checked={draft === v} disabled={busy} onChange={() => onChange(v)} />{optionLabel(name, v) ?? v}
           </label>
         ))}
       </div>
@@ -38,8 +39,8 @@ export function SettingControl({ name, kind, spec, draft, busy, onChange }: {
   if (kind.type === "enum") {
     return (
       <Select label={name} value={String(draft)} disabled={busy} onChange={(e) => onChange(e.target.value)}>
-        <option value="">(unset)</option>
-        {kind.values.map((v) => <option key={v} value={v}>{v}</option>)}
+        <option value="">{CLAUDE_DEFAULT}</option>
+        {kind.values.map((v) => <option key={v} value={v} title={v}>{optionLabel(name, v) ?? v}</option>)}
       </Select>
     );
   }
@@ -53,7 +54,7 @@ export function SettingControl({ name, kind, spec, draft, busy, onChange }: {
         list={control === "combobox" ? `${id}-options` : undefined}
         {...(num ? { type: "number", min: kind.min, max: kind.max } : { maxLength: kind.max })}
       />
-      {control === "combobox" && <datalist id={`${id}-options`}>{spec!.suggestions!.map((s) => <option key={s} value={s} />)}</datalist>}
+      {control === "combobox" && <datalist id={`${id}-options`}>{spec!.suggestions!.map((s) => <option key={s} value={s} label={optionLabel(name, s) ?? undefined} />)}</datalist>}
     </>
   );
 }

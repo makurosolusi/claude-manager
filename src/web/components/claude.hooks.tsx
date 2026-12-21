@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { HookRow } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Async, ClaudeNotice, Empty } from "@/components/claude.ui.tsx";
-import { filterHooks, hookSummary, HooksList, NO_MATCHES } from "@/components/claude.hooks.group.tsx";
+import { filterHooks, hookCount, hookSummary, HooksList, NO_MATCHES } from "@/components/claude.hooks.group.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { normHooks, removeHook, useClaude, useClaudeWrite, type HooksView } from "@/lib/claude.api.ts";
 
@@ -24,7 +24,12 @@ export function HooksTab({ project, readOnly, q = "" }: { project: string | unde
         {(v) => {
           const shown = filterHooks(v.hooks, q);
           if (!v.hooks.length) return <Empty>No hooks yet. Hooks run your own scripts at set moments, such as before each tool. Ones you add to a Claude settings file show up here.</Empty>;
-          return shown.length ? <HooksList hooks={shown} readOnly={readOnly} busy={w.pending !== null} onAskRemove={setAsk} /> : <Empty>{NO_MATCHES}</Empty>;
+          return shown.length ? (
+            <>
+              <p className="text-xs text-muted-foreground">{hookCount(v.hooks.length)} in your settings files</p>
+              <HooksList hooks={shown} readOnly={readOnly} busy={w.pending !== null} onAskRemove={setAsk} />
+            </>
+          ) : <Empty>{NO_MATCHES}</Empty>;
         }}
       </Async>
       <p className="text-xs text-muted-foreground">{SCOPE_NOTE}</p>
