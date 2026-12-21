@@ -213,7 +213,7 @@ function System({ config, write }: SectionProps) {
 export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) {
   switch (id) {
     case "general": return <General {...p} />;
-    case "claude-code": return <><Whole id="statusline"><StatusLineCard project={parseProject(p.ctx.params.get("project"))} readOnly={!p.write} /></Whole><Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole></>;
+    case "claude-code": return <Whole id="claude"><ClaudePage params={p.ctx.params} statusLine={<Whole id="statusline"><StatusLineCard project={parseProject(p.ctx.params.get("project"))} readOnly={!p.write} /></Whole>} /></Whole>;
     case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} advancedExtra={<div className="flex flex-col divide-y overflow-hidden rounded-lg border"><ConfigRows entries={entriesOf("protection", undefined, true)} config={p.config} write={p.write} /></div>} /></Whole><SettingGroup><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;

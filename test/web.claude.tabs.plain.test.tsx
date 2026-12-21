@@ -104,6 +104,6 @@ describe("plugins, MCP and the version card", () => {
   test("MCP empty state and version card speak plainly", () => {
     expect(MCP_EMPTY).not.toContain("claude mcp add");
     expect(MCP_EMPTY).toContain("extra tools");
-    expect(VERSION_TITLE).toBe("Claude Code updates");
+    expect(VERSION_TITLE).toBe("Claude Code");
   });
 });

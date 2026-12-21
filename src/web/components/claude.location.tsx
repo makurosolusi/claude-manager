@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import type { ClaudeBinView } from "../../server/claude.bin.api.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
@@ -78,15 +77,5 @@ export function ClaudeLocation({ readOnly, compact = false, onFound }: { readOnl
       {canSet && (editing || compact || !v.found) && <PathForm busy={busy} error={error} onSave={(p) => void save(p)} autoFocus={editing} />}
       {!canSet && !v.found && <p className="text-xs text-muted-foreground">{readOnly ? "This dashboard is read-only. Set it with: claude-manager config set claudePath <path>" : "Set it on the computer that runs claude-manager."}</p>}
     </div>
-  );
-}
-
-/** The Claude page's card. */
-export function ClaudeLocationCard({ readOnly }: { readOnly: boolean }) {
-  return (
-    <Card>
-      <CardHeader><CardTitle>Claude Code location</CardTitle></CardHeader>
-      <CardContent><ClaudeLocation readOnly={readOnly} /></CardContent>
-    </Card>
   );
 }
