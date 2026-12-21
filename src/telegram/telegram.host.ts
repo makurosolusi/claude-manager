@@ -18,7 +18,7 @@ import { openTelegramDb } from "./telegram.db.ts";
 import { bootDashboardKey } from "./telegram.dashkey.ts";
 import { telegramVerbs, type VerbContext } from "./telegram.host.verbs.ts";
 import { historyVerbs, openHistory, type TelegramHistory } from "./telegram.history.ts";
-import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type TelegramInbound } from "./telegram.inbound.ts";
+import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type InboundDeps, type TelegramInbound } from "./telegram.inbound.ts";
 import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
 import { createNotifier, type MessageNotice } from "./telegram.notify.ts";
 import { createOutbox, sendVoice } from "./telegram.outbox.ts";
@@ -107,6 +107,7 @@ export interface TelegramHostDeps {
   /** test-only: the longest wait for the link-change warning; the milestone poll interval (telegram.milestone.ts). */
   changeNoticeMs?: number; milestonePollMs?: number;
   voice?: (item: OutItem) => void; // every item pushed to the owner, text masked, for the manager voice (best effort)
+  voiceWords?: InboundDeps["voiceWords"]; // the owner's own words, for voice replies (telegram.inbound.ts)
   /** test-only: fake ssh and remotes for the remote link verbs. */
   nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
@@ -246,7 +247,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
   });

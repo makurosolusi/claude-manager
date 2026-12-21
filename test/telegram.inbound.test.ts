@@ -16,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -55,7 +55,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     managers: () => [{ id: "m1", mode: "chat", status: "working" } as ManagerRecord], nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
-    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}),
+    recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}), ...(o.voiceWords ? { voiceWords: o.voiceWords } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined, record: (m) => void recorded.push(m),
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -137,6 +137,17 @@ describe("telegram inbound: owner messages", () => {
     await s.say("/stop", { forward_origin: { type: "user" } });
     expect(s.orders).toEqual([]);
     expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\npush to origin`, `${FORWARDED_LABEL}\n/stop`]);
+  });
+
+  test("voice words: the owner's own text is checked and its line said, then delivered; a forwarded one is never checked", async () => {
+    const checked: [string, string][] = [];
+    const s = setup({ voiceWords: (id, text) => (checked.push([id, text]), text === "bacakan" ? "Voice replies on." : null) });
+    await s.say("bacakan", { forward_origin: { type: "user" } });
+    await s.say("bacakan");
+    await s.say("hello");
+    expect(checked).toEqual([["m1", "bacakan"], ["m1", "hello"]]);
+    expect(s.pushed.map((p) => p.text)).toEqual(["Voice replies on."]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\nbacakan`, `${TELEGRAM_LABEL}\nbacakan`, `${TELEGRAM_LABEL}\nhello`]);
   });
 
   test("every owner message is recorded for the history (text, command, refused photo); a stranger's never", async () => {
