@@ -20,6 +20,8 @@ import { ShareBar } from "@/components/share.bar.tsx";
 import { TierTable } from "@/components/tier.table.tsx";
 import { TeamSpendPanel } from "@/components/team.spend.tsx";
 import type { TeamSpendResponse } from "../../server/team.spend.api.ts";
+import { SpeechUsagePanel } from "@/components/speech.usage.tsx";
+import type { SpeechUsage } from "../../speech/speech.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cacheHitRate, fmtDelta, fmtInt, fmtPct, fmtProject, fmtUsd, plural } from "@/lib/format.ts";
@@ -75,6 +77,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const projects = useApi<Page<ProjectRow>>("/api/projects", { since, range, pageSize: TOP_N }, tick);
   const sessions = useApi<Page<SessionRow>>("/api/sessions", { since, range, sort: "cost", dir: "desc", pageSize: TOP_N }, tick);
   const teams = useApi<TeamSpendResponse>("/api/usage/teams", { since }, tick);
+  const speech = useApi<SpeechUsage>("/api/usage/speech", { since }, tick);
   // An empty range only means "no usage at all" once the all-time totals are empty too; probe them just then.
   const emptyRange = ov.data?.total.requests === 0;
   const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
@@ -130,6 +133,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
+      <SpeechUsagePanel data={speech.data} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title="Top projects" action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
           <DataTable label="Top projects" rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />

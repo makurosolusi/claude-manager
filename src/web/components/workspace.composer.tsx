@@ -4,6 +4,8 @@ import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
+import { MicButton } from "@/components/mic.button.tsx";
+import { appendTranscript } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -293,6 +295,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
             </Tooltip>
           )}
           <div className="ml-auto flex items-center gap-1">
+            <MicButton onText={(t) => { setText((cur) => appendTranscript(cur, t)); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
             {working && canSend && onSendNow && (
               <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
                 <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
