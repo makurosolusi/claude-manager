@@ -32,6 +32,16 @@ test("mic, microphone, talk and conversation lead to the Voice rows first among 
   for (const q of ["mic", "microphone", "talk", "conversation"]) expect(settingItems(q)[0]?.href).toMatch(/^#\/settings\/voice\?focus=speech-/);
 });
 
+test("page keywords match word by word: scattered letters across tab names are no hit, real words still are", () => {
+  for (const q of ["mic", "microphone", "talk"]) expect(mergeItems(q, [], [])[0]?.href).toMatch(/^#\/settings\/voice\?focus=speech-/);
+  expect(mergeItems("mic", [], []).some((i) => i.label === "Inbox")).toBe(false);
+  expect(mergeItems("inbox", [], [])[0]).toMatchObject({ group: "Pages", label: "Inbox" });
+  expect(mergeItems("contacts", [], []).map((i) => i.label)).toEqual(expect.arrayContaining(["Inbox", "Contacts"])); // a tab name keyword
+  expect(mergeItems("percakapan", [], [])[0]?.label).toBe("Inbox"); // an old name keyword
+  expect(mergeItems("settings", [], [])[0]).toMatchObject({ group: "Pages", label: "Settings" });
+  expect(mergeItems("voice", [], [])[0]?.label).toBe("Manager voice");
+});
+
 test("typos find their targets: spech, speach, telgram", () => {
   expect(ids("spech")).toContain("set:voice");
   expect(ids("spech")).toContain("set:speech-providers:speech-server");

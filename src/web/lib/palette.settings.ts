@@ -22,7 +22,7 @@ const rows = (): Row[] => ENTRIES.filter(entryOnDashboard).flatMap((e) => {
 });
 
 /** Best fuzzyScore of `q` inside one of `words` that starts with q's first letter; letters never scatter across words, so long keyword lists add no noise. */
-const bestIn = (q: string, words: readonly string[]): number =>
+export const bestIn = (q: string, words: readonly string[]): number =>
   Math.max(-1, ...words.filter((w) => w[0] === q[0]?.toLowerCase()).map((w) => fuzzyScore(q, w)));
 
 /**
