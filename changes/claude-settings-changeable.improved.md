@@ -1,0 +1,1 @@
+The Claude Code settings tab now lists only what you can change there, in plain names; the rest sits behind one short line per group, and hooks and plugins link to their own tabs: [Open Claude Code settings](#/settings/claude-code).

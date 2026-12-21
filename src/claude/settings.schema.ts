@@ -33,7 +33,8 @@ const flag = (def: boolean | null, defaultNote?: string): SettingSpec => ({ type
 const list = (): SettingSpec => ({ type: "string-list", default: null });
 const str = (suggestions: readonly string[] = [], max = MAX_STRING): SettingSpec => ({ type: "string", default: null, suggestions, max });
 const COMMAND_NOTE = "runs a command, so it is edited in the JSON file, not here";
-const MANAGER_NOTE = "Set by claude-manager; change it on the Agents or Protection page";
+const STATUS_LINE_NOTE = "runs a command, so it is edited in the settings file; the Status line setting turns claude-manager's line on or off";
+const HOOKS_NOTE = "hooks are listed on the Hooks tab; claude-manager's own follow the Agents or Protection page";
 const MODEL_ALIASES = ["default", "sonnet", "opus", "haiku", "opusplan", "sonnet[1m]", "opus[1m]"] as const;
 const THEMES = ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"] as const;
 
@@ -70,10 +71,10 @@ export const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   spinnerTipsEnabled: flag(true),
   prefersReducedMotion: flag(false),
   theme: { ...str(THEMES, 80), default: "auto", pattern: /^(auto|dark|light|dark-daltonized|light-daltonized|dark-ansi|light-ansi|custom:[\w.:-]+)$/, defaultNote: "auto until first-run setup saves a choice, then dark" },
-  statusLine: { type: "json", default: null, readOnly: MANAGER_NOTE },
+  statusLine: { type: "json", default: null, readOnly: STATUS_LINE_NOTE },
   spinnerVerbs: { type: "json", default: null },
   companyAnnouncements: list(),
-  hooks: { type: "json", default: null, readOnly: MANAGER_NOTE },
+  hooks: { type: "json", default: null, readOnly: HOOKS_NOTE },
   disableAllHooks: flag(false),
   env: { type: "map", default: null },
   apiKeyHelper: { ...str(), readOnly: COMMAND_NOTE },
