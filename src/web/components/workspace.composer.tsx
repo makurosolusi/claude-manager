@@ -8,7 +8,8 @@ import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
-import { textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
+import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
+import type { DraftImage } from "@/lib/chat.draft.ts";
 import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
@@ -64,14 +65,14 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 
 interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
-  onSend: (text: string, images: { id: string; name?: string }[], question?: boolean) => void | Promise<boolean>;
+  onSend: (text: string, images: DraftImage[], question?: boolean) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: { id: string; name?: string }[], question?: boolean) => void | Promise<boolean>;
+  onSendNow?: (text: string, images: DraftImage[], question?: boolean) => void | Promise<boolean>;
   /** Offers the "Question only" toggle: the message is a question, so the host does not file it as a task request. Off by default. */
   allowQuestion?: boolean;
   /** `/clear`. */
@@ -166,7 +167,7 @@ export function WorkspaceComposer({ onSend, draftKey, working, onStop, onSendNow
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id!, name: a.name })), allowQuestion && question);
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question);
     setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.

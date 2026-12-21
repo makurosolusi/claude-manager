@@ -1,3 +1,5 @@
+import type { DraftImage } from "./chat.draft.ts";
+
 /**
  * The new-chat draft across an Open folder. Open folder replaces the new-chat screen with a loading state until the folder is known,
  * then mounts a new one for it: the text typed just before travels with it. This carry is only the Open-folder handoff; each
@@ -24,7 +26,7 @@ export class DraftCarry {
 }
 
 /** An unsent message handed to a chat that opens next (Open on the "already running" confirm): its text and staged images. */
-export interface HandedDraft { text: string; images: { id: string; name?: string }[] }
+export interface HandedDraft { text: string; images: DraftImage[] }
 const handed = new Map<string, HandedDraft>();
 
 /** Keeps `draft` for chat `chatId` until that chat's screen takes it. */

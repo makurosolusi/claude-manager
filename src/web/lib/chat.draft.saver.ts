@@ -1,6 +1,6 @@
-import { clearDraft, loadDraft, saveDraft, type ChatDraft, type DraftStore } from "./chat.draft.ts";
+import { clearDraft, loadDraft, saveDraft, type ChatDraft, type DraftImage, type DraftStore } from "./chat.draft.ts";
 
-type Images = ChatDraft["images"];
+type Images = DraftImage[];
 const sigOf = (text: string, images: Images) => JSON.stringify([text, images]);
 
 /** The save/clear rules of one message box's draft, apart from React (see `useChatDraft`). */
@@ -18,14 +18,14 @@ export class DraftSaver {
     this.stored = loadDraft(key, Date.now(), store) ?? { text: "", images: [], at: 0 };
     this.cur = { text: this.stored.text, images: this.stored.images };
     this.savedSig = sigOf(this.stored.text, this.stored.images);
-    this.ready = this.stored.images.length === 0;
+    this.ready = this.stored.images.every((i) => i.expired);
   }
 
   /** The box now holds `text` and `images`. */
   update(text: string, images: Images): void {
     this.cur = { text, images };
     if (text !== "" || images.length) this.held = false;
-    if (!this.ready && this.stored.images.every((i) => images.some((x) => x.id === i.id))) this.ready = true;
+    if (!this.ready && this.stored.images.every((i) => i.expired || images.some((x) => x.id === i.id))) this.ready = true;
   }
 
   /** Writes the box to storage if it changed (debounce timer, unmount, pagehide). */
