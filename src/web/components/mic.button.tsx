@@ -35,7 +35,7 @@ export function MicButton({ onText }: { onText: (text: string) => void }) {
         <span role="status" className="absolute right-0 bottom-full mb-2 flex w-72 max-w-[80vw] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md">
           <span className="flex-1">
             {mic.message}
-            {needsKey(mic.message) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Speech providers</a></>}
+            {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Speech providers</a></>}
           </span>
           <button type="button" aria-label="Dismiss" onClick={mic.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
         </span>
