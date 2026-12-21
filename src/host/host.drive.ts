@@ -4,8 +4,8 @@ import { maskText } from "../claude/secret.mask.ts";
 import { appendAudit } from "../commands/hook.audit.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import {
-  DRIVE_HOST_TIMEOUT_MS, DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_OPS, DRIVE_SCROLL,
-  type DriveArgs, type DriveOp, type DriveResult, type DriveSnapshot, type DriveVerbs,
+  DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_OPS, DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, driveHostWaitMs,
+  type DriveArgs, type DriveOp, type DriveResult, type DriveSnapshot, type DriveStep, type DriveVerbs,
 } from "./drive.types.ts";
 import type { HostEvent } from "./host.event.types.ts";
 import { CliError } from "../cli.error.ts";
@@ -33,6 +33,10 @@ const LABEL_MAX = 120;
 const DETAIL_MAX = 120;
 const MINUTE_MS = 60_000;
 const CTRL_RE = /[\u0000-\u001f\u007f]/;
+/** Typed text may hold tabs and new lines, no other control characters. */
+const TYPE_CTRL_RE = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+const TEXT_MAX = 200;
+const CELL_MAX = 60;
 
 export interface DriveDeps {
   emit: (e: HostEvent) => void;
@@ -48,7 +52,8 @@ export interface DriveDeps {
   log?: (msg: string) => void;
 }
 
-export interface DriveAuditLine { managerId: string | null; op: string; route: string; ref: string; outcome: string }
+/** `note`: what was done without its content, e.g. "typed 12 chars" (never the typed text) or a plan's step outcomes. */
+export interface DriveAuditLine { managerId: string | null; op: string; route: string; ref: string; outcome: string; note?: string }
 
 const mask = (s: string) => maskText(s, { prose: true }).text;
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -64,16 +69,33 @@ export function auditDrive(l: DriveAuditLine, now = new Date()): string | null {
   return appendAudit({
     ts: now.toISOString(), session_id: l.managerId, agent_id: null, role: l.managerId ? "manager" : "owner", tool: "claude-manager", cap: "dashboard",
     decision: l.outcome === "refused" ? "deny" : "allow", rule: `drive:${l.op}`, mode: null,
-    detail: { command: `${l.route} ${l.ref} ${l.outcome}`.slice(0, DETAIL_MAX) },
+    detail: { command: `${l.route} ${l.ref} ${l.outcome}${l.note ? ` ${l.note}` : ""}`.slice(0, DETAIL_MAX) },
   });
 }
 
 /** Checks the args for their op; returns the clean args (no managerId) or a bad-args reason. */
 export function driveArgs(a: Partial<Record<keyof DriveArgs, unknown>>): { args: Omit<DriveArgs, "managerId"> } | { error: string } {
+  const r = stepArgs(a);
+  if ("error" in r || r.args.op !== "plan") return r;
+  const steps = a.steps;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > DRIVE_PLAN_MAX) return { error: `steps must be a list of 1 to ${DRIVE_PLAN_MAX} ops` };
+  const out: DriveStep[] = [];
+  for (const [i, s] of steps.entries()) {
+    const step = s && typeof s === "object" ? (s as Partial<Record<keyof DriveArgs, unknown>>) : {};
+    if (step.op === "plan" || step.steps !== undefined) return { error: `step ${i + 1}: a plan step cannot be a plan` };
+    const c = stepArgs(step);
+    if ("error" in c) return { error: `step ${i + 1}: ${c.error}` };
+    out.push(c.args);
+  }
+  return { args: { ...r.args, steps: out } };
+}
+
+/** One op's own fields (a plan's steps are checked by driveArgs). */
+function stepArgs(a: Partial<Record<keyof DriveArgs, unknown>>): { args: Omit<DriveArgs, "managerId"> } | { error: string } {
   const op = a.op;
   if (typeof op !== "string" || !(DRIVE_OPS as readonly string[]).includes(op)) return { error: `op must be one of ${DRIVE_OPS.join(", ")}` };
   const out: Omit<DriveArgs, "managerId"> = { op: op as DriveOp };
-  const needTarget = op === "point" || op === "open" || op === "click" || op === "set";
+  const needTarget = op === "point" || op === "open" || op === "click" || op === "set" || op === "type";
   if (op === "go" || a.path !== undefined) {
     const p = a.path;
     if (typeof p !== "string" || p.length > PATH_MAX || !PATH_RE.test(p) || p.startsWith("//")) return { error: `path must be a dashboard route like /settings/voice (lower-case letters, digits, / _ -; at most ${PATH_MAX} characters)` };
@@ -84,7 +106,11 @@ export function driveArgs(a: Partial<Record<keyof DriveArgs, unknown>>): { args:
     if (!t || t.length > TARGET_MAX || CTRL_RE.test(t)) return { error: `target must be a ref from the snapshot (a spot id or role:Label, 1 to ${TARGET_MAX} characters)` };
     out.target = t;
   }
-  if (op === "set" || a.value !== undefined) {
+  if (op === "type") {
+    const v = a.value;
+    if (typeof v !== "string" || v.length > DRIVE_TYPE_MAX || TYPE_CTRL_RE.test(v)) return { error: `value must be the text to type, at most ${DRIVE_TYPE_MAX} characters (new lines allowed)` };
+    out.value = v;
+  } else if (op === "set" || a.value !== undefined) {
     const v = a.value;
     if (typeof v !== "boolean" && (typeof v !== "string" || v.length > VALUE_MAX || CTRL_RE.test(v))) return { error: `value must be true, false or a choice of at most ${VALUE_MAX} characters` };
     out.value = v;
@@ -98,6 +124,18 @@ export function driveArgs(a: Partial<Record<keyof DriveArgs, unknown>>): { args:
     if (!l || l.length > LABEL_MAX) return { error: `label must be 1 to ${LABEL_MAX} characters` };
     out.label = mask(l);
   }
+  if (a.text !== undefined) {
+    const t = typeof a.text === "string" ? oneLine(a.text) : "";
+    if (op !== "point" || !t || t.length > TEXT_MAX) return { error: `text goes with point only: the words to highlight, 1 to ${TEXT_MAX} characters` };
+    out.text = t;
+  }
+  if (a.cell !== undefined) {
+    const c = a.cell as Partial<Record<"row" | "col", unknown>> | null;
+    const row = typeof c?.row === "string" ? oneLine(c.row) : "";
+    const col = typeof c?.col === "string" ? oneLine(c.col) : "";
+    if (op !== "point" || !row || !col || row.length > CELL_MAX || col.length > CELL_MAX) return { error: `cell goes with point only: {row: a row label, col: a column header}, each 1 to ${CELL_MAX} characters` };
+    out.cell = { row, col };
+  }
   return { args: out };
 }
 
@@ -108,6 +146,7 @@ export function maskResult(r: DriveResult): DriveResult {
     ...r,
     ...(r.done !== undefined ? { done: mask(String(r.done)) } : {}),
     ...(r.detail !== undefined ? { detail: mask(String(r.detail)) } : {}),
+    ...(r.steps ? { steps: r.steps.map((x) => ({ ...x, ...(x.done !== undefined ? { done: mask(String(x.done)) } : {}), ...(x.detail !== undefined ? { detail: mask(String(x.detail)) } : {}) })) } : {}),
     ...(s ? { snapshot: { ...s, title: mask(String(s.title ?? "")), dialogs: (s.dialogs ?? []).map((x) => mask(String(x))), items: (s.items ?? []).map((i) => ({ ...i, label: mask(String(i.label ?? "")) })) } } : {}),
   };
 }
@@ -115,7 +154,6 @@ export function maskResult(r: DriveResult): DriveResult {
 /** The `ui.drive` and `ui.drive.done` handlers. */
 export function driveVerbs(d: DriveDeps) {
   const now = d.now ?? Date.now;
-  const timeoutMs = d.timeoutMs ?? DRIVE_HOST_TIMEOUT_MS;
   const audit = d.audit ?? ((l: DriveAuditLine) => auditDrive(l));
   const pending = new Map<string, (r: DriveResult) => void>();
   const inFlight = new Set<string>();
@@ -125,7 +163,9 @@ export function driveVerbs(d: DriveDeps) {
   const record = (managerId: string | null, op: string, args: Partial<DriveArgs>, r: DriveResult) => {
     const route = r.snapshot?.route ?? args.path ?? "-";
     const ref = args.target ? mask(args.target).replace(/\s+/g, "_") : "-";
-    const err = audit({ managerId, op: (DRIVE_OPS as readonly string[]).includes(op) ? op : "-", route: mask(String(route)).slice(0, 60), ref: ref.slice(0, 60), outcome: r.ok ? "ok" : (r.error ?? "error") });
+    const note = op === "type" && typeof args.value === "string" ? `typed ${args.value.length} chars`
+      : op === "plan" ? `${args.steps?.length ?? 0} steps${r.steps?.length ? `: ${r.steps.map((s) => `${s.op}:${s.ok ? "ok" : (s.error ?? "error")}`).join(",")}` : ""}` : undefined;
+    const err = audit({ managerId, op: (DRIVE_OPS as readonly string[]).includes(op) ? op : "-", route: mask(String(route)).slice(0, 60), ref: ref.slice(0, 60), outcome: r.ok ? "ok" : (r.error ?? "error"), ...(note ? { note } : {}) });
     if (err) d.log?.(`ui.drive: ${err}`);
   };
 
@@ -146,11 +186,14 @@ export function driveVerbs(d: DriveDeps) {
       if (inFlight.has(key)) return refuse(fail("busy", "one drive op at a time; wait for the last one to finish"));
       const at = now();
       const window = (recent.get(key) ?? []).filter((t) => at - t < MINUTE_MS);
-      if (window.length >= DRIVE_MAX_PER_MIN) return refuse(fail("busy", `at most ${DRIVE_MAX_PER_MIN} drive ops a minute; wait a moment`));
+      // A plan counts as its steps.
+      const count = args.steps?.length ?? 1;
+      if (window.length + count > DRIVE_MAX_PER_MIN) return refuse(fail("busy", `at most ${DRIVE_MAX_PER_MIN} drive ops a minute; wait a moment`));
       const gap = (lastAt.get(key) ?? -Infinity) + DRIVE_MIN_GAP_MS - at;
       if (args.op !== "look" && gap > 0) return refuse(fail("busy", `ops at least ${DRIVE_MIN_GAP_MS} ms apart; try again in ${Math.ceil(gap)} ms`));
       if (!d.tabs()) return refuse(fail("no-tab", "no dashboard is open; give the owner the address from open_link"));
-      recent.set(key, [...window, at]);
+      recent.set(key, [...window, ...Array<number>(count).fill(at)]);
+      const timeoutMs = d.timeoutMs ?? driveHostWaitMs(args);
       lastAt.set(key, at);
       inFlight.add(key);
       const id = crypto.randomUUID();

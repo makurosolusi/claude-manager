@@ -26,6 +26,7 @@ const make = () => {
     viewportH: () => 1000,
     pageH: () => 5000,
     point: async (e) => { pointed.push(e as unknown as FakeEl); },
+    confirm: async () => true,
     escape: () => { escapes++; },
     prefOn: () => on,
     offer: (o) => offers.push(o),
@@ -64,7 +65,7 @@ test("without a label, done is the verb and what was touched", async () => {
 
 test("bad args: an unknown op, an external path, a missing target, a bad scroll direction", async () => {
   const d = make();
-  expect((await d.run({ op: "type" as "look" })).error).toBe("bad-args");
+  expect((await d.run({ op: "fly" as "look" })).error).toBe("bad-args");
   expect((await d.run({ op: "go", path: "https://evil.example" })).error).toBe("bad-args");
   expect((await d.run({ op: "click" })).error).toBe("bad-args");
   expect((await d.run({ op: "scroll", dir: "left" as "up" })).error).toBe("bad-args");

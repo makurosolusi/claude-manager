@@ -1,11 +1,11 @@
 import { DRIVE_SNAPSHOT_MAX, type DriveItem, type DriveSnapshot } from "../../host/drive.types.ts";
-import { type GuardNode, ownerRoute, refusal } from "./drive.guard.ts";
+import { type GuardNode, ownerRoute, refusal, typeRefusal } from "./drive.guard.ts";
 
 // T-838: what a manager sees of this tab (the snapshot) and how its refs find elements again. A ref is a spot id (looked up like
 // spotlight's findSpot) or `role:Label` (first visible control with that role and accessible name). Only getAttribute, tagName,
 // parentElement, textContent and getBoundingClientRect are used, so tests pass plain fake elements (the repo has no DOM library).
 
-export const DRIVE_ROLES = ["tab", "button", "link", "menu", "fold", "switch", "select"] as const;
+export const DRIVE_ROLES = ["tab", "button", "link", "menu", "fold", "switch", "select", "textbox"] as const;
 export type DriveRole = (typeof DRIVE_ROLES)[number];
 /** Snapshot role of a data-spot element that is not a control itself (a settings row, a card). */
 export const SPOT_ROLE = "spot";
@@ -15,9 +15,12 @@ export const LABEL_MAX = 60;
 export type DocLike = Pick<Document, "querySelector" | "querySelectorAll" | "getElementById" | "title">;
 
 /** Everything that may be a control or a spot; roleOf() decides. */
-const CANDIDATES = "a[href],button,input,select,summary,[role],[aria-haspopup],[aria-expanded],[data-spot]";
-/** Inputs that take text: never listed (there is no typing), and their values are never read. */
-const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|datetime-local|month|week|hidden|file|color|range)$/;
+const CANDIDATES = "a[href],button,input,select,summary,textarea,[contenteditable],[role],[aria-haspopup],[aria-expanded],[data-spot]";
+/** Inputs a manager may type into (T-857): listed as textboxes, by their label only, never their value. Password is not one. */
+const TYPEABLE = /^(|text|search|email|url|tel|number)$/;
+const EDITABLE = new Set(["", "true", "plaintext-only"]);
+/** A contenteditable region (its text is its value, so never its name). */
+const editable = (el: Element): boolean => EDITABLE.has(attr(el, "contenteditable") ?? "false");
 
 const attr = (el: Element, k: string): string | null => el.getAttribute(k);
 const clip = (s: string): string => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s);
@@ -29,7 +32,11 @@ export function roleOf(el: Element): DriveRole | null {
   const tag = el.tagName;
   const type = (attr(el, "type") ?? "").toLowerCase();
   if (tag === "INPUT" && (type === "checkbox" || type === "radio")) return "switch";
-  if (tag === "INPUT" || tag === "TEXTAREA") return type === "button" || type === "submit" ? "button" : null;
+  if (tag === "INPUT" || tag === "TEXTAREA") {
+    if (type === "button" || type === "submit") return "button";
+    return tag === "TEXTAREA" || TYPEABLE.test(type) ? "textbox" : null;
+  }
+  if (role === "textbox" || role === "searchbox" || editable(el)) return "textbox";
   if (role === "tab") return "tab";
   if (role === "switch" || role === "checkbox" || role === "radio" || role === "menuitemcheckbox") return "switch";
   if (tag === "SELECT" || role === "combobox" || role === "listbox") return "select";
@@ -42,7 +49,7 @@ export function roleOf(el: Element): DriveRole | null {
   return null;
 }
 
-/** Accessible name, close enough: aria-label, aria-labelledby, the text, then title. */
+/** Accessible name, close enough: aria-label, aria-labelledby, the text, then title. A textbox's text is its value, so it uses its label, placeholder, title or name instead. */
 export function nameOf(el: Element, doc?: DocLike): string {
   const label = squash(attr(el, "aria-label"));
   if (label) return label;
@@ -50,6 +57,11 @@ export function nameOf(el: Element, doc?: DocLike): string {
   if (by && doc) {
     const text = squash(by.split(/\s+/).map((id) => doc.getElementById(id)?.textContent ?? "").join(" "));
     if (text) return text;
+  }
+  if (roleOf(el) === "textbox") {
+    const id = attr(el, "id");
+    const forLabel = id && doc ? squash(doc.querySelector(`label[for="${id.replace(/["\\]/g, "\\$&")}"]`)?.textContent) : "";
+    return forLabel || squash(attr(el, "placeholder")) || squash(attr(el, "title")) || squash(attr(el, "name"));
   }
   return squash(el.textContent) || squash(attr(el, "title"));
 }
@@ -82,8 +94,8 @@ export function visible(el: Element): boolean {
   return true;
 }
 
-const listable = (el: Element): boolean =>
-  !(el.tagName === "INPUT" && TEXT_INPUT.test((attr(el, "type") ?? "text").toLowerCase())) && el.tagName !== "TEXTAREA";
+/** An input is listed only with a drive role: never a password, hidden, file or other input whose value is all it has. */
+const listable = (el: Element): boolean => el.tagName !== "INPUT" || roleOf(el) !== null;
 
 /** The ref a snapshot gives this element: its spot id, else `role:Label`; null without a name. */
 export function refOf(el: Element, doc?: DocLike): string | null {
@@ -117,13 +129,19 @@ export function findRef(ref: string, doc: DocLike = document): HTMLElement | nul
 export function chainOf(el: Element): GuardNode[] {
   const chain: GuardNode[] = [];
   for (let p: Element | null = el; p; p = p.parentElement) {
-    chain.push({ tag: p.tagName, role: attr(p, "role"), drive: attr(p, "data-drive"), id: attr(p, "id"), variant: attr(p, "data-variant"), type: attr(p, "type") });
+    chain.push({
+      tag: p.tagName, role: attr(p, "role"), drive: attr(p, "data-drive"), id: attr(p, "id"), variant: attr(p, "data-variant"), type: attr(p, "type"),
+      ...(p === el ? { name: attr(p, "name"), autocomplete: attr(p, "autocomplete") } : {}),
+    });
   }
   return chain;
 }
 
 /** Why a click or set on `el` is refused (null: allowed). */
 export const refusalFor = (el: Element, route: string, doc?: DocLike): string | null => refusal({ route, name: nameOf(el, doc), chain: chainOf(el) });
+
+/** Why typing into `el` is refused (null: allowed). */
+export const typeRefusalFor = (el: Element, route: string, doc?: DocLike): string | null => typeRefusal({ route, name: nameOf(el, doc), chain: chainOf(el) });
 
 /** Names of the open dialogs (modal <dialog open>, role=dialog or alertdialog). */
 function dialogsOf(doc: DocLike): string[] {
@@ -138,7 +156,7 @@ function dialogsOf(doc: DocLike): string[] {
 
 /**
  * What a manager sees: visible controls and spots, those in the viewport first, at most DRIVE_SNAPSHOT_MAX (`more` counts the rest).
- * Text inputs and password fields are left out; states are only on/off, selected and open/closed. `locked: "owner"` marks what the
+ * Text fields are listed as textboxes by their label, never their value; password fields are left out; states are only on/off, selected and open/closed. `locked: "owner"` marks what the
  * guard would refuse to click.
  */
 export function snapshot(doc: DocLike, route: string, viewportH: number): DriveSnapshot {
@@ -155,7 +173,7 @@ export function snapshot(doc: DocLike, route: string, viewportH: number): DriveS
     const item: DriveItem = { ref, role, label: clip(nameOf(el, doc)) };
     const state = stateOf(el, role);
     if (state) item.state = state;
-    if (role !== SPOT_ROLE && (ownerPage || refusalFor(el, route, doc))) item.locked = "owner";
+    if (role !== SPOT_ROLE && (ownerPage || (role === "textbox" ? typeRefusalFor : refusalFor)(el, route, doc))) item.locked = "owner";
     const r = el.getBoundingClientRect();
     (r.bottom > 0 && r.top < viewportH ? inView : below).push(item);
   }

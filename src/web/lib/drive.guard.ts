@@ -26,7 +26,11 @@ export const OWNER_ONLY_KEYS: readonly string[] = [
 export const RISKY_NAME = /delete|remove|revoke|forget|trash|reset|uninstall|push|release|publish|deploy|approve|allow|deny|reject|block|kill|quit|pair|key|token|secret|password/i;
 
 /** One element in the chain, the target first, then its parents up to the root. */
-export type GuardNode = { tag: string; role?: string | null; drive?: string | null; id?: string | null; variant?: string | null; type?: string | null };
+export type GuardNode = {
+  tag: string; role?: string | null; drive?: string | null; id?: string | null; variant?: string | null; type?: string | null;
+  /** The field's name and autocomplete attributes (the target only), for the type guard. */
+  name?: string | null; autocomplete?: string | null;
+};
 export type GuardInput = { route: string; name: string; chain: readonly GuardNode[] };
 
 const SETTING_ROW = "setting-";
@@ -53,5 +57,22 @@ export function refusal({ route, name, chain }: GuardInput): string | null {
     if (n.id?.startsWith(SETTING_ROW) && ownerSettingRow(n.id.slice(SETTING_ROW.length))) return "an owner-only setting";
   }
   if (RISKY_NAME.test(name)) return `"${name}" needs the owner`;
+  return null;
+}
+
+/** A field that holds a secret by its label, name, id or autocomplete. */
+export const SECRET_FIELD = /key|token|secret|password|passwd|passphrase|one-time-code/i;
+
+/** Why a manager may not type into this field (said to the manager), or null when it may (T-857). */
+export function typeRefusal({ route, name, chain }: GuardInput): string | null {
+  if (ownerRoute(route)) return `${route} is the owner's page`;
+  const [self] = chain;
+  if (self?.type === "password") return "a password field";
+  if ([name, self?.name, self?.id, self?.autocomplete].some((s) => s && SECRET_FIELD.test(s))) return "a field for a key, token or password";
+  for (const n of chain) {
+    if (n.role === "alertdialog") return "inside a confirmation dialog";
+    if (n.drive === "owner") return "marked for the owner only";
+    if (n.id?.startsWith(SETTING_ROW) && ownerSettingRow(n.id.slice(SETTING_ROW.length))) return "an owner-only setting";
+  }
   return null;
 }

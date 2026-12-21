@@ -1,7 +1,13 @@
-import { DRIVE_OPS, DRIVE_SCROLL, DRIVE_TAB_TIMEOUT_MS, DRIVE_UNDO_DEPTH, type DriveArgs, type DriveError, type DriveResult } from "../../host/drive.types.ts";
+import {
+  DRIVE_OPS, DRIVE_SCROLL, DRIVE_TAB_TIMEOUT_MS, DRIVE_UNDO_DEPTH, planNeedsConfirm,
+  type DriveArgs, type DriveError, type DriveResult, type DriveStep, type DriveStepResult,
+} from "../../host/drive.types.ts";
 import { offerOf, type ShowOffer } from "./show.client.ts";
 import { SPOT_WAIT_MS } from "./spotlight.ts";
-import { checked, type DocLike, findRef, isOpen, nameOf, parseRef, refusalFor, roleOf, snapshot } from "./drive.target.ts";
+import { checked, type DocLike, findRef, isOpen, nameOf, parseRef, refusalFor, roleOf, snapshot, typeRefusalFor } from "./drive.target.ts";
+import { findCell } from "./drive.highlight.ts";
+import { planProblem, stepText } from "./drive.plan.ts";
+import { lockedField, readText, writeText } from "./drive.type.ts";
 
 // T-838: runs one drive op in this tab and keeps its undo stack (docs/plans/manager-drives-dashboard-t838.md, Ops and Undo).
 // Everything that touches the page or the browser comes in through DriveDeps, so tests run it on fake elements.
@@ -16,8 +22,10 @@ export interface DriveDeps {
   scrollTo(y: number): void;
   viewportH(): number;
   pageH(): number;
-  /** Moves the manager cursor to `el` and rings it. */
-  point(el: HTMLElement): Promise<void>;
+  /** Moves the manager cursor to `el` and rings it; with `text`, highlights those words in it instead (false: not found, ringed). */
+  point(el: HTMLElement, text?: string): Promise<boolean | void>;
+  /** Shows the plan card with these steps in plain words; true when the owner pressed Run, false on Cancel, Esc or no answer. */
+  confirm(steps: string[], by: string): Promise<boolean>;
   /** Escape to the page, which closes an open menu (undo of `open` on a menu). */
   escape(): void;
   /** The owner's "Manager can drive this dashboard" choice. */
@@ -137,8 +145,31 @@ export function createDriver(d: DriveDeps): Driver {
         return { done, undoable: true };
       }
       case "point": {
-        await d.point(await target(a.target));
-        return { done: say(`pointed at ${label}`), undoable: false };
+        let el = await target(a.target);
+        if (a.cell) {
+          const cell = findCell(el, a.cell) as HTMLElement | null;
+          if (!cell) throw new Stop("not-found", `no cell ${a.cell.row} / ${a.cell.col} in ${label}`);
+          el = cell;
+        }
+        const found = await d.point(el, a.text);
+        const missed = a.text && found === false ? ` ("${a.text}" not found in it)` : "";
+        return { done: `${say(`pointed at ${label}`)}${missed}`, undoable: false };
+      }
+      case "type": {
+        const el = await target(a.target);
+        if (typeof a.value !== "string") throw new Stop("bad-args", "value must be the text to type");
+        if (roleOf(el) !== "textbox") throw new Stop("unsupported", "type works on a textbox only");
+        if (lockedField(el)) throw new Stop("unsupported", `${nameOf(el, d.doc) || "it"} is read-only or disabled`);
+        const why = typeRefusalFor(el, route, d.doc);
+        await d.point(el);
+        if (why) return { done: "", undoable: false, error: "refused", detail: `the owner types this himself: ${why}` };
+        check();
+        // Never the text itself: the toast, the result and the audit only say how much was typed.
+        const done = say(`typed ${a.value.length} characters into ${label}`);
+        const prev = readText(el);
+        writeText(el, a.value);
+        push(done, () => writeText(el, prev));
+        return { done, undoable: true };
       }
       case "scroll": {
         if (!a.dir || !DRIVE_SCROLL.includes(a.dir)) throw new Stop("bad-args", `dir must be ${DRIVE_SCROLL.join(", ")}`);
@@ -183,7 +214,63 @@ export function createDriver(d: DriveDeps): Driver {
         last.undo();
         return { done: `undid: ${last.label}`, undoable: false };
       }
+      case "plan": throw new Stop("bad-args", "a plan step cannot be a plan");
     }
+  }
+
+  /** Runs `p` within one tab timeout; past it the op is cancelled and ends as timeout. */
+  async function timed<T>(p: Promise<T>, op: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => { cancelled = true; reject(new Stop("timeout", `${op} took over ${DRIVE_TAB_TIMEOUT_MS} ms`)); }, DRIVE_TAB_TIMEOUT_MS); });
+    try {
+      return await Promise.race([p, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const snap = () => snapshot(d.doc, routeOf(d.hash()), d.viewportH());
+  const failure = (a: DriveStep, err: unknown): { error: DriveError; detail: string } =>
+    err instanceof Stop ? { error: err.error, detail: err.message } : { error: "unsupported", detail: `${a.op} ${a.target ?? a.path ?? ""} failed: ${(err as Error).message}`.slice(0, 200) };
+
+  async function one(a: DriveArgs, label: string): Promise<DriveResult> {
+    try {
+      const r = await timed(exec(a, label), a.op);
+      if (r.error !== "refused") await d.settle();
+      return r.error ? { ok: false, error: r.error, detail: r.detail, snapshot: snap() } : { ok: true, done: r.done, undoable: r.undoable, snapshot: snap() };
+    } catch (err) {
+      return { ok: false, ...failure(a, err), snapshot: snap() };
+    }
+  }
+
+  /** Asks the owner once (unless every step only looks or moves), then runs the steps in order until the first error. */
+  async function plan(a: DriveArgs, by: string): Promise<DriveResult> {
+    const problem = planProblem(a.steps);
+    if (problem) return { ok: false, error: "bad-args", detail: problem, snapshot: snap() };
+    const steps = a.steps!;
+    if (planNeedsConfirm(steps) && !(await d.confirm(steps.map(stepText), by))) {
+      return { ok: false, error: "refused", detail: "the owner did not run the plan", steps: [], snapshot: snap() };
+    }
+    const results: DriveStepResult[] = [];
+    let undoable = false;
+    for (const s of steps) {
+      try {
+        check();
+        const r = await timed(exec(s, s.label || s.target || s.path || s.op), s.op);
+        results.push(r.error ? { op: s.op, ok: false, error: r.error, detail: r.detail } : { op: s.op, ok: true, done: r.done });
+        undoable ||= r.undoable;
+        if (r.error) break;
+        await d.settle();
+      } catch (err) {
+        results.push({ op: s.op, ok: false, ...failure(s, err) });
+        break;
+      }
+    }
+    const bad = results.find((r) => !r.ok);
+    const head = `ran ${results.filter((r) => r.ok).length} of ${steps.length} steps`;
+    return bad
+      ? { ok: false, error: bad.error, detail: `${head}; step ${results.length} (${bad.op}): ${bad.detail ?? bad.error}`, undoable, steps: results, snapshot: snap() }
+      : { ok: true, done: a.label || head, undoable, steps: results, snapshot: snap() };
   }
 
   /** Show me instead of driving: only for go and point, and only to a spot the offer can name. */
@@ -203,19 +290,9 @@ export function createDriver(d: DriveDeps): Driver {
     if (busy) return { ok: false, error: "busy", detail: "another op is running in this tab" };
     busy = true;
     cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => { cancelled = true; reject(new Stop("timeout", `${a.op} took over ${DRIVE_TAB_TIMEOUT_MS} ms`)); }, DRIVE_TAB_TIMEOUT_MS); });
     try {
-      const r = await Promise.race([exec(a, label), late]);
-      if (r.error !== "refused") await d.settle();
-      const snap = snapshot(d.doc, routeOf(d.hash()), d.viewportH());
-      return r.error ? { ok: false, error: r.error, detail: r.detail, snapshot: snap } : { ok: true, done: r.done, undoable: r.undoable, snapshot: snap };
-    } catch (err) {
-      const snap = snapshot(d.doc, routeOf(d.hash()), d.viewportH());
-      if (err instanceof Stop) return { ok: false, error: err.error, detail: err.message, snapshot: snap };
-      return { ok: false, error: "unsupported", detail: `${a.op} ${a.target ?? a.path ?? ""} failed: ${(err as Error).message}`.slice(0, 200), snapshot: snap };
+      return await (a.op === "plan" ? plan(a, by) : one(a, label));
     } finally {
-      clearTimeout(timer);
       busy = false;
     }
   }

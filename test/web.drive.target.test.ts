@@ -6,7 +6,7 @@ import { el, FakeDoc, type FakeEl } from "./web.drive.fake.ts";
 const asDoc = (d: FakeDoc) => d as unknown as DocLike;
 const E = (e: FakeEl) => e as unknown as Element;
 
-test("roles: tab, switch, select, fold, menu, link and button; text inputs have none", () => {
+test("roles: tab, switch, select, fold, menu, link and button; text fields are textboxes, password has none", () => {
   expect(roleOf(E(el("BUTTON", { role: "tab" })))).toBe("tab");
   expect(roleOf(E(el("INPUT", { type: "checkbox" })))).toBe("switch");
   expect(roleOf(E(el("BUTTON", { role: "switch" })))).toBe("switch");
@@ -16,8 +16,13 @@ test("roles: tab, switch, select, fold, menu, link and button; text inputs have 
   expect(roleOf(E(el("BUTTON", { "aria-expanded": "false" })))).toBe("fold");
   expect(roleOf(E(el("A", { href: "#/x" })))).toBe("link");
   expect(roleOf(E(el("BUTTON")))).toBe("button");
-  expect(roleOf(E(el("INPUT", { type: "text" })))).toBeNull();
+  expect(roleOf(E(el("INPUT", { type: "text" })))).toBe("textbox");
+  expect(roleOf(E(el("INPUT")))).toBe("textbox");
+  expect(roleOf(E(el("TEXTAREA")))).toBe("textbox");
+  expect(roleOf(E(el("DIV", { contenteditable: "true" })))).toBe("textbox");
+  expect(roleOf(E(el("DIV", { contenteditable: "false" })))).toBeNull();
   expect(roleOf(E(el("INPUT", { type: "password" })))).toBeNull();
+  expect(roleOf(E(el("INPUT", { type: "hidden" })))).toBeNull();
   expect(roleOf(E(el("DIV")))).toBeNull();
 });
 
@@ -50,13 +55,16 @@ test("states: on/off, selected, open/closed; never a select's value", () => {
   expect(stateOf(E(sel), "select")).toBeUndefined();
 });
 
-test("snapshot: viewport first, no text or password inputs, owner locks, dialogs, title", () => {
+test("snapshot: viewport first, textboxes by label (never value), no password inputs, owner locks, dialogs, title", () => {
   const below = el("BUTTON", {}, "Below"); below.rect = { top: 2000, bottom: 2020, left: 0, width: 50, height: 20 };
+  const name = el("INPUT", { type: "text", "aria-label": "Name" }); name.value = "private words";
+  const notes = el("TEXTAREA", { placeholder: "Notes" }, "draft body");
+  const key = el("INPUT", { type: "text", name: "apiKey", placeholder: "Paste here" });
   const doc = new FakeDoc(el("BODY").add(
     below,
     el("BUTTON", {}, "Delete chat"),
     el("INPUT", { type: "password", "aria-label": "Password" }),
-    el("INPUT", { type: "text", "aria-label": "Name" }),
+    name, notes, key,
     el("DIV", { id: "setting-telegram" }).add(el("BUTTON", { role: "switch", "aria-checked": "true", "aria-label": "Telegram on" })),
     el("DIALOG", { open: "", "aria-label": "Confirm" }),
   ));
@@ -64,11 +72,14 @@ test("snapshot: viewport first, no text or password inputs, owner locks, dialogs
   expect(s.route).toBe("/settings/notifications");
   expect(s.title).toBe("Dashboard");
   expect(s.dialogs).toEqual(["Confirm"]);
-  expect(s.items.map((i) => i.ref)).toEqual(["button:Delete chat", "switch:Telegram on", "button:Below"]);
+  expect(s.items.map((i) => i.ref)).toEqual(["button:Delete chat", "textbox:Name", "textbox:Notes", "textbox:Paste here", "switch:Telegram on", "button:Below"]);
   expect(s.items[0]!.locked).toBe("owner");
-  expect(s.items[1]).toEqual({ ref: "switch:Telegram on", role: "switch", label: "Telegram on", state: "on", locked: "owner" });
-  expect(s.items[2]!.locked).toBeUndefined();
-  expect(JSON.stringify(s)).not.toContain("Password");
+  expect(s.items[1]).toEqual({ ref: "textbox:Name", role: "textbox", label: "Name" });
+  expect(s.items[3]!.locked).toBe("owner"); // named apiKey
+  expect(s.items[4]).toEqual({ ref: "switch:Telegram on", role: "switch", label: "Telegram on", state: "on", locked: "owner" });
+  expect(s.items[5]!.locked).toBeUndefined();
+  const text = JSON.stringify(s);
+  for (const hidden of ["Password", "private words", "draft body"]) expect(text).not.toContain(hidden);
 });
 
 test("snapshot: at most DRIVE_SNAPSHOT_MAX items, the rest counted in more; same ref listed once", () => {
