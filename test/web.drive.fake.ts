@@ -15,6 +15,7 @@ export class FakeEl extends EventTarget {
     for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
   }
   get textContent(): string { return this.text + this.children.map((c) => c.textContent).join(" "); }
+  set textContent(v: string) { this.text = v; this.children = []; }
   getAttribute(k: string): string | null { return this.attrs.get(k) ?? null; }
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
   removeAttribute(k: string) { this.attrs.delete(k); }

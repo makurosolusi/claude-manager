@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { DriveEvent, DriveResult } from "../src/host/drive.types.ts";
+import { DRIVE_PLAN_CONFIRM_MS, DRIVE_TAB_TIMEOUT_MS, driveTabWaitMs, type DriveEvent, type DriveResult } from "../src/host/drive.types.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { createDriveRelay, pickTab } from "../src/server/drive.relay.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
@@ -141,5 +141,25 @@ describe("drive preference", () => {
   });
   test("the setting lives in General, in this browser, with no gate", () => {
     expect(ENTRIES.find((e) => e.id === "manager-drive")).toMatchObject({ section: "general", store: "browser", scope: "browser", gate: "none" });
+  });
+});
+
+describe("drive relay waits per op (T-857)", () => {
+  test("without a fixed timeout, a plan waits for the owner's Run plus each step; a plain op waits one tab timeout", () => {
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => (waits.push(ms ?? 0), real(fn, 0x7fffffff))) as typeof setTimeout;
+    try {
+      const t = tab({ activeAt: 1, visible: true });
+      const r = createDriveRelay({ send: () => {}, tabs: () => [t.ws], done: async () => {} });
+      const plan: DriveEvent = { ...EVENT("p"), args: { op: "plan", steps: [{ op: "look" }, { op: "click", target: "button:Go" }] } };
+      r.deliver(EVENT("a"));
+      r.deliver(plan);
+      expect(waits).toEqual([DRIVE_TAB_TIMEOUT_MS, driveTabWaitMs(plan.args)]);
+      expect(waits[1]).toBe(2 * DRIVE_TAB_TIMEOUT_MS + DRIVE_PLAN_CONFIRM_MS);
+      r.stop();
+    } finally {
+      globalThis.setTimeout = real;
+    }
   });
 });

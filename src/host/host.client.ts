@@ -1,6 +1,7 @@
 import { APPROVAL_TIMEOUT_MIN } from "../config/config.managers.limits.ts";
 import { CLAUDE_UPDATE_TIMEOUT_MS, VERSION_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
+import { driveHostWaitMs, type DriveArgs } from "./drive.types.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
 import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
@@ -128,9 +129,15 @@ export async function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {
   }
 }
 
+/** The default wait for `req`: `ui.drive` waits as long as the host does for its args (a plan waits for the owner's Run), else the verb's. */
+export function callTimeoutMs(req: HostCall): number {
+  if (req.verb === "ui.drive") return driveHostWaitMs(req.args as DriveArgs);
+  return HOST_VERB_TIMEOUT_MS[req.verb] ?? HOST_CALL_TIMEOUT_MS;
+}
+
 function hostCallOnce<T>(req: HostCall, opts: CallOptions): Promise<T> {
   const path = opts.path ?? hostSockPath();
-  const timeoutMs = opts.timeoutMs ?? HOST_VERB_TIMEOUT_MS[req.verb] ?? HOST_CALL_TIMEOUT_MS;
+  const timeoutMs = opts.timeoutMs ?? callTimeoutMs(req);
   const id = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
     let settled = false;

@@ -1,4 +1,4 @@
-import { DRIVE_OPS, DRIVE_SCROLL, type DriveArgs, type DriveResult } from "../host/drive.types.ts";
+import { DRIVE_OPS, DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, type DriveArgs, type DriveResult } from "../host/drive.types.ts";
 import { HostCallError } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
@@ -11,7 +11,8 @@ export interface DriveToolDeps {
   call: (req: HostCall) => Promise<unknown>;
 }
 
-const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const FIELDS = ["op", "path", "target", "value", "dir", "label", "text", "cell", "steps"];
+const reasonOf =(err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** What the manager should do next for each refusal. */
 const NEXT: Partial<Record<NonNullable<DriveResult["error"]>, string>> = {
@@ -28,23 +29,30 @@ export function driveTool(d: DriveToolDeps): McpTool {
     description:
       "Drive the dashboard tab the owner has open when he asks you to open, show or click something there (buka, tunjukkan, klik): the page moves with a visible cursor and he can Undo or Stop. " +
       "Start with op look, then use refs from the snapshot it returns (a spot id or role:Label); never guess CSS. Ops: look; go {path: a dashboard route like /settings/voice}; point, open, click {target}; " +
-      "set {target, value: true/false or a choice}; scroll {dir}; back; undo. Every op returns a fresh snapshot. " +
-      "Click and set on owner-only things (protection, budget, secrets, approvals, delete and similar) are refused; the owner clicks those himself. One op at a time.",
+      "point may add text (highlight those words inside the target) or cell {row: row label, col: column header} (a table cell); " +
+      "set {target, value: true/false or a choice}; type {target: a textbox ref, value: the text}; scroll {dir}; back; undo. " +
+      `plan {steps: up to ${DRIVE_PLAN_MAX} of these ops, no nested plan}: the owner sees the steps once and presses Run (plans of only look, go, point, scroll and open run at once); ` +
+      "they run in order and stop at the first error; you get each step's result and one snapshot. Every op returns a fresh snapshot. " +
+      "Click, set and type on owner-only things (protection, budget, secrets, approvals, delete, password or key fields and similar) are refused; the owner does those himself. " +
+      "Never put the typed text in label. One op at a time.",
     inputSchema: {
       type: "object",
       properties: {
         op: { enum: [...DRIVE_OPS] },
         path: { type: "string", description: "for go: a dashboard route, e.g. /settings/voice" },
         target: { type: "string", maxLength: 120, description: "a ref from the last snapshot" },
-        value: { type: ["string", "boolean"], description: "for set: true/false for a switch, or the option to select" },
+        value: { type: ["string", "boolean"], description: `for set: true/false for a switch, or the option to select; for type: the text (at most ${DRIVE_TYPE_MAX} characters)` },
         dir: { enum: [...DRIVE_SCROLL] },
         label: { type: "string", maxLength: 120, description: "what you are doing, shown to the owner, e.g. opened Settings > Voice" },
+        text: { type: "string", maxLength: 200, description: "for point: words inside the target to highlight" },
+        cell: { type: "object", properties: { row: { type: "string" }, col: { type: "string" } }, required: ["row", "col"], description: "for point: a table cell by row label and column header" },
+        steps: { type: "array", maxItems: DRIVE_PLAN_MAX, items: { type: "object", properties: { op: { enum: DRIVE_OPS.filter((o) => o !== "plan") } }, required: ["op"] }, description: "for plan: the ops in order, each with its own fields" },
       },
       required: ["op"],
     },
     async handler(args) {
       // Passed as given: the host checks every field and answers bad-args.
-      const req = Object.fromEntries(["op", "path", "target", "value", "dir", "label"].filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
+      const req = Object.fromEntries(FIELDS.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
       let res: DriveResult;
       try {
         res = (await d.call({ verb: "ui.drive", args: { ...req, managerId: d.managerId } as unknown as DriveArgs })) as DriveResult;

@@ -1,5 +1,5 @@
 import { hostCall } from "../host/host.client.ts";
-import { DRIVE_TAB_TIMEOUT_MS, type DriveEvent, type DriveResult } from "../host/drive.types.ts";
+import { driveTabWaitMs, type DriveEvent, type DriveResult } from "../host/drive.types.ts";
 import type { Ws } from "./managers.hub.ts";
 
 // T-838 Track B: the dashboard server hands a host `drive` event to ONE owner tab and passes its `dresult` back to the host
@@ -34,7 +34,8 @@ export function pickTab(tabs: Iterable<Ws>): Ws | "none" | "hidden" {
 }
 
 export function createDriveRelay(d: DriveRelayDeps) {
-  const timeoutMs = d.timeoutMs ?? DRIVE_TAB_TIMEOUT_MS;
+  // A plan waits for the owner's Run and runs several steps (T-857), so its wait comes from its args.
+  const waitOf = (e: DriveEvent) => d.timeoutMs ?? driveTabWaitMs(e.args);
   const now = d.now ?? Date.now;
   const log = d.log ?? ((m: string) => console.warn(m));
   const doneCall = d.done ?? ((id: string, result: DriveResult) => hostCall({ verb: "ui.drive.done", args: { id, result } }));
@@ -54,6 +55,7 @@ export function createDriveRelay(d: DriveRelayDeps) {
       const tab = pickTab(d.tabs());
       if (tab === "none") return reply(event.id, fail("no-tab", "no dashboard tab can be driven; ask the owner to open the dashboard"));
       if (tab === "hidden") return reply(event.id, fail("hidden", "the dashboard is in the background; ask the owner to bring it to the front"));
+      const timeoutMs = waitOf(event);
       const timer = setTimeout(() => reply(event.id, fail("timeout", `the dashboard tab did not answer within ${timeoutMs / 1000} s`)), timeoutMs);
       pending.set(event.id, { ws: tab, timer });
       d.send(tab, event);

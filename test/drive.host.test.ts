@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, type DriveEvent, type DriveResult } from "../src/host/drive.types.ts";
+import {
+  DRIVE_HOST_TIMEOUT_MS, DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_PLAN_CONFIRM_MS, DRIVE_PLAN_MAX, DRIVE_TAB_TIMEOUT_MS, DRIVE_TYPE_MAX,
+  driveHostWaitMs, driveTabWaitMs, type DriveArgs, type DriveEvent, type DriveResult, type DriveStep,
+} from "../src/host/drive.types.ts";
+import { callTimeoutMs, HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS } from "../src/host/host.client.ts";
 import { driveArgs, type DriveAuditLine } from "../src/host/host.drive.ts";
 import { GLOBAL_FEED, Subscribers } from "../src/host/host.dispatch.ts";
 import { showVerbs } from "../src/host/host.show.ts";
@@ -51,7 +55,7 @@ describe("ui.drive on the host", () => {
     expect(driveArgs({ op: "go", path: "/settings/voice" })).toEqual({ args: { op: "go", path: "/settings/voice" } });
     expect(driveArgs({ op: "set", target: "switch:Speak", value: true })).toEqual({ args: { op: "set", target: "switch:Speak", value: true } });
     const bad: [Record<string, unknown>, string][] = [
-      [{ op: "type" }, "op must be"], [{ op: "go" }, "path must be"], [{ op: "go", path: "https://evil.example" }, "path must be"],
+      [{ op: "fly" }, "op must be"], [{ op: "go" }, "path must be"], [{ op: "go", path: "https://evil.example" }, "path must be"],
       [{ op: "go", path: "//evil.example" }, "path must be"], [{ op: "go", path: "settings" }, "path must be"], [{ op: "click" }, "target must be"],
       [{ op: "point", target: "a\u0000b" }, "target must be"], [{ op: "set", target: "x" }, "value must be"], [{ op: "scroll", dir: "left" }, "dir must be"],
       [{ op: "look", label: "x".repeat(121) }, "label must be"],
@@ -115,7 +119,7 @@ describe("drive_dashboard tool and drive command", () => {
     const calls: HostCall[] = [];
     const tool = driveTool({ managerId: MGR, call: async (r) => (calls.push(r), { ok: false, error: "refused", snapshot: SNAP }) });
     expect(tool.description).toContain("look");
-    expect(tool.description).toContain("owner clicks those himself");
+    expect(tool.description).toContain("owner does those himself");
     const r = await tool.handler({ op: "click", target: "button:Delete" });
     expect(calls).toEqual([{ verb: "ui.drive", args: { op: "click", target: "button:Delete", managerId: MGR } } as HostCall]);
     expect(r.isError).toBe(true);
@@ -139,6 +143,66 @@ describe("drive_dashboard tool and drive command", () => {
     expect(await runDrive(["go", "/settings/voice", "--json"], d({ ok: false, error: "no-tab" }))).toBe(1);
     expect(JSON.parse(text)).toEqual({ ok: false, error: "no-tab" });
     await expect(runDrive(["click"], d({ ok: true }))).rejects.toThrow("drive click takes <target>");
-    await expect(runDrive(["type", "x"], d({ ok: true }))).rejects.toThrow("an op is required");
+    await expect(runDrive(["fly", "x"], d({ ok: true }))).rejects.toThrow("an op is required");
+  });
+
+  test("the command sends type, plan steps and point --text/--row/--col, and prints each plan step", async () => {
+    const calls: HostCall[] = [];
+    let text = "";
+    const d = (res: DriveResult) => ({ call: async (r: HostCall) => (calls.push(r), res), env: {}, out: (t: string) => void (text += t) });
+    await runDrive(["type", "textbox:Name", "true"], d({ ok: true }));
+    expect(calls[0]!.args).toEqual({ op: "type", target: "textbox:Name", value: "true" }); // typed text stays text
+    await runDrive(["point", "costs", "--text", "this month", "--row", "Otter", "--col", "Week"], d({ ok: true }));
+    expect(calls[1]!.args).toEqual({ op: "point", target: "costs", text: "this month", cell: { row: "Otter", col: "Week" } });
+    const steps: DriveStep[] = [{ op: "go", path: "/notes" }, { op: "click", target: "button:Save" }];
+    const res: DriveResult = { ok: false, error: "refused", steps: [{ op: "go", ok: true, done: "opened /notes" }, { op: "click", ok: false, error: "refused", detail: "x" }] };
+    expect(await runDrive(["plan", JSON.stringify(steps)], d(res))).toBe(1);
+    expect(calls[2]!.args).toEqual({ op: "plan", steps });
+    expect(text).toContain("  1. go: opened /notes\n  2. click: not done: refused (x)");
+    await expect(runDrive(["plan", "{nope"], d({ ok: true }))).rejects.toThrow("not JSON");
+  });
+});
+
+describe("type, plan and precise point on the host (T-857)", () => {
+  test("checks type, text, cell and plan steps", () => {
+    expect(driveArgs({ op: "type", target: "textbox:Name", value: "a\nb" })).toEqual({ args: { op: "type", target: "textbox:Name", value: "a\nb" } });
+    expect(driveArgs({ op: "point", target: "costs", text: " this  month ", cell: { row: "Otter", col: "Week" } }))
+      .toEqual({ args: { op: "point", target: "costs", text: "this month", cell: { row: "Otter", col: "Week" } } });
+    const plan = driveArgs({ op: "plan", steps: [{ op: "go", path: "/notes" }, { op: "type", target: "textbox:T", value: "x" }] });
+    expect(plan).toEqual({ args: { op: "plan", steps: [{ op: "go", path: "/notes" }, { op: "type", target: "textbox:T", value: "x" }] } });
+    const bad: [Record<string, unknown>, string][] = [
+      [{ op: "type", target: "textbox:T", value: "x".repeat(DRIVE_TYPE_MAX + 1) }, "value must be the text"],
+      [{ op: "type", target: "textbox:T", value: "a\u0000" }, "value must be the text"], [{ op: "type", target: "textbox:T", value: true }, "value must be the text"],
+      [{ op: "click", target: "x", text: "y" }, "text goes with point only"], [{ op: "point", target: "x", cell: { row: "a" } }, "cell goes with point only"],
+      [{ op: "plan" }, "steps must be"], [{ op: "plan", steps: Array(DRIVE_PLAN_MAX + 1).fill({ op: "look" }) }, "steps must be"],
+      [{ op: "plan", steps: [{ op: "plan", steps: [] }] }, "step 1: a plan step cannot be a plan"], [{ op: "plan", steps: [{ op: "look" }, { op: "click" }] }, "step 2: target must be"],
+    ];
+    for (const [a, why] of bad) expect((driveArgs(a) as { error: string }).error).toContain(why);
+  });
+
+  test("type is audited as a count, never the text; a plan's audit lists its step outcomes and its steps are masked", async () => {
+    const h = host();
+    await h.drive({ op: "type", target: "textbox:Name", value: "my private words" }, { ok: true, done: "typed 16 characters into textbox:Name" });
+    expect(h.audits[0]).toMatchObject({ op: "type", ref: "textbox:Name", outcome: "ok", note: "typed 16 chars" });
+    expect(JSON.stringify(h.audits)).not.toContain("my private words");
+    h.tick(DRIVE_MIN_GAP_MS);
+    const r = await h.drive({ op: "plan", steps: [{ op: "look" }, { op: "click", target: "button:Go" }] },
+      { ok: false, error: "refused", steps: [{ op: "look", ok: true, done: "looked" }, { op: "click", ok: false, error: "refused", detail: SECRET }] });
+    expect(JSON.stringify(r)).not.toContain("abcdefghijklmnop");
+    expect(h.audits[1]).toMatchObject({ op: "plan", outcome: "refused", note: "2 steps: look:ok,click:refused" });
+  });
+
+  test("a plan waits for the owner's Run: its host wait covers the confirm window and each step", () => {
+    expect(driveHostWaitMs({ op: "look" })).toBe(DRIVE_HOST_TIMEOUT_MS);
+    expect(driveHostWaitMs({ op: "plan", steps: [{ op: "look" }, { op: "go" }] })).toBe(2 * DRIVE_TAB_TIMEOUT_MS + DRIVE_HOST_TIMEOUT_MS - DRIVE_TAB_TIMEOUT_MS);
+    expect(driveTabWaitMs({ op: "plan", steps: [{ op: "click" }] })).toBe(DRIVE_TAB_TIMEOUT_MS + DRIVE_PLAN_CONFIRM_MS);
+  });
+
+  test("a host client (CLI, MCP) waits ui.drive as long as the host does; other verbs keep their own wait", () => {
+    const plan = { op: "plan", steps: [{ op: "type", target: "textbox:T", value: "x" }] } as DriveArgs;
+    expect(callTimeoutMs({ verb: "ui.drive", args: plan })).toBe(driveHostWaitMs(plan));
+    expect(callTimeoutMs({ verb: "ui.drive", args: { op: "look" } })).toBe(DRIVE_HOST_TIMEOUT_MS);
+    expect(callTimeoutMs({ verb: "stop", args: { managerId: "x" } } as HostCall)).toBe(HOST_VERB_TIMEOUT_MS.stop!);
+    expect(callTimeoutMs({ verb: "ping", args: {} } as HostCall)).toBe(HOST_CALL_TIMEOUT_MS);
   });
 });

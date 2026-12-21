@@ -3,6 +3,10 @@ import type { DriveEvent, DriveResult } from "../../host/drive.types.ts";
 import { ShowOfferToast } from "@/components/show.toast.tsx";
 import { Toast, ACTION_TOAST_MS } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { DrivePlanCard, type PlanAsk } from "@/components/drive.plan.tsx";
+import { OwnerPointer } from "@/components/drive.pointer.tsx";
+import { trackFocus } from "@/lib/companion.focus.ts";
+import { clearHighlight, highlightText } from "@/lib/drive.highlight.ts";
 import { createDriver } from "@/lib/drive.run.ts";
 import type { ShowOffer } from "@/lib/show.client.ts";
 import { SPOT_SHOW_MS, spotlight } from "@/lib/spotlight.ts";
@@ -29,7 +33,8 @@ const prefOn = () => { try { return localStorage.getItem(PREF_KEY) !== PREF_OFF;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 let tempSpot = 0;
 
-type Cursor = { x: number; y: number; by: string };
+/** The cursor follows its anchor's box (re-read every frame), so it stays on the target through scroll and resize. */
+type Cursor = { anchor: () => DOMRect; by: string };
 type Note = { key: number; tone: "info" | "warning"; text: string; undo?: boolean; stopped?: boolean };
 
 /** Mounted once in the app shell. */
@@ -38,6 +43,8 @@ export function DriveLayer() {
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [offer, setOffer] = useState<ShowOffer | null>(null);
+  const [ask, setAsk] = useState<PlanAsk | null>(null);
+  const asking = useRef<PlanAsk | null>(null);
   const by = useRef("Manager");
   const hideCursor = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -55,25 +62,37 @@ export function DriveLayer() {
     offer: setOffer,
     settle: () => sleep(SETTLE_MS),
     sleep,
-    point: async (el) => {
+    confirm: (steps, who) => new Promise<boolean>((resolve) => {
+      const a: PlanAsk = { by: who, steps, answer: (run) => { if (asking.current === a) { asking.current = null; setAsk(null); resolve(run); } } };
+      asking.current?.answer(false);
+      asking.current = a;
+      setAsk(a);
+    }),
+    point: async (el, text) => {
       el.scrollIntoView?.({ block: "center", behavior: "auto" });
-      const r = el.getBoundingClientRect();
       clearTimeout(hideCursor.current);
-      setCursor({ x: r.left + r.width / 2, y: r.top + r.height / 2, by: by.current });
+      clearHighlight();
+      // With text, the words are painted and the cursor sits on them; without (or not found), the element is ringed.
+      const words = text ? highlightText(el, text) : null;
+      setCursor({ anchor: words ?? (() => el.getBoundingClientRect()), by: by.current });
       await sleep(reduced() ? 0 : GLIDE_MS);
-      // spotlight() rings by spot id; an element without one gets a temporary id for the ring.
-      const own = el.getAttribute("data-spot");
-      const id = own ?? `cm-drive-${++tempSpot}`;
-      if (!own) el.setAttribute("data-spot", id);
-      await spotlight(id);
-      if (!own) el.removeAttribute("data-spot");
-      hideCursor.current = setTimeout(() => setCursor(null), SPOT_SHOW_MS);
+      if (!words) {
+        // spotlight() rings by spot id; an element without one gets a temporary id for the ring.
+        const own = el.getAttribute("data-spot");
+        const id = own ?? `cm-drive-${++tempSpot}`;
+        if (!own) el.setAttribute("data-spot", id);
+        await spotlight(id);
+        if (!own) el.removeAttribute("data-spot");
+      }
+      hideCursor.current = setTimeout(() => { setCursor(null); clearHighlight(); }, SPOT_SHOW_MS);
+      return text ? Boolean(words) : undefined;
     },
   }), []);
 
   const tell = useCallback((result: DriveResult, who: string, undoable = true) => {
     if (result.ok && result.done) setNote({ key: Date.now(), tone: "info", text: `${who}: ${result.done}`, undo: undoable && result.undoable });
-    else if (result.error === "refused") setNote({ key: Date.now(), tone: "warning", text: `${who} needs your click: ${result.detail ?? ""}` });
+    // A plan he cancelled (no steps ran) needs no note.
+    else if (result.error === "refused" && result.steps?.length !== 0) setNote({ key: Date.now(), tone: "warning", text: `${who} needs your click: ${result.detail ?? ""}` });
   }, []);
 
   useEffect(() => {
@@ -88,13 +107,16 @@ export function DriveLayer() {
         tell(result, who);
       });
     });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && e.isTrusted) driver.cancel(); }; // our own undo Escape is not trusted
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && e.isTrusted) { driver.cancel(); asking.current?.answer(false); } }; // our own undo Escape is not trusted
+    const offFocus = trackFocus();
     active();
     addEventListener("focus", active);
     document.addEventListener("visibilitychange", active);
     document.addEventListener("keydown", onKey, true);
     return () => {
-      offConn(); offDrive();
+      offConn(); offDrive(); offFocus();
+      asking.current?.answer(false);
+      clearHighlight();
       removeEventListener("focus", active);
       document.removeEventListener("visibilitychange", active);
       document.removeEventListener("keydown", onKey, true);
@@ -107,6 +129,7 @@ export function DriveLayer() {
   const stop = () => {
     try { localStorage.setItem(PREF_KEY, PREF_OFF); } catch (err) { console.warn(`drive: could not save the off choice: ${(err as Error).message}`); }
     driver.cancel();
+    asking.current?.answer(false);
     setCursor(null);
     setNote({ key: Date.now(), tone: "info", text: "Managers can no longer drive this dashboard.", stopped: true });
   };
@@ -127,15 +150,35 @@ export function DriveLayer() {
         </Toast>
       </div>}
       {offer && <ShowOfferToast key={offer.id} offer={offer} onClose={() => setOffer(null)} />}
+      {ask && <DrivePlanCard ask={ask} />}
+      <OwnerPointer />
     </>
   );
 }
 
-/** The manager's pointer: an arrow and its name chip, gliding to the target (still under prefers-reduced-motion). */
-function DriveCursor({ x, y, by }: Cursor) {
+/**
+ * The manager's pointer: an arrow and its name chip. It glides to the target for GLIDE_MS (still under prefers-reduced-motion),
+ * then follows the anchor's box every animation frame, so scrolling or resizing never leaves it behind.
+ */
+function DriveCursor({ anchor, by }: Cursor) {
+  const box = useRef<HTMLDivElement>(null);
+  const [gliding, setGliding] = useState(true);
+  useEffect(() => {
+    setGliding(true);
+    const t = setTimeout(() => setGliding(false), GLIDE_MS);
+    let frame = 0;
+    let last = "";
+    const follow = () => {
+      const r = anchor();
+      const at = `translate(${Math.round(r.left + r.width / 2)}px, ${Math.round(r.top + r.height / 2)}px)`;
+      if (box.current && at !== last) box.current.style.transform = last = at;
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => { clearTimeout(t); cancelAnimationFrame(frame); };
+  }, [anchor]);
   return (
-    <div aria-hidden="true" className={`pointer-events-none fixed left-0 top-0 ${Z.toast} motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out`}
-      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}>
+    <div ref={box} aria-hidden="true" className={`pointer-events-none fixed left-0 top-0 ${Z.toast} ${gliding ? "motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out" : ""}`}>
       <svg width="18" height="18" viewBox="0 0 18 18" className="text-tone-info-fg drop-shadow"><path d="M1 1l6 15 2-6 6-2z" fill="currentColor" stroke="white" strokeWidth="1" /></svg>
       <span className={`ml-3 inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${SELECTED}`}>{by}</span>
     </div>
