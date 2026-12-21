@@ -3,6 +3,7 @@ import { pickMime, sendAudio, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
 import { createVad, type Vad } from "@/lib/conversation.vad.ts";
 import { warn } from "@/lib/conversation.start.ts";
+import { micTap } from "@/lib/companion.mouth.ts";
 
 // The conversation mic's audio parts (conversation.loop.ts): one open mic with its level reader, recorder and voice detector, started
 // fresh for each listening turn, released with or without what it recorded and written down; and a reply clip fetched for playing.
@@ -16,6 +17,7 @@ export function levelOf(ctx: AudioContext, stream: MediaStream): Pick<Mic, "stre
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 1024;
   source.connect(analyser);
+  micTap(analyser); // the companion's listening ring reads the same level
   return { stream, source, analyser, buf: new Float32Array(analyser.fftSize) };
 }
 

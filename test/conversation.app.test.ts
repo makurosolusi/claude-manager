@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { attachChat, bindConversation, getAppConversation, resetAppConversation, sendsNow, setPopOut, startConversation, stopConversation, targetOf } from "../src/web/lib/conversation.app.ts";
+import { attachChat, bindCentral, bindConversation, getAppConversation, pauseConversation, resetAppConversation, resumeConversation, sendsNow, setPopOut, startConversation, stopConversation, targetOf } from "../src/web/lib/conversation.app.ts";
 import { ConversationButton, sendsNow as buttonSendsNow } from "../src/web/components/conversation.button.tsx";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
-import { advance, fx, M, openMic, speak, useConversationFakes } from "./conversation.harness.ts";
+import { advance, clip, deliver, fx, M, openMic, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // T-857: one conversation for the whole app. It talks to the bound manager, borrows the open chat's send and `working` while that chat
 // is mounted, and keeps running when the chat unmounts (a route change); sends then go straight to the host.
@@ -57,6 +57,64 @@ describe("binding", () => {
     await advance(0);
     expect(getAppConversation()).toMatchObject({ activeId: "m-b", state: "listening" });
     expect(fx.contexts[0]!.closed).toBe(true);
+    stopConversation();
+    await advance(0);
+  });
+});
+
+describe("Central", () => {
+  test("Central comes before the open chat for the companion; the chat's own button still talks to that chat", async () => {
+    bindConversation(M);
+    bindCentral("central-1");
+    expect(targetOf()).toBe("central-1");
+    startConversation(); // the companion's start
+    await advance(0);
+    expect(getAppConversation().activeId).toBe("central-1");
+    startConversation(M); // the chat page's button names its chat
+    await advance(0);
+    expect(getAppConversation().activeId).toBe(M);
+    stopConversation();
+    await advance(0);
+    bindCentral(null); // no Central on this host: the open chat
+    expect(targetOf()).toBe(M);
+  });
+});
+
+describe("pause control", () => {
+  test("Pause stops sending without ending the talk; Resume listens again", async () => {
+    const lent: string[] = [];
+    attachChat(M, { send: async (t) => { lent.push(t); return true; }, working: () => false });
+    startConversation();
+    await advance(0);
+    expect(getAppConversation().state).toBe("listening");
+    pauseConversation();
+    await advance(200); // the pause cue
+    expect(getAppConversation().state).toBe("paused");
+    expect(openMic()).not.toBeNull(); // still listening for "manager lanjut"
+    await speak(); // a long turn while paused: dropped, not sent
+    expect(lent).toEqual([]);
+    resumeConversation();
+    await advance(200);
+    expect(getAppConversation().state).toBe("listening");
+    await speak();
+    expect(lent).toEqual(["hello there"]);
+    stopConversation();
+    await advance(0);
+  });
+
+  test("Pause while the reply plays: the next turn is a paused one", async () => {
+    attachChat(M, { send: async () => true, working: () => false });
+    startConversation();
+    await advance(0);
+    await speak();
+    expect(deliver(clip("c1", M))).toBe(true);
+    await advance(0);
+    expect(getAppConversation().state).toBe("speaking");
+    pauseConversation();
+    expect(getAppConversation().state).toBe("speaking"); // the reply finishes first
+    fx.sources[0]!.onended!();
+    await advance(1000);
+    expect(getAppConversation().state).toBe("paused");
     stopConversation();
     await advance(0);
   });

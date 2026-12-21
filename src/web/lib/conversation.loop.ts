@@ -3,7 +3,8 @@ import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.br
 import { putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, countdownOf, endWords, rmsOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { levelOf, loadClip, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
-import { PAUSE, pauseWords, resumeWords } from "@/lib/conversation.pause.ts";
+import { pauseWords } from "@/lib/conversation.pause.ts";
+import { createPauseControl } from "@/lib/conversation.control.ts";
 import { prepare, warn } from "@/lib/conversation.start.ts";
 import { cueChoiceOf, DEFAULT_CUE_PREFS, type CuePrefs } from "@/lib/cue.options.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
@@ -46,7 +47,7 @@ type AudioSessionNav = Navigator & { audioSession?: { type: string } };
 const setAudioSession = (type: string) => { const a = (navigator as AudioSessionNav).audioSession; if (a) a.type = type; };
 
 /** One conversation for one manager. `start()` must run inside the click; `stop(note)` ends it from any state; `sendNow()` ends a pause
- *  in speech; `resume()` listens again after "manager jeda". */
+ *  in speech; `pause()` stops sending like "manager jeda", `resume()` listens again. */
 export function createConversation(d: ConvDeps) {
   let state: ConvState = "off";
   let gen = 0; // one per start: a late answer from an ended session is ignored
@@ -67,7 +68,6 @@ export function createConversation(d: ConvDeps) {
   let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
   let replyDue = false; // the owner's words were sent and the manager's turn on them runs: listening then adds to them, without a tone
   let left: number | null = null; // the pause countdown on screen
-  let paused = false; // "manager jeda": only a short resume phrase is listened for
   let cues: CuePrefs = DEFAULT_CUE_PREFS;
 
   const go = (s: ConvState) => { state = s; d.onState(s); };
@@ -75,6 +75,8 @@ export function createConversation(d: ConvDeps) {
   const live = () => state !== "off";
   /** After an await: this session (`g`) was stopped, or stopped and started again. */
   const stale = (g: number) => g !== gen || !live() || !ctx;
+  // "manager jeda" or Pause: only a short resume phrase is listened for (conversation.control.ts).
+  const paused = createPauseControl({ gen: () => gen, stale, live, state: () => state, closeMic, listen, restart });
 
   // Timeslices: a server preview can send what was recorded so far.
   const record = (m: Pick<Mic, "stream"> & Partial<Mic>): Mic => recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), floor);
@@ -101,13 +103,13 @@ export function createConversation(d: ConvDeps) {
     if (!live() || !ctx || playing) return;
     if (queue.pending()) return playNext();
     if (sound === "turn") replyDue = false;
-    const s: ConvState = paused ? "paused" : replyDue ? "adding" : "listening";
+    const s: ConvState = paused.on ? "paused" : replyDue ? "adding" : "listening";
     go(s);
     quietSince = Date.now();
     const my = ++turn;
     heard = "";
     heardAt = null;
-    if (sound && !(paused && sound === "turn")) {
+    if (sound && !(paused.on && sound === "turn")) {
       await cue(sound); // ended before the mic opens so it is neither recorded nor heard as speech
       if (my !== turn || state !== s || !ctx) return;
     }
@@ -122,7 +124,7 @@ export function createConversation(d: ConvDeps) {
     mic = record(levelOf(ctx, stream));
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
     stream.getAudioTracks().forEach((t) => { t.onended = () => { if (my === turn) end(MIC_SAY.failed); }; });
-    const l = d.onLive && !paused ? await liveFromSettings() : null;
+    const l = d.onLive && !paused.on ?await liveFromSettings() : null;
     const m = mic;
     if (!l || my !== turn || !m) return; // the mic may have closed meanwhile: then nothing starts
     preview = startConvLive({ browser: l, chunks: m.chunks, type: m.rec.mimeType || "audio/webm", recAt: () => m.recAt, send: previewSend,
@@ -153,7 +155,7 @@ export function createConversation(d: ConvDeps) {
     if (!text) { d.onLive?.(""); return listen(); }
     d.onLive?.("");
     if (endWords(text)) return end(CONV_SAY.words);
-    if (pauseWords(text)) { paused = true; return listen("pause"); } // never sent
+    if (pauseWords(text)) return paused.pause(); // never sent
     const ok = await Promise.resolve(d.send(text)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
     if (stale(g)) return;
     if (ok === false) return end(CONV_SAY.notSent);
@@ -222,36 +224,8 @@ export function createConversation(d: ConvDeps) {
   function afterPlay(): void {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
     // Paused, the mic goes back to waiting for "manager lanjut" with no tone.
-    if (!paused && !queue.over(d.managerId) && d.working()) return think(true);
+    if (!paused.on && !queue.over(d.managerId) && d.working()) return think(true);
     later(() => void listen("turn"), CONV.POST_PLAY_MS);
-  }
-
-  /** A clip heard while paused: written down only when short, and only a resume phrase does anything. */
-  async function pausedClip(): Promise<void> {
-    const g = gen;
-    const clip = await closeMic(true);
-    if (stale(g) || !paused) return;
-    if (!clip || clip.heard < CONV.MIN_SPEECH_MS || clip.heard > PAUSE.MAX_CLIP_MS) return listen(); // long speech: dropped unheard
-    const out = await transcribe(clip);
-    if (stale(g) || !paused) return;
-    if (!("error" in out) && resumeWords(out.text)) return resume();
-    return listen();
-  }
-
-  /** Listens again after a pause (a resume phrase, or the Resume button); a reply playing now finishes first. */
-  function resume(): void {
-    if (!paused || !live()) return;
-    paused = false;
-    if (state !== "paused") return; // speaking: its end gives the owner the turn
-    void closeMic(false);
-    void listen("resume");
-  }
-
-  /** One level reading while paused: a short pause ends a clip (a resume phrase is short); no live words, no countdown. */
-  function tickPaused(m: Mic, now: number): void {
-    const r = m.vad.feed(rmsOf(m.buf), now, CONV.QUICK_SILENCE_MS);
-    if (r === "end" || r === "max") void pausedClip();
-    else if (r === "idle") restart(m);
   }
 
   /** A fresh recording on the open mic keeps the clip small. */
@@ -270,7 +244,7 @@ export function createConversation(d: ConvDeps) {
       if (state === "thinking") return;
     }
     const m = mic;
-    if (m && state === "paused") { m.analyser.getFloatTimeDomainData(m.buf); return tickPaused(m, now); }
+    if (m && state === "paused") return paused.tick(m, now);
     if (!m || (state !== "listening" && state !== "adding" && state !== "hearing")) return;
     m.analyser.getFloatTimeDomainData(m.buf);
     // The pause that ends this turn, from the live words so far; measured before this frame, which only matters if loud (then no pause).
@@ -318,7 +292,8 @@ export function createConversation(d: ConvDeps) {
     stopPlay?.();
     stopPlay = null;
     playing = false;
-    replyDue = paused = false;
+    replyDue = false;
+    paused.clear();
     queue.clear();
     ahead = null;
     ctx?.close().catch(warn("the audio could not be closed"));
@@ -341,7 +316,7 @@ export function createConversation(d: ConvDeps) {
     const g = ++gen;
     startedAt = Date.now();
     errors = 0;
-    paused = false;
+    paused.clear();
     floor = null;
     d.onNote(null, null);
     go("starting");
@@ -359,5 +334,5 @@ export function createConversation(d: ConvDeps) {
     })();
   }
 
-  return { start, stop: end, sendNow, resume };
+  return { start, stop: end, sendNow, pause: paused.pause, resume: paused.resume };
 }

@@ -54,5 +54,27 @@ export function mouthLevel(): number {
   return mouthOpen(rms(buf));
 }
 
+// The listening ring: the conversation mic's own level reader (conversation.mic.ts), read, never recorded.
+let mic: AnalyserNode | null = null;
+let micBuf: Float32Array<ArrayBuffer> | null = null;
+/** Below this level (RMS) the ring stays still; at MIC_FULL it swells fully. */
+export const MIC_GATE = 0.005;
+export const MIC_FULL = 0.12;
+
+/** The conversation's mic opened with this level reader. */
+export const micTap = (a: AnalyserNode): void => { mic = a; };
+
+/** Mic loudness to ring swell (0 still, 1 full). */
+export const ringOf = (level: number): number => (!Number.isFinite(level) || level <= MIC_GATE ? 0 : Math.min(1, (level - MIC_GATE) / (MIC_FULL - MIC_GATE)));
+
+/** The ring's swell now, from the open mic (0 when none). */
+export function micLevel(): number {
+  const a = mic;
+  if (!a || typeof a.getFloatTimeDomainData !== "function") return 0;
+  if (!micBuf || micBuf.length !== a.fftSize) micBuf = new Float32Array(a.fftSize);
+  a.getFloatTimeDomainData(micBuf);
+  return ringOf(rms(micBuf));
+}
+
 /** Test hook. */
-export function resetMouth(): void { current = null; buf = null; }
+export function resetMouth(): void { current = null; buf = null; mic = null; micBuf = null; }
