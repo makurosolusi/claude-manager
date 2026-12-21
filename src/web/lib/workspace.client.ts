@@ -32,7 +32,7 @@ export async function listHistory(root: string, before?: string): Promise<{ item
 export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false, question = false, uuid: string = crypto.randomUUID(), dictated = false): Promise<{ uuid: string; images?: AttachmentRef[] }> {
   // `uuid`: a caller that may have to ask again keeps it, so the host answers the second ask from the first send.
   // `question`: the owner is only asking, so the host does not put the message in the task inbox.
-  // `dictated`: the text came from the chat mic, so the host turns spoken replies on for this chat.
+  // `dictated`: the text came from the chat mic, which does not change spoken replies.
   const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}), ...(question ? { question } : {}), ...(dictated ? { dictated } : {}) });
   return { uuid, ...(r?.images?.length ? { images: r.images } : {}) };
 }
