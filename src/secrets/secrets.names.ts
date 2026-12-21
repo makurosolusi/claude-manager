@@ -1,5 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, DEVICE_TOKEN_NAME, READER_TOKEN_NAME } from "../feedback/feedback.types.ts";
+import { SPEECH_KEY_GROQ, SPEECH_KEY_OPENROUTER } from "../speech/speech.catalog.ts";
+import { TTS_TOKEN_SECRET } from "../voice/voice.config.ts";
 import { TELEGRAM_NODE_SECRET, TELEGRAM_TOKEN_SECRET } from "../telegram/telegram.types.ts";
 
 /** The service name every Keychain / libsecret item is stored under. */
@@ -12,7 +14,7 @@ export const DOCTOR_PROBE_SECRET = "claude-manager-doctor-probe";
 export const SIGN_KEYCHAIN_SECRET = "claude-manager-signing-keychain";
 
 /** Secrets only the host reads, in-process: `secret exec` and `get` refuse them for everyone, agents and owner (H2). */
-export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, "tts-token", "speech-key-groq", "speech-key-openrouter"];
+export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, TTS_TOKEN_SECRET, SPEECH_KEY_GROQ, SPEECH_KEY_OPENROUTER];
 
 /**
  * Modules and helpers that read or write vault values in-process. Runtime code an agent runs (`bun -e`, a heredoc, a script
@@ -20,7 +22,7 @@ export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELE
  * importing the code that reads it. Add every new module or helper that returns a secret value here.
  */
 export const SECRET_CODE_NAMES: readonly string[] = [
-  "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "voice.tts", "voice.host", "speech.api", "makeSpeechModule", "defaultSignIo",
+  "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "voice.tts", "voice.host", "host.voice", "startVoiceFor", "telegram.listen", "hostTranscriber", "speech.api", "makeSpeechModule", "defaultSignIo",
   "pickBackend", "macStore", "headlessStore", "desktopStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
 ];
 

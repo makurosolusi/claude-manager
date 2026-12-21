@@ -23,6 +23,15 @@ const TASKS_SHOWN = 10;
 /** Characters of a voice transcript echoed back as "Heard: …". */
 const HEARD_SHOWN = 300;
 const MINUTE_MS = 60_000;
+/** Longest a voice note may take to be heard, all speech providers together. */
+export const LISTEN_TOTAL_MS = 90_000;
+
+/** The listen result, or one plain sentence why not when it takes longer than `ms`. */
+async function withinTime(p: Promise<Listened>, ms: number): Promise<Listened> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Listened>((resolve) => { timer = setTimeout(() => resolve({ why: "The voice note took too long to read; try again or type it." }), ms); });
+  try { return await Promise.race([p, late]); } finally { clearTimeout(timer); }
+}
 
 /**
  * What a confirmed Telegram order records: `recordHostOrder` writes every cap it detects in a text, so it gets this canonical
@@ -73,6 +82,8 @@ export interface InboundDeps {
   /** A voice note as text (telegram.listen.ts); absent = voice notes are refused like other media. */
   listen?: (m: TgMessage) => Promise<Listened>;
   /** His own voice note to `managerId` turns voice replies on for Telegram; the line to tell him when that switched it, else null. */
+  /** Longest a voice note may take to be heard, all providers together (default LISTEN_TOTAL_MS). */
+  listenTimeoutMs?: number;
   voiceNote?: (managerId: string, words: string) => Promise<string | null>;
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
@@ -160,7 +171,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
 
   /** A voice note: echoed as "Heard: …", then handled as typed text. Never a command; forwarded audio never flips voice replies. */
   async function onVoice(m: TgMessage, listen: NonNullable<InboundDeps["listen"]>, forwarded: boolean, by: string): Promise<void> {
-    const r = await listen(m);
+    const r = await withinTime(listen(m), d.listenTimeoutMs ?? LISTEN_TOTAL_MS);
     if ("why" in r) return d.record?.(m), say(r.why);
     d.record?.({ ...m, text: r.text });
     if (r.notice) say(r.notice);
@@ -227,7 +238,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     if (!allow(d.now())) return void (heard && d.record?.(m));
     const by = `telegram:${m.from!.id}`;
     const forwarded = m.forward_origin !== undefined;
-    if (heard) return onVoice(m, heard, forwarded, by);
+    // Transcribing takes up to a minute per provider: off the update loop, so approvals and buttons keep flowing.
+    if (heard) return void onVoice(m, heard, forwarded, by).catch((err: unknown) => d.log(`telegram: voice note ${m.message_id} failed: ${msg(err)}`));
     if (!text) return say("Only text messages are read here.");
     const cmd = !forwarded && /^\/([a-z_]{1,32})(?:@\w+)?(?:\s+(.*))?$/s.exec(text);
     if (cmd) return command(cmd[1]!, (cmd[2] ?? "").trim(), by); // the arg keeps its case: `/memory edit` carries the owner's text

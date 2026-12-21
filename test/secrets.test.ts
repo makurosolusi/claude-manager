@@ -5,11 +5,19 @@ import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runSecret, type SecretDeps } from "../src/commands/secret.command.ts";
 import { desktopStore, headlessStore, KEYRING_LOOKUP_TIMEOUT_MS, keychain, libsecret, macStore, pickBackend, plainFile, secretStoreStatus } from "../src/secrets/secrets.backend.ts";
+import { HOST_ONLY_SECRETS, SECRET_CODE_NAMES } from "../src/secrets/secrets.names.ts";
 import { Redactor } from "../src/secrets/secrets.redact.ts";
 import { installFakes } from "./secrets.fake.ts";
 import { removeTempDir, useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
+
+describe("secret code names", () => {
+  test("the speech key readers are blocked and the speech keys are host-only", () => {
+    for (const n of ["host.voice", "startVoiceFor", "telegram.listen", "hostTranscriber"]) expect(SECRET_CODE_NAMES).toContain(n);
+    for (const n of ["tts-token", "speech-key-groq", "speech-key-openrouter"]) expect(HOST_ONLY_SECRETS).toContain(n);
+  });
+});
 const VALUE = "hunter2-Sup3r/secret";
 const OWNER = { agent: false, id: null, by: "cli" };
 const AGENT = { agent: true, id: "s-1", by: "manager:s-1" };
