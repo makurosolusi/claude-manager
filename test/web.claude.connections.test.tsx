@@ -254,7 +254,8 @@ describe("form dialog and banners", () => {
     expect(out).toContain("Move to Connections");
     expect(out).not.toContain("/h/.claude");
     const host = renderToStaticMarkup(createElement(ConnectionBanners, { view: view([entry()]), canWrite: true, busy: false, onMove: noop, hostEnv: [{ name: "ANTHROPIC_AUTH_TOKEN", fp: "…7890·1a2b3c4d", baseUrlHost: "p.example.test" }], onAddHostEnv: noop }));
-    expect(host).toContain("ANTHROPIC_AUTH_TOKEN …7890·1a2b3c4d (p.example.test)");
+    expect(host).toContain("signed in with a sign-in key from this computer&#x27;s settings (for p.example.test)");
+    expect(host).not.toContain("7890");
     expect(host).toContain("Add from host environment");
     expect(host).not.toContain("sk-");
     const quiet = renderToStaticMarkup(createElement(ConnectionBanners, { view: view([entry()]), canWrite: false, busy: false, onMove: noop }));

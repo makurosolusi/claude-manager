@@ -24,6 +24,9 @@ export const claudeVersionView = (reply: ClaudeVersionReply): ClaudeVersionView 
 /** "Last checked 2m ago", or "Not checked yet". */
 export const checkedText = (at: string | null | undefined, now: number = Date.now()): string => (at ? `Last checked ${fmtRelative(at, now)}` : "Not checked yet");
 
-const METHOD_TEXT: Record<string, string> = { native: "native installer", npm: "npm", brew: "Homebrew", unknown: "unknown installer" };
-/** How an install was made, as the owner reads it. */
-export const methodText = (m: string | null | undefined): string => METHOD_TEXT[m ?? "unknown"] ?? m ?? "unknown installer";
+const METHOD_TEXT: Record<string, string> = { native: "native installer", npm: "npm", brew: "Homebrew" };
+/** How an install was made, as the owner reads it; null when unknown (the line then leaves it out). */
+export const methodText = (m: string | null | undefined): string | null => (m && m !== "unknown" ? METHOD_TEXT[m] ?? m : null);
+/** "2.1.345 · Homebrew", or just the version when the installer is unknown. */
+export const versionLine = (version: string | null | undefined, m: string | null | undefined, unknownVersion = "unknown"): string =>
+  [version ?? unknownVersion, methodText(m)].filter(Boolean).join(" · ");

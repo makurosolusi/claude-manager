@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import {
-  CLAUDE_HOST_DOWN_TEXT, CLAUDE_VERSION_API, checkedText, claudeVersionView, methodText, recheckClaude, updateClaudeOnRemotes,
+  CLAUDE_HOST_DOWN_TEXT, CLAUDE_VERSION_API, checkedText, claudeVersionView, methodText, recheckClaude, updateClaudeOnRemotes, versionLine,
   type ClaudeVersionReply, type ClaudeVersionView,
 } from "@/lib/claude.version.client.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -43,7 +43,7 @@ function Installs({ s }: { s: ClaudeStatus }) {
         {s.installs.map((i) => (
           <li key={i.path} className="flex flex-wrap items-center gap-x-2">
             <code className="font-mono [overflow-wrap:anywhere]">{i.path}</code>
-            <span>{i.version ?? "version unknown"} · {methodText(i.method)}</span>
+            <span>{versionLine(i.version, i.method, "version unknown")}</span>
             {i.wins && <span className="font-medium">used by chats</span>}
           </li>
         ))}
@@ -120,7 +120,7 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
   return (
     <>
       <p className="break-words">
-        {s.path ? <>Version <span className="font-medium">{s.version ?? "unknown"}</span>{s.method && <> · {methodText(s.method)}</>}</> : "Claude Code was not found on this computer."}
+        {s.path ? <>Version <span className="font-medium">{s.version ?? "unknown"}</span>{methodText(s.method) && <> · {methodText(s.method)}</>}</> : "Claude Code was not found on this computer."}
       </p>
       {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
       {auto && (
@@ -191,7 +191,7 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
       <CardContent className="flex flex-col gap-3 text-sm">
         {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
         {view && (
-          <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} location={<ClaudeLocation readOnly={readOnly} />}>
+          <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} location={local || view.kind === "host-down" || !view.status.path ? <ClaudeLocation readOnly={readOnly} /> : undefined}>
             {local && remotes !== false && <Remotes />}
           </VersionBody>
         )}
