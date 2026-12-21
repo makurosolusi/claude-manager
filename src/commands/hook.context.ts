@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { drainAlerts } from "../alerts/alerts.queue.ts";
+import { appDir } from "../app.paths.ts";
 import { beatKey } from "../policy/heartbeat.ts";
+import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { HookInput } from "../policy/policy.types.ts";
-import { readOwned, type OwnedMap } from "../host/host.owned.ts";
+import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import { anyDue, eventsBlock } from "./hook.reminders.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
@@ -11,7 +15,10 @@ import { readStdin } from "./hook.stdin.ts";
 // sqlite, no config store), so the per-prompt and per-tool paths stay on the fast path.
 
 type Env = Record<string, string | undefined>;
-interface Input { session_id?: unknown; cwd?: unknown; agent_id?: unknown; agent_type?: unknown }
+interface Input { session_id?: unknown; cwd?: unknown; agent_id?: unknown; agent_type?: unknown; prompt?: unknown }
+
+/** Told on the owner's own turn while his dashboard conversation has voice replies on, so speech starts before tool work. */
+export const VOICE_FIRST_LINE = "Voice replies are on: start with one short sentence to the owner (what you'll do, in his language) BEFORE any tool call, then work, then answer.";
 
 const cwdOf = (input: Input, env: Env): string | null => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? null);
 
@@ -42,6 +49,23 @@ export function pendingContext(input: Input, env: Env, owned: OwnedMap, mainAgen
   return [events, alertsBlock(input, env)].filter(Boolean).join("\n");
 }
 
+/**
+ * VOICE_FIRST_LINE when this host child's conversation has voice replies on (`<appDir>/voice/replies.json`, kept by
+ * voice.replies.ts) and the prompt is the owner's own (not a Telegram, peer, worker or host turn); "" otherwise.
+ */
+export function voiceFirstLine(input: Input, env: Env): string {
+  const id = env[HOST_SESSION_ENV];
+  if (!id || typeof input.prompt !== "string" || isDeliveredPrompt(input.prompt)) return "";
+  let raw: { version?: unknown; web?: Record<string, { on?: unknown } | undefined> } | null;
+  try {
+    raw = JSON.parse(readFileSync(join(appDir(), "voice", "replies.json"), "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") process.stderr.write(`claude-manager hook: voice/replies.json unreadable (${(err as Error).name}); no voice hint\n`);
+    return "";
+  }
+  return raw?.version === 1 && raw.web?.[id]?.on === true ? VOICE_FIRST_LINE : "";
+}
+
 /** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
 export function preToolContext(input: Input, env: Env): string {
   try {
@@ -64,7 +88,7 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     const owned = ownedOrEmpty();
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
       if (anyDue()) await sweepDue();
-      const text = pendingContext(input, process.env, owned, main);
+      const text = [voiceFirstLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
       if (text) out = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
     }
   } catch (err) {
