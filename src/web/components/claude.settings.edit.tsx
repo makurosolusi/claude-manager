@@ -5,7 +5,7 @@ import { SettingControl } from "@/components/claude.setting.input.tsx";
 import { ENV_PREFIX, SaveTo } from "@/components/claude.settings.control.tsx";
 import { Switch, TAP } from "@/components/claude.ui.tsx";
 import { draftError, draftOf, specFor, valueOf } from "@/lib/claude.setting.control.ts";
-import { defaultLine } from "@/lib/claude.settings.catalog.ts";
+import { defaultHint } from "@/lib/claude.settings.catalog.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -17,10 +17,28 @@ export const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager":
 /** Where an edit saves unless the viewer picks another file: Local when a project is open, else User. */
 export const defaultScope = (hasProject: boolean): WritableScope => (hasProject ? "local" : "user");
 
-/** Lock and the reason, for a row managed settings or claude-manager own. */
-export const LockReason = ({ by }: { by: keyof typeof LOCK_TEXT }) => (
-  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{LOCK_TEXT[by]}</span>
-);
+export const STATUS_LINE_LOCK = "claude-manager keeps this so the status line works";
+const TIER_MODEL_KEY = /^env\.ANTHROPIC_DEFAULT_(OPUS|SONNET|HAIKU)_MODEL$/;
+
+/** Why a locked key is locked, in plain words, and the page that really changes it (none for managed settings). */
+export function lockReason(by: keyof typeof LOCK_TEXT, key: string): { text: string; href?: string; link?: string } {
+  if (by === "managed") return { text: LOCK_TEXT.managed };
+  if (key === "statusLine" || key.startsWith("statusLine.")) return { text: STATUS_LINE_LOCK, href: "#/settings/claude-code?focus=statusline", link: "Status line setting" };
+  if (TIER_MODEL_KEY.test(key)) return { text: "claude-manager sets the model behind each tier", href: "#/settings/budget?focus=models", link: "Models setting" };
+  if (key === "agent") return { text: "claude-manager sets the main agent", href: "#/agents", link: "Agents page" };
+  return { text: LOCK_TEXT["claude-manager"] };
+}
+
+/** Lock and the reason, for a row managed settings or claude-manager own; links the page that changes it when there is one. */
+export function LockReason({ by, k }: { by: keyof typeof LOCK_TEXT; k: string }) {
+  const r = lockReason(by, k);
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+      <UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{r.text}
+      {r.href && <>{" · "}<a href={r.href} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{r.link}</a></>}
+    </span>
+  );
+}
 
 /** Body of the edit dialog: the draft control (or a never-prefilled password field for env) and "Save to". */
 function EditBody({ k, kind, draft, scope, hasProject, busy, onDraft, onScope }: {
@@ -40,7 +58,7 @@ function EditBody({ k, kind, draft, scope, hasProject, busy, onDraft, onScope }:
         <>
           <SettingControl name={k.key} kind={kind} spec={spec} draft={draft} busy={busy} onChange={onDraft} />
           {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-          {spec && <p className="text-xs text-muted-foreground">{defaultLine(spec)}</p>}
+          {spec && defaultHint(spec) && <p className="text-xs text-muted-foreground">{defaultHint(spec)}</p>}
         </>
       )}
       <SaveTo scope={scope} hasProject={hasProject} onChange={onScope} />

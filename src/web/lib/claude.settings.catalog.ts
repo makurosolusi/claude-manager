@@ -67,8 +67,44 @@ export const SETTINGS_CATALOG: Readonly<Record<string, CatalogEntry>> = Object.f
   Object.entries(LABELS).map(([key, labels]) => [key, { ...labels, ...SETTING_SPECS[key]! }]),
 );
 
+/** Labels for keys the page shows but has no spec of their own (leaves of a JSON parent, claude-manager's env vars). */
+const LEAF_LABELS: Readonly<Record<string, string>> = {
+  "statusLine.command": "Status line command",
+  "statusLine.refreshInterval": "Status line refresh (seconds)",
+  "statusLine.type": "Status line type",
+  "env.ANTHROPIC_DEFAULT_OPUS_MODEL": "Model for Opus",
+  "env.ANTHROPIC_DEFAULT_SONNET_MODEL": "Model for Sonnet",
+  "env.ANTHROPIC_DEFAULT_HAIKU_MODEL": "Model for Haiku",
+};
+
+const labelAt = (key: string): string | undefined => LEAF_LABELS[key] ?? SETTINGS_CATALOG[key]?.label;
+/** "refreshInterval" -> "refresh interval". */
+const words = (part: string): string => part.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+
+/**
+ * Human name of a key: its label, else the nearest labelled parent and the rest in words ("Status line · refresh interval").
+ * An env var without a label keeps its own name.
+ */
+export function settingLabel(key: string): string {
+  if (LEAF_LABELS[key]) return LEAF_LABELS[key];
+  if (key.startsWith("env.")) return key.slice(4);
+  const parts = key.split(".");
+  for (let i = parts.length; i > 0; i--) {
+    const label = labelAt(parts.slice(0, i).join("."));
+    if (label) return [label, ...parts.slice(i).map(words)].join(" · ");
+  }
+  const text = parts.map(words).join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** "Default: X" line for a spec. */
 export const defaultLine = (spec: Pick<SettingSpec, "default" | "defaultNote">): string => `Default: ${defaultText(spec)}`;
+
+/** The default in plain words for a row: "Default: X", "If not set: <note>", or null when the docs give nothing to say. */
+export function defaultHint(spec: Pick<SettingSpec, "default" | "defaultNote">): string | null {
+  if (spec.default !== null) return defaultLine(spec);
+  return spec.defaultNote ? `If not set: ${spec.defaultNote}` : null;
+}
 
 /** The catalog entry for `key` (or its nearest listed parent, keeping the parent's group); null when unknown. */
 export function catalogEntry(key: string): (CatalogEntry & { exact: boolean }) | null {

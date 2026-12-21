@@ -10,15 +10,15 @@ import { Async, ClaudeNotice, TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { etagForScope, noOpText, patchEnv, patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 import { matchesQuery } from "@/lib/claude.params.ts";
-import { catalogEntry } from "@/lib/claude.settings.catalog.ts";
+import { catalogEntry, settingLabel } from "@/lib/claude.settings.catalog.ts";
 
 /** The one banner a read-only dashboard shows instead of a reason on every row. */
 export const READ_ONLY_BANNER = "This dashboard was started read-only, so settings can be read but not changed here.";
-export const APPROX_NOTE = "Approximation; /status in a session is authoritative. --settings and env vars are not visible here.";
+export const APPROX_NOTE = "What your settings files say. A running session can differ; type /status in it to see what it really uses.";
 
 /** `view` with only the keys whose key, label or description match the search text. */
 export const filterView = (view: SettingsView, q: string): SettingsView =>
-  q ? { ...view, effective: view.effective.filter((k) => matchesQuery(q, k.key, catalogEntry(k.key)?.label, catalogEntry(k.key)?.description)) } : view;
+  q ? { ...view, effective: view.effective.filter((k) => matchesQuery(q, k.key, settingLabel(k.key), catalogEntry(k.key)?.description)) } : view;
 
 /** Settings tab: fetches `/settings` only; an edit PATCHes one key into the file its dialog picked, with that file's etag. */
 export function SettingsTab({ project, readOnly, q = "" }: { project: string | undefined; readOnly: boolean; q?: string }) {

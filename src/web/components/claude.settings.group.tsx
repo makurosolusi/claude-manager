@@ -8,25 +8,58 @@ import { specFor } from "@/lib/claude.setting.control.ts";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { catalogEntry, defaultLine, groupSettings } from "@/lib/claude.settings.catalog.ts";
+import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
+import { catalogEntry, defaultHint, groupSettings, settingLabel } from "@/lib/claude.settings.catalog.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 /** Value cell of an allowlisted key no file sets. */
-export const NOT_SET = "not set";
+export const NOT_SET = "Not set";
 /** Env values never reach the browser; the row says so instead of showing a placeholder. */
 export const VALUE_HIDDEN = "value hidden";
 /** Only when an older server sent no reason; the server's `why` is the real one. */
 const READ_ONLY_FALLBACK = "edit the settings file";
 const SCOPE_NAME: Record<string, string> = { managed: "managed", user: "user", project: "project", local: "local" };
+/** Most topics the fold line names before "…". */
+const FOLD_TOPICS = 3;
 
 /** What a row's writes call back with: a value (null deletes) and the file to save to. */
 export type SaveFn = (key: string, value: unknown, scope: WritableScope) => void;
 
-/** The value of one row: not set, the env placeholder, or a ValueView (masked values show the lock chip). */
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Keys another tab manages: one line with a link to that tab instead of a row each. */
+const ELSEWHERE: { prefix: string; tab: ClaudeTab; link: string; line: (keys: string[]) => string }[] = [
+  { prefix: "hooks.", tab: "hooks", link: "Open Hooks tab", line: (ks) => `Hooks for ${plural(ks.length, "event")}` },
+  { prefix: "enabledPlugins.", tab: "plugins", link: "Open Plugins tab", line: (ks) => `${plural(ks.length, "plugin")} turned on or off` },
+  { prefix: "extraKnownMarketplaces.", tab: "plugins", link: "Open Plugins tab", line: (ks) => plural(new Set(ks.map((k) => k.split(".")[1])).size, "plugin source") },
+];
+
+/** Whether the owner can change this row on this page; every other row leaves the main view. */
+export const changeable = (k: EffectiveKey): boolean => k.editable !== null && k.lockedBy === null;
+
+/** A group's rows split three ways: the ones shown, the locked or read-only ones folded away, and lines for other tabs. */
+export function splitGroup(items: EffectiveKey[]) {
+  const elsewhere = ELSEWHERE.map((e) => ({ ...e, keys: items.filter((k) => k.key.startsWith(e.prefix)).map((k) => k.key) })).filter((e) => e.keys.length);
+  const rest = items.filter((k) => !ELSEWHERE.some((e) => k.key.startsWith(e.prefix)));
+  return { shown: rest.filter(changeable), locked: rest.filter((k) => !changeable(k)), elsewhere };
+}
+
+/** "3 more set by claude-manager (status line)": how many rows are folded, who sets them and what they are about. */
+export function foldLine(locked: EffectiveKey[], more: boolean): string {
+  const by = new Set(locked.map((k) => k.lockedBy ?? "elsewhere"));
+  const who = by.size === 1 && by.has("managed") ? "set by managed settings" : by.size === 1 && by.has("claude-manager") ? "set by claude-manager" : "changed outside this page";
+  const topics = [...new Set(locked.map((k) => lowerFirst(settingLabel(k.key.startsWith(ENV_PREFIX) ? k.key : k.key.split(".")[0]!))))];
+  const list = topics.slice(0, FOLD_TOPICS).join(", ") + (topics.length > FOLD_TOPICS ? ", …" : "");
+  return `${locked.length}${more ? " more" : ""} ${who} (${list})`;
+}
+
+/** The value of one row: not set, the env placeholder, or a ValueView (one line; long values open in Show). */
 function SettingValue({ k }: { k: EffectiveKey }) {
   if (k.source === null) return <span className="text-xs text-muted-foreground">{NOT_SET}</span>;
   if (k.key.startsWith(ENV_PREFIX)) return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />{VALUE_HIDDEN}</span>;
-  return <ValueView name={k.key} value={k.value} />;
+  return <ValueView name={settingLabel(k.key)} value={k.value} />;
 }
 
 /** "Overrides user, project", with a tooltip saying this file's value wins. */
@@ -40,16 +73,15 @@ function Overrides({ k }: { k: EffectiveKey }) {
   );
 }
 
-/** One effective key as a list row; controls only when the viewer may write. */
+/** One row the owner can change, as a list row; controls only when the viewer may write. */
 function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn, onChanged?: () => void): ClaudeListItem {
   const entry = catalogEntry(k.key);
   const spec = specFor(k.key);
+  const hint = spec ? defaultHint(spec) : null;
   const env = k.key.startsWith(ENV_PREFIX);
-  const name = env ? k.key.slice(ENV_PREFIX.length) : entry?.exact ? entry.label : k.key;
+  const name = settingLabel(k.key);
   let actions: ReactNode = null;
-  if (!readOnly && k.lockedBy) actions = <LockReason by={k.lockedBy} />;
-  else if (!readOnly && !k.editable) actions = <span className="text-xs text-muted-foreground">Read-only: {k.why ?? entry?.readOnly ?? READ_ONLY_FALLBACK}</span>;
-  else if (!readOnly && k.editable) {
+  if (!readOnly && k.editable) {
     const hasProject = view.project !== null;
     actions = (
       <>
@@ -65,16 +97,44 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
   }
   return {
     id: k.key, name,
-    meta: <><code className="font-mono">{k.key}</code><span className="ml-2"><SettingValue k={k} /></span>{spec && <span className="ml-2 text-xs text-muted-foreground">{defaultLine(spec)}</span>}</>,
+    meta: <span className="flex min-w-0 flex-wrap items-center gap-x-2"><SettingValue k={k} />{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</span>,
     description: entry?.exact ? entry.description : null,
     status: <>{k.source !== null && <SourceBadge scope={k.source} />}<Overrides k={k} /></>,
     actions,
   };
 }
 
+/** A folded row: label (raw key on hover), the value on one line, and why it can't change here (not on a read-only dashboard). */
+function LockedRow({ k, readOnly }: { k: EffectiveKey; readOnly: boolean }) {
+  const why = k.why ?? catalogEntry(k.key)?.readOnly ?? READ_ONLY_FALLBACK;
+  return (
+    <li className="flex min-w-0 flex-col gap-1 py-2">
+      <span title={k.key} className="block max-w-full truncate text-sm font-medium">{settingLabel(k.key)}</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-2"><SettingValue k={k} />{k.source !== null && <SourceBadge scope={k.source} />}</span>
+      {!readOnly && (k.lockedBy ? <LockReason by={k.lockedBy} k={k.key} /> : <span className="text-xs text-muted-foreground">{upperFirst(why)}</span>)}
+    </li>
+  );
+}
+
+/** The group's one quiet line for rows the owner can't change here; "Show" unfolds them. */
+function LockedFold({ locked, more, readOnly }: { locked: EffectiveKey[]; more: boolean; readOnly: boolean }) {
+  return (
+    <details className="group/fold">
+      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1 text-xs text-muted-foreground sm:min-h-8">
+        <span className="min-w-0">{foldLine(locked, more)}</span>
+        <span aria-hidden>·</span>
+        <span className="underline underline-offset-2 group-open/fold:hidden">Show</span>
+        <span className="hidden underline underline-offset-2 group-open/fold:inline">Hide</span>
+      </summary>
+      <ul className="flex flex-col divide-y">{locked.map((k) => <LockedRow key={k.key} k={k} readOnly={readOnly} />)}</ul>
+    </details>
+  );
+}
+
 /**
- * Effective settings in collapsible groups (catalog order, unknown keys in Other). Any pending write disables every
- * control: a second write would carry the etag the first one just changed (412). `envAdd` renders inside Environment.
+ * Effective settings in collapsible groups (catalog order, unknown keys in Other). Only rows the owner can change are
+ * listed; the rest fold into one line per group, and keys another tab manages become a link there. Any pending write
+ * disables every control: a second write would carry the etag the first one just changed (412). `envAdd` renders inside Environment.
  */
 export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChanged }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode; onChanged?: () => void }) {
   if (!view.effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
@@ -83,14 +143,21 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
     <div className="flex flex-col gap-3">
       {groupSettings(view.effective).map(({ group, items }) => {
         const add = group === "Environment" ? envAdd : null;
+        const { shown, locked, elsewhere } = splitGroup(items);
         if (!items.length && !add) return null;
         return (
           <details key={group} open className="group rounded-md border">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
               <h3 className="text-sm font-semibold">{group}</h3>
             </summary>
-            <div className="flex flex-col gap-2 border-t px-3 py-2">
-              {items.length > 0 && <ClaudeList label={group} heading="h4" items={items.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
+            <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
+              {shown.length > 0 && <ClaudeList label={group} heading="h4" items={shown.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
+              {elsewhere.map((e) => (
+                <p key={e.prefix} className="text-xs text-muted-foreground">
+                  {e.line(e.keys)} · <a href={claudeHref(e.tab, view.project ?? undefined)} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{e.link}</a>
+                </p>
+              ))}
+              {locked.length > 0 && <LockedFold locked={locked} more={shown.length > 0} readOnly={readOnly} />}
               {add}
             </div>
           </details>
