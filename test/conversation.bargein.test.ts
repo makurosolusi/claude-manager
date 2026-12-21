@@ -31,11 +31,40 @@ describe("voice check", () => {
   });
 });
 
+/** Feeds `ticks` (one per CONV.TICK_MS from 0) and returns the steps that were not "none". */
+function play(d: ReturnType<typeof createBargeIn>, ticks: Hear[]): { t: number; step: BargeStep }[] {
+  const out: { t: number; step: BargeStep }[] = [];
+  ticks.forEach((h, i) => { const step = d.feed(h, 0, null, i * CONV.TICK_MS); if (step !== "none") out.push({ t: i * CONV.TICK_MS, step }); });
+  return out;
+}
+const ticks = (s: string): Hear[] => s.trim().split(/\s+/).map((x) => { const [prob, rms] = x.split("/").map(Number); return { prob: prob!, rms: rms! }; });
+// "Tunggu sebentar, aku mau…" as the detector reads it (prob/rms every 50 ms): Silero v5 and the 1024-sample RMS on a 48 kHz recording
+// of the phrase. The level dips under half its mean between syllables (0.069, 0.009, 0.001) while the probability stays near 1.
+const TUNGGU = ticks(`0.52/0.267 0.96/0.242 0.95/0.260 0.95/0.146 0.97/0.298 0.98/0.241 0.99/0.069 1.00/0.062 1.00/0.279 1.00/0.192
+  1.00/0.286 1.00/0.236 1.00/0.189 1.00/0.009 1.00/0.218 1.00/0.191 1.00/0.071 1.00/0.104 1.00/0.001 0.98/0.000 0.10/0.000 0.03/0.000
+  0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002 0.00/0.002`);
+
 describe("duck-and-see detector", () => {
-  test("speech ducks after TRIGGER_MS; speech that keeps its level through the duck pauses after CONFIRM_MS", () => {
+  test("speech ducks after TRIGGER_MS; speech held through the duck cuts once it adds up to CONFIRM_MS", () => {
     const steps = run(createBargeIn(), 0, 2000, LOUD);
     expect(steps[0]).toEqual({ t: BARGE.TRIGGER_MS, step: "duck" });
-    expect(steps[1]).toEqual({ t: BARGE.TRIGGER_MS + CONV.TICK_MS + BARGE.CONFIRM_MS, step: "cut" });
+    expect(steps[1]).toEqual({ t: BARGE.TRIGGER_MS + BARGE.CONFIRM_MS, step: "cut" });
+  });
+
+  test("real speech whose level dips between syllables is cut, not restored (the owner's live failure)", () => {
+    const d = createBargeIn();
+    const steps = play(d, TUNGGU);
+    expect(steps.map((s) => s.step)).toEqual(["duck", "cut"]);
+    expect(steps[1]!.t).toBeLessThanOrEqual(BARGE.TRIGGER_MS + 2 * CONV.TICK_MS + BARGE.GIVE_UP_MS);
+    expect(d.decision()).toMatchObject({ step: "cut", reason: "sustained speech through the duck", from: CONV.TICK_MS }); // the first reading (0.52) is under PROB
+    expect(d.decision()!.speechMs).toBeGreaterThanOrEqual(BARGE.CONFIRM_MS);
+  });
+
+  test("speech with gaps between words counts its speech, not one unbroken stretch", () => {
+    const word = { rms: 0.05, prob: 0.9 }, gap = { rms: 0.002, prob: 0.1 };
+    // 300 ms of speech ducks; then words of 150 ms with 100 ms gaps: CONFIRM_MS of speech adds up within the ducked window.
+    const after = Array.from({ length: 14 }, (_, i) => (i % 5 < 3 ? word : gap));
+    expect(play(createBargeIn(), [...Array(6).fill(word), ...after]).map((s) => s.step)).toEqual(["duck", "cut"]);
   });
 
   test("a short sound does nothing; a gap shorter than GAP_MS does not break the stretch", () => {
@@ -62,7 +91,37 @@ describe("duck-and-see detector", () => {
     run(d, 0, BARGE.TRIGGER_MS + CONV.TICK_MS, { rms: 0.05, prob: 0.9 });
     const held = { rms: 0.05 * BARGE.DROP * 1.01, prob: 0.9 }; // just above DROP (exactly at it is lost to rounding of the mean)
     const from = BARGE.TRIGGER_MS + CONV.TICK_MS;
-    expect(run(d, from, BARGE.GIVE_UP_MS, held)[0]).toEqual({ t: from + BARGE.CONFIRM_MS, step: "cut" });
+    expect(run(d, from, BARGE.GIVE_UP_MS, held)[0]).toEqual({ t: BARGE.TRIGGER_MS + BARGE.CONFIRM_MS, step: "cut" });
+  });
+
+  test("a brief cough ducks, then the volume comes back: too little speech after the duck", () => {
+    const d = createBargeIn();
+    const cough = { rms: 0.1, prob: 0.9 };
+    const steps = play(d, [...Array(8).fill(cough), ...Array(20).fill({ rms: QUIET, prob: 0.02 })]); // 400 ms in all, 100 after the duck
+    expect(steps.map((s) => s.step)).toEqual(["duck", "restore"]);
+    expect(d.decision()).toMatchObject({ step: "restore", reason: "brief: too little speech after the duck", speechMs: 100 });
+  });
+
+  test("echo whose speech probability falls with the duck restores the volume", () => {
+    const d = createBargeIn();
+    let vol = 1;
+    const out: BargeStep[] = [];
+    for (let t = 0; t < 2000; t += CONV.TICK_MS) {
+      const s = d.feed({ rms: 0.05 * vol, prob: vol === 1 ? 0.8 : 0.3 }, 0.1, null, t); // ducked, the model no longer calls it speech
+      if (s === "duck") vol = BARGE.DUCK;
+      if (s === "restore") vol = 1;
+      if (s !== "none") out.push(s);
+    }
+    expect(out.slice(0, 2)).toEqual(["duck", "restore"]);
+    expect(out).not.toContain("cut");
+    expect(d.decision()).toMatchObject({ speechMs: 0, meanProb: 0.3, drop: null });
+  });
+
+  test("echo whose level falls with the duck, still called speech, restores with the drop as its reason", () => {
+    const d = createBargeIn();
+    run(d, 0, BARGE.TRIGGER_MS + CONV.TICK_MS, { rms: 0.05, prob: 0.9 });
+    run(d, BARGE.TRIGGER_MS + CONV.TICK_MS, BARGE.GIVE_UP_MS, { rms: 0.05 * BARGE.DUCK, prob: 0.9 });
+    expect(d.decision()).toMatchObject({ step: "restore", reason: "echo: the level fell with the duck", drop: BARGE.DUCK });
   });
 
   test("no confirmation within GIVE_UP_MS restores the volume, and it can trigger again", () => {

@@ -80,11 +80,11 @@ describe("every interrupt stops every player", () => {
     fx.level = LOUD;
     await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
     expect(h.state()).toBe("hearing");
-    expect(fx.sources[0]!.stopped).toBe(true); // paused until his words show it was him (T-877 duck-and-see)
-    expect(told).toBe(0);
-    fx.level = QUIET;
-    await advance(CONV.END_SILENCE_MS + 200); // his words ("hello there") are his own: the cut is confirmed
+    expect(fx.sources[0]!.stopped).toBe(true); // sustained speech through the duck cuts at once, with no wait for his words
     expect(audio.paused).toBe(true);
+    expect(told).toBe(1);
+    fx.level = QUIET;
+    await advance(CONV.END_SILENCE_MS + 200);
     expect(told).toBe(1);
     h.c.stop();
   });

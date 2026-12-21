@@ -116,7 +116,7 @@ describe("talking over a reply with speech probability", () => {
   test("a high probability sustained for TRIGGER_MS ducks, CONFIRM_MS more cuts", () => {
     const out = feed([{ prob: 0.95, ms: 1000 }]);
     expect(out.indexOf("duck")).toBe(BARGE.TRIGGER_MS / CONV.TICK_MS);
-    expect(out.indexOf("cut")).toBe((BARGE.TRIGGER_MS + BARGE.CONFIRM_MS) / CONV.TICK_MS + 1); // confirming starts the tick after the duck
+    expect(out.indexOf("cut")).toBe((BARGE.TRIGGER_MS + BARGE.CONFIRM_MS) / CONV.TICK_MS); // each tick after the duck adds its 50 ms
   });
 
   test("a short burst does not duck; a duck with no more speech restores", () => {
