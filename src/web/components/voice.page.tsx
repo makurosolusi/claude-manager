@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
+import { LivePreviewRow } from "@/components/live.preview.row.tsx";
 import { SpeechProviderRows, type CustomWrites } from "@/components/speech.providers.tsx";
 import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
@@ -123,7 +124,7 @@ export function VoicePage({ write, config, Anchor }: {
       {ROLES.map((role) => (
         <Anchor key={role} id={`speech-${role}`}>
           {!view ? <SettingGroup title={ROLE_TITLE[role]}>{speech.error ? failed(ROLE_TITLE[role], speech.error) : loading}</SettingGroup> : <RoleSection role={role} view={view} write={write} tick={tick} now={now} onChoice={(body) => viewWrite(putChoice(body))}
-            extra={role === "speak" && voiceView ? <TextRow label="Language" hint="Empty follows the language managers write to you in." value={voiceView.settings.lang ?? ""}
+            extra={role === "listen" ? <LivePreviewRow view={config.view} disabled={!write} /> : role === "speak" && voiceView ?<TextRow label="Language" hint="Empty follows the language managers write to you in." value={voiceView.settings.lang ?? ""}
               placeholder="Same as managers" disabled={!write} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} /> : undefined} />}
         </Anchor>
       ))}

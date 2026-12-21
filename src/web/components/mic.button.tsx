@@ -7,8 +7,8 @@ import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
 
 /** The chat mic: click to talk, click again to write it down. The text goes into the box (`onText`), never sent by itself. */
-export function MicButton({ onText }: { onText: (text: string) => void }) {
-  const mic = useMic({ onText });
+export function MicButton({ onText, onLive }: { onText: (text: string) => void; onLive?: (text: string) => void }) {
+  const mic = useMic({ onText, onLive });
   const recording = mic.state === "recording";
   const busy = mic.state === "asking" || mic.state === "sending";
   const talking = useConversationOn(); // a conversation holds the mic

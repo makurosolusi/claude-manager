@@ -100,8 +100,9 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "nguomong", "speech server"] },
     ] },
   { id: "speech-listen", section: "voice", label: "Listening · speech to text", help: "The provider and model that write down what you say, with their prices; try any model on a short recording.", keywords: ["stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.primary.listen", "speech.models.listen.groq", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
+    covers: ["speech.livePreview", "speech.primary.listen", "speech.models.listen.groq", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
     spots: [
+      { id: "speech-live", label: "Show words while I speak", keywords: ["live", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
       { id: "speech-model-listen", label: "Listening model and price", keywords: ["stt", "whisper", "model", "price", "cost"] },
       { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "compare", "stt"] },
     ] },
