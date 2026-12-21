@@ -31,6 +31,7 @@ let subscribeCalls = 0;
 function fakeHost(): { stop(): void } {
   const handlers: HostHandlers = {
     subscribe: (args, ctx) => {
+      if (args.managerId === "*") return { subscribed: true }; // the hub's host-wide voice feed, not a manager feed
       subscribeCalls++;
       setTimeout(() => {
         ctx.push({ type: "snapshot", managerId: args.managerId, events: [{ n: 0 }] });

@@ -32,6 +32,9 @@ import { titleArgs } from "../server/chat.title.ts";
 
 type Push = (e: HostEvent) => void;
 
+/** `subscribe` id of the host-wide feed (voice and the other all-subscriber events, no manager). */
+export const GLOBAL_FEED = "*";
+
 /** Per-manager subscriber connections; `inbox` and policy `resolved` events go to every subscriber. */
 export class Subscribers {
   private readonly by = new Map<string, Set<Push>>();
@@ -231,11 +234,14 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     },
     recover,
     subscribe: (args, ctx) => {
-      const view = reg.status(str(args, "managerId"));
-      const id = view.manager.id;
-      ctx.push({ type: "snapshot", managerId: id, events: view.events });
-      const warnings = d.health(view.manager);
-      if (warnings.length) ctx.push({ type: "health", managerId: id, health: warnings });
+      const global = args.managerId === GLOBAL_FEED; // host-wide feed: no manager, no snapshot; only events sent to every subscriber
+      const view = global ? null : reg.status(str(args, "managerId"));
+      const id = view ? view.manager.id : GLOBAL_FEED;
+      if (view) {
+        ctx.push({ type: "snapshot", managerId: id, events: view.events });
+        const warnings = d.health(view.manager);
+        if (warnings.length) ctx.push({ type: "health", managerId: id, health: warnings });
+      }
       const mine = held.get(ctx.conn) ?? new Map<string, () => void>();
       held.set(ctx.conn, mine);
       mine.get(id)?.(); // a re-subscribe on the same connection replaces the old subscription, never stacks it
