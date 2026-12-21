@@ -16,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; voiceNote?: InboundDeps["voiceNote"] } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; listenTimeoutMs?: number; voiceNote?: InboundDeps["voiceNote"] } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -56,14 +56,16 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
     recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}), ...(o.voiceWords ? { voiceWords: o.voiceWords } : {}),
-    ...(o.listen ? { listen: o.listen } : {}), ...(o.voiceNote ? { voiceNote: o.voiceNote } : {}),
+    ...(o.listen ? { listen: o.listen } : {}), ...(o.listenTimeoutMs ? { listenTimeoutMs: o.listenTimeoutMs } : {}), ...(o.voiceNote ? { voiceNote: o.voiceNote } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined, record: (m) => void recorded.push(m),
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
-  const say = (text: string, p: Partial<TgMessage> = {}) => inbound.onUpdate({ update_id: 1, message: msg(text, p) });
+  const update = (text: string, p: Partial<TgMessage> = {}) => inbound.onUpdate({ update_id: 1, message: msg(text, p) });
+  /** A voice note is heard in the background; `say` lets it finish (the loop itself never waits for it). */
+  const say = async (text: string, p: Partial<TgMessage> = {}) => { await update(text, p); if (p.voice) await new Promise((r) => setTimeout(r, 20)); };
   const press = (nonce: string, from = OWNER) => inbound.onUpdate({ update_id: 2, callback_query: { id: "cq", from: { id: from, is_bot: false, first_name: "x" }, data: nonce } satisfies TgCallbackQuery });
   const nonceOf = (text: string) => pushed.flatMap((p) => p.buttons ?? []).flat().find((b) => b.text === text)!.callback_data;
-  return { say, press, nonceOf, issue: callbacks.issue, pushed, apiCalls, delivered, orders, calls, tracked, candidates, claims, recorded, afk: () => afk };
+  return { say, update, press, nonceOf, issue: callbacks.issue, pushed, apiCalls, delivered, orders, calls, tracked, candidates, claims, recorded, afk: () => afk };
 }
 
 describe("telegram inbound: who is answered", () => {
@@ -187,6 +189,25 @@ describe("telegram inbound: voice notes", () => {
     expect(s.notes).toEqual([{ id: "m1", words: "voice mode" }]);
     expect(s.words).toEqual(["please check the build"]);
     expect(s.recorded.map((m) => [m.text, m.voice?.file_id])).toEqual([["please check the build", "f1"]]);
+  });
+
+  test("a slow transcription does not block the next update; the text arrives when ready", async () => {
+    let finish!: (r: { text: string; notice: null }) => void;
+    const s = setup({ listen: () => new Promise((r) => { finish = r; }) });
+    await s.update("", VOICE);
+    await s.update("hello"); // the update loop moves on at once
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\nhello`]);
+    finish({ text: "later words", notice: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\nhello`, `${TELEGRAM_LABEL}\nlater words`]);
+  });
+
+  test("a transcription past the total time limit ends with one plain line", async () => {
+    const s = setup({ listen: () => new Promise(() => undefined), listenTimeoutMs: 10 });
+    await s.say("", VOICE);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.pushed.map((p) => p.text)).toEqual(["The voice note took too long to read; try again or type it."]);
+    expect(s.delivered).toEqual([]);
   });
 
   test("no key: the plain line, nothing delivered, the note still recorded", async () => {
