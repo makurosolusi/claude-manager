@@ -230,6 +230,30 @@ describe("managers WebSocket", () => {
     expect((await up({ host: "localhost.evil.example:5859", origin: "http://localhost.evil.example:5859" })).status).toBe(403);
   });
 
+  test("drive: dactive picks the visible tab, only its dresult reaches the host; unknown frames still answer an error", async () => {
+    let push: (e: unknown) => void = () => {};
+    const done: [string, unknown][] = [];
+    const subscribe = ((_id: string, on: (e: unknown) => void) => ((push = on), () => {})) as unknown as typeof hostSubscribe;
+    const { port } = start({ hub: { subscribe, drive: { done: async (id, result) => done.push([id, result]) } } });
+    const [a, b] = [connect(port), connect(port)];
+    await Promise.all([hello(a), hello(b)]);
+    await Promise.all([a.next("ready"), b.next("ready")]);
+    b.ws.send(JSON.stringify({ type: "dactive", visible: true }));
+    a.ws.send(JSON.stringify({ type: "dactive", visible: true })); // a is the latest active
+    b.ws.send(JSON.stringify({ type: "ping" }));
+    a.ws.send(JSON.stringify({ type: "ping" }));
+    await Promise.all([a.next("pong"), b.next("pong")]); // dactive handled before the ping answer
+    push({ type: "drive", id: "op-1", by: "Otter", at: 1, args: { op: "look" } });
+    expect(await a.next("drive")).toMatchObject({ id: "op-1", by: "Otter" });
+    const ok = { ok: true, done: "looked" };
+    b.ws.send(JSON.stringify({ type: "dresult", id: "op-1", result: ok })); // not the target: ignored
+    a.ws.send(JSON.stringify({ type: "dresult", id: "op-1", result: ok }));
+    a.ws.send(JSON.stringify({ type: "nope" }));
+    expect(await a.next("error")).toMatchObject({ error: expect.stringContaining("nope") });
+    expect(done).toEqual([["op-1", ok]]);
+    expect(b.frames.some((f) => f.type === "drive")).toBe(false);
+  });
+
   test("a send buffer over 1 MiB closes the socket with 4408", () => {
     const hub = createManagersHub({ readOnly: false, token: TOKEN }, 5757);
     cleanups.push(() => hub.stop());
