@@ -3,7 +3,7 @@ import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MdEntry, PluginRow, PluginsView } from "../src/server/claude.types.ts";
 import { ClaudeList } from "../src/web/components/claude.list.tsx";
-import { filterMd, managedBy, mdItem, NO_MATCHES } from "../src/web/components/claude.md.rows.tsx";
+import { filterMd, mdItem, NO_MATCHES, OUTSIDE_REASON } from "../src/web/components/claude.md.rows.tsx";
 import { emptyText } from "../src/web/components/claude.md.tab.tsx";
 import { BrowseMarketplaces } from "../src/web/components/claude.marketplaces.tsx";
 import { groupByMarket, pluginItem, pluginMenu, splitId, updateKnown } from "../src/web/components/claude.plugins.row.tsx";
@@ -22,7 +22,7 @@ const rows = (entries: MdEntry[], readOnly = false, onToggle: typeof noop | unde
 describe("skills and commands list", () => {
   test("a flag renders as a plain-language badge, never the raw token", () => {
     const out = rows([md("linked", { flags: ["outside-project", "some-new-flag"], editable: false })]);
-    expect(out).toContain("Linked from outside ~/.claude");
+    expect(out).toContain(OUTSIDE_REASON);
     expect(out).toContain("Some new flag");
     expect(out).not.toContain("outside-project");
   });
@@ -34,13 +34,11 @@ describe("skills and commands list", () => {
     expect(out).not.toContain('aria-label="View gone"');
   });
 
-  test("the skill switch is labelled Enabled or Disabled; plugin rows say who manages them", () => {
+  test("the skill switch is labelled Enabled or Disabled; plugin rows have no switch (their group names the plugin)", () => {
     const out = rows([md("on"), md("off", { override: "off" }), md("plug", { scope: "plugin", plugin: "pk", editable: false })]);
     expect(count(out, 'role="switch"')).toBe(2);
     expect(out).toContain("Enabled");
     expect(out).toContain("Disabled");
-    expect(out).toContain("Managed by plugin pk");
-    expect(managedBy(md("x", { plugin: "pk" }))).toBe("Managed by plugin pk");
   });
 
   test("commands get no switch", () => {

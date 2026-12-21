@@ -9,6 +9,10 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { setMcpServer, useClaude, useClaudeWrite, type McpView } from "@/lib/claude.api.ts";
 
+/** Empty state: what an MCP server gives and how to get one, without command-line jargon. */
+export const MCP_EMPTY = "No MCP servers yet. An MCP server gives Claude extra tools, like reading your calendar or a database. To add one, follow its maker's setup steps, or install a plugin that includes one on the Plugins tab.";
+export const MCP_FOOTER = "This list only reads your settings; nothing is started here. To turn a personal server on or off, type /mcp in a chat.";
+
 /** Under the row of an approved .mcp.json server that /mcp turned off. */
 export const SESSION_OFF_HINT = "Approved, but turned off in a session. Turn it back on with /mcp.";
 
@@ -70,7 +74,7 @@ export function McpTab({ project, readOnly, q = "" }: { project: string | undefi
           return (
           <>
             {(view.warnings ?? []).map((m) => <p key={m} role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{m}</p>)}
-            {!view.servers.length ? <Empty>No MCP servers yet. Add one with <code className="font-mono">claude mcp add</code>.</Empty> : !shown.length ? <Empty>{NO_MATCHES}</Empty> : (
+            {!view.servers.length ? <Empty>{MCP_EMPTY}</Empty> :!shown.length ? <Empty>{NO_MATCHES}</Empty> : (
               <ClaudeList
                 label="MCP servers"
                 items={mcpItems(shown, { readOnly, pending: w.pending, onToggle: (s, enabled) => void w.run(s.name, async () => { await setMcpServer(project, s.name, enabled, view.etag); }) })}
@@ -80,7 +84,7 @@ export function McpTab({ project, readOnly, q = "" }: { project: string | undefi
           );
         }}
       </Async>
-      <p className="text-xs text-muted-foreground">Servers are read from config, never started here. User and local servers are managed in a session with /mcp.</p>
+      <p className="text-xs text-muted-foreground">{MCP_FOOTER}</p>
     </div>
   );
 }
