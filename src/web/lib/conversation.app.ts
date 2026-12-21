@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { holdFocus, takeFocusLine } from "@/lib/companion.focus.ts";
 import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
+import { interruptKey } from "@/lib/conversation.bargein.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
@@ -90,7 +91,8 @@ export const COMPANION_ATTR = "data-companion";
 
 let unlisten: (() => void) | null = null;
 
-/** While running: Esc ends it, Enter sends a counting-down turn, a hidden tab (no pop-out) or leaving the page ends it. */
+/** While running: Esc ends it (while a reply is spoken, Esc or Space first cuts the reply and listens: T-877), Enter sends a
+ *  counting-down turn, a hidden tab (no pop-out) or leaving the page ends it. */
 function listen(id: string): void {
   if (unlisten || typeof window === "undefined" || typeof document === "undefined") return;
   // Leaving or reloading is not the owner ending it: the time is kept, so the reloaded page offers to resume.
@@ -98,8 +100,11 @@ function listen(id: string): void {
   const hide = () => { if (document.visibilityState === "hidden" && !snap.popOut) leave(); };
   // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      if (e.target instanceof Element && e.target.closest(`[${COMPANION_ATTR}]`)) return;
+    const inCompanion = typeof Element !== "undefined" && e.target instanceof Element && !!e.target.closest(`[${COMPANION_ATTR}]`);
+    if (snap.state === "speaking" && !(e.key === "Escape" && inCompanion) && interruptKey(e, e.target)) {
+      e.preventDefault(); e.stopPropagation(); conv?.interrupt();
+    } else if (e.key === "Escape") {
+      if (inCompanion) return;
       e.preventDefault(); conv?.stop(CONV_SAY.stopped);
     } else if (sendsNow(e, snap.pause)) { e.preventDefault(); e.stopPropagation(); conv?.sendNow(); }
   };
@@ -143,6 +148,8 @@ export function startConversation(managerId: string | null = targetOf()): void {
 export const stopConversation = (): void => conv?.stop(CONV_SAY.stopped);
 /** Sends the turn now instead of waiting out the pause. */
 export const sendNowConversation = (): void => conv?.sendNow();
+/** Cuts the reply being spoken and listens (a tap on the companion or the subtitle bar); false when no reply was playing. */
+export const interruptConversation = (): boolean => conv?.interrupt() ?? false;
 /** Stops sending without ending the talk, like saying "manager jeda". */
 export const pauseConversation = (): void => conv?.pause();
 /** Listens again after a pause. */

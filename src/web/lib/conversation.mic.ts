@@ -11,6 +11,19 @@ import { micTap } from "@/lib/companion.mouth.ts";
 export interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
 export interface Clip { blob: Blob; ms: number; heard: number }
 
+/** The mic kept open while a reply plays (T-877): the strongest echo cancellation the browser grants ("all" where Chrome knows it, else
+ *  on), noise suppression on and gain control off, so our own reply stays quiet next to the owner's voice. */
+export async function bargeStream(): Promise<MediaStream> {
+  const audio = (echoCancellation: unknown) => ({ echoCancellation, noiseSuppression: true, autoGainControl: false }) as MediaTrackConstraints;
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: audio("all") });
+  } catch (err) {
+    const name = (err as Error)?.name;
+    if (name !== "TypeError" && name !== "OverconstrainedError") throw err; // denied or no mic: the same answer again
+    return navigator.mediaDevices.getUserMedia({ audio: audio(true) });
+  }
+}
+
 /** A level reader on `stream`, for the voice detector. */
 export function levelOf(ctx: AudioContext, stream: MediaStream): Pick<Mic, "stream" | "source" | "analyser" | "buf"> {
   const source = ctx.createMediaStreamSource(stream);

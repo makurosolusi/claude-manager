@@ -83,12 +83,13 @@ export interface Vad {
   floor(): number | null;
 }
 
-/** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. */
-export function createVad(t0: number, floor: number | null = null): Vad {
+/** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. `speechAt`: speech is
+ *  already known to have started then (the owner talked over a reply, T-877), so a short pause after it ends the turn. */
+export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null): Vad {
   let noise = floor;
   let run: number | null = null; // start of the current loud stretch, before speech is confirmed
-  let started: number | null = null;
-  let lastLoud = t0;
+  let started: number | null = speechAt;
+  let lastLoud = speechAt ?? t0;
   return {
     feed(rms, t, endMs = CONV.END_SILENCE_MS) {
       const loud = rms >= thresholdOf(noise);

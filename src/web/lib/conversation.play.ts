@@ -1,16 +1,21 @@
-import { CONV } from "@/lib/conversation.vad.ts";
+import { CONV, rmsOf } from "@/lib/conversation.vad.ts";
 import { clipEnded, clipStarted } from "@/lib/subtitle.store.ts";
 import { mouthTap } from "@/lib/companion.mouth.ts";
+
+/** A clip playing: `stop` ends it without calling `done`; `volume` sets its loudness (1 full, 0.2 ducked while the owner may be talking). */
+export interface Playing { stop: () => void; volume: (v: number) => void }
 
 /**
  * Plays one decoded reply through the conversation's AudioContext. The context is resumed first (iOS can hold it after the mic opened or
  * a call came in), and a watchdog of the clip's length plus `CONV.PLAY_GRACE_MS` calls `done` if the browser never reports the end, so
- * the conversation never sticks on "Speaking…". `done` runs at most once; the returned function stops playback without calling it.
- * `id` (the clip's) drives the subtitle bar (subtitle.store.ts) on the context's clock.
+ * the conversation never sticks on "Speaking…". `done` runs at most once. `id` (the clip's) drives the subtitle bar (subtitle.store.ts)
+ * on the context's clock. The sound goes through a gain (for ducking, T-877) and the companion's mouth analyser to the speakers.
  */
-export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void, id = ""): () => void {
+export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void, id = ""): Playing {
   let over = false;
   let src: AudioBufferSourceNode | null = null;
+  let level = 1;
+  const gain = typeof ctx.createGain === "function" ? ctx.createGain() : null;
   const finish = (report: boolean) => {
     if (over) return;
     over = true;
@@ -26,12 +31,23 @@ export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void
       if (over) return;
       const s = ctx.createBufferSource();
       s.buffer = audio;
-      s.connect(mouthTap(ctx)); // through the companion's mouth analyser to the speakers
+      if (gain) { gain.gain.value = level; gain.connect(mouthTap(ctx)); s.connect(gain); }
+      else s.connect(mouthTap(ctx)); // through the companion's mouth analyser to the speakers
       s.onended = () => finish(true);
       src = s;
       s.start();
       const t0 = ctx.currentTime;
       clipStarted(id, audio.duration, () => ctx.currentTime - t0);
     });
-  return () => finish(false);
+  return { stop: () => finish(false), volume: (v) => { level = v; if (gain) gain.gain.value = v; } };
+}
+
+let playBuf: Float32Array<ArrayBuffer> | null = null;
+/** The level (RMS) of the reply playing on `ctx` now, as it leaves for the speakers (0 when nothing can be read): the echo gate's measure. */
+export function playLevel(ctx: AudioContext): number {
+  const a = mouthTap(ctx) as Partial<AnalyserNode>;
+  if (typeof a.getFloatTimeDomainData !== "function" || !a.fftSize) return 0;
+  if (!playBuf || playBuf.length !== a.fftSize) playBuf = new Float32Array(a.fftSize);
+  a.getFloatTimeDomainData(playBuf);
+  return rmsOf(playBuf);
 }

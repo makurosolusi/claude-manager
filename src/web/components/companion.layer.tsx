@@ -6,7 +6,7 @@ import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralOf } from "@/lib/central.ts";
-import { bindCentral, COMPANION_ATTR, dismissConversationNote, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
+import { bindCentral, COMPANION_ATTR, dismissConversationNote, interruptConversation, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { liveLabel } from "@/components/conversation.button.tsx";
 import { hashHref, type Route } from "@/lib/hash.route.ts";
@@ -263,9 +263,11 @@ function Companion({ route }: { route: Route }) {
   // The root is marked COMPANION_ATTR, so the conversation's own Esc skips it: Esc closes the panel, else ends a running conversation.
   const onKey = (e: ReactKeyboardEvent) => {
     if (e.key !== "Escape") return;
-    if (open) { e.preventDefault(); close(); } else if (isRunning(conv)) { e.preventDefault(); stopConversation(); }
+    if (open) { e.preventDefault(); close(); } else if (interruptConversation()) e.preventDefault(); // a reply playing: cut it, listen
+    else if (isRunning(conv)) { e.preventDefault(); stopConversation(); }
   };
-  const press = () => { if (moved.current) { moved.current = false; return; } setOpen((o) => !o); };
+  // A tap while a reply plays cuts it and listens (T-877); otherwise it opens the panel.
+  const press = () => { if (moved.current) { moved.current = false; return; } if (!interruptConversation()) setOpen((o) => !o); };
   const below = spot.bottom > vh / 2; // high on the screen: the bubble and panel open below the face
 
   if (pip.win) return createPortal(

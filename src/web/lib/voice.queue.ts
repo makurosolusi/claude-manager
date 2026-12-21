@@ -97,6 +97,13 @@ export class ClipQueue {
 
   clear(): void { this.plain.length = 0; this.lanes.clear(); }
 
+  /** The owner cut the reply short (T-877): what is queued is dropped, and so are late clips and frames of the turns playing now. */
+  cut(): void {
+    for (const l of this.lanes.values()) this.retire(l.turn);
+    this.clear();
+    this.newest = null; // a clip of a cut turn already fetched ahead is stale too
+  }
+
   private take(l: Lane, now: number): string | null {
     if (l.held.size === 0) return null;
     if (!l.held.has(l.next)) {

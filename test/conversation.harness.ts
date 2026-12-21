@@ -3,6 +3,7 @@ import { createConversation } from "../src/web/lib/conversation.loop.ts";
 import { CONV, type ConvState } from "../src/web/lib/conversation.vad.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
+import { resetBargeIn } from "../src/web/lib/conversation.bargein.ts";
 
 // Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
 // analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so, and a fake dashboard
@@ -37,9 +38,12 @@ export const fx = {
   putFail: false,
   putGate: null as Promise<void> | null,
   resumeHangs: false,
-  /** GET /api/config rows: the soft cue set, whose tones the older tests count (the default robot set is tested on its own). */
-  settings: [{ key: "speech.cues.set", value: "soft" }] as { key: string; value: unknown }[],
+  /** GET /api/config rows: DEFAULT_SETTINGS unless a test sets its own. */
+  settings: [] as { key: string; value: unknown }[],
 };
+/** The soft cue set, whose tones the older tests count (the default robot set is tested on its own), and talk-over off: the older tests
+ *  check the mic is closed while a reply plays (talk-over, on by default, is tested in conversation.bargein.loop.test.ts). */
+export const DEFAULT_SETTINGS = [{ key: "speech.cues.set", value: "soft" }, { key: "speech.bargeIn", value: false }];
 
 // ---- clock and timers -----------------------------------------------------------------------------------------------------------
 let timers: Timer[] = [];
@@ -126,9 +130,10 @@ export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
     Object.assign(fx, { now: 1_000_000, level: QUIET, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
-      transcript: "hello there", transcribeGate: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [{ key: "speech.cues.set", value: "soft" }] });
+      transcript: "hello there", transcribeGate: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS] });
     timers = [];
     resetCuePrefs();
+    resetBargeIn();
     Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
       setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
       setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });

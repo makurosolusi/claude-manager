@@ -1,0 +1,1 @@
+**Talk over a spoken reply.** In conversation mode just start talking while the manager speaks: the reply stops and your words are heard and sent, and the manager knows you cut it short. Space, Esc or a tap on the companion or subtitles stops it too; turn it off in [Settings › Voice](#/settings/voice?focus=voice-bargein).

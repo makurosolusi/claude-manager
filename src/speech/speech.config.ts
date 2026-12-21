@@ -43,6 +43,8 @@ export const speechAuto = (c: Config): boolean => (typeof c.speech?.auto === "bo
 export const customOpen = (c: Config): boolean => c.speech?.customOpen === true;
 /** speech.livePreview: show spoken words in the chat box while recording; anything but an explicit false is on. */
 export const livePreview = (c: Config): boolean => c.speech?.livePreview !== false;
+/** speech.bargeIn: talking over a spoken reply in conversation mode cuts it (T-877); anything but an explicit false is on. */
+export const bargeIn = (c: Config): boolean => c.speech?.bargeIn !== false;
 
 /** The conversation's sound cues (src/web/lib/cue.sets.ts): one set for all, and a per-cue override ("default" follows the set). */
 export const CUE_SET_VALUES = ["robot", "soft", "off"] as const;
@@ -145,6 +147,7 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
   })),
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
   { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; where that is missing or fails, a short preview from your listening provider every few seconds while you speak; the final text still comes from your listening provider)", applies: "now", get: livePreview },
+  { key: "speech.bargeIn", type: "bool", default: true, summary: "Interrupt by talking: in conversation mode the mic stays open while a reply is spoken, and talking over it stops the reply and listens to you", applies: "now", get: bargeIn },
   { key: "speech.cues.set", type: "text", values: CUE_SET_VALUES, default: "robot", summary: "Sound cues of conversation mode: robot bleeps, soft tones, or off", applies: "now", get: cueSet },
   ...CUE_NAMES.map((name): Setting => ({
     key: `speech.cues.${name}`, type: "text", values: CUE_OVERRIDE_VALUES, default: "default", applies: "now",
