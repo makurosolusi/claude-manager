@@ -28,6 +28,10 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
 
+test("mic, microphone, talk and conversation lead to the Voice rows first among Settings", () => {
+  for (const q of ["mic", "microphone", "talk", "conversation"]) expect(settingItems(q)[0]?.href).toMatch(/^#\/settings\/voice\?focus=speech-/);
+});
+
 test("typos find their targets: spech, speach, telgram", () => {
   expect(ids("spech")).toContain("set:voice");
   expect(ids("spech")).toContain("set:speech-providers:speech-server");

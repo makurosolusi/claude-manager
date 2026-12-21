@@ -46,7 +46,10 @@ export function useConversation({ managerId, send, working }: { managerId: strin
   };
 }
 
-const BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11 max-sm:min-w-11";
+/** Composer icon button: 32 px on desktop with a visible focus ring, 44 px on phones. */
+export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:min-w-11";
+/** A note over the composer: no `relative` wrapper, so it sits above the whole composer (WorkspaceComposer's positioned root), clear of its chips. */
+export const VOICE_NOTE = "absolute right-2 bottom-full mb-2 flex w-72 max-w-[calc(100%-1rem)] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md";
 export const CONVERSATION_TIP = "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)";
 
 /** The conversation mic: one click and the owner and the manager take turns speaking until it is clicked again. */
@@ -55,26 +58,24 @@ export function ConversationButton({ managerId, working, send }: { managerId: st
   const on = conv.state !== "off";
   const label = labelOf(conv.state);
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
+  const name = on ? "End conversation" : "Conversation";
   return (
-    <span className="relative inline-flex">
+    <span className="inline-flex items-center gap-1">
+      {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. */}
+      {on && <span role="status" aria-live="polite" className="max-w-28 truncate rounded-full max-sm:max-w-20 border px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground">{label}</span>}
       <Tooltip side="top" content={on ? "End the conversation (Esc)" : CONVERSATION_TIP}>
-        <button type="button" aria-label={on ? "End conversation" : "Start conversation"} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
-          className={`${BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>
+        <button type="button" aria-label={name} title={name} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
+          className={`${VOICE_BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>
           <AudioLines aria-hidden className={`size-4 ${on ? "animate-pulse motion-reduce:animate-none" : ""}`} />
         </button>
       </Tooltip>
-      {(on || conv.note) && (
-        <span className="absolute right-0 bottom-full mb-2 flex w-max max-w-[min(18rem,80vw)] flex-col items-end gap-1">
-          {conv.note && (
-            <span role="status" className="flex w-72 max-w-full items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md">
-              <span className="flex-1">
-                {conv.note}
-                {conv.noteHref && <> <a href={conv.noteHref} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Speech providers</a></>}
-              </span>
-              <button type="button" aria-label="Dismiss" onClick={conv.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
-            </span>
-          )}
-          <span role="status" aria-live="polite" className={on ? "rounded-full border bg-popover px-2 py-0.5 text-xs whitespace-nowrap text-popover-foreground shadow-sm" : "sr-only"}>{label}</span>
+      {conv.note && (
+        <span role="status" className={VOICE_NOTE}>
+          <span className="flex-1">
+            {conv.note}
+            {conv.noteHref && <> <a href={conv.noteHref} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Settings › Voice</a></>}
+          </span>
+          <button type="button" aria-label="Dismiss" onClick={conv.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
         </span>
       )}
     </span>

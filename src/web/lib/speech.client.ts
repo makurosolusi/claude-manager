@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ProviderView, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
-import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 
 // Client of /api/speech (src/server/speech.api.ts) and the plain words of Settings › Voice › Speech providers.
 
@@ -8,6 +8,8 @@ export type { ProviderView, SpeechProviderId, SpeechRole, SpeechView };
 export const SPEECH_API = "/api/speech";
 /** The speech server row of the providers card; `voice-key` (the old speech server key spot) lands there too. */
 export const SPEECH_SERVER_HREF = "#/settings/voice?focus=speech-server";
+/** The OpenRouter row: its key both listens and speaks. */
+export const OPENROUTER_HREF = "#/settings/voice?focus=speech-openrouter";
 const ANY = "*";
 const FORBIDDEN = 403;
 
@@ -34,24 +36,31 @@ export async function getSpeech(signal?: AbortSignal): Promise<SpeechView> {
   return (await res.json()) as SpeechView;
 }
 
-/** How long "a listening key is saved" is trusted before GET /api/speech is asked again. */
+/** How long "a listening / speaking key is saved" is trusted before GET /api/speech is asked again. */
 export const LISTEN_CHECK_TTL_MS = 30_000;
-let listenCache: { at: number; ready: boolean } | null = null;
+/** Which roles have a provider with a usable key. */
+export interface SpeechReady { listen: boolean; speak: boolean }
+let readyCache: { at: number; ready: SpeechReady } | null = null;
 
 /** Forget the cached answer (a key was just saved or removed, or a test starts). */
-export const resetListenCheck = (): void => { listenCache = null; };
+export const resetListenCheck = (): void => { readyCache = null; };
 
-/** Whether a listening provider has a key, cached for LISTEN_CHECK_TTL_MS. When it cannot be checked this says true: the server's 422 is the backstop. */
-export async function listenReady(load: () => Promise<SpeechView> = getSpeech, now: () => number = Date.now): Promise<boolean> {
-  if (listenCache && now() - listenCache.at < LISTEN_CHECK_TTL_MS) return listenCache.ready;
+/** Whether a listening and a speaking provider have a key, cached for LISTEN_CHECK_TTL_MS. When it cannot be checked both say true: the server is the backstop. */
+export async function speechReady(load: () => Promise<SpeechView> = getSpeech, now: () => number = Date.now): Promise<SpeechReady> {
+  if (readyCache && now() - readyCache.at < LISTEN_CHECK_TTL_MS) return readyCache.ready;
   try {
-    const ready = (await load()).listenReady;
-    listenCache = { at: now(), ready };
+    const v = await load();
+    const ready = { listen: v.listenReady, speak: v.speakReady !== false }; // an older dashboard without speakReady: the host's answer decides
+    readyCache = { at: now(), ready };
     return ready;
-  } catch {
-    return true; // not cached: ask again next click
+  } catch (err) {
+    console.warn(`speech: GET ${SPEECH_API} failed, trying anyway: ${err instanceof Error ? err.message : String(err)}`);
+    return { listen: true, speak: true }; // not cached: ask again next click
   }
 }
+
+/** Whether a listening provider has a key (see speechReady). */
+export const listenReady = async (load?: () => Promise<SpeechView>, now?: () => number): Promise<boolean> => (await speechReady(load, now)).listen;
 
 /** The providers view, re-read whenever `tick` changes. */
 export function useSpeech(tick: number): { data: SpeechView | undefined; error: Error | undefined } {
@@ -67,7 +76,10 @@ export function useSpeech(tick: number): { data: SpeechView | undefined; error: 
   return state;
 }
 
-export const putSpeechKey = (id: SpeechProviderId, token: string) => sendJson<KeySaved>("PUT", `${SPEECH_API}/key/${id}`, { token }, ANY);
+/** A failed write in the server's own plain words, never the method, path and status. */
+export const speechError = (e: unknown): string => (e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+
+export const putSpeechKey =(id: SpeechProviderId, token: string) => sendJson<KeySaved>("PUT", `${SPEECH_API}/key/${id}`, { token }, ANY);
 export const removeSpeechKey = (id: SpeechProviderId) => sendJson<{ removed: boolean }>("DELETE", `${SPEECH_API}/key/${id}`, undefined, ANY);
 export const putSpeechOrder = (role: SpeechRole, ids: SpeechProviderId[]) => sendJson<SpeechView>("PUT", `${SPEECH_API}/order`, { role, ids }, ANY);
 

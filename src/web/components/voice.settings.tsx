@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { SPEECH_SERVER_HREF } from "@/lib/speech.client.ts";
 import { BLOCKED_TEXT, browserVoiceOn, playClipHere, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
 import {
-  AUTO_MODEL, PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, statusLines, summaryLine, testVoice, useVoice, voiceLabel, WHERE_LABELS,
+  AUTO_MODEL, canSpeak, PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, statusLines, summaryLine, testVoice, useVoice, voiceLabel, WHERE_LABELS,
   type VoiceSettings as Settings, type VoiceTestResult, type VoiceView, type VoiceWhere,
 } from "@/lib/voice.client.ts";
 
@@ -70,6 +70,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
 }) {
   const { settings: s, status } = view;
   const keySaved = view.keySaved ?? status?.token ?? false;
+  const speaks = canSpeak(view);
   const running = status !== null && status.running !== false;
   const whereId = useId();
   const voiceId = useId();
@@ -82,7 +83,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
   const voiceChoices = voices.includes(s.voice) ? voices : [s.voice, ...voices];
   const models = status?.models ?? [];
   const modelChoices = s.model === AUTO_MODEL || models.includes(s.model) ? models : [s.model, ...models];
-  const now1 = status && running ? statusLines(status, now, s.whenPresent) : [];
+  const now1 = status && running ? statusLines(status, now, s.whenPresent, speaks) : [];
   const summary = summaryLine(view, browser.on);
   const commitAway = () => {
     const n = Math.round(Number(away));
@@ -130,14 +131,14 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
                 {voiceLabel(v)}
               </label>
               <Button type="button" variant="ghost" size="sm" className="size-11 shrink-0 p-0" aria-label={`Preview ${voiceLabel(v)}`} title={`Preview ${voiceLabel(v)}`}
-                disabled={disabled || !keySaved || !running || previewing !== null} onClick={() => onPreview(v)}>{previewing === v ? "…" : "▶"}</Button>
+                disabled={disabled || !speaks || !running || previewing !== null} onClick={() => onPreview(v)}>{previewing === v ? "…" : "▶"}</Button>
             </div>
           ))}
         </div>
       </div>
       <div className="flex flex-col gap-2 px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" data-spot="voice-test" className="max-sm:min-h-11" disabled={disabled || testing || !keySaved || !running} onClick={onTest}>{testing ? "Speaking…" : "Test voice"}</Button>
+          <Button type="button" variant="outline" data-spot="voice-test" className="max-sm:min-h-11" disabled={disabled || testing || !speaks || !running} onClick={onTest}>{testing ? "Speaking…" : "Test voice"}</Button>
           {message && <p role={message.tone === "bad" ? "alert" : "status"} className={message.tone === "bad" ? "min-w-0 break-words text-sm text-tone-danger-fg" : "min-w-0 break-words text-sm text-muted-foreground"}>{message.text}</p>}
         </div>
       </div>

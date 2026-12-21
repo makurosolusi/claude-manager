@@ -77,6 +77,22 @@ test("a failed request or a non-JSON answer still gives a plain error", async ()
   expect(await sendAudio(new Blob([]), 1, "t", html)).toEqual({ error: "Writing it down failed (502).", notice: null });
 });
 
+test("speechReady reads both roles; a conversation names the missing key and links its Settings › Voice row", async () => {
+  const { speechReady, resetListenCheck } = await import("../src/web/lib/speech.client.ts");
+  const { missingKeys, hostWhy } = await import("../src/web/lib/conversation.loop.ts");
+  resetListenCheck();
+  expect(await speechReady(async () => ({ providers: [], listenReady: true, speakReady: false }))).toEqual({ listen: true, speak: false });
+  resetListenCheck();
+  // Only a Groq key: listening works, speaking does not; the note says so and points at OpenRouter, not "the speech key".
+  const groqOnly = missingKeys({ listen: true, speak: false });
+  expect(groqOnly).toEqual({ text: expect.stringContaining("a key that speaks"), href: "#/settings/voice?focus=speech-openrouter" });
+  expect(groqOnly!.text).toContain("OpenRouter key, or the speech server key");
+  expect(missingKeys({ listen: false, speak: true })).toEqual({ text: expect.stringContaining("free Groq key"), href: "#/settings/voice?focus=speech-groq" });
+  expect(missingKeys({ listen: false, speak: false })!.text).toContain("One OpenRouter key does both");
+  expect(missingKeys({ listen: true, speak: true })).toBeNull();
+  expect(hostWhy("The speech server address can't be used; fix it under Speech server")).toBe("Spoken replies can't start: the speech server address can't be used; fix it under Speech server.");
+});
+
 test("listenReady: asks once, caches briefly, asks again after the TTL, and says yes when it cannot check", async () => {
   const { listenReady, resetListenCheck, LISTEN_CHECK_TTL_MS } = await import("../src/web/lib/speech.client.ts");
   resetListenCheck();
@@ -92,6 +108,8 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
   expect(await listenReady(async () => { throw new Error("offline"); }, () => t)).toBe(true); // the 422 stays the backstop
   expect(needsKey(MIC_SAY.noKey, "no-key")).toBe(true);
   expect(needsKey(MIC_SAY.noKey)).toBe(true);
+  expect(MIC_SAY.noKey).toContain("Settings › Voice");
+  expect(MIC_SAY.noKey).not.toContain("Speech providers");
   resetListenCheck();
 });
 
@@ -99,9 +117,11 @@ test("the conversation button starts off, says what it does, and leaves the plai
   const html = renderToStaticMarkup(createElement("div", null,
     createElement(ConversationButton, { managerId: "m-1", working: false, send: () => undefined }),
     createElement(MicButton, { onText: () => undefined })));
-  expect(html).toContain('aria-label="Start conversation"');
+  expect(html).toContain('aria-label="Conversation" title="Conversation"');
+  expect(html).toContain('aria-label="Talk" title="Talk"');
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones
+  expect(html.match(/focus-visible:ring-\[3px\]/g)).toHaveLength(2); // a visible focus ring on both
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
   expect(CONVERSATION_TIP).toContain("until you stop (Esc)");

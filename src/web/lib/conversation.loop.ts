@@ -1,8 +1,8 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import { listenReady } from "@/lib/speech.client.ts";
+import { OPENROUTER_HREF, speechReady, type SpeechReady } from "@/lib/speech.client.ts";
 import { keepStream, MIC_SAY, micError, pickMime, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, fetchClip, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
-import { getReplies, putReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
+import { getReplies, putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, createVad, endWords, rmsOf, type ConvState, type Vad } from "@/lib/conversation.vad.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { playClip } from "@/lib/conversation.play.ts";
@@ -29,6 +29,20 @@ const warn = (what: string) => (err: unknown) => console.warn(`conversation: ${w
 
 interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
 interface Clip { blob: Blob; ms: number; heard: number }
+
+/** What a conversation still lacks, in plain words with the Settings › Voice row that fixes it; null when it can start. */
+export function missingKeys(r: SpeechReady): { text: string; href: string } | null {
+  if (!r.listen && !r.speak) return { text: CONV_SAY.noKeys, href: OPENROUTER_HREF };
+  if (!r.listen) return { text: CONV_SAY.noListenKey, href: SPEECH_SETTINGS_HREF };
+  if (!r.speak) return { text: CONV_SAY.noSpeakKey, href: OPENROUTER_HREF };
+  return null;
+}
+
+/** Manager voice › Speech server (address, model, language). */
+const VOICE_SERVER_HREF = "#/settings/voice?focus=voice-server";
+/** The host's reason spoken replies can't start, as a sentence. */
+export const hostWhy = (why: string | null): string =>
+  why ? `Spoken replies can't start: ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, "")}.` : CONV_SAY.noSpeakKey;
 
 /** One conversation for one manager. `start()` must run inside the click; `stop(note)` ends it from any state. */
 export function createConversation(d: ConvDeps) {
@@ -232,10 +246,12 @@ export function createConversation(d: ConvDeps) {
     setConversationOn(true);
     setAudioSession("play-and-record");
     void (async () => {
-      const [canListen, replies] = await Promise.all([listenReady(), getReplies().catch((err: unknown) => { warn("voice replies could not be read")(err); return null; })]);
+      const [ready, replies] = await Promise.all([speechReady(), getReplies().catch((err: unknown) => { warn("voice replies could not be read")(err); return null; })]);
       if (g !== gen || state !== "starting") return;
-      if (!canListen) return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
-      if (replies && !replies.ready) return end(CONV_SAY.noSpeechKey, VOICE_KEY_HREF);
+      const missing = missingKeys(ready);
+      if (missing) return end(missing.text, missing.href);
+      // A key is saved but the host still can't speak (e.g. an unusable speech server address): its own reason.
+      if (replies && !replies.ready) return end(hostWhy(replies.why), VOICE_SERVER_HREF);
       wasOn = replies?.web[d.managerId]?.on === true; // unknown counts as off, so the end turns replies back off
       claimClips(onClip);
       timer = setInterval(tick, CONV.TICK_MS);

@@ -6,6 +6,8 @@ import { ownerOnly } from "../policy/policy.owner.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
+import { speechSettings } from "../speech/speech.config.ts";
+import { anySpeakKey } from "../speech/speech.speak.ts";
 import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -14,7 +16,7 @@ import { hostFailure, localOnly, OWNER_PAGE, ownerPlace } from "./telegram.api.g
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Voice › Manager voice. Owner only, from this computer or the owner's own ssh tunnel; an agent caller gets 409.
-//   GET  /api/voice            { settings, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
+//   GET  /api/voice            { settings, keySaved, speakReady, status | null, hostDown? | hostOld? }   (status is null: hostDown = host stopped, hostOld = host does not know voice yet)
 //   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
 //   DELETE /api/voice/key      -> { removed }
 //   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
@@ -43,8 +45,8 @@ const BAD_REQUEST = 400;
 
 /** The voice.* keys PUT /api/voice/settings writes (without the prefix). */
 export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "baseUrl", "model", "voice", "lang"] as const;
-/** GET /api/voice; `status` is the host's `voice.status` answer, passed through. */
-export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; hostDown?: true; hostOld?: true }
+/** GET /api/voice; `status` is the host's `voice.status` answer, passed through. `speakReady`: some speaking provider (speech.speak) has a key. */
+export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; speakReady: boolean; hostDown?: true; hostOld?: true }
 
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
@@ -55,9 +57,11 @@ const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
 /** The speech server key in the secret vault (name `tts-token`); the engine re-reads it on every speak, so a change needs no restart. */
-export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean> }
+/** `speaks`: any provider in speech.speak has a key, as the host decides it (anySpeakKey); missing means only the speech server key counts. */
+export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean>; speaks?: () => Promise<boolean> }
 const vaultKey: VoiceKeyVault = {
   has: async () => (await readVaultValue(TTS_TOKEN_SECRET)) !== null,
+  speaks: async () => (await anySpeakKey(speechSettings(await loadConfig()).speak, readVaultValue)) !== null,
   put: (key) => storeSecret(TTS_TOKEN_SECRET, key, { note: "manager voice speech server key" }),
   remove: () => removeSecret(TTS_TOKEN_SECRET),
 };
@@ -179,11 +183,12 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       if (replies) return repliesState();
       const view = await currentSettings();
       const keySaved = await vault.has().catch(() => false);
+      const speakReady = vault.speaks ? await vault.speaks().catch(() => keySaved) : keySaved;
       try {
-        return Response.json({ settings: view, keySaved, status: await verb("voice.status") } satisfies VoiceView, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ settings: view, keySaved, speakReady, status: await verb("voice.status") } satisfies VoiceView, { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
-        if (err instanceof HostDownError) return Response.json({ settings: view, keySaved, status: null, hostDown: true } satisfies VoiceView);
-        if (unknownVerb(err)) return Response.json({ settings: view, keySaved, status: null, hostOld: true } satisfies VoiceView);
+        if (err instanceof HostDownError) return Response.json({ settings: view, keySaved, speakReady, status: null, hostDown: true } satisfies VoiceView);
+        if (unknownVerb(err)) return Response.json({ settings: view, keySaved, speakReady, status: null, hostOld: true } satisfies VoiceView);
         return hostFailure(err, `GET ${VOICE_PATH}`);
       }
     },

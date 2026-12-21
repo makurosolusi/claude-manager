@@ -3,8 +3,8 @@ import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { fmtClock, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib/mic.record.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
+import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
-const BTN = "inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11 max-sm:min-w-11";
 
 /** The chat mic: click to talk, click again to write it down. The text goes into the box (`onText`), never sent by itself. */
 export function MicButton({ onText }: { onText: (text: string) => void }) {
@@ -26,20 +26,20 @@ export function MicButton({ onText }: { onText: (text: string) => void }) {
   const label = recording ? "Stop and write it down" : mic.state === "sending" ? "Writing it down…" : "Talk";
   const tip = recording ? "Stop and write it down (Esc discards)" : "Talk: your browser will ask to use the microphone";
   return (
-    <span className="relative inline-flex">
+    <span className="inline-flex">
       <Tooltip side="top" content={tip}>
-        <button type="button" aria-label={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || (talking && !recording)} onClick={mic.toggle}
-          className={`${BTN} ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
+        <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || (talking && !recording)} onClick={mic.toggle}
+          className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
           {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
             : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}
           {recording && <span className="text-xs tabular-nums" aria-live="off">{fmtClock(mic.elapsed)}</span>}
         </button>
       </Tooltip>
       {mic.message && (
-        <span role="status" className="absolute right-0 bottom-full mb-2 flex w-72 max-w-[80vw] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md">
+        <span role="status" className={VOICE_NOTE}>
           <span className="flex-1">
             {mic.message}
-            {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Speech providers</a></>}
+            {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Settings › Voice</a></>}
           </span>
           <button type="button" aria-label="Dismiss" onClick={mic.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
         </span>

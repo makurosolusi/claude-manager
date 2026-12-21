@@ -131,9 +131,13 @@ describe("keys", () => {
     expect(r.body.works).toBe(false);
     expect(r.body.why).toContain("OpenRouter refused this key");
     expect(JSON.stringify(r.body)).not.toContain(BAD_KEY);
+    const v = await view(); // the refused key reads Refused, and nothing speaks or listens with it
+    expect(v.body.providers.find((p: any) => p.id === "openrouter")).toMatchObject({ keySaved: true, status: "refused" });
+    expect(v.body).toMatchObject({ listenReady: false, speakReady: false });
     const bad = await json("PUT", "/api/speech/key/groq", { token: "has space in it 1234" });
     expect(bad.status).toBe(400);
     expect(JSON.stringify(bad.body)).not.toContain("has space");
+    expect((await json("PUT", "/api/speech/key/openrouter", { token: "has space in it 1234" })).body.error).toStartWith("That does not look like an OpenRouter key");
     expect((await json("PUT", "/api/speech/key/nope", { token: GROQ_KEY })).status).toBe(404);
     expect((await send("DELETE", "/api/speech/key/openrouter")).body).toEqual({ removed: true });
     expect(vault.has("speech-key-openrouter")).toBe(false);

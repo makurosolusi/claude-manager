@@ -4,7 +4,7 @@ import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import {
-  firstOf, putSpeechKey, putSpeechOrder, removeSpeechKey, resetListenCheck, ROLE_WORDS, statusWords, toggled, useSpeech,
+  firstOf, putSpeechKey, putSpeechOrder, removeSpeechKey, resetListenCheck, ROLE_WORDS, speechError, statusWords, toggled, useSpeech,
   type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView,
 } from "@/lib/speech.client.ts";
 
@@ -31,7 +31,7 @@ function KeyField({ p, disabled, spot, onChanged }: { p: ProviderView; disabled:
   const id = useId();
   const run = async (work: () => Promise<string | null>) => {
     setBusy(true); setError(null);
-    try { onChanged(await work()); setFilled(false); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    try { onChanged(await work()); setFilled(false); } catch (e) { setError(speechError(e)); } finally { setBusy(false); }
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -87,9 +87,17 @@ function ProviderRow({ view, p, disabled, onOrder, onChanged }: { view: SpeechVi
   );
 }
 
+const SPEAK_TOO = "Spoken replies and Conversation also need a key that speaks: OpenRouter or the speech server.";
+/** The card's top line: what is missing for listening and for speaking, or that both work. */
+export function summaryOf(view: SpeechView): string {
+  if (!view.listenReady) return `Voice input needs a key that listens: add a free Groq key below (or OpenRouter).${view.speakReady ? "" : ` ${SPEAK_TOO}`}`;
+  if (!view.speakReady) return `Ready to listen. ${SPEAK_TOO}`;
+  return "Ready to listen and speak. When one provider fails or hits its limit, the next one takes over.";
+}
+
 /** The provider rows. Pure; the API-bound wrapper is SpeechProviders. */
 export function SpeechProviderRows({ view, disabled, note, onOrder, onChanged }: { view: SpeechView; disabled: boolean; note?: string | null; onOrder: (role: SpeechRole, ids: SpeechProviderId[]) => void; onChanged: (note: string | null) => void }) {
-  const summary = !view.listenReady ? "Voice input needs a key: add a free Groq key below." : "Ready to listen. When one provider fails or hits its limit, the next one takes over.";
+  const summary = summaryOf(view);
   return (
     <>
       <p role="status" className={view.listenReady ? "px-4 py-3 text-sm text-foreground" : "px-4 py-3 text-sm text-muted-foreground"}>{summary}</p>
@@ -107,7 +115,7 @@ export function SpeechProviders({ write }: { write: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const view = local ?? data;
   const onOrder = (role: SpeechRole, ids: SpeechProviderId[]) => {
-    putSpeechOrder(role, ids).then((v) => { setLocal(v); setNote(null); }, (e: unknown) => setNote(e instanceof Error ? e.message : String(e)));
+    putSpeechOrder(role, ids).then((v) => { setLocal(v); setNote(null); }, (e: unknown) => setNote(speechError(e)));
   };
   const onChanged = (text: string | null) => { resetListenCheck(); setNote(text); setLocal(null); setTick((t) => t + 1); };
   return (

@@ -1,0 +1,1 @@
+**Voice works with any speaking key, and its notes say what is missing.** Manager voice counts an OpenRouter key as ready to speak. Conversation says whether it needs a key that listens or one that speaks, and links to that row. A refused key shows as Refused with the server's plain reason. "Listening…" no longer covers the chat chips. [Open Voice settings](#/settings/voice)

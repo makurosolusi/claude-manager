@@ -88,7 +88,12 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   async function view(): Promise<Response> {
     const [c, saved, rows] = await Promise.all([d.config(), keys(SPEECH_PROVIDER_IDS), d.rows()]);
-    return Response.json(speechView(c, (id) => (saved.get(id) ? keyPrint(saved.get(id)!) : null), rows), { headers: { "Cache-Control": "no-store" } });
+    const print = (id: SpeechProviderId) => (saved.get(id) ? keyPrint(saved.get(id)!) : null);
+    const v = speechView(c, print, rows);
+    // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
+    const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
+    const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
+    return Response.json({ providers, listenReady: ready("listen"), speakReady: ready("speak") }, { headers: { "Cache-Control": "no-store" } });
   }
 
   /** Does the provider take the key? null when it has no check (the owner's own speech server). */
@@ -107,9 +112,12 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   async function putKey(id: SpeechProviderId, body: Record<string, unknown>): Promise<Response> {
     const key = typeof body.token === "string" ? body.token.trim() : "";
-    if (!isTokenShape(key)) return fail(STATUS.badRequest, `That does not look like a ${SPEECH_PROVIDERS[id].name} key: 16 or more letters, digits or . _ ~ + / = - with no spaces`);
+    const name = SPEECH_PROVIDERS[id].name;
+    if (!isTokenShape(key)) return fail(STATUS.badRequest, `That does not look like ${/^[aeiou]/i.test(name) ? "an" : "a"} ${name} key: 16 or more letters, digits or . _ ~ + / = - with no spaces.`);
     await d.vault.put(SPEECH_PROVIDERS[id].keyName, key);
-    return Response.json({ saved: true, ...(await check(id, key, await d.config())) });
+    const checked = await check(id, key, await d.config());
+    if (checked.works === false) d.health.fail(id, "auth", { keyPrint: keyPrint(key) }); // the row reads Refused and the key is not tried
+    return Response.json({ saved: true, ...checked });
   }
 
   async function putOrder(db: Database, body: Record<string, unknown>): Promise<Response> {
