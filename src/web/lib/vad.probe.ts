@@ -47,13 +47,18 @@ function addWorklet(ctx: BaseAudioContext): Promise<void> {
   return p;
 }
 
+/** Frames that reached the model's queue and how many of them were dropped (T-877: a dropped frame breaks the model's context). */
+export interface ProbeStats { frames: number; dropped: number }
+
 /** The speech probabilities of one stream, fed frame by frame. */
 export function createProbs(model: SpeechModel) {
-  let best: number | null = null, last: number | null = null, backlog = 0, failed = false;
+  let best: number | null = null, last: number | null = null, backlog = 0, failed = false, frames = 0, dropped = 0;
   return {
     /** Scores one frame (dropped while MAX_BACKLOG frames wait; a model error turns the neural detector off). */
     frame(f: Float32Array): void {
-      if (failed || backlog >= MAX_BACKLOG) return;
+      if (failed) return;
+      frames++;
+      if (backlog >= MAX_BACKLOG) { dropped++; return; }
       backlog++;
       model.prob(f).then(
         (p) => { backlog--; last = p; best = Math.max(best ?? 0, p); },
@@ -66,10 +71,11 @@ export function createProbs(model: SpeechModel) {
       best = null;
       return p;
     },
+    stats: (): ProbeStats => ({ frames, dropped }),
   };
 }
 
-export interface Probe { read(): number | null; close(): void }
+export interface Probe { read(): number | null; close(): void; /** The frames so far (none while the model does not run). */ stats(): ProbeStats }
 
 /** The neural detector on `source` (a mic on `ctx`); `read()` is null while it does not run. */
 export function speechProbe(ctx: BaseAudioContext, source: AudioNode, loader?: VadLoader): Probe {
@@ -91,6 +97,7 @@ export function speechProbe(ctx: BaseAudioContext, source: AudioNode, loader?: V
   })().catch(vadFailed);
   return {
     read: () => probs?.read() ?? null,
+    stats: () => probs?.stats() ?? { frames: 0, dropped: 0 },
     close() {
       closed = true;
       probs = null;

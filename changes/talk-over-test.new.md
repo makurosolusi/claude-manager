@@ -1,0 +1,1 @@
+**Talk-over test:** a 40-second guided test on your own mic and speakers shows whether you can talk over a spoken reply, with PASS or FAIL, the measured echo and timing, and a button to copy the result. [Open Settings › Voice](#/settings/voice?focus=voice-talkover)
