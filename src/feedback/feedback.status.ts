@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
 import { countPending, getMeta, META, openOutbox, outboxPath, queueTimes } from "./feedback.db.ts";
+import { readNewCount } from "./feedback.context.ts";
 import { knownProjectKeys } from "./feedback.projects.ts";
 import { flush } from "./feedback.send.ts";
 import { readInboxToken } from "./feedback.tokens.ts";
@@ -69,6 +70,7 @@ export async function localView(): Promise<FeedbackView> {
     projects: knownProjectKeys(),
     queue: queueStatus(),
     delivered: readDelivered(),
+    newCount: readNewCount(),
   };
 }
 

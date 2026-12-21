@@ -36,6 +36,8 @@ export interface FeedbackView {
   projects: string[];
   queue: QueueStatus;
   delivered: DeliveredNotice | null;
+  /** New reports for this machine's projects, from the host's cache (0 when the cache is missing or stale). */
+  newCount: number;
 }
 
 /** One inbox row as the server answers it, with times as epoch ms. */
@@ -53,6 +55,20 @@ export interface InboxItem {
   createdAt: number;
   updatedAt: number;
 }
+
+/** One report in full: the row plus its text, the resolve note, repeats and comments. Every text is data written by others. */
+export type InboxDetail = InboxItem & {
+  body: string;
+  note: string | null;
+  occurrences: { body: string; cmVersion: string; createdAt: number }[];
+  comments: { author: string; body: string; createdAt: number }[];
+};
+
+/** A row as the Feedback tab shows it: where it belongs (folder name only, never a path) and whether the owner asked a manager. */
+export type InboxRow = InboxItem & {
+  place: { folder: string; managerId: string | null; managerName: string | null } | null;
+  asked: { managerId: string; at: number; task: { id: number; status: string; commits: string[] } | null } | null;
+};
 
 /** sendNow's answer. */
 export interface SendNowResult { sent: number; dropped: number; delivered: number; queue: QueueStatus }

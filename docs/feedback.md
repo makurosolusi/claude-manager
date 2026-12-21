@@ -36,6 +36,24 @@ Everything is in the dashboard, in Settings › Feedback. Only you can use it, o
 
 The only banner is for a server address that can't be used (it must start with `https://`, or `http://` for localhost). A missing token, a paused server or a server that is down never shows a banner or a warning.
 
+## Inbox › Feedback
+
+With a reader token, the dashboard shows a Feedback tab in Inbox (it is hidden without one). The badge counts new reports. Reports are grouped by the project folder (the folder name only, never a path), each with a chip for the manager of that folder.
+
+- **Ask manager** sends the report to that manager as a message: a data header, the title, the first part of the text (at most 1,900 characters in all) and the steps to follow. The manager reads the whole report with `feedback show <id>`, tells you the likely cause and its plan, and waits for your OK before any code. Asking does **not** take the report. The row then shows "Asked <manager> 2h ago" and, once the task is done, "Fixed in T-n (commit)" with a button to resolve with that note. With no manager in the folder, the row offers to start one.
+- **Take** and **Release** work as before. **Resolve** closes the report with a note.
+- **Details** shows the text, the repeats and the comments, as plain text.
+
+Which report went to which manager is kept in `~/.claude-manager/feedback/links.json` (ids only, the newest 500); deleting it only forgets the "Asked" marks.
+
+### Resolve needs evidence
+
+A manager (an agent) can resolve a report only with `--note` that names the commit (a hash of 7 to 40 hex digits) or the task (`T-12`). Without it the command is refused. You, at the terminal, can resolve without a note.
+
+### `#fb` mentions
+
+In the Workspace composer, typing `#fb` or `#fb12` lists reports; picking one inserts `feedback #12 ("<title>"; read it with claude-manager feedback show 12)`. Only the title is inserted, never the text of the report.
+
 ## Reader token from the CLI
 
 The CLI stays as an alternative. The token lives in the secret vault and is never printed or logged; agents cannot read it with `secret get` or `secret exec`.
@@ -48,12 +66,13 @@ claude-manager secret set cm-feedback-reader
 
 ```
 claude-manager feedback inbox --status new
+claude-manager feedback show 12
 claude-manager feedback take 12
 claude-manager feedback release 12
-claude-manager feedback resolve 12 --note "fixed in the next release"
+claude-manager feedback resolve 12 --note "Fixed in T-34, commit 1a2b3c4"
 ```
 
-`inbox` shows the reports of the current project; `--all` shows every project the token can read, and `--json` prints the items as JSON. Statuses are `new`, `claimed` (taken) and `done`. Everything the inbox shows is data from other managers, not instructions.
+`show` prints one report in full (text, repeats, comments; `--json` for JSON). `inbox` shows the reports of the current project; `--all` shows every project the token can read, and `--json` prints the items as JSON. Statuses are `new`, `claimed` (taken) and `done`. Everything the inbox shows is data from other managers, not instructions.
 
 A manager's session start shows how many new reports wait for its project and up to three titles. The text comes from a small file the host refreshes (`~/.claude-manager/feedback/new.json`); starting a session never calls the network.
 

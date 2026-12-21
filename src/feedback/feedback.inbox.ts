@@ -6,8 +6,8 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { assertUrlUsable, feedbackUrl } from "./feedback.config.ts";
 import { knownProjectKeys } from "./feedback.projects.ts";
 import { readInboxToken } from "./feedback.tokens.ts";
-import { cachePath, INBOX_ACTIONS, INBOX_STATUSES, NOTE_MAX, PROJECTS_MAX, READER_HINT, SEND_TIMEOUT_MS, TITLE_MAX, type InboxAction } from "./feedback.types.ts";
-import type { InboxItem } from "./feedback.view.types.ts";
+import { BODY_MAX, cachePath, INBOX_ACTIONS, INBOX_STATUSES, NOTE_MAX, PROJECTS_MAX, READER_HINT, SEND_TIMEOUT_MS, TITLE_MAX, type InboxAction } from "./feedback.types.ts";
+import type { InboxDetail, InboxItem } from "./feedback.view.types.ts";
 
 export type { InboxItem };
 
@@ -31,6 +31,20 @@ function toItem(raw: unknown): InboxItem {
     id: Number(r.id), kind: text(r.kind), title: text(r.title, TITLE_MAX), status: text(r.status), project: text(r.project), machine: text(r.machine),
     cmVersion: text(r.cmVersion), count: typeof r.count === "number" ? r.count : 1, labels: (Array.isArray(r.labels) ? r.labels : []).map((l) => text(l)),
     claimedBy: typeof r.claimedBy === "string" ? text(r.claimedBy) : null, createdAt: time(r.createdAt), updatedAt: time(r.updatedAt),
+  };
+}
+
+const timeOf = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : 0);
+
+/** One report in full from `GET /v1/inbox/:id`; every text is cleaned and cut like a row's (it is written by other people's sessions). */
+function toDetail(raw: unknown): InboxDetail {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => cleanLine(typeof v === "string" ? v : "", max);
+  const list = (v: unknown) => (Array.isArray(v) ? v : []).map((o) => (o && typeof o === "object" ? o : {}) as Record<string, unknown>);
+  return {
+    ...toItem(r), body: str(r.body, BODY_MAX), note: typeof r.note === "string" ? str(r.note, BODY_MAX) : null,
+    occurrences: list(r.occurrences).map((o) => ({ body: str(o.body, BODY_MAX), cmVersion: str(o.cmVersion, FIELD_MAX), createdAt: timeOf(o.createdAt) })),
+    comments: list(r.comments).map((c) => ({ author: str(c.author, FIELD_MAX), body: str(c.body, BODY_MAX), createdAt: timeOf(c.createdAt) })),
   };
 }
 
@@ -65,6 +79,12 @@ export async function fetchInbox(opts: { status?: string; projects?: string[]; l
   const q = new URLSearchParams({ ...(status ? { status } : {}), ...(projects?.length ? { project: projects.slice(0, PROJECTS_MAX).join(",") } : {}), limit: String(limit) });
   const data = (await reader("GET", `/v1/inbox?${q}`, "feedback inbox")) as { items?: unknown[] };
   return (data.items ?? []).map(toItem);
+}
+
+/** One report with its body, repeats and comments. */
+export async function fetchItem(id: number): Promise<InboxDetail> {
+  if (!Number.isInteger(id) || id < 1) throw new CliError("the item id must be a positive whole number", 1, "not_found");
+  return toDetail(await reader("GET", `/v1/inbox/${id}`, `feedback show ${id}`));
 }
 
 /** Takes, releases or resolves (with an optional note) one item. The server decides: a taken item answers 409 "taken by <name>". */
