@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { handleLifecycle } from "../src/commands/hook.lifecycle.ts";
 import { REMINDERS_BLOCK_MAX_CHARS, remindersBlock } from "../src/commands/hook.reminders.ts";
-import { pendingContext } from "../src/commands/hook.context.ts";
+import { pendingContext, VOICE_FIRST_LINE, voiceFirstLine } from "../src/commands/hook.context.ts";
+import { appDir } from "../src/app.paths.ts";
+import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
+import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
 import { configEvents } from "../src/config/config.events.ts";
 import type { Config } from "../src/config/config.store.ts";
@@ -71,6 +74,34 @@ describe("pending events as context", () => {
     pendingContext(manager(cwd), process.env, {});
     await appendEvent("grant.added", "/some/other/project", "coder push");
     expect(pendingContext(manager(cwd), process.env, {})).toBe("");
+  });
+});
+
+describe("voice replies first line", () => {
+  const MID = "mgr-voice-1";
+  const env = { CLAUDE_MANAGER_HOST_SESSION: MID };
+  const setReplies = (web: Record<string, unknown>) => {
+    mkdirSync(join(appDir(), "voice"), { recursive: true });
+    writeFileSync(join(appDir(), "voice", "replies.json"), JSON.stringify({ version: 1, web }));
+  };
+
+  test("the owner's own turn gets the line only while voice replies are on for that manager", () => {
+    const owner = { prompt: "cek status build ya" };
+    expect(voiceFirstLine(owner, env)).toBe(""); // no replies file yet
+    setReplies({ [MID]: { on: true, at: Date.now(), by: "owner" } });
+    expect(voiceFirstLine(owner, env)).toBe(VOICE_FIRST_LINE);
+    expect(voiceFirstLine(owner, { CLAUDE_MANAGER_HOST_SESSION: "mgr-other" })).toBe(""); // another manager's mode
+    expect(voiceFirstLine(owner, {})).toBe(""); // not a host child
+    setReplies({});
+    expect(voiceFirstLine(owner, env)).toBe(""); // switched off
+  });
+
+  test("non-owner turns never get it: Telegram, worker notifications, host turns", () => {
+    setReplies({ [MID]: { on: true, at: Date.now(), by: "owner" } });
+    expect(voiceFirstLine({ prompt: `${TELEGRAM_LABEL}\nhalo` }, env)).toBe("");
+    expect(voiceFirstLine({ prompt: "<task-notification>worker done</task-notification>" }, env)).toBe("");
+    expect(voiceFirstLine({ prompt: `${APP_MARK} reminder due` }, env)).toBe("");
+    expect(voiceFirstLine({}, env)).toBe("");
   });
 });
 
