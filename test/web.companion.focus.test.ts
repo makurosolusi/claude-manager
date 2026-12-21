@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  CLICK_FRESH_MS, createFocusTracker, describeFocus, FOCUS_SKIP_ATTR, focusLine, HOVER_HOLD_MS, pickFocus,
+  CLICK_FRESH_MS, createFocusTracker, describeFocus, FOCUS_SKIP_ATTR, focusLine, HELD_FOCUS_MS, holdFocus, HOVER_HOLD_MS, pickFocus, setFocusCapture, takeFocusLine,
 } from "../src/web/lib/companion.focus.ts";
 import { el, type FakeEl } from "./web.drive.fake.ts";
 
@@ -67,6 +67,33 @@ test("masking: no password, key/token field or owner-only part; a textbox is nam
   const line = JSON.stringify(pickFocus([{ el: E(copy), from: "click" }, { el: E(name), from: "hover" }], "/x"));
   expect(line).not.toContain("abcdefghijklmnop");
   expect(line).not.toContain("private value");
+});
+
+test("clicks on the companion, the composer, the mic and send buttons are not pointing", () => {
+  const ignored = [
+    el("DIV", { "data-companion": "" }).add(el("BUTTON", {}, "Close")).children[0]!,
+    el("TEXTAREA", { id: "workspace-composer", "aria-label": "Message" }),
+    el("DIV", { class: "group/composer flex" }).add(el("BUTTON", { "aria-label": "Add files" })).children[0]!,
+    el("BUTTON", { "aria-label": "Talk" }), el("BUTTON", { "aria-label": "Conversation" }), el("BUTTON", { "aria-label": "Send message" }),
+  ];
+  const { tr } = setup();
+  for (const e of ignored) tr.click(E(e));
+  expect(tr.candidates(null)).toEqual([]);
+  tr.click(E(el("BUTTON", {}, "Talk"))); // a page button whose text says Talk still counts: only the mic's label is skipped
+  expect(tr.candidates(null)).toHaveLength(1);
+});
+
+test("a turn keeps what was pointed at when speech started; a stale hold is captured again; the hold is used once", () => {
+  let now = "first";
+  setFocusCapture(() => now);
+  holdFocus(1_000);
+  now = "later";
+  expect(takeFocusLine(1_000 + HELD_FOCUS_MS)).toBe("first");
+  expect(takeFocusLine(1_000 + HELD_FOCUS_MS)).toBe("later"); // no hold left: captured at send
+  holdFocus(1_000);
+  expect(takeFocusLine(1_001 + HELD_FOCUS_MS)).toBe("later");
+  setFocusCapture(null);
+  expect(takeFocusLine()).toBeUndefined(); // no browser page here: nothing to say
 });
 
 test("focusLine is one short line for the message", () => {

@@ -11,8 +11,17 @@ import { readSelection } from "./selection.use.ts";
 
 export const CLICK_FRESH_MS = 20_000;
 export const HOVER_HOLD_MS = 300;
-/** Marks controls whose clicks are not pointing (the mic, the composer, the companion): their clicks and hovers are ignored. */
+/** Marks controls whose clicks are not pointing: their clicks and hovers are ignored. */
 export const FOCUS_SKIP_ATTR = "data-focus-skip";
+/** The companion's own parts (conversation.app.ts COMPANION_ATTR; not imported: that module imports this one). */
+const COMPANION_ATTR = "data-companion";
+/** The chat composer's textarea id (workspace.composer.tsx COMPOSER_ID) and its box's class. */
+const COMPOSER_ID = "workspace-composer";
+const COMPOSER_CLASS = "group/composer";
+/** Names of the mic and conversation buttons (mic.button.tsx, conversation.button.tsx) and the composer's send buttons. */
+const TALK_LABELS = new Set(["Talk", "Stop and write it down", "Conversation", "End conversation", "Send", "Send message"]);
+/** A held capture (from speech start) is used by the send that follows within this time, else captured again. */
+export const HELD_FOCUS_MS = 60_000;
 
 export type FocusFrom = "selection" | "click" | "hover";
 /** What the owner points at, as the manager reads it. */
@@ -29,8 +38,13 @@ const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** Whether el sits in a part the owner keeps to himself, or in a control marked as not pointing. */
 const skipped = (el: El): boolean => chainOf(el).some((n) => n.drive === "owner") || hasSkip(el);
+/** Inside a control for talking to the manager: marked to skip, the companion, the composer, or a mic or send button. */
 function hasSkip(el: El): boolean {
-  for (let p: El | null = el; p; p = p.parentElement) if (p.getAttribute(FOCUS_SKIP_ATTR) !== null) return true;
+  for (let p: El | null = el; p; p = p.parentElement) {
+    if (p.getAttribute(FOCUS_SKIP_ATTR) !== null || p.getAttribute(COMPANION_ATTR) !== null || p.getAttribute("id") === COMPOSER_ID) return true;
+    if ((p.getAttribute("class") ?? "").split(/\s+/).includes(COMPOSER_CLASS)) return true;
+    if (p.tagName === "BUTTON" && TALK_LABELS.has(p.getAttribute("aria-label") ?? "")) return true;
+  }
   return false;
 }
 
@@ -106,8 +120,9 @@ function selectionNow(): { el: El; text: string } | null {
   return el && text ? { el, text } : null;
 }
 
-/** What the owner points at now (call it when he starts speaking or sends a message), or null. */
+/** What the owner points at now (call it when he starts speaking or sends a message), or null; null outside a browser page. */
 export function captureFocus(): FocusContext | null {
+  if (typeof document === "undefined" || typeof location === "undefined" || typeof getSelection !== "function") return null;
   return pickFocus(tracker.candidates(selectionNow()), routeNow(), document);
 }
 
@@ -115,6 +130,27 @@ export function captureFocus(): FocusContext | null {
 export function captureFocusLine(): string | undefined {
   const c = captureFocus();
   return c ? focusLine(c) : undefined;
+}
+
+let held: { line: string | undefined; at: number } | null = null;
+let capture: () => string | undefined = captureFocusLine;
+
+/** Test seam: what hold and take capture (null: the page's real focus). */
+export function setFocusCapture(fn: (() => string | undefined) | null): void {
+  capture = fn ?? captureFocusLine;
+  held = null;
+}
+
+/** Keeps what he points at as he starts speaking, for the send at the end of the turn (he may look elsewhere while talking). */
+export function holdFocus(now = Date.now()): void {
+  held = { line: capture(), at: now };
+}
+
+/** The line for the message being sent: the one held at speech start (if fresh), else captured now. Clears the hold. */
+export function takeFocusLine(now = Date.now()): string | undefined {
+  const h = held;
+  held = null;
+  return h && now - h.at <= HELD_FOCUS_MS ? h.line : capture();
 }
 
 /** Point mode updates (Alt held) for the reticle; returns the unsubscribe. */

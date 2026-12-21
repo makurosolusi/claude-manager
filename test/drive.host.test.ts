@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   DRIVE_HOST_TIMEOUT_MS, DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_PLAN_CONFIRM_MS, DRIVE_PLAN_MAX, DRIVE_TAB_TIMEOUT_MS, DRIVE_TYPE_MAX,
-  driveHostWaitMs, driveTabWaitMs, type DriveEvent, type DriveResult, type DriveStep,
+  driveHostWaitMs, driveTabWaitMs, type DriveArgs, type DriveEvent, type DriveResult, type DriveStep,
 } from "../src/host/drive.types.ts";
+import { callTimeoutMs, HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS } from "../src/host/host.client.ts";
 import { driveArgs, type DriveAuditLine } from "../src/host/host.drive.ts";
 import { GLOBAL_FEED, Subscribers } from "../src/host/host.dispatch.ts";
 import { showVerbs } from "../src/host/host.show.ts";
@@ -195,5 +196,13 @@ describe("type, plan and precise point on the host (T-857)", () => {
     expect(driveHostWaitMs({ op: "look" })).toBe(DRIVE_HOST_TIMEOUT_MS);
     expect(driveHostWaitMs({ op: "plan", steps: [{ op: "look" }, { op: "go" }] })).toBe(2 * DRIVE_TAB_TIMEOUT_MS + DRIVE_HOST_TIMEOUT_MS - DRIVE_TAB_TIMEOUT_MS);
     expect(driveTabWaitMs({ op: "plan", steps: [{ op: "click" }] })).toBe(DRIVE_TAB_TIMEOUT_MS + DRIVE_PLAN_CONFIRM_MS);
+  });
+
+  test("a host client (CLI, MCP) waits ui.drive as long as the host does; other verbs keep their own wait", () => {
+    const plan = { op: "plan", steps: [{ op: "type", target: "textbox:T", value: "x" }] } as DriveArgs;
+    expect(callTimeoutMs({ verb: "ui.drive", args: plan })).toBe(driveHostWaitMs(plan));
+    expect(callTimeoutMs({ verb: "ui.drive", args: { op: "look" } })).toBe(DRIVE_HOST_TIMEOUT_MS);
+    expect(callTimeoutMs({ verb: "stop", args: { managerId: "x" } } as HostCall)).toBe(HOST_VERB_TIMEOUT_MS.stop!);
+    expect(callTimeoutMs({ verb: "ping", args: {} } as HostCall)).toBe(HOST_CALL_TIMEOUT_MS);
   });
 });

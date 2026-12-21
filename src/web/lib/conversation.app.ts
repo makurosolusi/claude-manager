@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { holdFocus, takeFocusLine } from "@/lib/companion.focus.ts";
 import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
@@ -77,7 +78,7 @@ function workingOf(id: string): boolean {
 function sendTo(id: string, text: string): void | Promise<boolean> {
   const link = links.get(id);
   if (link) return link.send(text);
-  return sendWorkspaceMessage(id, text, undefined, false, false, undefined, true).then(() => true);
+  return sendWorkspaceMessage(id, text, undefined, false, false, undefined, true, takeFocusLine()).then(() => true);
 }
 
 /** A plain Enter while the pause counts down sends the turn at once. */
@@ -124,6 +125,8 @@ export function startConversation(managerId: string | null = targetOf()): void {
   const c = createConversation({ managerId: id, send: (t) => sendTo(id, t), working: () => workingOf(id),
     onState: (s) => {
       if (conv !== c) return;
+      // A new turn starts: keep what the owner points at now for its send (the chat's send or sendTo takes it).
+      if (s === "hearing" && snap.state === "listening") holdFocus();
       set({ state: s, ...(s === "off" ? { hearing: false, live: "", pause: null } : {}) });
       if (s === "off") unlisten?.();
       else { rememberOn(id); listen(id); }

@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
-import { DRIVE_PLAN_MAX, driveHostWaitMs, type DriveArgs, type DriveResult, type DriveSnapshot } from "../host/drive.types.ts";
+import { DRIVE_PLAN_MAX, type DriveArgs, type DriveResult, type DriveSnapshot } from "../host/drive.types.ts";
 import { hostCall } from "../host/host.client.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import type { HostCall } from "../host/host.types.ts";
@@ -85,8 +85,7 @@ export async function runDrive(args: string[], d: DriveCmdDeps = {}): Promise<nu
   if (values.row !== undefined || values.col !== undefined) req.cell = { row: values.row, col: values.col };
   const managerId = (d.env ?? process.env)[HOST_SESSION_ENV];
   if (managerId) req.managerId = managerId;
-  const call = d.call ?? ((r: HostCall) => hostCall(r, { timeoutMs: driveHostWaitMs(req as unknown as DriveArgs) }));
-  const res = (await call({ verb: "ui.drive", args: req as unknown as DriveArgs })) as DriveResult;
+  const res = (await (d.call ?? hostCall)({ verb: "ui.drive", args: req as unknown as DriveArgs })) as DriveResult;
   const out = d.out ?? ((t: string) => void process.stdout.write(t));
   if (values.json) out(`${JSON.stringify(res, null, 2)}\n`);
   else {
