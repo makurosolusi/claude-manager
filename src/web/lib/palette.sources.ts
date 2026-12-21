@@ -8,7 +8,7 @@ import { managerPersona, personaFor } from "./bot.persona.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { listManagers } from "./managers.client.ts";
 import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
-import { settingItems } from "./palette.settings.ts";
+import { bestIn, settingItems } from "./palette.settings.ts";
 import { NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
@@ -90,9 +90,16 @@ const divisionItems = (team: PaletteTeam | undefined): PaletteItem[] =>
 const sessionItems = (ss: SessionRow[]): PaletteItem[] =>
   ss.map((s) => ({ id: `s:${s.id}`, group: "Sessions" as const, label: s.title ?? s.id.slice(0, 8), hint: s.project_cwd ? base(s.project_cwd) : undefined, href: `#/sessions/${encodeURIComponent(s.id)}` }));
 
-/** A keyword hit ranks just below the same hit on the label; -1 = no hit. */
-const keywordScore = (q: string, words: string | undefined): number => {
-  const s = words ? fuzzyScore(q, words) : -1;
+/**
+ * A keyword hit ranks just below the same hit on the label; -1 = no hit. Matched word by word, like Settings (bestIn): every typed
+ * word starting a keyword word, or one typed word fuzzy inside one keyword word. Letters never scatter across words, so the Inbox
+ * tabs "Messages … Contacts" are no hit for "mic".
+ */
+export const keywordScore = (q: string, words: string | undefined): number => {
+  if (!words) return -1;
+  const list = wordsOf(words);
+  const flat = q.replace(/\s+/g, "");
+  const s = /\s/.test(q.trim()) ? (wordHit(q, list) === 2 ? 3 * flat.length : -1) : bestIn(flat, list);
   return s < 0 ? -1 : Math.max(0, s - 1);
 };
 /** Label or keyword hit; failing both and with `typos`, a typo of a label or keyword word (see wordHit) scores 0. */
