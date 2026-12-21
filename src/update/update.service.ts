@@ -80,16 +80,17 @@ async function get(url: string): Promise<Response> {
 }
 
 /** The latest published release: tag (e.g. "v0.2.0"), notes (body) and asset sizes by name. */
-export interface LatestRelease { tag: string; body: string; sizes: Record<string, number> }
+export interface LatestRelease { tag: string; body: string; sizes: Record<string, number>; /** GitHub's `published_at` in ms; absent when the API gave none. */ publishedAt?: number }
 
 /** Reads the latest published release from the GitHub API. */
 export async function fetchLatestRelease(src: ReleaseSource = defaultSource()): Promise<LatestRelease> {
   const url = `${src.api}/repos/${src.repo}/releases/latest`;
-  const body = (await (await get(url)).json()) as { tag_name?: unknown; body?: unknown; assets?: unknown };
+  const body = (await (await get(url)).json()) as { tag_name?: unknown; body?: unknown; assets?: unknown; published_at?: unknown };
   if (typeof body.tag_name !== "string") throw new CliError(`GET ${url}: response has no tag_name`);
   const sizes: Record<string, number> = {};
   for (const a of Array.isArray(body.assets) ? body.assets : []) if (typeof a?.name === "string" && typeof a?.size === "number") sizes[a.name] = a.size;
-  return { tag: body.tag_name, body: typeof body.body === "string" ? body.body : "", sizes };
+  const published = typeof body.published_at === "string" ? Date.parse(body.published_at) : NaN;
+  return { tag: body.tag_name, body: typeof body.body === "string" ? body.body : "", sizes, ...(Number.isFinite(published) ? { publishedAt: published } : {}) };
 }
 
 /** Tag name (e.g. "v0.2.0") of the latest published release. */

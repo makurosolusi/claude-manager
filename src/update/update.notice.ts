@@ -1,0 +1,64 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { type AutoMarker, readMarker, WAIT_NOTICE_MS, writeMarker } from "./update.auto.ts";
+import type { UpdateRunState } from "./update.progress.ts";
+
+// The owner's plain-language notice about an automatic update: one dashboard notice and one Telegram alert per outcome.
+// Called from a host timer (host.timers.ts); a failed read or write is logged and tried again next time.
+
+export interface NoticeDeps {
+  readRun: () => UpdateRunState | null;
+  readMarker: () => AutoMarker;
+  writeMarker: (m: AutoMarker) => void;
+  notice: (code: string, text: string) => void;
+  ownerAlert: (title: string, body: string) => unknown;
+  log: (line: string) => void;
+  now: () => number;
+}
+
+const TITLE = "claude-manager";
+
+/** update-run.json as update.run.ts writes it (same path; not imported from there: that module pulls in the dashboard server, which the host must not load). */
+export function readUpdateRun(path: string = join(appDir(), "run", "update-run.json")): UpdateRunState | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as UpdateRunState;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`reading the update state ${path} failed: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** The owner's words for a finished run, or null while it is still going or is not an automatic run. */
+export function runText(run: UpdateRunState, version: string): { text: string; failed: boolean } | null {
+  const to = run.to ?? version;
+  if (run.phase === "done") return { text: `claude-manager diperbarui ke v${to} (dari v${run.from}). Chat tetap berjalan.`, failed: false };
+  if (run.phase === "rolled-back") return { text: `Pembaruan ke v${to} gagal, kembali ke v${run.from}. Dicoba lagi di versi berikutnya.`, failed: true };
+  if (run.phase === "failed") return { text: `Pembaruan ke v${to} gagal; tidak ada yang berubah.`, failed: true };
+  return null;
+}
+
+/** Sends what is due (the end of an automatic run, a release waiting more than 72 h) and records it in the marker. */
+export function updateNoticeTick(d: NoticeDeps): void {
+  try {
+    const marker = d.readMarker();
+    const run = d.readRun();
+    if (marker.pid > 0 && !marker.announced && run && run.pid === marker.pid) {
+      const out = runText(run, marker.version);
+      if (out) {
+        d.notice(`update:${marker.version}`, out.text);
+        d.ownerAlert(TITLE, out.text);
+        d.writeMarker({ ...marker, announced: true, ...(out.failed ? { failed: [...(marker.failed ?? []), marker.version] } : {}) });
+        return;
+      }
+    }
+    if (marker.waitingSince !== undefined && !marker.waitNotified && marker.waitingVersion && d.now() - marker.waitingSince > WAIT_NOTICE_MS) {
+      const text = `v${marker.waitingVersion} siap dipasang; menunggu terminal di dashboard ditutup.`;
+      d.notice(`update:wait:${marker.waitingVersion}`, text);
+      d.ownerAlert(TITLE, text);
+      d.writeMarker({ ...marker, waitNotified: true });
+    }
+  } catch (err) {
+    d.log(`update notice failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}

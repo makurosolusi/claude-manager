@@ -106,6 +106,7 @@ export const ENTRIES: readonly SettingEntry[] = [
 
   { id: "service", section: "system", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
   { id: "devices", section: "system", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: PHONE_UI_ENABLED ? ["phone", "pair", "revoke"] : [], store: "devices", scope: "machine", gate: "write", advanced: true },
+  cfg("system", "autoUpdate", "Update automatically", "Install new releases by itself once they are a day old and nothing is running; you get a notice when it is done.", ["update", "upgrade", "release", "version"]),
   cfg("system", "dashboardHost", "Dashboard address", `Address the dashboard binds; 0.0.0.0 reaches every interface.`, ["host", "bind", "network", "access"], ADV),
   cfg("system", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port", "access"], ADV),
   cfg("system", "allowedHosts", "Allowed host names", "Extra Host names the dashboard answers to, such as a proxy's name.", ["proxy", "host", "access"], ADV),
