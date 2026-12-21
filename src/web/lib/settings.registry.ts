@@ -83,11 +83,14 @@ export const ENTRIES: readonly SettingEntry[] = [
 
   { id: "voice", section: "voice", label: "Spoken updates", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken", "manager voice"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent", "voice.baseUrl", "voice.model", "voice.voice", "voice.lang"], group: "Spoken updates",
     spots: [
-      { id: "voice-status", label: "Voice status", keywords: ["status", "ready", "working", "health"] },
-      { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
-      { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
       { id: "voice-server", label: "Speech server address / model / language", keywords: ["address", "url", "model", "language", "tts"] },
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
+    ] },
+  // The status hero at the top of Voice (voice.status.tsx); its buttons are filed under it, not under Spoken updates.
+  { id: "voice-status", section: "voice", label: "Voice status", help: "Whether voice works now: who hears you, who speaks, this month's cost; test it all or try the mic.", keywords: ["status", "ready", "working", "health"], store: "dashboard", scope: "machine", gate: "local",
+    spots: [
+      { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
+      { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
     ] },
   { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto"], group: "Speech providers",
     spots: [

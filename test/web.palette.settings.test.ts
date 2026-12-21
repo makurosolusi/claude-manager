@@ -26,6 +26,8 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   for (const q of ["Test everything", "Try the mic", "Voice status", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
   expect(settingItems("test everything")[0]?.href).toBe("#/settings/voice?focus=voice-test");
   expect(settingItems("try the mic")[0]?.href).toBe("#/settings/voice?focus=voice-try-mic");
+  for (const q of ["test everything", "try the mic"]) expect(settingItems(q)[0]?.hint).toBe("Settings › Voice › Voice status");
+  expect(settingItems("Voice status")[0]?.href).toBe("#/settings/voice?focus=voice-status");
   expect(settingItems("automatic order")[0]?.href).toBe("#/settings/voice?focus=speech-auto");
   expect(settingItems("Speech providers")[0]).toMatchObject({ label: "Speech providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
   expect(settingItems("groq key")[0]?.href).toBe("#/settings/voice?focus=speech-groq");
@@ -101,12 +103,14 @@ test("every Spoken updates spot in the registry has a data-spot on its card (the
     now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {},
   }));
   const spots = ENTRIES.find((e) => e.id === "voice")?.spots ?? [];
-  const onStatusCard = ["voice-status", "voice-test", "voice-try-mic"]; // VoiceStatus (voice.status.tsx) carries these
-  expect(spots.map((s) => s.id)).toEqual([...onStatusCard, "voice-server", "voice-present"]);
+  expect(spots.map((s) => s.id)).toEqual(["voice-server", "voice-present"]);
   for (const s of spots) {
-    if (!onStatusCard.includes(s.id)) expect(html).toContain(`data-spot="${s.id}"`);
+    expect(html).toContain(`data-spot="${s.id}"`);
     expect(focusSection(s.id)).toBe("voice");
   }
+  // VoiceStatus (voice.status.tsx) carries the status entry and its spots.
+  expect(ENTRIES.find((e) => e.id === "voice-status")?.spots?.map((s) => s.id)).toEqual(["voice-test", "voice-try-mic"]);
+  for (const id of ["voice-status", "voice-test", "voice-try-mic"]) expect(focusSection(id)).toBe("voice");
   for (const id of ["voice-enabled", "voice-browser"]) expect(html).toContain(`data-spot="${id}"`); // old links still land
   expect(html).not.toContain('data-spot="voice-key"'); // the one voice-key spot is the Speech providers server row
   expect(settingItems("Speech server key").filter((i) => i.label === "Speech server key")).toHaveLength(1);

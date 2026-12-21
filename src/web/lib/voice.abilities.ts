@@ -82,31 +82,54 @@ export interface Ability {
   /** A second line (no recorder in this browser, or what Spoken updates would do now). */
   note?: string;
 }
-export interface AbilityContext { telegramOn: boolean; /** Chats with spoken replies on; null when unknown. */ repliesOn: number | null; canRecord: boolean; /** summaryLine of Spoken updates. */ updatesLine?: string }
+export interface AbilityContext {
+  telegramOn: boolean;
+  /** Telegram has a working bot and a paired owner; undefined when unknown (host down or not read yet). */ telegramSetUp?: boolean;
+  /** Chats with spoken replies on; null when unknown. */ repliesOn: number | null; canRecord: boolean;
+  /** summaryLine of Spoken updates. */ updatesLine?: string;
+}
 
 const READY = { tone: "success", text: "Ready" } as const;
 const NEEDS_LISTEN = { tone: "warning", text: "Needs a voice-to-text key" } as const;
 const NEEDS_SPEAK = { tone: "warning", text: "Needs a key that speaks" } as const;
 const ADD_FREE: AbilityFix = { label: "Add a free key", spot: LISTEN_KEY_SPOT };
-const ADD_SPEAK: AbilityFix = { label: "Add a key", spot: SPEAK_KEY_SPOT };
+const ADD_SPEAK: AbilityFix = { label: "Add a key that speaks", spot: SPEAK_KEY_SPOT };
+const SET_UP_TELEGRAM: AbilityFix = { label: "Set up Telegram", href: TELEGRAM_HREF };
 
-/** What voice can do, each with its state and the one fix that makes it work. */
+/** The provider whose key field the hero holds while no key works: Groq, free. */
+export const HERO_KEY: SpeechProviderId = "groq";
+/** No key works yet: the hero holds the free Groq key field, the page's one call to action. */
+export const heroHoldsKey = (view: SpeechView): boolean => !view.listenReady && !view.speakReady;
+
+/** What voice can do, each with its state. A row's own fix is only a jump to another page (Telegram); the key fixes the
+ * rows share are given once by keyFixes, so the page never repeats an "Add a key" button. */
 export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: AbilityContext): Ability[] {
   const l = view.listenReady;
   const s = view.speakReady;
   const n = c.repliesOn ?? 0;
   return [
-    { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: l ? READY : NEEDS_LISTEN, ...(l ? {} : { fix: ADD_FREE }),
+    { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: l ? READY : NEEDS_LISTEN,
       ...(c.canRecord ? {} : { note: "This browser can't record audio here." }) },
-    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.",
-      ...(!l ? { badge: NEEDS_LISTEN, fix: ADD_FREE } : !s ? { badge: NEEDS_SPEAK, fix: ADD_SPEAK } : { badge: READY }) },
+    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.", badge: !l ? NEEDS_LISTEN : !s ? NEEDS_SPEAK : READY },
     { id: "replies", title: "Spoken replies", hint: "Managers answer out loud in a chat.",
-      ...(!s ? { badge: NEEDS_SPEAK, fix: ADD_SPEAK } : { badge: n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" } }) },
-    { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: voice ? null : { tone: "info", text: "Checking…" },
-      ...(!s ? { fix: ADD_SPEAK } : {}), ...(c.updatesLine ? { note: c.updatesLine } : {}) },
+      badge: !s ? NEEDS_SPEAK : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" } },
+    // Without a key that speaks, that is the reason it stays quiet; the service line would hide it.
+    { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: !s ? NEEDS_SPEAK : voice ? null : { tone: "info", text: "Checking…" },
+      ...(s && c.updatesLine ? { note: c.updatesLine } : {}) },
     { id: "telegram", title: "Telegram voice notes", hint: "Send a voice note; it's read as text.",
-      ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: { label: "Set up Telegram", href: TELEGRAM_HREF } } : !l ? { badge: NEEDS_LISTEN, fix: ADD_FREE } : { badge: READY }) },
+      ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: SET_UP_TELEGRAM }
+        : c.telegramSetUp === false ? { badge: { tone: "neutral", text: "Telegram isn't set up" }, fix: SET_UP_TELEGRAM, note: "Connect a bot in Settings › Notifications › Telegram first." }
+        : { badge: l ? READY : NEEDS_LISTEN }) },
   ];
+}
+
+/** The line and the shared key fixes under "What voice can do", each fix once. No key works yet: only a line pointing at
+ * the hero's key field. Everything ready: null. */
+export function keyFixes(view: SpeechView): { text: string; fixes: AbilityFix[] } | null {
+  if (heroHoldsKey(view)) return { text: "Paste the free Groq key above to start; each row says what it still needs.", fixes: [] };
+  if (!view.listenReady) return { text: "Hearing you needs a voice-to-text key; Groq's is free.", fixes: [ADD_FREE] };
+  if (!view.speakReady) return { text: "Talking back needs a key that speaks, such as OpenRouter.", fixes: [ADD_SPEAK] };
+  return null;
 }
 
 /** One line of the results checklist. */
@@ -141,7 +164,9 @@ const playHere = async (): Promise<VoiceTestResult> => {
 };
 export const CHECK_DEPS: CheckDeps = { check: checkSpeech, speak: playHere, reload: () => getSpeech() };
 
-/** Test everything: the key checks, then (speaking ready and the host running) a spoken test sentence, then the mic hint.
+const NO_KEYS = "No keys yet: paste a free Groq key above.";
+/** Test everything: the key checks, then (speaking ready and the host running) a spoken test sentence, then the next step
+ * (no key saved: add one; hearing works: try the mic).
  * `onLines` gets the list as it grows. Returns the lines and the view read after the test (null when not re-read). */
 export async function runChecks(view: SpeechView, hostRunning: boolean, deps: CheckDeps = CHECK_DEPS, onLines: (l: CheckLine[]) => void = () => {}): Promise<{ lines: CheckLine[]; view: SpeechView | null }> {
   const lines: CheckLine[] = [];
@@ -165,7 +190,8 @@ export async function runChecks(view: SpeechView, hostRunning: boolean, deps: Ch
       add({ tone: "bad", text: `Couldn't speak: ${speechError(e)}` });
     }
   }
-  add({ tone: "info", text: "Now try the mic" });
+  if (!view.providers.some((p) => p.keySaved)) add({ tone: "info", text: NO_KEYS });
+  else if (view.listenReady) add({ tone: "info", text: "Now try the mic" });
   return { lines, view: after };
 }
 

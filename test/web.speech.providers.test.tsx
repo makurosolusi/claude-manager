@@ -129,8 +129,10 @@ describe("Automatic | My order", () => {
     const html = render(mine());
     expect(html).toContain("Your order. The next one still takes over when one fails.");
     expect(html).toContain('aria-label="Move OpenRouter up for listening"');
-    expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Move Groq up for listening"/);
-    expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Move OpenRouter down for speaking"/);
+    // An arrow at the end is aria-disabled (it keeps focus after a move), not natively disabled.
+    for (const label of ["Move Groq up for listening", "Move OpenRouter down for speaking"]) {
+      expect(html).toMatch(new RegExp(`<button(?=[^>]*aria-disabled="true")(?![^>]* disabled="")[^>]*aria-label="${label}"`));
+    }
     expect(html).toMatch(/<button(?![^>]*disabled="")(?=[^>]*class="[^"]*size-11)[^>]*aria-label="Move OpenRouter up for listening"/);
     expect(moved(["groq", "openrouter"], "openrouter", -1)).toEqual(["openrouter", "groq"]);
     expect(moved(["groq", "openrouter"], "groq", 1)).toEqual(["openrouter", "groq"]);

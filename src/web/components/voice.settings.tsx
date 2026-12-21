@@ -1,14 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
-import { SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { BLOCKED_TEXT, browserVoiceOn, playClipHere, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
+import { BLOCKED_TEXT } from "@/lib/voice.browser.ts";
 import {
-  AUTO_MODEL, canSpeak, PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, statusLines, summaryLine, useVoice, voiceLabel, WHERE_LABELS,
-  type VoiceSettings as Settings, type VoiceTestResult, type VoiceView, type VoiceWhere,
+  AUTO_MODEL, canSpeak, statusLines, summaryLine, voiceLabel, WHERE_LABELS, type VoiceSettings as Settings, type VoiceView, type VoiceWhere,
 } from "@/lib/voice.client.ts";
 
 // Settings › Voice › Spoken updates: the switch and what it would do now, the voice, Where and Away after; the rare
@@ -150,45 +148,5 @@ export function VoiceRows({ view, now, disabled, message, browser, onSet, onPrev
         <TextRow label="Language" hint="Empty follows the language managers write to you in." value={s.lang ?? ""} placeholder="Same as managers" disabled={disabled} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} />
       </Fold>
     </>
-  );
-}
-
-/** The "Spoken updates" group with its own data; read-only when the dashboard cannot write. VoicePage replaces it (T-770 Group B). */
-export function VoiceSettings({ write }: { write: boolean }) {
-  const [tick, setTick] = useState(0);
-  const { data, error } = useVoice(tick);
-  const [local, setLocal] = useState<Settings | null>(null);
-  const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const view = data && { ...data, settings: local ?? data.settings };
-  const [, redraw] = useState(0);
-  useEffect(() => { // the switch and a blocked sound change outside React state
-    const again = () => redraw((n) => n + 1);
-    window.addEventListener(PREF_EVENT, again);
-    return () => window.removeEventListener(PREF_EVENT, again);
-  }, []);
-  const browser = { on: browserVoiceOn(), blocked: soundBlocked(), set: setBrowserVoice };
-  const onSet = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    putVoiceSetting(key, value).then((r) => { setLocal(r.settings); setMessage(null); setTick((t) => t + 1); }, (e: unknown) => setMessage({ tone: "bad", text: e instanceof Error ? e.message : String(e) }));
-  };
-  const [previewing, setPreviewing] = useState<string | null>(null);
-  const lastPreview = useRef(0);
-  /** A clip id in the answer plays here; else the host already played it. */
-  const played = (r: VoiceTestResult, ok: string) => {
-    if (r.ok && r.id) playClipHere(r.id);
-    setMessage(r.ok ? { tone: "ok", text: ok } : { tone: "bad", text: problemWords(r.kind, r.error ?? "The preview did not play") });
-  };
-  const onPreview = (voice: string) => {
-    if (Date.now() - lastPreview.current < PREVIEW_GAP_MS) return;
-    lastPreview.current = Date.now();
-    setPreviewing(voice); setMessage(null);
-    previewVoice(voice).then((r) => played(r, `Playing ${voiceLabel(voice)}.`), (e: unknown) => setMessage({ tone: "bad", text: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setPreviewing(null));
-  };
-  return (
-    <SettingGroup title="Spoken updates">
-      {view ? <VoiceRows view={view} now={Date.now()} disabled={!write} message={message} browser={browser} onSet={onSet} onPreview={onPreview} previewing={previewing} />
-        : error ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load Spoken updates. {error.message}</p>
-        : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
-    </SettingGroup>
   );
 }

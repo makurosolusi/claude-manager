@@ -6,7 +6,8 @@ import { VoiceRows } from "@/components/voice.settings.tsx";
 import { VoiceStatus } from "@/components/voice.status.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { putSpeechAuto, putSpeechOrder, resetListenCheck, speechError, useSpeech, type SpeechView } from "@/lib/speech.client.ts";
-import { abilitiesOf, checkSpeech, claimAutoCheck, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
+import { useTelegram } from "@/lib/telegram.client.ts";
+import { abilitiesOf, checkSpeech, claimAutoCheck, keyFixes, runChecks, type CheckLine } from "@/lib/voice.abilities.ts";
 import { browserVoiceOn, playClipHere, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
 import {
   PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, summaryLine, useVoice, voiceLabel,
@@ -69,6 +70,8 @@ export function VoicePage({ write, config, Anchor }: {
   const view = localSpeech ?? speech.data;
   const voiceView = voice.data && { ...voice.data, settings: localVoice ?? voice.data.settings };
   const telegramOn = config.view?.settings.find((r) => r.key === "telegram.enabled")?.value === true;
+  const tgStatus = useTelegram(0).data?.status; // `telegram.enabled` is on by default, even before a bot exists
+  const telegramSetUp = tgStatus ? tgStatus.tokenState === "ok" && !!tgStatus.owner : undefined;
   const now = Date.now();
 
   const fresh = () => { resetListenCheck(); setLocalSpeech(null); reload(); };
@@ -103,7 +106,7 @@ export function VoicePage({ write, config, Anchor }: {
     ).finally(() => setChecking(false));
   }, [write, keyed]); // eslint-disable-line react-hooks/exhaustive-deps -- once the keys are known
 
-  const abilities = view ? abilitiesOf(view, voiceView, { telegramOn, repliesOn, canRecord: canRecord(), updatesLine: voiceView ? summaryLine(voiceView, browser.on).text : undefined }) : null;
+  const abilities = view ? abilitiesOf(view, voiceView, { telegramOn, telegramSetUp, repliesOn, canRecord: canRecord(), updatesLine: voiceView ? summaryLine(voiceView, browser.on).text : undefined }) : null;
   const failed = (what: string, e: Error) => <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load {what}. {e.message}</p>;
   const loading = <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   return (
@@ -113,7 +116,7 @@ export function VoicePage({ write, config, Anchor }: {
         {!view && speech.error && <p role="alert" className="mt-2 px-1 text-sm text-tone-danger-fg">Couldn't load voice. {speech.error.message}</p>}
       </Anchor>
       <Anchor id="voice-abilities">
-        {abilities && <AbilityRows abilities={abilities} disabled={!write} updates={voiceView ? { on: voiceView.settings.enabled, onToggle: () => onSet("enabled", !voiceView.settings.enabled) } : null} />}
+        {abilities && view && <AbilityRows abilities={abilities} disabled={!write} shared={keyFixes(view)} updates={voiceView ? { on: voiceView.settings.enabled, onToggle: () => onSet("enabled", !voiceView.settings.enabled) } : null} />}
       </Anchor>
       <Anchor id="speech-providers">
         <SettingGroup title="Speech providers">

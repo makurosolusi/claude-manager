@@ -5,7 +5,7 @@ import { AbilityRows } from "../src/web/components/voice.abilities.tsx";
 import { VoicePage } from "../src/web/components/voice.page.tsx";
 import { CheckList, VoiceStatus } from "../src/web/components/voice.status.tsx";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
-import { abilitiesOf } from "../src/web/lib/voice.abilities.ts";
+import { abilitiesOf, keyFixes } from "../src/web/lib/voice.abilities.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
 const H: ProviderHealthView = { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } };
@@ -53,6 +53,7 @@ describe("Voice page", () => {
     expect(none).toContain("Voice needs a key first.");
     expect(none).toContain("Paste the key");
     expect(none).toContain("Get a free key");
+    for (const t of ["Test everything", "Try the mic", "Hears with"]) expect(none).not.toContain(t); // the key field is the one action
     expect(hero(view(true), false, true)).toContain("Checking…");
     const ro = hero(view(true), true);
     expect(ro).toContain("This dashboard was started read-only.");
@@ -67,13 +68,22 @@ describe("Voice page", () => {
     expect(renderToStaticMarkup(<CheckList lines={[]} />)).toBe("");
   });
 
-  test("ability rows: badges, the Spoken updates switch and fixes that are 44 px on phones", () => {
+  test("ability rows: badges, the Spoken updates switch and the Telegram link that is 44 px on phones; no key: no Add buttons", () => {
     const abilities = abilitiesOf(view(false), undefined, { telegramOn: false, repliesOn: 0, canRecord: true });
-    const html = renderToStaticMarkup(<AbilityRows abilities={abilities} disabled={false} updates={{ on: true, onToggle: noop }} />);
-    for (const t of ["What voice can do", "Mic in chat", "Conversation mode", "Spoken replies", "Spoken updates", "Telegram voice notes", "Needs a voice-to-text key", "Telegram is off"]) expect(html).toContain(t);
+    const html = renderToStaticMarkup(<AbilityRows abilities={abilities} disabled={false} updates={{ on: true, onToggle: noop }} shared={keyFixes(view(false))} />);
+    for (const t of ["What voice can do", "Mic in chat", "Conversation mode", "Spoken replies", "Spoken updates", "Telegram voice notes", "Needs a voice-to-text key", "Needs a key that speaks", "Telegram is off"]) expect(html).toContain(t);
     expect(html).toContain('href="#/settings/notifications?focus=telegram"');
     expect(html).toContain('role="switch" aria-checked="true" aria-label="Spoken updates"');
-    expect(html).toMatch(/<button[^>]*class="[^"]*max-sm:min-h-11[^"]*"[^>]*>Add a free key<\/button>/);
+    expect(html).toContain("Paste the free Groq key above to start");
+    expect(html).not.toContain("Add a");
     expect(html).toMatch(/<a href="#\/settings\/notifications\?focus=telegram" class="[^"]*max-sm:min-h-11/);
+  });
+
+  test("a missing key that speaks is offered once under the list, 44 px on phones", () => {
+    const listenOnly: SpeechView = { ...view(true), speakReady: false };
+    const abilities = abilitiesOf(listenOnly, undefined, { telegramOn: true, repliesOn: 0, canRecord: true });
+    const html = renderToStaticMarkup(<AbilityRows abilities={abilities} disabled={false} updates={null} shared={keyFixes(listenOnly)} />);
+    expect(html.match(/Add a key that speaks/g)).toHaveLength(1);
+    expect(html).toMatch(/<button[^>]*class="[^"]*max-sm:min-h-11[^"]*"[^>]*>Add a key that speaks<\/button>/);
   });
 });
