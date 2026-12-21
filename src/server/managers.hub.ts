@@ -2,12 +2,17 @@ import type { ServerWebSocket } from "bun";
 import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/host.client.ts";
 import { GLOBAL_FEED } from "../host/host.dispatch.ts";
 import type { HostEvent } from "../host/host.types.ts";
+import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
 import { maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
+
+/** Frames for every owner tab, not for the watchers of one manager. */
+type Announced = Extract<HostEvent, { type: "voice" | "show" }> | VoiceModeEvent;
+const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "voiceMode";
 
 export const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** First delay before re-subscribing after the host connection ended (host restart); doubles per failure. */
@@ -65,7 +70,7 @@ export function createFeeds(opts: FeedOptions = {}) {
   const feeds = new Map<string, Feed>();
   const voiceSeen = new Set<string>();
 
-  function send(ws: Ws, frame: ServerFrame) {
+  function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
     const shown = frame.type === "status" ? { ...frame, manager: privateRecord(frame.manager) } : frame.type === "approval" ? { ...frame, approval: privateApproval(frame.approval) }
       : frame.type === "show" ? { ...frame, label: maskPaths(frame.label) } : frame;
@@ -94,8 +99,8 @@ export function createFeeds(opts: FeedOptions = {}) {
     }, wait);
   }
 
-  /** A clip announcement or a show offer reaches every hello'd owner socket once, even if several manager feeds carry it. */
-  function announce(event: Extract<HostEvent, { type: "voice" | "show" }>) {
+  /** A clip announcement, a show offer or a voice-replies switch reaches every hello'd owner socket once, even if several manager feeds carry it. */
+  function announce(event: Announced) {
     if (voiceSeen.has(event.id)) return;
     voiceSeen.add(event.id);
     if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);
@@ -106,7 +111,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     const gen = ++feed.gen;
     const onEvent = (event: HostEvent) => {
       if (feed.gen !== gen) return;
-      if (event.type === "voice" || event.type === "show") return announce(event);
+      if (isAnnounced(event)) return announce(event);
       if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
       // Health is masked per client: another device sees Claude Code binaries by file name only.
       const frameFor = (local: boolean): ServerFrame => (event.type === "health" ? { ...event, health: withHealthLinks(event.health, local) } : event);
@@ -166,7 +171,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     };
     g.stop = o.subscribe(GLOBAL_FEED, (event) => {
       g.delay = o.minMs;
-      if (event.type === "voice" || event.type === "show") announce(event);
+      if (isAnnounced(event)) announce(event);
     }, { onError: (err) => (err instanceof HostCallError ? console.warn(`dashboard: host-wide events: ${err.message}`) : lost()), onClose: lost });
   }
 

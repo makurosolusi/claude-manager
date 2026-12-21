@@ -21,7 +21,9 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
-//   GET  /api/voice/clip/:id   -> audio/mpeg | 404                       (a spoken update the host announced; no-store)
+//   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
+//   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
+//   GET  /api/voice/clip/:id  -> audio/mpeg | 404                       (a spoken update the host announced; no-store)
 
 export const VOICE_PATH = "/api/voice";
 const SETTINGS_PATH = "/api/voice/settings";
@@ -29,6 +31,7 @@ const TEST_PATH = "/api/voice/test";
 const PREVIEW_PATH = "/api/voice/preview";
 const SEEN_PATH = "/api/voice/seen";
 const KEY_PATH = "/api/voice/key";
+const REPLIES_PATH = "/api/voice/replies";
 /** One synthesized sentence plus playback; longer than the usual host call. */
 export const VOICE_TEST_TIMEOUT_MS = 40_000;
 /** GET /api/voice/clip/:id; the id is a short token of letters, digits, _ and -. */
@@ -46,8 +49,8 @@ export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved:
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "PUT key" | "DELETE key";
-const ROUTES: Record<string, Route[]> = { [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "PUT key" | "DELETE key" | "PUT replies";
+const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"],[SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
 const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
@@ -125,6 +128,30 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     }
   }
 
+  /** The host's voice-replies state; a stopped or older host gives `state: null` so the page just hides its chip. */
+  async function repliesState(): Promise<Response> {
+    try {
+      return Response.json({ state: await verb("voice.replies") }, { headers: { "Cache-Control": "no-store" } });
+    } catch (err) {
+      if (err instanceof HostDownError) return Response.json({ state: null, hostDown: true });
+      if (unknownVerb(err)) return Response.json({ state: null, hostOld: true });
+      return hostFailure(err, `GET ${REPLIES_PATH}`);
+    }
+  }
+
+  async function setReplies(body: Record<string, unknown>): Promise<Response> {
+    const { scope, managerId, on } = body;
+    if (scope !== "web" && scope !== "telegram") return fail(STATUS.badRequest, "scope: expected web or telegram");
+    if (typeof on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");
+    if (scope === "web" && (typeof managerId !== "string" || managerId === "")) return fail(STATUS.badRequest, "managerId: send the manager for a web conversation");
+    try {
+      return Response.json({ state: await verb("voice.replies", { scope, on, by: "owner", ...(scope === "web" ? { managerId } : {}) }) });
+    } catch (err) {
+      if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
+      throw err;
+    }
+  }
+
   /** One spoken clip for the page to play: the host answers it as base64, or null once it is gone. */
   async function clip(id: string): Promise<Response> {
     try {
@@ -138,16 +165,18 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
   }
 
   return {
-    matches: (p) => trim(p) === VOICE_PATH || ROUTES[trim(p)] !== undefined || CLIP.test(trim(p)),
+    matches: (p) => trim(p) === VOICE_PATH || trim(p) === REPLIES_PATH || ROUTES[trim(p)] !== undefined || CLIP.test(trim(p)),
     isWrite: (method, p) => routeOf(method, p) !== undefined,
     async read(_db, url, req, session, port) {
       const clipId = CLIP.exec(trim(url.pathname))?.[1];
-      if (trim(url.pathname) !== VOICE_PATH && !clipId) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
+      const replies = trim(url.pathname) === REPLIES_PATH;
+      if (trim(url.pathname) !== VOICE_PATH && !clipId && !replies) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
       const denied = checkRead(req, session);
       if (denied) return denied;
       if (callerOfRequest(req!)?.agent) return fail(STATUS.conflict, "Only the owner can do this: read the Manager voice settings. Ask them.");
       if (port === undefined || !ownerPlace(req!, port)) return localOnly();
       if (clipId) return clip(clipId);
+      if (replies) return repliesState();
       const view = await currentSettings();
       const keySaved = await vault.has().catch(() => false);
       try {
@@ -170,6 +199,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (route === "PUT key") return await putKey(body);
         if (route === "DELETE key") return Response.json({ removed: await vault.remove() });
         if (route === "PUT settings") return await settings(db, body);
+        if (route === "PUT replies") return await setReplies(body);
         if (route === "POST test") return await test(body);
         if (route === "POST preview") return await preview(body);
         return await seen(body);

@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useState } from "react";
+import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import type { SocketEvent } from "./managers.socket.ts";
+import { useManagersSocket } from "./use.managers.ts";
+import { VOICE_API } from "./voice.client.ts";
+
+// "Voice replies": while on, a manager's answers to the owner are also spoken. Client of /api/voice/replies (src/server/voice.api.ts) and the
+// live `voiceMode` frames. The shapes are defined here, not imported, so the page works against an older host (the chip hides).
+
+export const REPLIES_API = `${VOICE_API}/replies`;
+/** Where a chip without a speech key sends the owner: Settings › Notifications › Manager voice, on the key field. */
+export const VOICE_KEY_HREF = "#/settings/notifications?focus=voice-key";
+export const IDLE_OFF_TEXT = "Voice replies turned off after a quiet stretch";
+export const NO_KEY_TEXT = "Voice replies need the speech key";
+const ANY = "*";
+const FORBIDDEN = 403;
+
+export interface ReplyMode { on: boolean; at: number; by: "owner" | "manager" }
+export interface RepliesState { web: Record<string, ReplyMode>; telegram: ReplyMode | null; ready: boolean; why: string | null }
+export interface VoiceModeFrame { type: "voiceMode"; id: string; managerId: string | null; scope: "web" | "telegram"; on: boolean; ready: boolean; at: number; reason?: "idle" }
+
+/** What the chip knows about one conversation; `null` for the whole thing means "hide": the host does not know voice replies. */
+export interface RepliesView { on: boolean; ready: boolean; why: string | null; /** The mode switched itself off after a quiet stretch (until the owner closes the note or it is on again). */ idle: boolean }
+
+/** The view of `managerId` from the host's state. */
+export const viewOf = (s: RepliesState, managerId: string): RepliesView => ({ on: s.web[managerId]?.on === true, ready: s.ready, why: s.why, idle: false });
+
+/** One live frame applied; frames for another conversation (or Telegram) change nothing. */
+export function applyFrame(v: RepliesView | null, ev: unknown, managerId: string): RepliesView | null {
+  const f = ev as Partial<VoiceModeFrame> | null;
+  if (!f || f.type !== "voiceMode" || f.scope !== "web" || f.managerId !== managerId || typeof f.on !== "boolean") return v;
+  return { on: f.on, ready: f.ready !== false, why: v?.why ?? null, idle: !f.on && f.reason === "idle" };
+}
+
+async function pageToken(): Promise<string | null> {
+  return (getSession() ?? (await loadSession())).token;
+}
+
+/** GET /api/voice/replies; null when the host is stopped or too old to know it. */
+export async function getReplies(signal?: AbortSignal): Promise<RepliesState | null> {
+  const once = async () => {
+    const token = await pageToken();
+    return fetch(REPLIES_API, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
+  };
+  let res = await once();
+  if (res.status === FORBIDDEN) {
+    await loadSession(); // the dashboard restarted with a new token
+    res = await once();
+  }
+  if (!res.ok) throw new Error(`GET ${REPLIES_API} failed (${res.status})`);
+  return ((await res.json()) as { state: RepliesState | null }).state;
+}
+
+export const putReplies = (managerId: string, on: boolean) =>
+  sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on }, ANY);
+
+/** Voice replies of one manager chat: read once, then kept live by `voiceMode` frames. `view` is null while unknown or when the host can't do it. */
+export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; turnOff: () => void; dismiss: () => void } {
+  const socket = useManagersSocket();
+  const [view, setView] = useState<RepliesView | null>(null);
+  useEffect(() => {
+    setView(null);
+    if (!managerId) return;
+    const ctrl = new AbortController();
+    getReplies(ctrl.signal).then(
+      (s) => { if (!ctrl.signal.aborted) setView((cur) => cur ?? (s ? viewOf(s, managerId) : null)); },
+      (err: unknown) => { if (!ctrl.signal.aborted) console.warn(`voice replies: could not read the state of ${managerId}: ${(err as Error).message}`); }, // the chip stays hidden
+    );
+    const off = socket.on("voiceMode" as SocketEvent, (ev: unknown) => setView((cur) => applyFrame(cur, ev, managerId)));
+    return () => { ctrl.abort(); off(); };
+  }, [socket, managerId]);
+  const turnOff = useCallback(() => {
+    if (!managerId) return;
+    putReplies(managerId, false).then((r) => setView(viewOf(r.state, managerId)), (err: unknown) => console.warn(`voice replies: could not turn off ${managerId}: ${(err as Error).message}`)); // a failure leaves the chip as it was
+  }, [managerId]);
+  const dismiss = useCallback(() => setView((v) => (v ? { ...v, idle: false } : v)), []);
+  return { view, turnOff, dismiss };
+}

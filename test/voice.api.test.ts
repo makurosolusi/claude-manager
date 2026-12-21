@@ -190,3 +190,49 @@ describe("GET /api/voice/clip/:id", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("/api/voice/replies", () => {
+  const STATE = { web: { m1: { on: true, at: 1, by: "owner" } }, telegram: null, ready: true, why: null };
+  async function getReplies(o: SendOpts = {}) {
+    const req = new Request(`http://127.0.0.1:${PORT}/api/voice/replies`, { headers: { "x-cm-token": SESSION, ...o.headers } });
+    if (o.agent) markActor(req, "manager:abc");
+    const res = (await mod.read(db, new URL(req.url), req, { readOnly: false, token: SESSION }, PORT))!;
+    return { status: res.status, body: (await res.json()) as any };
+  }
+
+  test("GET answers the host state; a stopped or older host gives state null", async () => {
+    reply = () => STATE;
+    expect((await getReplies()).body).toEqual({ state: STATE });
+    expect(calls.map((c) => c.verb)).toEqual(["voice.replies"]);
+    reply = () => { throw new HostCallError('unknown verb "voice.replies"', 400); };
+    expect((await getReplies()).body).toEqual({ state: null, hostOld: true });
+    reply = () => { throw new HostDownError("down"); };
+    expect((await getReplies()).body).toEqual({ state: null, hostDown: true });
+  });
+
+  test("PUT sends the owner's switch to the host", async () => {
+    reply = () => STATE;
+    const r = await send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on: false });
+    expect(r).toEqual({ status: 200, body: { state: STATE } });
+    expect(calls.at(-1)).toMatchObject({ verb: "voice.replies", args: { scope: "web", on: false, by: "owner", managerId: "m1" } });
+    await send("PUT", "/api/voice/replies", { scope: "telegram", on: true });
+    expect(calls.at(-1)?.args).toEqual({ scope: "telegram", on: true, by: "owner" });
+  });
+
+  test("PUT checks the body and says update on an older host", async () => {
+    expect((await send("PUT", "/api/voice/replies", { scope: "x", on: true })).status).toBe(400);
+    expect((await send("PUT", "/api/voice/replies", { scope: "web", on: true })).status).toBe(400);
+    expect((await send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on: "yes" })).status).toBe(400);
+    expect(calls).toEqual([]);
+    reply = () => { throw new HostCallError('unknown verb "voice.replies"', 400); };
+    expect((await send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on: false })).status).toBe(503);
+  });
+
+  test("an agent gets 409 and a remote browser is refused, before the host is asked", async () => {
+    expect((await send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on: true }, { agent: true })).status).toBe(409);
+    expect((await getReplies({ agent: true })).status).toBe(409);
+    expect((await getReplies({ headers: { "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+    expect((await send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on: true }, { headers: { "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+});
