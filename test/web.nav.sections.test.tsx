@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SectionTabs } from "../src/web/components/shell.section.tabs.tsx";
+import { navLive } from "../src/web/lib/nav.live.ts";
 import { parsePresence, PRESENCE_KEY, withWaiting } from "../src/web/lib/use.nav.presence.ts";
 
 const strip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
@@ -24,6 +25,17 @@ describe("section strip", () => {
     expect(html).toMatch(/<a href="#\/inbox[^"]*" aria-current="page"[^>]*>All/);
     expect(html).toMatch(/href="#\/messages[^"]*"[^>]*>Messages/);
     expect(strip("/messages")).toMatch(/aria-current="page"[^>]*>Messages/);
+  });
+
+  test("Inbox: no Feedback tab while this computer's reader is unknown", () => {
+    expect(strip("/inbox")).not.toContain(">Feedback");
+  });
+
+  test("the Inbox count adds new feedback reports to waiting messages", () => {
+    const base = { managers: [], now: 0, browser: 0 };
+    expect(navLive({ ...base, messages: 2, feedback: 3 })["/inbox"]).toEqual({ count: 5, word: "waiting", pulse: false });
+    expect(navLive({ ...base, feedback: 4 })["/inbox"]?.count).toBe(4);
+    expect(navLive({ ...base, feedback: 0 })).not.toHaveProperty("/inbox");
   });
 
   test("extra paths keep their tab: /live is Managers, /roles is Agents", () => {
@@ -59,6 +71,7 @@ describe("section strip", () => {
 describe("presence cache", () => {
   test("reads booleans and treats anything else as unknown", () => {
     expect(parsePresence('{"remotes":false,"peers":true,"telegram":"no","x":true}')).toEqual({ remotes: false, peers: true });
+    expect(parsePresence('{"feedback":true,"peers":1}')).toEqual({ feedback: true });
     expect(parsePresence("not json")).toEqual({});
     expect(parsePresence(null)).toEqual({});
     expect(parsePresence("null")).toEqual({});

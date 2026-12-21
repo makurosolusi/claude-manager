@@ -2,10 +2,10 @@ import type { LucideIcon } from "lucide-react";
 import { NAV_ICON } from "./icon.map.ts";
 
 /** What hides a tab when it is false: a remote machine, a friend's device or a linked bot. Unknown (undefined) shows it. */
-export type PresenceKey = "remotes" | "peers" | "telegram";
+export type PresenceKey = "remotes" | "peers" | "telegram" | "feedback";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
-export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when every listed fact is false. */ hideWhenEmpty?: PresenceKey | readonly PresenceKey[] }
+export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when every listed fact is false. */ hideWhenEmpty?: PresenceKey | readonly PresenceKey[]; /** The tab shows only when this fact is true (hidden on unknown and false). */ showWhen?: PresenceKey }
 /** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
 export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
@@ -25,6 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: "/messages", label: "Messages", hideWhenEmpty: "peers" },
       { path: "/contacts", label: "Contacts", hideWhenEmpty: "peers" },
       { path: "/telegram", label: "Telegram", hideWhenEmpty: "telegram" },
+      { path: "/feedback", label: "Feedback", showWhen: "feedback" },
     ] },
   ] },
   { id: "manage", label: "Manage", items: [
@@ -99,6 +100,7 @@ export function stripFor(path: string): { item: NavItem; tab?: NavTab } | undefi
 export function shownTabs(item: NavItem, p: NavPresence, path: string): NavTab[] {
   const here = navPlace(path)?.tab;
   const hidden = (t: NavTab) => {
+    if (t.showWhen) return p[t.showWhen] !== true;
     const keys = [t.hideWhenEmpty ?? []].flat();
     return keys.length > 0 && keys.every((k) => p[k] === false);
   };

@@ -2,11 +2,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { fetchNodes } from "./nodes.client.ts";
 import { fetchPeers } from "./peers.client.ts";
 import type { NavPresence, PresenceKey } from "./shell.routes.ts";
+import { getFeedback } from "./feedback.client.ts";
 import { getTelegram } from "./telegram.client.ts";
 
 /** localStorage key of the last known presence, so a reload does not flash tabs that are about to hide. */
 export const PRESENCE_KEY = "cm-nav-presence";
-const KEYS: readonly PresenceKey[] = ["remotes", "peers", "telegram"];
+const KEYS: readonly PresenceKey[] = ["remotes", "peers", "telegram", "feedback"];
 
 /** The cached presence; anything not a boolean (or unreadable text) is unknown. */
 export function parsePresence(text: string | null | undefined): NavPresence {
@@ -70,6 +71,8 @@ export function useNavPresence(tick: number, messages: number): NavPresence {
     fetchPeers().then((r) => set({ peers: r.contacts.length > 0 || r.invites.length > 0 }), keep);
     // `status` is null while the host is down: unknown, not "no owner".
     getTelegram().then((r) => { if (r.status) set({ telegram: r.status.owner !== null }); }, keep);
+    // The local feedback view (no call to the feedback server): a stored token means this computer reads reports. A failed read (tunnel, agent) means no.
+    getFeedback().then((v) => set({ feedback: v.reader.via !== null }), () => set({ feedback: false }));
     return () => { live = false; };
   }, [tick]);
   return useNavPresenceValue();

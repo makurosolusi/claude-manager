@@ -48,7 +48,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Browser"], ["Inbox", "All", "Messages", "Contacts", "Telegram"]]],
+    ["Work", [["Workspace"], ["Browser"], ["Inbox", "All", "Messages", "Contacts", "Telegram", "Feedback"]]],
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
@@ -88,6 +88,14 @@ test("hide-empty: unknown shows, empty hides, the current page and its item stay
   expect(labels("Inbox", empty, "/")).toEqual([]);
   expect(labels("Inbox", { peers: false, telegram: true }, "/")).toEqual(["All", "Telegram"]);
   expect(labels("Inbox", { peers: true, telegram: false }, "/")).toEqual(["All", "Messages", "Contacts"]);
+  // showWhen: Feedback hides on unknown and false, shows on true; the current page keeps it.
+  expect(labels("Inbox", { peers: true }, "/")).not.toContain("Feedback");
+  expect(labels("Inbox", { peers: true, feedback: false }, "/")).not.toContain("Feedback");
+  expect(labels("Inbox", { peers: true, feedback: true }, "/")).toEqual(["All", "Messages", "Contacts", "Telegram", "Feedback"]);
+  expect(labels("Inbox", { peers: false, telegram: false, feedback: true }, "/")).toEqual(["Feedback"]);
+  expect(labels("Inbox", { feedback: false }, "/feedback")).toContain("Feedback");
+  expect(navPlace("/feedback")?.tab?.label).toBe("Feedback");
+  expect(itemShown(item("Inbox"), { peers: false, telegram: false, feedback: true }, "/")).toBe(true);
   expect(itemShown(item("Devices"), { remotes: false }, "/")).toBe(true);
   expect(itemShown(item("Activity"), empty, "/")).toBe(true);
 });

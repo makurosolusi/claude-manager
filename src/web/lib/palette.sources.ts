@@ -60,7 +60,7 @@ const OLD_NAMES: Record<string, string> = { "/workspace": "home beranda", "/remo
 const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i): PaletteItem[] => [
     { id: `p:nav:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: [g.label, ...(i.tabs ?? []).map((t) => t.label), OLD_NAMES[i.path]].filter(Boolean).join(" ") },
-    ...(i.tabs ?? []).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: OLD_NAMES[t.path] })),
+    ...(i.tabs ?? []).filter((t) => !t.showWhen).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: OLD_NAMES[t.path] })),
   ])),
   ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: p.keywords })),
 ];
