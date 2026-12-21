@@ -107,14 +107,17 @@ export function createConversation(d: ConvDeps) {
     return done;
   }
 
-  async function listen(): Promise<void> {
+  /** Opens the mic for the owner's turn; `cue` (the turn really changed: start, or the reply is over) plays the tone first, not a retry. */
+  async function listen(cue = false): Promise<void> {
     if (!live() || !ctx) return;
     if (queue.pending()) return playNext();
     go("listening");
     quietSince = Date.now();
     const my = ++turn;
-    await playCue(ctx); // "your turn", ended before the mic opens so it is neither recorded nor heard as speech
-    if (my !== turn || state !== "listening" || !ctx) return;
+    if (cue) {
+      await playCue(ctx); // "your turn", ended before the mic opens so it is neither recorded nor heard as speech
+      if (my !== turn || state !== "listening" || !ctx) return;
+    }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -221,7 +224,7 @@ export function createConversation(d: ConvDeps) {
   function afterPlay(): void {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
     if (!queue.over(d.managerId) && d.working()) return think(true);
-    later(() => void listen(), CONV.POST_PLAY_MS);
+    later(() => void listen(true), CONV.POST_PLAY_MS);
   }
 
   function tick(): void {
@@ -231,7 +234,7 @@ export function createConversation(d: ConvDeps) {
       if (d.working()) { sawWorking = true; overAt = null; return; }
       if (!sawWorking && now - thinkAt < CONV.REPLY_START_MS) return;
       overAt ??= now;
-      if (now - overAt >= CONV.REPLY_WAIT_MS) { d.onNote(CONV_SAY.noReply, null); void listen(); }
+      if (now - overAt >= CONV.REPLY_WAIT_MS) { d.onNote(CONV_SAY.noReply, null); void listen(true); }
       return;
     }
     const m = mic;
@@ -315,7 +318,7 @@ export function createConversation(d: ConvDeps) {
       wasOn = replies?.web[d.managerId]?.on === true; // unknown counts as off, so the end turns replies back off
       claimClips(onClip);
       timer = setInterval(tick, CONV.TICK_MS);
-      void listen();
+      void listen(true);
     })();
   }
 

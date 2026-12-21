@@ -417,14 +417,17 @@ describe("conversation loop", () => {
       expect([h.state(), tones.length, streams.length]).toEqual(["listening", 1, 0]); // the tone first, the mic still closed
       await advance(CUE.waitMs);
       expect(streams).toHaveLength(1);
+      level = LOUD; await advance(CONV.SPEECH_START_MS + 50); // a short noise: too little speech, the turn is retried
+      level = QUIET; await advance(CONV.END_SILENCE_MS + 100);
+      expect([h.state(), tones.length, streams.length]).toEqual(["listening", 1, 2]); // the retry opens the mic again without a tone
       await speak();
       deliver(clip("c1", M));
       await advance(0);
       sources[0]!.onended!();
       await advance(CONV.POST_PLAY_MS);
-      expect([tones.length, streams.length]).toEqual([2, 1]);
+      expect([tones.length, streams.length]).toEqual([2, 2]);
       await advance(CUE.waitMs);
-      expect(streams).toHaveLength(2);
+      expect(streams).toHaveLength(3);
       h.c.stop(null);
     } finally {
       for (const k of ["currentTime", "createGain", "createOscillator"]) delete (Ctx.prototype as unknown as Record<string, unknown>)[k];
