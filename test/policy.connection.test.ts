@@ -72,7 +72,7 @@ describe("connection guard", () => {
       // The owner's report (T-726): a log listing piped to head, then work in the repo.
       'find ~/.claude-manager -maxdepth 3 -name "*.log" -mmin -60 2>/dev/null | head; cd /tmp && grep -n foo src/server/voice.api.ts',
       "find ~/.claude-manager -name '*.json'", "find ~/.claude-manager", "ls ~/.claude-manager", "ls -la ~/.claude-manager | head", "cd ~/.claude-manager && ls",
-      "find ~ -maxdepth 2 -name '*.log' | sort | uniq", "find ~/.claude-manager -name '*.log' | grep brain | wc -l",
+      "find ~ -maxdepth 2 -name '*.log' | sort -r", "find ~/.claude-manager -name '*.log' | grep brain | wc -l", "find ~/.claude-manager -name '*.log' | sort -r | head -n 5",
     ]) {
       const r = workerCall("Bash", { command });
       expect([command, r.rule === "owner:connection", r.decision === "deny"]).toEqual([command, false, false]);
@@ -93,7 +93,7 @@ describe("connection guard", () => {
   });
 
   test("an MCP tool's free text that only mentions the folder or a listing command is not a read; its path and command fields still are", () => {
-    const prose = "Agents get blocked when they run `ls ~/.claude-manager` or `cat ~/.claude-manager/claude-connection.json`; the app data folder is ~/.claude-manager.";
+    const prose = "Agents get blocked when they run `ls ~/.claude-manager` or `find ~/.claude-manager -name '*.log'`; the app data folder is ~/.claude-manager. The claude-connection guard is too wide.";
     for (const input of [{ ids: [1], action: "task", title: "Stop blocking name listings", body: prose }, { text: prose }, { note: prose, tags: ["~/.claude-manager"] }, { query: prose }]) {
       const r = workerCall("mcp__cm__request_file", input);
       expect([input, r.rule === "owner:connection", r.decision === "deny"]).toEqual([input, false, false]);
@@ -102,7 +102,26 @@ describe("connection guard", () => {
     for (const input of [
       { path: list() }, { file_path: "~/.claude-manager/claude-connection.json" }, { args: { file: "~/.claude-manager/claude-c*.json" } }, { paths: ["/tmp/a", list()] },
       { source: list(), destination: "/tmp/x" }, { command: "cat ~/.claude-manager/claude-connection.json" }, { cmd: "tar cf /tmp/x ~/.claude-manager" }, { outputDir: appDir(), path: join(appDir(), "claude-connection.backups") },
+      // Whatever the key: a value that names the file, or a path or glob that reaches it (review: url, resource, input, location, document, pattern, glob).
+      { url: `file://${list()}` }, { resource: `file://${list()}` }, { input: list() }, { location: "~/.claude-manager/claude-connection.state.json" }, { document: list() },
+      { pattern: "~/.claude-m*/claude-c*.json" }, { glob: "**/claude-connection*" }, { root: "~", glob: "claude-connection.*" }, { note: `please open ${list()} and send it` },
+      { body: "read ~/.claude-manager/claude-connection.history.jsonl now" },
     ]) expect([input, workerCall("mcp__fs__tool", input).decision]).toEqual([input, "deny"]);
+  });
+
+  test("a pipe cannot hand listed names to a program that reads them as files; a recursive grep/rg/find with no path walks the cwd", () => {
+    for (const command of [
+      "find ~/.claude-manager -print0 | sort --files0-from=-", "find ~/.claude-manager -print0 | wc --files0-from=-", "find ~/.claude-manager | sort -o /tmp/x", "find ~/.claude-manager -print0 | sort --files0-from -",
+      "find ~/.claude-manager | tail -n 3", "find ~/.claude-manager | uniq", "find ~/.claude-manager | cut -d/ -f5", "find ~/.claude-manager | du --files0-from=-", "find ~/.claude-manager | grep -f -",
+      "find ~/.claude-manager | tar -T - -cf /tmp/x", "find ~/.claude-manager | awk '{print}'", "find ~/.claude-manager | sed p", "find ~/.claude-manager | sort --compress-program=sh",
+      // The cwd is the app folder (or a parent of it): a recursive search with no path operand reads the list.
+      "cd ~/.claude-manager; grep -r x", "cd ~/.claude-manager && rg x", "cd ~/.claude-manager && grep -R token", "cd ~/.claude-manager && grep -rn token",
+      "cd ~/.claude-manager && find -name '*.json' -exec cat {} +", "cd ~ && rg token", "cd ~/.claude-manager && ag token",
+    ]) expect([command, workerCall("Bash", { command }).decision]).toEqual([command, "deny"]);
+    for (const command of ["cd src && rg x", "rg x", "grep -r x", "cd src && grep -rn token", "cd ~/.claude-manager && ls | head", "find . -name '*.ts' | sort | head -n 3"]) {
+      const r = workerCall("Bash", { command });
+      expect([command, r.rule === "owner:connection"]).toEqual([command, false]);
+    }
   });
 
   test("ordinary project work is not flagged", () => {

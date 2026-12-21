@@ -130,16 +130,62 @@ const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
 function walkedOperands(c: Call): string[] {
   const name = baseName(c.argv[0] ?? "");
   const args = c.argv.slice(1);
-  if (name === "find") return args.slice(0, Math.max(0, args.findIndex((w) => /^[-(!]/.test(w))) || args.length);
+  if (name === "find") {
+    const expr = args.findIndex((w) => /^[-(!]/.test(w));
+    return expr < 0 ? args : args.slice(0, expr);
+  }
   const plain = args.filter((w) => !w.startsWith("-"));
   return PATTERN_FIRST.has(name) && !args.some((w) => w === "-e" || w === "-f") ? plain.slice(1) : plain;
 }
 
 /** `find` actions that run a program on, delete or write out the files it found. */
 const FIND_ACTIONS = /^-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls|files0-from)$/;
-/** Programs that only filter or print the text they are fed (their own file operands are still checked on their own). */
-const TEXT_ONLY = new Set(["find", "ls", "head", "tail", "sort", "uniq", "wc", "cut", "tr", "nl", "rev", "column", "echo", "printf", "true", "false", "pwd", "date", "basename", "dirname", "grep", "egrep", "fgrep", "rg"]);
+/** Programs that read no file at all, whatever their words. */
+const NO_READ = new Set(["find", "ls", "echo", "printf", "true", "false", "pwd", "date", "basename", "dirname"]);
+const NUM_RE = /^\+?\d+$/;
+/** Filters that read stdin only: no file operand, no option that names a file, runs a program or writes (`sort --files0-from=-`, `wc --files0-from`, `grep -r`, `grep -f`). */
+const STDIN_FILTERS: Record<string, { short: RegExp; long: RegExp; plain: number }> = {
+  head: { short: /^-(?:\d+|[nc]\d*|q+|v+)$/, long: /^--(?:lines|bytes|quiet|silent)(?:=\d+)?$/, plain: 0 },
+  sort: { short: /^-[nrufbdghiMRsVz]+$/, long: /^--(?:reverse|numeric-sort|unique|ignore-case|ignore-leading-blanks|dictionary-order|stable|version-sort)$/, plain: 0 },
+  wc: { short: /^-[lwcmL]+$/, long: /^--(?:lines|words|bytes|chars)$/, plain: 0 },
+  grep: { short: /^-[ivwxcnoqsFEGHhal]+$|^-[ABCm]\d*$/, long: /^--(?:ignore-case|invert-match|word-regexp|line-regexp|count|line-number|only-matching|quiet|extended-regexp|fixed-strings|no-messages)$/, plain: 1 },
+};
+STDIN_FILTERS.egrep = STDIN_FILTERS.fgrep = STDIN_FILTERS.grep!;
 const CD = new Set(["cd", "pushd", "set-location", "sl"]);
+
+/** `c` is a filter that reads only the text piped to it: its options are all on the safe list and it has no file operand (grep: one pattern word, or `-e` words). */
+function stdinFilter(c: Call): boolean {
+  const spec = STDIN_FILTERS[baseName(c.argv[0] ?? "")];
+  if (!spec || baseName(c.raw[0] ?? "") !== baseName(c.argv[0] ?? "") || c.ins.length > 0 || c.outs.some((o) => o !== "/dev/null")) return false;
+  const args = c.argv.slice(1);
+  let plain = 0;
+  let patterns = 0;
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i]!;
+    if (w === "-e" || w === "--regexp") patterns++;
+    else if (w.startsWith("-") && w.length > 1) {
+      if (!spec.short.test(w) && !spec.long.test(w)) {
+        // `head -n 5`, `grep -A 2`: the option's value is the next word, a number.
+        if (!/^-[nc]$/.test(w) && !/^-[ABCm]$/.test(w)) return false;
+        if (!NUM_RE.test(args[++i] ?? "")) return false;
+      }
+    } else if (!NUM_RE.test(w)) plain++;
+  }
+  return patterns > 0 ? plain === patterns : plain <= spec.plain;
+}
+
+/**
+ * A filter given file operands of its own (`grep -n foo src/a.ts`) reads those files and not the piped names, as long as no word makes it
+ * take its file list from stdin or write: no lone `-`, no `files0`/`files-from`/`output`/`compress-program` option, no `o`, `T` or `f` flag.
+ * The operands themselves are checked as paths on their own.
+ */
+function readsOwnFiles(c: Call): boolean {
+  const name = baseName(c.argv[0] ?? "");
+  if (!STDIN_FILTERS[name] || baseName(c.raw[0] ?? "") !== name || c.ins.length > 0 || c.outs.some((o) => o !== "/dev/null")) return false;
+  const args = c.argv.slice(1);
+  if (args.some((w) => w === "-" || (/^--/.test(w) ? /files0|files-from|output|compress|file(?:=|$)|^--tmp|^--temporary/.test(w) : /^-[a-zA-Z]*[oTf]/.test(w)))) return false;
+  return args.some((w) => !w.startsWith("-") && !NUM_RE.test(w));
+}
 /** Text that feeds one command's output into another's words (`cat $(find ...)`). */
 const SUBSTITUTION_RE = /\$\(|`|<\(|>\(/;
 
@@ -156,12 +202,13 @@ function listsNames(c: Call): boolean {
 
 /**
  * Whether the listed names can reach nothing that reads content: no substitution, no `xargs`/`parallel`, and every other call of the
- * command is a `cd`, a lister or a text filter (so `| head` passes; `| xargs cat`, `| while read f; do cat $f` and `| sh` do not).
+ * command is a `cd`, a lister, a program that reads no file, or a stdin-only filter (`| head`, `| sort`, `| grep x`, `| wc -l` pass;
+ * `| xargs cat`, `| sort --files0-from=-`, `| while read f; do cat $f` and `| sh` do not).
  */
 function namesStayNames(command: string, calls: Call[]): boolean {
   return !SUBSTITUTION_RE.test(command) && calls.every((c) => {
     const name = baseName(c.argv[0] ?? "");
-    return (CD.has(name) || TEXT_ONLY.has(name)) && !c.raw.some((w) => /^(?:xargs|parallel)$/.test(baseName(w)));
+    return (CD.has(name) || NO_READ.has(name) || stdinFilter(c) || readsOwnFiles(c)) &&!c.raw.some((w) => /^(?:xargs|parallel)$/.test(baseName(w)));
   });
 }
 
@@ -199,13 +246,17 @@ function shellTouches(command: string, dialect: "sh" | "ps", cwd: string | undef
       continue;
     }
     if (wordsOf(c).some((w) => touchesConnection(w, at, fs, home))) return true;
-    if (recursiveCall(c) && walkedOperands(c).some((w) => touchesConnection(w, at, fs, home, true))) return true;
+    if (recursiveCall(c)) {
+      // No path operand: a recursive grep/rg/find/... walks the current folder (`cd ~/.claude-manager; grep -r x`).
+      const walked = walkedOperands(c);
+      if ((walked.length > 0 ? walked : ["."]).some((w) => touchesConnection(w, at, fs, home, true))) return true;
+    }
   }
   return false;
 }
 
 /** Input fields of an MCP tool that hold a path (or a list of them): `path`, `file_path`, `src`, `dest`, `outputDir`, `args`, `uri`, ... */
-const PATH_KEY_RE = /^(?:paths?|files?|filenames?|filepaths?|dirs?|directory|folders?|roots?|cwd|src|source|dest|destination|target|from|to|uri|args|argv)$|(?:_|[a-z])(?:path|paths|file|files|dir|folder|uri)$/i;
+const PATH_KEY_RE = /^(?:paths?|files?|filenames?|filepaths?|dirs?|directory|folders?|roots?|cwd|src|source|dest|destination|target|from|to|uri|url|urls|resource|resources|location|document|documents|args|argv)$|(?:_|[a-z])(?:path|paths|file|files|dir|folder|uri|url)$/i;
 /** Fields that hold a command line for a shell-like MCP tool. */
 const COMMAND_KEY_RE = /^(?:command|cmd|commands|script|shell|exec|bash|code)$/i;
 
@@ -213,10 +264,11 @@ const COMMAND_KEY_RE = /^(?:command|cmd|commands|script|shell|exec|bash|code)$/i
  * What an MCP tool's input reads by path, and what it runs: the values of path-like and command-like fields, at any depth. Free text
  * (a `body`, `title`, `text`, `note`, `query`) is prose, not a read: a filed request that only mentions the folder reads nothing.
  */
-function mcpFields(v: unknown): { paths: string[]; commands: string[] } {
-  const out = { paths: [] as string[], commands: [] as string[] };
+function mcpFields(v: unknown): { paths: string[]; commands: string[]; texts: string[] } {
+  const out = { paths: [] as string[], commands: [] as string[], texts: [] as string[] };
   const walk = (x: unknown, k: string) => {
     if (typeof x === "string") {
+      out.texts.push(x);
       if (COMMAND_KEY_RE.test(k)) out.commands.push(x);
       else if (PATH_KEY_RE.test(k)) out.paths.push(x);
     } else if (Array.isArray(x)) x.forEach((e) => walk(e, k));
@@ -226,16 +278,29 @@ function mcpFields(v: unknown): { paths: string[]; commands: string[] } {
   return out;
 }
 
+/**
+ * A word of free text names a connection file, or is a path/glob that reaches one (`file:///.../claude-connection.json`, `~/.claude-m*\/claude-c*`).
+ * Prose that only mentions the app folder, or a feature called "claude-connection", is not a hit.
+ */
+function textNamesConnection(text: string, cwd: string | undefined, fs: PolicyFs, home: string): boolean {
+  return text.split(/[\s'"`()<>|;,{}]+/).some((raw) => {
+    const w = raw.replace(/[.:!]+$/, "");
+    if (!/[\\/]|claude-conn/i.test(w)) return false;
+    return namesConnection(w) || /claude-conn[\w.-]*[*?[]/i.test(w) || (/[\\/]/.test(w) && touchesConnection(w, cwd, fs, home, false, true, true));
+  });
+}
+
 /** Whether the call reaches a connection file, by tool. */
 function callTouches(input: HookInput, cwd: string | undefined, fs: PolicyFs, home: string): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = typeof input.tool_input === "object" && input.tool_input !== null ? (input.tool_input as Record<string, unknown>) : {};
   if (SHELL.includes(tool)) return typeof ti.command === "string" && shellTouches(ti.command, tool === "PowerShell" ? "ps" : "sh", cwd, fs, home);
   if (tool.startsWith("mcp__")) {
-    const { paths, commands } = mcpFields(ti);
-    // A path field is one path (or a glob); a command field is a command line; any other field is prose and is not looked at.
+    const { paths, commands, texts } = mcpFields(ti);
+    // A path field is one path (or a glob); a command field is a command line; any other field is prose: it is only flagged when a word
+    // in it names a connection file or a glob/path under the app folder that reaches one, whatever its key (`url: file://...`, `input`, `pattern`).
     const pathHit = (p: string) => touchesConnection(p, cwd, fs, home) || (/[\s=]/.test(p) && (p.match(PATHLIKE_RE) ?? []).some((q) => !/^[./]*$/.test(q) && touchesConnection(q, cwd, fs, home)));
-    return paths.some(pathHit) || commands.some((s) => shellTouches(s, "sh", cwd, fs, home));
+    return paths.some(pathHit) || commands.some((s) => shellTouches(s, "sh", cwd, fs, home)) || texts.some((s) => textNamesConnection(s, cwd, fs, home));
   }
   if (tool === "Grep" || tool === "Glob") {
     const root = typeof ti.path === "string" && ti.path ? ti.path : cwd ?? "/";
