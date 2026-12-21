@@ -31,8 +31,27 @@ function mcpLine(t: ToolCall, i: Record<string, unknown>): ToolLine {
   return { text: [`${tool} (${server})`, summarizeInput(i)].filter(Boolean).join(" "), mono: false };
 }
 
-/** The one-line description of a call: the command itself, or a human summary ("Read src/x.ts", "Edited a.ts +12 −3"). */
+/** Leading past-tense verb of a label and its failure form, so a failed step never reads as a success. */
+const FAILED_VERBS: readonly [RegExp, string][] = [
+  [/^Saved /, "Couldn't save "], [/^Sent /, "Couldn't send "], [/^Added /, "Couldn't add "], [/^Created /, "Couldn't create "],
+  [/^Opened /, "Couldn't open "], [/^Closed /, "Couldn't close "], [/^Granted /, "Couldn't grant "], [/^Edited /, "Couldn't edit "],
+  [/^Wrote /, "Couldn't write "], [/^Read /, "Couldn't read "], [/^Fetched /, "Couldn't fetch "], [/^Searched /, "Couldn't search "],
+  [/^Looked up /, "Couldn't look up "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
+];
+
+/** The failure title of a label ("Saved a note" becomes "Couldn't save a note"); any other past-tense label gets "Failed: <label>". */
+export function failedText(text: string): string {
+  for (const [re, to] of FAILED_VERBS) if (re.test(text)) return text.replace(re, to);
+  return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
+}
+
+/** The one-line description of a call: the command itself, or a human summary ("Read src/x.ts", "Edited a.ts +12 −3"); a failed call gets a failure title. */
 export function toolLine(t: ToolCall, hidePaths?: boolean): ToolLine {
+  const line = successLine(t, hidePaths);
+  return t.status === "error" && !line.mono ? { ...line, text: failedText(line.text) } : line;
+}
+
+function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
   const i = inputOf(t);
   const file = str(i.file_path) || str(i.path) || str(i.notebook_path);
   const at = (verb: string) => ({ text: `${verb} ${shortPath(file, hidePaths)}`, ...(hidePaths === true ? {} : { title: file }) });
