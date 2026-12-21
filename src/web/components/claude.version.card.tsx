@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { RemoteClaudeResult } from "../../claude/claude.remotes.ts";
 import type { ClaudeStatus } from "../../host/claude.version.host.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -16,6 +16,8 @@ import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import type { SettingsView } from "../../server/claude.types.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { canUpdateClaude } from "@/components/manager.session.health.tsx";
+import { TAP } from "@/components/claude.ui.tsx";
+import { settingsHref } from "@/lib/settings.routes.ts";
 
 // Settings › Claude › "Claude Code version": the binary every chat runs (the host's one resolver), its version against the
 // tested-versions table, when it was checked (Re-check), every other install with the one that wins, and the owner's
@@ -98,35 +100,49 @@ type BodyProps = {
   auto?: AutoUpdateInfo | null; onTurnOn?: () => void;
   /** "Update now" (this computer only); `updateNote` is the last result. */
   onUpdateNow?: () => void; updating?: boolean; updateNote?: string | null;
+  /** Extra controls folded into Details (the remotes update). */
+  children?: ReactNode;
 };
 
-/** The card's reply part: the host-down note, or the binary, its verdict, Re-check, Update now, auto-update and the installs. */
-export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote }: BodyProps) {
+export const VERSION_TITLE = "Claude Code updates";
+/** Says which app this card is about, so it is not mixed up with claude-manager's own updates under Settings › System. */
+export const VERSION_NOTE = "For Claude Code, the assistant every chat runs. claude-manager's own updates are in";
+const DETAILS_LABEL = "Where it is installed";
+
+/** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; the binary and installs fold under Details. */
+export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote, children }: BodyProps) {
   if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
   const s = view.status;
   const verdict = verdictText(s);
   return (
     <>
       <p className="break-words">
-        Chats run {s.path ? <code className="font-mono">{s.path}</code> : "no Claude Code (not found)"}
-        {s.version && <> · version <span className="font-medium">{s.version}</span></>}
-        {s.method && <> · {methodText(s.method)}</>}
+        {s.path ? <>Version <span className="font-medium">{s.version ?? "unknown"}</span>{s.method && <> · {methodText(s.method)}</>}</> : "Claude Code was not found on this computer."}
       </p>
       {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>{checkedText(s.checkedAt)}</span>
-        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck}>{busy ? "Checking…" : "Re-check"}</Button>
-        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow}>{updating ? "Updating…" : "Update now"}</Button>}
-      </div>
       {auto && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span>{auto.text}</span>
-          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn}>Turn on</Button>}
+          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>Turn on</Button>}
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>{checkedText(s.checkedAt)}</span>
+        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? "Checking…" : "Re-check"}</Button>
+        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? "Updating…" : "Update now"}</Button>}
+      </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      <Installs s={s} />
+      {(s.path || children) && (
+        <details className="min-w-0 text-xs">
+          <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{DETAILS_LABEL}</summary>
+          <div className="mt-2 flex flex-col gap-3">
+            {s.path && <p className="break-words">Chats run <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
+            <Installs s={s} />
+            {children}
+          </div>
+        </details>
+      )}
     </>
   );
 }
@@ -164,11 +180,17 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
   };
   return (
     <Card>
-      <CardHeader><CardTitle>Claude Code version</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>{VERSION_TITLE}</CardTitle>
+        <p className="text-xs text-muted-foreground">{VERSION_NOTE} <a href={settingsHref("system")} className="underline">Settings › System</a>.</p>
+      </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
-        {view && <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} />}
-        {local && remotes !== false && <Remotes />}
+        {view && (
+          <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote}>
+            {local && remotes !== false && <Remotes />}
+          </VersionBody>
+        )}
       </CardContent>
     </Card>
   );

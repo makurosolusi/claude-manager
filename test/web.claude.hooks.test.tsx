@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { HookRow, McpServer } from "../src/server/claude.types.ts";
-import { ALL_TOOLS, groupByEvent, HooksList, hookItem, MANAGED_TITLE, matcherText } from "../src/web/components/claude.hooks.group.tsx";
+import { eventText, groupByPurpose, HooksList, hookItem, MANAGED_TITLE } from "../src/web/components/claude.hooks.group.tsx";
 import { SCOPE_NOTE } from "../src/web/components/claude.hooks.tsx";
 import { mcpItems, SESSION_OFF_HINT } from "../src/web/components/claude.mcp.tsx";
 import { ClaudeList } from "../src/web/components/claude.list.tsx";
@@ -17,22 +17,20 @@ const hooks = [hook(), hook({ event: "Stop", matcher: null, index: 1 }), hook({ 
 const list = (readOnly: boolean, rows = hooks) => html(createElement(HooksList, { hooks: rows, readOnly, onAskRemove: noop }));
 
 describe("hooks tab list", () => {
-  test("groups by event, one heading each, in first-seen order", () => {
-    expect(groupByEvent(hooks.filter((h) => !h.ours)).map(([e, r]) => [e, r.length])).toEqual([["PreToolUse", 2], ["Stop", 1]]);
-    const out = list(false);
-    expect(out.match(/<h3[^>]*>(PreToolUse|Stop)<\/h3>/g)).toHaveLength(2);
+  test("groups by what the hook runs, one heading each, in first-seen order", () => {
+    expect(groupByPurpose(hooks.filter((h) => !h.ours)).map(([p, r]) => [p, r.length])).toEqual([["Runs echo", 3]]);
+    expect(list(false).match(/<h3[^>]*>Runs echo /g)).toHaveLength(1);
   });
 
-  test("a missing or * matcher reads All tools; a real one is shown as written", () => {
-    expect(matcherText(null)).toBe(ALL_TOOLS);
-    expect(matcherText("*")).toBe(ALL_TOOLS);
-    expect(matcherText("Bash")).toBe("Bash");
-    expect(list(false)).toContain(ALL_TOOLS);
+  test("a row names when it fires in plain words; a real matcher is kept, no matcher or * adds nothing", () => {
+    expect(eventText({ event: "Stop", matcher: null })).toBe("when Claude finishes a reply");
+    expect(eventText({ event: "PreToolUse", matcher: "*" })).toBe("before each tool");
+    expect(eventText({ event: "PreToolUse", matcher: "Bash" })).toBe("before each tool (only Bash)");
+    expect(list(false)).not.toContain("All tools");
   });
 
-  test("the row is the command basename with args; the full masked command sits behind Show command", () => {
-    const item = hookItem(hook(), { readOnly: false, busy: false, onAskRemove: noop });
-    expect(item.name).toBe("echo hi");
+  test("the full masked command sits behind Show command", () => {
+    expect(hookItem(hook(), { readOnly: false, busy: false, onAskRemove: noop }).name).toBe("Before each tool (only Bash)");
     const out = list(false);
     expect(out).toContain("Show command");
     expect(out).not.toContain("--long"); // collapsed until opened
@@ -45,19 +43,18 @@ describe("hooks tab list", () => {
     expect(out).toContain("Change in Protection settings");
     expect(out).toContain('href="#/settings/protection"');
     const managedOnly = list(false, [ours]);
-    expect(managedOnly).not.toContain("More actions for");
+    expect(managedOnly).not.toContain("Remove hook");
     expect(managedOnly).not.toContain("<h3");
   });
 
-  test("Remove hook lives in the row menu and hands the row to the confirm; read-only has no menu", () => {
-    const asked: HookRow[] = [];
-    const item = hookItem(hook(), { readOnly: false, busy: false, onAskRemove: (h) => asked.push(h) });
+  test("Remove is a visible button that names the hook in plain words; read-only and unremovable rows have none", () => {
+    const item = hookItem(hook(), { readOnly: false, busy: false, onAskRemove: noop });
     const out = html(createElement(ClaudeList, { items: [item], label: "x" }));
-    expect(out).toContain("More actions for echo hi");
+    expect(out).toContain('aria-label="Remove hook: Runs echo before each tool (only Bash)"');
+    expect(out).not.toContain("More actions for");
     expect(hookItem(hook({ removable: false }), { readOnly: false, busy: false, onAskRemove: noop }).actions).toBeUndefined();
     expect(hookItem(hook(), { readOnly: true, busy: false, onAskRemove: noop }).actions).toBeUndefined();
-    expect(list(true)).not.toContain("More actions for");
-    expect(asked).toHaveLength(0);
+    expect(list(true)).not.toContain("Remove hook");
   });
 
   test("no absolute home path reaches the page", () => {
@@ -65,7 +62,7 @@ describe("hooks tab list", () => {
   });
 
   test("scope note and normHooks", () => {
-    expect(SCOPE_NOTE).toBe("Hooks from plugins and from skill or agent frontmatter are not listed yet.");
+    expect(SCOPE_NOTE).toBe("Hooks that come with plugins, skills or agents are not listed here yet.");
     expect(normHooks({ hooks: [hook()], etags: { user: "e" } }).etags.user).toBe("e");
     expect(normHooks([hook()]).hooks).toHaveLength(1);
   });

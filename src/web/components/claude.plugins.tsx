@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { PluginsView } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { ClaudeList } from "@/components/claude.list.tsx";
+import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { BrowseMarketplaces } from "@/components/claude.marketplaces.tsx";
-import { groupByMarket, isSelected, pluginItem, splitId, type Act, type PluginActionName } from "@/components/claude.plugins.row.tsx";
+import { BUILTIN_NOTE, builtinTitle, groupByMarket, isBuiltin, isSelected, pluginItem, splitId, type Act, type PluginActionName } from "@/components/claude.plugins.row.tsx";
 import { Async, ClaudeNotice, Empty, TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { pluginAction, refreshPlugins, updateMarketplace, useClaude, useClaudeWrite, type PluginAction } from "@/lib/claude.api.ts";
@@ -13,7 +13,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 
 export { OTHER_PROJECT_HINT } from "@/components/claude.plugins.row.tsx";
 export const CLI_MISSING = "Claude Code CLI not found on PATH";
-export const RELOAD_HINT = "Run /reload-plugins in a running session, or start a new one.";
+export const RELOAD_HINT = "Changes apply to new chats. In a chat that is already open, type /reload-plugins.";
 export const UNINSTALL_BODY = "The plugin is removed, but its data is kept.";
 export const NO_PLUGINS = "No plugins installed yet. Open Browse marketplaces below to install one.";
 export const NO_MATCHES = "No matches. Clear the search.";
@@ -24,6 +24,20 @@ type PluginsData = PluginsView & { message?: string; busy?: { action: BusyAction
 interface PanelProps {
   view: PluginsData; project?: string; readOnly: boolean; pending: string | null; q?: string; onAction: Act;
   onAskUninstall: (id: string, scope: string, projectPath: string | null) => void; onUpdateMarketplace?: (name: string) => void;
+}
+
+/** Built-in plugins folded into one quiet "N built-in plugins" line; open it to see or switch them. Nothing when there are none. */
+export function BuiltinPlugins({ rows, items }: { rows: PluginsView["installed"]; items: (p: PluginsView["installed"][number]) => ClaudeListItem }) {
+  if (!rows.length) return null;
+  return (
+    <details className="min-w-0 rounded-md border p-3">
+      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 text-sm md:min-h-0">
+        <span className="font-medium">{builtinTitle(rows.length)}</span>
+        <span className="text-xs text-muted-foreground">{BUILTIN_NOTE}</span>
+      </summary>
+      <div className="mt-2"><ClaudeList heading="h4" label="Built-in plugins" items={rows.map(items)} /></div>
+    </details>
+  );
 }
 
 /** Installed plugins grouped by marketplace, then the collapsed browse section. Hook-free; the tab owns state and the toolbar. */
@@ -40,12 +54,13 @@ export function PluginsPanel({ view, project, readOnly, pending, q = "", onActio
     <div className="flex flex-col gap-4">
       {pending && <p role="status" className="text-sm text-muted-foreground">Working on {pending.split(":")[1]}… this can take a few seconds.</p>}
       {running && !pending && <p role="status" className="text-sm text-muted-foreground">{BUSY_VERB[running.action]} {running.id}… other Claude settings saves wait until it finishes.</p>}
-      {!visible.length ? <Empty>{NO_PLUGINS}</Empty> : !rows.length ? <Empty>{NO_MATCHES}</Empty> : groupByMarket(rows).map(([market, items]) => (
+      {!visible.length ? <Empty>{NO_PLUGINS}</Empty> : !rows.length ? <Empty>{NO_MATCHES}</Empty> : groupByMarket(rows.filter((p) => !isBuiltin(p.id))).map(([market, items]) => (
         <section key={market} className="flex flex-col gap-1" aria-label={`Installed from ${market}`}>
           <h3 className="text-xs font-medium text-muted-foreground">{market}</h3>
           <ClaudeList heading="h4" label={`${market} plugins`} items={items.map((p) => pluginItem(p, ctx))} />
         </section>
       ))}
+      <BuiltinPlugins rows={rows.filter((p) => isBuiltin(p.id))} items={(p) => pluginItem(p, ctx)} />
       <BrowseMarketplaces
         available={view.available.filter((a) => matchesQuery(q, a.id, a.description))} marketplaces={view.marketplaces} readOnly={readOnly} locked={locked} pending={pending}
         onInstall={(id, scope) => onAction("install", id, scope)} onUpdate={onUpdateMarketplace}

@@ -31,6 +31,13 @@ export function updateKnown(installed: string, available: string | null | undefi
   return i >= 0 ? a[i]! > b[i]! : available.includes("-") ? false : installed.includes("-");
 }
 
+/** The marketplace name Claude Code gives the plugins it ships with. */
+export const BUILTIN_MARKET = "builtin";
+export const BUILTIN_NOTE = "Come with Claude Code. Nothing to set up.";
+/** True for a plugin that ships with Claude Code (no version or description of its own). */
+export const isBuiltin = (id: string): boolean => splitId(id).market === BUILTIN_MARKET;
+export const builtinTitle = (n: number): string => `${n} built-in plugin${n === 1 ? "" : "s"}`;
+
 /** Installed rows grouped by marketplace (first-seen order); a plugin without one goes under "Other". */
 export const groupByMarket = (rows: PluginRow[]): [string, PluginRow[]][] => [...Map.groupBy(rows, (p) => splitId(p.id).market || "Other")];
 
@@ -71,7 +78,7 @@ export function pluginItem(p: PluginRow, c: Ctx): ClaudeListItem {
             {label}
           </span>
         )}
-        <ShortHash value={p.version} />
+        {p.version && <ShortHash value={p.version} />}
         {hasUpdate && <ToneBadge tone="info">Update available</ToneBadge>}
         {p.errors.map((m) => <ToneBadge key={m} tone="danger" icon={UI_ICON.error}>{m}</ToneBadge>)}
         {p.notes.map((m) => <ToneBadge key={m} tone="info" icon={UI_ICON.prompt}>{m}</ToneBadge>)}

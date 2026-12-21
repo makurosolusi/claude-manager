@@ -100,10 +100,32 @@ async function describe(f: Found, roots: string[], kind: "skill" | "command", sc
 
 interface ReadMd { size: number; whole: string | undefined; head: string; linked: boolean }
 
+/** A YAML block-scalar header (`>`, `|-`, `>2`…): the value is on the indented lines below it. */
+const BLOCK_SCALAR = /^[>|][+-]?\d?[+-]?$/;
+
+/**
+ * The row description: frontmatter `description` (a `>`/`|` block folded into one line), else the first body line
+ * that is not a heading. Null when there is neither.
+ */
+export function mdDescription(head: string, fm: Record<string, string> = frontmatterMap(head)): string | null {
+  let desc = fm.description ?? "";
+  if (BLOCK_SCALAR.test(desc)) {
+    const lines = head.split(/\r?\n/);
+    const at = lines.findIndex((l) => /^description:/.test(l));
+    const block: string[] = [];
+    for (const l of lines.slice(at + 1)) {
+      if (l.trim() && !/^\s/.test(l)) break; // the next key (or the closing ---) ends the block
+      block.push(l.trim());
+    }
+    desc = block.filter(Boolean).join(" ");
+  }
+  const body = head.replace(/^---[\s\S]*?\n---\s*/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"));
+  return desc.trim() || body?.trim() || null;
+}
+
 function rowOf(f: Found, { size, whole, head, linked }: ReadMd, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): MdEntry {
   const fm = frontmatterMap(head);
-  const body = head.replace(/^---[\s\S]*?\n---\s*/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"));
-  const description = fm.description || body?.trim() || null;
+  const description = mdDescription(head, fm);
   // PUT /file edits user and project files that fit the edit cap and needed no masking (the served text must round-trip).
   const editable = (scope === "user" || scope === "project") && whole !== undefined && size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked
     && !linked; // a skill linked in from ~/.agents etc. is view-only
