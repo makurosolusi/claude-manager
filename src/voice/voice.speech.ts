@@ -82,6 +82,37 @@ export interface Spoken {
   via: "model" | "template";
 }
 
+/** Most characters of a manager's reply that go to the model for a spoken version. */
+const REPLY_INPUT_CHARS = 4000;
+const REPLY_SYSTEM = (lang: "id" | "en") =>
+  [
+    `You turn a manager's written reply to its owner into what it says aloud. Write ${lang === "id" ? "Indonesian" : "English"}, first person, at most ${SPEECH_MAX_CHARS} characters.`,
+    "Keep the answer and what the owner must do; drop details meant for reading. Spell numbers in words.",
+    "Never read out code, file paths, links, ids, hashes or secrets. Plain speech only, no lists or markup.",
+    'Reply as JSON: {"speech": "..."}.',
+  ].join(" ");
+
+/**
+ * The spoken version of a manager's reply. A short reply that is already plain speech is spoken as it is (no model run);
+ * otherwise the model writes a first-person version; a model failure gives the cleaned text. Never throws.
+ */
+export async function spokenReply(text: string, lang: "id" | "en", o: SpeechOptions): Promise<Spoken> {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const clean = cleanForSpeech(text, Number.MAX_SAFE_INTEGER);
+  if (clean === flat && clean.length <= SPEECH_MAX_CHARS) return { text: clean, costUsd: 0, via: "template" };
+  let costUsd = 0;
+  try {
+    const r = await oneshot({ prompt: text.slice(0, REPLY_INPUT_CHARS), systemPrompt: REPLY_SYSTEM(lang), schema: { type: "object", properties: { speech: { type: "string" } }, required: ["speech"] }, model: o.model, budgetUsd: SUMMARY_BUDGET_USD, claudeBin: o.claudeBin, run: o.run, signal: o.signal });
+    costUsd = r.costUsd;
+    const speech = (r.value as { speech?: unknown } | null)?.speech;
+    const out = typeof speech === "string" ? cleanForSpeech(speech) : "";
+    if (out) return { text: out, costUsd, via: "model" };
+  } catch (err) {
+    costUsd = (err as { costUsd?: number }).costUsd ?? 0; // the failed run may still have cost; the cleaned text speaks instead
+  }
+  return { text: cleanForSpeech(text), costUsd, via: "template" };
+}
+
 /** The spoken summary of `items`. Never throws: a model failure gives the template (with the cost the failed run still had). */
 export async function spokenSummary(items: VoiceItem[], lang: "id" | "en", o: SpeechOptions): Promise<Spoken> {
   const prompt = items.map((i) => `[${i.kind}] ${cleanForSpeech(i.who, 40)}: ${cleanForSpeech(i.text, INPUT_ITEM_CHARS)}`).join("\n");

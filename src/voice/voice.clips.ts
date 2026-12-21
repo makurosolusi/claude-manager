@@ -1,7 +1,7 @@
 // In-memory mp3 clips for dashboard tabs: kept a few minutes under a random id, at most a few at a time.
 
 export const CLIP_TTL_MS = 10 * 60_000;
-export const CLIP_MAX = 5;
+export const CLIP_MAX = 12;
 
 export interface ClipStore {
   /** Keeps `audio` and returns its random id; the oldest clip goes when the store is full. */

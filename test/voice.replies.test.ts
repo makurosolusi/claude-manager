@@ -1,0 +1,228 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
+import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
+import type { Explicit } from "../src/voice/voice.explicit.ts";
+import { createVoiceReplies, FRESH_MS, REPLIES_IDLE_MS, type RepliesDeps, type VoiceReplies } from "../src/voice/voice.replies.ts";
+import type { VoiceModeEvent, VoiceScope } from "../src/voice/voice.types.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "cm-voice-replies-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+let n = 0;
+
+function rig(over: Partial<RepliesDeps> = {}) {
+  const r = {
+    t: 1_000_000_000,
+    quiet: false,
+    token: "tok" as string | null,
+    spoken: [] as { text: string; scope: VoiceScope; summarize: boolean }[],
+    samples: [] as { scope: VoiceScope; match?: string }[],
+    events: [] as VoiceModeEvent[],
+    told: [] as string[],
+    voiceSet: [] as string[],
+    file: join(dir, `replies-${n++}.json`),
+  };
+  const explicit: Explicit = {
+    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true }), { spoken: true, where: scope === "web" ? "browser" : "telegram" }),
+    samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "telegram" }),
+    voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
+    test: async () => ({ ok: true, ms: 0 }),
+    preview: async () => ({ ok: true, ms: 0 }),
+  };
+  const make = () =>
+    createVoiceReplies({
+      explicit: () => explicit,
+      settings: () => VOICE_DEFAULTS,
+      token: async () => r.token,
+      lang: () => "en",
+      quiet: () => r.quiet,
+      known: (id) => id !== "gone",
+      setVoice: async (v) => void r.voiceSet.push(v),
+      emit: (e) => void r.events.push(e),
+      tell: (l) => void r.told.push(l),
+      file: r.file,
+      log: () => {},
+      now: () => r.t,
+      ...over,
+    });
+  return Object.assign(r, { make, v: make() });
+}
+const tick = () => new Promise((res) => setTimeout(res, 0));
+const ev = (managerId: string, e: object) => ({ type: "ev", managerId, ev: e });
+/** One finished turn of `id`: the user line (null = a turn it started itself), then its messages. */
+function turn(v: VoiceReplies, id: string, user: string | null, ...msgs: string[]) {
+  if (user !== null) v.onEvent(ev(id, { type: "user", uuid: "u", text: user }));
+  for (const m of msgs) v.onEvent(ev(id, { type: "message", msgId: "m", text: m, toolUses: [] }));
+  v.onEvent(ev(id, { type: "turn_end", subtype: "success", isError: false }));
+}
+
+describe("switching by the owner's words", () => {
+  test("his words turn a dashboard conversation on and off, with a line and a voiceMode event", async () => {
+    const h = rig();
+    await tick();
+    const on = h.v.ownerText("m1", "read it to me", "web");
+    expect(on.flip).toBe("on");
+    expect(on.line).toContain("Voice replies on");
+    expect((await h.v.state()).web.m1).toMatchObject({ on: true, by: "owner" });
+    expect(h.events.at(-1)).toMatchObject({ type: "voiceMode", managerId: "m1", scope: "web", on: true, ready: true });
+    expect(h.v.ownerText("m1", "text only", "web")).toEqual({ flip: "off", line: "Voice replies off." });
+    expect((await h.v.state()).web).toEqual({});
+  });
+
+  test("with no speech key it still turns on, ready false, and says to add the key in Settings", async () => {
+    const h = rig();
+    h.token = null;
+    h.v = h.make();
+    await tick();
+    const r = h.v.ownerText("m1", "voice mode", "telegram");
+    expect(r.line).toContain("Settings › Notifications › Manager voice");
+    expect(r.line).not.toMatch(/claude-manager|\brun\b/);
+    const s = await h.v.state();
+    expect(s.telegram?.on).toBe(true);
+    expect(s.ready).toBe(false);
+    expect(s.why).toContain("Settings");
+  });
+
+  test("an ordinary message flips nothing", () => {
+    const h = rig();
+    expect(h.v.ownerText("m1", "deploy ke staging", "web")).toEqual({ flip: null, line: null });
+  });
+});
+
+describe("the 15-minute window", () => {
+  test("a manager turns replies on only while the owner wrote to it in the last 15 minutes; off always works", async () => {
+    const h = rig();
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", on: true })).rejects.toThrow("15 minutes");
+    h.v.ownerText("m1", "halo", "telegram");
+    const s = await h.v.handlers["voice.replies"]({ managerId: "m1", on: true });
+    expect(s.telegram).toMatchObject({ on: true, by: "manager" }); // the channel he used
+    h.t += FRESH_MS;
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", scope: "web", on: true })).rejects.toThrow();
+    expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: false })).telegram).toBeNull();
+  });
+
+  test("speak, samples and use need the window too", async () => {
+    const h = rig();
+    expect((await h.v.handlers["voice.speak"]({ managerId: "m1", text: "hi" })).spoken).toBe(false);
+    expect((await h.v.handlers["voice.samples"]({ managerId: "m1" })).why).toContain("15 minutes");
+    await expect(h.v.handlers["voice.use"]({ managerId: "m1", voice: "F1" })).rejects.toThrow();
+    expect(h.spoken).toEqual([]);
+    expect(h.voiceSet).toEqual([]);
+  });
+
+  test("speak goes where he wrote, at most once per 5 seconds", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "halo", "telegram");
+    expect((await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Sudah." })).spoken).toBe(true);
+    expect((await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Lagi." })).why).toContain("5 seconds");
+    h.t += 5000;
+    await h.v.handlers["voice.speak"]({ managerId: "m1", text: "x".repeat(5000) });
+    expect(h.spoken.map((s) => [s.scope, s.text.length])).toEqual([["telegram", 6], ["telegram", 1000]]);
+  });
+
+  test("use saves only a voice the server lists", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "halo", "web");
+    await expect(h.v.handlers["voice.use"]({ managerId: "m1", voice: "Z9" })).rejects.toThrow("no voice");
+    expect(await h.v.handlers["voice.use"]({ managerId: "m1", voice: "M2" })).toEqual({ voice: "M2" });
+    expect(h.voiceSet).toEqual(["M2"]);
+  });
+
+  test("samples play in the conversation he used and pass the match on", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "kasih contoh suara perempuan", "telegram");
+    await h.v.handlers["voice.samples"]({ managerId: "m1", match: "perempuan" });
+    expect(h.samples).toEqual([{ scope: "telegram", match: "perempuan" }]);
+  });
+});
+
+describe("spoken replies", () => {
+  test("his turn in a conversation that is on is spoken there, summarized; quiet hours do not stop it", async () => {
+    const h = rig();
+    h.quiet = true;
+    h.v.ownerText("m1", "bacakan", "web");
+    turn(h.v, "m1", "bacakan", "Deploy selesai.");
+    expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", summarize: true }]);
+  });
+
+  test("a Telegram turn is spoken on Telegram, not on the dashboard", () => {
+    const h = rig();
+    h.v.ownerText("m1", "voice mode", "telegram");
+    turn(h.v, "m1", `${TELEGRAM_LABEL}\nvoice mode`, "Oke.");
+    expect(h.spoken.map((s) => s.scope)).toEqual(["telegram"]);
+  });
+
+  test("a conversation that is off is not spoken", () => {
+    const h = rig();
+    h.v.ownerText("m1", "halo", "web");
+    turn(h.v, "m1", "halo", "Hai.");
+    expect(h.spoken).toEqual([]);
+  });
+
+  test("its own follow-ups follow quiet hours, and go to Telegram too while Telegram is on", () => {
+    const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
+    h.v.ownerText("m1", "voice mode", "telegram");
+    h.quiet = true;
+    turn(h.v, "m1", null, "Worker selesai.");
+    expect(h.spoken).toEqual([]);
+    h.quiet = false;
+    turn(h.v, "m1", null, "Worker selesai.");
+    expect(h.spoken.map((s) => s.scope).sort()).toEqual(["telegram", "web"]);
+  });
+
+  test("no double speech: a turn that used speak is not spoken again", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
+    h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "bacakan" }));
+    await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Halo." });
+    h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Halo.", toolUses: [] }));
+    h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false }));
+    expect(h.spoken).toHaveLength(1);
+  });
+
+  test("a failed or interrupted turn is not spoken", () => {
+    const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
+    h.v.onEvent(ev("m1", { type: "user", uuid: "u", text: "x" }));
+    h.v.onEvent(ev("m1", { type: "message", msgId: "m", text: "Hal", toolUses: [] }));
+    h.v.onEvent(ev("m1", { type: "turn_end", subtype: "interrupted", isError: false }));
+    expect(h.spoken).toEqual([]);
+  });
+});
+
+describe("idle switch-off and persistence", () => {
+  test("off after 6 hours with no owner message there; an owner message restarts the count; Telegram gets a line", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
+    h.v.ownerText("m1", "voice mode", "telegram");
+    h.t += REPLIES_IDLE_MS - 1000;
+    h.v.ownerText("m1", "lanjut", "web");
+    h.t += 1000;
+    const s = await h.v.state();
+    expect(s.web.m1?.on).toBe(true);
+    expect(s.telegram).toBeNull();
+    expect(h.told).toEqual(["Voice replies switched off after 6 hours without a message."]);
+    expect(h.events.at(-1)).toMatchObject({ scope: "telegram", on: false, reason: "idle" });
+    h.t += REPLIES_IDLE_MS;
+    expect((await h.v.state()).web).toEqual({});
+  });
+
+  test("saved 0600 and read back; forgotten managers dropped; a broken file reads as all off", async () => {
+    const h = rig();
+    h.v.ownerText("m1", "bacakan", "web");
+    h.v.ownerText("gone", "bacakan", "web");
+    h.v.dispose();
+    expect(statSync(h.file).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(h.file, "utf8")).version).toBe(1);
+    const again = h.make();
+    expect(Object.keys((await again.state()).web)).toEqual(["m1"]);
+    again.dispose();
+    writeFileSync(h.file, "{nope");
+    const broken = h.make();
+    expect(await broken.state()).toMatchObject({ web: {}, telegram: null });
+    broken.dispose();
+  });
+});

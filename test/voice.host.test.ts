@@ -229,18 +229,19 @@ describe("browser", () => {
 });
 
 describe("clip store", () => {
-  test("clips expire after 10 minutes and the store keeps at most 5", async () => {
+  test("clips expire after 10 minutes and the store keeps at most 12 (a full set of samples)", async () => {
     let t = 0;
     const { createClips } = await import("../src/voice/voice.clips.ts");
     const s = createClips(() => t);
-    const ids = Array.from({ length: 6 }, (_, i) => s.put(new Uint8Array([i])));
+    const ids = Array.from({ length: 13 }, (_, i) => s.put(new Uint8Array([i])));
     expect(s.get(ids[0]!)).toBeNull();
-    expect([...s.get(ids[5]!)!]).toEqual([5]);
-    expect(new Set(ids).size).toBe(6);
+    expect([...s.get(ids[1]!)!]).toEqual([1]);
+    expect([...s.get(ids[12]!)!]).toEqual([12]);
+    expect(new Set(ids).size).toBe(13);
     t += 10 * 60_000 - 1;
-    expect(s.get(ids[5]!)).not.toBeNull();
+    expect(s.get(ids[12]!)).not.toBeNull();
     t += 1;
-    expect(s.get(ids[5]!)).toBeNull();
+    expect(s.get(ids[12]!)).toBeNull();
   });
 });
 

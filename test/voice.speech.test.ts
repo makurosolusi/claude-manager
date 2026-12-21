@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
-import { cleanForSpeech, spokenSummary, splitSentences, SPEECH_MAX_CHARS } from "../src/voice/voice.speech.ts";
+import { cleanForSpeech, spokenReply, spokenSummary, splitSentences, SPEECH_MAX_CHARS } from "../src/voice/voice.speech.ts";
 import type { VoiceItem } from "../src/voice/voice.types.ts";
 
 const item = (over: Partial<VoiceItem> = {}): VoiceItem => ({ key: "k", kind: "done", who: "Mgr", text: "Tests passed.", at: 0, ...over });
@@ -52,6 +52,29 @@ describe("splitSentences", () => {
   test("splits on end marks and drops empty parts", () => {
     expect(splitSentences("Satu. Dua! Tiga? ... Empat")).toEqual(["Satu.", "Dua!", "Tiga?", "Empat"]);
     expect(splitSentences("  ")).toEqual([]);
+  });
+});
+
+describe("spokenReply", () => {
+  test("a short plain reply is spoken as it is, with no model run", async () => {
+    const seen: string[] = [];
+    const r = await spokenReply("Deploy selesai, semua tes lulus.", "id", opts(runOk("never", seen)));
+    expect(r).toEqual({ text: "Deploy selesai, semua tes lulus.", costUsd: 0, via: "template" });
+    expect(seen).toEqual([]);
+  });
+  test("a reply with code, links or markup goes through the model, first person, cleaned", async () => {
+    const seen: string[] = [];
+    const r = await spokenReply("**Done.** See `src/a.ts` and https://x.y/z", "en", opts(runOk("I finished it. Look at https://x.y/z", seen)));
+    expect(r.via).toBe("model");
+    expect(r.text).toBe("I finished it. Look at");
+    expect(seen[0]).toContain("Done.");
+  });
+  test("a model failure speaks the cleaned reply, at most the spoken length", async () => {
+    const fail: OneshotRun = async () => ({ code: 1, stdout: "", stderr: "down" });
+    const r = await spokenReply(`**Selesai.** ${"Kalimat panjang sekali. ".repeat(40)}`, "id", opts(fail));
+    expect(r.via).toBe("template");
+    expect(r.text).toStartWith("Selesai.");
+    expect(r.text.length).toBeLessThanOrEqual(SPEECH_MAX_CHARS);
   });
 });
 
