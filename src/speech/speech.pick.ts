@@ -28,8 +28,25 @@ export function priceUsd(price: ModelPrice | null, use: { seconds?: number | nul
   return null;
 }
 
+/** The speaker behind a voice id, without its language and model parts: "en-US-Grant:MAI-Voice-2.1-Flash" is "grant". */
+const personaOf = (id: string): string => id.replace(/^[a-z]{2,3}-[A-Z]{2}-/, "").split(":")[0]!.toLowerCase();
+
 /**
- * The voice of a speaking model for `lang`: `prefer` when the model has it, else the first voice tagged with `lang`; untagged
+ * The voice tagged with `lang` whose speaker the model offers in the most languages (ties: by speaker name), so the
+ * automatic voice stays the same person when the spoken language changes between replies; the first tagged voice when
+ * no speaker repeats. T-836: "first voice per language" spoke Indonesian as id-ID-Grant and English as en-AU-Isla.
+ */
+function steadyVoice(m: SpeechModel, lang: string): SpeechVoice | undefined {
+  const tagged = m.voices.filter((v) => v.lang === lang);
+  const langs = new Map<string, Set<string>>();
+  for (const v of m.voices) if (v.lang) langs.set(personaOf(v.id), (langs.get(personaOf(v.id)) ?? new Set()).add(v.lang));
+  const reach = (v: SpeechVoice) => langs.get(personaOf(v.id))?.size ?? 0;
+  const best = tagged.reduce<SpeechVoice | undefined>((a, v) => (!a || reach(v) > reach(a) || (reach(v) === reach(a) && personaOf(v.id) < personaOf(a.id)) ? v : a), undefined);
+  return best && reach(best) > 1 ? best : tagged[0];
+}
+
+/**
+ * The voice of a speaking model for `lang`: `prefer` when the model has it, else the tagged voice of `steadyVoice`; untagged
  * voices count when the model says it speaks `lang`, or when it is Custom with unknown languages (the owner's own server).
  */
 export function voiceFor(m: SpeechModel, lang: string, prefer?: string): SpeechVoice | null {
@@ -37,7 +54,7 @@ export function voiceFor(m: SpeechModel, lang: string, prefer?: string): SpeechV
     const hit = m.voices.find((v) => v.id === prefer);
     if (hit) return hit;
   }
-  const tagged = m.voices.find((v) => v.lang === lang);
+  const tagged = steadyVoice(m, lang);
   if (tagged) return tagged;
   const trusted = m.languages ? m.languages.includes(lang) : m.provider === "server";
   return trusted ? (m.voices.find((v) => v.lang === null) ?? null) : null;
