@@ -99,7 +99,8 @@ describe("floating notes panel helpers", () => {
   test("opening a note with no panel on the page falls back to the full page", () => {
     const sent: PanelRequest[] = [];
     const g = globalThis as unknown as { window: unknown; location: { hash: string }; CustomEvent: unknown };
-    const saved = { window: g.window, location: g.location, CustomEvent: g.CustomEvent };
+    // Descriptors, not values: an own `location: undefined` left behind would break later files that render (T-902).
+    const saved = (["window", "location", "CustomEvent"] as const).map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
     g.CustomEvent = class { type: string; detail: PanelRequest; constructor(t: string, i: { detail: PanelRequest }) { this.type = t; this.detail = i.detail; } };
     g.window = { dispatchEvent: (e: { type: string; detail: PanelRequest }) => { expect(e.type).toBe(NOTES_PANEL_EVENT); sent.push(e.detail); return true; } };
     g.location = { hash: "" };
@@ -107,7 +108,7 @@ describe("floating notes panel helpers", () => {
       openNotesPanel("n1");
       expect(sent[0]?.id).toBe("n1");
       expect(g.location.hash).toBe("#/notes?id=n1");
-    } finally { Object.assign(g, saved); }
+    } finally { for (const [k, d] of saved) { if (d) Object.defineProperty(g, k, d); else delete (g as Record<string, unknown>)[k]; } }
   });
 });
 

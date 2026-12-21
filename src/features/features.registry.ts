@@ -75,7 +75,7 @@ export const FEATURES: Feature[] = [
     line: () => "Slow Mac, RAM: `claude-manager machine apps` lists idle apps to close; it never closes them." },
   { id: "devices", words: ["hp", "phone", "ponsel", "pairing", "pasangkan", "device", "perangkat", "qr"], commands: ["devices"], pages: [],
     line: () => "Phone: `claude-manager devices pair`." },
-  { id: "dashboard", words: ["dashboard", "dasbor", "buka halaman", "halaman", "alamat", "address", "url", "buka", "settings", "pengaturan"], commands: ["dashboard", "open", "show"], pages: ["/settings"],
+  { id: "dashboard", words: ["dashboard", "dasbor", "buka halaman", "halaman", "alamat", "address", "url", "buka", "settings", "pengaturan"], commands: ["dashboard", "open", "show", "drive"], pages: ["/settings"],
     line: () => "Dashboard URL: `claude-manager open --print`." },
 ];
 

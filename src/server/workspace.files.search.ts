@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { confine } from "./workspace.path.ts";
 
@@ -18,20 +18,21 @@ export interface SearchLimits { results: number; entries: number; ms: number }
 const DEFAULT_LIMITS: SearchLimits = { results: MAX_RESULTS, entries: MAX_ENTRIES, ms: MAX_WALK_MS };
 
 /** Plain names of the project's root `.gitignore` (the same subset the tree mutes: no globs, negations or nested paths). */
-function gitignoreNames(root: string): string[] {
+async function gitignoreNames(root: string): Promise<string[]> {
   try {
-    return readFileSync(join(root, ".gitignore"), "utf8").split("\n").map((l) => l.trim().replace(/^\//, "").replace(/\/$/, "")).filter((l) => l && !l.startsWith("#") && !l.startsWith("!") && !/[*?[\]/\\]/.test(l));
+    return (await readFile(join(root, ".gitignore"), "utf8")).split("\n").map((l) => l.trim().replace(/^\//, "").replace(/\/$/, "")).filter((l) => l && !l.startsWith("#") && !l.startsWith("!") && !/[*?[\]/\\]/.test(l));
   } catch {
     return []; // no readable .gitignore: the fixed list alone applies
   }
 }
 
 /** Entries whose path contains `query` (any case), best first: an exact name, a name start, a name hit, then a path hit. `dir` limits the walk to one folder. */
-export function searchFiles(root: string, query: string, dir = "", limits: SearchLimits = DEFAULT_LIMITS): SearchResult {
+export async function searchFiles(root: string, query: string, dir = "", limits: SearchLimits = DEFAULT_LIMITS): Promise<SearchResult> {
   const q = query.trim().toLowerCase();
   const start = confine(root, dir, false);
   if (!q) return { query: "", results: [], capped: false };
-  const skip = new Set([...SKIPPED, ...gitignoreNames(root)]);
+  // Async fs: the walk can take up to limits.ms and must never block the dashboard server (test/fs.guard.test.ts).
+  const skip = new Set([...SKIPPED, ...(await gitignoreNames(root))]);
   const hits: Array<SearchHit & { rank: number }> = [];
   const deadline = Date.now() + limits.ms;
   let seen = 0;
@@ -40,7 +41,7 @@ export function searchFiles(root: string, query: string, dir = "", limits: Searc
   for (let at = 0; at < queue.length && !capped; at++) {
     let names: string[];
     try {
-      names = readdirSync(queue[at]!).sort();
+      names = (await readdir(queue[at]!)).sort();
     } catch {
       continue; // a folder that vanished or cannot be read is skipped, not fatal
     }
@@ -50,7 +51,7 @@ export function searchFiles(root: string, query: string, dir = "", limits: Searc
       const full = join(queue[at]!, name);
       let st;
       try {
-        st = lstatSync(full);
+        st = await lstat(full);
       } catch {
         continue;
       }

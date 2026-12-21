@@ -4,6 +4,11 @@
  * Plan: docs/plans/manager-drives-dashboard-t838.md
  */
 
+export const DRIVE_VERBS = ["ui.drive", "ui.drive.done"] as const;
+/** The verbs host.show.ts serves (`ui.drive` rides along there). Kept here, not in host.show.ts, so host.types.ts and the web
+ *  bundle that imports it never pull the host's node:fs code. */
+export const SHOW_VERBS = ["ui.show", ...DRIVE_VERBS] as const;
+
 export const DRIVE_OPS = ["look", "go", "point", "scroll", "open", "click", "set", "back", "undo", "type", "key", "plan"] as const;
 export type DriveOp = (typeof DRIVE_OPS)[number];
 /** Ops that only look and move (T-857): a plan made of these alone runs without the owner's Run. */

@@ -21,7 +21,8 @@ import type { Board, Card } from "../board/board.types.ts";
 import type { ShellInfo } from "./shells.types.ts";
 import { TELEGRAM_VERBS, type TelegramVerbs } from "../telegram/telegram.verbs.types.ts";
 import { VOICE_VERBS, type VoiceVerbs } from "../voice/voice.verbs.types.ts";
-import { SHOW_VERBS, type ShowVerbs } from "./host.show.ts";
+import { SHOW_VERBS } from "./drive.types.ts";
+import type { ShowVerbs } from "./host.show.ts";
 
 export type { TurnError } from "./connection.types.ts";
 export type { HostEvent } from "./host.event.types.ts";

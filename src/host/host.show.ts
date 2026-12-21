@@ -1,14 +1,12 @@
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import type { DriveVerbs } from "./drive.types.ts";
-import { centralOnly, DRIVE_VERBS, driveVerbs, type DriveDeps } from "./host.drive.ts";
+import { centralOnly, driveVerbs, type DriveDeps } from "./host.drive.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
 // `ui.show`: a manager offers to show the owner a spot on the dashboard he has open. The host broadcasts a `show` event to every
 // subscriber; the dashboard server passes it to owner tabs only, and the tab asks first: nothing moves until the owner clicks.
-
-/** `ui.drive` (host.drive.ts) rides along here, so host.wiring.ts needs no change. */
-export const SHOW_VERBS = ["ui.show", ...DRIVE_VERBS] as const;
+// `ui.drive` (host.drive.ts) rides along here, so host.wiring.ts needs no change; the verb list is SHOW_VERBS in drive.types.ts.
 
 export interface ShowVerbs extends DriveVerbs {
   /** `path` is a dashboard hash route ("/settings/notifications"); `focus` an element id on it. `managerId` = who offers (rate-limited per id). */

@@ -130,7 +130,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
             const limit = url.searchParams.get("limit");
             return Response.json(listDir(root, str(url, "dir"), url.searchParams.get("cursor"), limit === null ? null : Number(limit)));
           }
-          case "search": return Response.json(searchFiles(root, str(url, "q"), str(url, "dir")), { headers: { "Cache-Control": "no-store" } });
+          case "search": return json(searchFiles(root, str(url, "q"), str(url, "dir")), `GET ${url.pathname}`);
           case "text": {
             const out = readText(root, path);
             return Response.json(out, { headers: { ETag: `"${out.etag}"`, "Cache-Control": "no-store" } });

@@ -25,16 +25,20 @@ export interface BeforeAction {
   stop?: { code: number; err: string; note: "held" | "owner-no" };
   /** The narration line being spoken, if any; awaited before the command returns. */
   spoken?: Promise<void>;
+  /** For plain typing (`typeCheck` given): whether the element is a password field. */
+  password?: boolean;
 }
 
 /**
  * Probes the element of an action verb, then under the session lock: checks the yes-gate, and when it passes sets the
- * manager cursor and takes the narration slot. Verbs without an element return {} at once.
+ * manager cursor and takes the narration slot. Verbs without an element return {} at once. For plain typing, `typeCheck`
+ * is given: the probe's own `type` read says whether it is a password field (no extra process); only a failed probe runs it.
  */
-export async function beforeAction(id: string, verb: string, args: string[], password: boolean, deps: BrowserDeps): Promise<BeforeAction> {
+export async function beforeAction(id: string, verb: string, args: string[], typeCheck: (() => Promise<boolean>) | null, deps: BrowserDeps): Promise<BeforeAction> {
   const sel = actionSelector(verb, args);
   if (sel === null) return {};
   const info = await probeTarget(deps.run, id, sel);
+  const password = typeCheck ? (info ? info.password : await typeCheck()) : false;
   const now = deps.now();
   let verdict = "pass" as GateVerdict; // set inside the lock callback
   let asked = "";
@@ -51,9 +55,9 @@ export async function beforeAction(id: string, verb: string, args: string[], pas
     if (info) s.cursor = cursorOf(s, verb, info, now);
     speak = claimNarration(s, now);
   });
-  if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" } };
-  if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" } };
+  if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" }, password };
+  if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" }, password };
   const say = deps.narrate;
   const line = speak && say ? narrationLine(verb, named) : null;
-  return line && say ? { spoken: say(line) } : {};
+  return line && say ? { spoken: say(line), password } : { password };
 }

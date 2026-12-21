@@ -84,10 +84,18 @@ export function RadialMenu({ open, actions, anchor, size, touch, vw, vh }: {
 }) {
   const { mounted, closing } = useFan(open, actions.length);
   const box = useRef<HTMLDivElement>(null);
+  // The fan sits in the browser's top layer (a manual popover over the avatar's box), so no page layer can cover its buttons.
+  useEffect(() => {
+    const node = box.current;
+    if (!mounted || !node || typeof node.showPopover !== "function") return;
+    if (!node.matches(":popover-open")) node.showPopover();
+    return () => { if (node.matches(":popover-open")) node.hidePopover(); };
+  }, [mounted]);
   useEffect(() => { if (open) box.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus(); }, [open]);
   if (!mounted) return null;
   const r = anchor.current?.getBoundingClientRect();
   const c = r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: vw - size, y: vh - size };
+  const place: CSSProperties = { inset: "auto", left: c.x - size / 2, top: c.y - size / 2, width: size, height: size, margin: 0, padding: 0, border: 0, background: "transparent", overflow: "visible" };
   const button = touch ? TOUCH_BUTTON_PX : BUTTON_PX;
   const at = radialLayout(actions.length, c, size, button, vw, vh);
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -98,7 +106,7 @@ export function RadialMenu({ open, actions, anchor, size, touch, vw, vh }: {
     all[next]!.focus();
   };
   return (
-    <div ref={box} role="menu" aria-label="Companion" aria-hidden={closing || undefined} onKeyDown={onKey} className="absolute inset-0">
+    <div ref={box} popover="manual" role="menu" aria-label="Companion" aria-hidden={closing || undefined} onKeyDown={onKey} style={place} className="fixed">
       <style>{FAN_CSS}</style>
       {actions.map((a, i) => {
         const Icon = a.icon;
