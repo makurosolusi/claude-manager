@@ -1,0 +1,1 @@
+Manager voice never sends your key to a server you did not choose: an unusable speech server address now stays silent with a plain message under Speech server, and Test voice says "Can't reach the speech server" when it can't connect.

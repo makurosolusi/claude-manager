@@ -5,7 +5,7 @@ import type { Card } from "../board/board.types.ts";
 import type { OneshotRun } from "../claude/claude.oneshot.ts";
 import { playerArgv } from "../sounds/sounds.play.ts";
 import type { OutItem } from "../telegram/telegram.types.ts";
-import { FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
+import { ADDRESS_PROBLEM_TEXT, FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { createClips } from "./voice.clips.ts";
 import { createEventDedupe } from "./voice.dedupe.ts";
 import { createPlayer } from "./voice.play.ts";
@@ -223,7 +223,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   async function process(batch: VoiceItem[]): Promise<void> {
     const s = d.settings();
-    if (disposed || !s.enabled || now() < pausedUntil || perHour() >= s.maxPerHour) return;
+    if (disposed || !s.enabled || s.addressProblem || now() < pausedUntil || perHour() >= s.maxPerHour) return;
     const items = batch.filter((i) => now() - i.at < T.staleMs);
     const token = items.length ? await d.token() : null;
     if (!token) return; // no token: nothing runs; Settings shows how to set it
@@ -273,9 +273,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const status = async (): Promise<VoiceStatus> => {
     const s = d.settings();
     const token = await d.token();
-    if (token && (!voices || now() - voices.at > T.voicesTtlMs)) voices = { at: now(), list: await listVoices(ttsCfg(s, token, langOf(s)), { fetch: d.fetch }).catch(() => [...FALLBACK_VOICES]) };
+    if (token && !s.addressProblem && (!voices || now() - voices.at > T.voicesTtlMs)) voices = { at: now(), list: await listVoices(ttsCfg(s, token, langOf(s)), { fetch: d.fetch }).catch(() => [...FALLBACK_VOICES]) };
     const presence = await probe();
-    return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError, lastErrorKind: lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
+    return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
   };
 
   // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
@@ -287,6 +287,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     /** A refused test is recorded as the last problem, so Settings shows it. */
     const refuse = (error: string) => { lastError = error; lastKind = null; return { ok: false, ms: 0, error }; };
     const explicit = a.where === "computer" || a.where === "browser" || a.where === "telegram";
+    if (s.addressProblem) return refuse(ADDRESS_PROBLEM_TEXT);
     if (perHour() >= s.maxPerHour) return refuse("The hourly voice limit is reached");
     if (d.quiet() && !explicit) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;

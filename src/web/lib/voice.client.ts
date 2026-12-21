@@ -37,7 +37,7 @@ export interface VoiceStatus {
   spokenThisHour?: number;
   voices?: string[];
 }
-export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; baseUrl: string; model: string; voice: string; lang: string | null }
+export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; baseUrl: string; model: string; voice: string; lang: string | null; /** Plain words when the saved speech server address can't be used. */ addressProblem?: string | null }
 export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; /** A speech server key is in the secret vault (never the key itself). */ keySaved?: boolean; hostDown?: true; hostOld?: true }
 export type VoiceKey = keyof VoiceSettings;
 

@@ -59,7 +59,7 @@
 
 ## Manager voice
 
-Settings › Notifications › Manager voice shows whether it is on, where it would speak now, when it last spoke and the last problem, and has the switch, Where, the away minutes, the voice, a Test voice button and an Advanced fold (server, model, language). The speech token is kept in the secret vault: run `claude-manager secret set tts-token` in a terminal. While you use this computer or the dashboard, updates stay text; the open dashboard tab tells the host you are here (at most once a minute, only while the tab is visible and you move or type). If the host is not running or too old, the group says Manager voice starts after the next update.
+Settings › Notifications › Manager voice shows whether it is on, where it would speak now, when it last spoke and the last problem, and has the switch, Where, the away minutes, the voice, a Test voice button and an Advanced fold (server, model, language). The speech server key is added in the same place and kept in the secret vault. The key only goes to the address you chose: a saved address that can't be used (not https, except localhost) is refused when you save it, and if one is already saved the voice stays silent and Last problem says so, never falling back to the default server. While you use this computer or the dashboard, updates stay text; the open dashboard tab tells the host you are here (at most once a minute, only while the tab is visible and you move or type). If the host is not running or too old, the group says Manager voice starts after the next update.
 
 ## Finding Claude Code
 
