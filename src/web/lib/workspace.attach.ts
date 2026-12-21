@@ -61,12 +61,23 @@ export function textWithFiles(text: string, items: readonly Attachment[]): strin
 /** Where an upload goes: a project folder (`dir` "" is the project root), or the chat's image staging area. */
 export type UploadTarget = { rootId: string; dir?: string } | { chat: true };
 
+/** The upload route's query. A `dir` is always sent when given, "" included: without one the server files the upload under uploads/ (the composer's attachments). */
+export function uploadQuery(target: UploadTarget, name: string): string {
+  const q = new URLSearchParams();
+  if ("chat" in target) q.set("chat", "1");
+  else {
+    q.set("root", target.rootId);
+    if (target.dir !== undefined) q.set("dir", target.dir);
+  }
+  q.set("name", name);
+  return q.toString();
+}
+
 /** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
 export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
   return new Promise((resolve, reject) => {
-    const q = "chat" in target ? "chat=1" : `root=${encodeURIComponent(target.rootId)}${target.dir ? `&dir=${encodeURIComponent(target.dir)}` : ""}`;
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${UPLOAD_PATH}?${q}&name=${encodeURIComponent(file.name)}`);
+    xhr.open("POST", `${UPLOAD_PATH}?${uploadQuery(target, file.name)}`);
     xhr.setRequestHeader("X-CM-Token", token);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));

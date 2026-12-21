@@ -180,8 +180,9 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
 
 export interface UploadItem { key: string; name: string; progress: number; error?: string }
 
-/** Uploads dropped or picked files into a folder, one progress row each; `onDone` fires once per finished file so the folder can refresh. */
-export function useUploads(root: string, onDone: (dir: string, name: string) => void) {
+/** Uploads dropped or picked files into a folder, one progress row each; `onDone` fires once per file the server confirms written, with the
+ *  folder it really landed in and its path there (a taken name gets " (1)"), so that folder refreshes. */
+export function useUploads(root: string, onDone: (dir: string, path: string) => void) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const seq = useRef(0);
   const patch = (key: string, p: Partial<UploadItem>) => setItems((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -193,7 +194,12 @@ export function useUploads(root: string, onDone: (dir: string, name: string) => 
       setItems((l) => [...l, { key, name: file.name, progress: 0, ...(tooBig ? { error: `${file.name} is over ${FILE_MAX_BYTES / MB} MB.` } : {}) }]);
       if (tooBig) continue;
       uploadFile(file, { rootId: root, dir }, token, (progress) => patch(key, { progress })).then(
-        () => { patch(key, { progress: 100 }); onDone(dir, file.name); setTimeout(() => setItems((l) => l.filter((x) => x.key !== key)), 2500); },
+        ({ path }) => {
+          if (!path) { patch(key, { error: `The dashboard did not confirm where ${file.name} was saved.` }); return; }
+          patch(key, { progress: 100 });
+          onDone(parentOf(path), path);
+          setTimeout(() => setItems((l) => l.filter((x) => x.key !== key)), 2500);
+        },
         (e: unknown) => patch(key, { error: whyFailed(e) }),
       );
     }

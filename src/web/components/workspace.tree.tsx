@@ -5,7 +5,7 @@ import { useTreeClip } from "@/components/workspace.tree.clip.ts";
 import { NewItemRow, useInlineCreate } from "@/components/workspace.tree.create.tsx";
 import { menuItemsFor } from "@/components/workspace.tree.menu.tsx";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { absolutePathOf, copyTargets, relativePathOf, targetDirOf } from "@/lib/workspace.files.menu.ts";
+import { absolutePathOf, copyTargets, dropPlan, relativePathOf, shouldRefocusRow, targetDirOf } from "@/lib/workspace.files.menu.ts";
 import { hostOpenItem, openInBrowser } from "@/lib/workspace.files.view.ts";
 import { useIgnored } from "@/lib/workspace.tree.ignored.ts";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
@@ -27,6 +27,8 @@ const FOCUS = "focus-ring-inset";
 const keyOf = (r: Row) => (r.type === "item" ? r.item.path : r.key);
 const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 const indent = (depth: number) => ({ paddingLeft: `${8 + depth * 12}px` });
+/** `dropDir` while the drop target is the owner's choice; a NUL is never in a path. */
+const CHOOSE = "\u0000choose";
 
 interface Props {
   root: string;
@@ -54,13 +56,16 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const treeRows = useMemo(() => flatten(dirs, tree.open, ignored), [dirs, tree.open, ignored]);
   const uid = useId();
   const [focus, setFocus] = useState<string | null>(null);
+  /** The folder files dragged over the panel would go into, or CHOOSE when the owner picks it on drop. */
   const [dropDir, setDropDir] = useState<string | null>(null);
+  /** Files dropped outside the tree while a folder was selected, waiting for the "Upload to:" choice. */
+  const [pendingDrop, setPendingDrop] = useState<{ files: File[]; dirs: string[] } | null>(null);
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ item: TreeItem; x: number; y: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const dragOut = useMemo(() => makeDragOut(root), [root]);
 
-  const uploads = useUploads(root, (d, name) => { tree.load(d); onToast(`Uploaded ${name}`); });
+  const uploads = useUploads(root, (d, path) => { tree.load(d); if (d) tree.expand(d, true); onToast(`Uploaded ${path}`); });
 
   // While filtering, every folder loaded so far is searched, open or not.
   const rows = useMemo(() => (query.trim() ? filterRows(flatten(dirs, new Set(Object.keys(dirs)), ignored), query) : treeRows), [query, dirs, treeRows, ignored]);
@@ -79,6 +84,8 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const copyText = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => onToast(done), (e: unknown) => ops.say(`Could not copy: ${whyFailed(e)}`));
   const reportFailure = (reason: string | null) => { if (reason) ops.say(reason); };
   const focusRow = (key: string) => requestAnimationFrame(() => document.getElementById(`${uid}-${key}`)?.focus());
+  /** A closed menu gives focus back to its row, unless its action put focus in a name input or dialog (moving it would cancel New File). */
+  const refocusRow = (key: string) => requestAnimationFrame(() => { if (shouldRefocusRow(document.activeElement)) document.getElementById(`${uid}-${key}`)?.focus(); });
   const move = (r: Row | undefined) => { if (r) { setFocus(keyOf(r)); focusRow(keyOf(r)); } };
   const activate = (r: Row) => {
     if (r.type === "status") { if (r.kind === "more") tree.load(r.dir, true); else if (r.kind === "error") tree.load(r.dir); return; }
@@ -155,16 +162,21 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     rename: () => ops.ask({ kind: "rename", item }), remove: () => ops.ask({ kind: "delete", items: [item] }),
   });
 
-  // Files dropped here go into the folder under the pointer. The chat composer also listens on the window for files, so these stop at the tree.
-  const dropTarget = (e: DragEvent) => (e.target as HTMLElement).closest<HTMLElement>("[data-dir]")?.dataset.dir ?? targetDir;
-  const drag = (e: DragEvent) => { if (!hasFiles(e)) return; e.stopPropagation(); e.preventDefault(); setDropDir(dropTarget(e)); };
+  // Files dropped here go into the folder under the pointer (dropPlan). The chat composer also listens on the window for files, so these stop at the tree.
+  const planOf = (e: DragEvent) => dropPlan((e.target as HTMLElement).closest<HTMLElement>("[data-dir]")?.dataset.dir, targetDir);
+  const drag = (e: DragEvent) => { if (!hasFiles(e)) return; e.stopPropagation(); e.preventDefault(); const p = planOf(e); setDropDir("dir" in p ? p.dir : CHOOSE); };
   const drop = (e: DragEvent) => {
     if (!hasFiles(e)) return;
     e.stopPropagation();
     e.preventDefault();
     setDropDir(null);
-    void uploads.add([...e.dataTransfer.files], dropTarget(e));
+    const files = [...e.dataTransfer.files];
+    if (files.length === 0) return;
+    const p = planOf(e);
+    if ("dir" in p) void uploads.add(files, p.dir);
+    else setPendingDrop({ files, dirs: p.choose });
   };
+  const uploadTo = (dir: string) => { if (pendingDrop) void uploads.add(pendingDrop.files, dir); setPendingDrop(null); };
 
   /** The name input of a new file or folder, at the top of folder `dir`'s children. */
   const newRow = (dir: string, depth: number) => (create.at?.dir === dir ? <NewItemRow key={`new:${create.at.kind}`} kind={create.at.kind} depth={depth} onSubmit={create.submit} onCancel={() => { create.cancel(); focusRow(dir); }} /> : null);
@@ -206,7 +218,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
             const base = `group/row relative flex w-full min-w-0 cursor-pointer items-center gap-1.5 pr-2 text-left text-[13px] select-none h-7 max-lg:h-11 ${FOCUS}`;
             if (r.type === "status") {
               return (
-                <div key={key} id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1} aria-selected={false} tabIndex={selected ? 0 : -1} onFocus={() => setFocus(key)} onClick={() => { setFocus(key); activate(r); }} style={indent(r.depth + 1)} className={`${base} text-muted-foreground hover:bg-accent/60`}>
+                <div key={key} id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1} aria-selected={false} data-dir={r.dir} tabIndex={selected ? 0 : -1} onFocus={() => setFocus(key)} onClick={() => { setFocus(key); activate(r); }} style={indent(r.depth + 1)} className={`${base} text-muted-foreground hover:bg-accent/60`}>
                   {r.kind === "loading" && <span className="h-3 w-24 rounded bg-muted motion-safe:animate-pulse" aria-label="Loading…" />}
                   {r.kind === "empty" && <span className="italic">Empty folder</span>}
                   {r.kind === "more" && <span className="text-foreground underline underline-offset-2">Show more</span>}
@@ -248,11 +260,20 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
           })}
         </div>
       )}
-      <ContextMenu at={menu} label={menu ? `Actions for ${menu.item.name}` : "Actions"} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) focusRow(p); }} />
+      <ContextMenu at={menu} label={menu ? `Actions for ${menu.item.name}` : "Actions"} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) refocusRow(p); }} />
       <InfoPanel root={root} path={infoPath} onClose={() => setInfoPath(null)} onToast={onToast} />
       {dropDir !== null && (
         <div role="presentation" className="pointer-events-none absolute inset-x-0 bottom-0 top-10 flex items-end justify-center p-4">
-          <p className="rounded-lg border border-dashed border-primary bg-card px-4 py-2 text-[13px] font-medium shadow-md">Drop to upload into {dropDir || "the project folder"}</p>
+          <p className="rounded-lg border border-dashed border-primary bg-card px-4 py-2 text-[13px] font-medium shadow-md">{dropDir === CHOOSE ? "Drop, then choose the folder" : `Drop to upload into ${dropDir || "the project folder"}`}</p>
+        </div>
+      )}
+      {pendingDrop && (
+        <div role="group" aria-label="Upload to" className="flex flex-wrap items-center gap-1.5 border-t bg-card px-3 py-2 text-xs">
+          <span className="font-medium">Upload {pendingDrop.files.length === 1 ? pendingDrop.files[0]!.name : `${pendingDrop.files.length} files`} to:</span>
+          {pendingDrop.dirs.map((d) => (
+            <button key={d || "/"} type="button" onClick={() => uploadTo(d)} className={`rounded border px-2 py-1 hover:bg-accent ${FOCUS} max-sm:min-h-11`}>{d || "Project root"}</button>
+          ))}
+          <button type="button" onClick={() => setPendingDrop(null)} className={`rounded px-2 py-1 text-muted-foreground underline ${FOCUS} max-sm:min-h-11`}>Cancel</button>
         </div>
       )}
       {ops.dialogs}

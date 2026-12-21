@@ -37,3 +37,19 @@ export const copyTargets = (item: TreeItem, selected: readonly TreeItem[]): Tree
 
 /** Which entries a menu may show: the ones that run on this computer only when the dashboard is opened here. */
 export const hostActionsAvailable = (local: boolean | null): boolean => local === true;
+
+/** Where dropped files go. `under` is the `data-dir` under the pointer: a folder row is that folder, a file row its folder, the empty
+ *  tree area "" (the project root). Outside the tree (toolbar, notes) nothing says which: with a folder selected the owner picks between
+ *  the root and that folder, else it is the root. */
+export function dropPlan(under: string | undefined, selectedDir: string): { dir: string } | { choose: string[] } {
+  if (under !== undefined) return { dir: under };
+  return selectedDir ? { choose: ["", selectedDir] } : { dir: "" };
+}
+
+/** After a menu closes, focus goes back to its row only when nothing else took it: the menu's action may have opened a name input
+ *  (New File) or a dialog, and taking focus from that input cancels it. `active` is `document.activeElement`. */
+export function shouldRefocusRow(active: Pick<Element, "tagName"> & { isContentEditable?: boolean; closest?: (s: string) => Element | null } | null): boolean {
+  if (!active) return true;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable) return false;
+  return !active.closest?.("dialog[open]");
+}
