@@ -6,7 +6,7 @@ import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib
 import { SEQ_WAIT_MS } from "../src/web/lib/voice.queue.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
-import { CUE } from "../src/web/lib/conversation.cue.ts";
+import { CUE, SENT_CUE } from "../src/web/lib/conversation.cue.ts";
 
 // The conversation loop's state machine against fake browser parts: a hand-driven clock and timers, a fake mic (getUserMedia,
 // MediaRecorder, an analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so,
@@ -407,9 +407,10 @@ describe("conversation loop", () => {
 
   test("a turn tone plays on the conversation's context before the mic opens, at the start and after a reply", async () => {
     const tones: number[] = [];
+    const hzs: number[] = [];
     const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
     Object.assign(Ctx.prototype, { currentTime: 0, createGain: () => ({ gain: param, connect() {} }),
-      createOscillator: () => ({ frequency: { ...param }, connect() {}, start: () => tones.push(now), stop() {} }) });
+      createOscillator: () => { const f = { ...param }; return { frequency: f, connect() {}, start: () => { tones.push(now); hzs.push(f.value); }, stop() {} }; } });
     try {
       const h = setup();
       h.c.start();
@@ -425,7 +426,10 @@ describe("conversation loop", () => {
       await advance(0);
       sources[0]!.onended!();
       await advance(CONV.POST_PLAY_MS);
-      expect([tones.length, streams.length]).toEqual([2, 2]);
+      // one sent tone (two notes) for the real turn, none for the dropped clip, and a different pitch from the turn tone
+      expect(hzs.slice(1, 3)).toEqual([...SENT_CUE.hz]);
+      expect(SENT_CUE.hz).not.toContain(CUE.hz);
+      expect([tones.length, streams.length]).toEqual([4, 2]);
       await advance(CUE.waitMs);
       expect(streams).toHaveLength(3);
       h.c.stop(null);

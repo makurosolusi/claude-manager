@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { CUE, playCue } from "../src/web/lib/conversation.cue.ts";
+import { CUE, SENT_CUE, playCue, playSentCue } from "../src/web/lib/conversation.cue.ts";
 
 // The "your turn" tone against a fake AudioContext: a soft sine scheduled on the given context, and the promise ends after it.
 
@@ -43,6 +43,21 @@ test("a soft short sine on the given context, resolving only after it has ended"
   fire!();
   await Promise.resolve();
   expect(done).toBe(true);
+});
+
+test("the sent tone is two soft descending notes, in sequence, at other pitches than the turn tone", () => {
+  const starts: number[] = [];
+  const hzs: number[] = [];
+  const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  const ctx = { currentTime: 1, destination: {}, createGain: () => ({ gain: param, connect() {} }),
+    createOscillator: () => { const f = { ...param }; return { type: "", frequency: f, connect() {}, start: (t: number) => { starts.push(t); hzs.push(f.value); }, stop() {} }; } };
+  playSentCue(ctx as unknown as AudioContext);
+  expect(hzs).toEqual([...SENT_CUE.hz]);
+  expect(hzs[0]!).toBeGreaterThan(hzs[1]!);
+  expect(hzs).not.toContain(CUE.hz);
+  expect(starts[1]! - starts[0]!).toBeCloseTo(SENT_CUE.noteMs / 1000, 5);
+  expect(SENT_CUE.gain).toBeLessThanOrEqual(0.2);
+  expect(() => playSentCue({} as AudioContext)).not.toThrow();
 });
 
 test("a context that can't make a tone resolves at once", async () => {
