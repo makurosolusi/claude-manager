@@ -1,0 +1,141 @@
+import { describe, expect, test } from "bun:test";
+import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
+import {
+  abilitiesOf, AUTO_CHECK_GAP_MS, AUTO_CHECK_KEY, checkLines, claimAutoCheck, factsOf, heardLine, heroLine, LISTEN_KEY_SPOT, NOT_HEARD, runChecks,
+  secondsLeft, SPEAK_KEY_SPOT, TELEGRAM_HREF, type AbilityContext, type CheckDeps, type CheckLine,
+} from "../src/web/lib/voice.abilities.ts";
+import type { VoiceView } from "../src/web/lib/voice.client.ts";
+
+const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const MONTH = { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 };
+const H: ProviderHealthView = { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: MONTH };
+const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can">): ProviderView =>
+  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, health: H, free: false, ...over });
+const server = (o: Partial<ProviderView> = {}) => p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, ...o });
+const groq = (o: Partial<ProviderView> = {}) => p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, free: true, ...o });
+const openrouter = (o: Partial<ProviderView> = {}) => p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, ...o });
+const KEY = { keySaved: true, status: "ready" } as const;
+const view = (providers: ProviderView[], listenReady: boolean, speakReady: boolean, over: Partial<SpeechView> = {}): SpeechView => ({
+  providers, listenReady, speakReady, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, ...over,
+});
+const ALL = view([server(KEY), groq(KEY), openrouter(KEY)], true, true);
+const VOICE = { settings: { enabled: true }, status: { running: true } } as unknown as VoiceView;
+const CTX: AbilityContext = { telegramOn: true, repliesOn: 2, canRecord: true };
+
+describe("heroLine", () => {
+  test("every branch has its exact sentence", () => {
+    expect(heroLine(undefined)).toMatchObject({ state: "loading", text: "Checking voice…" });
+    expect(heroLine(ALL)).toMatchObject({ state: "ready", text: "Voice is ready. You can talk and your managers can talk back.", tone: "success" });
+    expect(heroLine(view([groq(KEY)], true, false)).text).toBe("You can talk to your managers. Add a key that speaks so they can talk back.");
+    expect(heroLine(view([server(KEY)], false, true)).text).toBe("Your managers can talk to you. Add a free Groq key so you can talk to them.");
+    expect(heroLine(view([groq(), server()], false, false))).toMatchObject({ state: "none", text: "Voice needs a key first. A free Groq key takes a minute: paste it below." });
+  });
+  test("a first provider that is down, at its limit or refused names who covers", () => {
+    const down = view([server({ keySaved: true, status: "down" }), groq(KEY), openrouter(KEY)], true, true);
+    expect(heroLine(down)).toMatchObject({ state: "covering", text: "Voice works. Speech server is not answering; OpenRouter is covering." });
+    const limit = view([server(KEY), groq({ keySaved: true, status: "limit" }), openrouter(KEY)], true, true);
+    expect(heroLine(limit).text).toBe("Voice works. Groq is at its limit; OpenRouter is covering.");
+    const none = view([server({ keySaved: true, status: "down" }), groq(KEY)], true, false);
+    expect(heroLine(none).state).toBe("listen"); // nobody covers speaking: not "works"
+  });
+});
+
+test("factsOf: who hears and speaks with their typical time and age, and this month", () => {
+  const v = view([server(KEY), groq({ ...KEY, health: { ...H, p50Ms: 400, month: { ...MONTH, listenSec: 2520, usd: 0.03 } } }), openrouter({ ...KEY, health: { ...H, month: { ...MONTH, speakChars: 3100 } } })], true, true, {
+    last: { listen: { id: "groq", at: ago(2), fallback: false, ms: 900 }, speak: null }, monthUsd: 0.03,
+  });
+  expect(factsOf(v, NOW)).toEqual([
+    { label: "Hears with", value: "Groq · 0.4 s · 2 min ago" },
+    { label: "Speaks with", value: "No one yet" },
+    { label: "This month", value: "$0.03 · 42 min heard · 3,100 characters spoken" },
+  ]);
+});
+
+describe("abilitiesOf", () => {
+  /** `voice` null: Spoken updates not loaded yet. */
+  const byId = (v: SpeechView, voice: VoiceView | null = VOICE, c = CTX) => Object.fromEntries(abilitiesOf(v, voice ?? undefined, c).map((a) => [a.id, a]));
+  test("all keys, Telegram on, replies in 2 chats: everything ready, no fixes", () => {
+    const a = byId(ALL);
+    expect(Object.keys(a)).toEqual(["mic", "conversation", "replies", "updates", "telegram"]);
+    for (const id of ["mic", "conversation", "telegram"]) expect(a[id]!.badge).toEqual({ tone: "success", text: "Ready" });
+    expect(a.replies!.badge!.text).toBe("On in 2 chats");
+    expect(a.updates!.badge).toBeNull(); // the switch stands in for a badge
+    for (const x of Object.values(a)) expect(x.fix).toBeUndefined();
+  });
+  test("no listening key: mic, conversation and Telegram ask for the free key", () => {
+    const a = byId(view([server(KEY)], false, true));
+    for (const id of ["mic", "conversation", "telegram"]) {
+      expect(a[id]!.badge!.text).toBe("Needs a voice-to-text key");
+      expect(a[id]!.fix).toEqual({ label: "Add a free key", spot: LISTEN_KEY_SPOT });
+    }
+  });
+  test("no speaking key: conversation, replies and updates ask for a key that speaks", () => {
+    const a = byId(view([groq(KEY)], true, false));
+    expect(a.conversation!.badge!.text).toBe("Needs a key that speaks");
+    expect(a.replies!.badge!.text).toBe("Needs a key that speaks");
+    for (const id of ["conversation", "replies", "updates"]) expect(a[id]!.fix).toEqual({ label: "Add a key", spot: SPEAK_KEY_SPOT });
+  });
+  test("Telegram off, no replies, no recorder, Spoken updates still loading", () => {
+    const a = byId(ALL, null, { telegramOn: false, repliesOn: null, canRecord: false });
+    expect(a.telegram!.badge!.text).toBe("Telegram is off");
+    expect(a.telegram!.fix).toEqual({ label: "Set up Telegram", href: TELEGRAM_HREF });
+    expect(a.replies!.badge).toEqual({ tone: "neutral", text: "Off · turn on in any chat" });
+    expect(a.mic!.note).toBe("This browser can't record audio here.");
+    expect(a.updates!.badge!.text).toBe("Checking…");
+    expect(byId(ALL, VOICE, { ...CTX, repliesOn: 1 }).replies!.badge!.text).toBe("On in 1 chat");
+  });
+});
+
+describe("runChecks", () => {
+  test("checkLines: works, refused, not answering with who covers, the server is only reachable", () => {
+    expect(checkLines(ALL, [
+      { id: "groq", works: true, ms: 200 }, { id: "server", works: null, ms: null }, { id: "openrouter", works: true, ms: 300 },
+    ]).map((l) => l.text)).toEqual(["Groq: key works · 0.2 s", "Speech server: not answering. OpenRouter covers.", "OpenRouter: key works · 0.3 s"]);
+    expect(checkLines(ALL, [{ id: "server", works: true, ms: 300 }, { id: "groq", works: false, ms: 100 }]).map((l) => l.text))
+      .toEqual(["Speech server: reachable · 0.3 s", "Groq: key refused. Paste a new one."]);
+  });
+  test("keys first, then the spoken test with who spoke, then the mic hint; lines stream as they come", async () => {
+    const calls: string[] = [];
+    const seen: CheckLine[][] = [];
+    const deps: CheckDeps = {
+      check: async () => { calls.push("check"); return { results: [{ id: "groq", works: true, ms: 200 }] }; },
+      speak: async () => { calls.push("speak"); return { ok: true, ms: 1300 }; },
+      reload: async () => { calls.push("reload"); return { ...ALL, last: { listen: null, speak: { id: "openrouter", at: ago(0), fallback: true, ms: 1300 } } }; },
+    };
+    const out = await runChecks(ALL, true, deps, (l) => seen.push(l));
+    expect(calls).toEqual(["check", "speak", "reload"]);
+    expect(out.lines.map((l) => l.text)).toEqual(["Groq: key works · 0.2 s", "Spoke a test sentence with OpenRouter · 1.3 s", "Now try the mic"]);
+    expect(seen.length).toBe(3);
+    expect(out.view?.last.speak?.id).toBe("openrouter");
+  });
+  test("a failed speak says why; no speaking key or a stopped host skips it; a failed check is said plainly", async () => {
+    const deps: CheckDeps = { check: async () => { throw new Error("offline"); }, speak: async () => ({ ok: false, kind: "network", error: "x" }), reload: async () => ALL };
+    expect((await runChecks(ALL, true, deps)).lines.map((l) => l.text)).toEqual(["Couldn't check the keys: offline", "Couldn't speak: Can't reach the speech server", "Now try the mic"]);
+    let spoke = false;
+    const quiet: CheckDeps = { check: async () => ({ results: [] }), speak: async () => { spoke = true; return { ok: true }; }, reload: async () => ALL };
+    await runChecks(ALL, false, quiet);
+    await runChecks(view([groq(KEY)], true, false), true, quiet);
+    expect(spoke).toBe(false);
+  });
+});
+
+test("heardLine: the transcript, who heard it and how fast; nothing heard asks to come closer", () => {
+  expect(heardLine(ALL, { text: " hello there ", via: "groq", ms: 600 })).toEqual({ tone: "ok", text: "Heard: “hello there” · Groq · 0.6 s" });
+  expect(heardLine(ALL, { text: "hi" }).text).toBe("Heard: “hi”");
+  expect(heardLine(ALL, { text: "  " })).toEqual({ tone: "bad", text: NOT_HEARD });
+});
+
+test("the mic countdown reads 3, 2, 1", () => {
+  expect([0, 999, 1000, 2500, 2999, 3200].map((e) => secondsLeft(e, 3000))).toEqual([3, 3, 2, 1, 1, 1]);
+});
+
+test("the check on opening runs at most once per 10 minutes per tab", () => {
+  const m = new Map<string, string>();
+  const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  expect(claimAutoCheck(store, NOW)).toBe(true);
+  expect(m.get(AUTO_CHECK_KEY)).toBe(String(NOW));
+  expect(claimAutoCheck(store, NOW + AUTO_CHECK_GAP_MS - 1)).toBe(false);
+  expect(claimAutoCheck(store, NOW + AUTO_CHECK_GAP_MS)).toBe(true);
+  expect(claimAutoCheck(undefined, NOW)).toBe(false);
+});

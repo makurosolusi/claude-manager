@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
 import { MicButton } from "../src/web/components/mic.button.tsx";
-import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 
 /** The SpeechView fields these readiness tests don't look at. */
 const VIEW_REST = { auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
@@ -47,12 +47,27 @@ test("upload sends the raw clip with the token, audio type and length, and retur
   let seen: { url: string; init: RequestInit } | null = null;
   const fake = (async (url: string, init: RequestInit) => { seen = { url, init }; return Response.json({ text: "hello", via: "groq", seconds: 2, ms: 10, notice: null }); }) as unknown as typeof fetch;
   const out = await sendAudio(new Blob([new Uint8Array([1, 2])], { type: "audio/webm;codecs=opus" }), 2.04, "tok", fake);
-  expect(out).toEqual({ text: "hello", notice: null });
+  expect(out).toEqual({ text: "hello", notice: null, via: "groq", ms: 10 }); // who heard it and how fast are kept for Try the mic
   const headers = seen!.init.headers as Record<string, string>;
   expect(seen!.url).toBe(TRANSCRIBE_PATH);
   expect(headers["X-CM-Token"]).toBe("tok");
   expect(headers["Content-Type"]).toBe("audio/webm");
   expect(headers["x-audio-seconds"]).toBe("2");
+});
+
+test("an answer without via or ms leaves them out; a bad ms is dropped", async () => {
+  const plain = (async () => Response.json({ text: "hi", notice: null })) as unknown as typeof fetch;
+  expect(await sendAudio(new Blob([]), 1, "t", plain)).toStrictEqual({ text: "hi", notice: null });
+  const odd = (async () => Response.json({ text: "hi", notice: null, via: "openrouter", ms: "fast" })) as unknown as typeof fetch;
+  expect(await sendAudio(new Blob([]), 1, "t", odd)).toStrictEqual({ text: "hi", notice: null, via: "openrouter" });
+});
+
+test("maxMs stops a recording sooner; it never runs past MIC_MAX_MS", () => {
+  expect(stopDue(0, 2999, 3000)).toBe(false);
+  expect(stopDue(0, 3000, 3000)).toBe(true);
+  expect(stopDue(0, MIC_MAX_MS - 1)).toBe(false);
+  expect(stopDue(0, MIC_MAX_MS)).toBe(true);
+  expect(stopDue(0, MIC_MAX_MS, MIC_MAX_MS * 2)).toBe(true);
 });
 
 test("a 422 gives its plain error and notice; the no-key line points to Settings", async () => {

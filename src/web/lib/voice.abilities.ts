@@ -1,0 +1,192 @@
+import type { CheckResult } from "../../server/speech.api.ts";
+import type { ToneKey } from "@/lib/color.tokens.ts";
+import { sendJson } from "@/lib/api.write.ts";
+import { fmtUsd } from "@/lib/format.ts";
+import { fmtMs, getSpeech, orderOf, SPEECH_API, speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { playClipHere } from "@/lib/voice.browser.ts";
+import { agoText, problemWords, testVoice, type VoiceTestResult, type VoiceView } from "@/lib/voice.client.ts";
+
+// Settings › Voice: the plain words of the status hero (heroLine, factsOf), "What voice can do" (abilitiesOf) and the
+// "Test everything" run (runChecks). Pure where it can be; the network steps take their calls as arguments for tests.
+
+export type { CheckResult };
+export const CHECK_PATH = `${SPEECH_API}/check`;
+/** The silent check on opening the page runs at most this often per tab. */
+export const AUTO_CHECK_GAP_MS = 10 * 60_000;
+export const AUTO_CHECK_KEY = "cm.voice.checkedAt";
+/** Where a fix for a missing listening key lands: the Groq card (free), its key field opens. */
+export const LISTEN_KEY_SPOT = "speech-groq";
+/** Where a fix for a missing speaking key lands: the OpenRouter card (listens and speaks). */
+export const SPEAK_KEY_SPOT = "speech-openrouter";
+export const TELEGRAM_HREF = "#/settings/notifications?focus=telegram";
+export const NOT_HEARD = "Didn't catch any words. Try again a bit closer.";
+const ANY = "*";
+
+export type HeroState = "loading" | "ready" | "listen" | "speak" | "none" | "covering";
+const HERO: Readonly<Record<Exclude<HeroState, "covering">, string>> = {
+  loading: "Checking voice…",
+  ready: "Voice is ready. You can talk and your managers can talk back.",
+  listen: "You can talk to your managers. Add a key that speaks so they can talk back.",
+  speak: "Your managers can talk to you. Add a free Groq key so you can talk to them.",
+  none: "Voice needs a key first. A free Groq key takes a minute: paste it below.",
+};
+const BAD_WORDS: Readonly<Partial<Record<ProviderView["status"], string>>> = { limit: "at its limit", down: "not answering", refused: "refusing its key" };
+
+/** The first provider of a role that has a key but can't be used now, and the one covering for it. */
+function covering(view: SpeechView, role: SpeechRole): { first: ProviderView; other: ProviderView } | null {
+  const keyed = orderOf(view, role).map((id) => view.providers.find((p) => p.id === id)!).filter((p) => p.keySaved);
+  const first = keyed[0];
+  const other = keyed.find((p) => p.status === "ready");
+  return first && BAD_WORDS[first.status] && other ? { first, other } : null;
+}
+
+/** The hero sentence and its state. */
+export function heroLine(view: SpeechView | undefined): { state: HeroState; text: string; tone: ToneKey } {
+  if (!view) return { state: "loading", text: HERO.loading, tone: "info" };
+  const { listenReady: l, speakReady: s } = view;
+  if (!l && !s) return { state: "none", text: HERO.none, tone: "warning" };
+  const c = covering(view, "listen") ?? covering(view, "speak");
+  if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.name} is covering.`, tone: "warning" };
+  if (!s) return { state: "listen", text: HERO.listen, tone: "warning" };
+  if (!l) return { state: "speak", text: HERO.speak, tone: "warning" };
+  return { state: "ready", text: HERO.ready, tone: "success" };
+}
+
+const nameOf = (view: SpeechView, id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
+
+/** The three facts under the hero sentence: who hears, who speaks, this month. */
+export function factsOf(view: SpeechView, now: number): { label: string; value: string }[] {
+  const used = (role: SpeechRole) => {
+    const last = view.last?.[role];
+    if (!last) return "No one yet";
+    const p = view.providers.find((x) => x.id === last.id);
+    return [nameOf(view, last.id), fmtMs(p?.health?.p50Ms ?? last.ms), agoText(last.at, now)].filter(Boolean).join(" · ");
+  };
+  const sum = (pick: (m: ProviderView["health"]["month"]) => number) => view.providers.reduce((n, p) => n + (p.health ? pick(p.health.month) : 0), 0);
+  const sec = sum((m) => m.listenSec);
+  const chars = sum((m) => m.speakChars);
+  const month = [fmtUsd(view.monthUsd ?? 0)];
+  if (sec > 0) month.push(`${Math.max(1, Math.round(sec / 60))} min heard`);
+  if (chars > 0) month.push(`${chars.toLocaleString("en-US")} characters spoken`);
+  return [{ label: "Hears with", value: used("listen") }, { label: "Speaks with", value: used("speak") }, { label: "This month", value: month.join(" · ") }];
+}
+
+export type AbilityId = "mic" | "conversation" | "replies" | "updates" | "telegram";
+/** A jump to the exact row: a `data-spot` on this page, or another page's address. */
+export type AbilityFix = { label: string; spot: string } | { label: string; href: string };
+export interface Ability {
+  id: AbilityId; title: string; hint: string;
+  /** null: the row shows the Spoken updates switch instead of a badge. */
+  badge: { tone: ToneKey; text: string } | null;
+  fix?: AbilityFix;
+  /** A second line (no recorder in this browser, or what Spoken updates would do now). */
+  note?: string;
+}
+export interface AbilityContext { telegramOn: boolean; /** Chats with spoken replies on; null when unknown. */ repliesOn: number | null; canRecord: boolean; /** summaryLine of Spoken updates. */ updatesLine?: string }
+
+const READY = { tone: "success", text: "Ready" } as const;
+const NEEDS_LISTEN = { tone: "warning", text: "Needs a voice-to-text key" } as const;
+const NEEDS_SPEAK = { tone: "warning", text: "Needs a key that speaks" } as const;
+const ADD_FREE: AbilityFix = { label: "Add a free key", spot: LISTEN_KEY_SPOT };
+const ADD_SPEAK: AbilityFix = { label: "Add a key", spot: SPEAK_KEY_SPOT };
+
+/** What voice can do, each with its state and the one fix that makes it work. */
+export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: AbilityContext): Ability[] {
+  const l = view.listenReady;
+  const s = view.speakReady;
+  const n = c.repliesOn ?? 0;
+  return [
+    { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: l ? READY : NEEDS_LISTEN, ...(l ? {} : { fix: ADD_FREE }),
+      ...(c.canRecord ? {} : { note: "This browser can't record audio here." }) },
+    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.",
+      ...(!l ? { badge: NEEDS_LISTEN, fix: ADD_FREE } : !s ? { badge: NEEDS_SPEAK, fix: ADD_SPEAK } : { badge: READY }) },
+    { id: "replies", title: "Spoken replies", hint: "Managers answer out loud in a chat.",
+      ...(!s ? { badge: NEEDS_SPEAK, fix: ADD_SPEAK } : { badge: n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" } }) },
+    { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: voice ? null : { tone: "info", text: "Checking…" },
+      ...(!s ? { fix: ADD_SPEAK } : {}), ...(c.updatesLine ? { note: c.updatesLine } : {}) },
+    { id: "telegram", title: "Telegram voice notes", hint: "Send a voice note; it's read as text.",
+      ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: { label: "Set up Telegram", href: TELEGRAM_HREF } } : !l ? { badge: NEEDS_LISTEN, fix: ADD_FREE } : { badge: READY }) },
+  ];
+}
+
+/** One line of the results checklist. */
+export interface CheckLine { tone: "ok" | "bad" | "info"; text: string }
+
+/** POST /api/speech/check: every provider with a key, in parallel. */
+export const checkSpeech = () => sendJson<{ results: CheckResult[] }>("POST", CHECK_PATH, {}, ANY);
+
+/** The checklist lines of the key checks, in the providers' order. */
+export function checkLines(view: SpeechView, results: readonly CheckResult[]): CheckLine[] {
+  const worked = (r: CheckResult) => results.find((o) => o.id !== r.id && o.works === true && view.providers.find((p) => p.id === o.id)?.can.some((c) => view.providers.find((p) => p.id === r.id)?.can.includes(c)));
+  return results.map((r): CheckLine => {
+    const name = nameOf(view, r.id);
+    const ms = fmtMs(r.ms);
+    if (r.works === true) return { tone: "ok", text: `${name}: ${r.id === "server" ? "reachable" : "key works"}${ms ? ` · ${ms}` : ""}` };
+    if (r.works === false) return { tone: "bad", text: `${name}: key refused. Paste a new one.` };
+    const other = worked(r);
+    return { tone: "bad", text: other ? `${name}: not answering. ${nameOf(view, other.id)} covers.` : `${name}: not answering.` };
+  });
+}
+
+export interface CheckDeps {
+  check: () => Promise<{ results: CheckResult[] }>;
+  /** Speaks a test sentence here (testVoice "here", played in this browser). */
+  speak: () => Promise<VoiceTestResult>;
+  reload: () => Promise<SpeechView>;
+}
+const playHere = async (): Promise<VoiceTestResult> => {
+  const r = await testVoice("here");
+  if (r.ok && r.id) playClipHere(r.id);
+  return r;
+};
+export const CHECK_DEPS: CheckDeps = { check: checkSpeech, speak: playHere, reload: () => getSpeech() };
+
+/** Test everything: the key checks, then (speaking ready and the host running) a spoken test sentence, then the mic hint.
+ * `onLines` gets the list as it grows. Returns the lines and the view read after the test (null when not re-read). */
+export async function runChecks(view: SpeechView, hostRunning: boolean, deps: CheckDeps = CHECK_DEPS, onLines: (l: CheckLine[]) => void = () => {}): Promise<{ lines: CheckLine[]; view: SpeechView | null }> {
+  const lines: CheckLine[] = [];
+  const add = (...l: CheckLine[]) => { lines.push(...l); onLines([...lines]); };
+  try {
+    add(...checkLines(view, (await deps.check()).results));
+  } catch (e) {
+    add({ tone: "bad", text: `Couldn't check the keys: ${speechError(e)}` });
+  }
+  let after: SpeechView | null = null;
+  if (view.speakReady && hostRunning) {
+    try {
+      const r = await deps.speak();
+      if (r.ok) {
+        after = await deps.reload().catch((e: unknown) => { console.warn(`voice: GET ${SPEECH_API} after the test sentence failed: ${speechError(e)}`); return null; });
+        const last = after?.last?.speak;
+        const ms = fmtMs(r.ms ?? last?.ms);
+        add({ tone: "ok", text: `Spoke a test sentence${last ? ` with ${nameOf(after!, last.id)}` : ""}${ms ? ` · ${ms}` : ""}` });
+      } else add({ tone: "bad", text: `Couldn't speak: ${problemWords(r.kind, r.error ?? "no answer")}` });
+    } catch (e) {
+      add({ tone: "bad", text: `Couldn't speak: ${speechError(e)}` });
+    }
+  }
+  add({ tone: "info", text: "Now try the mic" });
+  return { lines, view: after };
+}
+
+/** The Try the mic line: what was heard, by whom and how fast. */
+export function heardLine(view: SpeechView | undefined, h: { text: string; via?: SpeechProviderId; ms?: number }): CheckLine {
+  const text = h.text.trim();
+  if (!text) return { tone: "bad", text: NOT_HEARD };
+  const parts = [`Heard: “${text}”`];
+  if (h.via) parts.push(view ? nameOf(view, h.via) : h.via);
+  if (h.ms !== undefined) parts.push(fmtMs(h.ms));
+  return { tone: "ok", text: parts.filter(Boolean).join(" · ") };
+}
+
+/** Whole seconds left of a `maxMs` recording: 3, 2, 1. */
+export const secondsLeft = (elapsed: number, maxMs: number): number => Math.max(1, Math.ceil((maxMs - elapsed) / 1000));
+
+/** True (and stamped) when the silent check on opening is due: at most once per AUTO_CHECK_GAP_MS per tab. */
+export function claimAutoCheck(store: Pick<Storage, "getItem" | "setItem"> | undefined, now: number): boolean {
+  if (!store) return false;
+  const last = Number(store.getItem(AUTO_CHECK_KEY));
+  if (Number.isFinite(last) && last > 0 && now - last < AUTO_CHECK_GAP_MS) return false;
+  store.setItem(AUTO_CHECK_KEY, String(now));
+  return true;
+}
