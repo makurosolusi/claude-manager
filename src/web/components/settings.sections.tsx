@@ -17,6 +17,7 @@ import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
 import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
+import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { VoicePage } from "@/components/voice.page.tsx";
@@ -99,6 +100,7 @@ function General({ config, write }: SectionProps) {
       <SettingGroup title="Appearance">
         <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
         <CopyOnSelectSetting />
+        <ManagerDriveSetting />
       </SettingGroup>
       <SettingGroup title="Language">
         <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />

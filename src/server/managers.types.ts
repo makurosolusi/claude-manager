@@ -1,3 +1,4 @@
+import type { DriveActiveFrame, DriveResultFrame } from "../host/drive.types.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { BoardSummary } from "../board/board.types.ts";
@@ -111,7 +112,10 @@ export type ClientFrame =
   /** Take over (`take: true`) or hand back the browser. */
   | { type: "bcontrol"; id: string; take: boolean }
   /** The owner closed the page's file chooser without picking (same rights as binput); answer it with POST /api/browser/sessions/:id/upload instead. */
-  | { type: "bchooser"; id: string; cancel: true };
+  | { type: "bchooser"; id: string; cancel: true }
+  /** Drive (T-838): the tab got focus or changed visibility; and its answer to a `drive` op (only taken from the tab it went to). */
+  | DriveActiveFrame
+  | DriveResultFrame;
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */

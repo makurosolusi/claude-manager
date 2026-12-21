@@ -3,6 +3,7 @@ import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/h
 import { GLOBAL_FEED } from "../host/host.dispatch.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
+import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
 import { maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
@@ -10,9 +11,9 @@ import { maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
 
-/** Frames for every owner tab, not for the watchers of one manager. */
-type Announced = Extract<HostEvent, { type: "voice" | "show" }> | VoiceModeEvent;
-const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "voiceMode";
+/** Frames for owner tabs (a drive op for one of them), not for the watchers of one manager. */
+type Announced = Extract<HostEvent, { type: "voice" | "show" | "drive" }> | VoiceModeEvent;
+const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "drive" || e.type === "voiceMode";
 
 export const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** First delay before re-subscribing after the host connection ended (host restart); doubles per failure. */
@@ -27,6 +28,9 @@ export interface WsData {
   hello: boolean;
   subs: Set<string>;
   helloTimer: ReturnType<typeof setTimeout> | null;
+  /** Drive (T-838): when the tab last sent `dactive` and whether it was visible then; unset until its first `dactive`. */
+  activeAt?: number;
+  visible?: boolean;
 }
 export type Ws = ServerWebSocket<WsData>;
 
@@ -40,6 +44,8 @@ export interface FeedOptions {
   status?: (managerId: string) => Promise<{ events: unknown[] }>;
   /** The sockets a `voice` clip announcement or a `show` offer goes to (every owner tab, whatever manager it watches); none by default. */
   voiceTo?: () => Iterable<Ws>;
+  /** Drive relay timing and its host `ui.drive.done` call; injectable for tests. */
+  drive?: Pick<DriveRelayDeps, "done" | "timeoutMs" | "now">;
 }
 
 /** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
@@ -69,6 +75,8 @@ export function createFeeds(opts: FeedOptions = {}) {
   };
   const feeds = new Map<string, Feed>();
   const voiceSeen = new Set<string>();
+  // A drive op goes to one owner tab out of voiceTo (so a read-only dashboard gets none).
+  const drive = createDriveRelay({ ...opts.drive, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
 
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
@@ -104,6 +112,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     if (voiceSeen.has(event.id)) return;
     voiceSeen.add(event.id);
     if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);
+    if (event.type === "drive") return drive.deliver(event);
     for (const ws of o.voiceTo()) if (ws.data.hello) send(ws, event);
   }
 
@@ -193,7 +202,9 @@ export function createFeeds(opts: FeedOptions = {}) {
     leave,
     watchVoice,
     unwatchVoice,
+    drive,
     stop() {
+      drive.stop();
       [...feeds.keys()].forEach(drop);
       watchers.clear();
       if (global?.retry) clearTimeout(global.retry);

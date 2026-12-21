@@ -116,7 +116,11 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       if ((TERM_FRAMES as readonly string[]).includes(frame.type)) return void terms.handle(ws, frame as TermFrame);
       if ((SHELL_FRAMES as readonly string[]).includes(frame.type)) return shellFrames.handle(ws, frame as ShellFrame);
       if (broker.handle(ws, frame)) return;
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" }>; // those returned above
+      if (frame.type === "dactive" || frame.type === "dresult") {
+        if (session.readOnly || session.token === null) return; // a read-only dashboard is never driven
+        return void (frame.type === "dactive" ? feeds.drive.onActive(ws, frame.visible) : feeds.drive.onResult(ws, frame.id, frame.result));
+      }
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
@@ -126,6 +130,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
       feeds.unwatchVoice(ws);
+      feeds.drive.leave(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
       terms.leaveAll(ws);
       shellFrames.leaveAll(ws);
