@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { cachePath, feedbackDir } from "../src/feedback/feedback.types.ts";
 import { getMeta, openOutbox } from "../src/feedback/feedback.db.ts";
 import { feedbackTick } from "../src/feedback/feedback.host.ts";
 import { sendFeedback } from "../src/feedback/feedback.send.ts";
@@ -153,4 +155,17 @@ test("the local view says which token the inbox uses and lists this machine's pr
   restore();
   env({});
   expect((await localView()).reader).toEqual({ set: false, via: null });
+});
+
+test("newCount sums the fresh cache over all projects; none, stale or broken gives 0", async () => {
+  env({ "cm-feedback-reader": FAKE_READER });
+  expect((await localView()).newCount).toBe(0);
+  mkdirSync(feedbackDir(), { recursive: true });
+  const projects = { "a-111111": { count: 2, titles: [] }, "b-222222": { count: 3, titles: [] } };
+  writeFileSync(cachePath(), JSON.stringify({ at: Date.now(), projects }));
+  expect((await localView()).newCount).toBe(5);
+  writeFileSync(cachePath(), JSON.stringify({ at: Date.now() - 25 * 3_600_000, projects }));
+  expect((await localView()).newCount).toBe(0);
+  writeFileSync(cachePath(), "{broken");
+  expect((await localView()).newCount).toBe(0);
 });
