@@ -19,8 +19,7 @@ import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingG
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
-import { SpeechProviders } from "@/components/speech.providers.tsx";
-import { VoiceSettings } from "@/components/voice.settings.tsx";
+import { VoicePage } from "@/components/voice.page.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
 import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -220,7 +219,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;
     case "notifications": return <Notifications {...p} />;
-    case "voice": return <><Header id="voice" /><Whole id="speech-providers"><SpeechProviders write={p.write} /></Whole><Whole id="voice"><VoiceSettings write={p.write} /></Whole></>;
+    case "voice": return <><Header id="voice" /><VoicePage write={p.write} config={p.config} Anchor={Whole} /></>;
     case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<FeedbackServer config={p.config} write={p.write} />} /></>;
     case "market": return <Market {...p} />;
     case "system": return <System {...p} />;

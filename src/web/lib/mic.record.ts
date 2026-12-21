@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import { listenReady } from "@/lib/speech.client.ts";
+import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
@@ -52,7 +52,10 @@ export function micError(err: unknown): string {
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › (?:Voice|Speech providers)/.test(msg));
 export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-groq";
 
-export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null; code?: string };
+/** A transcript names the provider that heard it (`via`) and how long that took (`ms`) when the server says so. */
+export type MicResult = { text: string; notice: string | null; via?: SpeechProviderId; ms?: number } | { error: string; notice: string | null; code?: string };
+/** What `onHeard` gets: the transcript and, when known, who heard it and how fast. */
+export interface MicHeard { text: string; via?: SpeechProviderId; ms?: number }
 
 /** Uploads one clip (same headers as `uploadFile`: the session token and the audio type) and reads the answer. */
 export async function sendAudio(clip: Blob, seconds: number, token: string, fetcher: typeof fetch = fetch): Promise<MicResult> {
@@ -66,9 +69,14 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   } catch {
     return { error: MIC_SAY.network, notice: null };
   }
-  const body = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown; notice?: unknown; code?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown; notice?: unknown; code?: unknown; via?: unknown; ms?: unknown } | null;
   const notice = typeof body?.notice === "string" ? body.notice : null;
-  if (res.ok && typeof body?.text === "string") return { text: body.text, notice };
+  if (res.ok && typeof body?.text === "string") {
+    const out: MicResult = { text: body.text, notice };
+    if (typeof body.via === "string") out.via = body.via as SpeechProviderId;
+    if (typeof body.ms === "number" && Number.isFinite(body.ms)) out.ms = body.ms;
+    return out;
+  }
   const error = typeof body?.error === "string" ? body.error : `Writing it down failed (${res.status}).`;
   return typeof body?.code === "string" ? { error, notice, code: body.code } : { error, notice };
 }
@@ -82,8 +90,12 @@ export function keepStream(stream: MediaStream, gone: () => boolean): boolean {
 
 export type MicState = "idle" | "asking" | "recording" | "sending";
 
-/** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc). */
-export function useMic({ onText }: { onText: (text: string) => void }) {
+/** True once a recording started at `started` has run `maxMs` (capped at MIC_MAX_MS): it stops and is sent. */
+export const stopDue = (started: number, now: number, maxMs: number = MIC_MAX_MS): boolean => now - started >= Math.min(maxMs, MIC_MAX_MS);
+
+/** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc).
+ * `maxMs` stops and sends by itself sooner (Settings › Voice › Try the mic); `onHeard` also gets who heard it and how fast. */
+export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -91,6 +103,8 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[] } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
+  const heard = useRef(onHeard);
+  heard.current = onHeard;
 
   const release = () => {
     const cur = rec.current;
@@ -150,7 +164,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
         const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
         const out = await sendAudio(new Blob(chunks, { type: r.mimeType || mime }), ms / 1000, token);
         setState("idle");
-        if ("text" in out) cb.current(out.text);
+        if ("text" in out) { cb.current(out.text); heard.current?.({ text: out.text, via: out.via, ms: out.ms }); }
         setMessage("error" in out ? out.error : out.notice);
         setCode("error" in out ? out.code ?? null : null);
       })();
@@ -160,7 +174,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
     setElapsed(0);
     setState("recording");
     cur.timers.push(setInterval(() => setElapsed(Date.now() - started), TICK_MS));
-    cur.timers.push(setInterval(() => { if (Date.now() - started >= MIC_MAX_MS) stop(true); }, TICK_MS));
+    cur.timers.push(setInterval(() => { if (stopDue(started, Date.now(), maxMs)) stop(true); }, TICK_MS));
   };
 
   const toggle = () => {
