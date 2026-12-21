@@ -119,6 +119,7 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
     { id: "telegram", title: "Telegram voice notes", hint: "Send a voice note; it's read as text.",
       ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: SET_UP_TELEGRAM }
         : c.telegramSetUp === false ? { badge: { tone: "neutral", text: "Telegram isn't set up" }, fix: SET_UP_TELEGRAM, note: "Connect a bot in Settings › Notifications › Telegram first." }
+        : c.telegramSetUp === undefined && l ? { badge: { tone: "neutral", text: "Can't check Telegram right now" } }
         : { badge: l ? READY : NEEDS_LISTEN }) },
   ];
 }

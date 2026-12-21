@@ -13,20 +13,23 @@ interface ToneBadgeProps {
   lead?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** On small screens let the label wrap onto more lines instead of truncating. */
+  wrap?: boolean;
 }
 
 /** 20px badge: icon + label with fg/border tokens (bg only if the hue has one); colour is never the only cue. */
-export function ToneBadge({ tone = "neutral", hue, icon: Icon, lead, children, className }: ToneBadgeProps) {
+export function ToneBadge({ tone = "neutral", hue, icon: Icon, lead, children, className, wrap }: ToneBadgeProps) {
   return (
     <span
       className={cn(
         "inline-flex h-5 max-w-full items-center gap-1 rounded-sm border px-1.5 text-xs font-medium whitespace-nowrap",
+        wrap && "max-sm:h-auto max-sm:min-h-5 max-sm:items-start max-sm:py-0.5 max-sm:whitespace-normal",
         (hue ?? TONE_CLASSES[tone]).badge,
         className,
       )}
     >
       {lead ?? (Icon && <Icon aria-hidden className="size-3.5 shrink-0" />)}
-      <span className="truncate" title={typeof children === "string" ? children : undefined}>{children}</span>
+      <span className={wrap ? "truncate max-sm:overflow-visible max-sm:whitespace-normal max-sm:break-words" : "truncate"} title={typeof children === "string" ? children : undefined}>{children}</span>
     </span>
   );
 }

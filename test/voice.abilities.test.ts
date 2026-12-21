@@ -21,7 +21,7 @@ const view = (providers: ProviderView[], listenReady: boolean, speakReady: boole
 });
 const ALL = view([server(KEY), groq(KEY), openrouter(KEY)], true, true);
 const VOICE = { settings: { enabled: true }, status: { running: true } } as unknown as VoiceView;
-const CTX: AbilityContext = { telegramOn: true, repliesOn: 2, canRecord: true };
+const CTX: AbilityContext = { telegramOn: true, telegramSetUp: true, repliesOn: 2, canRecord: true };
 
 describe("heroLine", () => {
   test("every branch has its exact sentence", () => {
@@ -62,6 +62,11 @@ describe("abilitiesOf", () => {
     expect(a.replies!.badge!.text).toBe("On in 2 chats");
     expect(a.updates!.badge).toBeNull(); // the switch stands in for a badge
     for (const x of Object.values(a)) expect(x.fix).toBeUndefined();
+  });
+  test("Telegram status unreadable: neutral line when a listening key exists, never a missing-key claim", () => {
+    const { telegramSetUp: _t, ...unknown } = CTX;
+    expect(byId(ALL, VOICE, unknown).telegram!.badge).toEqual({ tone: "neutral", text: "Can't check Telegram right now" });
+    expect(byId(view([server(KEY)], false, true), VOICE, unknown).telegram!.badge!.text).toBe("Needs a voice-to-text key");
   });
   test("no listening key: mic, conversation and Telegram say so; the free key is offered once, under the list", () => {
     const v = view([server(KEY)], false, true);
