@@ -60,3 +60,8 @@ test("the default target is the most recently active attended chat manager", () 
   expect(defaultPeerTarget(list)).toBe("new");
   expect(defaultPeerTarget([])).toBeNull();
 });
+
+test("Central, when one exists, is the default target before the most recently active manager", () => {
+  const list = [rec("new", { lastEventAt: "2026-12-15T00:00:00Z" }), rec("central", { lastEventAt: "2026-12-01T00:00:00Z", central: true })];
+  expect(defaultPeerTarget(list)).toBe("central");
+});

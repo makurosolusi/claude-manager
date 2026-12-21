@@ -8,6 +8,15 @@ import {
   type DriveArgs, type DriveOp, type DriveResult, type DriveSnapshot, type DriveVerbs,
 } from "./drive.types.ts";
 import type { HostEvent } from "./host.event.types.ts";
+import { CliError } from "../cli.error.ts";
+import { centralOnlyRefusal } from "./central.rules.ts";
+import type { ManagerRecord } from "./manager.record.ts";
+
+/** The 409 (with the "ask Central" hint) for a manager that may not drive or show now: a Central exists and it is not the caller. Else null. */
+export function centralOnly(managerId: string | null | undefined, list: (() => readonly ManagerRecord[]) | undefined, verb: string): CliError | null {
+  const refusal = list ? centralOnlyRefusal(managerId, list()) : null;
+  return refusal ? new CliError(`${verb}: ${refusal}`, 1, "conflict") : null;
+}
 
 // `ui.drive` (T-838): a manager drives the owner's open dashboard tab. The host checks the args and the per-manager limits,
 // emits a `drive` event (the dashboard server sends it to one owner tab), and waits for that tab's `ui.drive.done`.
@@ -30,6 +39,8 @@ export interface DriveDeps {
   /** How many dashboard servers hold the host-wide feed; with none no tab can answer. */
   tabs: () => number;
   nameOf: (managerId: string) => string | undefined;
+  /** The managers, for the Central-only rule (T-854): while a Central exists only it drives. Unset = no rule. */
+  list?: () => readonly ManagerRecord[];
   now?: () => number;
   /** One audit line; returns an error text or null. Defaults to the policy audit file. */
   audit?: (line: DriveAuditLine) => string | null;
@@ -125,6 +136,11 @@ export function driveVerbs(d: DriveDeps) {
       const checked = driveArgs(raw ?? {});
       const op = typeof raw?.op === "string" ? raw.op : "-";
       const refuse = (r: DriveResult) => (record(managerId, op, "args" in checked ? checked.args : {}, r), r);
+      const notCentral = centralOnly(managerId, d.list, "ui.drive");
+      if (notCentral) {
+        refuse(fail("refused", "Central only"));
+        throw notCentral;
+      }
       if ("error" in checked) return refuse(fail("bad-args", checked.error));
       const args = checked.args;
       if (inFlight.has(key)) return refuse(fail("busy", "one drive op at a time; wait for the last one to finish"));

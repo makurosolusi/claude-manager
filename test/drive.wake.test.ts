@@ -100,6 +100,14 @@ describe("DriveWake", () => {
     expect(both.sent.map((x) => x.id)).toEqual(["b"]);
   });
 
+  test("never wakes Central, even with open tasks, idle or suspended (T-854)", async () => {
+    addTask("c"); addTask("s"); addTask("p");
+    const s = setup([rec("c", { central: true }), rec("s", { central: true, status: "suspended", pid: null, exit: { code: 0, signal: null, at: "x", reason: "reaped" } }), rec("p")]);
+    await s.drive.tick();
+    expect(s.sent.map((x) => x.id)).toEqual(["p"]);
+    expect(s.drive.waitingOn("c")).toBeNull();
+  });
+
   test("no progress: the gap doubles and Drive stops after 3 wakes; a task change starts it again", async () => {
     addTask("a");
     const s = setup([rec("a")]);

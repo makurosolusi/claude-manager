@@ -7,6 +7,7 @@ import { readableVaultValues } from "../feedback/feedback.vault.ts";
 import { secretStoreStatus } from "../secrets/secrets.backend.ts";
 import { within } from "../host/chat.lines.ts";
 import { recordHostOrder } from "../host/host.orders.ts";
+import { defaultPeerTarget } from "../host/peer.inject.ts";
 import type { HandlerContext, HostHandler, HostHandlers } from "../host/host.socket.ts";
 import type { HostArgs, HostEvent, HostVerb, ManagerRecord } from "../host/host.types.ts";
 import type { TurnFrom } from "../host/manager.delivery.ts";
@@ -207,13 +208,11 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     const m = d.reg.list().find((r) => r.id === id);
     return m?.name || (m ? m.cwd.split("/").filter(Boolean).pop() ?? id.slice(0, 8) : id.slice(0, 8));
   };
-  /** "Messages go to": the pinned manager when it exists, else the most recently active chat manager that is not a job run. */
+  /** "Messages go to": the pinned manager when it exists, else Central, else the most recently active chat manager that is not a job run. */
   const target = (): string | null => {
     const all = d.reg.list();
     const pinned = settings().managerId;
-    if (pinned && all.some((m) => m.id === pinned)) return pinned;
-    const at = (m: ManagerRecord) => Date.parse(m.lastEventAt ?? m.createdAt) || 0;
-    return all.filter((m) => m.mode === "chat" && !m.unattended).sort((a, b) => at(b) - at(a))[0]?.id ?? null;
+    return pinned && all.some((m) => m.id === pinned) ? pinned : defaultPeerTarget(all);
   };
   const call = async <V extends HostVerb>(verb: V, args: HostArgs<V>) => {
     const h = d.handlers()[verb] as HostHandler<V> | undefined;

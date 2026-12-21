@@ -1,4 +1,5 @@
 import type { PeerInject } from "../nodes/nodes.wake.ts";
+import { centralOf } from "./central.rules.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
 // How a peer message (a node report or a laptop reply, see nodes.wake.ts) reaches a manager's chat. An idle manager, or one
@@ -29,8 +30,10 @@ export function peerInjector(reg: PeerRegistry, paused: (id: string) => boolean)
   };
 }
 
-/** The manager a peer wakes when its thread has none: the most recently active attended chat manager (no Telegram pin). */
+/** The manager a peer wakes when its thread has none: Central when one exists, else the most recently active attended chat manager (no Telegram pin). */
 export function defaultPeerTarget(list: ManagerRecord[]): string | null {
+  const central = centralOf(list);
+  if (central) return central.id;
   const at = (m: ManagerRecord) => Date.parse(m.lastEventAt ?? m.createdAt) || 0;
   return list.filter((m) => m.mode === "chat" && !m.unattended).sort((a, b) => at(b) - at(a))[0]?.id ?? null;
 }
