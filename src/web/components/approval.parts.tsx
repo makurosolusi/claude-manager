@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
+import { denialKind, denialText } from "../../policy/policy.denial.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
@@ -75,13 +76,28 @@ export function TerminalWaitCard({ approval, compact }: { approval: Approval; co
   );
 }
 
-/** "Blocked by Protection": the matrix denied this on its own; links to the rule's page. */
-export function BlockedRow({ tool }: { tool: string }) {
+/**
+ * A step Protection stopped on its own. `reason` is the agent message that came with the block, when the chat has it: a claude-manager
+ * guard then says why in plain words (and the raw message sits in a closed "Details" fold). Without it the cause is unknown, so it never
+ * claims the tool is not allowed; it links to the rules page.
+ */
+export function BlockedRow({ tool, reason }: { tool: string; reason?: string | null }) {
+  const kind = denialKind(reason ?? undefined);
   return (
-    <p role="status" className="flex items-center gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
-      <ShieldBan aria-hidden className="size-4 shrink-0" />
-      <span className="min-w-0 break-words">Blocked by Protection: {tool} is not allowed here. <a href={settingsHref("protection")} className="underline underline-offset-2">Review rules</a></span>
-    </p>
+    <div role="status" className="flex flex-col gap-1 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+      <p className="flex items-center gap-2">
+        <ShieldBan aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 break-words">
+          {kind ? denialText(kind, tool) : <>Blocked by Protection: {tool || "tool"}, one step was stopped.<a href={settingsHref("protection")} className="underline underline-offset-2">Review rules</a></>}
+        </span>
+      </p>
+      {kind && reason && (
+        <details className="text-xs">
+          <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">Details</summary>
+          <p className="break-words">{reason}</p>
+        </details>
+      )}
+    </div>
   );
 }
 

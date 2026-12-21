@@ -18,7 +18,7 @@ import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
-import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
+import { BLOCKED_PREFIX, blockedReason, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
@@ -171,7 +171,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         return (
           <li key={m.id} id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
-              <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} />
+              <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length))} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
