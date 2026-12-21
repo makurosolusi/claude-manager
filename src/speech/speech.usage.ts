@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { noteUsage } from "./speech.rank.ts";
 import type { SpeechProviderId, SpeechRole, SpeechUsage, UsageRow } from "./speech.types.ts";
 
 // The speech usage ledger: one JSON line per provider call, appended, mode 0600. Over USAGE_PRUNE_BYTES it keeps the last
@@ -67,6 +68,7 @@ export async function appendUsage(row: UsageRow, path = usagePath(), now = Date.
     await chmod(path, FILE_MODE);
     if ((await stat(path)).size > USAGE_PRUNE_BYTES) await pruneLocked(now, path, USAGE_KEEP_DAYS);
   });
+  if (path === usagePath()) noteUsage(row, now); // the automatic order (speech.rank.ts) mirrors the real ledger only
 }
 
 /** Rows at or after `sinceMs`, oldest first. */

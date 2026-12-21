@@ -48,7 +48,7 @@ describe("speakChain", () => {
     expect([...(await r.chain.speak(cfg(), "Halo dunia."))]).toEqual([...MP3]);
     expect(paths()).toEqual(["/primary/audio/speech"]);
     expect(r.chain.notice()).toBeNull();
-    expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "server", ok: true, chars: 11, usd: null }]);
+    expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "server", ok: true, chars: 11, usd: null, ms: 0 }]); // the test clock stands still
   });
 
   test("a 5xx falls back to OpenRouter's Indonesian voice, with its own key, and says so once in plain words", async () => {

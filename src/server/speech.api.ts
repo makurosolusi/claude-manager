@@ -10,7 +10,7 @@ import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
-import type { SpeechProviderId, SpeechRole, UsageRow } from "../speech/speech.types.ts";
+import type { SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -24,7 +24,11 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   GET    /api/speech                 -> SpeechView
 //   PUT    /api/speech/key/:id         { token } -> { saved, works: boolean | null, why? }   (the key into the vault; never echoed)
 //   DELETE /api/speech/key/:id         -> { removed }
-//   PUT    /api/speech/order           { role, ids } -> SpeechView                         (speech.listen or speech.speak)
+//   PUT    /api/speech/order           { role, ids } -> SpeechView        (speech.listen or speech.speak, and speech.auto=false)
+//   PUT    /api/speech/auto            { auto } -> SpeechView                              (speech.auto: automatic order or My order)
+//   POST   /api/speech/check           -> { results: CheckResult[] }   (each provider with a key, in parallel, KEY_CHECK_MS each;
+//          one run at a time; no usage rows; a refused key is marked in health. The speech server is asked GET /models,
+//          which proves it is reachable, not that it takes the key.)
 //   POST   /api/speech/transcribe      raw audio/* body, optional x-audio-seconds -> Heard | 422 { error, notice, code }
 //          code: "no-key" (no listening provider has a key), "rate" (every keyed one is at its limit), "too-long", "silence",
 //          "type" (audio kind not readable) or "failed" (anything else); `error` is the plain sentence to show.
@@ -32,6 +36,12 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 export const SPEECH_PATH = "/api/speech";
 const ORDER_PATH = "/api/speech/order";
+const AUTO_PATH = "/api/speech/auto";
+const CHECK_PATH = "/api/speech/check";
+/** What POST /api/speech/check asks the speech server (it has no key check of its own). */
+const SERVER_CHECK_PATH = "/models";
+/** One provider's answer to POST /api/speech/check: works null = could not tell (unreachable, or no check). Never the key. */
+export interface CheckResult { id: SpeechProviderId; works: boolean | null; ms: number | null; why?: string }
 const TRANSCRIBE_PATH = "/api/speech/transcribe";
 const KEY = /^\/api\/speech\/key\/([a-z]{1,20})$/;
 /** How long the key check after a save may take. */
@@ -72,11 +82,13 @@ const DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSet
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
 
-type Route = "PUT key" | "DELETE key" | "PUT order" | "POST transcribe";
+type Route = "PUT key" | "DELETE key" | "PUT order" | "PUT auto" | "POST check" | "POST transcribe";
 function routeOf(method: string, path: string): Route | undefined {
   const p = trim(path);
   if (KEY.test(p)) return method === "PUT" ? "PUT key" : method === "DELETE" ? "DELETE key" : undefined;
   if (p === ORDER_PATH && method === "PUT") return "PUT order";
+  if (p === AUTO_PATH && method === "PUT") return "PUT auto";
+  if (p === CHECK_PATH && method === "POST") return "POST check";
   if (p === TRANSCRIBE_PATH && method === "POST") return "POST transcribe";
   return undefined;
 }
@@ -93,20 +105,21 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
     const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
     const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
-    return Response.json({ providers, listenReady: ready("listen"), speakReady: ready("speak") }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
   }
 
-  /** Does the provider take the key? null when it has no check (the owner's own speech server). */
-  async function check(id: SpeechProviderId, key: string, c: Config): Promise<{ works: boolean | null; why?: string }> {
-    const path = SPEECH_PROVIDERS[id].keyCheckPath;
+  /** Does the provider take the key? null when it has no check (the save check of the owner's own speech server). */
+  async function check(id: SpeechProviderId, key: string, c: Config, path = SPEECH_PROVIDERS[id].keyCheckPath, saving = true): Promise<{ works: boolean | null; why?: string }> {
     if (!path) return { works: null };
+    const base = (d.base?.[id] ?? providerBase(id, c)).replace(/\/+$/, "");
+    if (!base) return { works: null, why: `${SPEECH_PROVIDERS[id].name} has no usable address; fix it under Speech server.` };
     try {
-      await speechCall(`${(d.base?.[id] ?? providerBase(id, c)).replace(/\/+$/, "")}${path}`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: KEY_CHECK_MS });
+      await speechCall(`${base}${path}`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: KEY_CHECK_MS });
       return { works: true };
     } catch (err) {
       const cls = err instanceof SpeechCallError ? err.cls : "network";
       if (cls === "auth") return { works: false, why: `${SPEECH_PROVIDERS[id].name} refused this key. Check you copied all of it, or make a new one.` };
-      return { works: null, why: `Saved, but ${SPEECH_PROVIDERS[id].name} could not be reached to check it; it is tried when you next talk.` };
+      return { works: null, why: saving ? `Saved, but ${SPEECH_PROVIDERS[id].name} could not be reached to check it; it is tried when you next talk.` : `${SPEECH_PROVIDERS[id].name} is not answering.` };
     }
   }
 
@@ -128,8 +141,30 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const unable = ids.find((id) => !canDo(id, role));
     if (unable) return fail(STATUS.badRequest, `${SPEECH_PROVIDERS[unable].name} can't ${role === "listen" ? "listen" : "speak"}`);
     await d.write(`speech.${role}`, ids, db);
+    await d.write("speech.auto", false, db); // ordering by hand means My order
     return view();
   }
+
+  async function putAuto(db: Database, body: Record<string, unknown>): Promise<Response> {
+    if (typeof body.auto !== "boolean") return fail(STATUS.badRequest, "auto: expected true or false");
+    await d.write("speech.auto", body.auto, db);
+    return view();
+  }
+
+  /** Checks every provider with a saved key, in parallel; no usage rows. A refused key is marked in health, as a save does. */
+  async function checkAll(): Promise<CheckResult[]> {
+    const [c, saved] = await Promise.all([d.config(), keys(SPEECH_PROVIDER_IDS)]);
+    const keyed = SPEECH_PROVIDER_IDS.filter((id) => saved.get(id));
+    return Promise.all(keyed.map(async (id): Promise<CheckResult> => {
+      const key = saved.get(id)!;
+      const started = Date.now();
+      const r = await check(id, key, c, SPEECH_PROVIDERS[id].keyCheckPath ?? SERVER_CHECK_PATH, false);
+      if (r.works === false) d.health.fail(id, "auth", { keyPrint: keyPrint(key) });
+      return { id, works: r.works, ms: r.works === true ? Date.now() - started : null, ...(r.why ? { why: r.why } : {}) };
+    }));
+  }
+  let checking: Promise<CheckResult[]> | null = null;
+  const checkOnce = () => (checking ??= checkAll().finally(() => { checking = null; }));
 
   async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
     const c = await d.config();
@@ -147,7 +182,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   }
 
   return {
-    matches: (p) => trim(p) === SPEECH_PATH || trim(p) === ORDER_PATH || trim(p) === TRANSCRIBE_PATH || KEY.test(trim(p)),
+    matches: (p) => [SPEECH_PATH, ORDER_PATH, AUTO_PATH, CHECK_PATH, TRANSCRIBE_PATH].includes(trim(p)) || KEY.test(trim(p)),
     isWrite: (method, p) => routeOf(method, p) !== undefined,
     async read(_db, url, req, session, port) {
       if (trim(url.pathname) !== SPEECH_PATH) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
@@ -175,6 +210,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
           const raw = Number(req.headers.get("x-audio-seconds"));
           return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined);
         }
+        if (route === "POST check") return Response.json({ results: await checkOnce() });
         const id = KEY.exec(trim(pathname))?.[1];
         if (route === "PUT key" || route === "DELETE key") {
           if (!isProviderId(id)) return fail(STATUS.notFound, `unknown speech provider: use one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
@@ -183,6 +219,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
         if (route === "PUT key") return await putKey(id as SpeechProviderId, body);
+        if (route === "PUT auto") return await putAuto(db, body);
         return await putOrder(db, body);
       } catch (err) {
         return errorResponse(err, `${req.method} ${trim(pathname)}`);

@@ -161,7 +161,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
-      await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd: a.cost ?? listenPrice(id, seconds), ...(id !== first ? { fallback: true } : {}) });
+      await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd: a.cost ?? listenPrice(id, seconds), ...(id !== first ? { fallback: true } : {}), ms });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
       if (isSilence(a.text)) return { why: SAY.silence, notice: shown };
@@ -170,7 +170,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

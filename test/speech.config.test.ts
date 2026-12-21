@@ -4,7 +4,7 @@ import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { findSetting } from "../src/control/config.settings.ts";
 import { HOST_ONLY_SECRETS } from "../src/secrets/secrets.names.ts";
 import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../src/speech/speech.catalog.ts";
-import { SPEECH_DEFAULTS, speechSettings } from "../src/speech/speech.config.ts";
+import { SPEECH_DEFAULTS, savedOrder, speechAuto, speechSettings } from "../src/speech/speech.config.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -12,15 +12,26 @@ useTempHome();
 
 const cfg = (speech: unknown) => ({ speech }) as unknown as Config;
 
+const none = () => undefined;
+
 describe("speechSettings", () => {
-  test("defaults when absent, empty or broken", () => {
-    for (const raw of [undefined, {}, { listen: [], speak: "server" }, { listen: ["nope"], speak: [7] }]) expect(speechSettings(cfg(raw))).toEqual({ ...SPEECH_DEFAULTS });
+  test("saved order: defaults when absent, empty or broken", () => {
+    for (const raw of [undefined, {}, { listen: [], speak: "server" }, { listen: ["nope"], speak: [7] }]) expect(savedOrder(cfg(raw))).toEqual({ ...SPEECH_DEFAULTS });
   });
-  test("keeps the order; drops ids that can't do the role and duplicates", () => {
-    expect(speechSettings(cfg({ listen: ["openrouter", "server", "groq", "openrouter"], speak: ["openrouter", "groq"] }))).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+  test("auto missing reads as on: with no history every provider of a role, in the default order", () => {
+    for (const raw of [undefined, {}, { auto: "yes" }]) expect(speechSettings(cfg(raw), none)).toEqual({ ...SPEECH_DEFAULTS, auto: true });
+    expect(speechAuto(cfg(undefined))).toBe(true);
   });
-  test("settings rows are owner-only lists", () => {
+  test("auto on ignores the saved list: speech.speak=[server] still yields server then OpenRouter", () => {
+    expect(speechSettings(cfg({ speak: ["server"] }), none).speak).toEqual(["server", "openrouter"]);
+    expect(savedOrder(cfg({ speak: ["server"] })).speak).toEqual(["server"]);
+  });
+  test("auto=false uses the saved lists; drops ids that can't do the role and duplicates", () => {
+    expect(speechSettings(cfg({ auto: false, listen: ["openrouter", "server", "groq", "openrouter"], speak: ["openrouter", "groq"] }))).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"], auto: false });
+  });
+  test("settings rows are owner-only (the owner's page may change them)", () => {
     for (const key of ["speech.listen", "speech.speak"]) expect(findSetting(key)).toMatchObject({ type: "list", ownerOnly: expect.any(String) });
+    expect(findSetting("speech.auto")).toMatchObject({ type: "bool", default: true, applies: "now", ownerOnly: expect.any(String) });
   });
 });
 
@@ -30,9 +41,10 @@ describe("persist", () => {
   test("speech.listen and speech.speak save and read back, and survive another write", async () => {
     expect(await set("speech.listen", "openrouter,groq")).toBe(0);
     expect(await set("speech.speak", "openrouter")).toBe(0);
-    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+    expect(await set("speech.auto", "false")).toBe(0);
+    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"], auto: false });
     expect(await set("storePromptText", "false")).toBe(0);
-    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"] });
+    expect(speechSettings(await loadConfig())).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"], auto: false });
   });
 });
 
@@ -46,7 +58,7 @@ describe("speechView", () => {
   const now = Date.UTC(2026, 11, 21);
   const at = new Date(now - 1000).toISOString();
   test("places, saved keys and status from the newest row", () => {
-    const v = speechView(cfg({ listen: ["openrouter", "groq"] }), (id) => (id !== "server" ? "print-a" : null), [
+    const v = speechView(cfg({ auto: false, listen: ["openrouter", "groq"] }), (id) => (id !== "server" ? "print-a" : null), [
       { at, id: "groq", role: "listen", ok: false, cls: "rate", usd: null, until: new Date(now + 60_000).toISOString() },
       { at, id: "openrouter", role: "listen", ok: false, cls: "auth", usd: null },
     ], now);
