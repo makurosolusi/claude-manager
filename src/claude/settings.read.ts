@@ -4,7 +4,7 @@ import type { ClaudeProject, ClaudeScope, EffectiveKey, SettingsSource, Settings
 import { settingsFiles, writablePath, type SettingsFile } from "./claude.paths.ts";
 import { displayPath, tildify, tildifyDeep } from "./path.display.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
-import { coveredBy, EDITABLE_KEYS, editableKind, NON_MERGING_KEYS, ownedKeys } from "./settings.keys.ts";
+import { coveredBy, EDITABLE_KEYS, editableKind, NON_MERGING_KEYS, ownedKeys, whyNotEditable } from "./settings.keys.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
 import { assertWritablePath, etagOf, isHardLinked, readTextCapped } from "./text.file.ts";
 import { CliError } from "../cli.error.ts";
@@ -91,7 +91,9 @@ function mergeOne(key: string, list: Contribution[], managedKeys: Set<string>, m
   const top = list[list.length - 1]!;
   const cmOwned = list.some((c) => c.scope !== "managed" && coveredBy(ownedKeys(manifest, c.path), key));
   const lockedBy = coveredBy(managedKeys, key) ? "managed" : cmOwned ? "claude-manager" : null;
-  const base = { key, source: top.scope, editable: editableKind(key), lockedBy } as const;
+  const editable = editableKind(key);
+  const why = editable || lockedBy ? null : whyNotEditable(key);
+  const base = { key, source: top.scope, editable, lockedBy, ...(why ? { why } : {}) } as const;
   if (!NON_MERGING_KEYS.has(key) && list.every((c) => Array.isArray(c.value))) {
     const seen = new Set<string>();
     const entries: { value: unknown; source: ClaudeScope }[] = [];

@@ -10,7 +10,11 @@ import {
 } from "@/lib/claude.version.client.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { ManagersApiError } from "@/lib/managers.client.ts";
+import { claudeError, etagForScope, patchEnv, useClaude } from "@/lib/claude.api.ts";
+import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
+import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
+import type { SettingsView } from "../../server/claude.types.ts";
+import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { canUpdateClaude } from "@/components/manager.session.health.tsx";
 
 // Settings › Claude › "Claude Code version": the binary every chat runs (the host's one resolver), its version against the
@@ -66,10 +70,38 @@ function Remotes() {
   );
 }
 
-type BodyProps = { view: ClaudeVersionView; busy: boolean; readOnly: boolean; error: string | null; onRecheck: () => void };
+/** Env names that turn Claude Code's own updater off. */
+export const AUTOUPDATE_OFF_ENV = ["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"] as const;
+/** The env name that makes a Homebrew install update itself. */
+export const BREW_AUTOUPDATE_ENV = "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE";
 
-/** The card's reply part: the host-down note, or the binary, its verdict, Re-check and the installs. */
-export function VersionBody({ view, busy, readOnly, error, onRecheck }: BodyProps) {
+export interface AutoUpdateInfo { state: "on" | "off" | "manual"; text: string }
+
+/**
+ * Whether Claude Code updates itself, from how it was installed and which env names settings define (names only; values
+ * never reach the page). Null when there is no install to talk about.
+ */
+export function autoUpdateInfo(method: ClaudeStatus["method"], envNames: ReadonlySet<string>): AutoUpdateInfo | null {
+  if (!method) return null;
+  if (AUTOUPDATE_OFF_ENV.some((n) => envNames.has(n))) return { state: "off", text: "Auto-updates: off (turned off in your Claude settings)" };
+  if (method === "brew") {
+    return envNames.has(BREW_AUTOUPDATE_ENV)
+      ? { state: "on", text: "Auto-updates: on (Homebrew, turned on in your Claude settings)" }
+      : { state: "manual", text: "Auto-updates: manual (Homebrew installs update with `brew upgrade`)" };
+  }
+  return { state: "on", text: "Auto-updates: on (Claude Code)" };
+}
+
+type BodyProps = {
+  view: ClaudeVersionView; busy: boolean; readOnly: boolean; error: string | null; onRecheck: () => void;
+  /** Auto-update status line; with `onTurnOn` a manual (Homebrew) install gets a one-click opt-in. */
+  auto?: AutoUpdateInfo | null; onTurnOn?: () => void;
+  /** "Update now" (this computer only); `updateNote` is the last result. */
+  onUpdateNow?: () => void; updating?: boolean; updateNote?: string | null;
+};
+
+/** The card's reply part: the host-down note, or the binary, its verdict, Re-check, Update now, auto-update and the installs. */
+export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote }: BodyProps) {
   if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
   const s = view.status;
   const verdict = verdictText(s);
@@ -84,7 +116,15 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck }: BodyProp
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{checkedText(s.checkedAt)}</span>
         <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck}>{busy ? "Checking…" : "Re-check"}</Button>
+        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow}>{updating ? "Updating…" : "Update now"}</Button>}
       </div>
+      {auto && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span>{auto.text}</span>
+          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn}>Turn on</Button>}
+        </div>
+      )}
+      {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       <Installs s={s} />
     </>
@@ -96,20 +136,39 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
   const state = useApi<ClaudeVersionReply>(CLAUDE_VERSION_API, {}, tick);
+  const settings = useClaude<SettingsView>("/settings", undefined, tick);
+  const { remotes } = useNavPresenceValue();
   const view = state.data ? claudeVersionView(state.data) : null;
+  const envNames = new Set((settings.data?.effective ?? []).filter((k) => k.source !== null && k.key.startsWith(ENV_PREFIX)).map((k) => k.key.slice(ENV_PREFIX.length)));
+  const auto = view?.kind === "status" && settings.data ? autoUpdateInfo(view.status.method, envNames) : null;
+  const local = canUpdateClaude(readOnly);
   const recheck = () => {
     setBusy(true);
     setError(null);
     recheckClaude().then(() => setTick((t) => t + 1), (e: unknown) => setError(errText(e))).finally(() => setBusy(false));
+  };
+  const updateNow = () => {
+    setUpdating(true);
+    setError(null);
+    setUpdateNote(null);
+    updateClaudeCode().then((r) => { setUpdateNote(r.message); setTick((t) => t + 1); }, (e: unknown) => setError(errText(e))).finally(() => setUpdating(false));
+  };
+  const turnOn = () => {
+    if (!settings.data) return;
+    setBusy(true);
+    setError(null);
+    patchEnv(undefined, "user", BREW_AUTOUPDATE_ENV, "1", false, etagForScope(settings.data, "user")).then(() => setTick((t) => t + 1), (e: unknown) => setError(claudeError(e).text)).finally(() => setBusy(false));
   };
   return (
     <Card>
       <CardHeader><CardTitle>Claude Code version</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
-        {view && <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} />}
-        {canUpdateClaude(readOnly) && <Remotes />}
+        {view && <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} />}
+        {local && remotes !== false && <Remotes />}
       </CardContent>
     </Card>
   );

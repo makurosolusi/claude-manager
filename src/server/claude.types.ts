@@ -13,7 +13,8 @@ export interface SettingsSource { scope: ClaudeScope; path: string; exists: bool
   error: string | null; readOnly: boolean; raw: unknown /* parsed and masked; null on error */ }
 /** One effective key after the merge, with the scopes it overrides. */
 export interface EffectiveKey { key: string /* dot path */; value: unknown /* masked */; source: ClaudeScope | null /* null: unset */;
-  overridden: { scope: ClaudeScope; value: unknown }[]; editable: EditableKind | null; lockedBy: "managed" | "claude-manager" | null }
+  overridden: { scope: ClaudeScope; value: unknown }[]; editable: EditableKind | null; lockedBy: "managed" | "claude-manager" | null;
+  /** Why the page can't edit it; set on the server when `editable` is null and nothing locks it. */ why?: string }
 /** How an allowlisted key is edited in the UI and validated on the server. */
 export type EditableKind = { type: "bool" } | { type: "enum"; values: string[] } | { type: "string"; max: number } | { type: "int"; min: number; max: number }
   /** A list of strings (rules, directories, model names). */
@@ -34,6 +35,12 @@ export interface MdEntry { id: string /* sha256(path).slice(0,16) */; kind: "ski
 export interface McpServer { name: string; scope: "local" | "project" | "user" | "plugin"; transport: "stdio" | "http" | "sse" | "ws";
   target: string /* masked command+args or url */; env: Record<string, string>; headers: Record<string, string>;
   status: "configured" | "disabled" | "pending-approval" | "rejected" | "shadowed"; toggle: boolean /* project .mcp.json only */ }
+/** Why a server row has no approve/reject switch, or null when it has one (project `.mcp.json` servers only). */
+export function mcpWhyReadOnly(s: Pick<McpServer, "name" | "scope" | "status">): string | null {
+  if (s.scope === "project") return s.status === "shadowed" ? "A server with the same name in a higher scope wins; change that one." : null;
+  if (s.scope === "plugin") return "Comes from a plugin; turn the plugin off on the Plugins tab.";
+  return `Remove it with \`claude mcp remove ${s.name.replace(/[^\w.:@-]/g, "")}\`, or manage it with /mcp in a session.`;
+}
 /** GET/PUT /api/claude/mcp answer; `warnings` name a config file that was too large or didn't parse, so an empty list isn't mistaken for "none configured". */
 export interface McpView { servers: McpServer[]; etag: string; warnings: string[] }
 /** One hook entry; `group` and `index` locate it in `hooks.<event>` of its file. */
