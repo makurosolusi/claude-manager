@@ -12,12 +12,15 @@ const status: VoiceStatus = { enabled: true, token: true, route: "computer", las
 const noop = () => {};
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const render = (view: Parameters<typeof VoiceRows>[0]["view"], disabled = false) =>
-  renderToStaticMarkup(createElement(VoiceRows, { view, now: NOW, disabled, browser: { on: true, blocked: false, set: noop }, onSet: noop, onTest: noop }));
+  renderToStaticMarkup(createElement(VoiceRows, { view, now: NOW, disabled, browser: { on: true, blocked: false, set: noop }, onSet: noop }));
+const PREVIEW_OFF = /<button(?=[^>]*disabled="")[^>]*aria-label="Preview Female 1"/;
+const PREVIEW_ON = /<button(?![^>]*disabled="")[^>]*aria-label="Preview Female 1"/;
 
-describe("Manager voice settings", () => {
-  test("shows status in plain words, every control and a collapsed Advanced fold", () => {
+describe("Spoken updates settings", () => {
+  test("shows what it would do now in plain words, every control and closed folds", () => {
     const html = render({ settings, status });
-    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Open Speech providers"]) expect(html).toContain(t);
+    for (const t of ["on this computer", "Last spoke: 3 min ago", "Last problem: none", "Speak updates when I&#x27;m away", "Where", "This computer", "Away after (minutes)", "More options", "Speech server", "Model", "Language"]) expect(html).toContain(t);
+    for (const t of ["Test voice", "Speech server key", "Open Speech providers", "Speaks now"]) expect(html).not.toContain(t);
     expect(html).toMatch(/<input type="radio"[^>]*value="M1"[^>]*\/>Male 1<\/label>/);
     expect(html).toContain('aria-label="Preview Female 2"');
     expect(html).toContain("Ready. Right now it would speak on this computer.");
@@ -27,13 +30,12 @@ describe("Manager voice settings", () => {
     expect(html).not.toContain("claude-manager");
   });
 
-  test("without a key the card links to Speech providers, which holds the key, and shows no command", () => {
+  test("without a key it says so and points to Speech providers in words; no key row, no link, no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
     expect(html).toContain(NO_SPEAK_KEY_TEXT);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
-    expect(html).toContain("On, but it needs a key for OpenRouter or the speech server");
-    expect(html).toContain('href="#/settings/voice?focus=speech-server"');
-    expect(html).toContain("Add the key in Speech providers");
+    expect(html).toMatch(PREVIEW_OFF);
+    expect(html).not.toContain("focus=speech-server");
+    expect(html).not.toContain("Add the key in Speech providers");
     expect(html).not.toMatch(/type="password"/);
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("terminal");
@@ -44,36 +46,40 @@ describe("Manager voice settings", () => {
     const html = render(view);
     expect(html).not.toContain("Paused");
     expect(html).toContain("Ready. Right now it would speak on this computer.");
-    expect(html).not.toMatch(/Speaks now<\/dt><dd[^>]*>nowhere/);
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Test voice/);
-    expect(html).toContain("No key yet. Paste it in Speech providers."); // the speech server row still says its own key is missing
+    expect(html).toMatch(PREVIEW_ON);
     expect(statusLines(view.status, NOW, false, true)[0]!.value).toBe("On");
     expect(summaryLine({ ...view, speakReady: false }, true).text).toBe(NO_SPEAK_KEY_TEXT);
   });
 
-  test("a saved key shows Key saved with Replace and Remove, and never the key", () => {
+  test("More options and Speech server are closed folds that hold the moved rows and keep their spots", () => {
     const html = render({ settings, status, keySaved: true });
-    expect(html).toContain("Key saved");
-    expect(html).not.toMatch(/type="password"/);
-    expect(html).not.toContain("Paused");
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Test voice/); // a saved key and a running host: Test voice works
+    const more = html.indexOf(">More options</summary>");
+    const server = html.indexOf(">Speech server</summary>");
+    expect(more).toBeGreaterThan(html.indexOf('data-spot="voice-enabled"'));
+    for (const spot of ["voice-browser", "voice-present"]) {
+      expect(html.indexOf(`data-spot="${spot}"`)).toBeGreaterThan(more);
+      expect(html.indexOf(`data-spot="${spot}"`)).toBeLessThan(server);
+    }
+    expect(html.indexOf('data-spot="voice-server"')).toBeGreaterThan(server);
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).not.toContain('data-spot="voice-test"'); // Test everything lives in the Voice status card
   });
 
-  test("a stopped service says the voice is paused; an old host keeps the update text; both disable Test voice", () => {
+  test("a stopped service says the voice is paused; an old host keeps the update text; both disable previews", () => {
     const down = render({ settings, status: null, hostDown: true, keySaved: true });
     expect(down).toContain("Paused: the background service isn&#x27;t running."); // the markup escapes the apostrophe
     expect(down).not.toContain(VOICE_WAITING_TEXT);
-    expect(down).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+    expect(down).toMatch(PREVIEW_OFF);
     const old = render({ settings, status: null, hostOld: true, keySaved: true });
     expect(old).toContain(VOICE_WAITING_TEXT);
-    expect(old).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+    expect(old).toMatch(PREVIEW_OFF);
   });
 
   test("a voice that could not start says why in plain words, never the update text", () => {
     const html = render({ settings, status: { ...status, running: false, reason: "The voice could not start: boom" }, keySaved: true });
     expect(html).toContain("Paused: The voice could not start: boom.");
     expect(html).not.toContain(VOICE_WAITING_TEXT);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+    expect(html).toMatch(PREVIEW_OFF);
   });
 
   test("voices read as friendly names; the model offers Automatic first, then what the server lists", () => {
@@ -104,7 +110,7 @@ describe("Manager voice settings", () => {
 
   test("the switches are 44 px tap areas on phones, not 20 px checkboxes", () => {
     const html = render({ settings, status });
-    expect(html).toMatch(/role="switch"[^>]*aria-label="Speak updates"[^>]*max-sm:size-11/);
+    expect(html).toMatch(/role="switch"[^>]*aria-label="Speak updates when I&#x27;m away"[^>]*max-sm:size-11/);
     expect(html).toMatch(/role="switch"[^>]*aria-label="Play voice in this browser"/);
     expect(html).not.toContain('type="checkbox"');
   });
@@ -191,7 +197,7 @@ describe("browser voice", () => {
 
   test("the settings show the switch, the This browser choice and the blocked line", () => {
     const view = { settings, status };
-    const html = (blocked: boolean) => renderToStaticMarkup(createElement(VoiceRows, { view, now: NOW, disabled: false, browser: { on: true, blocked, set: noop }, onSet: noop, onTest: noop }));
+    const html = (blocked: boolean) => renderToStaticMarkup(createElement(VoiceRows, { view, now: NOW, disabled: false, browser: { on: true, blocked, set: noop }, onSet: noop }));
     expect(html(false)).toContain("Play voice in this browser");
     expect(html(false)).toContain("This browser</option>");
     expect(html(false)).not.toContain(BLOCKED_TEXT);

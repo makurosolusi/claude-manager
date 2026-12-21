@@ -19,27 +19,32 @@ test("every setting on this dashboard is found by its own label, linked to its s
 });
 
 test("the voice entry reads Settings › Voice and its spots are rows of their own", () => {
-  expect(settingItems("Manager voice")[0]).toMatchObject({ label: "Manager voice", hint: "Settings › Voice", href: "#/settings/voice?focus=voice" });
+  expect(settingItems("Spoken updates")[0]).toMatchObject({ label: "Spoken updates", hint: "Settings › Voice", href: "#/settings/voice?focus=voice" });
+  expect(settingItems("manager voice")[0]?.href).toBe("#/settings/voice?focus=voice"); // the old name still finds it
   const server = settingItems("speech server address").find((i) => i.id === "set:voice:voice-server");
-  expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Voice › Manager voice", href: "#/settings/voice?focus=voice-server" });
-  for (const q of ["Test voice", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
+  expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Voice › Spoken updates", href: "#/settings/voice?focus=voice-server" });
+  for (const q of ["Test everything", "Try the mic", "Voice status", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
+  expect(settingItems("test everything")[0]?.href).toBe("#/settings/voice?focus=voice-test");
+  expect(settingItems("try the mic")[0]?.href).toBe("#/settings/voice?focus=voice-try-mic");
+  expect(settingItems("automatic order")[0]?.href).toBe("#/settings/voice?focus=speech-auto");
   expect(settingItems("Speech providers")[0]).toMatchObject({ label: "Speech providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
   expect(settingItems("groq key")[0]?.href).toBe("#/settings/voice?focus=speech-groq");
   expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
 
 test("mic, microphone, talk and conversation lead to the Voice rows first among Settings", () => {
-  for (const q of ["mic", "microphone", "talk", "conversation"]) expect(settingItems(q)[0]?.href).toMatch(/^#\/settings\/voice\?focus=speech-/);
+  for (const q of ["mic", "microphone", "talk", "conversation"]) expect(settingItems(q)[0]?.href).toMatch(/^#\/settings\/voice\?focus=(?:speech-|voice-try-mic$)/);
+  expect(settingItems("mic")[0]?.href).toBe("#/settings/voice?focus=voice-try-mic"); // the mic is tried in place first
 });
 
 test("page keywords match word by word: scattered letters across tab names are no hit, real words still are", () => {
-  for (const q of ["mic", "microphone", "talk"]) expect(mergeItems(q, [], [])[0]?.href).toMatch(/^#\/settings\/voice\?focus=speech-/);
+  for (const q of ["mic", "microphone", "talk"]) expect(mergeItems(q, [], [])[0]?.href).toMatch(/^#\/settings\/voice\?focus=(?:speech-|voice-try-mic$)/);
   expect(mergeItems("mic", [], []).some((i) => i.label === "Inbox")).toBe(false);
   expect(mergeItems("inbox", [], [])[0]).toMatchObject({ group: "Pages", label: "Inbox" });
   expect(mergeItems("contacts", [], []).map((i) => i.label)).toEqual(expect.arrayContaining(["Inbox", "Contacts"])); // a tab name keyword
   expect(mergeItems("percakapan", [], [])[0]?.label).toBe("Inbox"); // an old name keyword
   expect(mergeItems("settings", [], [])[0]).toMatchObject({ group: "Pages", label: "Settings" });
-  expect(mergeItems("voice", [], [])[0]?.label).toBe("Manager voice");
+  expect(mergeItems("voice", [], [])[0]?.label).toBe("Spoken updates");
 });
 
 test("typos find their targets: spech, speach, telgram", () => {
@@ -90,17 +95,19 @@ test("editDistance and wordHit: one edit for 4 to 6 letters, two for longer, non
   expect(wordHit("telegrxx", ["telegram"])).toBe(1); // 2 edits on 8 letters
 });
 
-test("every voice spot in the registry has a data-spot on the voice card, and focusSection finds it", () => {
+test("every Spoken updates spot in the registry has a data-spot on its card (the status ones on Voice status), and focusSection finds it", () => {
   const html = renderToStaticMarkup(createElement(VoiceRows, {
     view: { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m", voice: "F1", lang: null }, status: null } as never,
-    now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {}, onTest: () => {},
+    now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {},
   }));
   const spots = ENTRIES.find((e) => e.id === "voice")?.spots ?? [];
-  expect(spots.map((s) => s.id)).toEqual(["voice-server", "voice-test", "voice-present"]);
+  const onStatusCard = ["voice-status", "voice-test", "voice-try-mic"]; // VoiceStatus (voice.status.tsx) carries these
+  expect(spots.map((s) => s.id)).toEqual([...onStatusCard, "voice-server", "voice-present"]);
   for (const s of spots) {
-    expect(html).toContain(`data-spot="${s.id}"`);
+    if (!onStatusCard.includes(s.id)) expect(html).toContain(`data-spot="${s.id}"`);
     expect(focusSection(s.id)).toBe("voice");
   }
+  for (const id of ["voice-enabled", "voice-browser"]) expect(html).toContain(`data-spot="${id}"`); // old links still land
   expect(html).not.toContain('data-spot="voice-key"'); // the one voice-key spot is the Speech providers server row
   expect(settingItems("Speech server key").filter((i) => i.label === "Speech server key")).toHaveLength(1);
   expect(focusSection("telegram")).toBe("notifications");

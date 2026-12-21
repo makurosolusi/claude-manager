@@ -1,75 +1,100 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SpeechProviderRows, summaryOf } from "../src/web/components/speech.providers.tsx";
+import { SpeechProviderRows } from "../src/web/components/speech.providers.tsx";
+import { OrderEditor } from "../src/web/components/speech.order.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { ENTRIES, focusSection } from "../src/web/lib/settings.registry.ts";
-import { firstOf, orderOf, speechError, statusWords, toggled, type ProviderView, type SpeechView } from "../src/web/lib/speech.client.ts";
+import {
+  fmtMs, healthWords, monthWords, moved, orderLine, orderOf, savedDiffers, seedOrder, speechError,
+  type ProviderHealthView, type ProviderView, type SpeechView,
+} from "../src/web/lib/speech.client.ts";
 
+const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const MONTH = { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 };
+const UNUSED: ProviderHealthView = { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: MONTH };
 const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can">): ProviderView =>
-  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, free: false,
-    health: { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } }, ...over });
+  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, health: UNUSED, free: false, ...over });
 const VIEW: SpeechView = {
   providers: [
-    p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, keySaved: true, status: "ready" }),
-    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, keyUrl: "https://console.groq.com/keys" }),
+    p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, keySaved: true, status: "ready", free: true }),
+    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, keyUrl: "https://console.groq.com/keys", free: true }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys" }),
   ],
   listenReady: false,
   speakReady: true,
-  auto: false,
+  auto: true,
   saved: { listen: ["groq", "openrouter"], speak: ["server", "openrouter"] },
   last: { listen: null, speak: null },
   monthUsd: 0,
 };
-const render = (view = VIEW) => renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, onOrder: () => {}, onChanged: () => {} }));
+const noop = () => {};
+const render = (view = VIEW, checking = false) =>
+  renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, now: NOW, checking, onAuto: noop, onOrder: noop, onChanged: noop }));
+const mine = (view = VIEW): SpeechView => ({ ...view, auto: false });
 
-describe("Speech providers card", () => {
-  test("every row shows status, role toggles with their place, a masked key field and the free key links", () => {
+describe("provider cards", () => {
+  test("each card shows its name, what it does, a badge, and the free key links where a key is missing", () => {
     const html = render();
-    for (const t of ["Speech server", "Groq", "OpenRouter", "Ready", "Needs a key", "Listens · 1st", "Listens · 2nd", "Speaks · 2nd", "Use first", "Get a free key"]) expect(html).toContain(t);
+    for (const t of ["Speech server", "Groq", "OpenRouter", "Listens", "Speaks", "Needs a key", "Key saved", "Get a free key", "Get a key"]) expect(html).toContain(t);
     expect(html).toContain('href="https://console.groq.com/keys"');
     expect(html).toContain('href="https://openrouter.ai/keys"');
-    expect(html.match(/type="password"/g)).toHaveLength(3);
-    expect(html).toContain("add a free Groq key");
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("claude-manager");
   });
 
-  test("the top line names what is missing: a key that listens, one that speaks, or nothing", () => {
-    expect(summaryOf(VIEW)).toBe("Voice input needs a key that listens: add a free Groq key below (or OpenRouter).");
-    const groqOnly = summaryOf({ ...VIEW, listenReady: true, speakReady: false });
-    expect(groqOnly).toContain("Ready to listen.");
-    expect(groqOnly).toContain("Conversation also need a key that speaks: OpenRouter or the speech server.");
-    expect(summaryOf({ ...VIEW, listenReady: false, speakReady: false })).toContain("also need a key that speaks");
-    expect(summaryOf({ ...VIEW, listenReady: true })).toStartWith("Ready to listen and speak.");
+  test("a saved, working key hides the field behind Replace; a missing or refused key keeps it open", () => {
+    expect(render().match(/type="password"/g)).toHaveLength(2); // Groq and OpenRouter have no key; the server's is saved
+    expect(render()).toContain('aria-label="Replace the Speech server key"');
+    const refused = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "server" ? { ...x, status: "refused" as const } : x)) };
+    const html = render(refused);
+    expect(html.match(/type="password"/g)).toHaveLength(3);
+    expect(html).toContain("Key refused");
+    expect(html).toContain("Paste a new key.");
+    expect(html).toMatch(/>Remove<\/button>/);
   });
 
-  test("taps are 44 px on phones and the old voice-key link lands on the server row's key", () => {
+  test("every provider state reads its badge, tone and line from the table", () => {
+    const groq = VIEW.providers[1]!;
+    const saved = { ...groq, keySaved: true, status: "ready" as const };
+    const h = (over: Partial<ProviderHealthView>) => ({ ...saved, health: { ...UNUSED, ...over } });
+    expect(healthWords(groq, NOW)).toEqual({ tone: "neutral", badge: "Needs a key", line: null });
+    expect(healthWords(saved, NOW)).toEqual({ tone: "neutral", badge: "Key saved", line: "Not used yet. Test everything checks it." });
+    expect(healthWords(saved, NOW, true)).toEqual({ tone: "info", badge: "Checking…", line: null });
+    expect(healthWords(h({ lastOkAt: ago(2), p50Ms: 400, calls7d: 50, okRate7d: 0.98 }), NOW))
+      .toEqual({ tone: "success", badge: "Working", line: "Last worked 2 min ago · 0.4 s typical · 98% ok (7 days)" });
+    expect(healthWords(h({ lastOkAt: ago(2), calls7d: 10, okRate7d: 0.7 }), NOW)).toEqual({ tone: "warning", badge: "Unsteady", line: "3 of the last 10 calls failed; the next one takes over." });
+    expect(healthWords(h({ lastOkAt: ago(2), calls7d: 50, okRate7d: 0.98, lastFail: { at: ago(30), cls: "server" } }), NOW).badge).toBe("Unsteady");
+    expect(healthWords(h({ lastOkAt: ago(2), calls7d: 50, okRate7d: 0.98, lastFail: { at: ago(90), cls: "server" } }), NOW).badge).toBe("Working");
+    const until = "2026-12-21T14:30:00";
+    expect(healthWords({ ...saved, status: "limit", until }, NOW)).toEqual({ tone: "warning", badge: "Limit reached until 14:30", line: "Others cover until then." });
+    expect(healthWords({ ...saved, status: "down", until: "2026-12-21T14:05:00" }, NOW)).toEqual({ tone: "danger", badge: "Not answering", line: "Tried again after 14:05. Others cover meanwhile." });
+    expect(healthWords({ ...saved, status: "refused" }, NOW, true)).toEqual({ tone: "danger", badge: "Key refused", line: "Paste a new key." });
+  });
+
+  test("a card shows this month's use, and Checking… on every card with a key while a check runs", () => {
+    const used = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "server" ? { ...x, health: { ...UNUSED, lastOkAt: ago(60), calls7d: 4, okRate7d: 1, month: { ...MONTH, speakChars: 3100 } } } : x)) };
+    expect(render(used)).toContain("This month 3,100 characters spoken");
+    expect(render(VIEW, true)).toContain("Checking…");
+    expect(monthWords({ usd: 0.03, listenSec: 2520, speakChars: 0, unpriced: 0 })).toBe("42 min heard · $0.03");
+    expect(monthWords({ ...MONTH, listenSec: 20 }, true)).toBe("1 min heard");
+    expect(monthWords(MONTH)).toBe("");
+    expect([fmtMs(400), fmtMs(30), fmtMs(1250), fmtMs(12_400), fmtMs(null)]).toEqual(["0.4 s", "0.1 s", "1.3 s", "12 s", ""]);
+  });
+
+  test("the old voice-key link lands on the server card's key, and every speech spot is on the card", () => {
     const html = render();
-    expect(html).toMatch(/<button[^>]*class="[^"]*max-sm:min-h-11[^"]*"[^>]*aria-pressed="true"/);
     const server = html.indexOf('data-spot="speech-server"');
     expect(server).toBeGreaterThan(-1);
     expect(html.indexOf('data-spot="voice-key"')).toBeGreaterThan(server);
     expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
-  });
-
-  test("every speech spot in the registry is on the card and in Voice", () => {
-    const html = render();
     const spots = ENTRIES.find((e) => e.id === "speech-providers")?.spots ?? [];
-    expect(spots.map((s) => s.id)).toEqual(["speech-groq", "speech-openrouter", "speech-server"]);
+    expect(spots.map((s) => s.id)).toEqual(["speech-auto", "speech-groq", "speech-openrouter", "speech-server"]);
     for (const s of spots) {
       expect(html).toContain(`data-spot="${s.id}"`);
       expect(focusSection(s.id)).toBe("voice");
     }
-  });
-
-  test("the only provider of a role can't be turned off; a problem state reads plainly", () => {
-    expect(render()).not.toContain("Keep at least one provider");
-    const html = render({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, speak: null } : x)) });
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Keep at least one provider that speaks"/);
-    expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "refused" })).toEqual({ text: "Key refused: paste a new one", bad: true });
-    expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "limit", until: null })).toEqual({ text: "Limit used up", bad: true });
   });
 
   test("a refused save shows the server's own sentence, never the method, path and status", () => {
@@ -79,18 +104,43 @@ describe("Speech providers card", () => {
   });
 });
 
-describe("order helpers", () => {
-  test("orderOf, toggled and firstOf keep the list order", () => {
-    expect(orderOf(VIEW, "listen")).toEqual(["groq", "openrouter"]);
-    expect(toggled(VIEW, "listen", "groq")).toEqual(["openrouter"]);
-    expect(toggled({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, speak: null } : x)) }, "speak", "server")).toBeNull();
-    expect(toggled({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) }, "listen", "openrouter")).toEqual(["groq", "openrouter"]);
-    expect(firstOf(VIEW, "listen", "openrouter")).toEqual(["openrouter", "groq"]);
+describe("Automatic | My order", () => {
+  test("Automatic is a 44 px segmented radio group with its copy and the order in use, keys only", () => {
+    const html = render();
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*class="[^"]*min-h-11[^"]*"[^>]*>Automatic</);
+    expect(html).toContain("Automatic: the best working one goes first; if it fails, the next one takes over.");
+    expect(orderLine(VIEW)).toEqual({ listen: "No provider with a key yet", speak: "Speech server" });
+    const keyed = { ...VIEW, providers: VIEW.providers.map((x) => ({ ...x, keySaved: true, status: "ready" as const })) };
+    expect(orderLine(keyed)).toEqual({ listen: "Groq → OpenRouter", speak: "Speech server → OpenRouter" });
+    expect(html).not.toContain("Move Groq up");
   });
 
-  test("the last provider of a role says why its toggle is off, as a visible line", () => {
-    const only = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) };
-    expect(render(only)).toContain('<p class="text-xs text-muted-foreground">Keep at least one provider that listens</p>');
-    expect(render()).not.toContain("Keep at least one provider");
+  test("a saved order that differs is said to be kept; switching seeds only roles with nothing saved", () => {
+    expect(savedDiffers(VIEW)).toBe(false);
+    const differs = { ...VIEW, saved: { listen: ["openrouter", "groq"] as const, speak: ["server"] as const } } as unknown as SpeechView;
+    expect(savedDiffers(differs)).toBe(true);
+    expect(render(differs)).toContain("Your earlier order is kept; choose My order to use it.");
+    expect(seedOrder(VIEW)).toEqual([]);
+    expect(seedOrder({ ...VIEW, saved: { listen: [], speak: ["server"] } })).toEqual([["listen", ["groq", "openrouter"]]]);
+  });
+
+  test("My order shows its copy and the editor; the editor moves up and down and keeps one per role", () => {
+    const html = render(mine());
+    expect(html).toContain("Your order. The next one still takes over when one fails.");
+    expect(html).toContain('aria-label="Move OpenRouter up for listening"');
+    expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Move Groq up for listening"/);
+    expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Move OpenRouter down for speaking"/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")(?=[^>]*class="[^"]*size-11)[^>]*aria-label="Move OpenRouter up for listening"/);
+    expect(moved(["groq", "openrouter"], "openrouter", -1)).toEqual(["openrouter", "groq"]);
+    expect(moved(["groq", "openrouter"], "groq", 1)).toEqual(["openrouter", "groq"]);
+    expect(moved(["groq", "openrouter"], "groq", -1)).toEqual(["groq", "openrouter"]);
+    expect(html).not.toContain("Keep at least one provider");
+    const only = mine({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) });
+    const one = renderToStaticMarkup(createElement(OrderEditor, { view: only, disabled: false, onOrder: noop }));
+    expect(orderOf(only, "listen")).toEqual(["groq"]);
+    expect(one).toMatch(/role="switch" aria-checked="true" aria-label="Use Groq for listening" disabled="" title="Keep at least one provider that listens"/);
+    expect(one).toContain('<p class="text-xs text-muted-foreground">Keep at least one provider that listens</p>');
+    expect(one).toMatch(/role="switch" aria-checked="false" aria-label="Use OpenRouter for listening"(?! disabled)/);
   });
 });
