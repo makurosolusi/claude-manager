@@ -39,4 +39,13 @@ describe("cleanTranscript", () => {
     expect(cleanTranscript("Ya.", { speechMs: SHORT })).toBe("Ya.");
     expect(cleanTranscript("Lanjut. Lanjut.", { speechMs: 3000 })).toBe("Lanjut.");
   });
+
+  test("a short spoken command over a reply survives cleaning, even after a very short clip", () => {
+    for (const cmd of ["stop", "Stop.", "tunggu", "Tunggu!", "berhenti", "Berhenti.", "sebentar", "Sebentar."]) {
+      expect(cleanTranscript(cmd, { speechMs: 200 })).toBe(cmd);
+    }
+    expect(cleanTranscript("eh manager", { speechMs: 200 })).toBe("manager"); // the filler at the edge goes, the address stays
+    expect(cleanTranscript("Eh, tunggu.", { speechMs: 200 })).toBe("tunggu.");
+    expect(cleanTranscript("Stop. Terima kasih.", { speechMs: 200 })).toBe("Stop.");
+  });
 });

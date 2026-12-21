@@ -157,6 +157,20 @@ Assumptions: the owner uses Chromium on macOS 15 with built-in speakers. The bra
 
 **Estimate:** A about 1 day, B about 0.5 day, C about 1–1.5 days, plus the owner's 2-minute test between phases.
 
+## Revision (2026-12-22, after the owner's live test)
+
+Live, talking over a reply only ducked it; it then played on at full volume. No speech-to-text call was made during any reply (`speech/usage.jsonl`), so the detector restored after the duck: the transcript check was never reached. Cause: confirmation needed 400 ms of unbroken speech whose 20 ms level stayed at half its pre-duck mean, with gaps of at most 150 ms. Real speech dips under that between syllables. On a recorded phrase, Silero still scored about 1.0 there, yet half of the tick phases restored.
+
+Now (`conversation.bargein.ts`, `BARGE`):
+- During the duck, speech (prob ≥ `SUSTAIN_PROB` 0.5) is summed across gaps.
+- `CONFIRM_MS` (400) of it within the `GIVE_UP_MS` (800) window cuts the reply, as long as its mean level did not fall below `DROP` of the level before the duck.
+- Otherwise the volume comes back: either a brief sound, or echo that fell with the duck.
+- A cut is final at once: no pause, no wait for the transcript, and the host is told. The open mic, with its speech since he began, is his turn.
+- An empty or echo transcript after a cut does not resume the reply; the loop listens on, and the next message is marked.
+- Each duck logs one `[barge] decision` line with speechMs, meanProb, drop, the decision and its reason.
+
+This supersedes steps 2–4 of the interrupt policy above. It also answers question 2: the host learns at once.
+
 ## Questions for the owner
 1. Which browser and version, and which speakers (iMac built-in)? This decides whether R1 can be confirmed right away.
 2. Is it OK that the host learns about the interruption about 1 s later (after the transcript check), in exchange for the reply resuming after a false trigger?
