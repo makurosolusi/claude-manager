@@ -8,7 +8,9 @@ import { writeOwned } from "../src/host/host.owned.ts";
 import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
-import { CLEARED, HANDLERS, ID, NO_CLAUDE, OTHER, UUID, call, calls, h, lastCall, rec, record, req, useManagersApi } from "./managers.api.fixture.ts";
+import { CLEARED, HANDLERS, HOST, ID, NO_CLAUDE, OTHER, TOKEN, UUID, call, calls, h, lastCall, rec, record, req, useManagersApi } from "./managers.api.fixture.ts";
+import { CENTRAL_HINT } from "../src/host/central.rules.ts";
+import { markActor } from "../src/server/access.guard.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
 import { resetSessionCache } from "../src/server/managers.id.api.ts";import { useTempHome } from "./test.home.ts";
 
@@ -199,6 +201,51 @@ describe("managers REST, happy path", () => {
   test("POST /api/managers/host: ensures the host (already running → started false)", async () => {
     const r = await call(req("POST", "/api/managers/host", {}));
     expect(r).toEqual({ status: 200, body: { started: false, pid: process.pid } });
+  });
+});
+
+describe("cross-project guard while a Central exists (T-854)", () => {
+  // ID and UUID share project k; OTHER is project o; CLEARED is Central.
+  const team = (central = true) => [record(), record({ id: UUID }), record({ id: OTHER, cwd: "/tmp/o", projectKey: "o", brainKey: "o" }), ...(central ? [record({ id: CLEARED, cwd: "/tmp/central", projectKey: "c", brainKey: "c", central: true })] : [])];
+  /** A request from manager `id`, as the in-process app tools send it. */
+  const agentReq = (id: string, path: string, body: unknown) => {
+    const r = new Request(`http://${HOST}${path}`, { method: "POST", headers: { host: HOST, origin: `http://${HOST}`, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+    markActor(r, `manager:${id}`, { agent: true, id, by: `manager:${id}` });
+    return r;
+  };
+  const withList = async <T>(list: ManagerRecord[], fn: () => Promise<T>) => {
+    const listed = HANDLERS.list;
+    HANDLERS.list = rec("list", { managers: list });
+    try { return await fn(); } finally { HANDLERS.list = listed; }
+  };
+
+  test("an agent acting on another project's manager gets 403 with the hint; its own project and Central are fine", async () => {
+    await withList(team(), async () => {
+      const refused = await call(agentReq(ID, `/api/managers/${OTHER}/interrupt`, {}));
+      expect(refused).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      expect(calls.some((c) => c.verb === "interrupt")).toBe(false);
+      expect((await call(agentReq(ID, `/api/managers/${UUID}/interrupt`, {}))).status).toBe(202);
+      expect((await call(agentReq(ID, `/api/managers/${CLEARED}/interrupt`, {}))).status).toBe(202);
+      expect((await call(agentReq(CLEARED, `/api/managers/${OTHER}/interrupt`, {}))).status).toBe(202); // Central itself
+    });
+  });
+
+  test("an agent starting a manager in another project's folder gets 403; inside its own folder it starts", async () => {
+    await withList(team(), async () => {
+      expect(await call(agentReq(ID, "/api/managers", { cwd: "/tmp/o", separate: true }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      expect(await call(agentReq(ID, "/api/managers", { cwd: "/tmp/elsewhere", separate: true }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      expect(calls.some((c) => c.verb === "start")).toBe(false);
+      expect((await call(agentReq(ID, "/api/managers", { cwd: "/tmp/p/sub", separate: true }))).status).toBe(201);
+    });
+  });
+
+  test("the owner is never refused, and nobody is while no Central exists", async () => {
+    await withList(team(), async () => {
+      expect((await call(req("POST", `/api/managers/${OTHER}/interrupt`, {}))).status).toBe(202);
+    });
+    await withList(team(false), async () => {
+      expect((await call(agentReq(ID, `/api/managers/${OTHER}/interrupt`, {}))).status).toBe(202);
+    });
   });
 });
 

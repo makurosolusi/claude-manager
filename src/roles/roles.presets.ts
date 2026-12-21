@@ -1,5 +1,6 @@
 import type { RoleExtra, Tier } from "../config/config.store.ts";
 import { ARCHITECT_PROMPT } from "./prompts/architect.prompt.ts";
+import { CENTRAL_PROMPT } from "./prompts/central.prompt.ts";
 import { CODER_PROMPT } from "./prompts/coder.prompt.ts";
 import { DEBUGGER_PROMPT } from "./prompts/debugger.prompt.ts";
 import { MANAGER_PROMPT } from "./prompts/manager.prompt.ts";
@@ -153,6 +154,16 @@ export const PRESET_ROLES: Role[] = [
     description: "SEO engineer: audits and fixes technical and on-page SEO in web projects (crawl and index, metadata, structured data, Core Web Vitals, rendering, social meta, i18n, AI-crawler controls) and proves each fix with real checks. Use for SEO audits and fixes; not for content strategy, link building, Search Console or ad copy (the owner's), general UI work (coder) or prose (writer).",
     tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch"],
     prompt: SEO_PROMPT,
+    source: "preset",
+  },
+  {
+    name: "central",
+    tier: "work",
+    model: "opus", // owner's call (T-854): a wrong route or a bad strategy costs more than tokens
+    color: "purple", // shares manager's colour: Central is the manager above the managers
+    description: "The owner's thinking partner and router across all projects: discusses strategy and priorities on real data from every project, hands execution to each project's manager and follows up. Never edits code or starts workers. Runs as the one Central manager; not a worker to delegate to.",
+    tools: ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "TaskList", "TaskGet", "mcp__cm"],
+    prompt: CENTRAL_PROMPT,
     source: "preset",
   },
 ];

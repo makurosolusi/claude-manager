@@ -1,11 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { CENTRAL_HINT, centralOf, crossProjectRefusal } from "../host/central.rules.ts";
+import { loadState } from "../host/host.state.ts";
+import type { ManagerRecord } from "../host/manager.record.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { callPeer, humanSender, managerSender, openAndSend, postMessage, refreshDirectories } from "./peers.chat.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, findEntries, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
+import { allEntries, findEntries, managerHandle, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
@@ -60,10 +63,32 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
   return [`Answered by the host, no model woken: ${show(card.address)}`, `  device ${show(dev.name)} (${showId(String(dev.id ?? ""))}), user ${show(dev.user)}`, `  project ${show(card.project)}, manager ${show(card.name ?? card.label)}, ${show(card.status, 20)}`, `  on: ${card.task ? show(card.task) : "(no task title)"}`].join("\n");
 }
 
+/**
+ * While a Central exists, a manager opens threads only inside its own project or with Central (T-854); Central and people are
+ * exempt. `records` are the host's records, read from its state file (the MCP server and CLI are not the host).
+ */
+export function assertSameProject(me: string, managers: readonly LocalManager[], from: Sender, targets: readonly Entry[], records: () => readonly ManagerRecord[] = () => loadState().managers): void {
+  if (from.human) return;
+  const list = records().filter((m) => !!m);
+  const central = centralOf(list);
+  const sender = managers.find((m) => managerHandle(me, m.label) === from.handle);
+  if (!central || !sender || sender.id === central.id) return;
+  // A manager here is judged by its record's project key; one on another device only has its project name.
+  const local = (t: Entry) => managers.find((m) => managerHandle(me, m.label) === t.handle);
+  const away = targets.find((t) => {
+    const m = local(t);
+    return m ? crossProjectRefusal(sender.id, { managerId: m.id }, list) !== null : t.project !== sender.project;
+  });
+  if (away) throw new CliError(`${show(away.address)} is in another project. ${CENTRAL_HINT}`, 1, "conflict");
+}
+
 export async function openText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, specs: readonly string[], text: string, title: string): Promise<string> {
   // The owner's switches are checked before the thread exists, so a refused open leaves no empty thread (sending checks them again).
-  const all = allEntries(db, await ensureIdentity(ctxDir(ctx)), managers);
-  assertMayTalk(db, from, specs.map((s) => resolveEntry(all, s, from.handle).handle));
+  const me = await ensureIdentity(ctxDir(ctx));
+  const all = allEntries(db, me, managers);
+  const targets = specs.map((s) => resolveEntry(all, s, from.handle));
+  assertSameProject(me.deviceId, managers, from, targets);
+  assertMayTalk(db, from, targets.map((t) => t.handle));
   const r =await openAndSend(ctx, db, managers, from, specs, text, title);
   return `Thread ${r.thread.id} opened and your message sent.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }

@@ -23,7 +23,7 @@ describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
-    expect(readdirSync(agentsDir())).toHaveLength(11);
+    expect(readdirSync(agentsDir())).toHaveLength(12);
   });
 
   test("manager.md routes the owner's catat to Notes, ingatkan to a reminder, brain to the brain", async () => {

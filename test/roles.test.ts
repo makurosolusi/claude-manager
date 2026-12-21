@@ -23,7 +23,7 @@ const quiet = async (argv: string[]) => {
 describe("role rendering", () => {
   test("manager and every preset worker are taught the short feedback loop", async () => {
     const roles = resolveRoles(await loadConfig());
-    for (const role of roles.filter((r) => r.source === "preset")) {
+    for (const role of roles.filter((r) => r.source === "preset" && r.name !== "central")) { // Central runs no tests and starts no workers
       const phrase = role.name === "manager" ? "Keep feedback loops short" : "Keep the feedback loop short";
       expect(renderRole(role, roles), role.name).toContain(phrase);
     }
@@ -156,7 +156,7 @@ describe("preset prompts (v2.0.0)", () => {
     const manager = PRESET_ROLES.find((r) => r.name === "manager")!;
     expect(manager.prompt).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
     expect(manager.prompt).toContain("your context is precious");
-    for (const role of PRESET_ROLES.filter((r) => r.name !== "manager")) {
+    for (const role of PRESET_ROLES.filter((r) => r.name !== "manager" && r.name !== "central")) {
       const text = renderRole(role, PRESET_ROLES);
       for (const needle of [
         "Report back in at most ~15 lines;",
@@ -197,8 +197,8 @@ describe("preset prompts (v2.0.0)", () => {
     expect(steward.prompt).toContain("Change only what was ordered");
     expect(steward.prompt).toContain("rule numbering");
     expect(steward.prompt).toContain("~/.claude-manager/");
-    // Claude Code has 8 colours for 11 presets: tester, debugger and seo share one (reviewer's, releaser's and coder's); the original 8 stay unique.
-    const colors = PRESET_ROLES.filter((r) => !["tester", "debugger", "seo"].includes(r.name)).map((r) => r.color);
+    // Claude Code has 8 colours for 12 presets: tester, debugger, seo and central share one (reviewer's, releaser's, coder's and manager's); the original 8 stay unique.
+    const colors = PRESET_ROLES.filter((r) => !["tester", "debugger", "seo", "central"].includes(r.name)).map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
       "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",

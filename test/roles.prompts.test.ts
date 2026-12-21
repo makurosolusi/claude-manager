@@ -13,6 +13,8 @@ import { useTempHome } from "./test.home.ts";
 const ctx = useTempHome();
 const role = (name: string) => PRESET_ROLES.find((r) => r.name === name)!;
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+/** Presets that lead rather than work (no worker rules, never on a team): the manager and Central (T-854). */
+const LEADS = ["manager", "central"];
 const quiet = async (argv: string[]) => {
   const log = console.log;
   console.log = () => {};
@@ -24,8 +26,8 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("preset set", () => {
-  test("eleven presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
-    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo"]);
+  test("twelve presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
+    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "central"]);
     for (const name of ["tester", "debugger"]) {
       expect(role(name)).toMatchObject({ tier: "work", tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], source: "preset" });
     }
@@ -45,7 +47,7 @@ describe("preset set", () => {
   });
 
   test("every worker's rendered file has the shared rules, the report format and its character line", () => {
-    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+    for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const text = renderRole(r, PRESET_ROLES);
       expect([r.name, text]).toEqual([r.name, expect.stringContaining("STATUS: DONE | PARTIAL | BLOCKED | FAILED")]);
       expect(text).toContain("You report to your manager, never to the owner.");
@@ -119,7 +121,7 @@ describe("final gate and report shape", () => {
   });
 
   test("every worker is told the report shape: Claims line, the cap and that claims are checked against its transcript", () => {
-    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+    for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const text = renderRole(r, PRESET_ROLES);
       expect([r.name, text.includes("- Claims: each thing you call done, passing or fixed")]).toEqual([r.name, true]);
       expect(text).toContain("Max 2500 characters; claims are checked against your transcript");
@@ -127,9 +129,28 @@ describe("final gate and report shape", () => {
   });
 });
 
+describe("central (T-854)", () => {
+  test("opus, read-only tools plus the manager MCP; thinking partner first, router second, never acts inside a project", () => {
+    const c = role("central");
+    expect(c).toMatchObject({ tier: "work", model: "opus", source: "preset", tools: ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "TaskList", "TaskGet", "mcp__cm"] });
+    for (const t of ["Edit", "Write", "Bash", "Agent"]) expect(c.tools).not.toContain(t);
+    const text = renderRole(c, PRESET_ROLES);
+    expect(text).toContain("model: opus");
+    for (const needle of ["thinking partner and strategist", "## Think with the owner first", "## Route second", "## Never act inside a project", "central_overview", "brain_recall", "central_delegate", "ask him which one before you route", "central_report", "brain_add` scope global", "drive_dashboard", "show_owner", "plain Indonesian"]) {
+      expect([needle, text.includes(needle)]).toEqual([needle, true]);
+    }
+    expect(text.indexOf("## Think with the owner first")).toBeLessThan(text.indexOf("## Route second"));
+    expect(text).not.toContain("{{");
+  });
+
+  test("the manager stays in its project and reports up while a Central exists", () => {
+    expect(role("manager").prompt).toContain("With Central (`central_report`): stay in your project; other projects via kind ask; end routed work with kind done.");
+  });
+});
+
 describe("prompt size", () => {
   test("each rendered worker is 300-900 words, the manager prompt at most 1,764", () => {
-    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+    for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
@@ -144,12 +165,13 @@ describe("prompt size", () => {
     // manager was 15166 before the owner-waits-task line for Drive (+~150)
     // manager was 15320 before the file-every-request line (+~420)
     // manager was 15760 before the re-check-live-state, measured-estimates and catat lines (+~930, then tightened to 16094)
-    const caps: Record<string, number> = { manager: 16100, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900 };
+    // central (T-854) is new: its cap is its size when added
+    const caps: Record<string, number> = { manager: 16100, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 3600 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 
   test("every worker gets the PLAN/EXPECT rule and the incident anti-patterns once, plus a Done-when line and a good and a bad report example", () => {
-    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+    for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const text = renderRole(r, PRESET_ROLES);
       expect([r.name, text.match(/PLAN: <step 1>; <step 2>; <step 3>/g)]).toEqual([r.name, expect.arrayContaining([expect.any(String)])]);
       expect(text.match(/EXPECT: <N> min, <N>k tokens/g)).toHaveLength(1);
