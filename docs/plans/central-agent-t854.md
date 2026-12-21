@@ -127,3 +127,9 @@ None needed:
 
 ---
 Backlog: src/host/host.wiring.ts is 361 lines, already over the 350-line limit.
+## Owner overrides (2026-12-21, after discussion; these win over the text above)
+1. **This machine, not the laptop.** The owner builds and develops on this iMac: Central is created on whichever host the owner opens it on, nodes included. Drop the "refused on a node" rule and the 409. Leave node->laptop reporting (nodes report/ask) unchanged for now.
+2. **A thinking partner, not a dispatcher.** Central is the same manager "soul" (same rules, same authority, global owner notes) with a wider memory: it can READ every project (brain notes, open tasks, recent reports, manager status, files via Read/Grep/Glob) to discuss strategy and priorities with real data. It delegates execution (code, tests, merges) to the project manager and follows up. Prompt: strategist and sparring partner first, router second; plain Indonesian to the owner.
+3. **Model: opus** for the `central` preset (owner: Central needs intelligence; a wrong route or bad strategy costs more than tokens).
+4. **New host verb `central.overview`** (Track A) and MCP tool `central_overview` (Track B, Central only): every project on this host with its manager (label, status, last activity), open task counts and the top open tasks, last reports, and brain headlines (top notes), capped and masked. Central may also call `brain_recall` for any project.
+5. The T-851 companion (floating avatar, conversation across pages, hands, pointing, hands-free browser) is Central's face: it binds to Central when one exists, else to the open chat.

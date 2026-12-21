@@ -73,6 +73,8 @@ export interface ManagerRecord {
   model?: string;
   /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
   workspace?: true;
+  /** T-854: the owner's Central agent (one per host): thinks with him across every project and routes work to project managers; never edits a project itself. */
+  central?: true;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
   /** Permanent identity "<machine> · <project folder>" (manager.label.ts), unique on this machine; set at creation or first load, never renamed. */
