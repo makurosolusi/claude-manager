@@ -28,7 +28,7 @@ import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
-import { buildHandlers, Subscribers } from "./host.dispatch.ts";
+import { buildHandlers, GLOBAL_FEED, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
@@ -65,6 +65,7 @@ import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
 import { startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
+import { showVerbs } from "./host.show.ts";
 import type { VoiceHost } from "../voice/voice.host.ts";
 import { shellHandlers } from "./shells.host.ts";
 import { sleepVerbs } from "./host.sleep.ts";
@@ -318,12 +319,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   // The manager voice (not on a node): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg && { sendable: () => tg!.voiceSendable(), sendVoice: (a, c) => tg!.sendVoice(a, c), ownerActiveAt: () => tg!.ownerActiveAt() }, sleeping, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
+  const show = showVerbs({ emit: (e) => subscribers.emit(e), tabs: () => Number(subscribers.has(GLOBAL_FEED)), nameOf: (id) => reg.list().find((m) => m.id === id)?.callName });
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers,...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

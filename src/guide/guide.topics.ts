@@ -238,7 +238,7 @@ export const TOPICS: Record<string, Topic> = {
 export interface Intent { ask: string; commands: string[]; then: string }
 export const INTENTS: Intent[] = [
   { ask: "How many tokens, what did it cost", commands: ["usage", "stats"], then: "Run it and answer with its numbers, never from memory." },
-  { ask: "Show me, open, where is", commands: ["open", "dashboard"], then: "Open the page that shows it and say which one." },
+  { ask: "Show me, open, where is", commands: ["show", "open", "dashboard"], then: "Point to it on his open dashboard (this, or the show_owner tool). Open the page that shows it and say which one when no tab is open." },
   { ask: "What is this setting", commands: ["config get", "policy show"], then: "Read it, don't recall it." },
   { ask: "Change a setting, turn it on or off", commands: ["config set", "guide"], then: "Find the command with `guide settings` (or protection, sleep, budget, agents), do it, then say what changed and the command that undoes it." },
   { ask: "Who are you, what can you do", commands: ["guide"], then: "Answer from its output." },

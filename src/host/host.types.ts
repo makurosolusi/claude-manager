@@ -21,6 +21,7 @@ import type { Board, Card } from "../board/board.types.ts";
 import type { ShellInfo } from "./shells.types.ts";
 import { TELEGRAM_VERBS, type TelegramVerbs } from "../telegram/telegram.verbs.types.ts";
 import { VOICE_VERBS, type VoiceVerbs } from "../voice/voice.verbs.types.ts";
+import { SHOW_VERBS, type ShowVerbs } from "./host.show.ts";
 
 export type { TurnError } from "./connection.types.ts";
 export type { HostEvent } from "./host.event.types.ts";
@@ -73,7 +74,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, TelegramVerbs, VoiceVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -235,7 +236,7 @@ export const HOST_VERBS = [
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote",
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick",
-  ...TELEGRAM_VERBS, ...VOICE_VERBS,
+  ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
