@@ -8,15 +8,16 @@ import { divisionForStart } from "../divisions/divisions.service.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
-import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
+import { transcriptCwd } from "../host/manager.continue.ts";
 import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
 import { startArgs, startOrRefuse, workspaceFlag } from "./managers.start.api.ts";
-import { crossProjectRefusal } from "../host/central.rules.ts";
-import type { ManagerRecord } from "../host/host.types.ts";
+import type { CrossAction } from "../host/central.rules.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
 import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, titledManagers, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
@@ -107,15 +108,16 @@ export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHos
 }
 
 /**
- * 403 with the Central hint when an agent starts or acts on a manager outside its own project while a Central exists (T-854);
- * null when allowed. The owner's page (no agent caller) is never refused.
+ * 403 with the Central hint when an agent starts or acts on a manager outside its own project, or on Central with anything but
+ * a message, while a Central exists (T-854); null when allowed. The owner's page (no agent caller) is never refused.
  */
-async function crossProjectRefused(req: Request, target: Parameters<typeof crossProjectRefusal>[1]): Promise<Response | null> {
-  const caller = callerOfRequest(req);
-  if (!caller?.agent) return null;
-  const { managers } = await call<{ managers: ManagerRecord[] }>({ verb: "list", args: {} });
-  const refusal = crossProjectRefusal(caller.id, target, managers);
-  return refusal ? fail(FORBIDDEN, refusal) : null;
+const crossProjectRefused = (req: Request, target: Parameters<typeof crossProjectResponse>[1], action?: CrossAction) =>
+  crossProjectResponse(callerOfRequest(req), target, listVia(call), action);
+
+/** The folder Claude Code recorded for `sessionId`, null when there is no transcript or it names none. */
+function transcriptFolder(sessionId: string): string | null {
+  const path = findTranscript(sessionId);
+  return path ? transcriptCwd(path) : null;
 }
 
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */
@@ -127,7 +129,7 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
     if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
     const target = idPath(path);
-    const refused = target ? await crossProjectRefused(req, { managerId: target.id }) : null;
+    const refused = target ? await crossProjectRefused(req, { managerId: target.id }, req.method === "POST" && target.sub === "messages" ? "message" : "act") : null;
     if (refused) return refused;
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
@@ -137,9 +139,16 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
     if (path === BASE) return (await crossProjectRefused(req, { cwd: startArgs(body).cwd })) ?? await withHost(() => startOrRefuse(db, body, !callerOfRequest(req)?.agent, async (args) => Response.json(await callRecord({ verb: "start", args }), { status: HTTP.created })));
     if (path === CONTINUE_PATH) {
-      const args = continueArgs(body);
-      // Without a cwd the host takes the transcript's folder; a session the host knows is judged by its record.
-      const refusedContinue = await crossProjectRefused(req, args.cwd ? { cwd: args.cwd } : { managerId: args.sessionId });
+      let args = continueArgs(body);
+      // A session the host knows is judged by its record. Else, without a cwd the host takes the transcript's folder, so for an
+      // agent that folder is read here, judged, and passed on; none to read is refused while a Central exists.
+      const refusedContinue = await crossProjectRefused(req, (list) => {
+        if (args.cwd) return { cwd: args.cwd };
+        if (list.some((m) => m.id === args.sessionId)) return { managerId: args.sessionId };
+        const cwd = transcriptFolder(args.sessionId);
+        if (cwd) args = { ...args, cwd };
+        return cwd ? { cwd } : null;
+      });
       return refusedContinue ?? Response.json(await withHost(() => callRecord({ verb: "continue", args })), { status: HTTP.created });
     }
     const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override

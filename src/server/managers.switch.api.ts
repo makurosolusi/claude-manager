@@ -1,7 +1,8 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { requestInfo } from "./access.guard.ts";
+import { crossProjectResponse, listVia } from "../host/central.guard.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { deviceOf } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -36,6 +37,8 @@ export function makeSwitchModule(call: SwitchHostCaller): ApiModule {
       const division = isObject(checked.body) ? checked.body.division : undefined;
       if (typeof division !== "string" || !division.trim()) return fail("division: expected a non-empty string");
       try {
+        const refused = await crossProjectResponse(callerOfRequest(req), { managerId }, listVia(call)); // T-854
+        if (refused) return refused;
         return Response.json(await call({ verb: "switch", args: { managerId, division, by: actedBy(req) } }));
       } catch (err) {
         if (err instanceof HostDownError) return hostDownResponse(err.message);

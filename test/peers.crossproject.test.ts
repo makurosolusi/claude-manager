@@ -55,6 +55,13 @@ describe("assertSameProject", () => {
 
   test("no Central: today's behaviour, nothing is refused", () => {
     expect(check(sender("kambing"), [entry("sapi", "shop")], RECORDS.slice(0, 3))).not.toThrow();
+    expect(check(sender("ghost"), [entry("sapi", "shop")], RECORDS.slice(0, 3))).not.toThrow();
+  });
+
+  test("a sender that matches no manager here (fail-closed) may only write to Central", () => {
+    expect(check(sender("ghost"), [entry("rusa", "web")])).toThrow(CENTRAL_HINT);
+    expect(check(sender("ghost"), [entry("x", "web", "OTHERDEVICE00000")])).toThrow(CENTRAL_HINT);
+    expect(check(sender("ghost"), [entry("central", "central")])).not.toThrow();
   });
 });
 

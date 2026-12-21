@@ -81,6 +81,7 @@ test("the verb serves Central and the owner, refuses another manager, and shows 
   const reg: CentralDeps["reg"] = {
     list: () => list, managerIdle: () => false, send: async () => undefined, workerControl: () => ({ note: async () => undefined }),
     start: async () => { throw new Error("not used"); }, markCentral: async () => { throw new Error("not used"); },
+    recordExit: (id) => list.find((m) => m.id === id)!,
   };
   const v = centralVerbs({ reg, paused: () => false, db, folders: () => [], log: () => undefined, notes: () => [] });
   await v["central.report"]({ managerId: "s", kind: "done", title: "checkout fixed" });

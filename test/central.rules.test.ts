@@ -17,17 +17,30 @@ test("centralOf and isCentral find the flagged record only", () => {
   expect(isCentral("c", none)).toBe(false);
 });
 
-test("crossProjectRefusal: owner, Central, unknown callers, no Central, same project and Central as target are allowed", () => {
-  expect(crossProjectRefusal(null, { projectKey: "-blog" }, all)).toBeNull();
+test("crossProjectRefusal: Central, no Central, same project and a message to Central are allowed", () => {
   expect(crossProjectRefusal("c", { projectKey: "-blog" }, all)).toBeNull();
-  expect(crossProjectRefusal("worker-x", { projectKey: "-blog" }, all)).toBeNull();
   expect(crossProjectRefusal("s", { projectKey: "-blog" }, none)).toBeNull();
+  expect(crossProjectRefusal(null, { projectKey: "-blog" }, none)).toBeNull();
   expect(crossProjectRefusal("s", { projectKey: "-shop" }, all)).toBeNull();
   expect(crossProjectRefusal("s", { managerId: "s2" }, all)).toBeNull();
-  expect(crossProjectRefusal("s", { managerId: "c" }, all)).toBeNull();
-  expect(crossProjectRefusal("s", { cwd: c.cwd }, all)).toBeNull();
+  expect(crossProjectRefusal("s", { managerId: "c" }, all, "message")).toBeNull();
   expect(crossProjectRefusal("s", { cwd: "/shop/sub" }, all)).toBeNull();
   expect(crossProjectRefusal("s", { managerId: "gone" }, all)).toBeNull();
+});
+
+test("crossProjectRefusal: any action on Central but a message is refused (forget, stop, unpin, start in its folder)", () => {
+  expect(crossProjectRefusal("s", { managerId: "c" }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("s", { managerId: "c" }, all, "act")).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("s", { cwd: c.cwd }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("s", { projectKey: "-central" }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("c", { managerId: "c" }, all)).toBeNull(); // Central on itself
+});
+
+test("crossProjectRefusal fails closed: an agent with no id or an unknown id is refused while a Central exists", () => {
+  expect(crossProjectRefusal(null, { projectKey: "-blog" }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal(undefined, { managerId: "s" }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("worker-x", { projectKey: "-blog" }, all)).toBe(CENTRAL_HINT);
+  expect(crossProjectRefusal("worker-x", { managerId: "c" }, all, "message")).toBeNull(); // reporting up is always open
 });
 
 test("crossProjectRefusal refuses another project by key, record or folder", () => {

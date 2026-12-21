@@ -297,12 +297,12 @@ export class ManagerRegistry extends RegistrySwitch {
     return { ...rec };
   }
 
-  /** T-854: makes `id` the host's Central (flag and pin), persisted and pushed. 404. */
+  /** T-854: makes `id` the host's only Central (flag and pin; any other record loses the flag), persisted and pushed. 404. */
   async markCentral(id: string): Promise<ManagerRecord> {
     this.get(id);
     return this.locks.withWriter(id, async () => {
-      const rec = this.get(id);
-      rec.central = true;
+      this.get(id); // forgotten while waiting for the lock: 404 before any flag moves
+      for (const m of this.state.managers) if (m.id === id) m.central = true; else delete m.central;
       return this.pin(id, true);
     });
   }
