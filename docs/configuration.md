@@ -48,10 +48,11 @@
 | `managerApprovalGraceMin` | `2` | Minutes (1 to 10) a worker's prompt waits for its manager while you sleep, with `managerApprovals` on, before it is denied. Owner only. |
 | `soundVolume` | `0.7` | Volume of every sound, 0 to 1. |
 | `voice.enabled` | `true` | Manager voice: a short spoken update when a manager is done or needs you. It works once the speech token is stored (see [Manager voice](#manager-voice)). |
-| `voice.where` | `auto` | Where it speaks: `auto`, `computer` (this computer) or `telegram` (a voice note). |
+| `voice.where` | `auto` | Where it speaks: `auto`, `computer` (this computer), `browser` or `telegram` (a voice note; needs `voice.telegram`). |
 | `voice.awayMin` | `5` | Minutes (1 to 120) you must be away from this computer and the dashboard before it speaks. |
 | `voice.maxPerHour` | `6` | Most spoken updates per hour (1 to 30). |
 | `voice.whenPresent` | `false` | Also speak while you are using this computer or the dashboard: in a dashboard tab with sound on, else on this computer, never as a Telegram voice note. Quiet hours, sleep mode and `voice.maxPerHour` still apply. |
+| `voice.telegram` | `false` | Send the update as a Telegram voice note when you are away and no dashboard tab or this computer can play it. Off until you turn it on; with it off the order is a dashboard tab, this computer, then text. |
 | `voice.baseUrl` | `https://nguomong.malikkurosaki.com/v1` | Speech server (OpenAI-style `/audio/speech`). Owner only. |
 | `voice.model` | `supertonic-3` | Speech model. Owner only. |
 | `voice.voice` | `F1` | Voice name; Settings › Notifications lists what the server offers. |

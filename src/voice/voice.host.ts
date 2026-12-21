@@ -293,7 +293,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     lastTest = t0;
     const token = await d.token();
     const want = explicit ? (a.where as "computer" | "browser" | "telegram") : s.where;
-    const where = want === "auto" ? (tabReady() ? "browser" : canPlay() ? "computer" : "telegram") : want;
+    const where = want === "auto" ? (tabReady() ? "browser" : canPlay() || !s.telegram ? "computer" : "telegram") : want;
     if (!token) return refuse("No speech key is stored yet");
     if (where === "telegram" && !d.telegram.sendable()) return refuse("Telegram is not ready to send a voice note");
     if (where === "computer" && !canPlay()) return refuse("This computer cannot play sound right now");

@@ -36,7 +36,7 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     return r.status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.status });
   }) as unknown as typeof fetch;
   const host = startVoice({
-    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }),
+    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", telegram: true, ...settings }),
     token: async () => r.token,
     lang: () => "id",
     quiet: () => r.quiet,

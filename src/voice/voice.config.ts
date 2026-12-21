@@ -16,6 +16,8 @@ export interface VoiceSettings {
   maxPerHour: number;
   /** Also speak while the owner is at this Mac or the dashboard (never as a Telegram voice note then). */
   whenPresent: boolean;
+  /** Send voice notes on Telegram when no tab or this Mac can play; off unless the owner turns it on. */
+  telegram: boolean;
   baseUrl: string;
   model: string;
   voice: string;
@@ -37,6 +39,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   awayMin: 5,
   maxPerHour: 6,
   whenPresent: false,
+  telegram: false,
   baseUrl: "https://nguomong.malikkurosaki.com/v1",
   model: "supertonic-3",
   voice: "F1",
@@ -73,6 +76,7 @@ export function voiceSettings(c: Config): VoiceSettings {
     awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
     maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
     whenPresent: typeof raw.whenPresent === "boolean" ? raw.whenPresent : D.whenPresent,
+    telegram: typeof raw.telegram === "boolean" ? raw.telegram : D.telegram,
     baseUrl: !base ? D.baseUrl : unusable ? "" : base, // an unusable address is not shown or kept: it may carry a login
     model: text(raw.model, D.model),
     voice: text(raw.voice, D.voice),
@@ -90,6 +94,7 @@ export const VOICE_SETTINGS: readonly Setting[] = [
   { key: "voice.awayMin", type: "int", range: VOICE_RANGES.awayMin, default: VOICE_DEFAULTS.awayMin, summary: "Minutes without input before you count as away", applies: "now", get: (c) => voiceSettings(c).awayMin },
   { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
   { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac, never as a Telegram voice note)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
+  { key: "voice.telegram", type: "bool", default: VOICE_DEFAULTS.telegram, summary: "Send voice notes on Telegram when you are away and no browser tab or this computer can play it (off unless you turn it on)", applies: "now", get: (c) => voiceSettings(c).telegram },
   { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => {
     const why = addressRefusal(normalizeBase(v));
     if (why) throw new Error(`The speech server address can't be used: ${why}`);
