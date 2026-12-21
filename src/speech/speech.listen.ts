@@ -1,6 +1,6 @@
 import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, type SpeechHealth } from "./speech.health.ts";
-import { SpeechCallError, speechCall } from "./speech.http.ts";
+import { readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import type { Heard, HeardFail, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Listening: audio to text with automatic fallback down speech.listen. Audio stays in memory; logs and usage rows keep
@@ -95,7 +95,7 @@ async function openrouterModel(base: string, key: string, d: ListenDeps, now: nu
   if (hit && now - hit.at < MODEL_CACHE_MS) return hit.model;
   try {
     const res = await speechCall(`${base}/audio/transcriptions/models`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs });
-    const json = (await res.json()) as { data?: { id?: unknown }[] };
+    const json = (await readJsonCapped(res)) as { data?: { id?: unknown }[] } | null;
     const ids = (Array.isArray(json?.data) ? json.data : []).map((m) => m?.id).filter((v): v is string => typeof v === "string");
     const model = pickListenModel(ids, fallback);
     modelCache.set(base, { model, at: now });
@@ -170,7 +170,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

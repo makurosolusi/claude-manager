@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendTranscript, fmtClock, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 
 test("format pick: webm/opus first, mp4 for Safari, empty when nothing is known", () => {
   expect(pickMime(() => true)).toBe("audio/webm;codecs=opus");
@@ -12,6 +12,16 @@ test("a transcript is appended after the typed text, one space between, never re
   expect(appendTranscript("Fix the", "login page")).toBe("Fix the login page");
   expect(appendTranscript("Line one\n", "line two")).toBe("Line one\nline two");
   expect(appendTranscript("keep me", "   ")).toBe("keep me");
+});
+
+test("a mic granted after the composer left is stopped at once and never records", () => {
+  const stopped: string[] = [];
+  const stream = { getTracks: () => ["a", "b"].map((n) => ({ stop: () => stopped.push(n) })) } as unknown as MediaStream;
+  expect(keepStream(stream, () => true)).toBe(false);
+  expect(stopped).toEqual(["a", "b"]);
+  stopped.length = 0;
+  expect(keepStream(stream, () => false)).toBe(true);
+  expect(stopped).toEqual([]);
 });
 
 test("the timer reads m:ss and the cap is five minutes", () => {

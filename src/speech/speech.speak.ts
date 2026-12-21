@@ -1,6 +1,7 @@
 import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, SpeechHealth } from "./speech.health.ts";
+import { readJsonCapped } from "./speech.http.ts";
 import type { SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Speaking with automatic fallback down speech.speak: `server` with today's voice settings, then OpenRouter through the
@@ -88,8 +89,11 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     const hit = voices.get(of);
     if (hit && now() - hit.at < VOICE_CACHE_MS) return hit.pick;
     const res = await call(`${baseOf(id)}/audio/speech/models`, { method: "GET" }, key, o);
-    if (!res.ok) throw new TtsError("server", `speech model list answered ${res.status}`);
-    const pick = pickVoice(await res.json().catch(() => null), lang, SPEECH_PROVIDERS[id].speakModel);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new TtsError("server", `speech model list answered ${res.status}`);
+    }
+    const pick = pickVoice(await readJsonCapped(res), lang, SPEECH_PROVIDERS[id].speakModel);
     voices.set(of, { pick, at: now() });
     return pick;
   }
@@ -142,7 +146,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
-          await record({ id, ok: false, cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback });
+          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }

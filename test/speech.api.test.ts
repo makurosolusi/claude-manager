@@ -103,7 +103,9 @@ describe("who may call /api/speech", () => {
     const r = await send("POST", "/api/speech/transcribe", w.body, { headers: { "content-type": "audio/webm", "x-forwarded-for": "10.0.0.9" } });
     expect(r.status).toBe(403);
     expect(w.read()).toBe(false);
-    expect((await view({ headers: { "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+    const remote = await view({ headers: { "x-forwarded-for": "10.0.0.9" } });
+    expect(remote.status).toBe(403);
+    expect((remote.body as { error: string }).error).toBe("Speech keys can only be changed on the computer running claude-manager.");
     const owner = watched(); // the probe does see a read: the owner on this computer gets the body read
     await send("POST", "/api/speech/transcribe", owner.body, audio());
     expect(owner.read()).toBe(true);

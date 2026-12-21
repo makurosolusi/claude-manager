@@ -71,6 +71,13 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   return typeof body?.code === "string" ? { error, notice, code: body.code } : { error, notice };
 }
 
+/** False (and every track stopped) when the composer left while the permission prompt was open: nothing may record unseen. */
+export function keepStream(stream: MediaStream, gone: () => boolean): boolean {
+  if (!gone()) return true;
+  stream.getTracks().forEach((t) => t.stop());
+  return false;
+}
+
 export type MicState = "idle" | "asking" | "recording" | "sending";
 
 /** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc). */
@@ -89,6 +96,11 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
     cur.timers.forEach(clearInterval);
     cur.stream.getTracks().forEach((t) => t.stop());
   };
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
   useEffect(() => () => { if (rec.current) { rec.current.keep = false; if (rec.current.r.state !== "inactive") rec.current.r.stop(); release(); } }, []);
 
   const stop = (keep: boolean) => {
@@ -111,6 +123,7 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
       setMessage(micError(err));
       return;
     }
+    if (!keepStream(stream, () => gone.current)) return;
     const mime = pickMime((t) => MediaRecorder.isTypeSupported(t));
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];

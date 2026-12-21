@@ -41,6 +41,35 @@ export function classOf(status: number): SpeechFail | null {
   return "server";
 }
 
+/** Largest model list read (1 MB): a provider's list is small, a runaway body is not. */
+export const LIST_MAX_BYTES = 1_000_000;
+
+/** The JSON of a response read at most `max` bytes; null when it is bigger or not JSON. The body is always cancelled after. */
+export async function readJsonCapped(res: Response, max = LIST_MAX_BYTES): Promise<unknown> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) return null;
+      parts.push(value);
+    }
+  } catch {
+    return null; // an unreadable list counts as no list: callers fall back
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(Buffer.concat(parts)));
+  } catch {
+    return null;
+  }
+}
+
 /** Sends the request and returns a 2xx response; anything else throws `SpeechCallError`. */
 export async function speechCall(url: string, init: RequestInit, key: string, o: SpeechHttpOptions = {}): Promise<Response> {
   const scrub = (text: string) => (key ? text.replaceAll(key, "***") : text);
