@@ -27,7 +27,7 @@ const empty = (p: TgHistoryPage | null, over: { rows?: number; q?: string; error
 describe("Telegram page: nav", () => {
   test("is a tab of Inbox right after All, Messages and Contacts, hidden only when no owner is linked", () => {
     const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
-    expect(inbox.tabs!.map((t) => t.path)).toEqual(["/inbox", "/messages", "/contacts", "/telegram"]);
+    expect(inbox.tabs!.map((t) => t.path)).toEqual(["/inbox", "/messages", "/contacts", "/telegram", "/feedback"]);
     expect(inbox.tabs![3]).toMatchObject({ hideWhenEmpty: "telegram" });
   });
 });

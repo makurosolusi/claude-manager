@@ -12,8 +12,8 @@ import { tooltipAt, TOOLTIP_GAP_PX } from "../src/web/lib/tooltip.place.ts";
 const WEB = join(import.meta.dir, "..", "src", "web");
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(dir, e.name)] : []));
 const rel = (f: string) => f.slice(WEB.length + 1);
-/** Inline lists that are not floating menus: the folder browser's tree and the composer's slash list. */
-const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx"]);
+/** Inline lists that are not floating menus: the folder browser's tree and the composer's slash and #fb lists. */
+const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx", "components/workspace.feedback.menu.tsx"]);
 
 describe("one layer scale", () => {
   test("no literal z-30/40/50 outside the layer files", () => {

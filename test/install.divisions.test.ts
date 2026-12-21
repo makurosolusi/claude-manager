@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "86434b22ddefe98541e1279f7e30f054af8e2d02c6d80f30baedd9cbbc3e3f2d"; // re-pinned: manager prompt tightened back toward its word budget (T-461, after T-459)
+const MANAGER_MD_SHA = "534864001e23670ec8673dbc5bb3c3d109611fa8cf165e2ed099a8438d0cc142"; // re-pinned: plain-words owner replies and restored release-timing lines (f490ebcc, 9c9886f1)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
@@ -48,7 +48,7 @@ describe("install with divisions", () => {
     await run(await loadConfig());
     const body = read("manager");
     expect(body).toContain("workers stats");
-    expect(body).toContain("never a padded guess");
+    expect(body).toContain("a measured range (`claude-manager workers stats`; no data: say so)");
   });
 
   test("explicit divisions leave manager.md untouched", async () => {

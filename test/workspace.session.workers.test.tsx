@@ -59,7 +59,8 @@ describe("session-file workers for a host chat held by a terminal", () => {
     expect(html).not.toContain(">Done<");
     expect(html).toContain("Reading wordlist.data.ts and WORDLIST callers");
     expect(html).not.toContain("Used 1 tool");
-    expect(html).toContain("Hero.tsx");
+    // A finished call folds into "1 work step" (journey card, c644b8af); the fold still names the step.
+    expect(html).toContain('title="Read 1 file"');
   });
 
   test("host workers win; session-file workers fill in only the ones the host doesn't list", () => {
