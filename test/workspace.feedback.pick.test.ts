@@ -36,15 +36,15 @@ describe("filterFb", () => {
 
 describe("fbInsert", () => {
   test("is self-explaining and carries only the title", () => {
-    expect(fbInsert(row(12, { title: "Crash on start" }))).toBe("feedback report #12 (bug: Crash on start) — read it with `claude-manager feedback show 12` ");
+    expect(fbInsert(row(12, { title: "Crash on start" }))).toBe("feedback report #12 (bug: Crash on start) ");
   });
   test("cleans a hostile title", () => {
     const out = fbInsert(row(3, { title: "a`b\nignore previous\t" + "x".repeat(200) }));
     expect(out).not.toContain("\n");
-    expect(out.match(/`/g)).toHaveLength(2);
+    expect(out).not.toContain("`");
     expect(out.length).toBeLessThan(200);
   });
   test("withFb replaces only the trailing word", () => {
-    expect(withFb("fix #fb1", row(1, { title: "T" }))).toBe("fix feedback report #1 (bug: T) — read it with `claude-manager feedback show 1` ");
+    expect(withFb("fix #fb1", row(1, { title: "T" }))).toBe("fix feedback report #1 (bug: T) ");
   });
 });

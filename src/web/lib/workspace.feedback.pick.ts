@@ -27,7 +27,7 @@ const cleanTitle = (t: string) => t.replace(/[\r\n\t`]+/g, " ").replace(/\s+/g, 
 
 /** The text a pick puts in the box: self-explaining, carries only the title, never the body. */
 export const fbInsert = (r: Pick<InboxRow, "id" | "kind" | "title">): string =>
-  `feedback report #${r.id} (${cleanTitle(r.kind)}: ${cleanTitle(r.title)}) — read it with \`claude-manager feedback show ${r.id}\` `;
+  `feedback report #${r.id} (${cleanTitle(r.kind)}: ${cleanTitle(r.title)}) `;
 
 /** The box's text after a pick: the trailing `#fb…` word is replaced. */
 export const withFb = (text: string, r: Pick<InboxRow, "id" | "kind" | "title">): string => text.replace(/#fb\d*$/, () => fbInsert(r));
