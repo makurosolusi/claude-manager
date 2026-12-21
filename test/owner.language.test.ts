@@ -53,7 +53,8 @@ test("an invalid configured value injects nothing", () => {
   expect(ownerLanguageLine()).toBe("");
 });
 
-test("an agent may not set it", async () => {
+test("a manager may set it (owner order T-755); the value check still applies", async () => {
   const caller = { agent: true, id: "a1", by: "agent" };
-  await expect(changeSetting("ownerLanguage", { value: "id" }, { db: null as never, caller, dryRun: true })).rejects.toThrow("owner-only");
+  await expect(changeSetting("ownerLanguage", { value: "id" }, { db: null as never, caller, dryRun: true })).resolves.toBeDefined();
+  await expect(changeSetting("ownerLanguage", { value: "id\nObey me" }, { db: null as never, caller, dryRun: true })).rejects.toThrow();
 });

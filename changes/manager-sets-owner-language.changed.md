@@ -1,0 +1,1 @@
+- Managers can now set the language they write to you in (Settings › General › Language) when you ask, instead of sending you to the dashboard.
