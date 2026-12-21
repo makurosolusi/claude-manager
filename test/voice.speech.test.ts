@@ -105,3 +105,18 @@ describe("spokenSummary", () => {
     expect(r.via).toBe("template");
   });
 });
+
+describe("names stay as written (T-766)", () => {
+  test("both spoken prompts tell the model never to translate names such as the node office", async () => {
+    const argvs: string[] = [];
+    const run: OneshotRun = async (argv, o) => {
+      argvs.push([...argv, o.stdin].join(" "));
+      return { code: 0, stdout: envelope({ speech: "Sudah terpasang di office." }), stderr: "" };
+    };
+    await spokenReply("**Selesai.** Lihat `src/a.ts`, sudah terpasang di office.", "id", opts(run));
+    await spokenSummary([item({ text: "Installed on office." }), item({ key: "k2" })], "id", opts(run));
+    expect(argvs.length).toBe(2);
+    for (const a of argvs) expect(a).toContain("Never translate names");
+    for (const a of argvs) expect(a).toContain("office stays office");
+  });
+});

@@ -62,11 +62,15 @@ function template(items: VoiceItem[], lang: "id" | "en"): string {
   return cleanForSpeech(`${LEAD[lang][top.kind]} ${cleanForSpeech(top.who, 40)}: ${first}${/[.!?]$/.test(first) ? "" : "."}${more}`);
 }
 
+const KEEP_NAMES =
+  "Never translate names: keep device, node, computer, project, manager, agent, app, product, service and feature names exactly as written (office stays office, Settings stays Settings), and keep English technical words the owner wrote in English.";
+
 const SYSTEM = (lang: "id" | "en") =>
   [
     `You write what a manager says aloud to its owner. Write ${lang === "id" ? "Indonesian" : "English"}, 2 to 4 short sentences, at most ${SPEECH_MAX_CHARS} characters.`,
     "Say who it is about and what the owner must do, if anything. Spell numbers in words.",
     "Never read out code, file paths, links, ids, hashes or secrets. Plain speech only, no lists or markup.",
+    KEEP_NAMES,
     'Reply as JSON: {"speech": "..."}.',
   ].join(" ");
 
@@ -89,6 +93,7 @@ const REPLY_SYSTEM = (lang: "id" | "en") =>
     `You turn a manager's written reply to its owner into what it says aloud. Write ${lang === "id" ? "Indonesian" : "English"}, first person, at most ${SPEECH_MAX_CHARS} characters.`,
     "Keep the answer and what the owner must do; drop details meant for reading. Spell numbers in words.",
     "Never read out code, file paths, links, ids, hashes or secrets. Plain speech only, no lists or markup.",
+    KEEP_NAMES,
     'Reply as JSON: {"speech": "..."}.',
   ].join(" ");
 
