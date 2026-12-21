@@ -24,8 +24,8 @@ import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtit
 export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
 const POS_KEY = "cm-companion-pos";
-/** Same id as notes.float.use.ts: the composer (its Send button) is what the companion must not cover. */
-const COMPOSER_DOM_ID = "workspace-composer";
+/** The chat's whole bottom block (workspace.active.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
+export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
 /** Avatar size: desktop, and below PHONE_BELOW_PX. */
 export const SIZE_PX = 112;
 export const PHONE_SIZE_PX = 72;
@@ -80,10 +80,16 @@ const clearOf = (s: Spot, size: number, vw: number, vh: number, box: Box): boole
   return x >= box.x + box.w || x + size <= box.x || y >= box.y + box.h || y + size <= box.y;
 };
 
-/** Lifts the avatar above `composer` when it would cover it (the Send button); unchanged when clear. */
+/** Lifts the avatar above the composer stack (`composer`: banners, strips and the composer) when it would cover any of it; unchanged when clear. */
 export function dodgeComposer(s: Spot, size: number, vw: number, vh: number, composer: Box | null): Spot {
   if (!composer || clearOf(s, size, vw, vh, composer)) return s;
   return clampSpot({ ...s, bottom: vh - composer.y + GAP_PX }, size, vw, vh);
+}
+
+/** The first place beside the composer stack: in the gutter between the chat column and `right` (the main column's right edge) when it holds the avatar and its gaps; else `first` (above the stack, via dodgeComposer). */
+export function gutterSpot(first: Spot, size: number, vw: number, vh: number, right: number | null, stack: Box | null): Spot {
+  if (!stack || right === null || right - (stack.x + stack.w) < size + 2 * GAP_PX) return first;
+  return clampSpot({ right: vw - right + GAP_PX, bottom: vh - stack.y - stack.h + GAP_PX }, size, vw, vh);
 }
 
 /** Moves the avatar off a focused `field` under it: above it when there is room, else below it, else to its left; unchanged when clear. */
@@ -120,6 +126,7 @@ const rectBox = (el: Element | null | undefined): Box | null => {
   return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };
 const boxOf = (id: string): Box | null => rectBox(document.getElementById(id));
+const stackBox = (): Box | null => rectBox(document.querySelector(COMPOSER_STACK_SELECTOR));
 /** The focused field, unless it is the companion's own. */
 const focusedBox = (): Box | null => {
   const el = document.activeElement;
@@ -137,8 +144,8 @@ function useSpot(size: number) {
   const base = clampSpot(saved ?? auto, size, vw, vh);
   useEffect(() => {
     const check = () => {
-      if (!saved) { const a = defaultSpot(innerWidth, mainColumnRight()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
-      const d = dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, boxOf(COMPOSER_DOM_ID)), size, innerWidth, innerHeight, focusedBox());
+      if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
+      const d = dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stackBox()), size, innerWidth, innerHeight, focusedBox());
       setDodged((old) => (d === base ? null : old && sameSpot(old, d) ? old : d));
     };
     check();

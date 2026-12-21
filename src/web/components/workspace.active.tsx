@@ -208,7 +208,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </ScrollPane>
       </PathContext.Provider>
       <div className="pb-[env(safe-area-inset-bottom)]">
-        <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
+        <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} team={{ workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges }} />}
