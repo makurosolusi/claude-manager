@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { appendTranscript, fmtClock, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+
+test("format pick: webm/opus first, mp4 for Safari, empty when nothing is known", () => {
+  expect(pickMime(() => true)).toBe("audio/webm;codecs=opus");
+  expect(pickMime((t) => t === "audio/mp4")).toBe("audio/mp4");
+  expect(pickMime(() => false)).toBe("");
+});
+
+test("a transcript is appended after the typed text, one space between, never replacing it", () => {
+  expect(appendTranscript("", " hello there ")).toBe("hello there");
+  expect(appendTranscript("Fix the", "login page")).toBe("Fix the login page");
+  expect(appendTranscript("Line one\n", "line two")).toBe("Line one\nline two");
+  expect(appendTranscript("keep me", "   ")).toBe("keep me");
+});
+
+test("the timer reads m:ss and the cap is five minutes", () => {
+  expect(fmtClock(0)).toBe("0:00");
+  expect(fmtClock(65_400)).toBe("1:05");
+  expect(fmtClock(MIC_MAX_MS)).toBe("5:00");
+});
+
+test("a blocked or missing microphone is explained in plain words", () => {
+  expect(micError({ name: "NotAllowedError" })).toBe(MIC_SAY.blocked);
+  expect(micError({ name: "NotFoundError" })).toBe(MIC_SAY.none);
+  expect(micError(new Error("x"))).toBe(MIC_SAY.failed);
+});
+
+test("upload sends the raw clip with the token, audio type and length, and returns the text", async () => {
+  let seen: { url: string; init: RequestInit } | null = null;
+  const fake = (async (url: string, init: RequestInit) => { seen = { url, init }; return Response.json({ text: "hello", via: "groq", seconds: 2, ms: 10, notice: null }); }) as unknown as typeof fetch;
+  const out = await sendAudio(new Blob([new Uint8Array([1, 2])], { type: "audio/webm;codecs=opus" }), 2.04, "tok", fake);
+  expect(out).toEqual({ text: "hello", notice: null });
+  const headers = seen!.init.headers as Record<string, string>;
+  expect(seen!.url).toBe(TRANSCRIBE_PATH);
+  expect(headers["X-CM-Token"]).toBe("tok");
+  expect(headers["Content-Type"]).toBe("audio/webm");
+  expect(headers["x-audio-seconds"]).toBe("2");
+});
+
+test("a 422 gives its plain error and notice; the no-key line points to Settings", async () => {
+  const why = "To use voice, add a free Groq key in Settings › Speech providers.";
+  const fake = (async () => Response.json({ error: why, notice: why }, { status: 422 })) as unknown as typeof fetch;
+  const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/mp4" }), 1, "t", fake);
+  expect(out).toEqual({ error: why, notice: why });
+  expect(needsKey(why)).toBe(true);
+  expect(needsKey("Didn't catch any words.")).toBe(false);
+});
+
+test("a failed request or a non-JSON answer still gives a plain error", async () => {
+  const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+  expect(await sendAudio(new Blob([]), 1, "t", down)).toEqual({ error: MIC_SAY.network, notice: null });
+  const html = (async () => new Response("<html>", { status: 502 })) as unknown as typeof fetch;
+  expect(await sendAudio(new Blob([]), 1, "t", html)).toEqual({ error: "Writing it down failed (502).", notice: null });
+});
