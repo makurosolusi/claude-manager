@@ -41,8 +41,64 @@ describe("conversation loop", () => {
     expect(h.state()).toBe("off");
     expect(allReleased()).toBe(true);
     expect(fx.contexts[0]!.closed).toBe(true);
-    expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: false }]); // replies were off before: turned off again
+    expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: true }, { scope: "web", managerId: M, on: false }]); // on for the talk, off again after
     expect(h.notes.at(-1)).toBe(CONV_SAY.stopped);
+  });
+
+  describe("spoken replies (T-825)", () => {
+    test("off at the start: turned on before the first listen, and off again at the end", async () => {
+      let open!: () => void;
+      fx.putGate = new Promise<void>((r) => { open = r; });
+      const h = setup();
+      h.c.start();
+      await advance(0);
+      expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: true }]);
+      expect(h.state()).toBe("starting");
+      expect(fx.streams).toHaveLength(0); // no mic until replies are on
+      open();
+      await advance(0);
+      expect(h.state()).toBe("listening");
+      fx.putGate = null;
+      h.c.stop(CONV_SAY.stopped);
+      await advance(0);
+      expect(fx.puts.at(-1)).toEqual({ scope: "web", managerId: M, on: false });
+    });
+
+    test("already on: no switch at the start, and still on at the end", async () => {
+      fx.repliesOn = true;
+      const h = setup();
+      h.c.start();
+      await advance(0);
+      expect(h.state()).toBe("listening");
+      h.c.stop(CONV_SAY.stopped);
+      await advance(0);
+      expect(fx.puts).toEqual([]);
+    });
+
+    test("turning on fails: a plain note, and the conversation goes on in text", async () => {
+      fx.putFail = true;
+      const h = setup();
+      h.c.start();
+      await advance(0);
+      expect(h.notes.some((n) => n?.startsWith("Spoken replies could not be turned on: ") && n.includes("refused"))).toBe(true);
+      expect(h.state()).toBe("listening");
+      await speak();
+      expect(h.sent).toEqual(["hello there"]);
+      h.c.stop(CONV_SAY.stopped);
+    });
+
+    test("stopped while turning on: the mic never opens and replies end off", async () => {
+      let open!: () => void;
+      fx.putGate = new Promise<void>((r) => { open = r; });
+      const h = setup();
+      h.c.start();
+      await advance(0);
+      h.c.stop(CONV_SAY.stopped);
+      open();
+      await advance(0);
+      expect(fx.streams).toHaveLength(0);
+      expect(fx.puts.at(-1)).toEqual({ scope: "web", managerId: M, on: false });
+    });
   });
 
   const drive: Record<string, () => Promise<void>> = {
@@ -230,7 +286,7 @@ describe("conversation loop", () => {
     expect(h.notes.at(-1)).toBe(MIC_SAY.failed);
   });
 
-  test("voice replies that could not be read count as off and are turned off at the end", async () => {
+  test("voice replies that could not be read count as off: turned on, and off at the end", async () => {
     fx.repliesFail = true;
     const h = setup();
     h.c.start();
@@ -238,7 +294,7 @@ describe("conversation loop", () => {
     expect(h.state()).toBe("listening");
     h.c.stop(CONV_SAY.stopped);
     await advance(0);
-    expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: false }]);
+    expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: true }, { scope: "web", managerId: M, on: false }]);
   });
 
   test("no browser recognition: server previews only while the owner speaks, and the final text replaces them (T-811)", async () => {

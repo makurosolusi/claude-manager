@@ -30,6 +30,11 @@ export const fx = {
   transcript: "hello there",
   transcribeGate: null as Promise<void> | null,
   repliesFail: false,
+  /** The host has voice replies on for M already. */
+  repliesOn: false,
+  /** PUT /api/voice/replies fails; `putGate` holds its answer until resolved. */
+  putFail: false,
+  putGate: null as Promise<void> | null,
   resumeHangs: false,
 };
 
@@ -99,8 +104,13 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
   if (url === "/api/speech") return json({ listenReady: true });
   if (url === "/api/config") return json({ settings: [] }); // live preview on (the default)
   if (url === "/api/voice/replies") {
-    if (init?.method === "PUT") { fx.puts.push(JSON.parse(String(init.body))); return json({ state: null }); }
-    return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web: {}, telegram: null, ready: true, why: null } });
+    if (init?.method === "PUT") {
+      fx.puts.push(JSON.parse(String(init.body)));
+      if (fx.putGate) await fx.putGate;
+      return fx.putFail ? json({ error: "refused" }, 500) : json({ state: null });
+    }
+    const web = fx.repliesOn ? { [M]: { on: true, at: 1, by: "owner" } } : {};
+    return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web, telegram: null, ready: true, why: null } });
   }
   if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return json({ text: fx.transcript }); }
   if (url.startsWith("/api/voice/clip/")) return new Response(new Blob(["mp3"]));
@@ -113,7 +123,7 @@ export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
     Object.assign(fx, { now: 1_000_000, level: QUIET, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
-      transcript: "hello there", transcribeGate: null, repliesFail: false, resumeHangs: false });
+      transcript: "hello there", transcribeGate: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false });
     timers = [];
     Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
       setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,

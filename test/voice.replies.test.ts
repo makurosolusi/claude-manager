@@ -133,6 +133,12 @@ describe("the 15-minute window", () => {
     expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "web", on: false })).web).toEqual({});
   });
 
+  test("the owner's own dashboard click turns replies on without a recent message (T-825)", async () => {
+    const h = rig();
+    const s = await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "web", on: true, by: "owner" });
+    expect(s.web.m1).toMatchObject({ on: true, by: "owner" });
+  });
+
   test("the Telegram chat can't turn voice replies on, even right after he wrote there", async () => {
     const h = rig();
     h.v.ownerText("m1", "halo", "telegram");
