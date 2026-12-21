@@ -64,6 +64,8 @@ import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
+import { startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
+import type { VoiceHost } from "../voice/voice.host.ts";
 import { shellHandlers } from "./shells.host.ts";
 import { sleepVerbs } from "./host.sleep.ts";
 import { sleepNotifier } from "./sleep.notice.ts";
@@ -106,6 +108,8 @@ export interface ManagerHostOptions {
   shutdownTimeoutMs?: number;
   /** Awaited (up to HANDOFF_HOOK_TIMEOUT_MS) before a restart handoff, so work in flight (a poller's send) ends first. */
   handoffHooks?: (() => Promise<void>)[];
+  /** test-only: the voice's role check, token read and engine. */
+  voice?: Pick<StartVoiceFor, "isNode" | "token" | "start">;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -169,7 +173,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
   };
-  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined;
+  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined, voice: VoiceHost | undefined;
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
@@ -245,7 +249,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   const notes = startNotes({ log, tasks: tasks.db });
-  const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => tg?.onCard(id, card) });
+  const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -311,13 +315,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     if (n.telegram) tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text });
     if (n.sound) void previewSound({ event: "message" }).catch((err: unknown) => log(`peers: the message sound for ${a.fromDevice}:${a.msgId} did not play: ${msg(err)}`));
   });
-  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  // The manager voice (not on a node): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
+  voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg && { sendable: () => tg!.voiceSendable(), sendVoice: (a, c) => tg!.sendVoice(a, c), ownerActiveAt: () => tg!.ownerActiveAt() }, sleeping, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers,...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -329,7 +335,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       claude.dispose(); fs.dispose(); offFsAlert(); offArrival();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
-      brain.beginClose();
+      brain.beginClose(); voice?.dispose();
       nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { startVoiceFor } from "../src/host/host.voice.ts";
+import type { VoiceHost } from "../src/voice/voice.host.ts";
 import { createTgApi } from "../src/telegram/telegram.api.ts";
 import { createCallbacks } from "../src/telegram/telegram.callbacks.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -109,5 +111,46 @@ describe("the voice hooks of the Telegram host", () => {
     fake.pushText({ id: OWNER.userId, first_name: "Owner" }, "hello");
     await until(() => host.ownerActiveAt() !== null, "the owner's message");
     expect(host.ownerActiveAt()).toBe(NOW);
+  });
+});
+
+describe("the host wiring of the voice (T-696 step C)", () => {
+  // The same late binding as host.wiring.ts: Telegram starts first and offers items to a voice that exists later.
+  function wire() {
+    const offered: OutItem[] = [];
+    let voice: { offerItem(i: OutItem): void } | undefined;
+    let deps: Parameters<NonNullable<Parameters<typeof startVoiceFor>[0]["start"]>>[0] | null = null;
+    start({ voice: (i) => voice?.offerItem(i) });
+    return {
+      offered,
+      bind: () => {
+        voice = { offerItem: (i) => void offered.push(i) };
+        startVoiceFor({
+          list: () => [MAIN], sleeping: () => false, claudeBin: "claude", notice: () => undefined, withdraw: () => undefined, toBrowser: () => undefined, log: () => undefined,
+          isNode: () => false, start: (d) => ((deps = d), {} as VoiceHost),
+          telegram: () => ({ sendable: () => host.voiceSendable(), sendVoice: (a, c) => host.sendVoice(a, c), ownerActiveAt: () => host.ownerActiveAt() }),
+        });
+        return deps!;
+      },
+    };
+  }
+
+  test("items pushed before the voice exists are dropped, later ones reach it", async () => {
+    const w = wire();
+    await host.ready;
+    host.ownerText("early", "e1");
+    w.bind();
+    host.ownerText("late", "e2");
+    expect(w.offered.map((i) => i.text)).toEqual(["late"]);
+  });
+
+  test("the engine's Telegram side sends a voice note through the real host", async () => {
+    const w = wire();
+    await host.ready;
+    const d = w.bind();
+    expect(d.telegram.sendable()).toBe(true);
+    expect(d.telegram.ownerActiveAt()).toBeNull();
+    await d.telegram.sendVoice(new Blob([new Uint8Array([1])], { type: "audio/mpeg" }), "spoken");
+    expect(voiceCalls[0]!.form.get("caption")).toBe("spoken");
   });
 });

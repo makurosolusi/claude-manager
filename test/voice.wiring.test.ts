@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import { Subscribers } from "../src/host/host.dispatch.ts";
+import type { hostSubscribe } from "../src/host/host.client.ts";
+import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
+import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
+import { startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
+import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
+import { useTempHome } from "./test.home.ts";
+
+// T-696 step C: the host wiring of the manager voice. The engine, TTS and Telegram are fakes; nothing is spoken or sent.
+
+useTempHome();
+
+const mgr = (id: string, over: Partial<ManagerRecord> = {}) => ({ id, name: "", cwd: `/p/${id}`, mode: "chat", ...over }) as ManagerRecord;
+const fakeHost = {} as VoiceHost;
+
+function rig(over: Partial<StartVoiceFor> = {}) {
+  const r = { deps: null as VoiceDeps | null, notices: [] as [string, string][], withdrawn: [] as string[], logs: [] as string[], clips: [] as unknown[], asleep: false };
+  const host = startVoiceFor({
+    list: () => [mgr("m-1", { name: "Alpha" }), mgr("m-2"), mgr("t-1", { mode: "terminal" })],
+    telegram: () => undefined,
+    sleeping: () => r.asleep,
+    claudeBin: "claude",
+    notice: (c, m) => void r.notices.push([c, m]),
+    withdraw: (c) => void r.withdrawn.push(c),
+    toBrowser: (c) => void r.clips.push(c),
+    log: (l) => void r.logs.push(l),
+    isNode: () => false,
+    start: (d) => ((r.deps = d), fakeHost),
+    ...over,
+  });
+  return { r, host };
+}
+
+describe("startVoiceFor", () => {
+  test("starts the engine on a normal machine", () => {
+    const { r, host } = rig();
+    expect(host).toBe(fakeHost);
+    expect(r.deps?.settings().enabled).toBe(true);
+    expect(r.deps?.volume()).toBeGreaterThan(0);
+    expect(typeof r.deps?.model).toBe("string");
+  });
+
+  test("a node machine runs no voice", () => {
+    const { r, host } = rig({ isNode: () => true });
+    expect(host).toBeUndefined();
+    expect(r.deps).toBeNull();
+  });
+
+  test("a failing start is logged and the host goes on without voice", () => {
+    const { r, host } = rig({ start: () => { throw new Error("boom"); } });
+    expect(host).toBeUndefined();
+    expect(r.logs.join("\n")).toContain("voice: not started");
+    expect(r.logs.join("\n")).toContain("boom");
+  });
+
+  test("the token comes from the injected reader and is not logged", async () => {
+    const { r } = rig({ token: async () => "sekret-token-value" });
+    expect(await r.deps?.token()).toBe("sekret-token-value");
+    r.deps?.log("hello");
+    expect(r.logs.join("\n")).not.toContain("sekret-token-value");
+  });
+
+  test("quiet follows sleep mode", () => {
+    const { r } = rig();
+    expect(r.deps?.quiet()).toBe(false);
+    r.asleep = true;
+    expect(r.deps?.quiet()).toBe(true);
+  });
+
+  test("names and chat lookup come from the registry", () => {
+    const { r } = rig();
+    expect(r.deps?.nameOf("m-1")).toBe("Alpha");
+    expect(r.deps?.nameOf("m-2")).toBe("m-2");
+    expect(r.deps?.nameOf(null)).toBe("manager");
+    expect(r.deps?.isChat("m-1")).toBe(true);
+    expect(r.deps?.isChat("t-1")).toBe(false);
+    expect(r.deps?.isChat("nope")).toBe(false);
+  });
+
+  test("notices use one host code; withdraw takes it back", () => {
+    const { r } = rig();
+    r.deps?.notice("down");
+    r.deps?.withdraw();
+    expect(r.notices).toEqual([[VOICE_NOTICE_CODE, "down"]]);
+    expect(r.withdrawn).toEqual([VOICE_NOTICE_CODE]);
+  });
+
+  test("telegram is late-bound: off until it exists, then used", async () => {
+    let tg: VoiceDeps["telegram"] | undefined;
+    const { r } = rig({ telegram: () => tg });
+    expect(r.deps?.telegram.sendable()).toBe(false);
+    expect(r.deps?.telegram.ownerActiveAt()).toBeNull();
+    await expect(r.deps!.telegram.sendVoice(new Blob(["x"]), "c")).rejects.toThrow("not running");
+    const sent: string[] = [];
+    tg = { sendable: () => true, sendVoice: async (_a, c) => void sent.push(c), ownerActiveAt: () => 42 };
+    expect(r.deps?.telegram.sendable()).toBe(true);
+    expect(r.deps?.telegram.ownerActiveAt()).toBe(42);
+    await r.deps!.telegram.sendVoice(new Blob(["x"]), "caption");
+    expect(sent).toEqual(["caption"]);
+  });
+});
+
+describe("the voice verbs and the browser event", () => {
+  test("voice verbs are registered and voice.status is shutdown-safe", () => {
+    for (const v of ["voice.status", "voice.test", "voice.seen", "voice.clip"] as const) expect(HOST_VERBS).toContain(v);
+    expect(SHUTDOWN_SAFE_VERBS.has("voice.status")).toBe(true);
+    expect(SHUTDOWN_SAFE_VERBS.has("voice.test")).toBe(false);
+  });
+
+  test("the hub sends a voice frame once to every hello'd tab, also from several manager feeds, and not to a tab before hello", () => {
+    const emitters: ((e: HostEvent) => void)[] = [];
+    const sent = (ws: { frames: string[] }) => ws.frames.map((f) => JSON.parse(f));
+    const tab = (hello: boolean) => {
+      const frames: string[] = [];
+      return { frames, data: { deviceId: null, hello, subs: new Set<string>(), helloTimer: null }, readyState: 1, send: (f: string) => frames.push(f), getBufferedAmount: () => 0, close: () => {} };
+    };
+    const [a, b, early] = [tab(true), tab(true), tab(false)];
+    const feeds = createFeeds({
+      subscribe: ((_id: string, onEvent: (e: HostEvent) => void) => (emitters.push(onEvent), () => {})) as typeof hostSubscribe,
+      voiceTo: () => [a, b, early] as unknown as Ws[],
+    });
+    feeds.join("m-1", a as unknown as Ws); // b watches no manager at all
+    feeds.join("m-2", a as unknown as Ws);
+    const clip: HostEvent = { type: "voice", id: "c1", text: "Halo.", at: 9 };
+    for (const emit of emitters) emit(clip);
+    expect(sent(a)).toEqual([clip]);
+    expect(sent(b)).toEqual([clip]);
+    expect(early.frames).toEqual([]);
+    feeds.stop();
+  });
+
+  test("without voiceTo (a read-only dashboard) no tab gets a voice frame", () => {
+    let emit: ((e: HostEvent) => void) | undefined;
+    const frames: string[] = [];
+    const ws = { data: { deviceId: null, hello: true, subs: new Set<string>(), helloTimer: null }, readyState: 1, send: (f: string) => frames.push(f), getBufferedAmount: () => 0, close: () => {} };
+    const feeds = createFeeds({ subscribe: ((_id: string, onEvent: (e: HostEvent) => void) => ((emit = onEvent), () => {})) as typeof hostSubscribe });
+    feeds.join("m-1", ws as unknown as Ws);
+    emit!({ type: "voice", id: "c2", text: "x", at: 1 });
+    expect(frames).toEqual([]);
+    feeds.stop();
+  });
+
+  test("a voice event reaches every subscriber, whatever manager they watch", () => {
+    const subs = new Subscribers();
+    const a: HostEvent[] = [], b: HostEvent[] = [];
+    subs.add("m-1", (e) => void a.push(e));
+    subs.add("m-2", (e) => void b.push(e));
+    const e: HostEvent = { type: "voice", id: "clip-1", text: "Satu kabar.", at: 5 };
+    subs.emit(e);
+    expect(a).toEqual([e]);
+    expect(b).toEqual([e]);
+  });
+});

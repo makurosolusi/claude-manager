@@ -32,7 +32,12 @@ export interface FeedOptions {
   /** Defaults to `hostSubscribe` / host `status`; injectable for tests. */
   subscribe?: typeof hostSubscribe;
   status?: (managerId: string) => Promise<{ events: unknown[] }>;
+  /** The sockets a `voice` clip announcement goes to (every owner tab, whatever manager it watches); none by default. */
+  voiceTo?: () => Iterable<Ws>;
 }
+
+/** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
+const VOICE_SEEN_MAX = 50;
 
 interface Feed {
   clients: Set<Ws>;
@@ -52,10 +57,12 @@ export function createFeeds(opts: FeedOptions = {}) {
     maxBuffered: opts.maxBufferedBytes ?? MAX_BUFFERED_BYTES,
     minMs: opts.resubscribeMs ?? RESUBSCRIBE_MIN_MS,
     maxMs: opts.resubscribeMaxMs ?? RESUBSCRIBE_MAX_MS,
+    voiceTo: opts.voiceTo ?? (() => []),
     subscribe: opts.subscribe ?? hostSubscribe,
     status: opts.status ?? ((managerId: string) => hostCall<{ events: unknown[] }>({ verb: "status", args: { managerId } })),
   };
   const feeds = new Map<string, Feed>();
+  const voiceSeen = new Set<string>();
 
   function send(ws: Ws, frame: ServerFrame) {
     if (ws.readyState !== OPEN) return;
@@ -85,10 +92,19 @@ export function createFeeds(opts: FeedOptions = {}) {
     }, wait);
   }
 
+  /** A clip announcement reaches every hello'd owner socket once, even if several manager feeds carry it. */
+  function announce(event: Extract<HostEvent, { type: "voice" }>) {
+    if (voiceSeen.has(event.id)) return;
+    voiceSeen.add(event.id);
+    if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);
+    for (const ws of o.voiceTo()) if (ws.data.hello) send(ws, event);
+  }
+
   function connect(id: string, feed: Feed) {
     const gen = ++feed.gen;
     const onEvent = (event: HostEvent) => {
       if (feed.gen !== gen) return;
+      if (event.type === "voice") return announce(event);
       if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
       // Health is masked per client: another device sees Claude Code binaries by file name only.
       const frameFor = (local: boolean): ServerFrame => (event.type === "health" ? { ...event, health: withHealthLinks(event.health, local) } : event);
