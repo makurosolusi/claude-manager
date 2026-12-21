@@ -103,7 +103,9 @@ async function upload(req: Request, db: Database, pathname: string, session: Par
     if (chat) return Response.json({ id: stageImage(bytes, url.searchParams.get("name")) }, { status: 201 });
     const root = rootParam(db, url);
     // Marks are best-effort: a host that is down never blocks an upload, the response just says tracked:false.
-    const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, url.searchParams.get("dir") || DEFAULT_DIR, url.searchParams.get("name") ?? "", bytes));
+    // `dir=` (empty) is the project root, as the Files tree sends it; no `dir` at all is the composer's attachment, filed under uploads/.
+    const dir = url.searchParams.get("dir") ?? DEFAULT_DIR;
+    const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, dir, url.searchParams.get("name") ?? "", bytes));
     return Response.json({ ...saved, bytes: bytes.byteLength, tracked }, { status: 201 });
   } catch (err) {
     if (err instanceof CliError) return fail(REASON_STATUS[err.reason], err.message);
