@@ -23,7 +23,7 @@ describe("updateNoticeTick", () => {
     const t = setup(ours, run({}));
     updateNoticeTick(t.deps);
     updateNoticeTick(t.deps);
-    expect(t.notices).toEqual([["update:3.29.0", "claude-manager diperbarui ke v3.29.0 (dari v3.28.1). Chat tetap berjalan."]]);
+    expect(t.notices).toEqual([["update:3.29.0", "Pembaruan selesai: sekarang v3.29.0 (dari v3.28.1). Chat tetap berjalan."]]);
     expect(t.alerts).toHaveLength(1);
     expect(t.marker().announced).toBe(true);
     expect(t.marker().failed ?? []).toEqual([]);

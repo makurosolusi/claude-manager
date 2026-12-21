@@ -32,7 +32,7 @@ export function readUpdateRun(path: string = join(appDir(), "run", "update-run.j
 /** The owner's words for a finished run, or null while it is still going or is not an automatic run. */
 export function runText(run: UpdateRunState, version: string): { text: string; failed: boolean } | null {
   const to = run.to ?? version;
-  if (run.phase === "done") return { text: `claude-manager diperbarui ke v${to} (dari v${run.from}). Chat tetap berjalan.`, failed: false };
+  if (run.phase === "done") return { text: `Pembaruan selesai: sekarang v${to} (dari v${run.from}). Chat tetap berjalan.`, failed: false };
   if (run.phase === "rolled-back") return { text: `Pembaruan ke v${to} gagal, kembali ke v${run.from}. Dicoba lagi di versi berikutnya.`, failed: true };
   if (run.phase === "failed") return { text: `Pembaruan ke v${to} gagal; tidak ada yang berubah.`, failed: true };
   return null;
