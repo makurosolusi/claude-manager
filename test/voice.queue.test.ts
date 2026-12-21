@@ -56,11 +56,32 @@ test("a new turn of the same manager drops what is left of the older one, and it
   expect(q.over("m")).toBe(false);
 });
 
-test("another manager's turn is kept apart", () => {
+test("one voice at a time: another manager's newer turn also drops the older one (T-841)", () => {
   const q = new ClipQueue();
   q.push(at("a0", 0, "t1", "m1"), 0);
+  q.push(at("a1", 1, "t1", "m1"), 0);
+  expect(q.next(0)).toBe("a0");
   q.push(at("b0", 0, "t2", "m2"), 0);
-  expect(drain(q).sort()).toEqual(["a0", "b0"]);
+  expect(q.push(at("a2", 2, "t1", "m1"), 0)).toBe(false);
+  expect(drain(q)).toEqual(["b0"]);
+  expect(q.over("m1")).toBe(false);
+});
+
+test("a clip taken ahead goes stale once a newer turn starts; clips of the newest turn and plain clips never do", () => {
+  const q = new ClipQueue();
+  q.push(at("a0", 0, "t1"), 0);
+  q.push(at("a1", 1, "t1"), 0);
+  q.push({ id: "n1" }, 0);
+  expect(q.next(0)).toBe("n1");
+  expect(q.next(0)).toBe("a0");
+  expect(q.next(0)).toBe("a1"); // fetched ahead while a0 plays
+  expect(q.stale("a1")).toBe(false);
+  q.push(at("b0", 0, "t2"), 0);
+  expect(q.stale("a1")).toBe(true);
+  expect(q.stale("a0")).toBe(true);
+  expect(q.next(0)).toBe("b0");
+  expect(q.stale("b0")).toBe(false);
+  expect(q.stale("n1")).toBe(false);
 });
 
 test("over only once the end frame came and every clip was taken; settle forgets the turn", () => {

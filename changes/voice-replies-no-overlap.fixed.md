@@ -1,0 +1,1 @@
+**Spoken replies no longer talk over each other.** When news arrives while a manager is still speaking, it finishes the sentence, drops the rest and goes on with "Oh Pak, ada kabar baru." (or "Quick update.").

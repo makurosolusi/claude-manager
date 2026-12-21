@@ -61,10 +61,11 @@ export interface PlayerDeps { audio: AudioLike; fetchClip: (id: string) => Promi
 export class ClipPlayer {
   private readonly q = new ClipQueue();
   private busy = false;
-  private ahead: Promise<Blob | null> | null = null;
+  private ahead: { id: string; blob: Promise<Blob | null> } | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   constructor(private readonly d: PlayerDeps) {}
-  /** A clip id, or a live clip with its turn and seq (an `end` frame only closes its turn; it is never fetched). */
+  /** A clip id, or a live clip with its turn and seq (an `end` frame only closes its turn; it is never fetched). A newer turn lets the
+   *  clip playing now finish, then plays instead of what is left of the older one. */
   enqueue(c: string | QueuedClip): void {
     const clip = typeof c === "string" ? { id: c } : c;
     if (!clip.end && !CLIP_ID.test(clip.id)) return;
@@ -72,9 +73,9 @@ export class ClipPlayer {
     if (this.busy) this.ahead ??= this.load();
     else void this.drain();
   }
-  private load(): Promise<Blob | null> | null {
+  private load(): { id: string; blob: Promise<Blob | null> } | null {
     const id = this.q.next(Date.now());
-    return id === null ? null : this.d.fetchClip(id).catch(() => null);
+    return id === null ? null : { id, blob: this.d.fetchClip(id).catch(() => null) };
   }
   private async drain(): Promise<void> {
     if (this.busy) return;
@@ -84,7 +85,8 @@ export class ClipPlayer {
     try {
       for (let cur = this.ahead ?? this.load(); cur; cur = this.ahead ?? this.load()) {
         this.ahead = null;
-        const blob = await cur;
+        const blob = await cur.blob;
+        if (this.q.stale(cur.id)) continue; // fetched ahead, but a newer turn came since
         this.ahead ??= this.load(); // fetched while this one plays
         if (blob) await this.playOne(blob);
       }

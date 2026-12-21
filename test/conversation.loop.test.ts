@@ -266,14 +266,20 @@ describe("conversation loop", () => {
       deliver(part("a2", 2, "old"));
       deliver(part("b0", 0, "new"));
       expect(deliver(endOf(3, "old"))).toBe(true);
+      expect(fx.sources[0]!.stopped).toBe(false); // the sentence playing now is not cut mid-word
       fx.sources[0]!.onended!();
       await advance(0);
+      expect(fx.sources).toHaveLength(2); // a1 was fetched ahead, but the newer turn plays instead (T-841)
       fx.sources[1]!.onended!();
       await advance(0);
       expect(fetchedClips()).toEqual(["a0", "a1", "b0"]);
-      fx.sources[2]!.onended!();
+      expect(deliver(part("a3", 3, "old"))).toBe(true); // a late clip of the cut turn: taken and dropped
       await advance(CONV.POST_PLAY_MS);
-      expect(h.state()).toBe("thinking"); // the new turn has not ended
+      expect(fx.sources).toHaveLength(2);
+      expect(h.state()).toBe("thinking"); // the new turn has not ended: the old turn's end did not open the mic
+      deliver(endOf(1, "new"));
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("listening");
     });
   });
 

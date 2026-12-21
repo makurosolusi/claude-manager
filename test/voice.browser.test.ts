@@ -82,6 +82,30 @@ test("the player waits a moment for a missing chunk, then plays the ones after i
   expect(p.played).toEqual(["c1"]);
 });
 
+test("a newer turn: the clip playing finishes, the older turn's clip fetched ahead and its late clips are dropped (T-841)", async () => {
+  const played: string[] = [];
+  const audio = { src: "", onended: null as ((e: Event) => unknown) | null, onerror: null,
+    play() { played.push(this.src); return Promise.resolve(); } };
+  const finish = () => audio.onended?.(new Event("ended"));
+  const player = new ClipPlayer({ audio, fetchClip: async (id) => named(id), makeUrl: (b) => (b as Blob & { id: string }).id, revoke: () => undefined });
+  const at = (id: string, seq: number, turn: string, managerId = "m1"): QueuedClip => ({ id, seq, turn, managerId });
+  player.enqueue(at("a0", 0, "old"));
+  await tick();
+  player.enqueue(at("a1", 1, "old")); // fetched while a0 plays
+  player.enqueue(at("a2", 2, "old"));
+  await tick();
+  player.enqueue(at("b0", 0, "new", "m2")); // another manager's newer reply
+  player.enqueue(at("a3", 3, "old")); // late
+  await tick();
+  expect(played).toEqual(["a0"]); // not cut mid-sentence
+  finish();
+  await tick();
+  expect(played).toEqual(["a0", "b0"]);
+  finish();
+  await tick();
+  expect(played).toEqual(["a0", "b0"]);
+});
+
 test("a claimed clip is neither queued nor toasted; the claim sees managerId", () => {
   const seen: VoiceEvent[] = [];
   claimClips((e) => { seen.push(e); return e.managerId === "m-1"; });

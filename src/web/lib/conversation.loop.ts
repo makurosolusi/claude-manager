@@ -62,7 +62,7 @@ export function createConversation(d: ConvDeps) {
   let playing = false;
   let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
   const queue = new ClipQueue(); // this manager's reply clips in turn order (voice.queue.ts)
-  let ahead: Promise<AudioBuffer | null> | null = null; // the next clip, fetched and decoded while one plays
+  let ahead: { id: string; audio: Promise<AudioBuffer | null> } | null = null; // the next clip, fetched and decoded while one plays
   let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0;
   let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
   let replyDue = false; // the owner's words were sent and the manager's turn on them runs: listening then adds to them, without a tone
@@ -185,10 +185,10 @@ export function createConversation(d: ConvDeps) {
   }
 
   /** Fetches and decodes the next ready clip; null when none is ready. */
-  function load(): Promise<AudioBuffer | null> | null {
+  function load(): typeof ahead {
     const id = queue.next(Date.now());
     const c = ctx;
-    return id === null || !c ? null : loadClip(id, c, () => ctx);
+    return id === null || !c ? null : { id, audio: loadClip(id, c, () => ctx) };
   }
 
   /** Runs `fn` after `ms` in place of whatever was waiting (one pending step at a time). */
@@ -205,9 +205,9 @@ export function createConversation(d: ConvDeps) {
     const g = gen;
     playing = true;
     go("speaking");
-    const audio = await next;
+    const audio = await next.audio;
     if (stale(g) || !ctx) return;
-    if (!audio) { playing = false; return playNext(); } // skipped: gone or unreadable
+    if (!audio || queue.stale(next.id)) { playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     ahead ??= load();
     stopPlay = playClip(ctx, audio, () => { stopPlay = null; playing = false; void playNext(); });
   }

@@ -159,7 +159,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   function openStream(managerId: string, t: Turn, msgId: string) {
     const x = d.explicit();
     if (t.spoke || !x || !speaksTurn(managerId, t)) return void (t.stream = false);
-    const reply = x.openReply("web", managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined }); // his send time, for Response speed
+    // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
+    const reply = x.openReply("web", managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner });
     void reply.done.then(
       (r) => r.spoken || d.log(`voice replies: ${managerId} reply not spoken: ${r.why ?? "unknown"}`),
       (err) => d.log(`voice replies: ${managerId} reply failed: ${(err as Error).message}`),
