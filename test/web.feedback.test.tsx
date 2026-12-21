@@ -16,7 +16,7 @@ const TOKEN = "fb_test_token_0123456789abcdefghijklmnop";
 const NOW = Date.parse("2026-12-14T10:00:00Z");
 const QUEUE: QueueStatus = { waiting: 0, oldestAt: null, reason: null, lastError: null, nextAt: null };
 const view = (over: Partial<FeedbackView> = {}): FeedbackView => ({
-  url: "https://feedback.example.test", reader: { set: false, via: null }, isNode: false, projects: [], queue: QUEUE, delivered: null, ...over,
+  url: "https://feedback.example.test", reader: { set: false, via: null }, isNode: false, projects: [], queue: QUEUE, delivered: null, newCount: 0, ...over,
 });
 const item = (over: Partial<InboxItem> = {}): InboxItem => ({
   id: 7, kind: "bug", title: "doctor stops at the host check", status: "new", project: "demo-3f2a1c", machine: "laptop", cmVersion: "3.22.1", count: 1, labels: [],
