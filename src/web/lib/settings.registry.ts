@@ -119,6 +119,8 @@ export const ENTRIES: readonly SettingEntry[] = [
     spots: [
       { id: "voice-cues-set", label: "Sound cue set (robot, soft, off)", keywords: ["robot", "soft", "off", "beep", "tone", "set"] },
     ] },
+  { id: "voice-bargein", section: "voice", label: "Interrupt by talking", help: "In conversation mode the mic stays open while a reply is read out: start talking and the reply stops and listens to you. Space, Esc or a tap on the companion or subtitles also stops it. Works best with earphones or a browser with good echo cancellation.", keywords: ["interrupt", "barge in", "talk over", "cut", "stop reply", "selah", "conversation", "echo"], store: "config", scope: "machine", gate: "local",
+    covers: ["speech.bargeIn"], group: "Speech providers" },
   { id: "voice-subtitles", section: "voice", label: "Subtitles", help: "While a reply is read out, show it above the message box with the word being spoken lit, and keep the chat on that message. Saved in this browser only.", keywords: ["subtitle", "subtitles", "caption", "captions", "karaoke", "highlight", "read along", "conversation", "spoken reply"], store: "browser", scope: "browser", gate: "none" },
   { id: "voice-companion", section: "voice", label: "Companion", help: "Show your manager as a floating companion on every page: start or stop a conversation from it, and read what it says in its speech bubble. Saved in this browser only.", keywords: ["companion", "avatar", "floating", "mascot", "assistant", "conversation", "speech bubble", "picture in picture"], store: "browser", scope: "browser", gate: "none" },
 

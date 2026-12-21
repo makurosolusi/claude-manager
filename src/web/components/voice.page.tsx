@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { SettingGroup } from "@/components/settings.generic.tsx";
 import { LivePreviewRow } from "@/components/live.preview.row.tsx";
+import { BargeInSetting } from "@/components/barge.in.setting.tsx";
 import { SpeechProviderRows, type CustomWrites } from "@/components/speech.providers.tsx";
 import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
@@ -133,6 +134,7 @@ export function VoicePage({ write, config, Anchor }: {
         </Anchor>
       ))}
       <Anchor id="voice-cues"><SoundCues view={config.view} disabled={!write} /></Anchor>
+      <Anchor id="voice-bargein"><BargeInSetting view={config.view} disabled={!write} /></Anchor>
       <Anchor id="voice-subtitles"><SubtitlesSetting /></Anchor>
       <Anchor id="voice-companion"><CompanionSetting /></Anchor>
       <Anchor id="voice">

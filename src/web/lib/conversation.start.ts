@@ -2,19 +2,20 @@ import { speechReady } from "@/lib/speech.client.ts";
 import { getReplies, putReplies } from "@/lib/voice.replies.ts";
 import { hostWhy, missingKeys, VOICE_SERVER_HREF } from "@/lib/conversation.keys.ts";
 import { loadCuePrefs, type CuePrefs } from "@/lib/cue.options.ts";
+import { loadBargeIn } from "@/lib/conversation.bargein.ts";
 
 // What the conversation mic checks before its first turn (conversation.loop.ts): keys that listen and speak, a host that can speak,
-// spoken replies on for this manager, and the sound-cue settings.
+// spoken replies on for this manager, the sound-cue settings and the "Interrupt by talking" switch (conversation.bargein.ts).
 
 /** The note when spoken replies could not be turned on; the conversation goes on in text. */
 export const repliesOffNote = (err: unknown) => `Spoken replies could not be turned on: ${(err as Error)?.message ?? String(err)}`;
 export const warn = (what: string) => (err: unknown) => console.warn(`conversation: ${what}: ${(err as Error)?.message ?? String(err)}`);
 
-export type Prepared = { end: { text: string; href: string } } | { wasOn: boolean; cues: CuePrefs };
+export type Prepared = { end: { text: string; href: string } } | { wasOn: boolean; cues: CuePrefs; bargeIn: boolean };
 
 /** Gets the conversation for `managerId` ready; null when `still()` turned false meanwhile (it was ended). */
 export async function prepare(managerId: string, onNote: (note: string) => void, still: () => boolean): Promise<Prepared | null> {
-  const [ready, replies, cues] = await Promise.all([speechReady(), getReplies().catch((err: unknown) => { warn("voice replies could not be read")(err); return null; }), loadCuePrefs()]);
+  const [ready, replies, cues, bargeIn] = await Promise.all([speechReady(), getReplies().catch((err: unknown) => { warn("voice replies could not be read")(err); return null; }), loadCuePrefs(), loadBargeIn()]);
   if (!still()) return null;
   const missing = missingKeys(ready);
   if (missing) return { end: missing };
@@ -30,5 +31,5 @@ export async function prepare(managerId: string, onNote: (note: string) => void,
       return null;
     }
   }
-  return { wasOn, cues };
+  return { wasOn, cues, bargeIn };
 }
