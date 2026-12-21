@@ -1,0 +1,171 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { buildKey } from "../../whatsnew/whatsnew.types.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
+import { WHATSNEW_IO } from "./whatsnew.client.ts";
+
+// Keeps an open tab on the dashboard's running build. The page remembers the build it loaded with (version + build time
+// from GET /api/whatsnew); when the server later reports another one (a restart with a new web bundle), the tab reloads
+// itself at a safe moment: hidden, or no text field focused and no input for IDLE_MS. Until then a banner offers Reload.
+// At most one automatic reload per build (sessionStorage), so a flapping server can never loop the page.
+
+/** How often a visible tab asks for the server's build; focus and coming back to the tab ask at once too. */
+export const BUILD_POLL_MS = 3 * 60_000;
+/** No key, pointer or input event and no focused text field for this long counts as idle. */
+export const IDLE_MS = 30_000;
+/** How often a pending reload looks for its safe moment. */
+export const SAFE_CHECK_MS = 5_000;
+/** sessionStorage: the build this tab already reloaded for by itself. */
+export const RELOADED_KEY = "cm.build.reloadedFor";
+/** sessionStorage: the hash route and scroll position to come back to after the reload. */
+export const SCROLL_KEY = "cm.build.scroll";
+const SCROLL_RETRIES_MS = [0, 300, 1000];
+const ACTIVITY = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
+
+/** What the watcher touches; tests pass fakes. */
+export interface BuildEnv {
+  fetchBuild(): Promise<string>;
+  hidden(): boolean;
+  /** A text field (input, textarea, contenteditable) has focus. */
+  editing(): boolean;
+  now(): number;
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  hash(): string;
+  scrollY(): number;
+  reload(): void;
+}
+
+export interface BuildState { loaded: string | null; next: string | null; banner: boolean }
+
+/** The tab's build, the newer one the server reports, and whether the Reload banner shows. */
+export class BuildWatch {
+  state: BuildState = { loaded: null, next: null, banner: false };
+  private lastActivity: number;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(readonly env: BuildEnv) { this.lastActivity = env.now(); }
+
+  subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => void this.listeners.delete(fn); };
+  snapshot = (): BuildState => this.state;
+  private set(patch: Partial<BuildState>): void { this.state = { ...this.state, ...patch }; this.listeners.forEach((l) => l()); }
+
+  /** Key, pointer or input event: the owner is using the page. */
+  activity(): void { this.lastActivity = this.env.now(); }
+
+  /** Reads the server's build: the first answer is the tab's own; a different later one is a new version. */
+  async check(): Promise<void> {
+    let key: string;
+    try {
+      key = await this.env.fetchBuild();
+    } catch (err) {
+      console.warn(`build: reading the server's build failed: ${(err as Error).message}`); // restarting; the next check tries again
+      return;
+    }
+    if (this.state.loaded === null) { this.set({ loaded: key }); return; }
+    if (key === this.state.loaded || key === this.state.next) return;
+    this.set({ next: key, banner: true });
+    this.trySafe();
+  }
+
+  /** Safe: the tab is hidden, or no text field has focus and the page has been idle for IDLE_MS. */
+  safe(): boolean {
+    return this.env.hidden() || (!this.env.editing() && this.env.now() - this.lastActivity >= IDLE_MS);
+  }
+
+  /** Reloads for a pending build when it is safe and this tab has not reloaded for that build already; returns whether it did. */
+  trySafe(): boolean {
+    const next = this.state.next;
+    if (!next || this.env.storage?.getItem(RELOADED_KEY) === next || !this.safe()) return false;
+    this.reloadNow();
+    return true;
+  }
+
+  /** Reloads now (the banner's button, or a safe moment), remembering the build and where the page was. */
+  reloadNow(): void {
+    try {
+      if (this.state.next) this.env.storage?.setItem(RELOADED_KEY, this.state.next);
+      this.env.storage?.setItem(SCROLL_KEY, JSON.stringify({ hash: this.env.hash(), y: this.env.scrollY() }));
+    } catch (err) {
+      console.warn(`build: remembering the reload failed: ${(err as Error).message}`); // storage full or blocked: reload anyway
+    }
+    this.env.reload();
+  }
+
+  /** Hides the banner; the reload still happens at the next safe moment. */
+  dismiss(): void { this.set({ banner: false }); }
+}
+
+/** The scroll position saved before a reload for this same hash route, consumed once; null when there is none. */
+export function takeScroll(storage: BuildEnv["storage"], hash: string): number | null {
+  const raw = storage?.getItem(SCROLL_KEY);
+  if (!raw) return null;
+  storage?.removeItem(SCROLL_KEY);
+  try {
+    const saved = JSON.parse(raw) as { hash?: unknown; y?: unknown };
+    return saved.hash === hash && typeof saved.y === "number" ? saved.y : null;
+  } catch {
+    return null; // a damaged entry is simply dropped
+  }
+}
+
+function isEditing(el: Element | null): boolean {
+  if (!el) return false;
+  if ((el as HTMLElement).isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  if (el.tagName !== "INPUT") return false;
+  return !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image"].includes((el as HTMLInputElement).type);
+}
+
+function session(): BuildEnv["storage"] {
+  try { return window.sessionStorage; } catch { return null; } // blocked storage: no saved scroll, the guard lives in memory only
+}
+
+const browserEnv = (): BuildEnv => ({
+  fetchBuild: async () => buildKey(await WHATSNEW_IO.get(0, 1)),
+  hidden: () => document.visibilityState === "hidden",
+  editing: () => isEditing(document.activeElement),
+  now: Date.now,
+  storage: session(),
+  hash: () => location.hash,
+  scrollY: () => window.scrollY,
+  reload: () => location.reload(),
+});
+
+let watch: BuildWatch | null = null;
+let starts = 0;
+let stopAll: (() => void) | null = null;
+
+/** Starts the shared watcher (once per page) and wires polling, focus, hiding and activity; returns the stop function. */
+function start(w: BuildWatch): () => void {
+  const env = w.env;
+  const y = takeScroll(env.storage, env.hash());
+  if (y !== null) for (const ms of SCROLL_RETRIES_MS) setTimeout(() => window.scrollTo(0, y), ms); // the page fills in after its data loads
+  void w.check();
+  const stopPoll = startVisiblePoll(() => w.check(), BUILD_POLL_MS);
+  const onFocus = () => void w.check();
+  const onVisibility = () => { if (env.hidden()) w.trySafe(); };
+  const onActivity = () => w.activity();
+  const timer = setInterval(() => w.trySafe(), SAFE_CHECK_MS);
+  window.addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onVisibility);
+  for (const t of ACTIVITY) window.addEventListener(t, onActivity, { capture: true, passive: true });
+  return () => {
+    stopPoll();
+    clearInterval(timer);
+    window.removeEventListener("focus", onFocus);
+    document.removeEventListener("visibilitychange", onVisibility);
+    for (const t of ACTIVITY) window.removeEventListener(t, onActivity, { capture: true });
+  };
+}
+
+const EMPTY: BuildState = { loaded: null, next: null, banner: false };
+
+/** The shared watcher's state plus the banner's actions; the watcher runs while any caller is mounted. */
+export function useBuildWatch(): { state: BuildState; reload: () => void; dismiss: () => void } {
+  watch ??= new BuildWatch(browserEnv());
+  const w = watch;
+  useEffect(() => {
+    if (starts++ === 0) stopAll = start(w);
+    return () => { if (--starts === 0) { stopAll?.(); stopAll = null; } };
+  }, [w]);
+  const state = useSyncExternalStore(w.subscribe, w.snapshot, () => EMPTY);
+  return { state, reload: () => w.reloadNow(), dismiss: () => w.dismiss() };
+}
