@@ -112,6 +112,9 @@ describe("connection guard", () => {
   test("a pipe cannot hand listed names to a program that reads them as files; a recursive grep/rg/find with no path walks the cwd", () => {
     for (const command of [
       "find ~/.claude-manager -print0 | sort --files0-from=-", "find ~/.claude-manager -print0 | wc --files0-from=-", "find ~/.claude-manager | sort -o /tmp/x", "find ~/.claude-manager -print0 | sort --files0-from -",
+      // A names-only listing next to a real read through a filter's own file operand: the read is checked on its own.
+      "ls ~/.claude-manager; head ~/.claude-manager/claude-connection.json", "find ~/.claude-manager -name x | grep token ~/.claude-manager/claude-connection.json",
+      "ls ~/.claude-manager && sort ~/.claude-manager/claude-c*", "ls ~/.claude-manager | wc -c ~/.claude-manager/*.json", "cd ~/.claude-manager && ls && head -c 400 claude-connection.json",
       "find ~/.claude-manager | tail -n 3", "find ~/.claude-manager | uniq", "find ~/.claude-manager | cut -d/ -f5", "find ~/.claude-manager | du --files0-from=-", "find ~/.claude-manager | grep -f -",
       "find ~/.claude-manager | tar -T - -cf /tmp/x", "find ~/.claude-manager | awk '{print}'", "find ~/.claude-manager | sed p", "find ~/.claude-manager | sort --compress-program=sh",
       // The cwd is the app folder (or a parent of it): a recursive search with no path operand reads the list.
