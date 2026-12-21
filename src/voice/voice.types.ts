@@ -1,3 +1,5 @@
+import type { PresenceFacts } from "./voice.presence.ts";
+
 /** One owner notice the voice may speak. `key` dedupes it; `at` is epoch ms. */
 export interface VoiceItem {
   key: string;
@@ -12,4 +14,51 @@ export interface VoiceItem {
 }
 
 export type VoiceRoute = "text" | "computer" | "browser" | "telegram";
+
+export interface VoiceTelegram {
+  sendable(): boolean;
+  sendVoice(audio: Blob, caption: string): Promise<unknown>;
+  /** Epoch ms of the owner's last Telegram message, or null. */
+  ownerActiveAt(): number | null;
+}
+/** A clip made for the dashboard tabs; the host wiring broadcasts it and a tab fetches the mp3 by `id` (`voice.clip`). */
+export interface BrowserClip {
+  id: string;
+  text: string;
+  at: number;
+}
+
+export interface VoiceStatus {
+  /** The engine runs; false only from the stand-in host.voice.ts answers with when it could not start (then `reason` says why). */
+  running: boolean;
+  reason?: string;
+  enabled: boolean;
+  token: boolean;
+  route: VoiceRoute;
+  presence: Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">;
+  lastSpokenAt: number | null;
+  lastError: string | null;
+  /** auth, server, network, timeout or format when the speech server failed; null otherwise. */
+  lastErrorKind: string | null;
+  spokenThisHour: number;
+  /** A dashboard tab is open, visible and able to play sound. */
+  browser: boolean;
+  voices: string[];
+  /** Models the server lists (empty when it has no list) and the one speaking uses now (`voice.model`, or the pick for "auto"). */
+  models: string[];
+  model: string;
+}
 export type VoiceLang = "id" | "en";
+
+/** A conversation voice replies can be on for: a manager's dashboard chat, or the Telegram chat. */
+export type VoiceScope = "web" | "telegram";
+/** `at`: when it was turned on or the owner last wrote in that conversation (the idle switch-off counts from it). */
+export interface ReplyMode { on: boolean; at: number; by: "owner" | "manager" }
+/** `ready`: a speech key is stored and the address is usable; `why` says what is missing otherwise. */
+export interface RepliesState { web: Record<string, ReplyMode>; telegram: ReplyMode | null; ready: boolean; why: string | null }
+export interface SpeakResult { spoken: boolean; where: "browser" | "computer" | "telegram" | null; why?: string }
+export interface VoiceInfo { id: string; gender: "female" | "male" | null; description?: string }
+export interface VoiceSample extends VoiceInfo { n: number }
+export interface SamplesResult { samples: VoiceSample[]; where: SpeakResult["where"]; why?: string }
+/** Host event sent to every tab when voice replies turn on or off (`reason: "idle"` = switched off after a quiet stretch). */
+export interface VoiceModeEvent { type: "voiceMode"; id: string; managerId: string | null; scope: VoiceScope; on: boolean; ready: boolean; at: number; reason?: "idle" }

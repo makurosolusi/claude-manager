@@ -1,5 +1,6 @@
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
 import { FALLBACK_VOICES } from "./voice.config.ts";
+import type { VoiceInfo } from "./voice.types.ts";
 
 // Client of an OpenAI-style speech server: POST {baseUrl}/audio/speech, GET {baseUrl}/audio/voices. The token goes only in
 // the Authorization header and is never part of an error message.
@@ -79,6 +80,38 @@ export async function listVoices(cfg: TtsConfig, o: TtsOptions = {}): Promise<st
   const list = Array.isArray(json) ? json : json && typeof json === "object" && Array.isArray((json as { voices?: unknown }).voices) ? (json as { voices: unknown[] }).voices : null;
   const names = (list ?? []).map((v) => (typeof v === "string" ? v : v && typeof v === "object" ? ((v as { id?: unknown; name?: unknown }).id ?? (v as { name?: unknown }).name) : null)).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64);
   return names.length > 0 ? names.slice(0, VOICES_LIMIT) : [...FALLBACK_VOICES];
+}
+
+const DESCRIPTION_MAX = 120;
+const genderOf = (v: unknown): VoiceInfo["gender"] => {
+  const g = typeof v === "string" ? v.trim().toLowerCase() : "";
+  return g === "female" || g === "f" || g === "woman" ? "female" : g === "male" || g === "m" || g === "man" ? "male" : null;
+};
+/** Gender from a name like F2 or M1 (the Supertonic naming), else null. */
+export const genderFromName = (id: string): VoiceInfo["gender"] => (/^f\d*$/i.test(id) ? "female" : /^m\d*$/i.test(id) ? "male" : null);
+
+/** The server's voices with `gender` and `description` when it sends them; gender otherwise from the F/M prefix. Same fallbacks as `listVoices`. */
+export async function listVoiceInfo(cfg: TtsConfig, o: TtsOptions = {}): Promise<VoiceInfo[]> {
+  const fallback = () => FALLBACK_VOICES.map((id) => ({ id, gender: genderFromName(id) }));
+  let res: Response;
+  try {
+    res = await call(`${cfg.baseUrl}/audio/voices`, { method: "GET" }, cfg.token, o);
+  } catch (err) {
+    if (err instanceof TtsError && err.code === "auth") throw err;
+    return fallback();
+  }
+  if (!res.ok) return fallback();
+  const json: unknown = await res.json().catch(() => null);
+  const list = Array.isArray(json) ? json : json && typeof json === "object" && Array.isArray((json as { voices?: unknown }).voices) ? (json as { voices: unknown[] }).voices : [];
+  const out: VoiceInfo[] = [];
+  for (const v of list) {
+    const rec = v && typeof v === "object" ? (v as { id?: unknown; name?: unknown; gender?: unknown; description?: unknown }) : null;
+    const id = typeof v === "string" ? v : (rec?.id ?? rec?.name);
+    if (typeof id !== "string" || !id || id.length > 64) continue;
+    const description = typeof rec?.description === "string" && rec.description.trim() ? rec.description.trim().slice(0, DESCRIPTION_MAX) : undefined;
+    out.push({ id, gender: genderOf(rec?.gender) ?? genderFromName(id), ...(description ? { description } : {}) });
+  }
+  return out.length ? out.slice(0, VOICES_LIMIT) : fallback();
 }
 
 /** Model ids of GET {baseUrl}/models (OpenAI-style `{ data: [{ id }] }`); empty when the server has no such list, so the caller keeps its default. */

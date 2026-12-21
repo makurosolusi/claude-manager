@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
-import { listModels, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
+import { listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
 
 const TOKEN = "tok-secret-123";
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3]);
 const seen: { auth: string | null; body: any; path: string }[] = [];
-let mode: "ok" | "401" | "500" | "slow" | "empty" | "voices-list" | "voices-objs" | "voices-404" = "ok";
+let mode: "ok" | "401" | "500" | "slow" | "empty" | "voices-list" | "voices-objs" | "voices-404" | "voices-info" = "ok";
+const VOICE_INFO = { voices: [{ id: "F2" }, { id: "M1", gender: "female", description: " calm " }, { name: "Nova", gender: "Male" }, { id: "Q" }, 7] };
 
 const server = Bun.serve({
   port: 0,
@@ -19,6 +20,7 @@ const server = Bun.serve({
     if (path.endsWith("/models")) return mode === "voices-404" ? Response.json({ nope: true }) : Response.json({ data: [{ id: "whisper-1" }, { id: "supertonic-3" }, { id: "gpt-4o" }, { x: 1 }] });
     if (path.endsWith("/audio/voices")) {
       if (mode === "voices-404") return new Response("", { status: 404 });
+      if (mode === "voices-info") return Response.json(VOICE_INFO);
       return Response.json(mode === "voices-objs" ? { voices: [{ id: "A" }, { name: "B" }, 7] } : ["X", "Y"]);
     }
     return new Response(MP3);
@@ -86,6 +88,27 @@ describe("listVoices", () => {
   test("a refused token still throws", async () => {
     mode = "401";
     expect(await code(listVoices(cfg()))).toBe("auth");
+  });
+});
+
+describe("listVoiceInfo", () => {
+  test("keeps the server's gender and description; gender otherwise from the F/M prefix", async () => {
+    mode = "voices-info";
+    expect(await listVoiceInfo(cfg())).toEqual([
+      { id: "F2", gender: "female" },
+      { id: "M1", gender: "female", description: "calm" },
+      { id: "Nova", gender: "male" },
+      { id: "Q", gender: null },
+    ]);
+  });
+  test("falls back to the built-in voices with their prefix gender; a refused token still throws", async () => {
+    mode = "voices-404";
+    const list = await listVoiceInfo(cfg());
+    expect(list.map((v) => v.id)).toEqual([...FALLBACK_VOICES]);
+    expect(list[0]!.gender).toBe("female");
+    expect(list.at(-1)!.gender).toBe("male");
+    mode = "401";
+    expect(await code(listVoiceInfo(cfg()))).toBe("auth");
   });
 });
 
