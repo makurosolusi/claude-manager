@@ -1,6 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { savedOrder, speechSettings } from "./speech.config.ts";
+import { voiceSettings } from "../voice/voice.config.ts";
+import { choiceOf, customOpen, savedOrder, speechSettings } from "./speech.config.ts";
 import { statsOf } from "./speech.rank.ts";
 import { lastRow, summariseUsage } from "./speech.usage.ts";
 import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
@@ -11,8 +12,9 @@ import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechP
 
 const ROLES: readonly SpeechRole[] = ["listen", "speak"];
 
-function statusOf(id: SpeechProviderId, print: string | null, rows: readonly UsageRow[], now: number): { status: ProviderStatus; until: string | null } {
+function statusOf(id: SpeechProviderId, print: string | null, all: readonly UsageRow[], now: number): { status: ProviderStatus; until: string | null } {
   if (print === null) return { status: "needs-key", until: null };
+  const rows = all.filter((r) => !r.try); // a Settings try says nothing about health
   const newest = ROLES.map((r) => lastRow(rows, id, r)).filter((r) => r !== undefined).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   if (!newest || newest.ok) return { status: "ready", until: null };
   // A refusal of another key does not hold for the saved one (rows from before fingerprints count for any key).
@@ -29,8 +31,17 @@ const monthRows = (rows: readonly UsageRow[], now: number): UsageRow[] => {
 };
 
 function lastUse(rows: readonly UsageRow[], role: SpeechRole): LastUse | null {
-  const r = rows.findLast((x) => x.role === role && x.ok);
-  return r ? { id: r.id, at: r.at, fallback: r.fallback === true, ms: r.ms ?? null } : null;
+  const r = rows.findLast((x) => x.role === role && x.ok && !x.try);
+  return r ? { id: r.id, at: r.at, fallback: r.fallback === true, ms: r.ms ?? null, model: r.model ?? null } : null;
+}
+
+/** This month's spend and amount per role, tries included. */
+function byRole(rows: readonly UsageRow[]): NonNullable<SpeechView["monthByRole"]> {
+  const sum = (role: SpeechRole, f: (r: UsageRow) => number | undefined | null) => rows.filter((r) => r.role === role).reduce((n, r) => n + (f(r) ?? 0), 0);
+  return {
+    listen: { usd: sum("listen", (r) => r.usd), seconds: sum("listen", (r) => (r.ok ? r.seconds : 0)) },
+    speak: { usd: sum("speak", (r) => r.usd), chars: sum("speak", (r) => (r.ok ? r.chars : 0)) },
+  };
 }
 
 /** The Settings view. `keyPrint` is the fingerprint of the provider's saved key, null when none (never the key itself). */
@@ -40,7 +51,8 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
     const s = statsOf(rows, id, role, now);
     return s.calls ? s : undefined;
   });
-  const month = summariseUsage(monthRows(rows, now));
+  const thisMonth = monthRows(rows, now);
+  const month = summariseUsage(thisMonth);
   const providers: ProviderView[] = SPEECH_PROVIDER_IDS.map((id) => {
     const p = SPEECH_PROVIDERS[id];
     const print = keyPrint(id);
@@ -53,9 +65,13 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
     };
     return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, print, rows, now), health, free: p.free === true };
   });
+  const voice = voiceSettings(c);
   const ready = (role: SpeechRole) => providers.some((v) => v[role] !== null && v.keySaved && v.status !== "refused");
   return {
     providers, listenReady: ready("listen"), speakReady: ready("speak"),
     auto: order.auto, saved: savedOrder(c), last: { listen: lastUse(rows, "listen"), speak: lastUse(rows, "speak") }, monthUsd: month.totalUsd,
+    choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
+    custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open: customOpen(c) },
+    monthByRole: byRole(thisMonth),
   };
 }

@@ -1,0 +1,9 @@
+{
+ "_source": "from docs: written by hand in the OpenAI-compatible GET {base}/models shape (a self-hosted Supertonic-style server)",
+ "object": "list",
+ "data": [
+  { "id": "supertonic", "object": "model", "owned_by": "local" },
+  { "id": "whisper-small", "object": "model", "owned_by": "local" },
+  { "id": "embeddings-small", "object": "model", "owned_by": "local" }
+ ]
+}

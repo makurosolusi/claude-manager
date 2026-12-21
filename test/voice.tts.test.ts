@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
-import { listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
+import { NO_KEY } from "../src/speech/speech.catalog.ts";
+import { audioType, listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
 
 const TOKEN = "tok-secret-123";
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3]);
@@ -29,6 +30,21 @@ const server = Bun.serve({
 afterAll(() => server.stop(true));
 const cfg = (): TtsConfig => ({ baseUrl: `http://127.0.0.1:${server.port}/v1`, model: "m", voice: "F1", lang: "id", token: TOKEN });
 const code = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as TtsError).code;
+
+describe("format, audio type and no key", () => {
+  test("format is sent as response_format (mp3 by default); an empty or NO_KEY token sends no Authorization header", async () => {
+    mode = "ok";
+    seen.length = 0;
+    await synthesize({ ...cfg(), format: "wav", token: NO_KEY }, "Hi.");
+    await synthesize({ ...cfg(), token: "" }, "Hi.");
+    expect(seen.map((s) => [s.body.response_format, s.auth])).toEqual([["wav", null], ["mp3", null]]);
+  });
+  test("audioType: RIFF is wav, anything else mp3", () => {
+    expect(audioType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0]))).toBe("audio/wav");
+    expect(audioType(MP3)).toBe("audio/mpeg");
+    expect(audioType(new Uint8Array())).toBe("audio/mpeg");
+  });
+});
 
 describe("synthesize", () => {
   test("posts the OpenAI-style body with the bearer token and returns the audio", async () => {

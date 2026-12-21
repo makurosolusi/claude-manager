@@ -1,0 +1,103 @@
+import type { Config } from "../config/config.store.ts";
+import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { choiceOf, SPEECH_DEFAULTS } from "./speech.config.ts";
+import type { ModelPrice, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, SpeechVoice } from "./speech.types.ts";
+
+// Which model and voice run: one pure `recommend` for the "Recommended" badge, the automatic choice at run time and the
+// "Using" line, so what the screen says and what runs never differ. An explicit choice of the owner always wins.
+
+export { choiceOf };
+
+/** A provider's model for a call, with what the call needs to know about it. */
+export interface ModelPick extends SpeechPickRef {
+  price: ModelPrice | null;
+  format?: "mp3" | "wav";
+  maxChars?: number;
+}
+
+/** Ids preferred when prices tie (matched as the id's last part). */
+const PREFERRED: Readonly<Record<SpeechRole, string>> = { listen: "whisper-large-v3-turbo", speak: "mai-voice-2.1-flash" };
+const lastPart = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+const isFree = (id: string) => id.endsWith(":free");
+
+/** The cost of a call: per hour bills at least `minSeconds`, per 1M characters bills `chars`; a token price, or an unknown length, is null. */
+export function priceUsd(price: ModelPrice | null, use: { seconds?: number | null; chars?: number | null }): number | null {
+  if (!price) return null;
+  if (price.unit === "audio-hour") return use.seconds == null ? null : (Math.max(use.seconds, price.minSeconds ?? 0) / 3600) * price.usd;
+  if (price.unit === "mchar") return use.chars == null ? null : (use.chars / 1_000_000) * price.usd;
+  return null;
+}
+
+/**
+ * The voice of a speaking model for `lang`: `prefer` when the model has it, else the first voice tagged with `lang`; untagged
+ * voices count when the model says it speaks `lang`, or when it is Custom with unknown languages (the owner's own server).
+ */
+export function voiceFor(m: SpeechModel, lang: string, prefer?: string): SpeechVoice | null {
+  if (prefer) {
+    const hit = m.voices.find((v) => v.id === prefer);
+    if (hit) return hit;
+  }
+  const tagged = m.voices.find((v) => v.lang === lang);
+  if (tagged) return tagged;
+  const trusted = m.languages ? m.languages.includes(lang) : m.provider === "server";
+  return trusted ? (m.voices.find((v) => v.lang === null) ?? null) : null;
+}
+
+/** True when `m` can do `role` in `lang`: a listening model with unknown languages fits any. */
+export const fits = (m: SpeechModel, role: SpeechRole, lang: string): boolean =>
+  m.role === role && (role === "listen" ? m.languages === null || m.languages.includes(lang) : voiceFor(m, lang) !== null);
+
+/** Price for sorting: per hour or per 1M characters as is; a token price or no price sorts last. */
+const sortPrice = (m: SpeechModel): number => (m.price && m.price.unit !== "mtoken-audio" ? m.price.usd : Infinity);
+const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
+  const i = SPEECH_DEFAULTS[role].indexOf(id);
+  return i < 0 ? SPEECH_DEFAULTS[role].length : i;
+};
+
+/**
+ * The recommended model (and voice) of `role` in `lang` among the `ready` providers: Custom first (own server), then the
+ * cheapest, then the preferred id, then the default provider order. `:free` variants are never recommended.
+ */
+export function recommend(models: readonly SpeechModel[], role: SpeechRole, lang: string, ready: readonly SpeechProviderId[]): SpeechPickRef | null {
+  const ok = models.filter((m) => ready.includes(m.provider) && !isFree(m.id) && fits(m, role, lang));
+  ok.sort((a, b) =>
+    Number(b.provider === "server") - Number(a.provider === "server") ||
+    sortPrice(a) - sortPrice(b) ||
+    Number(lastPart(b.id) === PREFERRED[role]) - Number(lastPart(a.id) === PREFERRED[role]) ||
+    defaultPlace(a.provider, role) - defaultPlace(b.provider, role));
+  const best = ok[0];
+  if (!best) return null;
+  const voice = role === "speak" ? voiceFor(best, lang)?.id : undefined;
+  return { id: best.provider, model: best.id, ...(voice ? { voice } : {}) };
+}
+
+const asPick = (id: SpeechProviderId, model: string, m: SpeechModel | undefined, voice: string | undefined): ModelPick => ({
+  id, model, ...(voice ? { voice } : {}), price: m?.price ?? null, ...(m?.format ? { format: m.format } : {}), ...(m?.maxChars ? { maxChars: m.maxChars } : {}),
+});
+
+/**
+ * The model (and voice) provider `id` uses for `role` in `lang`. `list` is the provider's current models, null when it could
+ * not be read. An explicit choice wins (trusted as is when the list is down); otherwise `recommend` within this provider;
+ * with no list, the catalog's model. Null = this provider can't do it now (a speaker with no voice for `lang`, Custom
+ * listening with no model chosen).
+ */
+export function pickFor(c: Config, id: SpeechProviderId, role: SpeechRole, lang: string, list: readonly SpeechModel[] | null): ModelPick | null {
+  const choice = choiceOf(c, role);
+  const model = choice.models[id];
+  const voice = role === "speak" ? choice.voices[id] : undefined;
+  const mine = list?.filter((m) => m.provider === id && m.role === role) ?? null;
+  if (model) {
+    const m = mine?.find((x) => x.id === model);
+    if (role === "listen") return asPick(id, model, m, undefined);
+    const v = m ? (voiceFor(m, lang, voice)?.id ?? (m.voices.length ? undefined : voice)) : voice;
+    return v ? asPick(id, model, m, v) : null;
+  }
+  if (!mine) {
+    const fallback = role === "listen" ? SPEECH_PROVIDERS[id].listenModel : undefined;
+    return fallback ? asPick(id, fallback, undefined, undefined) : null;
+  }
+  const best = recommend(mine, role, lang, [id]);
+  if (!best) return null;
+  const m = mine.find((x) => x.id === best.model)!;
+  return asPick(id, best.model, m, role === "speak" ? (voiceFor(m, lang, voice)?.id ?? best.voice) : undefined);
+}
