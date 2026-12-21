@@ -1,0 +1,1 @@
+After a page reload, a chat whose conversation mode was on in the last 10 minutes shows "Resume conversation" beside the conversation button; one click picks it up again. Ending it yourself (the button, Esc or "stop") does not offer it.

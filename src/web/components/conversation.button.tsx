@@ -4,6 +4,8 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
 import { CONV_SAY, labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
+import { endedOnPurpose, forgetOn, rememberOn, resumeLeft } from "@/lib/conversation.resume.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 
 /** The conversation of one chat: state, the last note (and the settings link it needs), start and stop. Ends on Esc, a hidden tab or leaving. */
 export function useConversation({ managerId, send, working, onLive }: { managerId: string; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
@@ -19,9 +21,20 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   sendRef.current = send;
   const workRef = useRef(working);
   workRef.current = working;
+  // It was on before this page loaded (a reload): one click resumes it (the browser needs the click for the mic and the sound).
+  const [resumable, setResumable] = useState(() => resumeLeft(managerId) > 0);
+  useEffect(() => {
+    const left = resumeLeft(managerId);
+    setResumable(left > 0);
+    if (left <= 0) return;
+    const t = setTimeout(() => setResumable(false), left);
+    return () => clearTimeout(t);
+  }, [managerId]);
   const conv = useRef<ReturnType<typeof createConversation> | null>(null);
   useEffect(() => {
-    const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current, onState: setState, onNote: (text, href) => setNote(text ? { text, href } : null),
+    const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current,
+      onState: (s) => { setState(s); if (s !== "off") { rememberOn(managerId); setResumable(false); } },
+      onNote: (text, href) => { if (endedOnPurpose(text)) forgetOn(managerId); setNote(text ? { text, href } : null); },
       onLive: liveRef.current ? (t) => { setHearing(t !== ""); liveRef.current?.(t); } : undefined, onPause: setPause });
     conv.current = c;
     return () => { c.stop(); conv.current = null; };
@@ -30,8 +43,9 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   useEffect(() => {
     const c = conv.current;
     if (!running || !c) return;
-    const hide = () => { if (document.visibilityState === "hidden") c.stop(CONV_SAY.hidden); };
-    const leave = () => c.stop(CONV_SAY.hidden);
+    // Leaving or reloading is not the owner ending it: the time is kept, so the reloaded page offers to resume.
+    const leave = () => { rememberOn(managerId); c.stop(CONV_SAY.hidden); };
+    const hide = () => { if (document.visibilityState === "hidden") leave(); };
     // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); c.stop(CONV_SAY.stopped); }
@@ -45,10 +59,11 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("keydown", key, true);
     };
-  }, [running]);
+  }, [running, managerId]);
   return {
     state,
     hearing,
+    resumable: resumable && !running,
     note: note?.text ?? null,
     noteHref: note?.href ?? null,
     pause: running ? pause : null,
@@ -74,6 +89,8 @@ export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center ro
 /** A note over the composer: no `relative` wrapper, so it sits above the whole composer (WorkspaceComposer's positioned root), clear of its chips. */
 export const VOICE_NOTE = "absolute right-2 bottom-full mb-2 flex w-72 max-w-[calc(100%-1rem)] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md";
 export const CONVERSATION_TIP = "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)";
+export const RESUME_LABEL = "Resume conversation";
+export const RESUME_TIP = "The conversation was on before the page reloaded: one click picks it up again";
 
 /** The conversation mic: one click and the owner and the manager take turns speaking until it is clicked again. */
 export function ConversationButton({ managerId, working, send, onLive }: { managerId: string; working: boolean; send: ConvDeps["send"]; onLive?: ConvDeps["onLive"] }) {
@@ -90,6 +107,10 @@ export function ConversationButton({ managerId, working, send, onLive }: { manag
       {on && (conv.pause !== null
         ? <button type="button" title={SEND_NOW} onClick={conv.sendNow} className={`${chip} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{label}</span><span className="sr-only">. {SEND_NOW}</span></button>
         : <span role="status" aria-live="polite" className={chip}>{label}</span>)}
+      {conv.resumable && (
+        <button type="button" title={RESUME_TIP} disabled={micBusy} onClick={conv.start}
+          className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{RESUME_LABEL}</button>
+      )}
       <Tooltip side="top" content={on ? "End the conversation (Esc)" : CONVERSATION_TIP}>
         <button type="button" aria-label={name} title={name} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
           className={`${VOICE_BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>
