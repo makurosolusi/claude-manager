@@ -1,13 +1,13 @@
 import {
-  DRIVE_OPS, DRIVE_SCROLL, DRIVE_TAB_TIMEOUT_MS, DRIVE_UNDO_DEPTH, planNeedsConfirm,
-  type DriveArgs, type DriveError, type DriveResult, type DriveStep, type DriveStepResult,
+  DRIVE_EFFECT_WAIT_MS, DRIVE_KEYS, DRIVE_OPS, DRIVE_SCROLL, DRIVE_TAB_TIMEOUT_MS, DRIVE_UNDO_DEPTH, planNeedsConfirm,
+  type DriveArgs, type DriveEffect, type DriveError, type DriveKey, type DriveResult, type DriveStep, type DriveStepResult,
 } from "../../host/drive.types.ts";
 import { offerOf, type ShowOffer } from "./show.client.ts";
 import { SPOT_WAIT_MS } from "./spotlight.ts";
-import { checked, type DocLike, findRef, isOpen, nameOf, parseRef, refusalFor, roleOf, snapshot, typeRefusalFor } from "./drive.target.ts";
+import { checked, type DocLike, findRef, isOpen, keyRefusalFor, nameOf, parseRef, refusalFor, roleOf, snapshot, typeRefusalFor } from "./drive.target.ts";
 import { findCell } from "./drive.highlight.ts";
 import { planProblem, stepText } from "./drive.plan.ts";
-import { lockedField, readText, writeText } from "./drive.type.ts";
+import { lockedField, pressKey, readText, seenOf, splitSubmit, waitEffect, writeText } from "./drive.type.ts";
 
 // T-838: runs one drive op in this tab and keeps its undo stack (docs/plans/manager-drives-dashboard-t838.md, Ops and Undo).
 // Everything that touches the page or the browser comes in through DriveDeps, so tests run it on fake elements.
@@ -40,6 +40,8 @@ export interface DriveDeps {
 export type Driver = { run(args: DriveArgs, by?: string): Promise<DriveResult>; cancel(): void; undoDepth(): number };
 
 const WAIT_STEP_MS = 100;
+/** Between typed text and its Enter: lets the page (React) render the new text, so its submit handler reads it. */
+const KEY_GAP_MS = 50;
 /** Share of the viewport one scroll up or down moves. */
 const SCROLL_PAGE = 0.8;
 const ON = new Set([true, "true", "on"]);
@@ -125,8 +127,18 @@ export function createDriver(d: DriveDeps): Driver {
     return true;
   }
 
+  /** Presses `key` on `el`, then watches briefly for what it did; with no visible effect the detail tells the manager to look. */
+  async function press(el: HTMLElement, key: DriveKey): Promise<{ effect: DriveEffect; detail?: string }> {
+    const seen = () => seenOf(d.doc, d.hash(), el);
+    const before = seen();
+    const { prevented } = pressKey(el, key, d.doc);
+    const effect = await waitEffect(before, seen, d.sleep, WAIT_STEP_MS);
+    if (effect !== "none") return { effect };
+    return { effect, detail: `no visible change within ${DRIVE_EFFECT_WAIT_MS} ms after ${key}${prevented ? " (the page took the key)" : ""}; run look to check` };
+  }
+
   /** Runs the op; returns what was done and whether it went on the undo stack. */
-  async function exec(a: DriveArgs, label: string): Promise<{ done: string; undoable: boolean; error?: DriveError; detail?: string }> {
+  async function exec(a: DriveArgs, label: string): Promise<{ done: string; undoable: boolean; error?: DriveError; detail?: string; effect?: DriveEffect }> {
     const route = routeOf(d.hash());
     // The manager's label is the whole phrase ("opened Settings > Voice"); without one, the verb and what was touched.
     const say = (fallback: string) => a.label || fallback;
@@ -164,12 +176,26 @@ export function createDriver(d: DriveDeps): Driver {
         await d.point(el);
         if (why) return { done: "", undoable: false, error: "refused", detail: `the owner types this himself: ${why}` };
         check();
+        const { text, submit } = splitSubmit(a.value, a.submit);
         // Never the text itself: the toast, the result and the audit only say how much was typed.
-        const done = say(`typed ${a.value.length} characters into ${label}`);
+        const done = say(`typed ${text.length} characters into ${label}${submit ? " and pressed Enter" : ""}`);
         const prev = readText(el);
-        writeText(el, a.value);
+        writeText(el, text);
         push(done, () => writeText(el, prev));
-        return { done, undoable: true };
+        if (!submit) return { done, undoable: true };
+        await d.sleep(KEY_GAP_MS);
+        return { done, undoable: true, ...(await press(el, "Enter")) };
+      }
+      case "key": {
+        if (!a.key || !DRIVE_KEYS.includes(a.key)) throw new Stop("bad-args", `key must be one of ${DRIVE_KEYS.join(", ")}`);
+        const el = a.target ? await target(a.target) : (d.doc.activeElement as HTMLElement | null | undefined);
+        if (!el) throw new Stop("not-found", "nothing has focus; give a target");
+        const why = keyRefusalFor(el, route, d.doc);
+        await d.point(el);
+        if (why) return { done: "", undoable: false, error: "refused", detail: `the owner presses this himself: ${why}` };
+        check();
+        if (a.target) el.focus?.();
+        return { done: say(`pressed ${a.key}${a.target ? ` in ${label}` : ""}`), undoable: false, ...(await press(el, a.key)) };
       }
       case "scroll": {
         if (!a.dir || !DRIVE_SCROLL.includes(a.dir)) throw new Stop("bad-args", `dir must be ${DRIVE_SCROLL.join(", ")}`);
@@ -237,7 +263,8 @@ export function createDriver(d: DriveDeps): Driver {
     try {
       const r = await timed(exec(a, label), a.op);
       if (r.error !== "refused") await d.settle();
-      return r.error ? { ok: false, error: r.error, detail: r.detail, snapshot: snap() } : { ok: true, done: r.done, undoable: r.undoable, snapshot: snap() };
+      if (r.error) return { ok: false, error: r.error, detail: r.detail, snapshot: snap() };
+      return { ok: true, done: r.done, undoable: r.undoable, ...(r.effect ? { effect: r.effect } : {}), ...(r.detail ? { detail: r.detail } : {}), snapshot: snap() };
     } catch (err) {
       return { ok: false, ...failure(a, err), snapshot: snap() };
     }
@@ -257,7 +284,8 @@ export function createDriver(d: DriveDeps): Driver {
       try {
         check();
         const r = await timed(exec(s, s.label || s.target || s.path || s.op), s.op);
-        results.push(r.error ? { op: s.op, ok: false, error: r.error, detail: r.detail } : { op: s.op, ok: true, done: r.done });
+        results.push(r.error ? { op: s.op, ok: false, error: r.error, detail: r.detail }
+          : { op: s.op, ok: true, done: r.done, ...(r.effect ? { effect: r.effect } : {}), ...(r.detail ? { detail: r.detail } : {}) });
         undoable ||= r.undoable;
         if (r.error) break;
         await d.settle();

@@ -4,7 +4,7 @@ import { maskText } from "../claude/secret.mask.ts";
 import { appendAudit } from "../commands/hook.audit.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import {
-  DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_OPS, DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, driveHostWaitMs,
+  DRIVE_KEYS, DRIVE_MAX_PER_MIN, DRIVE_MIN_GAP_MS, DRIVE_OPS,DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, driveHostWaitMs,
   type DriveArgs, type DriveOp, type DriveResult, type DriveSnapshot, type DriveStep, type DriveVerbs,
 } from "./drive.types.ts";
 import type { HostEvent } from "./host.event.types.ts";
@@ -115,6 +115,14 @@ function stepArgs(a: Partial<Record<keyof DriveArgs, unknown>>): { args: Omit<Dr
     if (typeof v !== "boolean" && (typeof v !== "string" || v.length > VALUE_MAX || CTRL_RE.test(v))) return { error: `value must be true, false or a choice of at most ${VALUE_MAX} characters` };
     out.value = v;
   }
+  if (a.submit !== undefined) {
+    if (op !== "type" || typeof a.submit !== "boolean") return { error: "submit goes with type only: true to press Enter after the text" };
+    out.submit = a.submit;
+  }
+  if (op === "key" || a.key !== undefined) {
+    if (op !== "key" || typeof a.key !== "string" || !(DRIVE_KEYS as readonly string[]).includes(a.key)) return { error: `key goes with the key op only and must be one of ${DRIVE_KEYS.join(", ")}` };
+    out.key = a.key as DriveArgs["key"];
+  }
   if (op === "scroll" || a.dir !== undefined) {
     if (typeof a.dir !== "string" || !(DRIVE_SCROLL as readonly string[]).includes(a.dir)) return { error: `dir must be one of ${DRIVE_SCROLL.join(", ")}` };
     out.dir = a.dir as DriveArgs["dir"];
@@ -163,7 +171,8 @@ export function driveVerbs(d: DriveDeps) {
   const record = (managerId: string | null, op: string, args: Partial<DriveArgs>, r: DriveResult) => {
     const route = r.snapshot?.route ?? args.path ?? "-";
     const ref = args.target ? mask(args.target).replace(/\s+/g, "_") : "-";
-    const note = op === "type" && typeof args.value === "string" ? `typed ${args.value.length} chars`
+    const note = op === "type" && typeof args.value === "string" ? `typed ${args.value.length} chars${args.submit ? " + Enter" : ""}`
+      : op === "key" && args.key ? `pressed ${args.key}`
       : op === "plan" ? `${args.steps?.length ?? 0} steps${r.steps?.length ? `: ${r.steps.map((s) => `${s.op}:${s.ok ? "ok" : (s.error ?? "error")}`).join(",")}` : ""}` : undefined;
     const err = audit({ managerId, op: (DRIVE_OPS as readonly string[]).includes(op) ? op : "-", route: mask(String(route)).slice(0, 60), ref: ref.slice(0, 60), outcome: r.ok ? "ok" : (r.error ?? "error"), ...(note ? { note } : {}) });
     if (err) d.log?.(`ui.drive: ${err}`);

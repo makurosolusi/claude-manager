@@ -12,7 +12,7 @@ export const SPOT_ROLE = "spot";
 /** Labels are cut to this many characters in the snapshot (and refs built from them). */
 export const LABEL_MAX = 60;
 
-export type DocLike = Pick<Document, "querySelector" | "querySelectorAll" | "getElementById" | "title">;
+export type DocLike = Pick<Document, "querySelector" | "querySelectorAll" | "getElementById" | "title"> & { activeElement?: Element | null };
 
 /** Everything that may be a control or a spot; roleOf() decides. */
 const CANDIDATES = "a[href],button,input,select,summary,textarea,[contenteditable],[role],[aria-haspopup],[aria-expanded],[data-spot]";
@@ -142,6 +142,14 @@ export const refusalFor = (el: Element, route: string, doc?: DocLike): string | 
 
 /** Why typing into `el` is refused (null: allowed). */
 export const typeRefusalFor = (el: Element, route: string, doc?: DocLike): string | null => typeRefusal({ route, name: nameOf(el, doc), chain: chainOf(el) });
+
+/** Why a key press on `el` is refused (#266): a textbox as for typing, a control as for a click, anything else by page and place only. */
+export function keyRefusalFor(el: Element, route: string, doc?: DocLike): string | null {
+  const role = roleOf(el);
+  if (role === "textbox") return typeRefusalFor(el, route, doc);
+  // A plain element's name is all of its text (the whole page for <body>), so it is not judged by its name.
+  return refusal({ route, name: role ? nameOf(el, doc) : "", chain: chainOf(el) });
+}
 
 /** Names of the open dialogs (modal <dialog open>, role=dialog or alertdialog). */
 function dialogsOf(doc: DocLike): string[] {
