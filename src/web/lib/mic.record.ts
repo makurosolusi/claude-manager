@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
+import { createServerPreview, LIVE_FALLBACK, startLivePreview } from "@/lib/live.fallback.ts";
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
@@ -95,6 +96,12 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   return typeof body?.code === "string" ? { error, notice, code: body.code } : { error, notice };
 }
 
+/** A live preview of the audio so far (live.fallback): the plain transcribe route with the session token, never a try route. */
+export async function previewSend(clip: Blob, seconds: number, fetcher: typeof fetch = fetch): Promise<MicResult> {
+  const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+  return sendAudio(clip, seconds, token, fetcher, TRANSCRIBE_PATH);
+}
+
 /** False (and every track stopped) when the composer left while the permission prompt was open: nothing may record unseen. */
 export function keepStream(stream: MediaStream, gone: () => boolean): boolean {
   if (!gone()) return true;
@@ -156,7 +163,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
       setCode("no-key");
       return;
     }
-    const live = liveCb.current ? await liveFromSettings() : null;
+    const browserLive = liveCb.current ? await liveFromSettings() : null; // null: no preview wanted (or the owner turned it off)
     if (gone.current) return;
     let stream: MediaStream;
     try {
@@ -172,7 +179,14 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const chunks: Blob[] = [];
     const started = Date.now();
     const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[] };
-    r.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    // Live words: the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
+    const live = browserLive ? startLivePreview({
+      browser: browserLive,
+      server: (cb) => createServerPreview({ ...cb, type: r.mimeType || mime || "audio/webm", send: (clip) => previewSend(clip, (Date.now() - started) / 1000) }),
+      onText: (t) => liveCb.current?.(t),
+      onReason: (line) => setMessage(line),
+    }) : null;
+    r.ondataavailable = (e) => { if (e.data.size > 0) { chunks.push(e.data); live?.add(e.data); } };
     r.onstop = () => {
       release();
       rec.current = null;
@@ -195,8 +209,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
         setCode("error" in out ? out.code ?? null : null);
       })();
     };
-    r.start();
-    live?.start((t) => liveCb.current?.(t));
+    r.start(live ? LIVE_FALLBACK.sliceMs : undefined); // timeslices: a preview can send what was recorded so far
     rec.current = cur;
     setElapsed(0);
     setState("recording");
