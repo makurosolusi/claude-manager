@@ -3,6 +3,7 @@ import { AudioLines, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
 import { CONV_SAY, labelOf, type ConvState } from "@/lib/conversation.vad.ts";
+import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 
 /** The conversation of one chat: state, the last note (and the settings link it needs), start and stop. Ends on Esc, a hidden tab or leaving. */
 export function useConversation({ managerId, send, working }: { managerId: string; send: ConvDeps["send"]; working: boolean }) {
@@ -53,10 +54,11 @@ export function ConversationButton({ managerId, working, send }: { managerId: st
   const conv = useConversation({ managerId, send, working });
   const on = conv.state !== "off";
   const label = labelOf(conv.state);
+  const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   return (
     <span className="relative inline-flex">
       <Tooltip side="top" content={on ? "End the conversation (Esc)" : CONVERSATION_TIP}>
-        <button type="button" aria-label={on ? "End conversation" : "Start conversation"} aria-pressed={on} onClick={on ? conv.stop : conv.start}
+        <button type="button" aria-label={on ? "End conversation" : "Start conversation"} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
           className={`${BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>
           <AudioLines aria-hidden className={`size-4 ${on ? "animate-pulse motion-reduce:animate-none" : ""}`} />
         </button>

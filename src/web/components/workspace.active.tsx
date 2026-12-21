@@ -211,6 +211,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} team={{ workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
+            managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion
             onSend={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated); }}

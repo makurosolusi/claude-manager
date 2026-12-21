@@ -26,6 +26,8 @@ export const CONV = {
   REPLY_START_MS: 20_000,
   /** Pause after a reply played before the mic opens again (iOS switches audio routes late). */
   POST_PLAY_MS: 300,
+  /** A reply that never reports its end counts as played this long after its length (a held AudioContext on iOS). */
+  PLAY_GRACE_MS: 2000,
   /** Lowest level that counts as speech, and how far above the room's noise speech must be. */
   MIN_LEVEL: 0.015,
   FLOOR_TIMES: 3,
@@ -94,7 +96,7 @@ export function createVad(t0: number, floor: number | null = null): Vad {
   };
 }
 
-const END_WORDS = ["stop", "selesai", "berhenti", "sudah", "udahan", "cukup", "pakai teks", "text only", "end conversation", "thats all"];
+const END_WORDS = ["stop", "selesai", "berhenti", "udahan", "cukup", "pakai teks", "text only", "end conversation", "thats all"];
 const END_RE = new RegExp(`^(?:${END_WORDS.join("|")})(?: (?:dulu|ya|percakapan))*$`);
 
 /** True when the whole transcript is a word that ends the conversation ("stop", "selesai dulu", "That's all."); "stop the build" is not. */

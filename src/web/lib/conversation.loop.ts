@@ -1,22 +1,16 @@
-import { useSyncExternalStore } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { listenReady } from "@/lib/speech.client.ts";
 import { keepStream, MIC_SAY, micError, pickMime, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, fetchClip, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { getReplies, putReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, createVad, endWords, rmsOf, type ConvState, type Vad } from "@/lib/conversation.vad.ts";
+import { setConversationOn } from "@/lib/conversation.lock.ts";
+import { playClip } from "@/lib/conversation.play.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
 // playback to the earpiece while a mic is live) and opened again for each listening turn. Replies play through one AudioContext made in the
 // start click, which is what unlocks sound in Safari.
-
-let on = false;
-const subs = new Set<() => void>();
-const publish = (v: boolean) => { if (on === v) return; on = v; subs.forEach((f) => f()); };
-const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
-/** True while a conversation runs in this tab (the plain mic stays off meanwhile). */
-export const useConversationOn = (): boolean => useSyncExternalStore(subscribe, () => on, () => false);
 
 export interface ConvDeps {
   managerId: string;
@@ -45,14 +39,17 @@ export function createConversation(d: ConvDeps) {
   let mic: Mic | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let wait: ReturnType<typeof setTimeout> | null = null;
-  let source: AudioBufferSourceNode | null = null;
+  let stopPlay: (() => void) | null = null;
   let playing = false;
+  let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
   const queue: string[] = [];
   let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0;
   let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
 
   const go = (s: ConvState) => { state = s; d.onState(s); };
   const live = () => state !== "off";
+  /** After an await: this session (`g`) was stopped, or stopped and started again. */
+  const stale = (g: number) => g !== gen || !live() || !ctx;
 
   function record(m: Pick<Mic, "stream"> & Partial<Mic>): Mic {
     const mime = pickMime((t) => MediaRecorder.isTypeSupported(t));
@@ -101,16 +98,20 @@ export function createConversation(d: ConvDeps) {
     analyser.fftSize = 1024;
     src.connect(analyser);
     mic = record({ stream, source: src, analyser, buf: new Float32Array(analyser.fftSize) });
+    // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
+    stream.getAudioTracks().forEach((t) => { t.onended = () => { if (my === turn) end(MIC_SAY.failed); }; });
   }
 
   async function finishTurn(): Promise<void> {
+    const g = gen;
     go("sending");
     const clip = await closeMic(true);
-    if (!live()) return;
+    if (stale(g)) return;
     if (!clip || clip.heard < CONV.MIN_SPEECH_MS) return listen();
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+    if (stale(g)) return;
     const out = await sendAudio(clip.blob, clip.ms / 1000, token);
-    if (!live()) return;
+    if (stale(g)) return;
     if ("error" in out) {
       if (out.code === "no-key") return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
       if (out.code === "silence") return listen();
@@ -123,7 +124,7 @@ export function createConversation(d: ConvDeps) {
     if (!text) return listen();
     if (endWords(text)) return end(CONV_SAY.words);
     const ok = await Promise.resolve(d.send(text)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
-    if (!live()) return;
+    if (stale(g)) return;
     if (ok === false) return end(CONV_SAY.notSent);
     think(false);
     if (queue.length) void playNext();
@@ -140,18 +141,17 @@ export function createConversation(d: ConvDeps) {
     if (playing || !live() || !ctx) return;
     const id = queue.shift();
     if (id === undefined) return afterPlay();
+    const g = gen;
     playing = true;
     go("speaking");
     const blob = await fetchClip(id).catch((err: unknown) => { warn(`clip ${id} could not be fetched`)(err); return null; });
-    const audio = blob && ctx ? await ctx.decodeAudioData(await blob.arrayBuffer()).catch((err: unknown) => { warn(`clip ${id} could not be decoded`)(err); return null; }) : null;
-    if (!live() || !ctx) return;
+    if (stale(g) || !ctx) return;
+    const bytes = blob ? await blob.arrayBuffer() : null;
+    if (stale(g) || !ctx) return;
+    const audio = bytes ? await ctx.decodeAudioData(bytes).catch((err: unknown) => { warn(`clip ${id} could not be decoded`)(err); return null; }) : null;
+    if (stale(g) || !ctx) return;
     if (!audio) { playing = false; return playNext(); } // skipped: gone or unreadable
-    const src = ctx.createBufferSource();
-    src.buffer = audio;
-    src.connect(ctx.destination);
-    src.onended = () => { source = null; playing = false; void playNext(); };
-    source = src;
-    src.start();
+    stopPlay = playClip(ctx, audio, () => { stopPlay = null; playing = false; void playNext(); });
   }
 
   function afterPlay(): void {
@@ -183,10 +183,11 @@ export function createConversation(d: ConvDeps) {
     }
   }
 
-  /** Takes this manager's clips (any clip while it waits or speaks, for an older host that does not say whose clip it is). */
+  /** Takes this manager's clips (an unnamed clip while it waits or speaks only from an older host that names none). */
   function onClip(ev: VoiceEvent): boolean {
     if (!live() || !isClipId(ev.id)) return false;
-    const mine = ev.managerId !== undefined ? ev.managerId === d.managerId : state === "thinking" || state === "speaking";
+    if (ev.managerId !== undefined) named = true;
+    const mine = ev.managerId !== undefined ? ev.managerId === d.managerId : !named && (state === "thinking" || state === "speaking");
     if (!mine) return false;
     queue.push(ev.id);
     if (state === "thinking") void playNext();
@@ -201,15 +202,15 @@ export function createConversation(d: ConvDeps) {
     if (wait) clearTimeout(wait);
     timer = wait = null;
     void closeMic(false);
-    source?.stop();
-    source = null;
+    stopPlay?.();
+    stopPlay = null;
     playing = false;
     queue.length = 0;
     ctx?.close().catch(warn("the audio could not be closed"));
     ctx = null;
     claimClips(null);
     setAudioSession("auto");
-    publish(false);
+    setConversationOn(false);
     if (wasOn === false) putReplies(d.managerId, false).catch(warn(`voice replies of ${d.managerId} could not be turned off`));
     wasOn = null;
     d.onNote(note, href);
@@ -228,14 +229,14 @@ export function createConversation(d: ConvDeps) {
     floor = null;
     d.onNote(null, null);
     go("starting");
-    publish(true);
+    setConversationOn(true);
     setAudioSession("play-and-record");
     void (async () => {
       const [canListen, replies] = await Promise.all([listenReady(), getReplies().catch((err: unknown) => { warn("voice replies could not be read")(err); return null; })]);
       if (g !== gen || state !== "starting") return;
       if (!canListen) return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
       if (replies && !replies.ready) return end(CONV_SAY.noSpeechKey, VOICE_KEY_HREF);
-      wasOn = replies ? replies.web[d.managerId]?.on === true : null;
+      wasOn = replies?.web[d.managerId]?.on === true; // unknown counts as off, so the end turns replies back off
       claimClips(onClip);
       timer = setInterval(tick, CONV.TICK_MS);
       void listen();

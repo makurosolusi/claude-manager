@@ -76,7 +76,7 @@ describe("voice activity", () => {
 
 describe("end words", () => {
   test.each([
-    ["stop", true], ["Stop.", true], ["Selesai dulu ya", true], ["berhenti", true], ["Sudah.", true], ["udahan", true], ["Cukup!", true],
+    ["stop", true], ["Stop.", true], ["Selesai dulu ya", true], ["berhenti", true], ["Sudah.", false], ["udahan", true], ["Cukup!", true],
     ["pakai teks", true], ["Text only.", true], ["End conversation", true], ["That's all.", true], ["That’s all", true], ["selesai percakapan", true],
     ["stop the build", false], ["sudah selesai belum?", false], ["please stop", false], ["", false], ["stopped", false],
   ])("%p -> %p", (text, want) => expect(endWords(text)).toBe(want));
