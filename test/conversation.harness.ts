@@ -1,0 +1,169 @@
+import { afterEach, beforeEach } from "bun:test";
+import { createConversation } from "../src/web/lib/conversation.loop.ts";
+import { CONV, type ConvState } from "../src/web/lib/conversation.vad.ts";
+import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+
+// Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
+// analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so, and a fake dashboard
+// (fetch) for the session, the speech check, voice replies, transcription and clips. `useConversationFakes()` installs them per test;
+// the test reads and sets them through `fx`.
+
+const g = globalThis as Record<string, unknown>;
+export const LOUD = 0.2;
+export const QUIET = 0.002;
+export const M = "m1";
+
+class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } }
+export class Stream { tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
+export interface Source { started: boolean; stopped: boolean; onended: (() => void) | null }
+interface Timer { id: number; at: number; every: number | null; fn: () => void }
+
+export const fx = {
+  now: 0,
+  level: QUIET,
+  streams: [] as Stream[],
+  recs: [] as Rec[],
+  sources: [] as Source[],
+  contexts: [] as Ctx[],
+  puts: [] as unknown[],
+  fetched: [] as string[],
+  transcript: "hello there",
+  transcribeGate: null as Promise<void> | null,
+  repliesFail: false,
+  resumeHangs: false,
+};
+
+// ---- clock and timers -----------------------------------------------------------------------------------------------------------
+let timers: Timer[] = [];
+let nextId = 1;
+const addTimer = (fn: () => void, ms: number | undefined, every: boolean) => {
+  const id = nextId++;
+  timers.push({ id, at: fx.now + (ms ?? 0), every: every ? Math.max(1, ms ?? 1) : null, fn });
+  return id;
+};
+const clearTimer = (id: unknown) => { timers = timers.filter((t) => t.id !== id); };
+const flush = async () => { for (let i = 0; i < 25; i++) await new Promise<void>((r) => setImmediate(r)); };
+export async function advance(ms: number): Promise<void> {
+  const until = fx.now + ms;
+  for (;;) {
+    const due = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
+    if (!due) break;
+    fx.now = Math.max(fx.now, due.at);
+    if (due.every) due.at += due.every;
+    else timers = timers.filter((t) => t !== due);
+    due.fn();
+    await flush();
+  }
+  fx.now = until;
+  await flush();
+}
+
+// ---- mic ------------------------------------------------------------------------------------------------------------------------
+export class Rec {
+  static isTypeSupported = () => true;
+  constructor() { fx.recs.push(this); }
+  state = "inactive";
+  mimeType = "audio/webm";
+  ondataavailable: ((e: { data: Blob }) => void) | null = null;
+  onstop: (() => void) | null = null;
+  start() { this.state = "recording"; }
+  stop() {
+    this.state = "inactive";
+    queueMicrotask(() => { this.ondataavailable?.({ data: new Blob(["voice"]) }); this.onstop?.(); });
+  }
+}
+
+// ---- audio out ------------------------------------------------------------------------------------------------------------------
+export class Ctx {
+  closed = false;
+  destination = {};
+  constructor() { fx.contexts.push(this); }
+  resume() { return fx.resumeHangs ? new Promise<void>(() => {}) : Promise.resolve(); }
+  close() { this.closed = true; return Promise.resolve(); }
+  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => b.fill(fx.level) }; }
+  decodeAudioData() { return Promise.resolve({ duration: 1 }); }
+  createBufferSource() {
+    const s = { buffer: null, started: false, stopped: false, onended: null, connect() {}, start() { s.started = true; }, stop() { s.stopped = true; } };
+    fx.sources.push(s);
+    return s;
+  }
+}
+
+// ---- dashboard ------------------------------------------------------------------------------------------------------------------
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> {
+  const url = String(input);
+  fx.fetched.push(url);
+  if (url === "/api/session") return json({ token: "tok" });
+  if (url === "/api/speech") return json({ listenReady: true });
+  if (url === "/api/config") return json({ settings: [] }); // live preview on (the default)
+  if (url === "/api/voice/replies") {
+    if (init?.method === "PUT") { fx.puts.push(JSON.parse(String(init.body))); return json({ state: null }); }
+    return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web: {}, telegram: null, ready: true, why: null } });
+  }
+  if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return json({ text: fx.transcript }); }
+  if (url.startsWith("/api/voice/clip/")) return new Response(new Blob(["mp3"]));
+  return json({ error: `unexpected ${url}` }, 404);
+}
+
+// ---- harness --------------------------------------------------------------------------------------------------------------------
+/** Installs the fakes before each test of the calling file and restores the real globals after. */
+export function useConversationFakes(): void {
+  const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
+  beforeEach(() => {
+    Object.assign(fx, { now: 1_000_000, level: QUIET, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
+      transcript: "hello there", transcribeGate: null, repliesFail: false, resumeHangs: false });
+    timers = [];
+    Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
+      setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
+      setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: { getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; } } } });
+    Date.now = () => fx.now;
+    resetVoiceBrowser();
+  });
+  afterEach(() => {
+    resetVoiceBrowser();
+    Date.now = saved.dateNow;
+    Object.assign(g, { window: saved.window, MediaRecorder: saved.MediaRecorder, fetch: saved.fetch, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout, setInterval: saved.setInterval, clearInterval: saved.clearInterval });
+    if (saved.nav) Object.defineProperty(globalThis, "navigator", saved.nav);
+  });
+}
+
+/** A conversation for M whose sends, states, notes and countdowns are recorded; `working` is read on every tick. */
+export function setup(working: boolean | (() => boolean) = false) {
+  const states: ConvState[] = [];
+  const notes: (string | null)[] = [];
+  const sent: string[] = [];
+  const pauses: (number | null)[] = [];
+  const c = createConversation({ managerId: M, send: async (t) => { sent.push(t); return true; }, working: typeof working === "function" ? working : () => working,
+    onState: (s) => states.push(s), onNote: (n) => notes.push(n), onPause: (n) => pauses.push(n) });
+  const state = () => states.at(-1) ?? "off";
+  return { c, states, notes, sent, pauses, state };
+}
+export const clip = (id: string, managerId?: string): VoiceEvent => ({ type: "voice", id, text: "reply", at: 1, ...(managerId === undefined ? {} : { managerId }) });
+/** Delivers a clip as the host's live event does; true when the conversation claimed it. */
+export function deliver(ev: VoiceEvent): boolean {
+  let other = false;
+  onVoiceEvent(ev, { visible: true, enqueue: () => { other = true; }, toast: () => { other = true; } });
+  return !other;
+}
+/** Says something: quiet, speech, then the closing silence. */
+export async function speak(): Promise<void> {
+  fx.level = QUIET; await advance(500);
+  fx.level = LOUD; await advance(1000);
+  fx.level = QUIET; await advance(CONV.END_SILENCE_MS + 200);
+}
+/** Records every tone the conversation's context plays (start time and pitch); `restore()` takes the oscillator away again. */
+export function recordTones() {
+  const at: number[] = [];
+  const hz: number[] = [];
+  const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  Object.assign(Ctx.prototype, { currentTime: 0, createGain: () => ({ gain: param, connect() {} }),
+    createOscillator: () => { const f = { ...param }; return { frequency: f, connect() {}, start: () => { at.push(fx.now); hz.push(f.value); }, stop() {} }; } });
+  const restore = () => { for (const k of ["currentTime", "createGain", "createOscillator"]) delete (Ctx.prototype as unknown as Record<string, unknown>)[k]; };
+  return { at, hz, restore };
+}
+export const allReleased =() => fx.streams.every((s) => s.tracks.every((t) => t.stopped));
+/** The mic that is open now (the last one granted, not yet released); null when none is. */
+export const openMic = (): Stream | null => { const s = fx.streams.at(-1); return s && !s.tracks[0]!.stopped ? s : null; };

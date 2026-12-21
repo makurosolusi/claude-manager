@@ -18,14 +18,16 @@ describe("voice activity", () => {
     expect(rmsOf(new Float32Array([0.5, -0.5, 0.5, -0.5]))).toBeCloseTo(0.5);
   });
 
-  test("speech, then 1.5 s of silence ends the turn", () => {
+  test("speech, then 3 s of silence ends the turn", () => {
     const vad = createVad(0);
     let r = run(vad, 0, 1000, QUIET);
     expect(r.out.every((x) => x === "quiet")).toBe(true);
+    expect(vad.quiet(r.t)).toBeNull(); // no speech yet: no pause
     r = run(vad, r.t, 2000, LOUD);
     expect(r.out).toContain("speech");
     expect(r.out).not.toContain("end");
-    const silence = run(vad, r.t, 2000, QUIET);
+    expect(vad.quiet(r.t)).toBe(CONV.TICK_MS);
+    const silence = run(vad, r.t, CONV.END_SILENCE_MS + 500, QUIET);
     const endAt = silence.out.indexOf("end");
     expect(endAt).toBeGreaterThan(0);
     // the closing silence is measured from the last loud frame (one tick before the silence starts)
@@ -84,7 +86,7 @@ describe("end words", () => {
 
 test("plain words for every state", () => {
   const want: Record<ConvState, string> = {
-    off: "", starting: "Starting…", listening: "Listening…", hearing: "Hearing you…", sending: "Sending…", thinking: "Waiting for the reply…", speaking: "Speaking…",
+    off: "", starting: "Starting…", listening: "Listening…", adding: "Still listening — add more", hearing: "Hearing you…", sending: "Sending…", thinking: "Waiting for the reply…", speaking: "Speaking…",
   };
   for (const [s, text] of Object.entries(want)) expect(labelOf(s as ConvState)).toBe(text);
 });

@@ -12,6 +12,9 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   const liveRef = useRef(onLive);
   liveRef.current = onLive;
   const [note, setNote] = useState<{ text: string; href: string | null } | null>(null);
+  const [pause, setPause] = useState<number | null>(null); // seconds before the pause sends the turn
+  const pauseRef = useRef(pause);
+  pauseRef.current = pause;
   const sendRef = useRef(send);
   sendRef.current = send;
   const workRef = useRef(working);
@@ -19,7 +22,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   const conv = useRef<ReturnType<typeof createConversation> | null>(null);
   useEffect(() => {
     const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current, onState: setState, onNote: (text, href) => setNote(text ? { text, href } : null),
-      onLive: liveRef.current ? (t) => { setHearing(t !== ""); liveRef.current?.(t); } : undefined });
+      onLive: liveRef.current ? (t) => { setHearing(t !== ""); liveRef.current?.(t); } : undefined, onPause: setPause });
     conv.current = c;
     return () => { c.stop(); conv.current = null; };
   }, [managerId]);
@@ -29,8 +32,11 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
     if (!running || !c) return;
     const hide = () => { if (document.visibilityState === "hidden") c.stop(CONV_SAY.hidden); };
     const leave = () => c.stop(CONV_SAY.hidden);
-    // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn.
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); c.stop(CONV_SAY.stopped); } };
+    // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); c.stop(CONV_SAY.stopped); }
+      else if (sendsNow(e, pauseRef.current)) { e.preventDefault(); e.stopPropagation(); c.sendNow(); }
+    };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", leave);
     window.addEventListener("keydown", key, true);
@@ -45,6 +51,8 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
     hearing,
     note: note?.text ?? null,
     noteHref: note?.href ?? null,
+    pause: running ? pause : null,
+    sendNow: () => conv.current?.sendNow(),
     start: () => conv.current?.start(),
     stop: () => conv.current?.stop(CONV_SAY.stopped),
     dismiss: () => setNote(null),
@@ -53,6 +61,13 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
 
 /** The chip's words: with live words showing, "Listening…" while they flow and "Finishing…" while the server writes the turn down. */
 export const liveLabel = (s: ConvState, hearing: boolean): string => (hearing && s === "hearing" ? "Listening…" : hearing && s === "sending" ? "Finishing…" : labelOf(s));
+
+/** The chip while a pause counts down to sending the turn. */
+export const pauseLabel = (left: number): string => `Sending in ${left}…`;
+export const SEND_NOW = "Send now (Enter)";
+/** A plain Enter while the pause counts down sends the turn at once. */
+export const sendsNow = (e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing">, left: number | null): boolean =>
+  left !== null && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
 
 /** Composer icon button: 32 px on desktop with a visible focus ring, 44 px on phones. */
 export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:min-w-11";
@@ -64,13 +79,17 @@ export const CONVERSATION_TIP = "Conversation: I listen, send what you say and r
 export function ConversationButton({ managerId, working, send, onLive }: { managerId: string; working: boolean; send: ConvDeps["send"]; onLive?: ConvDeps["onLive"] }) {
   const conv = useConversation({ managerId, send, working, onLive });
   const on = conv.state !== "off";
-  const label = liveLabel(conv.state, conv.hearing);
+  const label = conv.pause !== null ? pauseLabel(conv.pause) : liveLabel(conv.state, conv.hearing);
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   const name = on ? "End conversation" : "Conversation";
+  const chip = "max-w-44 truncate rounded-full max-sm:max-w-24 border px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
   return (
     <span className="inline-flex items-center gap-1">
-      {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. */}
-      {on && <span role="status" aria-live="polite" className="max-w-28 truncate rounded-full max-sm:max-w-20 border px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground">{label}</span>}
+      {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
+          down turns it into a button that sends at once. */}
+      {on && (conv.pause !== null
+        ? <button type="button" title={SEND_NOW} onClick={conv.sendNow} className={`${chip} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{label}</span><span className="sr-only">. {SEND_NOW}</span></button>
+        : <span role="status" aria-live="polite" className={chip}>{label}</span>)}
       <Tooltip side="top" content={on ? "End the conversation (Esc)" : CONVERSATION_TIP}>
         <button type="button" aria-label={name} title={name} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
           className={`${VOICE_BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>

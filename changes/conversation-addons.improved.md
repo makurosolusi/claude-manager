@@ -1,0 +1,1 @@
+Conversation mode in the chat gives you time to think: it sends what you said after a 3-second pause, counting down on the status chip ("Sending in 3…"), and clicking the chip or pressing Enter sends at once. While the manager works on it, the mic keeps listening ("Still listening — add more"), and anything you add is sent as another message until the reply starts playing.
