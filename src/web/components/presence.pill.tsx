@@ -1,4 +1,5 @@
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { WorkingMenu } from "@/components/presence.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -43,13 +44,24 @@ const SHORTCUT = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|i
 export function PresencePill({ compact = false }: { compact?: boolean }) {
   const managers = useManagerRows() ?? [];
   const s = presenceSummary(managers, Date.now());
-  if (!s.bots.length) return null;
+  // While the companion is minimized the pill stays (even with no manager on) and carries a dot: Central's row in its menu brings it back.
+  const minimized = useCompanionMode() === "min";
+  if (!s.bots.length && !minimized) return null;
   const ring = cn("inline-flex h-8 items-center gap-2 rounded-full border text-xs", s.live && "border-tone-info/40 bg-tone-info/5");
   const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+  const dot = minimized && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-tone-info ring-2 ring-background" />;
+  const dock = { [COMPANION_DOCK_ATTR]: "" };
   return (
     <>
+      {/* Phones: no menu there, so a minimized companion gets its own button back. */}
+      {minimized && (
+        <button type="button" {...dock} aria-label="Show companion" title="Show companion" onClick={() => setCompanionMinimized(false)}
+          className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
+          <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}
+        </button>
+      )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
-      {!compact && (
+      {!compact && s.bots.length > 0 && (
         <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
           <span aria-hidden className="flex items-center">
             {s.bots.slice(0, PHONE_FACES).map((b, i) => <AgentAvatar key={i} role={b.name} manager icon={botIcon(b.name)} size={22} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-2")} />)}
@@ -59,11 +71,14 @@ export function PresencePill({ compact = false }: { compact?: boolean }) {
       )}
       <span className="max-sm:hidden">
         <Popover label="Working now" align="end" trigger={(p) => (
-          <Tooltip side="bottom" content={compact ? `${s.text} (${SHORTCUT})` : `Working now (${SHORTCUT})`}>
-            <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} aria-keyshortcuts="Alt+Shift+W" aria-label={compact ? `Working now: ${s.text}` : undefined}
-              className={cn(ring, compact ? "px-1" : "pr-3 pl-1 font-medium whitespace-nowrap text-foreground", "hover:bg-surface-hover", LINK)}>
-              <FaceStack bots={s.bots} label="Managers on now" max={compact ? COMPACT_FACES : 3} size={22} live={s.live} />
+          <Tooltip side="bottom" content={`${compact ? s.text : "Working now"} (${SHORTCUT})${minimized ? " · companion minimized" : ""}`}>
+            <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W" aria-label={compact ? `Working now: ${s.text}${minimized ? ", companion minimized" : ""}` : undefined}
+              className={cn(ring, "relative", compact ? "px-1" : "pr-3 pl-1 font-medium whitespace-nowrap text-foreground", "hover:bg-surface-hover", LINK)}>
+              {s.bots.length ? <FaceStack bots={s.bots} label="Managers on now" max={compact ? COMPACT_FACES : 3} size={22} live={s.live} />
+                : <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />}
               {!compact && s.text}
+              {!compact && minimized && <span className="sr-only">, companion minimized</span>}
+              {dot}
             </button>
           </Tooltip>
         )}>

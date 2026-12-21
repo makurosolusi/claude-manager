@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { CompanionFace, MOOD_SAY, moodOf, SpeechBubble } from "@/components/companion.avatar.tsx";
+import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
+import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
+import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
+import { SpeechBubble } from "@/components/companion.subtitle.tsx";
 import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralOf } from "@/lib/central.ts";
-import { bindCentral, COMPANION_ATTR, dismissConversationNote, interruptConversation, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
+import { bindCentral, COMPANION_ATTR, interruptConversation, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { liveLabel } from "@/components/conversation.button.tsx";
 import { hashHref, type Route } from "@/lib/hash.route.ts";
@@ -17,12 +20,16 @@ import { SELECTED } from "@/lib/selected.style.ts";
 import { ENTRIES } from "@/lib/settings.registry.ts";
 import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtitle.store.ts";
 
-// The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its panel (start or end the
-// conversation, resume, open the chat, pop out, hide); Esc closes the panel. Its speech bubble shows the sentence being read on pages
-// without the chat's subtitle bar; on the open chat the bar shows it instead, so the two never show at once.
+// The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its radial menu of icon buttons
+// (start or end the conversation, resume, open the chat, pop out, minimize: companion.menu.tsx); Esc closes the menu. Its speech bubble
+// (companion.subtitle.tsx) shows the sentence being read with the spoken word lit; on an open chat the SubtitleBar over the composer shows
+// that line, so the bubble stays hidden there and the two never show at once. Minimize (T-879) tucks it into the header's manager menu
+// (presence.pill.tsx), where Central's row brings it back.
 
 export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
+/** Set once the companion's state was written by this version: from then on a stored "off" means the Settings switch, not the old Hide. */
+export const COMPANION_MIGRATED_KEY = "cm.voice.companion.v2";
 const POS_KEY = "cm-companion-pos";
 /** The chat's whole bottom block (workspace.active.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
 export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
@@ -37,23 +44,44 @@ const DRAG_SLOP_PX = 5;
 /** How often the companion checks the composer is still clear (it mounts and grows after the page). */
 const DODGE_CHECK_MS = 1000;
 
-/** The per-browser Companion setting: on unless turned off here. */
-export function companionOn(store?: Pick<Storage, "getItem">): boolean {
-  try { return (store ?? localStorage).getItem(COMPANION_KEY) !== "off"; } catch { return true; } // storage off (private mode): the default
+/** The companion in this browser: shown, minimized into the header, or off (the Settings switch). */
+export type CompanionMode = "on" | "min" | "off";
+
+/** The per-browser companion state. The old "Hide companion" stored "off" like the Settings switch, with no way back in sight; a stored
+ * "off" from before this version (no COMPANION_MIGRATED_KEY) therefore reads as minimized, so the header brings it back. */
+export function companionMode(store?: Pick<Storage, "getItem">): CompanionMode {
+  try {
+    const s = store ?? localStorage;
+    const v = s.getItem(COMPANION_KEY);
+    if (v === "min") return "min";
+    if (v !== "off") return "on";
+    return s.getItem(COMPANION_MIGRATED_KEY) ? "off" : "min";
+  } catch { return "on"; } // storage off (private mode): the default
 }
-export function setCompanionOn(on: boolean, store?: Pick<Storage, "setItem">): void {
-  try { (store ?? localStorage).setItem(COMPANION_KEY, on ? "on" : "off"); } catch { /* storage blocked: the choice holds for this page view only */ }
+function writeMode(mode: CompanionMode, store?: Pick<Storage, "setItem">): void {
+  try {
+    const s = store ?? localStorage;
+    s.setItem(COMPANION_KEY, mode);
+    s.setItem(COMPANION_MIGRATED_KEY, "1");
+  } catch { /* storage blocked: the choice holds for this page view only */ }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(COMPANION_EVENT));
 }
-export function useCompanionPref(): boolean {
-  const [on, setOn] = useState(companionOn);
+/** The Settings switch: on unless turned off here (minimized counts as on). */
+export const companionOn = (store?: Pick<Storage, "getItem">): boolean => companionMode(store) !== "off";
+export const setCompanionOn = (on: boolean, store?: Pick<Storage, "setItem">): void => writeMode(on ? "on" : "off", store);
+/** Minimize into the header, or bring it back. */
+export const setCompanionMinimized = (min: boolean, store?: Pick<Storage, "setItem">): void => writeMode(min ? "min" : "on", store);
+
+export function useCompanionMode(): CompanionMode {
+  const [mode, setMode] = useState(companionMode);
   useEffect(() => {
-    const again = () => setOn(companionOn());
+    const again = () => setMode(companionMode());
     window.addEventListener(COMPANION_EVENT, again);
     return () => window.removeEventListener(COMPANION_EVENT, again);
   }, []);
-  return on;
+  return mode;
 }
+export const useCompanionPref = (): boolean => useCompanionMode() !== "off";
 
 /** Where the companion sits: its distance from the window's right and bottom edges, so it stays in its corner when the window resizes. */
 export interface Spot { right: number; bottom: number }
@@ -185,40 +213,41 @@ export function statusOf(c: Pick<AppConversation, "state" | "hearing" | "pause">
 export const bubbleLine = (s: SubtitleState, subtitlesOn: boolean, onChat: boolean): SubtitleLine | null =>
   subtitlesOn && !s.hidden && !onChat ? s.cur : null;
 
-const ITEM ="flex min-h-9 w-full items-center rounded-md px-2.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 max-sm:min-h-11";
+/** Marks the header's manager button the companion minimizes into (presence.pill.tsx); the shrink animation flies toward it. */
+export const COMPANION_DOCK_ATTR = "data-companion-dock";
+const MINIMIZE_MS = 260;
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The companion's panel: what can be done from it now. */
-function Panel({ conv, chatHref, pip, onClose }: { conv: AppConversation; chatHref: string | null; pip: ReturnType<typeof useCompanionPip>; onClose: () => void }) {
-  const micBusy = usePlainMicBusy();
+/** What the radial menu offers now, in arc order. `pip`: whether a pop-out exists and is open. */
+export function companionActions(conv: AppConversation, o: { micBusy: boolean; chatHref: string | null; pip: { supported: boolean; open: boolean }; togglePip: () => void; minimize: () => void }): MenuAction[] {
   const on = isRunning(conv);
   const target = targetOf(conv);
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  return (
-    <div role="menu" aria-label="Companion" {...{ [COMPANION_ATTR]: "" }} className="flex w-60 flex-col gap-0.5 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
-      <button ref={first} type="button" role="menuitem" disabled={!on && (!target || micBusy)} aria-pressed={on}
-        onClick={() => { if (on) stopConversation(); else startConversation(target); }} className={`${ITEM} ${on ? SELECTED : ""}`}>
-        {on ? "End conversation (Esc)" : "Start conversation"}
-      </button>
-      {!target && <p className="px-2.5 py-1 text-xs text-muted-foreground">Open a chat first: the companion talks with its manager.</p>}
-      {conv.state === "paused"
-        ? <button type="button" role="menuitem" onClick={resumeConversation} className={ITEM}>Resume listening</button>
-        : on && <button type="button" role="menuitem" onClick={pauseConversation} title="Stop sending for now; nothing you say is sent until you resume" className={ITEM}>Pause</button>}
-      {conv.pause !== null && <button type="button" role="menuitem" onClick={sendNowConversation} className={ITEM}>Send now</button>}
-      {chatHref && <a role="menuitem" href={chatHref} onClick={onClose} className={ITEM}>Open chat</a>}
-      {pip.supported && <button type="button" role="menuitem" onClick={() => { onClose(); void (pip.win ? pip.close() : pip.open()); }} className={ITEM}>{pip.win ? "Back into the page" : "Pop out (stays on top)"}</button>}
-      <button type="button" role="menuitem" onClick={() => setCompanionOn(false)} className={ITEM}>Hide companion</button>
-      {conv.note && (
-        <p role="status" className="flex items-start gap-2 border-t px-2.5 pt-1.5 text-xs text-muted-foreground">
-          <span className="flex-1">{conv.note.text}{conv.note.href && <> <a href={conv.note.href} className="underline">Open Settings › Voice</a></>}</span>
-          <button type="button" aria-label="Dismiss" onClick={dismissConversationNote} className="rounded-sm px-1 hover:bg-accent">✕</button>
-        </p>
-      )}
-    </div>
-  );
+  const a: MenuAction[] = [on
+    ? { id: "talk", label: "End conversation (Esc)", icon: PhoneOff, pressed: true, onSelect: stopConversation }
+    : { id: "talk", label: "Start conversation", icon: Mic, disabled: !target || o.micBusy, onSelect: () => startConversation(target),
+      title: target ? undefined : "Start conversation: open a chat first, the companion talks with its manager" }];
+  if (conv.state === "paused") a.push({ id: "resume", label: "Resume listening", icon: Play, onSelect: resumeConversation });
+  else if (on) a.push({ id: "pause", label: "Pause", title: "Pause: stop sending for now; nothing you say is sent until you resume", icon: Pause, onSelect: pauseConversation });
+  if (conv.pause !== null) a.push({ id: "send", label: "Send now", icon: Send, onSelect: sendNowConversation });
+  const href = o.chatHref;
+  if (href) a.push({ id: "chat", label: "Open chat", icon: MessageSquare, onSelect: () => { location.hash = href; } });
+  if (o.pip.supported) a.push(o.pip.open ? { id: "pip", label: "Back into the page", icon: PictureInPicture, onSelect: o.togglePip } : { id: "pip", label: "Pop out (stays on top)", icon: PictureInPicture2, onSelect: o.togglePip });
+  a.push({ id: "minimize", label: "Minimize", title: "Minimize into the header: Central's row in the managers menu brings it back", icon: Minimize2, onSelect: o.minimize });
+  return a;
 }
 
-/** The avatar button: a click opens the panel, a drag moves it. */
+/** Shrinks `el` toward the header's dock button, then minimizes; at once under reduced motion or with no dock in sight. */
+function flyToDock(el: HTMLElement | null): void {
+  const done = () => setCompanionMinimized(true);
+  const dock = [...document.querySelectorAll<HTMLElement>(`[${COMPANION_DOCK_ATTR}]`)].find((d) => d.offsetParent !== null);
+  if (!el || !dock || reduced() || typeof el.animate !== "function") return done();
+  const from = el.getBoundingClientRect(), to = dock.getBoundingClientRect();
+  const dx = to.left + to.width / 2 - (from.left + from.width / 2), dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  el.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(.2)`, opacity: 0 }], { duration: MINIMIZE_MS, easing: "ease-in", fill: "forwards" })
+    .finished.then(done, done);
+}
+
+/** The avatar button: a click opens the menu, a drag moves it. */
 function Avatar({ conv, size, label, open, onPress, onPointerDown }: { conv: AppConversation; size: number; label: string; open: boolean; onPress: () => void; onPointerDown?: (e: ReactPointerEvent) => void }) {
   const on = isRunning(conv);
   return (
@@ -231,11 +260,13 @@ function Avatar({ conv, size, label, open, onPress, onPointerDown }: { conv: App
 
 /** Mounted once in the app shell: the floating companion, or its pop-out window. */
 export function CompanionLayer({ route }: { route: Route }) {
-  const shown = useCompanionPref();
-  return shown ? <Companion route={route} /> : null;
+  const mode = useCompanionMode();
+  return mode === "off" ? null : <Companion route={route} minimized={mode === "min"} />;
 }
 
-function Companion({ route }: { route: Route }) {
+const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
+function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
   const rows = useManagerRows(); // kept fresh: `working` off the chat page comes from it
   const central = (rows && centralOf(rows)?.id) ?? null;
   useEffect(() => bindCentral(central), [central]); // Central, when there is one, is who the companion talks to
@@ -255,20 +286,33 @@ function Companion({ route }: { route: Route }) {
   if (chat && root) lastRoot.current = { chat, root };
   const target = targetOf(conv);
   const chatHref = target ? hashHref("/workspace", { chat: target, ...(lastRoot.current?.chat === target ? { root: lastRoot.current.root } : {}) }) : null;
-  // The open chat's subtitle bar shows the sentence there; elsewhere the bubble does.
+  // An open chat shows the sentence in its SubtitleBar over the composer; everywhere else the bubble does (never both).
   const said = bubbleLine(sub, subsOn, !!chat);
   const live = conv.hearing && !chat ? conv.live : "";
   const label = statusOf(conv);
-  const close = () => { setOpen(false); button.current?.querySelector("button")?.focus(); };
-  // The root is marked COMPANION_ATTR, so the conversation's own Esc skips it: Esc closes the panel, else ends a running conversation.
+  const micBusy = usePlainMicBusy();
+  const close = () => { setOpen(false); button.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }; // the avatar
+  const actions = companionActions(conv, {
+    micBusy, chatHref, pip: { supported: pip.supported, open: !!pip.win },
+    togglePip: () => { void (pip.win ? pip.close() : pip.open()); },
+    minimize: () => { setOpen(false); flyToDock(button.current); },
+  }).map((a) => (a.id === "minimize" || a.id === "pip" ? a : { ...a, onSelect: () => { a.onSelect(); close(); } }));
+  useEffect(() => { // a press outside closes the menu
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!(e.target instanceof Node && button.current?.contains(e.target))) setOpen(false); };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, [open]);
+  // The root is marked COMPANION_ATTR, so the conversation's own Esc skips it: Esc closes the menu, else ends a running conversation.
   const onKey = (e: ReactKeyboardEvent) => {
     if (e.key !== "Escape") return;
     if (open) { e.preventDefault(); close(); } else if (interruptConversation()) e.preventDefault(); // a reply playing: cut it, listen
     else if (isRunning(conv)) { e.preventDefault(); stopConversation(); }
   };
-  // A tap while a reply plays cuts it and listens (T-877); otherwise it opens the panel.
+  // A tap while a reply plays cuts it and listens (T-877); otherwise it opens the menu.
   const press = () => { if (moved.current) { moved.current = false; return; } if (!interruptConversation()) setOpen((o) => !o); };
-  const below = spot.bottom > vh / 2; // high on the screen: the bubble and panel open below the face
+  const below = spot.bottom > vh / 2; // high on the screen: the bubble and status pill sit below the face
+  const touch = coarse();
 
   if (pip.win) return createPortal(
     <div {...{ [COMPANION_ATTR]: "" }} className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
@@ -281,12 +325,19 @@ function Companion({ route }: { route: Route }) {
       </div>
     </div>, pip.win.document.body);
 
+  if (minimized) return null; // in the header's managers menu until restored; the conversation stays bound to Central
+
+  // The bubble and status pill hang off the face (absolute), so the face never moves when they come and go; past the arc while it is open.
+  const offset = open ? (touch ? TOUCH_BUTTON_PX : BUTTON_PX) + 2 * GAP_PX : GAP_PX;
   return (
-    <div ref={button} {...{ [COMPANION_ATTR]: "" }} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom }}
-      className={`fixed ${Z.sticky} flex ${below ? "flex-col-reverse" : "flex-col"} items-end gap-2`}>
-      {open ? <Panel conv={conv} chatHref={chatHref} pip={pip} onClose={() => setOpen(false)} />
-        : (said || live) && <SpeechBubble cur={said} live={live} />}
+    <div ref={button} {...{ [COMPANION_ATTR]: "" }} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom, width: size, height: size }}
+      className={`fixed ${Z.sticky}`}>
+      <div style={below ? { top: size + offset } : { bottom: size + offset }} className={`absolute right-0 flex w-max ${below ? "flex-col" : "flex-col-reverse"} items-end gap-2`}>
+        <StatusPill note={conv.note} />
+        {!open && (said || live) && <SpeechBubble cur={said} live={live} />}
+      </div>
       <Avatar conv={conv} size={size} label={label} open={open} onPress={press} onPointerDown={begin} />
+      <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
       <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY[moodOf(conv.state)]}</span>
     </div>
   );
