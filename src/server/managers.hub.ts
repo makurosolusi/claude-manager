@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/host.client.ts";
+import { GLOBAL_FEED } from "../host/host.dispatch.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
@@ -150,5 +151,48 @@ export function createFeeds(opts: FeedOptions = {}) {
     if (feed && feed.clients.size === 0) drop(id);
   }
 
-  return { send, join, leave, stop: () => [...feeds.keys()].forEach(drop) };
+  // One host-wide subscription while an owner tab is hello'd, so a clip reaches a tab on any page, not only one watching a manager.
+  const watchers = new Set<Ws>();
+  let global: { stop: (() => void) | null; retry: ReturnType<typeof setTimeout> | null; delay: number } | null = null;
+
+  function connectGlobal(g: NonNullable<typeof global>) {
+    const lost = () => {
+      if (global !== g || g.retry) return;
+      g.stop?.();
+      g.stop = null;
+      g.retry = setTimeout(() => { g.retry = null; if (global === g) connectGlobal(g); }, g.delay * (1 + Math.random() * RESUBSCRIBE_JITTER));
+      g.delay = Math.min(g.delay * 2, o.maxMs);
+    };
+    g.stop = o.subscribe(GLOBAL_FEED, (event) => {
+      g.delay = o.minMs;
+      if (event.type === "voice") announce(event);
+    }, { onError: (err) => (err instanceof HostCallError ? console.warn(`dashboard: host-wide events: ${err.message}`) : lost()), onClose: lost });
+  }
+
+  function watchVoice(ws: Ws) {
+    watchers.add(ws);
+    if (!global) connectGlobal((global = { stop: null, retry: null, delay: o.minMs }));
+  }
+
+  function unwatchVoice(ws: Ws) {
+    if (!watchers.delete(ws) || watchers.size > 0 || !global) return;
+    if (global.retry) clearTimeout(global.retry);
+    global.stop?.();
+    global = null;
+  }
+
+  return {
+    send,
+    join,
+    leave,
+    watchVoice,
+    unwatchVoice,
+    stop() {
+      [...feeds.keys()].forEach(drop);
+      watchers.clear();
+      if (global?.retry) clearTimeout(global.retry);
+      global?.stop?.();
+      global = null;
+    },
+  };
 }

@@ -107,6 +107,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (frame?.type !== "hello" || !tokenOk(frame.token, session.token)) return ws.close(WS_CLOSE.badHello, "invalid hello");
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
+        if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
         return send(ws, { type: "ready", you: ws.data.keyboard });
       }
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
@@ -124,6 +125,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     close(ws) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
+      feeds.unwatchVoice(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
       terms.leaveAll(ws);
       shellFrames.leaveAll(ws);
