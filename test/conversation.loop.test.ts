@@ -4,6 +4,9 @@ import { CONV, CONV_SAY, type ConvState } from "../src/web/lib/conversation.vad.
 import { MIC_SAY } from "../src/web/lib/mic.record.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { SEQ_WAIT_MS } from "../src/web/lib/voice.queue.ts";
+import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
+import { resetLiveOptions } from "../src/web/lib/live.options.ts";
+import { CUE } from "../src/web/lib/conversation.cue.ts";
 
 // The conversation loop's state machine against fake browser parts: a hand-driven clock and timers, a fake mic (getUserMedia,
 // MediaRecorder, an analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so,
@@ -46,8 +49,10 @@ let level = QUIET;
 class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } }
 class Stream { tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
 let streams: Stream[] = [];
+let recs: Rec[] = [];
 class Rec {
   static isTypeSupported = () => true;
+  constructor() { recs.push(this); }
   state = "inactive";
   mimeType = "audio/webm";
   ondataavailable: ((e: { data: Blob }) => void) | null = null;
@@ -92,6 +97,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
   fetched.push(url);
   if (url === "/api/session") return json({ token: "tok" });
   if (url === "/api/speech") return json({ listenReady: true });
+  if (url === "/api/config") return json({ settings: [] }); // live preview on (the default)
   if (url === "/api/voice/replies") {
     if (init?.method === "PUT") { puts.push(JSON.parse(String(init.body))); return json({ state: null }); }
     return repliesFail ? json({ error: "down" }, 500) : json({ state: { web: {}, telegram: null, ready: true, why: null } });
@@ -105,7 +111,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
 
 beforeEach(() => {
-  now = 1_000_000; timers = []; level = QUIET; streams = []; sources = []; contexts = []; puts = []; fetched = [];
+  now = 1_000_000; timers = []; level = QUIET; streams = []; recs = []; sources = []; contexts = []; puts = []; fetched = [];
   transcript = "hello there"; transcribeGate = null; repliesFail = false; resumeHangs = false;
   Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
     setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
@@ -366,5 +372,62 @@ describe("conversation loop", () => {
     h.c.stop(CONV_SAY.stopped);
     await advance(0);
     expect(puts).toEqual([{ scope: "web", managerId: M, on: false }]);
+  });
+
+  test("no browser recognition: server previews only while the owner speaks, and the final text replaces them (T-811)", async () => {
+    resetLiveOptions();
+    const live: string[] = [];
+    const sent: string[] = [];
+    const c = createConversation({ managerId: M, send: async (t) => { sent.push(t); return true; }, working: () => false, onState: () => {}, onNote: () => {}, onLive: (t) => live.push(t) });
+    const transcribed = () => fetched.filter((u) => u === "/api/speech/transcribe").length;
+    const chunk = async () => { recs.at(-1)!.ondataavailable?.({ data: new Blob(["v"]) }); await advance(1000); };
+    c.start();
+    await advance(0);
+    for (let i = 0; i < 5; i++) await chunk();
+    expect(transcribed()).toBe(0); // the quiet before speech is never sent
+    transcript = "hel";
+    level = LOUD;
+    await advance(CONV.SPEECH_START_MS + LIVE_FALLBACK.firstMs - 200);
+    expect(transcribed()).toBe(0);
+    await chunk();
+    expect(transcribed()).toBe(1);
+    expect(live.at(-1)).toBe("hel");
+    for (let i = 0; i < 3; i++) await chunk();
+    expect(transcribed()).toBe(2); // then one every everyMs
+    transcript = "hello there";
+    level = QUIET;
+    await advance(CONV.END_SILENCE_MS + 200);
+    expect(sent).toEqual(["hello there"]);
+    expect(live.at(-1)).toBe("");
+    const after = transcribed();
+    await advance(10_000);
+    expect(transcribed()).toBe(after); // the turn is over: no more previews
+    c.stop(null);
+  });
+
+  test("a turn tone plays on the conversation's context before the mic opens, at the start and after a reply", async () => {
+    const tones: number[] = [];
+    const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
+    Object.assign(Ctx.prototype, { currentTime: 0, createGain: () => ({ gain: param, connect() {} }),
+      createOscillator: () => ({ frequency: { ...param }, connect() {}, start: () => tones.push(now), stop() {} }) });
+    try {
+      const h = setup();
+      h.c.start();
+      await advance(0);
+      expect([h.state(), tones.length, streams.length]).toEqual(["listening", 1, 0]); // the tone first, the mic still closed
+      await advance(CUE.waitMs);
+      expect(streams).toHaveLength(1);
+      await speak();
+      deliver(clip("c1", M));
+      await advance(0);
+      sources[0]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      expect([tones.length, streams.length]).toEqual([2, 1]);
+      await advance(CUE.waitMs);
+      expect(streams).toHaveLength(2);
+      h.c.stop(null);
+    } finally {
+      for (const k of ["currentTime", "createGain", "createOscillator"]) delete (Ctx.prototype as unknown as Record<string, unknown>)[k];
+    }
   });
 });

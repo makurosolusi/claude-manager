@@ -132,5 +132,5 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
     summary: `${SPEECH_PROVIDERS[id].name}'s speaking voice (auto = one in the spoken language)`, get: (c) => choiceOf(c, "speak").voices[id] ?? AUTO,
   })),
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
-  { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; the final text still comes from your listening provider)", applies: "now", get: livePreview },
+  { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; where that is missing or fails, a short preview from your listening provider every few seconds while you speak; the final text still comes from your listening provider)", applies: "now", get: livePreview },
 ];
