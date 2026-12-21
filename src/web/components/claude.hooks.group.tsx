@@ -4,6 +4,7 @@ import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { UI_ICON } from "@/lib/icon.map.ts";
 import { basenameArgs, humanize } from "@/lib/claude.text.ts";
 import { matchesQuery } from "@/lib/claude.params.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -138,11 +139,18 @@ export function hookItem(h: HookRow, o: { readOnly: boolean; busy: boolean; onAs
   };
 }
 
+/** A group named after a program ("From jcode") gets one line saying what that means; plugin and own groups need none. */
+export function ownerNote(owner: string): string | null {
+  const app = owner.match(/^From (?!the )(.+)$/)?.[1];
+  return app ? `Added by ${app}, a program on this computer; you didn't add it here.` : null;
+}
+
 /** One owner heading, its one-line summary, and the moments it runs at. */
 export function HookGroup({ owner, hooks, ...o }: { owner: string; hooks: HookRow[]; readOnly: boolean; busy: boolean; onAskRemove: (h: HookRow) => void }) {
   return (
     <section className="flex min-w-0 flex-col gap-1">
       <h3 className="text-sm font-medium break-words">{owner} <span className="font-normal text-muted-foreground">({hooks.length})</span></h3>
+      {ownerNote(owner) && <p className="text-xs text-muted-foreground">{ownerNote(owner)}</p>}
       <p className="text-xs text-muted-foreground">{groupNote(hooks)}</p>
       <ClaudeList heading="h4" label={`${owner} hooks`} items={hooks.map((h) => hookItem(h, o))} />
     </section>
@@ -156,8 +164,10 @@ export function ManagedHooks({ hooks }: { hooks: HookRow[] }) {
     return same.length > 1 ? { ...item, name: `${item.name} (${same.length})` } : item;
   });
   return (
-    <details className="min-w-0 rounded-md border p-3">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-0">{MANAGED_TITLE} ({hooks.length})</summary>
+    <details className="group min-w-0 rounded-md border p-3">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium md:min-h-0">
+        <UI_ICON.collapsed aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />{MANAGED_TITLE} ({hooks.length})
+      </summary>
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-xs text-muted-foreground">{MANAGED_NOTE}</p>
         <a href={settingsHref("protection")} className="w-fit rounded-sm text-sm underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3">Change in Protection settings</a>

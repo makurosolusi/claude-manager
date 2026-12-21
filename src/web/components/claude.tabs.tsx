@@ -8,7 +8,7 @@ export const USER_SCOPE = "User (all projects)";
 /** Tab links for the Claude page; the project stays in the URL while the tab changes and the search with it. */
 export function ClaudeTabs({ tab, project, q }: { tab: ClaudeTab; project: string | undefined; q?: string }) {
   return (
-    <nav aria-label="Claude sections" className="-mx-4 flex overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
+    <nav aria-label="Claude sections" className="flex flex-wrap border-b sm:flex-nowrap sm:overflow-x-auto">
       {CLAUDE_TABS.map((t) => (
         <a
           key={t.id} href={claudeHref(t.id, project, q)} aria-current={t.id === tab ? "page" : undefined}

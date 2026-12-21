@@ -9,7 +9,7 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
-import { catalogEntry, defaultHint, groupSettings, optionLabel, settingLabel, unsetText } from "@/lib/claude.settings.catalog.ts";
+import { catalogEntry, COMMON_KEYS, defaultHint, DEPRECATED, groupSettings, optionLabel, settingLabel, unsetText } from "@/lib/claude.settings.catalog.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { hookCount } from "@/components/claude.hooks.group.tsx";
 /** Env values never reach the browser; the row says so instead of showing a placeholder. */
@@ -47,6 +47,9 @@ export function hooksIn(value: unknown): number {
   }, 0);
 }
 
+/** Title of the closed fold that holds every unset, non-common row. */
+export const moreSettingsTitle = (n: number): string => `More settings (${n})`;
+
 /** Whether the owner can change this row on this page; every other row leaves the main view. */
 export const changeable = (k: EffectiveKey): boolean => k.editable !== null && k.lockedBy === null;
 
@@ -60,7 +63,7 @@ export function splitGroup(items: EffectiveKey[]) {
 /** "3 more set by claude-manager (status line)": how many rows are folded, who sets them and what they are about. */
 export function foldLine(locked: EffectiveKey[], more: boolean): string {
   const by = new Set(locked.map((k) => k.lockedBy ?? "elsewhere"));
-  const who = by.size === 1 && by.has("managed") ? "set by managed settings" : by.size === 1 && by.has("claude-manager") ? "set by claude-manager" : "changed outside this page";
+  const who = by.size === 1 && by.has("managed") ? "set by managed settings" : by.size === 1 && by.has("claude-manager") ? "set by claude-manager" : "can't be changed here";
   const topics = [...new Set(locked.map((k) => lowerFirst(settingLabel(k.key.startsWith(ENV_PREFIX) ? k.key : k.key.split(".")[0]!))))];
   const list = topics.slice(0, FOLD_TOPICS).join(", ") + (topics.length > FOLD_TOPICS ? ", …" : "");
   return `${locked.length}${more ? " more" : ""} ${who} (${list})`;
@@ -71,7 +74,9 @@ export function foldLine(locked: EffectiveKey[], more: boolean): string {
  * value on hover), or a ValueView (one line; long values open in Show).
  */
 function SettingValue({ k }: { k: EffectiveKey }) {
-  if (k.source === null) return <span className="text-xs text-muted-foreground">{unsetText(k.key, specFor(k.key))}</span>;
+  const spec = specFor(k.key);
+  // A switch with no documented default reads Off while unset, so the text must not claim otherwise.
+  if (k.source === null) return <span className="text-xs text-muted-foreground">{spec?.type === "boolean" && spec.default === null ? "Not turned on" : unsetText(k.key, spec)}</span>;
   if (k.key.startsWith(ENV_PREFIX)) return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />{VALUE_HIDDEN}</span>;
   const label = optionLabel(k.key, k.value);
   if (label) return <span title={String(k.value)} className="text-xs">{label}</span>;
@@ -93,15 +98,17 @@ function Overrides({ k }: { k: EffectiveKey }) {
 function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boolean, onSave: SaveFn, onChanged?: () => void): ClaudeListItem {
   const entry = catalogEntry(k.key);
   const spec = specFor(k.key);
-  const hint = spec && k.source !== null ? defaultHint(k.key, spec, k.value) : null;
+  // The default shows beside a set switch only; next to a set choice ("Dark") it would read as a second value.
+  const hint = spec?.type === "boolean" && k.source !== null ? defaultHint(k.key, spec, k.value) : null;
   const env = k.key.startsWith(ENV_PREFIX);
   const name = settingLabel(k.key);
+  const deprecated = DEPRECATED[k.key];
   let actions: ReactNode = null;
   if (!readOnly && k.editable) {
     const hasProject = view.project !== null;
     actions = (
       <>
-        {k.editable.type === "bool"
+        {deprecated ? null : k.editable.type === "bool"
           ? <InlineSwitch k={k} hasProject={hasProject} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />
           : <SettingEdit k={k} kind={k.editable} hasProject={hasProject} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />}
         {!env && <ResetDefault k={k} busy={busy} onReset={(s) => onSave(k.key, null, s)} />}
@@ -113,7 +120,7 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
   }
   return {
     id: k.key, name,
-    meta: <span className="flex min-w-0 flex-wrap items-center gap-x-2"><SettingValue k={k} />{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</span>,
+    meta: <span className="flex min-w-0 flex-wrap items-center gap-x-2">{deprecated ? <span className="text-xs text-muted-foreground">{deprecated}</span> : <SettingValue k={k} />}{hint && !deprecated && <span className="text-xs text-muted-foreground">{hint}</span>}</span>,
     description: entry?.exact ? entry.description : null,
     status: <>{k.source !== null && <SourceBadge scope={k.source} />}<Overrides k={k} /></>,
     actions,
@@ -152,15 +159,23 @@ function LockedFold({ locked, more, readOnly }: { locked: EffectiveKey[]; more: 
  * listed; the rest fold into one line per group, and keys another tab manages become a link there. Any pending write
  * disables every control: a second write would carry the etag the first one just changed (412). `envAdd` renders inside Environment.
  */
-export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChanged }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode; onChanged?: () => void }) {
-  if (!view.effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
+export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChanged, searching = false }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode; onChanged?: () => void; searching?: boolean }) {
+  // A replaced key nobody set has nothing to show; a set one stays as a note.
+  const effective = view.effective.filter((k) => !(k.key in DEPRECATED && k.source === null));
+  if (!effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
   const busy = pending !== null;
+  const groups = groupSettings(effective).map(({ group, items }) => {
+    const split = splitGroup(items);
+    // Unset rows keep the main view only when they are one of the few an owner reaches for; the rest fold together.
+    const quiet = split.shown.filter((k) => k.source === null && !COMMON_KEYS.includes(k.key));
+    return { group, items, ...split, shown: split.shown.filter((k) => !quiet.includes(k)), locked: split.locked.filter((k) => k.source !== null), quiet };
+  });
+  const quiet = groups.flatMap((g) => g.quiet);
   return (
     <div className="flex flex-col gap-3">
-      {groupSettings(view.effective).map(({ group, items }) => {
+      {groups.map(({ group, shown, locked, elsewhere }) => {
         const add = group === "Environment" ? envAdd : null;
-        const { shown, locked, elsewhere } = splitGroup(items);
-        if (!items.length && !add) return null;
+        if (!shown.length && !locked.length && !elsewhere.length && !add) return null;
         return (
           <details key={group} open className="group rounded-md border">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
@@ -179,6 +194,17 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
           </details>
         );
       })}
+      {quiet.length > 0 && (
+        <details key={searching ? "found" : "idle"} open={searching} className="group rounded-md border">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
+            <UI_ICON.collapsed aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+            <h3 className="text-sm font-semibold">{moreSettingsTitle(quiet.length)}</h3>
+          </summary>
+          <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
+            <ClaudeList label="More settings" heading="h4" items={quiet.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
