@@ -22,7 +22,9 @@ describe("conversation loop", () => {
     expect(fx.streams).toHaveLength(1);
     await speak();
     expect(h.states).toContain("hearing");
-    expect(h.states).toContain("sending");
+    // Writing the clip down is its own state, before the words are sent (T-877).
+    expect(h.states.indexOf("transcribing")).toBeGreaterThan(h.states.indexOf("hearing"));
+    expect(h.states.indexOf("sending")).toBeGreaterThan(h.states.indexOf("transcribing"));
     expect(h.sent).toEqual(["hello there"]);
     expect(h.state()).toBe("adding");
     expect(fx.streams[0]!.tracks[0]!.stopped).toBe(true); // the sent turn's mic is closed; a new one listens for more
@@ -104,7 +106,7 @@ describe("conversation loop", () => {
   const drive: Record<string, () => Promise<void>> = {
     listening: async () => {},
     hearing: async () => { fx.level = LOUD; await advance(500); },
-    sending: async () => { fx.transcribeGate = new Promise(() => {}); await speak(); },
+    transcribing: async () => { fx.transcribeGate = new Promise(() => {}); await speak(); },
     adding: async () => { await speak(); },
     // part of the reply played and the manager still works: the mic stays closed until its turn ends
     thinking: async () => { await speak(); deliver({ ...clip("c0", M), turn: "t1", seq: 0 }); await advance(0); fx.sources[0]!.onended!(); await advance(CONV.POST_PLAY_MS); },
@@ -159,6 +161,25 @@ describe("conversation loop", () => {
     expect(h.state()).toBe("listening");
   });
 
+  test("a slow speech service says so and listens again, however often; other failures still end after two (T-877)", async () => {
+    const h = setup();
+    h.c.start();
+    await advance(0);
+    fx.transcribeFail = { error: CONV_SAY.slow, code: "failed" };
+    for (let i = 0; i < 3; i++) {
+      await speak();
+      expect(h.state()).toBe("listening");
+      expect(h.notes.at(-1)).toBe(CONV_SAY.slow);
+    }
+    expect(h.sent).toEqual([]);
+    fx.transcribeFail = { error: "Listening failed.", code: "failed" };
+    await speak();
+    expect(h.state()).toBe("listening");
+    await speak();
+    expect(h.state()).toBe("off");
+    expect(h.notes.at(-1)).toBe(CONV_SAY.errors);
+  });
+
   test("a stale session: stop and start during transcription, the old words are not sent", async () => {
     const h = setup();
     h.c.start();
@@ -166,7 +187,7 @@ describe("conversation loop", () => {
     let open!: () => void;
     fx.transcribeGate = new Promise((r) => { open = r; });
     await speak();
-    expect(h.state()).toBe("sending");
+    expect(h.state()).toBe("transcribing");
     h.c.stop(CONV_SAY.stopped);
     fx.transcribeGate = null;
     h.c.start();

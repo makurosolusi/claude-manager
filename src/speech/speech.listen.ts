@@ -1,6 +1,6 @@
 import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, type SpeechHealth } from "./speech.health.ts";
-import { readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
+import { listenTimeoutMs, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
 import { priceUsd } from "./speech.pick.ts";
 import type { Heard, HeardFail, ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
@@ -25,6 +25,7 @@ export interface ListenDeps {
   /** API base per provider instead of the catalog's (tests: a local fake server). */
   base?: Partial<Record<SpeechProviderId, string>>;
   fetch?: typeof fetch;
+  /** Per request; absent = listenTimeoutMs of the clip's length (a short spoken turn gives up sooner than a long voice note). */
   timeoutMs?: number;
   now?: () => number;
   log?: (line: string) => void;
@@ -54,6 +55,8 @@ export const SAY = {
   type: "This kind of audio can't be read; send ogg, webm, m4a, mp3 or wav.",
   big: `Audio up to ${AUDIO_MAX_BYTES / 1024 / 1024} MB and ${AUDIO_MAX_SECONDS / 60} minutes is read; send it in parts or type it.`,
   silence: "Didn't catch any words.",
+  /** Every provider tried timed out (the conversation's CONV_SAY.slow says the same, T-877). */
+  slow: "Couldn't hear you: speech service slow (timeout).",
 } as const;
 
 const clock = (ms: number) => {
@@ -79,7 +82,7 @@ const FAIL_WHY: Readonly<Record<SpeechFail, string>> = {
   input: "The audio could not be read; try again or type it.",
   server: "Listening is not answering right now; try again or type it.",
   network: "Listening is not answering right now; try again or type it.",
-  timeout: "Listening is not answering right now; try again or type it.",
+  timeout: SAY.slow,
 };
 
 interface Answer { text: string; duration: number | null; usageSeconds: number | null; cost: number | null }
@@ -130,7 +133,8 @@ async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint
 
 /** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. The
  *  transcript is cleaned (speech.clean.ts); the clip's length bounds its speech, so a lone "terima kasih" in a short clip is dropped. */
-export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, d: ListenDeps): Promise<Heard | HeardFail> {
+export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, deps: ListenDeps): Promise<Heard | HeardFail> {
+  const d: ListenDeps = { ...deps, timeoutMs: deps.timeoutMs ?? listenTimeoutMs(hint.seconds) };
   const now = d.now ?? Date.now;
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };

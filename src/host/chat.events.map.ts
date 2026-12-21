@@ -32,11 +32,14 @@ export const toolUsesOf = (content: Json[]): ToolUse[] =>
 /**
  * Context fill of the last request: (input + cache read + cache write) ÷ the window, in percent. The window is
  * `modelUsage[*].contextWindow` (present on every 2.1.332 result, PLAN/13 F11), else estimated from the model id.
+ * The request is the result's last `iterations` entry, else `lastCall` (the usage of the turn's last main-thread
+ * `assistant` line), else `result.usage`: the CLI sums `result.usage` over every API call of a turn, so a multi-call
+ * turn would read far above the real fill (T-877).
  * An all-zero usage (the `/compact` result) counts as `fallbackUsed` when given, else as no usage. Null without usage.
  */
-export function contextPctOf(result: Json, model = "", fallbackUsed?: number): number | null {
+export function contextPctOf(result: Json, model = "", fallbackUsed?: number, lastCall?: Json): number | null {
   const iters = result.usage?.iterations;
-  const u = Array.isArray(iters) && iters.length ? iters[iters.length - 1] : result.usage;
+  const u = Array.isArray(iters) && iters.length ? iters[iters.length - 1] : lastCall ?? result.usage;
   if (!u || typeof u !== "object") return null;
   const used = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) || fallbackUsed || 0;
   if (!used && result.local_command) return null; // a local command made no request: 0 would be wrong
@@ -44,6 +47,13 @@ export function contextPctOf(result: Json, model = "", fallbackUsed?: number): n
   const window = windows[0] ?? contextWindow(model || Object.keys(result.modelUsage ?? {})[0] || "", used);
   return Math.min(100, Math.round((used / window) * 1000) / 10);
 }
+
+/** The usage of a main-thread `assistant` line (its API call); undefined when it has no input count (a `<synthetic>` line's zeros). */
+export const callUsageOf = (j: Json): Json | undefined => {
+  const u = j.message?.usage;
+  if (!u || typeof u !== "object" || Array.isArray(u)) return undefined;
+  return num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) > 0 ? u : undefined;
+};
 
 export function mapWorker(j: Json): UiEvent {
   const ev: Extract<UiEvent, { type: "worker" }> = { type: "worker", parentToolUseId: j.parent_tool_use_id, kind: str(j.type) };

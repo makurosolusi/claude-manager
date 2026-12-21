@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppConversation } from "@/lib/conversation.app.ts";
-import { balloonOf, createHold, errorLabel, type BalloonStatus } from "@/lib/companion.status.ts";
+import { balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 
 // The companion's comic balloon (T-890): a hand-drawn speech balloon beside the avatar that says what it is doing, in a couple of emoji and
-// icons and two or three words: listening, hearing you, sending, processing, the team at work, speaking, paused, a failure, then a short
+// icons and two or three words: listening, hearing you, writing down, sending, waking a suspended manager, processing, the team at work, speaking, paused, a failure, then a short
 // "Done". It sits on the side toward the page centre and, when that would cover the composer stack, above or below the avatar instead.
 // It never shows the subtitle text (the speech bubble and the SubtitleBar own that) and hides while the radial menu is open. A hidden
 // aria-live line says the same for screen readers. Under prefers-reduced-motion nothing moves.
@@ -86,8 +87,8 @@ export function CompanionBalloon({ size, toward, open }: { size: number; toward:
   const conv = useAppConversation();
   const rows = useManagerRows();
   const id = conv.activeId ?? conv.boundId ?? conv.centralId;
-  const workers = rows?.find((r) => r.id === id)?.workers ?? 0;
-  const live = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers });
+  const row = rows?.find((r) => r.id === id);
+  const live = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null });
   const on = conv.state !== "off";
   const [held, setHeld] = useState<BalloonStatus | null>(null);
   const [view, setView] = useState<{ s: BalloonStatus; leaving: boolean } | null>(null);

@@ -5,6 +5,13 @@ import type { SpeechFail } from "./speech.types.ts";
 // are not followed; the HTTP status picks the failure class (speech.health.ts).
 
 export const SPEECH_TIMEOUT_MS = 60_000;
+/** A listening request for a short clip (a spoken turn) gives up after this, so a slow provider costs seconds, not a minute (T-877). */
+export const LISTEN_TIMEOUT_MIN_MS = 15_000;
+/** Extra wait per second of audio: a long voice note or upload still gets up to SPEECH_TIMEOUT_MS. */
+export const LISTEN_MS_PER_AUDIO_S = 500;
+/** How long one listening request may take for a clip of `seconds` (unknown length: the full SPEECH_TIMEOUT_MS). */
+export const listenTimeoutMs = (seconds?: number): number =>
+  seconds === undefined || !Number.isFinite(seconds) ? SPEECH_TIMEOUT_MS : Math.min(SPEECH_TIMEOUT_MS, LISTEN_TIMEOUT_MIN_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S);
 /** A key with this value means "no key needed": no Authorization header is sent. */
 export const NO_KEY = "none";
 /** True when `key` goes in an Authorization header (not empty, not NO_KEY). */

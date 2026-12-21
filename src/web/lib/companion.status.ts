@@ -1,10 +1,10 @@
-import { AlertTriangle, AudioLines, CircleCheck, Cpu, FileSearch, Mic, MicOff, Send, Users, Volume2, type LucideIcon } from "lucide-react";
+import { AlertTriangle, AudioLines, CircleCheck, Cpu, FileSearch, Mic, MicOff, PenLine, Power, Send, Users, Volume2, type LucideIcon } from "lucide-react";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 
 // What the companion's comic balloon says (T-890): one status, a pair of emoji and icons, and a 2 to 3 word label. Pure: every input is state
 // the app already holds (the conversation, the manager's row and, when a caller has it, the tool the manager runs).
 
-export type BalloonKind = "listening" | "hearing" | "sending" | "searching" | "thinking" | "team" | "speaking" | "paused" | "error" | "done";
+export type BalloonKind = "listening" | "hearing" | "transcribing" | "sending" | "waking" | "searching" | "thinking" | "team" | "speaking" | "paused" | "error" | "done";
 /** Animated extra the balloon draws after the label: sound dots, "…" or pulsing bars. */
 export type BalloonAnim = "dots" | "ellipsis" | "bars" | null;
 
@@ -13,7 +13,10 @@ export interface BalloonStatus { kind: BalloonKind; emoji: string[]; icons: Luci
 export const BALLOON: Record<BalloonKind, BalloonStatus> = {
   listening: { kind: "listening", emoji: ["👂"], icons: [Mic], label: "Listening", anim: "dots" },
   hearing: { kind: "hearing", emoji: ["🗣️"], icons: [AudioLines], label: "Hearing you", anim: "dots" },
+  transcribing: { kind: "transcribing", emoji: ["✍️"], icons: [PenLine], label: "Writing down", anim: "ellipsis" },
   sending: { kind: "sending", emoji: ["📤"], icons: [Send], label: "Sending", anim: "ellipsis" },
+  /** The label names the manager: wakingOf. */
+  waking: { kind: "waking", emoji: ["☕"], icons: [Power], label: "Waking", anim: "ellipsis" },
   searching: { kind: "searching", emoji: ["🔍"], icons: [FileSearch], label: "Searching data", anim: "ellipsis" },
   thinking: { kind: "thinking", emoji: ["🧠"], icons: [Cpu], label: "Processing", anim: "ellipsis" },
   team: { kind: "team", emoji: ["🤝"], icons: [Users], label: "Team at work", anim: "ellipsis" },
@@ -48,7 +51,14 @@ export interface BalloonInput {
   workers: number;
   /** The manager's live tool, when the caller knows it. */
   tool?: string | null;
+  /** The talked-to manager's name while its row is suspended or starting (wakingOf): a sent turn is waking it. */
+  waking?: string | null;
 }
+
+/** Row statuses of a manager that has no live session yet: a turn sent now wakes it first. */
+const ASLEEP: ReadonlySet<string> = new Set(["suspended", "starting"]);
+/** The manager's name when its row says it is asleep or still starting, else null. */
+export const wakingOf = (status: string | undefined, name: string): string | null => (status && ASLEEP.has(status) ? name : null);
 
 /** The failure label of a conversation note, or null when the note is no failure. */
 export const errorLabel = (note: { text: string } | null): string | null => (note ? ERROR_LABEL.get(note.text) ?? (note.text.startsWith(CONV_SAY.notSent) ? ERROR_LABEL.get(CONV_SAY.notSent)! : null) : null); // a notSent note may carry its reason after the sentence
@@ -61,6 +71,9 @@ export function balloonOf(i: BalloonInput): BalloonStatus | null {
   }
   if (i.state === "paused") return BALLOON.paused;
   if (i.state === "speaking") return BALLOON.speaking;
+  if (i.state === "transcribing") return BALLOON.transcribing;
+  // Sent to a manager with no live session: it is being woken until its row turns working (its first reply event).
+  if (i.waking && (i.state === "sending" || i.state === "thinking" || i.state === "adding")) return { ...BALLOON.waking, label: `Waking ${i.waking}` };
   if (i.state === "sending" || i.pause !== null) return BALLOON.sending;
   if (i.state === "thinking" || i.state === "starting") {
     if (i.tool && SEARCH_TOOLS.has(i.tool)) return BALLOON.searching;

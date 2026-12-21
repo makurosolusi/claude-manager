@@ -91,6 +91,11 @@ describe("contextPctOf", () => {
     expect(contextPctOf({ usage: { input_tokens: 100_000 }, modelUsage: { "claude-haiku-5-5": {} } })).toBe(Math.round((100_000 / estimated) * 1000) / 10);
     expect(contextPctOf({})).toBeNull();
   });
+  test("the last call's usage beats the summed result usage, so a long turn under the 80% checkpoint stays under it (T-877)", () => {
+    const summed = { usage: { input_tokens: 10, cache_read_input_tokens: 1_200_000, cache_creation_input_tokens: 85_000 }, modelUsage: window(1_000_000) };
+    expect(contextPctOf(summed)).toBe(100);
+    expect(contextPctOf(summed, "", undefined, { input_tokens: 5, cache_read_input_tokens: 250_000, cache_creation_input_tokens: 9_995 })).toBe(26);
+  });
 });
 
 describe("host end to end (fake claude)", () => {
