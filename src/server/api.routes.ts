@@ -31,6 +31,7 @@ import { marketPublishModule } from "./market.publish.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { nodesModule } from "./nodes.api.ts";
+import { centralModule } from "./central.api.ts";
 import { peersModule } from "./peers.api.ts";
 import { remotesModule } from "./remotes.api.ts";
 import { remotesForwardsModule } from "./remotes.forwards.api.ts";
@@ -133,6 +134,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
+  centralModule, // /api/central (exact path, POST only)
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
