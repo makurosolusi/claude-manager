@@ -1,0 +1,1 @@
+Your manager can now open pages, point at things and click for you on your open dashboard, with its own cursor and an Undo and Stop toast (Esc cancels); it never clicks owner-only or risky controls, and you can turn it off in [Open Settings](#/settings/general).
