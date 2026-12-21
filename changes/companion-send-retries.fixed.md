@@ -1,0 +1,1 @@
+The floating companion now asks again for up to 30 seconds when Central is restarting, keeps your words in the Central chat box if it still fails, says why, and only stops after two failed sends in a row.

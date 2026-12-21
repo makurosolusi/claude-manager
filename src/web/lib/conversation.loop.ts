@@ -35,8 +35,8 @@ export { repliesOffNote } from "@/lib/conversation.start.ts";
 
 export interface ConvDeps {
   managerId: string;
-  /** Sends the owner's words as a dictated message; false when it was not accepted. */
-  send: (text: string) => void | Promise<boolean>;
+  /** Sends the owner's words as a dictated message; false (or `{ failed: reason }`, the reason in plain words) when it was not accepted. */
+  send: (text: string) => void | Promise<boolean | { failed: string }>;
   /** The manager's turn is running. */
   working: () => boolean;
   onState: (s: ConvState) => void;
@@ -46,6 +46,9 @@ export interface ConvDeps {
   /** Seconds left before a pause sends the turn (3, 2, 1), null when no pause is counting down. */
   onPause?: (left: number | null) => void;
 }
+
+/** The note after one failed send: the turn went back to listening; the reason follows. */
+export const SEND_FAILED = "Not sent, your words are kept in the chat box.";
 
 /** Clip words remembered for the echo check. */
 const SAID_MAX = 16;
@@ -80,7 +83,7 @@ export function createConversation(d: ConvDeps) {
   let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
   const queue = new ClipQueue(); // this manager's reply clips in turn order (voice.queue.ts)
   let ahead: { id: string; audio: Promise<AudioBuffer | null> } | null = null; // the next clip, fetched and decoded while one plays
-  let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0;
+  let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0, sendFails = 0;
   let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
   let replyDue = false; // the owner's words were sent and the manager's turn on them runs: listening then adds to them, without a tone
   let left: number | null = null; // the pause countdown on screen
@@ -183,7 +186,15 @@ export function createConversation(d: ConvDeps) {
     const message = interrupted ? `${text}\n\n${INTERRUPT_MARK}` : text;
     const ok = await Promise.resolve(d.send(message)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
     if (stale(g)) return;
-    if (ok === false) return end(CONV_SAY.notSent);
+    if (ok === false || (typeof ok === "object" && ok !== null)) {
+      // One failed send does not end the talk (the sender keeps the words): listen on with the reason; a second in a row ends it.
+      const why = typeof ok === "object" ? ok.failed : "";
+      if (++sendFails >= 2) return end(why ? `${CONV_SAY.notSent} ${why}` : CONV_SAY.notSent);
+      d.onNote(why ? `${SEND_FAILED} ${why}` : SEND_FAILED, null);
+      interrupted = false;
+      return listen();
+    }
+    sendFails = 0;
     interrupted = false;
     queue.settle(d.managerId); // the reply heard before is done with: only a new turn's end counts now
     think(false, true); // listens on for more (no tone: the turn has not changed), or plays a reply that came meanwhile
@@ -431,6 +442,7 @@ export function createConversation(d: ConvDeps) {
     const g = ++gen;
     startedAt = Date.now();
     errors = 0;
+    sendFails = 0;
     paused.clear();
     floor = null;
     d.onNote(null, null);

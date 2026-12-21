@@ -51,7 +51,7 @@ export interface BalloonInput {
 }
 
 /** The failure label of a conversation note, or null when the note is no failure. */
-export const errorLabel = (note: { text: string } | null): string | null => (note ? ERROR_LABEL.get(note.text) ?? null : null);
+export const errorLabel = (note: { text: string } | null): string | null => (note ? ERROR_LABEL.get(note.text) ?? (note.text.startsWith(CONV_SAY.notSent) ? ERROR_LABEL.get(CONV_SAY.notSent)! : null) : null); // a notSent note may carry its reason after the sentence
 
 /** The status for the conversation now, or null when nothing is going on (idle: the balloon hides). */
 export function balloonOf(i: BalloonInput): BalloonStatus | null {
