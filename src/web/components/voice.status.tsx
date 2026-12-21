@@ -3,6 +3,7 @@ import { CircleCheck, CircleX, Info, Mic, LoaderCircle, Play, type LucideIcon } 
 import { READ_ONLY_NOTE } from "@/components/settings.generic.tsx";
 import { KeyField } from "@/components/speech.providers.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { TalkoverTest } from "@/components/voice.talkover.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useMic } from "@/lib/mic.record.ts";
@@ -120,6 +121,7 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
       {disabled && <p className="border-t px-4 py-3 text-xs text-muted-foreground">{READ_ONLY_NOTE}</p>}
       <p className="border-t px-4 py-2 text-xs text-muted-foreground">{vadStatusLine()}</p>
       <CheckList lines={all} />
+      {view && keyed && <TalkoverTest disabled={disabled} />}
     </section>
   );
 }
