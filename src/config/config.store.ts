@@ -134,6 +134,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(saved.nodes !== undefined ? { nodes: saved.nodes } : {}), // raw; `nodesSettings` validates
     ...(typeof saved.feedbackUrl === "string" && saved.feedbackUrl ? { feedbackUrl: saved.feedbackUrl } : {}),
     ...(saved.telegram !== undefined ? { telegram: saved.telegram } : {}), // raw; `telegramSettings` validates
+    ...(saved.voice !== undefined ? { voice: saved.voice } : {}), // raw; `voiceSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
     ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
   };
