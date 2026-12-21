@@ -16,6 +16,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     played: 0,
     notes: [] as string[],
     clips: [] as string[],
+    clipOwners: [] as (string | undefined)[],
     voices: [{ id: "F1", gender: "female" }, "F2", "M1", { id: "X9", gender: "male", description: "deep" }] as unknown[],
   };
   const fetchFake = (async (url: string, init: RequestInit) => {
@@ -31,7 +32,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     lang: () => "id",
     quiet: () => true, // speech on request ignores quiet hours
     telegram: { sendable: () => r.sendable, sendVoice: async (_b, caption) => void r.notes.push(caption), ownerActiveAt: () => null },
-    toBrowser: (c) => void r.clips.push(c.text),
+    toBrowser: (c) => void (r.clips.push(c.text), r.clipOwners.push(c.managerId)),
     nameOf: () => "Mgr",
     isChat: () => true,
     notice: () => {},
@@ -53,6 +54,13 @@ function rig(settings: Partial<VoiceSettings> = {}) {
 }
 
 describe("speak", () => {
+  test("web: the browser clip carries the managerId, and none when it is not given", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    await h.x.speak("Kabar satu.", "web", { managerId: "m1" });
+    await h.x.speak("Kabar dua.", "web");
+    expect(h.clipOwners).toEqual(["m1", undefined]);
+  });
   test("web: a ready tab gets the clip, masked, even in quiet hours with the voice off, and outside the notices' hourly count", async () => {
     const h = rig();
     await h.host.handlers["voice.seen"]({ visible: true, audio: true });

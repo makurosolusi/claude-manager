@@ -246,7 +246,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     lang,
     onEvent(e) {
       if (e.type === "ev") running.note(e.managerId, e.ev as UiEvent);
-      const followed = "managerId" in e && e.managerId !== null && (d.follow?.active(e.managerId) ?? false);
+      const followed = "managerId" in e && e.managerId != null && (d.follow?.active(e.managerId) ?? false);
       if (!tracks.size && !followed) return;
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
         free.delete(e.managerId);

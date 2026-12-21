@@ -33,7 +33,7 @@ export type HostEvent =
   /** Broadcast to every subscriber: sleep mode was turned on, off or extended (`event` is the last line of sleep/events.jsonl). */
   | { type: "sleep"; event: SleepEvent }
   /** Broadcast to every subscriber: a spoken update is ready for a dashboard tab; the tab fetches the mp3 by `id` (`voice.clip`). One tab may get it once per manager it watches: dedupe by `id`. */
-  | { type: "voice"; id: string; text: string; at: number }
+  | { type: "voice"; id: string; text: string; at: number; managerId?: string }
   /** Broadcast to every subscriber: voice replies switched on or off for a conversation (`managerId` null = the Telegram chat). Dedupe by `id`. */
   | VoiceModeEvent
   /** Broadcast to every subscriber (`ui.show`): a manager offers to show the owner `path` (a dashboard hash route) and `focus` on it; the tab asks first. Dedupe by `id`. */

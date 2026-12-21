@@ -19,7 +19,7 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
     requests: [] as { input: string; auth: string | null }[],
     played: [] as { file: string; mode: number; exists: boolean }[],
     voiceNotes: [] as { size: number; caption: string }[],
-    browserClips: [] as { id: string; text: string; at: number }[],
+    browserClips: [] as { id: string; text: string; at: number; managerId?: string }[],
     status: 200,
     facts: { ...IDLE } as typeof IDLE,
     token: "tts-secret" as string | null,

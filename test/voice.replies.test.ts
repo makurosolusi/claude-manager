@@ -17,7 +17,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
     t: 1_000_000_000,
     quiet: false,
     token: "tok" as string | null,
-    spoken: [] as { text: string; scope: VoiceScope; summarize: boolean }[],
+    spoken: [] as { text: string; scope: VoiceScope; summarize: boolean; managerId?: string }[],
     samples: [] as { scope: VoiceScope; match?: string }[],
     events: [] as VoiceModeEvent[],
     told: [] as string[],
@@ -25,7 +25,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
     file: join(dir, `replies-${n++}.json`),
   };
   const explicit: Explicit = {
-    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true }), { spoken: true, where: scope === "web" ? "browser" : "telegram" }),
+    speak: async (text, scope, o) => (r.spoken.push({ text, scope, summarize: o?.summarize === true, managerId: o?.managerId }), { spoken: true, where: scope === "web" ? "browser" : "telegram" }),
     samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "telegram" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),
@@ -136,6 +136,7 @@ describe("the 15-minute window", () => {
     h.t += 5000;
     await h.v.handlers["voice.speak"]({ managerId: "m1", text: "x".repeat(5000) });
     expect(h.spoken.map((s) => [s.scope, s.text.length])).toEqual([["telegram", 6], ["telegram", 1000]]);
+    expect(h.spoken.map((s) => s.managerId)).toEqual(["m1", "m1"]);
   });
 
   test("use saves only a voice the server lists", async () => {
@@ -160,7 +161,7 @@ describe("spoken replies", () => {
     h.quiet = true;
     h.v.ownerText("m1", "bacakan", "web");
     turn(h.v, "m1", "bacakan", "Deploy selesai.");
-    expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", summarize: true }]);
+    expect(h.spoken).toEqual([{ text: "Deploy selesai.", scope: "web", summarize: true, managerId: "m1" }]);
   });
 
   test("a Telegram turn is spoken on Telegram, not on the dashboard", () => {

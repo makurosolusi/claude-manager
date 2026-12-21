@@ -26,6 +26,8 @@ export interface BrowserClip {
   id: string;
   text: string;
   at: number;
+  /** The manager whose reply this is, when known: a tab in conversation mode claims clips of its own manager. */
+  managerId?: string;
 }
 
 export interface VoiceStatus {
