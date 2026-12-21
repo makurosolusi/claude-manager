@@ -3,10 +3,12 @@ import { NO_KEY } from "../src/speech/speech.catalog.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { audioFileName, isSilence, SAY, transcribe, type ListenDeps } from "../src/speech/speech.listen.ts";
 import type { Heard, HeardFail, SpeechProviderId, UsageRow } from "../src/speech/speech.types.ts";
+import { LISTEN_MS_PER_AUDIO_S, LISTEN_TIMEOUT_MIN_MS, listenTimeoutMs, SPEECH_TIMEOUT_MS } from "../src/speech/speech.http.ts";
+import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 
 const KEYS: Record<SpeechProviderId, string> = { server: "", groq: "gsk-groq-secret-1", openrouter: "sk-or-secret-2" };
 const SPOKEN = "tolong cek status deploy";
-type Reply = { status: number; headers?: Record<string, string>; body?: unknown };
+type Reply = { status: number; headers?: Record<string, string>; body?: unknown; delayMs?: number };
 const reply: Record<"groq" | "or", Reply> = { groq: { status: 200 }, or: { status: 200 } };
 const seen: { who: string; auth: string | null; fields: Record<string, string>; fileName: string | null; fileType: string | null }[] = [];
 
@@ -22,6 +24,7 @@ const server = Bun.serve({
     for (const [k, v] of form.entries()) if (typeof v === "string") fields[k] = v;
     seen.push({ who, auth: req.headers.get("authorization"), fields, fileName: file?.name ?? null, fileType: file?.type ?? null });
     const r = reply[who];
+    if (r.delayMs) await Bun.sleep(r.delayMs);
     if (r.status !== 200) return new Response("nope", { status: r.status, headers: r.headers });
     return Response.json(r.body ?? { text: ` ${SPOKEN} `, duration: 3.5, ...(who === "or" ? { usage: { cost: 0.0002 } } : {}) });
   },
@@ -115,6 +118,30 @@ describe("transcribe", () => {
     expect(rows[0]!.until).toBeUndefined();
     await transcribe(AUDIO, "audio/ogg", {}, deps());
     expect(rows[2]!.until).toBe(new Date(t + 300_000).toISOString());
+  });
+
+  test("a provider too slow moves on to the next; all too slow says the service is slow (T-877)", async () => {
+    reply.groq = { status: 200, delayMs: 300 };
+    const r = heard(await transcribe(AUDIO, "audio/ogg", {}, deps({ timeoutMs: 50 })));
+    expect(r).toMatchObject({ text: SPOKEN, via: "openrouter" });
+    expect(rows.map((x) => [x.id, x.ok, x.cls ?? null])).toEqual([["groq", false, "timeout"], ["openrouter", true, null]]);
+    reply.or = { status: 200, delayMs: 300 };
+    t += 10 * 60_000; // past any cooldown: both are tried again
+    const f = failed(await transcribe(AUDIO, "audio/ogg", {}, deps({ timeoutMs: 50 })));
+    expect(f.why).toBe(SAY.slow);
+  });
+
+  test("the timeout follows the clip: a short turn gives up after 15 s, a long voice note waits up to 60 s, unknown waits 60 s", () => {
+    expect(listenTimeoutMs(0)).toBe(LISTEN_TIMEOUT_MIN_MS);
+    expect(LISTEN_TIMEOUT_MIN_MS).toBe(15_000);
+    expect(listenTimeoutMs(6)).toBe(15_000 + 6 * LISTEN_MS_PER_AUDIO_S);
+    expect(listenTimeoutMs(600)).toBe(SPEECH_TIMEOUT_MS);
+    expect(listenTimeoutMs(undefined)).toBe(SPEECH_TIMEOUT_MS);
+    expect(SPEECH_TIMEOUT_MS).toBe(60_000);
+  });
+
+  test("the slow-service line matches the conversation's, so the talk listens on instead of ending", () => {
+    expect(SAY.slow).toBe(CONV_SAY.slow);
   });
 
   test("no key anywhere: a plain line pointing to Settings, and no request", async () => {

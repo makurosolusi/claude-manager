@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AlertTriangle, AudioLines, Cpu, FileSearch, Mic, MicOff, Send, Users, Volume2 } from "lucide-react";
+import { AlertTriangle, AudioLines, Cpu, FileSearch, Mic, MicOff, PenLine, Power, Send, Users, Volume2 } from "lucide-react";
 import { BALLOON_CSS, BalloonView, pickPlace } from "../src/web/components/companion.balloon.tsx";
-import { BALLOON, balloonOf, createHold, DONE_MS, ERROR_MS, SEARCH_TOOLS, type BalloonInput, type BalloonStatus } from "../src/web/lib/companion.status.ts";
+import { BALLOON, balloonOf, createHold, DONE_MS, ERROR_MS, SEARCH_TOOLS, wakingOf, type BalloonInput, type BalloonStatus } from "../src/web/lib/companion.status.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 
 const base: BalloonInput = { state: "listening", pause: null, note: null, workers: 0 };
@@ -13,7 +13,13 @@ describe("state to status", () => {
     [{ state: "listening" }, "listening", "👂", Mic, "Listening"],
     [{ state: "adding" }, "listening", "👂", Mic, "Listening"],
     [{ state: "hearing" }, "hearing", "🗣️", AudioLines, "Hearing you"],
+    [{ state: "transcribing" }, "transcribing", "✍️", PenLine, "Writing down"],
+    [{ state: "transcribing", waking: "Central" }, "transcribing", "✍️", PenLine, "Writing down"],
     [{ state: "sending" }, "sending", "📤", Send, "Sending"],
+    [{ state: "sending", waking: "Central" }, "waking", "☕", Power, "Waking Central"],
+    [{ state: "thinking", waking: "Otter" }, "waking", "☕", Power, "Waking Otter"],
+    [{ state: "adding", waking: "Central" }, "waking", "☕", Power, "Waking Central"],
+    [{ state: "hearing", waking: "Central" }, "hearing", "🗣️", AudioLines, "Hearing you"],
     [{ state: "listening", pause: 3 }, "sending", "📤", Send, "Sending"],
     [{ state: "thinking" }, "thinking", "🧠", Cpu, "Processing"],
     [{ state: "starting" }, "thinking", "🧠", Cpu, "Processing"],
@@ -42,6 +48,12 @@ describe("state to status", () => {
     expect(e.icons).toContain(AlertTriangle);
     expect(of({ state: "off" })).toBeNull();
     expect(of({ state: "off", note: { text: CONV_SAY.stopped } })).toBeNull();
+  });
+
+  test("a manager row suspended or starting is being woken; one that runs or works is not (T-877)", () => {
+    expect(wakingOf("suspended", "Central")).toBe("Central");
+    expect(wakingOf("starting", "Otter")).toBe("Otter");
+    for (const s of ["working", "waiting", "needs_you", "stuck", "exited", undefined]) expect(wakingOf(s, "Central")).toBeNull();
   });
 
   test("labels are two or three words", () => {

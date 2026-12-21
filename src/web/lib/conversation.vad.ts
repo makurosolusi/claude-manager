@@ -5,8 +5,9 @@
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 
 /** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays.
- *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts). */
-export type ConvState = "off" | "starting" | "listening" | "adding" | "hearing" | "sending" | "thinking" | "speaking" | "paused";
+ *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts).
+ *  "transcribing": the turn's clip is being written down; "sending" follows once the words go to the manager (T-877). */
+export type ConvState = "off" | "starting" | "listening" | "adding" | "hearing" | "transcribing" | "sending" | "thinking" | "speaking" | "paused";
 
 export const CONV = {
   /** How often the detector reads the mic level. */
@@ -72,6 +73,8 @@ export const CONV_SAY = {
   noSpeakKey: "Conversation needs a key that speaks the replies: add an OpenRouter key, or the speech server key.",
   noReply: "The reply was not read out. Your turn.",
   errors: "Conversation ended: what you said could not be written down twice in a row.",
+  /** The server's SAY.slow (speech.listen.ts): every listening provider timed out. The talk goes on listening (T-877). */
+  slow: "Couldn't hear you: speech service slow (timeout).",
   notSent: "Conversation ended: your message could not be sent.",
   unsupported: "This browser can't hold a spoken conversation here.",
 } as const;
@@ -197,6 +200,7 @@ const LABELS: Record<ConvState, string> = {
   listening: "Listening…",
   adding: "Still listening — add more",
   hearing: "Hearing you…",
+  transcribing: "Writing down…",
   sending: "Sending…",
   thinking: "Waiting for the reply…",
   speaking: "Speaking…",

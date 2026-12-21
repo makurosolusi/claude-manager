@@ -4,7 +4,7 @@
  * Deltas, api_retry and permission_denied still follow the Agent SDK protocol only (PLAN/11 "synthetic").
  * The task and `/compact` parts live in `chat.events.tasks.ts`; worker, stream and user lines in `chat.events.map.ts`.
  */
-import { contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
+import { callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
 import type { CutBy } from "./manager.record.ts";
@@ -105,6 +105,8 @@ export interface MapState {
   unknown: number;
   model?: string;
   compact?: { postTokens?: number };
+  /** Usage of the turn's last main-thread API call (its last `assistant` line): the result's context fill (T-877). */
+  lastCall?: Json;
   /** Non-JSON stdout lines since the last result (chat.process.ts counts them); reported on the next result or exit. */
   garbled?: number;
   /** Image refs of turns written and not echoed yet, by uuid (no base64), for a child whose echo leaves the images out. */
@@ -209,13 +211,15 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       if (typeof j.error === "string") e.error = j.error;
       const model = j.message?.model;
       if (typeof model === "string" && model && model !== "<synthetic>") e.model = model;
+      st.lastCall = callUsageOf(j) ?? st.lastCall;
       return e;
     }
     case "user":
       return mapUser(j, st);
     case "result": {
-      const contextPct = contextPctOf(j, st.model, st.compact?.postTokens);
+      const contextPct = contextPctOf(j, st.model, st.compact?.postTokens, st.lastCall);
       st.compact = undefined;
+      st.lastCall = undefined;
       const models = turnModelsOf(j);
       const garbled = st.garbled ?? 0;
       st.garbled = 0;

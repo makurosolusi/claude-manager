@@ -125,6 +125,23 @@ describe("mapLine on synthetic lines", () => {
     expect(st.unknown).toBe(7); // the two stream_event/assistant shapes are known types
     expect(mapLine({ type: "system", subtype: "init" }, st)).toMatchObject({ type: "meta", unknown: 7, toolsCount: 0, capabilities: [] });
   });
+
+  test("a multi-call turn reads the last main-thread call's fill, not the summed result usage (T-877)", () => {
+    const st = newMapState();
+    const call = (id: string, input: number, read: number, write: number, extra: Record<string, unknown> = {}) =>
+      mapLine({ type: "assistant", ...extra, message: { id, content: [], usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: 50 } } }, st);
+    call("m1", 10, 200_000, 40_000);
+    call("m2", 5, 240_000, 10_000);
+    call("w1", 1, 900_000, 0, { parent_tool_use_id: "toolu_1" }); // a subagent's call is not this context
+    call("m3", 0, 0, 0); // a <synthetic> line's zero usage keeps the last real call
+    // The CLI sums every call: 1,285,000 tokens, more than the 1M window, which read as 100% before.
+    const summed = { input_tokens: 15, cache_read_input_tokens: 1_200_000, cache_creation_input_tokens: 85_000 };
+    const end = mapLine({ type: "result", subtype: "success", usage: summed, modelUsage: { m: { contextWindow: 1_000_000 } } }, st);
+    expect(end).toMatchObject({ type: "turn_end", contextPct: 25 }); // 5 + 240,000 + 10,000 of 1M
+    expect(st.lastCall).toBeUndefined();
+    // The next turn without assistant usage falls back to the result's own usage.
+    expect(mapLine({ type: "result", subtype: "success", usage: { input_tokens: 100_000 }, modelUsage: { m: { contextWindow: 1_000_000 } } }, st)).toMatchObject({ contextPct: 10 });
+  });
 });
 
 const delta = (msgId: string, text: string, kind: "text" | "thinking" = "text"): UiEvent => ({ type: "delta", msgId, kind, text });

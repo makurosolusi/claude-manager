@@ -158,7 +158,7 @@ export function createConversation(d: ConvDeps) {
 
   async function finishTurn(): Promise<void> {
     const g = gen;
-    go("sending");
+    go("transcribing");
     const echo = cutText; // this turn began by talking over a reply: its words may be that reply's echo
     cutText = null;
     const clip = await closeMic(true);
@@ -168,10 +168,12 @@ export function createConversation(d: ConvDeps) {
     if (!pauseWords(words)) void cue("sent"); // a real turn: the mic is closed, so the tone is not recorded
     const out = await transcribe(clip);
     if (stale(g)) return;
+    go("sending"); // written down (or failed): from here the words go out, or the turn listens again
     if ("error" in out) {
       if (out.code === "no-key") return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
       if (out.code === "silence") { d.onLive?.(""); return listen(); }
       if (!words.trim()) {
+        if (out.error === CONV_SAY.slow) { d.onNote(CONV_SAY.slow, null); return listen(); } // a slow service is no reason to end the talk
         if (++errors >= 2) return end(CONV_SAY.errors);
         d.onNote(out.error, null);
         return listen();

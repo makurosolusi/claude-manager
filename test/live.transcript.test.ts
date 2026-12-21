@@ -114,9 +114,11 @@ describe("replace and fallback", () => {
     expect(typedOf("tolong buka", "tolong", "buka file")).toEqual({ text: "tolong buka", keepLive: false });
     expect(typedOf("abc", "ab", "")).toEqual({ text: "abc", keepLive: false });
   });
-  test("the chip says Listening then Finishing while live words flow", () => {
+  test("the chip says Listening while live words flow, then Writing down, then Sending (T-877)", () => {
     expect(liveLabel("hearing", true)).toBe("Listening…");
-    expect(liveLabel("sending", true)).toBe("Finishing…");
+    expect(liveLabel("transcribing", true)).toBe("Writing down…");
+    expect(liveLabel("transcribing", false)).toBe("Writing down…");
+    expect(liveLabel("sending", true)).toBe("Sending…");
     expect(liveLabel("hearing", false)).toBe("Hearing you…");
     expect(liveLabel("thinking", true)).toBe("Waiting for the reply…");
   });

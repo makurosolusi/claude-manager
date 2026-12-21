@@ -14,7 +14,7 @@ export type Mood = "idle" | "listening" | "thinking" | "speaking" | "paused";
 export function moodOf(s: ConvState): Mood {
   if (s === "speaking") return "speaking";
   if (s === "listening" || s === "adding" || s === "hearing") return "listening";
-  if (s === "thinking" || s === "sending" || s === "starting") return "thinking";
+  if (s === "thinking" || s === "transcribing" || s === "sending" || s === "starting") return "thinking";
   return s === "paused" ? "paused" : "idle";
 }
 

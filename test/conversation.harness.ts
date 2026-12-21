@@ -32,6 +32,8 @@ export const fx = {
   fetched: [] as string[],
   transcript: "hello there",
   transcribeGate: null as Promise<void> | null,
+  /** POST /api/speech/transcribe answers this 422 body instead of `transcript`. */
+  transcribeFail: null as { error: string; code: string } | null,
   repliesFail: false,
   /** The host has voice replies on for M already. */
   repliesOn: false,
@@ -120,7 +122,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
     const web = fx.repliesOn ? { [M]: { on: true, at: 1, by: "owner" } } : {};
     return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web, telegram: null, ready: true, why: null } });
   }
-  if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return json({ text: fx.transcript }); }
+  if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return fx.transcribeFail ? json({ ...fx.transcribeFail, notice: null }, 422) : json({ text: fx.transcript }); }
   if (url.startsWith("/api/voice/clip/")) return new Response(new Blob(["mp3"]));
   return json({ error: `unexpected ${url}` }, 404);
 }
@@ -131,7 +133,7 @@ export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
     Object.assign(fx, { now: 1_000_000, level: QUIET, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
-      transcript: "hello there", transcribeGate: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS] });
+      transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS] });
     timers = [];
     resetCuePrefs();
     resetBargeIn();
