@@ -121,7 +121,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
   if (s.awayMin !== awaySeen) { setAwaySeen(s.awayMin); setAway(String(s.awayMin)); }
   const voices = status?.voices?.length ? status.voices : [s.voice];
   const voiceChoices = voices.includes(s.voice) ? voices : [s.voice, ...voices];
-  const now1 = status ? statusLines(status, now) : [];
+  const now1 = status ? statusLines(status, now, s.whenPresent) : [];
   const commitAway = () => {
     const n = Math.round(Number(away));
     if (!Number.isFinite(n) || n < AWAY_MIN || n > AWAY_MAX) { setAway(String(s.awayMin)); return; }
@@ -150,6 +150,9 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
       <Row label="Play voice in this browser" hint="Saved in this browser only. Sound needs one click on the page first.">
         <SwitchRow on={browser.on} label="Play voice in this browser" disabled={false} onToggle={() => browser.set(!browser.on)} />
         {browser.on && browser.blocked && <p role="status" className="text-xs text-tone-danger-fg">{BLOCKED_TEXT}</p>}
+      </Row>
+      <Row label="Also speak while I'm at the screen" hint="Speak updates even when you are using this computer or the dashboard.">
+        <SwitchRow on={s.whenPresent} label="Also speak while I'm at the screen" disabled={disabled} onToggle={() => onSet("whenPresent", !s.whenPresent)} />
       </Row>
       <div className={ROW}>
         <div className="flex min-w-0 flex-col gap-0.5"><label htmlFor={awayId} className="text-sm font-medium text-foreground">Away after (minutes)</label><span className="text-xs text-muted-foreground">It stays quiet while you are active, then speaks once you have been away this long.</span></div>

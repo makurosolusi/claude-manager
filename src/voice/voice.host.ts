@@ -24,7 +24,7 @@ const FAILS_BEFORE_PAUSE = 3;
 const HOUR_MS = 3_600_000;
 /** The engine's own host notices start with this tag; `offerItem` never speaks an item that does. */
 export const VOICE_NOTICE_PREFIX = "Manager voice:";
-const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the token; run \`claude-manager secret set tts-token\``;
+const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the key; update it in Settings › Notifications › Manager voice`;
 const DOWN_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server is not answering; updates stay text only for now`;
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
 

@@ -37,7 +37,7 @@ const NOT_SERVED = 501;
 const BAD_REQUEST = 400;
 
 /** The voice.* keys PUT /api/voice/settings writes (without the prefix). */
-export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "baseUrl", "model", "voice", "lang"] as const;
+export const VOICE_SETTING_KEYS = ["enabled", "where", "awayMin", "maxPerHour", "whenPresent", "baseUrl", "model", "voice", "lang"] as const;
 /** GET /api/voice; `status` is the host's `voice.status` answer, passed through. */
 export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved: boolean; hostDown?: true; hostOld?: true }
 

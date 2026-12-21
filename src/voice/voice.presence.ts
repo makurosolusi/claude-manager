@@ -35,18 +35,18 @@ export const BROWSER_READY_MS = 2 * 60_000;
 const MS_PER_MIN = 60_000;
 
 /** "text" while the owner is around or it is quiet; else "browser" (a tab ready for sound), "computer" (this Mac idle and unlocked), "telegram", in that order, as `where` allows. */
-export function route(f: PresenceFacts, s: Pick<VoiceSettings, "where" | "awayMin">, env: RouteEnv): VoiceRoute {
+export function route(f: PresenceFacts, s: Pick<VoiceSettings, "where" | "awayMin" | "whenPresent">, env: RouteEnv): VoiceRoute {
   const awayMs = s.awayMin * MS_PER_MIN;
   if (env.quiet) return "text";
-  if (f.webSeenAt !== null && env.now - f.webSeenAt < awayMs) return "text";
-  if (f.hidIdleMs !== null && f.hidIdleMs < awayMs) return "text";
-  if (f.mediaAwake) return "text";
+  const atScreen = (f.webSeenAt !== null && env.now - f.webSeenAt < awayMs) || (f.hidIdleMs !== null && f.hidIdleMs < awayMs) || f.mediaAwake;
+  // `whenPresent`: speak at the screen too, but only in the room (a tab or this Mac), never as a Telegram voice note.
+  if (atScreen && !s.whenPresent) return "text";
   if (f.telegramAt !== null && env.now - f.telegramAt < TELEGRAM_ACTIVE_MS) return "text";
   const tab = f.browserAt !== null && env.now - f.browserAt < BROWSER_READY_MS;
   if ((s.where === "auto" || s.where === "browser") && tab) return "browser";
   if (s.where === "browser") return "text";
   if (s.where !== "telegram" && env.canPlay && f.locked === false && f.hidIdleMs !== null) return "computer";
-  if (s.where !== "computer" && env.telegram) return "telegram";
+  if (s.where !== "computer" && env.telegram && !atScreen) return "telegram";
   return "text";
 }
 
