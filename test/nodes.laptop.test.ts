@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { DIGEST_HEADER, type LaptopDeps, runLaptop } from "../src/nodes/nodes.laptop.ts";
 import type { RunSsh, SshResult } from "../src/nodes/nodes.ssh.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
 
 let home: string, db: Database;
 let calls: { alias: string; remote: string[]; timeoutMs: number }[];
@@ -195,4 +196,19 @@ test("pull follows full batches and says when more is waiting", async () => {
 test("send refuses a manager id that starts with a dash", async () => {
   addNode();
   await expect(run("send", ["noc", "-x", "--text", "hi"])).rejects.toThrow();
+});
+
+test("while a Central exists only it sends and replies to node managers; the owner always can (T-854)", async () => {
+  addNode();
+  answer = () => ({ stdout: '{"reply":"ok"}' });
+  const team = () => [{ id: "cen", projectKey: "c", cwd: "/w/c", central: true as const }, { id: "pm", projectKey: "a", cwd: "/w/a" }] as unknown as ManagerRecord[];
+  const as = (id: string) => ({ env: { CLAUDE_MANAGER_HOST_SESSION: id }, managers: team });
+  await expect(run("send", ["noc", "m-1", "--text", "hi"], as("pm"))).rejects.toThrow(/nodes send: Only Central does this/);
+  await expect(run("reply", ["r1", "--text", "hi"], as("pm"))).rejects.toThrow(/nodes reply: Only Central does this/);
+  expect(calls).toHaveLength(0);
+  expect(await run("send", ["noc", "m-1", "--text", "hi"], as("cen"))).toBe(0);
+  expect(await run("send", ["noc", "m-1", "--text", "hi"], { managers: team })).toBe(0); // the owner's terminal
+  expect(await run("send", ["noc", "m-1", "--text", "hi"], { ...as("pm"), managers: () => team().slice(1) })).toBe(0); // no Central: today's rule
+  await expect(run("reply", ["r1", "--text", "hi"], as("cen"))).rejects.toThrow(/no report/); // past the guard
+  expect(calls).toHaveLength(3);
 });

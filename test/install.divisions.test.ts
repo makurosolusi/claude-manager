@@ -17,13 +17,14 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "534864001e23670ec8673dbc5bb3c3d109611fa8cf165e2ed099a8438d0cc142"; // re-pinned: plain-words owner replies and restored release-timing lines (f490ebcc, 9c9886f1)
+const MANAGER_MD_SHA = "ac6f0ccdb06c09a7c81d58179203584ccf5729a1096a87e42d47e2cc3cf4635c"; // re-pinned: the Central rule (T-857; Central stays off the Team)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
-    expect(readdirSync(agentsDir())).toHaveLength(11);
+    expect(team(read("manager"))).not.toContain("central");
+    expect(readdirSync(agentsDir())).toHaveLength(12);
   });
 
   test("manager.md routes the owner's catat to Notes, ingatkan to a reminder, brain to the brain", async () => {

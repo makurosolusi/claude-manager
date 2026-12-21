@@ -4,6 +4,7 @@ import { maskText } from "../claude/secret.mask.ts";
 import { parseTimeout } from "../commands/managers.drive.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { identityHeader } from "../control/peer.identity.ts";
+import { centralOnlyRefusal } from "../host/central.rules.ts";
 import type { Ctx } from "./nodes.laptop.ts";
 import { reportFrom, takeSend, type InboxRow } from "./nodes.inbox.ts";
 import { getNode, ACTION_TIMEOUT_MS, sshFail, type NodeRow } from "./nodes.service.ts";
@@ -29,6 +30,14 @@ const USAGE = "nodes reply <report-id> --text <t> [--node <n>] [--wait] [--timeo
 
 const OPTIONS = { text: { type: "string" }, node: { type: "string" }, wait: { type: "boolean" }, timeout: { type: "string" }, json: { type: "boolean" } } as const;
 const bad = (problem: string) => new CliError(`nodes reply: ${problem}.\n\nUsage: ${USAGE}`, EXIT_USAGE);
+
+/** While a Central exists only it messages node managers (T-854): another agent caller is refused; the owner never is. */
+export function centralOnly(c: Ctx, verb: string): void {
+  const caller = callerOf(c.env);
+  if (!caller.agent) return;
+  const refusal = centralOnlyRefusal(caller.id, c.managers());
+  if (refusal) throw new CliError(`nodes ${verb}: ${refusal}`, 1, "conflict");
+}
 
 /** The stored report a reply answers; asks for `--node` when two nodes used the same id. */
 function findReport(c: Ctx, id: string, node: string | undefined): InboxRow {
@@ -84,6 +93,7 @@ export async function runReply(c: Ctx, args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
   const [id] = positionals;
   if (!id || positionals.length !== 1 || !values.text?.trim()) throw bad("expects <report-id> --text <text>");
+  centralOnly(c, "reply");
   const timeoutMs = values.timeout === undefined ? DEFAULT_WAIT_MS : parseTimeout(values.timeout, "reply");
   const row = findReport(c, id, values.node);
   const n = getNode(c.db, row.node);

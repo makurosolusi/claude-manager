@@ -10,7 +10,9 @@ import { openNodesDb, principalId } from "./nodes.db.ts";
 export { principalId };
 import { addNode, ACTION_TIMEOUT_MS, allNodes, DIGEST_HEADER, getNode, parseRemoteJson, remoteStatus, removeNode, sshFail, STATUS_TIMEOUT_MS, type NodeRow } from "./nodes.service.ts";
 import { runSsh as realRunSsh, type RunSsh } from "./nodes.ssh.ts";
-import { countPulled, runReply } from "./nodes.reply.command.ts";
+import { centralOnly, countPulled, runReply } from "./nodes.reply.command.ts";
+import { loadState } from "../host/host.state.ts";
+import type { ManagerRecord } from "../host/manager.record.ts";
 import { recordReply } from "./nodes.threads.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import { NODE_SENDS_PER_HOUR } from "./nodes.config.ts";
@@ -49,8 +51,10 @@ export interface LaptopDeps {
   sleep?: (ms: number) => Promise<void>; out?: (line: string) => void; err?: (line: string) => void; platform?: string; messagesPerHour?: number;
   /** Who the calling manager is (`send`'s sender header); defaults to its host record's label, read from the state file. */
   identity?: (managerId: string | null) => PeerIdentity;
+  /** The host's manager records (who is Central); defaults to the state file. */
+  managers?: () => readonly ManagerRecord[];
 }
-export interface Ctx { sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity }
+export interface Ctx { sleep: (ms: number) => Promise<void>; db: Database; ssh: RunSsh; env: NodeJS.ProcessEnv; now: () => number; out: (l: string) => void; err: (l: string) => void; host: string; cap: number; identity: (managerId: string | null) => PeerIdentity; managers: () => readonly ManagerRecord[] }
 
 const usage = (verb: string, problem: string) => usageError(`nodes ${verb}`, problem, LAPTOP_USAGE);
 const ownerOnly = (c: Ctx, verb: string) => { if (callerOf(c.env).agent) throw new CliError(`nodes ${verb} is owner-only: run it yourself in a terminal`, 1, "conflict"); };
@@ -182,6 +186,7 @@ async function send(c: Ctx, args: string[]): Promise<number> {
   const [name, id] = positionals;
   if (!name || !id || positionals.length !== 2 || !values.text?.trim()) throw usage("send", "expects <name> <managerId> --text <text>");
   if (!MANAGER_ID_RE.test(id)) throw usage("send", `bad manager id ${JSON.stringify(id)}`);
+  centralOnly(c, "send");
   const timeoutMs = values.timeout === undefined ? undefined : parseTimeout(values.timeout, "send");
   const n = getNode(c.db, name);
   if (!takeSend(c.db, n.name, c.cap, c.now())) throw new CliError(`nodes send: ${n.name} already got ${c.cap} messages in the last hour (limit per hour)`, 1, "conflict");
@@ -204,6 +209,7 @@ export async function runLaptop(verb: string, args: string[], deps: LaptopDeps =
     db: deps.db ?? openNodesDb(), ssh: deps.runSsh ?? ((a, r, o) => realRunSsh(a, r, o)), env: deps.env ?? process.env, now: deps.now ?? Date.now,
     sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), out: deps.out ?? ((l) => console.log(l)), err: deps.err ?? ((l) => console.error(l)), host: (deps.hostname ?? osHostname)(), cap: deps.messagesPerHour ?? NODE_SENDS_PER_HOUR,
     identity: deps.identity ?? ((id) => callerIdentity(id, process.cwd(), "nodes send", machineName(undefined, c.host))),
+    managers: deps.managers ?? (() => loadState().managers),
   };
   try {
     switch (verb) {

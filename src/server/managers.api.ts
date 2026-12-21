@@ -14,7 +14,9 @@ import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./h
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
-import { startOrRefuse, workspaceFlag } from "./managers.start.api.ts";
+import { startArgs, startOrRefuse, workspaceFlag } from "./managers.start.api.ts";
+import { crossProjectRefusal } from "../host/central.rules.ts";
+import type { ManagerRecord } from "../host/host.types.ts";
 import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, titledManagers, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
@@ -104,6 +106,18 @@ export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHos
   }
 }
 
+/**
+ * 403 with the Central hint when an agent starts or acts on a manager outside its own project while a Central exists (T-854);
+ * null when allowed. The owner's page (no agent caller) is never refused.
+ */
+async function crossProjectRefused(req: Request, target: Parameters<typeof crossProjectRefusal>[1]): Promise<Response | null> {
+  const caller = callerOfRequest(req);
+  if (!caller?.agent) return null;
+  const { managers } = await call<{ managers: ManagerRecord[] }>({ verb: "list", args: {} });
+  const refusal = crossProjectRefusal(caller.id, target, managers);
+  return refusal ? fail(FORBIDDEN, refusal) : null;
+}
+
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */
 export async function routeManagersWrite(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: isManagersWriteRoute(req.method, pathname) });
@@ -112,14 +126,22 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
     if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
+    const target = idPath(path);
+    const refused = target ? await crossProjectRefused(req, { managerId: target.id }) : null;
+    if (refused) return refused;
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
-    if (path === BASE) return await withHost(() => startOrRefuse(db, body, !callerOfRequest(req)?.agent, async (args) => Response.json(await callRecord({ verb: "start", args }), { status: HTTP.created })));
-    if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
+    if (path === BASE) return (await crossProjectRefused(req, { cwd: startArgs(body).cwd })) ?? await withHost(() => startOrRefuse(db, body, !callerOfRequest(req)?.agent, async (args) => Response.json(await callRecord({ verb: "start", args }), { status: HTTP.created })));
+    if (path === CONTINUE_PATH) {
+      const args = continueArgs(body);
+      // Without a cwd the host takes the transcript's folder; a session the host knows is judged by its record.
+      const refusedContinue = await crossProjectRefused(req, args.cwd ? { cwd: args.cwd } : { managerId: args.sessionId });
+      return refusedContinue ?? Response.json(await withHost(() => callRecord({ verb: "continue", args })), { status: HTTP.created });
+    }
     const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
     return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
   } catch (err) {

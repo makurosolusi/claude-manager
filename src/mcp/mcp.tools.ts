@@ -24,6 +24,7 @@ import { showTool } from "./mcp.show.ts";
 import { driveTool } from "./mcp.drive.ts";
 import { terminalTools } from "./mcp.terminal.ts";
 import { voiceTools } from "./mcp.voice.ts";
+import { centralRole, centralTools, type CentralRole } from "./mcp.central.ts";
 import { decisionTool, recordAfterGrant, RISK_CHECK_SCHEMA, SUMMARY_SCHEMA } from "./mcp.decisions.ts";
 
 /**
@@ -243,8 +244,12 @@ function listGrantsTool(d: ToolDeps): McpTool {
   };
 }
 
-/** The tools this server offers; `approve` only when the dormant flag (or the override) is on. */
-export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED): McpTool[] {
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), showTool(d), driveTool(d), ...voiceTools(d)];
+/**
+ * The tools this server offers; `approve` only when the dormant flag (or the override) is on. While a Central exists, only it
+ * drives the owner's dashboard (show_owner, drive_dashboard); the others get central_report instead (T-854).
+ */
+export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED, role: CentralRole = centralRole(d.managerId)): McpTool[] {
+  const dashboard = role === "member" ? [] : [showTool(d), driveTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

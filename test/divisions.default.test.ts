@@ -41,11 +41,12 @@ const errOf = (fn: () => unknown): CliError => {
 };
 
 describe("Default snapshot", () => {
-  test("takes every pool role but manager, disabled ones included; idempotent; [] stays []", async () => {
+  test("takes every pool role but manager and central, disabled ones included; idempotent; [] stays []", async () => {
     const base: Config = { ...addRole(await loadConfig(), custom("ux")), disabledRoles: ["tester"] };
     const snap = withDefaultSnapshot(base);
     const roster = snap.divisions!.defaultRoster!;
-    expect(roster).toEqual(allRoles(base).map((r) => r.name).filter((n) => n !== "manager"));
+    expect(roster).toEqual(allRoles(base).map((r) => r.name).filter((n) => n !== "manager" && n !== "central"));
+    expect(roster).not.toContain("central");
     expect(roster).toContain("tester");
     expect(roster).toContain("ux");
     expect(roster).not.toContain("manager");
