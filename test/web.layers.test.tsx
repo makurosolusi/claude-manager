@@ -13,7 +13,8 @@ const WEB = join(import.meta.dir, "..", "src", "web");
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(dir, e.name)] : []));
 const rel = (f: string) => f.slice(WEB.length + 1);
 /** Inline lists that are not floating menus: the folder browser's tree and the composer's slash and #fb lists. */
-const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx", "components/workspace.feedback.menu.tsx"]);
+// companion.menu.tsx: the radial menu renders inside the companion's root, itself a top-layer popover (companion.layer.tsx COMPANION_ROOT).
+const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx", "components/workspace.feedback.menu.tsx", "components/companion.menu.tsx"]);
 
 describe("one layer scale", () => {
   test("no literal z-30/40/50 outside the layer files", () => {

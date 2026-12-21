@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
@@ -7,6 +7,7 @@ import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } f
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
 import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralOf } from "@/lib/central.ts";
@@ -24,8 +25,9 @@ import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtit
 // The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its radial menu of icon buttons
 // (start or end the conversation, resume, open the chat, pop out, minimize: companion.menu.tsx); Esc closes the menu. Its speech bubble
 // (companion.subtitle.tsx) shows the sentence being read with the spoken word lit; on an open chat the SubtitleBar over the composer shows
-// that line, so the bubble stays hidden there and the two never show at once. Minimize (T-879) tucks it into the header's manager menu
-// (presence.pill.tsx), where Central's row brings it back.
+// that line, so the bubble stays hidden there and the two never show at once; it also shows the owner's live words as he speaks. Minimize
+// (T-879) tucks it into the header's manager menu (presence.pill.tsx), where Central's row brings it back. It sits in the top layer, inside
+// a full-screen view or open modal dialog when there is one, so it stays on top and clickable on every page (T-911).
 
 export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
@@ -214,6 +216,40 @@ export function statusOf(c: Pick<AppConversation, "state" | "hearing" | "pause">
 export const bubbleLine = (s: SubtitleState, subtitlesOn: boolean, onChat: boolean): SubtitleLine | null =>
   subtitlesOn && !s.hidden && !onChat ? s.cur : null;
 
+/** The owner's live words while he speaks; none on the open chat (its composer shows them) or when subtitles are off. */
+export const liveWords = (c: Pick<AppConversation, "hearing" | "live">, subtitlesOn: boolean, onChat: boolean): string =>
+  subtitlesOn && c.hearing && !onChat ? c.live : "";
+
+/** The companion's root: a manual popover in the browser's top layer (above every z-index and a full-screen view), its popover defaults
+ * (centered, bordered, full inset, clipped) reset; the z-index holds where popovers are missing. Clickable even when an ancestor turns
+ * pointer events off. */
+export const COMPANION_ROOT = `fixed inset-auto m-0 overflow-visible border-0 bg-transparent p-0 text-foreground pointer-events-auto ${Z.toast}`;
+
+/** Elements that cannot hold the companion when they are the one shown full screen. */
+const NOT_A_HOST = new Set(["CANVAS", "VIDEO", "IMG", "IFRAME"]);
+/** Where the companion mounts so it stays on top and clickable: inside the element shown full screen (the browser's live view), else inside
+ * the topmost modal `<dialog>` (everything outside one is inert, even the top layer), else the body. */
+export function companionHost(doc: Pick<Document, "fullscreenElement" | "querySelectorAll" | "body">): HTMLElement {
+  const full = doc.fullscreenElement;
+  if (full && !NOT_A_HOST.has(full.tagName)) return full as HTMLElement;
+  const modals = doc.querySelectorAll<HTMLDialogElement>("dialog:modal");
+  return modals[modals.length - 1] ?? doc.body;
+}
+
+/** The companion's current host, followed as full screen and modal dialogs come and go. */
+function useHost(): HTMLElement {
+  const [host, setHost] = useState(() => companionHost(document));
+  useEffect(() => {
+    const again = () => { const h = companionHost(document); setHost((old) => (old === h ? old : h)); };
+    const watch = new MutationObserver(again); // a dialog's `open` flips, or an open one is removed
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    document.addEventListener("fullscreenchange", again);
+    again();
+    return () => { watch.disconnect(); document.removeEventListener("fullscreenchange", again); };
+  }, []);
+  return host;
+}
+
 /** Marks the header's manager button the companion minimizes into (presence.pill.tsx); the shrink animation flies toward it. */
 export const COMPANION_DOCK_ATTR = "data-companion-dock";
 const MINIMIZE_MS = 260;
@@ -289,7 +325,14 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
   const chatHref = target ? hashHref("/workspace", { chat: target, ...(lastRoot.current?.chat === target ? { root: lastRoot.current.root } : {}) }) : null;
   // An open chat shows the sentence in its SubtitleBar over the composer; everywhere else the bubble does (never both).
   const said = bubbleLine(sub, subsOn, !!chat);
-  const live = conv.hearing && !chat ? conv.live : "";
+  const live = liveWords(conv, subsOn, !!chat);
+  const host = useHost();
+  useLayoutEffect(() => { // into the top layer, and back on top of a view that went full screen after it
+    const raise = () => { if (button.current?.isConnected) raiseRegion(button.current); };
+    raise();
+    document.addEventListener("fullscreenchange", raise);
+    return () => document.removeEventListener("fullscreenchange", raise);
+  }, [host, minimized, pip.win]);
   const label = statusOf(conv);
   const micBusy = usePlainMicBusy();
   const close = () => { setOpen(false); button.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }; // the avatar
@@ -330,9 +373,9 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
 
   // The bubble and status pill hang off the face (absolute), so the face never moves when they come and go; past the arc while it is open.
   const offset = open ? (touch ? TOUCH_BUTTON_PX : BUTTON_PX) + 2 * GAP_PX : GAP_PX;
-  return (
-    <div ref={button} {...{ [COMPANION_ATTR]: "" }} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom, width: size, height: size }}
-      className={`fixed ${Z.sticky}`}>
+  return createPortal(
+    <div ref={button} popover="manual" {...{ [COMPANION_ATTR]: "" }} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom, width: size, height: size }}
+      className={COMPANION_ROOT}>
       <div style={below ? { top: size + offset } : { bottom: size + offset }} className={`absolute right-0 flex w-max ${below ? "flex-col" : "flex-col-reverse"} items-end gap-2`}>
         <StatusPill note={conv.note} />
         {!open && (said || live) && <SpeechBubble cur={said} live={live} />}
@@ -341,8 +384,7 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
       <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} />
       <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
       <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY[moodOf(conv.state)]}</span>
-    </div>
-  );
+    </div>, host);
 }
 
 const entry = ENTRIES.find((e) => e.id === "voice-companion")!;
