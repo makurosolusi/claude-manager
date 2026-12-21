@@ -149,7 +149,7 @@ export const entryOnDashboard = (e: SettingEntry): boolean => !(e.store === "dev
 /** Every config.json key an entry gives a home to. */
 export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
 
-/** Entries whose label, help, keywords or keys, or a server row's key and summary, hold every word of `q`. Entries hidden right now (see `entryShown`) are left out. */
+/** Entries whose label, help, keywords or keys, or a server row's key and summary, have a word starting with every word of `q`. Entries hidden right now (see `entryShown`) are left out. */
 export function searchSettings(q: string, rows: readonly { key: string; summary: string; value?: unknown }[] = [], remotes?: boolean): SettingEntry[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -161,6 +161,12 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
     if (!entryShown(e, remotes, e.configKey ? value.get(e.configKey) : undefined, typeof autopilot === "boolean" ? autopilot : undefined)) return false;
     const keys = keysOf(e);
     const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
-    return words.every((w) => hay.includes(w));
+    return words.every((w) => wordStart(hay, w));
   });
+}
+
+/** Whether `w` starts a word of `hay` ("mic" hits "microphone", but "phone" does not). */
+function wordStart(hay: string, w: string): boolean {
+  for (let i = hay.indexOf(w); i >= 0; i = hay.indexOf(w, i + 1)) if (i === 0 || !/[a-z0-9]/.test(hay[i - 1]!)) return true;
+  return false;
 }

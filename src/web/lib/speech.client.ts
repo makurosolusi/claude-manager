@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ProviderView as BaseProvider, SpeechFail, SpeechProviderId, SpeechRole, SpeechView as BaseView } from "../../speech/speech.types.ts";
+import type { LastUse, ProviderHealthView, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { fmtUsd } from "@/lib/format.ts";
@@ -7,18 +7,7 @@ import { agoText } from "@/lib/voice.client.ts";
 
 // Client of /api/speech (src/server/speech.api.ts) and the plain words of Settings › Voice › Speech providers.
 
-export type { SpeechFail, SpeechProviderId, SpeechRole };
-/** A provider's last 7 days and this month, from the usage ledger (T-770 view; same shape as speech.types.ts). */
-export interface ProviderHealthView {
-  lastOkAt: string | null; lastFail: { at: string; cls: SpeechFail } | null; p50Ms: number | null; calls7d: number; okRate7d: number | null;
-  month: { usd: number; listenSec: number; speakChars: number; unpriced: number };
-}
-export type ProviderView = BaseProvider & { health: ProviderHealthView; free: boolean };
-/** Who last listened or spoke, and whether an earlier provider had to be passed over. */
-export interface LastUse { id: SpeechProviderId; at: string; fallback: boolean; ms: number | null }
-export type SpeechView = Omit<BaseView, "providers"> & {
-  providers: ProviderView[]; auto: boolean; saved: Record<SpeechRole, SpeechProviderId[]>; last: Record<SpeechRole, LastUse | null>; monthUsd: number;
-};
+export type { LastUse, ProviderHealthView, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView };
 export const SPEECH_API = "/api/speech";
 /** The OpenRouter row: its key both listens and speaks. */
 export const OPENROUTER_HREF = "#/settings/voice?focus=speech-openrouter";
