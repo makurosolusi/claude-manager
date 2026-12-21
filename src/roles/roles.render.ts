@@ -1,4 +1,5 @@
 import { TIER_ALIAS } from "../config/config.store.ts";
+import { CENTRAL_AGENT } from "../managers/manager.kind.ts";
 import {
   EDIT_RULE_PLACEHOLDER, EVIDENCE_LINE, EVIDENCE_LINE_NO_BASH, REPORT_DETAIL_PLACEHOLDER, RM_RULE, ROSTER_PLACEHOLDER, SCRIPT_RULE, WORKER_RULES, WORKER_RULES_PLACEHOLDER, type Role,
 } from "./roles.presets.ts";
@@ -36,9 +37,9 @@ export const reportDetail = (role: Role): string =>
     ? "write long details to a file and give its path."
     : 'put longer details after the summary under a "Details" heading (at most ~60 lines); don\'t create report files.';
 
-/** The manager's `## Team` section; the heading carries the worker count so the manager reports it exactly. */
+/** The manager's `## Team` section; the heading carries the worker count so the manager reports it exactly. Central is never a worker. */
 function renderRoster(roles: Role[], self: Role): string {
-  const workers = roles.filter((r) => r.name !== self.name);
+  const workers = roles.filter((r) => r.name !== self.name && r.name !== CENTRAL_AGENT);
   const list = workers.map((r) => `- **${r.name}** (model: ${roleModel(r)}): ${r.description}`).join("\n");
   return `## Team (${workers.length} ${workers.length === 1 ? "worker" : "workers"})\nWhen you tell the owner about the team, list each worker on its own line.\n${list}`;
 }

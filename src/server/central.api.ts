@@ -1,5 +1,4 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
-import type { HostCall } from "../host/host.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
@@ -41,5 +40,4 @@ export function makeCentralModule(call: CentralHostCaller): ApiModule {
   };
 }
 
-// The verb is typed in host.types.ts by the host track (T-854 Track A); until then the shape is cast, as the plan's Interfaces fix it.
-export const centralModule: ApiModule = makeCentralModule((req) => hostCall(req as unknown as HostCall));
+export const centralModule: ApiModule = makeCentralModule((req) => hostCall(req));

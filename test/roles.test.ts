@@ -60,7 +60,8 @@ describe("role rendering", () => {
       return { head, rest, listed: rest.filter((l) => l.startsWith("- **")).length };
     };
     const all = team(roles);
-    expect(all.listed).toBe(roles.length - 1);
+    expect(all.listed).toBe(roles.length - 2); // neither the manager itself nor Central is a worker
+    expect(all.rest.some((l) => l.startsWith("- **central**"))).toBe(false);
     expect(all.head).toBe(` (${all.listed} workers)`);
     expect(all.rest[0]).toBe("When you tell the owner about the team, list each worker on its own line.");
     const fewer = team(roles.filter((r) => r.name !== "tester"));

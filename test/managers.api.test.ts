@@ -239,6 +239,15 @@ describe("cross-project guard while a Central exists (T-854)", () => {
     });
   });
 
+  test("continue: another project's folder or session is refused; its own project's continues", async () => {
+    await withList(team(), async () => {
+      expect(await call(agentReq(ID, "/api/managers/continue", { sessionId: UUID, mode: "fork", cwd: "/tmp/o" }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      expect(await call(agentReq(ID, "/api/managers/continue", { sessionId: OTHER, mode: "fork" }))).toEqual({ status: 403, body: { error: CENTRAL_HINT } });
+      expect(calls.some((c) => c.verb === "continue")).toBe(false);
+      expect((await call(agentReq(ID, "/api/managers/continue", { sessionId: UUID, mode: "fork" }))).status).toBe(201);
+    });
+  });
+
   test("the owner is never refused, and nobody is while no Central exists", async () => {
     await withList(team(), async () => {
       expect((await call(req("POST", `/api/managers/${OTHER}/interrupt`, {}))).status).toBe(202);

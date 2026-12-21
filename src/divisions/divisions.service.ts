@@ -3,6 +3,7 @@ import {
   assertDivisionId, DEFAULT_DIVISION_ID, type Division, type DivisionsConfig, divisionAgentName, parseDivision, parseRoster, rosterWarning,
 } from "../config/config.divisions.ts";
 import type { Config } from "../config/config.store.ts";
+import { CENTRAL_AGENT } from "../managers/manager.kind.ts";
 import { normalizeHiddenPath } from "../projects/projects.hidden.ts";
 import { allRoles, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import { findTemplate } from "./divisions.templates.ts";
@@ -37,9 +38,9 @@ function withDivisions(config: Config, next: DivisionsConfig): Config {
 
 const DEFAULT_MANAGER = divisionAgentName(DEFAULT_DIVISION_ID);
 
-/** The Default division's team: the stored roster, else (before the first save) every pool role but `manager`, disabled ones included. */
+/** The Default division's team: the stored roster, else (before the first save) every pool role but `manager` and `central`, disabled ones included. */
 export const defaultRoster = (config: Config): string[] =>
-  config.divisions?.defaultRoster ?? allRoles(config).map((r) => r.name).filter((n) => n !== DEFAULT_MANAGER);
+  config.divisions?.defaultRoster ?? allRoles(config).map((r) => r.name).filter((n) => n !== DEFAULT_MANAGER && n !== CENTRAL_AGENT);
 
 /**
  * Stores Default's derived team once, so agents added later (created, hired, new presets) join no team by themselves.

@@ -136,7 +136,12 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
     if (path === BASE) return (await crossProjectRefused(req, { cwd: startArgs(body).cwd })) ?? await withHost(() => startOrRefuse(db, body, !callerOfRequest(req)?.agent, async (args) => Response.json(await callRecord({ verb: "start", args }), { status: HTTP.created })));
-    if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
+    if (path === CONTINUE_PATH) {
+      const args = continueArgs(body);
+      // Without a cwd the host takes the transcript's folder; a session the host knows is judged by its record.
+      const refusedContinue = await crossProjectRefused(req, args.cwd ? { cwd: args.cwd } : { managerId: args.sessionId });
+      return refusedContinue ?? Response.json(await withHost(() => callRecord({ verb: "continue", args })), { status: HTTP.created });
+    }
     const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
     return await (isConnRestart(req.method, path) ? connRestart(req, path) : idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
   } catch (err) {

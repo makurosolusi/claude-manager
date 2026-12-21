@@ -8,6 +8,7 @@ import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
 
 // T-854 Central agent (docs/plans/central-agent-t854.md, step 7). Central gets central_delegate and central_overview; every other
 // manager gets central_report while a Central exists. The host verbs check the caller again: these lists only decide what is offered.
+// central_overview renders whatever the host sends as generic "key: value" lines, so new fields need no change here.
 
 export interface CentralToolDeps {
   managerId: string;
@@ -39,10 +40,9 @@ const optStr = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : u
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** Sends one Central verb; a host refusal or an unreachable host is the tool's error text, with nothing done. */
-async function send(d: CentralToolDeps, tool: string, verb: string, args: Record<string, unknown>): Promise<{ ok: true; res: unknown } | { ok: false; text: string }> {
+async function send(tool: string, d: CentralToolDeps, req: HostCall): Promise<{ ok: true; res: unknown } | { ok: false; text: string }> {
   try {
-    // The verbs are typed by the host track (host.types.ts); this file names them only by verb and argument shape.
-    return { ok: true, res: await d.call({ verb, args: { managerId: d.managerId, ...args } } as unknown as HostCall) };
+    return { ok: true, res: await d.call(req) };
   } catch (err) {
     if (err instanceof HostCallError) return { ok: false, text: `${tool}: not done: ${err.message}` };
     return { ok: false, text: `${tool}: not done: claude-manager host is not reachable (${reasonOf(err)}).` };
@@ -87,7 +87,7 @@ function delegateTool(d: CentralToolDeps): McpTool {
       if (!project) return toolError("project is required: the project's folder name or key.");
       const inbox = Array.isArray(args.inbox) ? args.inbox.filter((n): n is number => Number.isInteger(n) && (n as number) > 0) : [];
       const brief = optStr(args.brief);
-      const r = await send(d, "central_delegate", "central.delegate", { project, ...(inbox.length ? { inbox } : {}), ...(brief ? { brief } : {}) });
+      const r = await send("central_delegate", d, { verb: "central.delegate", args: { managerId: d.managerId, project, ...(inbox.length ? { inbox } : {}), ...(brief ? { brief } : {}) } });
       return r.ok ? toolOk(JSON.stringify(r.res)) : toolError(r.text);
     },
   };
@@ -101,7 +101,7 @@ function overviewTool(d: CentralToolDeps): McpTool {
       "Use it to discuss priorities with the owner on real data; read deeper with brain_recall or Read.",
     inputSchema: { type: "object", properties: {} },
     async handler() {
-      const r = await send(d, "central_overview", "central.overview", {});
+      const r = await send("central_overview", d, { verb: "central.overview", args: { managerId: d.managerId } });
       return r.ok ? toolOk(overviewText(r.res)) : toolError(r.text);
     },
   };
@@ -127,7 +127,7 @@ function reportTool(d: CentralToolDeps): McpTool {
       const title = optStr(args.title);
       if (!kind || !title) return toolError(`kind must be one of ${KINDS.join(", ")} and title is required.`);
       const body = optStr(args.body);
-      const r = await send(d, "central_report", "central.report", { kind, title: title.slice(0, TITLE_MAX), ...(body ? { body: body.slice(0, REPORT_BODY_MAX) } : {}) });
+      const r = await send("central_report", d, { verb: "central.report", args: { managerId: d.managerId, kind, title: title.slice(0, TITLE_MAX), ...(body ? { body: body.slice(0, REPORT_BODY_MAX) } : {}) } });
       return r.ok ? toolOk(`Reported to Central (${JSON.stringify(r.res)}).`) : toolError(r.text);
     },
   };
