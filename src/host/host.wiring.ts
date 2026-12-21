@@ -64,7 +64,7 @@ import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
-import { startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
+import { startRepliesFor, startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
 import { showVerbs } from "./host.show.ts";
 import type { VoiceHost } from "../voice/voice.host.ts";
 import { shellHandlers } from "./shells.host.ts";
@@ -174,14 +174,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
   };
-  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined, voice: VoiceHost | undefined;
+  let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined, voice: VoiceHost | undefined, replies: ReturnType<typeof startRepliesFor>;
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
     tracker.onEvent(e);
     brain.onEvent(e);
-    budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e); nodes?.onHostEvent(e);
+    budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e); nodes?.onHostEvent(e); if (e.type !== "voiceMode") replies?.onEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
     if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
       vaultCopy(e.managerId);
@@ -291,7 +291,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
-    stopping: () => shuttingDown, log,
+    stopping: () => shuttingDown, log, voiceOwner: (id, text) => void replies?.ownerText(id, text, "web"),
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
   const folders = hostProjects();
@@ -316,16 +316,17 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     if (n.telegram) tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text });
     if (n.sound) void previewSound({ event: "message" }).catch((err: unknown) => log(`peers: the message sound for ${a.fromDevice}:${a.msgId} did not play: ${msg(err)}`));
   });
-  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null, osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg && { sendable: () => tg!.voiceSendable(), sendVoice: (a, c) => tg!.sendVoice(a, c), ownerActiveAt: () => tg!.ownerActiveAt() }, sleeping, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
+  replies = startRepliesFor({ voice: () => voice, list: () => reg.list(), sleeping, emit: (e) => subscribers.emit(e), tell: (line) => void tg?.ownerText(line, `voice-replies-idle:${Date.now()}`), log, ...(o.voice?.token ? { token: o.voice.token } : {}) });
   const show = showVerbs({ emit: (e) => subscribers.emit(e), tabs: () => Number(subscribers.has(GLOBAL_FEED)), nameOf: (id) => reg.list().find((m) => m.id === id)?.callName });
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -337,7 +338,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       claude.dispose(); fs.dispose(); offFsAlert(); offArrival();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
-      brain.beginClose(); voice?.dispose();
+      brain.beginClose(); voice?.dispose(); replies?.dispose();
       nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {

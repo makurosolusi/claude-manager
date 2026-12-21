@@ -54,7 +54,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "show" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }
@@ -94,6 +94,8 @@ export interface DispatchDeps extends ContinueDeps {
   loadSnapshot?: () => PolicySnapshot | null;
   /** Host log for owner-order write failures; defaults to `hostLog`. */
   log?: (m: string) => void;
+  /** The owner's own dashboard message (`send` with `owner: true`), for voice replies; never agent or peer text. */
+  voiceOwner?: (managerId: string, text: string) => void;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -191,6 +193,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
       if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
       await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
+      if (ownerArg(a)) d.voiceOwner?.(id, text);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },

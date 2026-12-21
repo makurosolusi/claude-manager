@@ -86,7 +86,7 @@ const exempt = (why: string, keys: string[]): [string, string][] => keys.map((k)
 /** CLI commands and pages with no feature line, each with why; the coverage test fails on a name in neither table. */
 export const NOT_FEATURES: Record<string, string> = Object.fromEntries([
   ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export", "/feedback"]),
-  ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs"]),
+  ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs", "speak"]),
 ]);
 
 /** True when `word` stands alone in `text` (a whole word or phrase, so "ram" is not in "program"). */

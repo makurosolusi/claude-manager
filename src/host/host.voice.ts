@@ -1,4 +1,7 @@
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { claudeCmd } from "../claude/claude.bin.ts";
+import { applyConfig } from "../config/config.apply.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
@@ -6,6 +9,8 @@ import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
+import { createVoiceReplies, type RepliesDeps, type VoiceReplies } from "../voice/voice.replies.ts";
+import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import type { ManagerRecord } from "./host.types.ts";
 
 // Starts the manager voice inside the host (T-696 step C). Never throws: a broken voice must not stop the host.
@@ -76,5 +81,49 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   } catch (err) {
     o.log(`voice: not started, updates stay text only: ${msg(err)}`);
     return stoppedVoice(`The voice could not start: ${msg(err)}`.slice(0, 200));
+  }
+}
+
+export interface StartRepliesFor {
+  /** The running voice (late-bound: it starts after the dispatch and Telegram deps are built). */
+  voice: () => VoiceHost | undefined;
+  list: () => ManagerRecord[];
+  sleeping: () => boolean;
+  /** Sends a `voiceMode` event to every tab. */
+  emit: (e: VoiceModeEvent) => void;
+  /** A line for the owner's Telegram chat (its voice replies switched off after the quiet stretch). */
+  tell: (line: string) => void;
+  log: (line: string) => void;
+  /** Test seams: the token read and the state file. */
+  token?: () => Promise<string | null>;
+  file?: string;
+  now?: () => number;
+}
+
+/** `<appDir>/voice/replies.json`: which conversations have voice replies on. */
+export const repliesFile = () => join(appDir(), "voice", "replies.json");
+
+/** Voice replies (switched by the owner's own words); undefined when they could not start (logged), the host runs on. */
+export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
+  try {
+    const config = () => loadConfigSync();
+    const d: RepliesDeps = {
+      explicit: () => o.voice()?.explicit,
+      settings: () => voiceSettings(config()),
+      token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
+      lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
+      quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
+      known: (id) => o.list().some((r) => r.id === id),
+      setVoice: async (voice) => void (await applyConfig((c) => ({ ...c, voice: { ...c.voice, voice } }), { skipUnchanged: true })),
+      emit: o.emit,
+      tell: o.tell,
+      file: o.file ?? repliesFile(),
+      log: (line) => o.log(`voice: ${line}`),
+      ...(o.now ? { now: o.now } : {}),
+    };
+    return createVoiceReplies(d);
+  } catch (err) {
+    o.log(`voice: voice replies not started: ${msg(err)}`);
+    return undefined;
   }
 }

@@ -4,6 +4,7 @@ import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
+import { useTempHome } from "./test.home.ts";
 
 const warning: Warning = { code: "crashed", severity: "warn", message: "x", primaryAction: { label: "Resume", verb: "recover", args: {} } };
 const manager = { id: "m1" } as ManagerRecord;
@@ -97,5 +98,29 @@ describe("host dispatch", () => {
     const { handlers, ctx } = setup();
     expect(() => handlers.unsubscribe!({} as never, ctx)).toThrow("managerId must be a non-empty string");
     expect(await handlers.unsubscribe!({ managerId: "m1" }, ctx)).toEqual({ subscribed: false });
+  });
+});
+
+describe("voice replies hooks", () => {
+  useTempHome(); // `send` records owner orders under the app dir
+
+  test("only a send marked owner reaches voiceOwner; owner:false and an unmarked send never flip", async () => {
+    const seen: [string, string][] = [];
+    const reg = { ...registry, send: async () => undefined } as unknown as ManagerRegistry;
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, voiceOwner: (id, text) => void seen.push([id, text]) });
+    const send = (args: Record<string, unknown>) => h.send!({ managerId: "m1", uuid: crypto.randomUUID(), ...args } as never, {} as HandlerContext);
+    await send({ text: "bacakan ya", owner: false });
+    await send({ text: "voice mode" });
+    await send({ text: "bacakan jawabannya", owner: true });
+    expect(seen).toEqual([["m1", "bacakan jawabannya"]]);
+  });
+
+  test("a voiceMode event goes to every subscriber, whichever manager it watches", () => {
+    const subscribers = new Subscribers();
+    const got: string[] = [];
+    subscribers.add("m1", (e) => void got.push(`m1:${e.type}`));
+    subscribers.add("m2", (e) => void got.push(`m2:${e.type}`));
+    subscribers.emit({ type: "voiceMode", id: "v1", managerId: null, scope: "telegram", on: true, ready: false, at: 1 });
+    expect(got.sort()).toEqual(["m1:voiceMode", "m2:voiceMode"]);
   });
 });
