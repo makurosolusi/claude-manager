@@ -3,6 +3,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { announceStart, DOWNLOAD_TTL_MS, mintDownload, redeemDownload } from "./files.download.ts";
 import { chmodPath, dirSize, fileInfo, parseMode } from "./files.info.ts";
 import { copyItem, type CopyOp } from "./workspace.files.copy.ts";
+import { searchFiles } from "./workspace.files.search.ts";
 import { applyOp,listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
 import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
 import { rootById, rootParam } from "./workspace.api.ts";
@@ -13,7 +14,7 @@ import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 // /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
 // write gate; every write is bracketed by best-effort Undo marks (a host that is down never blocks a save).
 
-const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops|dl|info|size|chmod)$/;
+const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops|dl|info|size|chmod|search)$/;
 /** GET of a minted download: the unguessable token in the path is the credential (a Finder drag or the download manager sends no header). */
 const DL_PATH = "/api/workspace/files/dl/";
 const DL_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -129,6 +130,7 @@ export function makeFilesModule(call: HostCaller, afterMs?: number): ApiModule {
             const limit = url.searchParams.get("limit");
             return Response.json(listDir(root, str(url, "dir"), url.searchParams.get("cursor"), limit === null ? null : Number(limit)));
           }
+          case "search": return Response.json(searchFiles(root, str(url, "q"), str(url, "dir")), { headers: { "Cache-Control": "no-store" } });
           case "text": {
             const out = readText(root, path);
             return Response.json(out, { headers: { ETag: `"${out.etag}"`, "Cache-Control": "no-store" } });

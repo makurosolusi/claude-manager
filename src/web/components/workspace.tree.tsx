@@ -21,6 +21,8 @@ import { makeDragOut } from "@/lib/workspace.drag.out.ts";
 import { useDownloading } from "@/lib/workspace.downloading.ts";
 import { whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import type { Mention } from "@/lib/workspace.mention.ts";
+import { SearchResults } from "@/components/workspace.tree.search.tsx";
+import { mergeHits, parentsOf, useProjectSearch, type SearchHit } from "@/lib/workspace.files.search.ts";
 import { filterRows, flatten, useTreeState, type Row } from "@/lib/workspace.tree.ts";
 
 const FOCUS = "focus-ring-inset";
@@ -67,8 +69,23 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
 
   const uploads = useUploads(root, (d, path) => { tree.load(d); if (d) tree.expand(d, true); onToast(`Uploaded ${path}`); });
 
-  // While filtering, every folder loaded so far is searched, open or not.
+  // While filtering, every folder loaded so far is searched at once, open or not.
   const rows = useMemo(() => (query.trim() ? filterRows(flatten(dirs, new Set(Object.keys(dirs)), ignored), query) : treeRows), [query, dirs, treeRows, ignored]);
+  // The server walks the whole project; what the tree already shows stays first, the rest is listed below it.
+  const found = useProjectSearch(root, query);
+  const farHits = useMemo(() => {
+    const local = rows.flatMap((r): SearchHit[] => (r.type === "item" && r.item.kind !== "blocked" ? [{ path: r.item.path, kind: r.item.kind }] : []));
+    const onScreen = new Set(local.map((h) => h.path));
+    return mergeHits(local, found.hits, query).filter((h) => !onScreen.has(h.path));
+  }, [rows, found.hits, query]);
+  /** Opens every folder above a result (each loads when opened), then the result itself: a folder expands, a file opens in the editor. */
+  const reveal = (hit: SearchHit) => {
+    for (const d of parentsOf(hit.path)) tree.expand(d, true);
+    if (hit.kind === "dir") tree.expand(hit.path, true);
+    else onOpenFile(hit.path);
+    setQuery("");
+    setFocus(hit.path);
+  };
   const active = rows.find((r) => keyOf(r) === focus) ?? rows[0];
   const activeItem = active?.type === "item" ? active.item : undefined;
   const sel = useTreeSelection(rows);
@@ -210,7 +227,6 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
       <UploadList items={uploads.items} onDismiss={uploads.dismiss} />
       {loadingRoot ? <Skeleton label="Loading files…" rows={8} /> : (
         <div role="tree" aria-label="Project files" aria-multiselectable onKeyDown={onKey} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1" data-dir="">
-          {query.trim() && rows.length === 0 && <p className="px-3 py-2 text-[13px] text-muted-foreground">No files match "{query.trim()}" in the folders opened so far.</p>}
           {newRow("", 0)}
           {rows.map((r) => {
             const key = keyOf(r);
@@ -258,6 +274,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
             );
             return <Fragment key={key}>{row}{item.kind === "dir" && r.expanded && newRow(item.path, r.depth + 1)}</Fragment>;
           })}
+          {query.trim() && <SearchResults query={query} hits={farHits} shown={rows.length > 0} busy={found.busy} capped={found.capped} error={found.error} onPick={reveal} />}
         </div>
       )}
       <ContextMenu at={menu} label={menu ? `Actions for ${menu.item.name}` : "Actions"} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) refocusRow(p); }} />
