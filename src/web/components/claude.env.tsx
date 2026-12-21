@@ -3,6 +3,7 @@ import { needsConfirm } from "../../claude/env.confirm.ts";
 import type { ClaudeScope, EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { SaveTo } from "@/components/claude.settings.control.tsx";
+import { lockReason } from "@/components/claude.settings.edit.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -28,7 +29,10 @@ export type RemoveTarget = { scope: WritableScope; label: string; path: string |
 /** Remove targets the scope that actually holds `k` (not "Save to"); managed, claude-manager-owned and read-only files give a reason. */
 export function removeTarget(view: SettingsView, k: EffectiveKey): RemoveTarget {
   if (k.source === null) return { reason: "not set in any file" };
-  if (k.lockedBy === "claude-manager") return { reason: "set by claude-manager; change it on the Agents or Protection page" };
+  if (k.lockedBy === "claude-manager") {
+    const r = lockReason("claude-manager", k.key);
+    return { reason: r.text.charAt(0).toLowerCase() + r.text.slice(1) + (r.link ? `; change it in ${r.link}` : "") };
+  }
   if (k.source === "managed" || k.lockedBy === "managed") return { reason: "set by managed settings; it can't be removed here" };
   const files = view.sources.filter((s) => s.scope === k.source);
   const file = files.find((s) => !s.readOnly);

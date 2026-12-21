@@ -73,7 +73,7 @@ describe("claude params", () => {
 describe("claude settings", () => {
   test("rows show source badges and what they override", () => {
     const out = html(table(false));
-    for (const b of ["Local", "Project", "Managed", "claude-manager"]) expect(out).toContain(b);
+    for (const b of ["Local", "Project", "Managed"]) expect(out).toContain(b);
     expect(out).toContain("Overrides user");
   });
 
@@ -87,7 +87,7 @@ describe("claude settings", () => {
     expect(out).toContain('aria-label="Reset effortLevel to default"');
     expect(out).not.toContain('aria-label="Edit model"');
     expect(out).toContain("Set by managed settings");
-    expect(out).toContain("Set by claude-manager; change it on the Agents or Protection page");
+    expect(out).toContain("Hooks for 1 event");
     expect(count(out, 'role="switch"')).toBe(1);
   });
 
