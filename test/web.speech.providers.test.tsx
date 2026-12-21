@@ -104,6 +104,19 @@ describe("provider cards", () => {
   });
 });
 
+describe("card order and badge place", () => {
+  const html = (v: SpeechView) => renderToStaticMarkup(createElement(SpeechProviderRows, { view: v, disabled: false, onAuto: () => {}, onOrder: () => {}, onChanged: () => {}, now: NOW }));
+  const names = (v: SpeechView) => [...html(v).matchAll(/data-spot="speech-(groq|server|openrouter)"/g)].map((m) => m[1]);
+  test("free-to-start Groq comes first and a keyless own server last; a keyed server stays first", () => {
+    const keyless = { ...VIEW, providers: [{ ...VIEW.providers[0]!, keySaved: false, status: "needs-key" as const }, VIEW.providers[1]!, VIEW.providers[2]!] };
+    expect(names(keyless)).toEqual(["groq", "openrouter", "server"]);
+    expect(names(VIEW)).toEqual(["server", "groq", "openrouter"]);
+  });
+  test("every card puts its status badge in the same block as the name", () => {
+    expect(html(VIEW).match(/flex flex-col gap-1\.5 sm:flex-row sm:items-start sm:justify-between/g)?.length).toBe(3);
+  });
+});
+
 describe("Automatic | My order", () => {
   test("Automatic is a 44 px segmented radio group with its copy and the order in use, keys only", () => {
     const html = render();

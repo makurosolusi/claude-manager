@@ -96,9 +96,12 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
         </div>
       )}
       {view && heroHoldsKey(view) && groq && (
-        <div className="flex flex-col gap-2 border-t px-4 py-3">
-          <p className="text-sm font-medium text-foreground">{groq.name} key <span className="font-normal text-muted-foreground">· free voice to text</span></p>
-          <KeyField p={groq} disabled={disabled} onChanged={onChanged} />
+        // No key means no Test everything / Try the mic buttons: ⌘K for either lands on this key field instead.
+        <div className="flex flex-col gap-2 border-t px-4 py-3" data-spot="voice-test">
+          <div data-spot="voice-try-mic" className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-foreground">{groq.name} key <span className="font-normal text-muted-foreground">· free voice to text</span></p>
+            <KeyField p={groq} disabled={disabled} onChanged={onChanged} />
+          </div>
         </div>
       )}
       {disabled && <p className="border-t px-4 py-3 text-xs text-muted-foreground">{READ_ONLY_NOTE}</p>}

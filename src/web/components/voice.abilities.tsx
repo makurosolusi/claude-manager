@@ -59,7 +59,7 @@ export function AbilityRows({ abilities, updates, disabled, shared = null }: {
                   )}
                   {a.badge && BadgeIcon && (
                     <span role="status" className="min-w-0 max-w-full">
-                      <ToneBadge tone={a.badge.tone} lead={<BadgeIcon aria-hidden className={a.badge.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{a.badge.text}</ToneBadge>
+                      <ToneBadge wrap tone={a.badge.tone} lead={<BadgeIcon aria-hidden className={a.badge.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{a.badge.text}</ToneBadge>
                     </span>
                   )}
                   {a.fix && <FixButton fix={a.fix} />}

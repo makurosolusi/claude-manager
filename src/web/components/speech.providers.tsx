@@ -86,13 +86,13 @@ export function ProviderCard({ p, now, disabled, checking = false, keyAbove = fa
   const month = p.health ? monthWords(p.health.month, p.free) : "";
   return (
     <div className="flex min-w-0 flex-col gap-2 px-4 py-3" data-spot={`speech-${p.id}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="text-sm font-medium text-foreground">{p.name}</span>
           {p.can.map((r) => <ToneBadge key={r} tone="neutral" className="font-normal text-muted-foreground">{ROLE_WORDS[r]}</ToneBadge>)}
         </div>
-        <span role="status" className="min-w-0 max-w-full">
-          <ToneBadge tone={w.tone} lead={<Icon aria-hidden className={w.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{w.badge}</ToneBadge>
+        <span role="status" className="min-w-0 max-w-full sm:shrink-0">
+          <ToneBadge wrap tone={w.tone} lead={<Icon aria-hidden className={w.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{w.badge}</ToneBadge>
         </span>
       </div>
       <p className="text-xs text-muted-foreground">{HINT[p.id]}</p>
@@ -103,6 +103,10 @@ export function ProviderCard({ p, now, disabled, checking = false, keyAbove = fa
     </div>
   );
 }
+
+/** Cards ready or free to start first; the own speech server (optional) last unless it has a key. Stable otherwise. */
+const cardRank = (p: ProviderView) => (p.keySaved ? 0 : p.id === "server" ? 3 : p.free ? 1 : 2);
+export const inOrder = (providers: readonly ProviderView[]): ProviderView[] => [...providers].sort((a, b) => cardRank(a) - cardRank(b));
 
 /** The order control and the provider cards. Pure; the page owns the data and the writes. */
 export function SpeechProviderRows({ view, disabled, onAuto, onOrder, onChanged, note, checking = false, now = Date.now() }: {
@@ -115,7 +119,7 @@ export function SpeechProviderRows({ view, disabled, onAuto, onOrder, onChanged,
       <OrderMode view={view} disabled={disabled} onAuto={onAuto} onOrder={onOrder} />
       {!view.auto && <OrderEditor view={view} disabled={disabled} onOrder={onOrder} />}
       {note && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{note}</p>}
-      {view.providers.map((p) => <ProviderCard key={p.id} p={p} now={now} disabled={disabled} checking={checking} onChanged={onChanged}
+      {inOrder(view.providers).map((p) => <ProviderCard key={p.id} p={p} now={now} disabled={disabled} checking={checking} onChanged={onChanged}
         keyAbove={p.id === HERO_KEY && heroHoldsKey(view)} />)}
     </>
   );
