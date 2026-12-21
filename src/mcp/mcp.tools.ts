@@ -22,6 +22,7 @@ import { switchTool } from "./mcp.switch.ts";
 import { sleepTool } from "./mcp.sleep.ts";
 import { showTool } from "./mcp.show.ts";
 import { driveTool } from "./mcp.drive.ts";
+import { browserPageTool } from "./mcp.browser.ts";
 import { terminalTools } from "./mcp.terminal.ts";
 import { voiceTools } from "./mcp.voice.ts";
 import { centralRole, centralTools, type CentralRole } from "./mcp.central.ts";
@@ -250,9 +251,10 @@ function listGrantsTool(d: ToolDeps): McpTool {
  * once, when this MCP server starts (the tool list is fixed for the session): a manager already running when a Central appears
  * keeps show_owner/drive_dashboard and has no central_report until its next start. The host is the real gate: ui.show and
  * ui.drive re-check Central on every call (host.show.ts, host.drive.ts), and central.* verbs check the caller's role too.
+ * browser_page is every manager's: it acts only in a browser session the manager holds (mcp.browser.ts).
  */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED, role: CentralRole = centralRole(d.managerId)): McpTool[] {
   const dashboard = role === "member" ? [] : [showTool(d), driveTool(d)];
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d), browserPageTool(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

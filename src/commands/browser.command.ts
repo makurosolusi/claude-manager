@@ -10,6 +10,7 @@ import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { defaultSession, printFail, realIo, sessionIdArg, takeSecret, type BrowserIo } from "./browser.command.io.ts";
 import { runShot } from "./browser.command.shot.ts";
+import { runSlowScroll } from "./browser.command.scroll.ts";
 import { runRecord } from "./browser.command.record.ts";
 import { guardVerb } from "./browser.command.guard.ts";
 import { checkPage, runNeedsYou, runWait } from "./browser.command.attention.ts";
@@ -30,6 +31,8 @@ on the dashboard's Browser page. Anything not listed below goes to agent-browser
   browser snapshot [--session id]
                                  Run any agent-browser verb in your newest session (or --session). While the owner has
                                  control it exits 75; run "browser wait", then snapshot again
+  browser scroll down --slow [--session id]
+                                 Scroll a page (or the given pixels) in small steps over about 2 s; prints scrollY per step
   browser list                   Every open browser: id, profile, agent, who has control, page, task
   browser close [id|--mine]      Close one session (default: your newest), or all of yours
   browser shot [--session id]    Save a screenshot under browser/shots/; prints its path and size, open it with Read
@@ -137,6 +140,7 @@ async function dispatch(verb: string, rest: string[], args: string[], use: Brows
     case "profiles": return runProfiles(rest, use);
     case "check": return runCheck(use);
     case "install": return runInstall(use, rest);
+    case "scroll": return rest.includes("--slow") ? runSlowScroll(rest, use, usage) : passthrough(args, use);
     default: return passthrough(args, use);
   }
 }
