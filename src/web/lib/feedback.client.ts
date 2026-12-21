@@ -1,4 +1,4 @@
-import type { FeedbackView, InboxItem, QueueReason, SendNowResult, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
+import type { FeedbackView, InboxDetail, InboxItem, InboxRow, QueueReason, SendNowResult, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
 import type { UrlResult } from "../../feedback/feedback.remotes.ts";
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
@@ -8,10 +8,12 @@ import { fmtDuration } from "@/lib/format.ts";
 // No function here keeps a token: a typed token goes straight into one PUT or Test body; the inbox is read through the local
 // server, so the reader token never reaches the page.
 
-export type { UrlResult, FeedbackView, InboxItem, SendNowResult, TestResult, TestWhich };
+export type { UrlResult, FeedbackView, InboxDetail, InboxItem, InboxRow, SendNowResult, TestResult, TestWhich };
 export type InboxAction = "take" | "release" | "resolve";
 export const FEEDBACK_API = "/api/feedback";
 export const INBOX_API = `${FEEDBACK_API}/inbox`;
+export const INBOX_ITEM_API = `${INBOX_API}/item`;
+export const ASK_API = `${FEEDBACK_API}/ask`;
 const ANY = "*";
 const FORBIDDEN = 403;
 const CONFLICT = 409;
@@ -45,12 +47,19 @@ async function readJson<T>(path: string, signal: AbortSignal | undefined, io: Re
 /** GET /api/feedback. */
 export const getFeedback = (signal?: AbortSignal, io: ReadIo = pageIo): Promise<FeedbackView> => readJson<FeedbackView>(FEEDBACK_API, signal, io);
 
-/** GET /api/feedback/inbox: the reports for the projects of this computer, optionally one status only. */
-export async function getInbox(status: string, signal?: AbortSignal, io: ReadIo = pageIo): Promise<InboxItem[]> {
+/** GET /api/feedback/inbox: the reports for the projects of this computer with their folder, manager and ask, optionally one status only. */
+export async function getInbox(status: string, signal?: AbortSignal, io: ReadIo = pageIo): Promise<InboxRow[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  const body = await readJson<InboxItem[] | { items: InboxItem[] }>(`${INBOX_API}${query}`, signal, io);
+  const body = await readJson<InboxRow[] | { items: InboxRow[] }>(`${INBOX_API}${query}`, signal, io);
   return Array.isArray(body) ? body : body.items;
 }
+
+/** GET /api/feedback/inbox/item?id=N: one report in full (text, repeats, comments). */
+export const getItem = (id: number, signal?: AbortSignal, io: ReadIo = pageIo): Promise<InboxDetail> =>
+  readJson<InboxDetail>(`${INBOX_ITEM_API}?id=${encodeURIComponent(String(id))}`, signal, io);
+
+/** POST /api/feedback/ask: sends one report to the manager of its project. A 409 `no-manager` carries the folder. */
+export const askManager = (id: number) => sendJson<{ managerId: string; managerName: string | null; uuid: string }>("POST", ASK_API, { id }, ANY);
 
 /** The feedback view, re-read whenever `tick` changes. */
 export function useFeedback(tick: number): { data: FeedbackView | undefined; error: Error | undefined } {
@@ -65,6 +74,9 @@ export function useFeedback(tick: number): { data: FeedbackView | undefined; err
   }, [tick]);
   return state;
 }
+
+/** How many reports are new, re-read whenever `tick` changes; undefined until the first answer. */
+export const useNewCount = (tick: number): number | undefined => useFeedback(tick).data?.newCount;
 
 export const putReaderToken = (token: string) => sendJson<{ saved: boolean }>("PUT", `${FEEDBACK_API}/token`, { which: "reader", token }, ANY);
 export const removeReaderToken = () => sendJson<{ removed: boolean }>("DELETE", `${FEEDBACK_API}/token?which=reader`, undefined, ANY);

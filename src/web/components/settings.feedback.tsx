@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { FeedbackInbox } from "@/components/feedback.inbox.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { AdvancedFold, SettingGroup } from "@/components/settings.generic.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
@@ -78,7 +77,7 @@ export function TokenField({ set, disabled, onChanged }: { set: boolean; disable
     try {
       await saveTokenField(input.current, token, putReaderToken);
       setFilled(false);
-      setNote({ tone: "success", text: "Saved. The inbox below loads with it." });
+      setNote({ tone: "success", text: "Saved. Inbox › Feedback shows the reports now." });
       onChanged();
     } catch (err) {
       setNote({ tone: "danger", text: failureText(err) });
@@ -117,7 +116,7 @@ export function TokenField({ set, disabled, onChanged }: { set: boolean; disable
         <p className="text-xs text-muted-foreground">Or, in a terminal on this computer: <Code>{READER_CLI}</Code></p>
       </form>
       <ConfirmDialog open={confirm} title="Remove the reader token?" confirmLabel="Remove" destructive onConfirm={remove} onCancel={() => setConfirm(false)}
-        body="The inbox is hidden on this computer until a reader token is saved again. Sending reports is not affected." />
+        body="Inbox › Feedback is hidden on this computer until a reader token is saved again. Sending reports is not affected." />
     </>
   );
 }
@@ -179,16 +178,13 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)}
       {v && (
         <>
-          <SettingGroup title="Inbox">
-            <Block id="feedback-reader"><TokenField set={v.reader.set} disabled={locked} onChanged={reload} /></Block>
-            <Block id="feedback-inbox"><FeedbackInbox readerSet={v.reader.set} disabled={locked} /></Block>
-          </SettingGroup>
           <SettingGroup title="Waiting reports">
             <Block id="feedback-queue"><QueueCard view={v} disabled={locked} onChanged={reload} /></Block>
           </SettingGroup>
         </>
       )}
       <AdvancedFold>
+        {v && <Block id="feedback-reader"><TokenField set={v.reader.set} disabled={locked} onChanged={reload} /></Block>}
         {urlRow}
         <Block id="feedback-test"><TestButton which="url" disabled={locked} label="Test the server" /></Block>
       </AdvancedFold>

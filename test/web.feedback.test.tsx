@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { FeedbackView, InboxItem, QueueStatus, TestCode } from "../src/feedback/feedback.view.types.ts";
+import type { FeedbackView, InboxItem, InboxRow, QueueStatus, TestCode } from "../src/feedback/feedback.view.types.ts";
 import { FeedbackBannerBar } from "../src/web/components/feedback.banner.tsx";
-import { FeedbackInbox, InboxList, InboxRow } from "../src/web/components/feedback.inbox.tsx";
+import { DetailView, FeedbackInbox, fixOf, InboxList, InboxRow as InboxRowView } from "../src/web/components/feedback.inbox.tsx";
 import { FeedbackSettings, QueueCard, TokenField } from "../src/web/components/settings.feedback.tsx";
 import { saveTokenField } from "../src/web/components/telegram.steps.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import {
-  actOnItem, bannerOf, failureText, FEEDBACK_API, getFeedback, getInbox, inboxFailureText, INBOX_API, nextRetryText, putReaderToken, REASON_TEXT, testText,
+  actOnItem, ASK_API, askManager, bannerOf, failureText, FEEDBACK_API, getFeedback, getInbox, getItem, inboxFailureText, INBOX_API, INBOX_ITEM_API, nextRetryText, putReaderToken, REASON_TEXT, testText,
 } from "../src/web/lib/feedback.client.ts";
 
 // test-only fixtures
@@ -18,9 +18,9 @@ const QUEUE: QueueStatus = { waiting: 0, oldestAt: null, reason: null, lastError
 const view = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   url: "https://feedback.example.test", reader: { set: false, via: null }, isNode: false, projects: [], queue: QUEUE, delivered: null, newCount: 0, ...over,
 });
-const item = (over: Partial<InboxItem> = {}): InboxItem => ({
+const item = (over: Partial<InboxRow> = {}): InboxRow => ({
   id: 7, kind: "bug", title: "doctor stops at the host check", status: "new", project: "demo-3f2a1c", machine: "laptop", cmVersion: "3.22.1", count: 1, labels: [],
-  claimedBy: null, createdAt: NOW, updatedAt: NOW, ...over,
+  claimedBy: null, createdAt: NOW, updatedAt: NOW, place: { folder: "demo", managerId: "m1", managerName: "Demo manager" }, asked: null, ...over,
 });
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};
@@ -173,6 +173,7 @@ describe("settings render", () => {
 
   test("the section shows the URL row and loads the rest; no device, admin or guide parts", () => {
     const out = html(createElement(FeedbackSettings, { write: true, urlRow: createElement("div", { id: "url-row" }) }));
+    expect(out).not.toContain("Inbox");
     expect(out).toContain('id="url-row"');
     expect(out).toContain("Test the server");
     // the server address and its check sit together in the collapsed Advanced fold
@@ -185,38 +186,92 @@ describe("settings render", () => {
 describe("inbox render", () => {
   const act = noop as (i: InboxItem, a: "take" | "release" | "resolve", n?: string) => void;
 
-  test("a new item can be taken or resolved, not released", () => {
-    const out = html(createElement(InboxRow, { item: item(), busy: false, onAct: act }));
+  test("a new item offers Ask manager first, then Take, Resolve and Details; not Release", () => {
+    const out = html(createElement(InboxRowView, { item: item(), busy: false, onAct: act }));
     expect(out).toContain("doctor stops at the host check");
     expect(out).toContain("demo-3f2a1c · laptop");
-    expect(out).toContain(">Take<");
-    expect(out).toContain(">Resolve<");
+    const order = [">Ask manager<", ">Take<", ">Resolve<", ">Details<"].map((s) => out.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(out).not.toContain(">Release<");
+    expect(out).not.toContain("Resolve with this");
+  });
+
+  test("an asked item says who and when, links to the chat and offers Ask again", () => {
+    const asked = { managerId: "m1", at: NOW - 2 * 3_600_000, task: null };
+    const out = html(createElement(InboxRowView, { item: item({ asked }), busy: false, onAct: act, now: NOW }));
+    expect(out).toContain("Asked Demo manager 2h ago");
+    expect(out).toContain('href="#/workspace?chat=m1"');
+    expect(out).toContain(">Ask again<");
+    expect(out).not.toContain(">Ask manager<");
+  });
+
+  test("a done fixing task with a commit offers Resolve with this", () => {
+    const asked = { managerId: "m1", at: NOW, task: { id: 12, status: "done", commits: ["abcdef1234567890"] } };
+    const out = html(createElement(InboxRowView, { item: item({ asked }), busy: false, onAct: act }));
+    expect(out).toContain("Fixed in T-12 (abcdef1)");
+    expect(out).toContain(">Resolve with this<");
+    expect(fixOf(item({ asked }))?.note).toBe("Fixed in T-12, commit abcdef1");
+    const open = { ...asked, task: { id: 12, status: "running", commits: ["abcdef1234567890"] } };
+    expect(html(createElement(InboxRowView, { item: item({ asked: open }), busy: false, onAct: act }))).not.toContain("Resolve with this");
+  });
+
+  test("the list groups reports by project folder with the owning manager", () => {
+    const out = html(createElement(InboxList, { items: [item(), item({ id: 8 }), item({ id: 9, place: { folder: "other", managerId: null, managerName: null } })], busyId: null, onAct: act }));
+    expect(out.match(/<h3[^>]*>demo<\/h3>/g)).toHaveLength(1);
+    expect(out).toContain("Manager: Demo manager");
+    expect(out).toContain(">other</h3>");
+    expect(out).toContain("No manager running");
   });
 
   test("a taken item shows who holds it and offers Release and Resolve", () => {
-    const out = html(createElement(InboxRow, { item: item({ status: "claimed", claimedBy: "office", count: 3 }), busy: false, onAct: act }));
+    const out = html(createElement(InboxRowView, { item: item({ status: "claimed", claimedBy: "office", count: 3 }), busy: false, onAct: act }));
     expect(out).toContain("Taken by office");
     expect(out).toContain("3 times");
     expect(out).toContain(">Release<");
     expect(out).not.toContain(">Take<");
   });
 
-  test("a done item has no actions; the list says when it is empty", () => {
-    const out = html(createElement(InboxRow, { item: item({ status: "done" }), busy: false, onAct: act }));
+  test("a done item has no actions but Details; the list says when it is empty", () => {
+    const out = html(createElement(InboxRowView, { item: item({ status: "done" }), busy: false, onAct: act }));
     expect(out).toContain("Done");
-    for (const a of [">Take<", ">Release<", ">Resolve<"]) expect(out).not.toContain(a);
+    for (const a of [">Ask manager<", ">Take<", ">Release<", ">Resolve<"]) expect(out).not.toContain(a);
+    expect(out).toContain(">Details<");
     expect(html(createElement(InboxList, { items: [], busyId: null, onAct: act }))).toContain("No reports here.");
   });
 
   test("a busy item has its buttons off", () => {
-    expect(html(createElement(InboxRow, { item: item(), busy: true, onAct: act }))).toContain('disabled=""');
+    expect(html(createElement(InboxRowView, { item: item(), busy: true, onAct: act }))).toContain('disabled=""');
   });
 
-  test("without a reader token the inbox only explains how to get one, and sending is not blocked", () => {
-    const out = html(createElement(FeedbackInbox, { readerSet: false, disabled: false }));
-    expect(out).toContain("Add a reader token above");
+  test("without a reader token the inbox says so in one line and links to Settings › Feedback", () => {
+    const out = html(createElement(FeedbackInbox, { readerSet: false }));
+    expect(out).toContain("No reader token is saved");
+    expect(out).toContain('href="#/settings/feedback"');
     expect(out).toContain("You don&#x27;t need one to send reports.");
     expect(out).not.toContain("Take");
+  });
+
+  test("the details are plain text: a body with markup stays text", () => {
+    const detail = { ...item(), body: "<img src=x onerror=1>", note: null, occurrences: [], comments: [{ author: "ann", body: "ok", createdAt: NOW }] };
+    const out = html(createElement(DetailView, { detail }));
+    expect(out).toContain("&lt;img src=x onerror=1&gt;");
+    expect(out).not.toContain("<img");
+    expect(out).toContain("ann: ok");
+  });
+
+  test("the item and ask calls use the plan's routes", async () => {
+    const urls: string[] = [];
+    const io = { token: async () => "t", fetch: async (url: string) => (urls.push(url), Response.json({ ...item(), body: "b", note: null, occurrences: [], comments: [] })) };
+    expect((await getItem(7, undefined, io)).body).toBe("b");
+    expect(urls).toEqual([`${INBOX_ITEM_API}?id=7`]);
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return url === "/api/session" ? Response.json({ token: "page-tok" }) : Response.json({ managerId: "m1", managerName: "Demo manager", uuid: "u" });
+    }) as typeof fetch;
+    expect((await askManager(7)).managerId).toBe("m1");
+    const post = calls.find((c) => c.url === ASK_API)!;
+    expect(JSON.parse(post.init?.body as string)).toEqual({ id: 7 });
   });
 });
