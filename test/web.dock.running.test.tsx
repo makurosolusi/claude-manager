@@ -63,9 +63,9 @@ describe("Running, Session, Team and Files cards", () => {
     const bot = { taskId: "t1", name: "coder", nickname: "Rita", step: "Reading files", since: "2026-12-14T10:00:00Z", task: "fix the bug" };
     const out = dock(true, { run: { ...data().run, live: true, mood: "waiting", label: "Waiting on 1 bot", bots: [bot], onOpenWorker: () => {} } });
     expect(out).toContain("Max is waiting on 1 bot");
-    expect(out).toContain("Working on fix the bug");
+    expect(out).toContain("Working on Fix the bug");
     expect(out).toContain("(coder)");
-    expect(out).toContain("Rita, fix the bug, Reading files. Open its live view");
+    expect(out).toContain("Rita, Fix the bug, Reading files. Open its live view");
     expect(out).not.toContain("Nothing else is running");
     expect(out).toContain('<span class="sr-only">Working</span>');
     expect(dock(true)).not.toContain('<span class="sr-only">Working</span>');
@@ -73,8 +73,8 @@ describe("Running, Session, Team and Files cards", () => {
   test("Running lists 5 at a time, with Show more (N left)", () => {
     const bots = Array.from({ length: 7 }, (_, i) => ({ taskId: `t${i}`, name: "coder", nickname: `Bot${i}`, step: "Reading files", since: "2026-12-14T10:00:00Z", task: `job ${i}` }));
     const out = dock(true, { run: { ...data().run, live: true, mood: "waiting", label: "Waiting on 7 bots", bots, onOpenWorker: () => {} } });
-    expect(out).toContain("Working on job 4");
-    expect(out).not.toContain("Working on job 5");
+    expect(out).toContain("Working on Job 4");
+    expect(out).not.toContain("Working on Job 5");
     expect(out).toContain("Show more (2 left)");
   });
   test("a bot with no task shows its step; a 200-character task wraps to two lines and keeps its tooltip", () => {
@@ -84,7 +84,7 @@ describe("Running, Session, Team and Files cards", () => {
     const long = "x".repeat(200);
     const out = dock(true, { run: run(long) });
     expect(out).toContain(`title="${long} · Editing files"`);
-    expect(out).toMatch(/class="line-clamp-2 break-words[^"]*">Working on x{200}</);
+    expect(out).toMatch(/class="line-clamp-2 break-words[^"]*">Working on Xx{199}</);
     expect(out).toContain('<span class="flex min-w-0 flex-1 flex-col">');
   });
   test("Running's summary never says 0 running", () => {
