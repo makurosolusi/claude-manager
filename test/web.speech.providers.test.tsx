@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SpeechProviderRows } from "../src/web/components/speech.providers.tsx";
+import { ENTRIES, focusSection } from "../src/web/lib/settings.registry.ts";
+import { firstOf, orderOf, statusWords, toggled, type ProviderView, type SpeechView } from "../src/web/lib/speech.client.ts";
+
+const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can">): ProviderView =>
+  ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, ...over });
+const VIEW: SpeechView = {
+  providers: [
+    p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, keySaved: true, status: "ready" }),
+    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, keyUrl: "https://console.groq.com/keys" }),
+    p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys" }),
+  ],
+  listenReady: false,
+  speakReady: true,
+};
+const render = (view = VIEW) => renderToStaticMarkup(createElement(SpeechProviderRows, { view, disabled: false, onOrder: () => {}, onChanged: () => {} }));
+
+describe("Speech providers card", () => {
+  test("every row shows status, role toggles with their place, a masked key field and the free key links", () => {
+    const html = render();
+    for (const t of ["Speech server", "Groq", "OpenRouter", "Ready", "Needs a key", "Listens · 1st", "Listens · 2nd", "Speaks · 2nd", "Use first", "Get a free key"]) expect(html).toContain(t);
+    expect(html).toContain('href="https://console.groq.com/keys"');
+    expect(html).toContain('href="https://openrouter.ai/keys"');
+    expect(html.match(/type="password"/g)).toHaveLength(3);
+    expect(html).toContain("add a free Groq key");
+    expect(html).not.toContain("secret set");
+    expect(html).not.toContain("claude-manager");
+  });
+
+  test("taps are 44 px on phones and the old voice-key link lands on the server row's key", () => {
+    const html = render();
+    expect(html).toMatch(/<button[^>]*class="[^"]*max-sm:min-h-11[^"]*"[^>]*aria-pressed="true"/);
+    const server = html.indexOf('data-spot="speech-server"');
+    expect(server).toBeGreaterThan(-1);
+    expect(html.indexOf('data-spot="voice-key"')).toBeGreaterThan(server);
+    expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
+  });
+
+  test("every speech spot in the registry is on the card and in Notifications", () => {
+    const html = render();
+    const spots = ENTRIES.find((e) => e.id === "speech-providers")?.spots ?? [];
+    expect(spots.map((s) => s.id)).toEqual(["speech-groq", "speech-openrouter", "speech-server"]);
+    for (const s of spots) {
+      expect(html).toContain(`data-spot="${s.id}"`);
+      expect(focusSection(s.id)).toBe("notifications");
+    }
+  });
+
+  test("the only provider of a role can't be turned off; a problem state reads plainly", () => {
+    expect(render()).not.toContain("Keep at least one provider");
+    const html = render({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, speak: null } : x)) });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Keep at least one provider that speaks"/);
+    expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "refused" })).toEqual({ text: "Key refused: paste a new one", bad: true });
+    expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "limit", until: null })).toEqual({ text: "Limit used up", bad: true });
+  });
+});
+
+describe("order helpers", () => {
+  test("orderOf, toggled and firstOf keep the list order", () => {
+    expect(orderOf(VIEW, "listen")).toEqual(["groq", "openrouter"]);
+    expect(toggled(VIEW, "listen", "groq")).toEqual(["openrouter"]);
+    expect(toggled({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, speak: null } : x)) }, "speak", "server")).toBeNull();
+    expect(toggled({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) }, "listen", "openrouter")).toEqual(["groq", "openrouter"]);
+    expect(firstOf(VIEW, "listen", "openrouter")).toEqual(["openrouter", "groq"]);
+  });
+});

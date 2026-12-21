@@ -1,0 +1,1 @@
+**Speech providers in Settings: add a free Groq or OpenRouter key so your voice can be turned into text, and choose which service goes first.** When one is at its limit or fails, the next one takes over. [Open Speech providers](#/settings/notifications?focus=speech-providers)

@@ -20,7 +20,7 @@ export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELE
  * importing the code that reads it. Add every new module or helper that returns a secret value here.
  */
 export const SECRET_CODE_NAMES: readonly string[] = [
-  "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "voice.tts", "voice.host", "defaultSignIo",
+  "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "voice.tts", "voice.host", "speech.api", "makeSpeechModule", "defaultSignIo",
   "pickBackend", "macStore", "headlessStore", "desktopStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
 ];
 

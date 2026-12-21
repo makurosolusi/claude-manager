@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
 import { SettingGroup } from "@/components/settings.generic.tsx";
-import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { SPEECH_SERVER_HREF } from "@/lib/speech.client.ts";
 import { BLOCKED_TEXT, browserVoiceOn, playClipHere, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
 import {
-  AUTO_MODEL, PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceKey, putVoiceSetting, removeVoiceKey, statusLines, summaryLine, testVoice, useVoice, voiceLabel, WHERE_LABELS,
+  AUTO_MODEL, PREVIEW_GAP_MS, previewVoice, problemWords, putVoiceSetting, statusLines, summaryLine, testVoice, useVoice, voiceLabel, WHERE_LABELS,
   type VoiceSettings as Settings, type VoiceTestResult, type VoiceView, type VoiceWhere,
 } from "@/lib/voice.client.ts";
 
@@ -50,64 +50,18 @@ function SwitchRow({ on, label, disabled, onToggle }: { on: boolean; label: stri
   );
 }
 
-/** The speech server key: a masked field saved into the secret vault; the saved key is never shown again. */
-function KeyRow({ saved, disabled, onChanged }: { saved: boolean; disabled: boolean; onChanged: () => void }) {
-  // Uncontrolled: React would mirror a controlled value into the `value` attribute, putting the key in the DOM.
-  const input = useRef<HTMLInputElement>(null);
-  const [filled, setFilled] = useState(false);
-  const [replacing, setReplacing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-  const showField = !saved || replacing;
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const key = input.current?.value.trim() ?? "";
-    if (!key) return;
-    setBusy(true); setError(null);
-    try {
-      await saveTokenField(input.current, key, putVoiceKey);
-      setFilled(false); setReplacing(false); onChanged();
-    } catch (err) { fail(err); } finally { setBusy(false); }
-  }
-  async function remove() {
-    setBusy(true); setError(null);
-    try { await removeVoiceKey(); setReplacing(false); onChanged(); } catch (err) { fail(err); } finally { setBusy(false); }
-  }
+/** The speech server key now lives in Speech providers: this row only says whether one is saved and links there. */
+function KeyLink({ saved }: { saved: boolean }) {
   return (
-    <div className={ROW} data-spot="voice-key">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <label htmlFor={id} className="text-sm font-medium text-foreground">Speech server key</label>
-        <span className="text-xs text-muted-foreground">Saved on this computer and never shown again.</span>
-      </div>
-      <div className="flex min-w-0 flex-col gap-2 sm:max-w-[60%]">
-        {saved && !replacing && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className="text-sm text-tone-success-fg">Key saved</span>
-            <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={disabled || busy} onClick={() => setReplacing(true)}>Replace</Button>
-            <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={disabled || busy} onClick={() => void remove()}>Remove</Button>
-          </div>
-        )}
-        {showField && (
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={submit}>
-            <Input ref={input} id={id} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy} placeholder="Paste the key"
-              onChange={(e) => setFilled(e.target.value.trim() !== "")} />
-            <div className="flex shrink-0 gap-2">
-              <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save"}</Button>
-              {replacing && <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={busy} onClick={() => setReplacing(false)}>Cancel</Button>}
-            </div>
-          </form>
-        )}
-        {error && <p role="alert" className="break-words text-xs text-tone-danger-fg">{error}</p>}
-      </div>
-    </div>
+    <Row label="Speech server key" spot="voice-key" hint={saved ? "Key saved. Change or remove it in Speech providers." : "No key yet. Paste it in Speech providers."}>
+      <a href={SPEECH_SERVER_HREF} className="inline-flex min-h-11 items-center text-sm text-primary underline sm:min-h-0">{saved ? "Open Speech providers" : "Add the key in Speech providers"}</a>
+    </Row>
   );
 }
 
 /** The Manager voice rows: what it does now, then the controls. Pure; the host-bound wrapper is VoiceSettings. */
-export function VoiceRows({ view, now, disabled, message, testing, browser, onSet, onTest, onPreview = () => {}, previewing = null, onKeyChanged = () => {} }: {
-  view: VoiceView; now: number; disabled: boolean; message?: { tone: "ok" | "bad"; text: string } | null; testing?: boolean; onKeyChanged?: () => void;
+export function VoiceRows({ view, now, disabled, message, testing, browser, onSet, onTest, onPreview = () => {}, previewing = null }: {
+  view: VoiceView; now: number; disabled: boolean; message?: { tone: "ok" | "bad"; text: string } | null; testing?: boolean;
   /** This browser's own switch (not a config key) and whether it blocked sound. */
   browser: { on: boolean; blocked: boolean; set: (on: boolean) => void };
   onSet: <K extends keyof Settings>(key: K, value: Settings[K]) => void; onTest: () => void;
@@ -145,7 +99,7 @@ export function VoiceRows({ view, now, disabled, message, testing, browser, onSe
           </dl>
         )}
       </div>
-      <KeyRow saved={keySaved} disabled={disabled} onChanged={onKeyChanged} />
+      <KeyLink saved={keySaved} />
       <Row label="Speak updates" spot="voice-enabled" hint="A short spoken note when a manager is done or needs you.">
         <SwitchRow on={s.enabled} label="Speak updates" disabled={disabled} onToggle={() => onSet("enabled", !s.enabled)} />
       </Row>
@@ -246,7 +200,7 @@ export function VoiceSettings({ write }: { write: boolean }) {
   };
   return (
     <SettingGroup title="Manager voice">
-      {view ? <VoiceRows view={view} now={Date.now()} disabled={!write} message={message} testing={testing} browser={browser} onSet={onSet} onTest={onTest} onPreview={onPreview} previewing={previewing} onKeyChanged={() => setTick((t) => t + 1)} />
+      {view ? <VoiceRows view={view} now={Date.now()} disabled={!write} message={message} testing={testing} browser={browser} onSet={onSet} onTest={onTest} onPreview={onPreview} previewing={previewing} />
         : error ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load Manager voice. {error.message}</p>
         : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
     </SettingGroup>

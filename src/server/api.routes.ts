@@ -41,6 +41,8 @@ import { telegramModule } from "./telegram.api.ts";
 import { telegramHistoryModule } from "./telegram.history.api.ts";
 import { telegramRemotesModule } from "./telegram.remotes.api.ts";
 import { voiceModule } from "./voice.api.ts";
+import { speechModule } from "./speech.api.ts";
+import { speechUsageModule } from "./speech.usage.api.ts";
 import { feedbackModule } from "./feedback.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
@@ -122,6 +124,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   attachmentsModule, // /api/attachments[/:key] (own prefix, read-only)
   storageModule, // /api/storage and /api/storage/{groups,items,clean,delete,restore} (own prefix, no overlap)
   teamSpendModule, // /api/usage/teams (exact path, read-only)
+  speechUsageModule, // /api/usage/speech (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   learningModule, // /api/learning (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
@@ -158,6 +161,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   telegramHistoryModule, // /api/telegram/messages (exact path) and /api/telegram/media/:file (own prefix, no overlap)
   telegramRemotesModule, // /api/telegram/remotes/{link,unlink} (exact paths)
   voiceModule, // /api/voice and /api/voice/{settings,test,seen} (exact paths)
+  speechModule, // /api/speech, /api/speech/{order,transcribe} (exact paths) and /api/speech/key/:id
   feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
