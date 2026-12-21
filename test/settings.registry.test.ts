@@ -98,7 +98,8 @@ describe("settings registry", () => {
     expect(ENTRIES.find((e) => e.configKey === "feedbackUrl")?.section).toBe("feedback");
     expect(ENTRIES.filter((e) => e.section === "managers").map((e) => e.id)).not.toContain("feedbackUrl");
     expect(searchSettings("feedback token").map((e) => e.id)).toEqual(expect.arrayContaining(["feedback-reader"]));
-    expect(searchSettings("take release resolve").map((e) => e.id)).toEqual(["feedback-inbox"]);
+    expect(ENTRIES.map((e) => e.id)).not.toContain("feedback-inbox"); // the inbox lives in Inbox › Feedback now
+    expect(ENTRIES.find((e) => e.id === "feedback-reader")?.help).toContain("Inbox › Feedback");
     expect(searchSettings("send now").map((e) => e.id)).toEqual(["feedback-queue"]);
     // Keywords are plain words: nothing token-shaped (long runs of letters and digits) or an env line with a value.
     for (const e of ENTRIES.filter((x) => x.section === "feedback")) {

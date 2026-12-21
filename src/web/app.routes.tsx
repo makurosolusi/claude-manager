@@ -27,7 +27,9 @@ import { MachinePage } from "@/pages/machine.page.tsx";
 import { RemotesPage } from "@/pages/remotes.page.tsx";
 import { ContactsPage } from "@/pages/contacts.page.tsx";
 import { InboxPage } from "@/pages/inbox.page.tsx";
-import { MessagesPage } from "@/pages/messages.page.tsx";import { TelegramPage } from "@/pages/telegram.page.tsx";
+import { FeedbackPage } from "@/pages/feedback.page.tsx";
+import { MessagesPage } from "@/pages/messages.page.tsx";
+import { TelegramPage } from "@/pages/telegram.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { BrowserPage } from "@/pages/browser.page.tsx";
@@ -93,6 +95,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/remotes" || path === "/nodes") page = <RemotesPage dataVersion={dataVersion} />;
   else if (path === "/contacts") page = <ContactsPage dataVersion={dataVersion} />;
   else if (path === "/inbox") page = <InboxPage dataVersion={dataVersion} params={params} />;
+  else if (path === "/feedback") page = <FeedbackPage />;
   else if (path === "/messages") page = <MessagesPage dataVersion={dataVersion} />;
   else if (path === "/telegram") page = <TelegramPage />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
