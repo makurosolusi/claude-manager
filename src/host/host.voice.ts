@@ -2,13 +2,16 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { claudeCmd } from "../claude/claude.bin.ts";
 import { applyConfig } from "../config/config.apply.ts";
-import { loadConfigSync } from "../config/config.store.ts";
+import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { speechSettings } from "../speech/speech.config.ts";
-import { anySpeakKey } from "../speech/speech.speak.ts";
+import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
+import { pickFor } from "../speech/speech.pick.ts";
+import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
+import type { SpeechProviderId } from "../speech/speech.types.ts";
 import { appendUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
@@ -58,6 +61,17 @@ export function stoppedVoice(reason: string): VoiceHost {
   };
 }
 
+/**
+ * The model and voice provider `id` speaks `lang` with: the owner's choice or the recommended one from its live list
+ * (speech.pick.ts `pickFor`); null skips the provider (no voice for `lang`, or no list and no choice).
+ */
+export async function speakPickOf(c: Config, id: SpeechProviderId, lang: string, key: string, log?: (line: string) => void, o: Pick<ModelsDeps, "base" | "fetch"> = {}): Promise<SpeakPick | null> {
+  const { models, list } = await providerModels(id, "speak", { config: c, key: () => key, log, ...o });
+  const p = pickFor(c, id, "speak", lang, list.state === "failed" || list.state === "no-address" || !models.length ? null : models);
+  if (!p?.voice) return null;
+  return { model: p.model, voice: p.voice, price: p.price, ...(p.format ? { format: p.format } : {}), ...(p.maxChars ? { maxChars: p.maxChars } : {}) };
+}
+
 /** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */
 export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   try {
@@ -82,7 +96,10 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       claudeBin: claudeCmd(o.claudeBin),
       model: config().tiers.basic,
       volume: () => managersSettings(config()).settings.soundVolume,
-      speech: { order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row) },
+      speech: {
+        order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row),
+        pick: (id, lang, key) => speakPickOf(config(), id, lang, key, (line) => o.log(`voice: ${line}`)),
+      },
     });
   } catch (err) {
     o.log(`voice: not started, updates stay text only: ${msg(err)}`);

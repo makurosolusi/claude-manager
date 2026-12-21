@@ -62,6 +62,14 @@ test("an answer without via or ms leaves them out; a bad ms is dropped", async (
   expect(await sendAudio(new Blob([]), 1, "t", odd)).toStrictEqual({ text: "hi", notice: null, via: "openrouter" });
 });
 
+test("a try goes to its own url and keeps the provider (id), model and cost it answers", async () => {
+  let url = "";
+  const fake = (async (u: string) => { url = u; return Response.json({ text: "halo", id: "groq", model: "whisper-large-v3", ms: 5, seconds: 3, usd: null }); }) as unknown as typeof fetch;
+  const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/webm" }), 3, "t", fake, "/api/speech/try/listen?id=groq&model=whisper-large-v3");
+  expect(url).toBe("/api/speech/try/listen?id=groq&model=whisper-large-v3");
+  expect(out).toStrictEqual({ text: "halo", notice: null, via: "groq", ms: 5, model: "whisper-large-v3", usd: null });
+});
+
 test("maxMs stops a recording sooner; it never runs past MIC_MAX_MS", () => {
   expect(stopDue(0, 2999, 3000)).toBe(false);
   expect(stopDue(0, 3000, 3000)).toBe(true);

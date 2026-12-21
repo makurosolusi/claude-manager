@@ -14,7 +14,7 @@ import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
-import { listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import { audioType, listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
@@ -174,7 +174,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       for (let i = 0; next; i++) {
         const audio = await next;
         next = i + 1 < parts.length ? fetchPart(i + 1) : null;
-        const file = join(dir, `${i}.mp3`);
+        const file = join(dir, `${i}.${audioType(audio) === "audio/wav" ? "wav" : "mp3"}`);
         writeFileSync(file, audio, { mode: 0o600 });
         await play(file, d.volume());
         rmSync(file, { force: true });

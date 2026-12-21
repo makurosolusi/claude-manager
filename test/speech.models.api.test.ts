@@ -1,0 +1,244 @@
+import type { Database } from "bun:sqlite";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Config } from "../src/config/config.store.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { makeSpeechModelsModule, TRY_AUDIO_MAX_BYTES, TRY_GAP_MS } from "../src/server/speech.models.api.ts";
+import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
+import { resetModelCache } from "../src/speech/speech.models.fetch.ts";
+import type { UsageRow } from "../src/speech/speech.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+// T-779 group B: GET models, PUT choice/custom and the Try routes, against a fake provider. Nothing leaves this machine.
+
+useTempHome();
+const SESSION = "s".repeat(64); // test-only dashboard token
+const PORT = 5757;
+const GROQ_KEY = "g".repeat(24); // test-only
+const BAD_KEY = "b".repeat(24); // test-only
+const GROQ_MODELS = await Bun.file(`${import.meta.dir}/fixtures/speech/groq.models.json`).json();
+const WAV = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
+
+let db: Database;
+let vault: Map<string, string>;
+let cfg: Config;
+let rows: UsageRow[];
+let writes: [string, unknown][];
+let clock: number;
+let health: SpeechHealth;
+let seen: { path: string; model?: unknown; voice?: unknown }[];
+let mod: ReturnType<typeof makeSpeechModelsModule>;
+let fake: ReturnType<typeof Bun.serve>;
+
+beforeAll(() => {
+  fake = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname;
+      if ((req.headers.get("authorization") ?? "").endsWith(BAD_KEY)) return new Response("no", { status: 401 });
+      if (path === "/models") return Response.json(GROQ_MODELS);
+      if (path === "/audio/transcriptions") {
+        const f = await req.formData();
+        seen.push({ path, model: f.get("model") });
+        return Response.json({ text: "halo dunia", duration: 3 });
+      }
+      if (path === "/audio/speech") {
+        const b = (await req.json()) as { model: unknown; voice: unknown };
+        seen.push({ path, model: b.model, voice: b.voice });
+        return new Response(WAV, { headers: { "content-type": "audio/wav" } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+});
+afterAll(() => fake.stop(true));
+
+beforeEach(() => {
+  resetModelCache();
+  db = openDb();
+  vault = new Map();
+  cfg = { ownerLanguage: "English" } as Config;
+  rows = [];
+  writes = [];
+  seen = [];
+  clock = 1_000_000;
+  health = new SpeechHealth();
+  const base = `http://127.0.0.1:${fake.port}`;
+  mod = makeSpeechModelsModule({
+    vault: { read: async (n) => vault.get(n) ?? null, put: async (n, v) => void vault.set(n, v), remove: async (n) => vault.delete(n) },
+    config: async () => cfg,
+    write: async (key, value) => void writes.push([key, value]),
+    rows: async () => rows,
+    usage: async (r) => void rows.push(r),
+    health,
+    base: { groq: base, openrouter: base },
+    now: () => clock,
+  });
+});
+afterEach(() => db.close());
+
+interface SendOpts { agent?: boolean; headers?: Record<string, string> }
+async function send(method: string, path: string, body?: BodyInit | null, o: SendOpts = {}) {
+  const req = new Request(`http://127.0.0.1:${PORT}${path}`, {
+    method, headers: { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": SESSION, "content-type": "application/json", ...o.headers }, body: body ?? null,
+  });
+  if (o.agent) markActor(req, "manager:abc");
+  const res = await mod.write(req, db, new URL(req.url).pathname, { readOnly: false, token: SESSION }, PORT);
+  return res;
+}
+const json = async (method: string, path: string, body: unknown, o?: SendOpts) => {
+  const res = await send(method, path, JSON.stringify(body), o);
+  return { status: res.status, body: (await res.json()) as any };
+};
+async function models(role: string, o: SendOpts = {}) {
+  const req = new Request(`http://127.0.0.1:${PORT}/api/speech/models?role=${role}`, { headers: { "x-cm-token": SESSION, ...o.headers } });
+  if (o.agent) markActor(req, "manager:abc");
+  const res = (await mod.read(db, new URL(req.url), req, { readOnly: false, token: SESSION }, PORT))!;
+  return { status: res.status, body: (await res.json()) as any };
+}
+function watched(): { body: ReadableStream<Uint8Array>; read: () => boolean } {
+  let pulled = false;
+  return { body: new ReadableStream({ pull(c) { pulled = true; c.enqueue(new Uint8Array([1, 2, 3])); c.close(); } }, { highWaterMark: 0 }), read: () => pulled };
+}
+const audio = { headers: { "content-type": "audio/webm" } };
+const LISTEN = "/api/speech/try/listen?id=groq&model=whisper-large-v3-turbo";
+
+describe("who may call", () => {
+  test("an agent gets 409 and another machine 403, before any body is read", async () => {
+    for (const path of [LISTEN, "/api/speech/try/speak", "/api/speech/choice", "/api/speech/custom"]) {
+      const method = path.includes("try") ? "POST" : "PUT";
+      const a = watched();
+      expect((await send(method, path, a.body, { agent: true, ...audio })).status).toBe(409);
+      expect(a.read()).toBe(false);
+      const r = watched();
+      expect((await send(method, path, r.body, { headers: { ...audio.headers, "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+      expect(r.read()).toBe(false);
+    }
+    expect((await models("listen", { agent: true })).status).toBe(409);
+    expect((await models("listen", { headers: { "x-forwarded-for": "10.0.0.9" } })).status).toBe(403);
+  });
+
+  test("an unreadable audio type gets 415 before the body is read", async () => {
+    const w = watched();
+    const res = await send("POST", LISTEN, w.body, { headers: { "content-type": "text/plain" } });
+    expect(res.status).toBe(415);
+    expect(w.read()).toBe(false);
+  });
+});
+
+describe("GET /api/speech/models", () => {
+  test("Groq with a key: its listening models with prices, Groq turbo in use, no key in the answer", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const r = await models("listen");
+    expect(r.status).toBe(200);
+    const turbo = r.body.models.find((m: any) => m.id === "whisper-large-v3-turbo");
+    expect(turbo).toMatchObject({ provider: "groq", price: { usd: 0.04, unit: "audio-hour", minSeconds: 10 } });
+    expect(r.body.using).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
+    expect(r.body.recommended).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
+    expect(r.body.providers.find((p: any) => p.id === "groq").state).toBe("ok");
+    expect(JSON.stringify(r.body)).not.toContain(GROQ_KEY);
+  });
+
+  test("no key: nothing is in use, and a bad role is refused", async () => {
+    const r = await models("listen");
+    expect(r.body.using).toBeNull();
+    expect(r.body.providers.find((p: any) => p.id === "groq").state).toBe("needs-key");
+    expect((await models("sing")).status).toBe(400);
+  });
+});
+
+describe("PUT /api/speech/choice and /custom", () => {
+  test("a model the provider doesn't list is refused; a listed one is written", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await json("PUT", "/api/speech/choice", { role: "listen", primary: "groq", model: "nope-model" })).status).toBe(400);
+    expect(writes).toEqual([]);
+    expect((await json("PUT", "/api/speech/choice", { role: "listen", primary: "groq", model: "whisper-large-v3" })).status).toBe(200);
+    expect(writes).toEqual([["speech.primary.listen", "groq"], ["speech.models.listen.groq", "whisper-large-v3"]]);
+  });
+
+  test("Custom speaking writes voice.model and voice.voice; Automatic writes null", async () => {
+    expect((await json("PUT", "/api/speech/choice", { role: "speak", primary: "server", model: "supertonic-3", voice: "F1" })).status).toBe(200);
+    expect(writes).toEqual([["speech.primary.speak", "server"], ["voice.model", "supertonic-3"], ["voice.voice", "F1"]]);
+    writes = [];
+    expect((await json("PUT", "/api/speech/choice", { role: "speak", primary: null })).status).toBe(200);
+    expect(writes).toEqual([["speech.primary.speak", null]]);
+  });
+
+  test("bad shapes are refused: a model with no provider, a listening voice, a bad id", async () => {
+    for (const body of [{ role: "listen", model: "x" }, { role: "listen", id: "groq", voice: "v" }, { role: "listen", primary: "nobody" }, { role: "speak", id: "groq", model: "has space" }]) {
+      expect((await json("PUT", "/api/speech/choice", body)).status).toBe(400);
+    }
+    expect(writes).toEqual([]);
+  });
+
+  test("custom open is written; anything but a boolean is refused", async () => {
+    expect((await json("PUT", "/api/speech/custom", { open: "yes" })).status).toBe(400);
+    expect((await json("PUT", "/api/speech/custom", { open: true })).status).toBe(200);
+    expect(writes).toEqual([["speech.customOpen", true]]);
+  });
+});
+
+describe("POST /api/speech/try/listen", () => {
+  test("the chosen model hears it; the row is marked try, with model and cost", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const res = await send("POST", LISTEN, new Uint8Array([1, 2, 3]), audio);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ text: "halo dunia", id: "groq", model: "whisper-large-v3-turbo", seconds: 3 });
+    expect(body.usd).toBeCloseTo((10 / 3600) * 0.04, 10);
+    expect(seen).toEqual([{ path: "/audio/transcriptions", model: "whisper-large-v3-turbo" }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: "groq", role: "listen", ok: true, try: true, model: "whisper-large-v3-turbo" });
+    expect(JSON.stringify(rows)).not.toContain("halo");
+  });
+
+  test("one try at a time per role: a second within the gap gets 429, after the gap it runs", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await send("POST", LISTEN, new Uint8Array([1]), audio)).status).toBe(200);
+    const busy = await send("POST", LISTEN, new Uint8Array([1]), audio);
+    expect(busy.status).toBe(429);
+    expect(((await busy.json()) as any).error).toBe("One try at a time.");
+    clock += TRY_GAP_MS;
+    expect((await send("POST", LISTEN, new Uint8Array([1]), audio)).status).toBe(200);
+  });
+
+  test("over 2 MB is refused; no key and a refused key say so with a code", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await send("POST", LISTEN, new Uint8Array(TRY_AUDIO_MAX_BYTES + 1), audio)).status).toBe(413);
+    clock += TRY_GAP_MS;
+    const none = await send("POST", "/api/speech/try/listen?id=openrouter&model=openai/whisper-1", new Uint8Array([1]), audio);
+    expect(await none.json()).toMatchObject({ code: "no-key" });
+    clock += TRY_GAP_MS;
+    vault.set("speech-key-groq", BAD_KEY);
+    const refused = await send("POST", LISTEN, new Uint8Array([1]), audio);
+    expect(refused.status).toBe(422);
+    const body = (await refused.json()) as any;
+    expect(body).toEqual({ error: "Groq refused the key. Replace it in Providers.", code: "refused" });
+    expect(JSON.stringify(body)).not.toContain(BAD_KEY);
+    expect(health.view("groq", keyPrint(BAD_KEY)).status).toBe("ready"); // a try never marks health
+    expect(rows.at(-1)).toMatchObject({ ok: false, cls: "auth", try: true });
+  });
+});
+
+describe("POST /api/speech/try/speak", () => {
+  test("answers the audio with its type and the cost headers; the row is marked try", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const res = await send("POST", "/api/speech/try/speak", JSON.stringify({ id: "groq", model: "canopylabs/orpheus-v1-english", voice: "troy", text: "Hello there." }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+    expect(res.headers.get("x-speech-ms")).toBe("0");
+    expect(Number(res.headers.get("x-speech-usd"))).toBeCloseTo((12 / 1_000_000) * 22, 12);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(WAV);
+    expect(seen).toEqual([{ path: "/audio/speech", model: "canopylabs/orpheus-v1-english", voice: "troy" }]);
+    expect(rows[0]).toMatchObject({ id: "groq", role: "speak", ok: true, chars: 12, try: true, model: "canopylabs/orpheus-v1-english" });
+  });
+
+  test("text over the model's limit or over 300 characters is refused before any call", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const long = await json("POST", "/api/speech/try/speak", { id: "groq", model: "canopylabs/orpheus-v1-english", voice: "troy", text: "a".repeat(201) });
+    expect(long).toMatchObject({ status: 400, body: { error: "Orpheus English speaks at most 200 characters at a time." } });
+    clock += TRY_GAP_MS;
+    expect((await json("POST", "/api/speech/try/speak", { id: "groq", model: "canopylabs/orpheus-v1-english", voice: "troy", text: "a".repeat(301) })).status).toBe(400);
+    expect(seen).toEqual([]);
+  });
+});

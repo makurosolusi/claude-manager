@@ -1,0 +1,146 @@
+import { useEffect, useState } from "react";
+import type { ModelPrice, ModelsAnswer, SpeechModel, SpeechProviderId, SpeechRole, SpeechView, TryHeard } from "../../speech/speech.types.ts";
+import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { fmtUsd } from "@/lib/format.ts";
+import { sendAudio } from "@/lib/mic.record.ts";
+
+// Client of the speech model routes (src/server/speech.models.api.ts) and the plain words of Settings › Voice › Listening and
+// Speaking: prices, languages, costs and the Try it sentence.
+
+export type { ModelPrice, ModelsAnswer, SpeechModel, TryHeard };
+export const MODELS_API = "/api/speech/models";
+const CHOICE_API = "/api/speech/choice";
+const CUSTOM_API = "/api/speech/custom";
+const TRY_LISTEN_API = "/api/speech/try/listen";
+const TRY_SPEAK_API = "/api/speech/try/speak";
+/** Most bytes a Try listening clip may have (the server's TRY_AUDIO_MAX_BYTES). */
+export const TRY_CLIP_MAX_BYTES = 2 * 1024 * 1024;
+/** Most characters of a Try speaking sentence (the server's TRY_TEXT_MAX). */
+export const TRY_TEXT_MAX = 300;
+const ANY = "*";
+const FORBIDDEN = 403;
+
+export const TRY_SAY = {
+  big: "That clip is over 2 MB; try a shorter one.",
+  network: "The try did not reach the dashboard. Try again.",
+} as const;
+
+/** The default Try speaking sentence per language; English for any other. */
+export const SAMPLE_TEXT: Readonly<Record<string, string>> = {
+  id: "Halo, ini suara manajermu. Tugasmu sudah selesai dan siap dicek.",
+  en: "Hi, this is your manager. Your task is done and ready to check.",
+};
+export const sampleText = (lang: string): string => SAMPLE_TEXT[lang] ?? SAMPLE_TEXT.en!;
+
+const pageToken = async () => (getSession() ?? (await loadSession())).token ?? "";
+/** A fetch with the page token, asked once more after a 403 (the dashboard restarted with a new token). */
+async function withToken(run: (token: string) => Promise<Response>): Promise<Response> {
+  const res = await run(await pageToken());
+  if (res.status !== FORBIDDEN) return res;
+  return run((await loadSession()).token ?? "");
+}
+const errorOf = async (res: Response): Promise<{ error: string; code?: string }> => {
+  const b = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+  const error = typeof b?.error === "string" ? b.error : `The try failed (${res.status}).`;
+  return typeof b?.code === "string" ? { error, code: b.code } : { error };
+};
+
+/** GET /api/speech/models for `role`; `refresh` asks the providers again (at most once a minute each). */
+export async function getModels(role: SpeechRole, refresh = false, signal?: AbortSignal): Promise<ModelsAnswer> {
+  const url = `${MODELS_API}?role=${role}${refresh ? "&refresh=1" : ""}`;
+  const res = await withToken((token) => fetch(url, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} }));
+  if (!res.ok) throw new Error(`GET ${MODELS_API} failed (${res.status}): ${(await errorOf(res)).error}`);
+  return (await res.json()) as ModelsAnswer;
+}
+
+/** The models of `role`, re-read whenever `tick` changes (`refresh` then asks the providers again). */
+export function useModels(role: SpeechRole, tick: number, refresh = false): { data: ModelsAnswer | undefined; error: Error | undefined; loading: boolean } {
+  const [state, setState] = useState<{ data: ModelsAnswer | undefined; error: Error | undefined; loading: boolean }>({ data: undefined, error: undefined, loading: true });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setState((s) => ({ ...s, loading: true }));
+    getModels(role, refresh, ctrl.signal).then(
+      (data) => setState({ data, error: undefined, loading: false }),
+      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)), loading: false })); },
+    );
+    return () => ctrl.abort();
+  }, [role, tick, refresh]);
+  return state;
+}
+
+/** PUT /api/speech/choice: `primary` null = Automatic, undefined = unchanged; `model`/`voice` belong to `id` (default `primary`); "auto" = the list decides. */
+export interface ChoiceBody { role: SpeechRole; primary?: SpeechProviderId | null; id?: SpeechProviderId; model?: string; voice?: string }
+export const putChoice = (body: ChoiceBody) => sendJson<SpeechView>("PUT", CHOICE_API, body, ANY);
+/** Custom needs no key (no Authorization header is sent). */
+export const putCustomOpen = (open: boolean) => sendJson<SpeechView>("PUT", CUSTOM_API, { open }, ANY);
+
+/** Where a Try listening clip goes, for `useMic({ url })`. */
+export const tryListenUrl = (id: SpeechProviderId, model: string): string => `${TRY_LISTEN_API}?id=${encodeURIComponent(id)}&model=${encodeURIComponent(model)}`;
+
+export type TryListenResult = TryHeard | { error: string; code?: string };
+/** Sends a kept or uploaded clip to one model (a compare, or Upload a clip); over TRY_CLIP_MAX_BYTES is refused here. */
+export async function tryListen(blob: Blob, mime: string, id: SpeechProviderId, model: string, seconds = 0): Promise<TryListenResult> {
+  if (blob.size > TRY_CLIP_MAX_BYTES) return { error: TRY_SAY.big, code: "too-long" };
+  const clip = blob.type === mime ? blob : new Blob([blob], { type: mime });
+  const out = await sendAudio(clip, seconds, await pageToken().catch(() => ""), fetch, tryListenUrl(id, model));
+  if ("error" in out) return out.code ? { error: out.error, code: out.code } : { error: out.error };
+  return { text: out.text, id: out.via ?? id, model: out.model ?? model, ms: out.ms ?? 0, seconds: seconds > 0 ? seconds : null, usd: out.usd ?? null };
+}
+
+/** A spoken try: an object URL of the audio (revoke it when done), how long it took and what it cost (null = unknown). */
+export type TrySpoken = { url: string; ms: number | null; usd: number | null } | { error: string; code?: string };
+export async function trySpeak(body: { id: SpeechProviderId; model: string; voice: string; text: string }): Promise<TrySpoken> {
+  let res: Response;
+  try {
+    res = await withToken((token) => fetch(TRY_SPEAK_API, {
+      method: "POST",
+      headers: { "If-Match": ANY, "Content-Type": "application/json", ...(token ? { "X-CM-Token": token } : {}) },
+      body: JSON.stringify(body),
+    }));
+  } catch {
+    return { error: TRY_SAY.network };
+  }
+  if (!res.ok) return errorOf(res);
+  const num = (h: string) => {
+    const v = res.headers.get(h);
+    return v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
+  };
+  return { url: URL.createObjectURL(await res.blob()), ms: num("x-speech-ms"), usd: num("x-speech-usd") };
+}
+
+/** "$0.04", "$0.111", "$15": up to 3 significant digits. */
+const dollars = (usd: number) => `$${Number(usd.toPrecision(3))}`;
+/** A model's price in plain words. */
+export function priceWords(p: ModelPrice | null): string {
+  if (!p) return "Price not listed";
+  if (p.usd === 0) return "Free";
+  if (p.unit === "audio-hour") return `${dollars(p.usd)} per hour of audio${p.minSeconds ? ` · min ${p.minSeconds} s` : ""}`;
+  if (p.unit === "mchar") return `${dollars(p.usd)} per 1M characters`;
+  return `${dollars(p.usd)} per 1M audio tokens`;
+}
+
+/** What one call cost: "$0.0001", "≈ $0.0010" when computed here, "free tier", or "cost not reported". */
+export function costWords(usd: number | null | undefined, o: { approx?: boolean; freeTier?: boolean } = {}): string {
+  if (usd === null || usd === undefined) return o.freeTier ? "free tier" : "cost not reported";
+  if (usd === 0) return "free tier";
+  return `${o.approx ? "≈ " : ""}${fmtUsd(usd)}`;
+}
+
+/** A language tag's English name ("id" -> "Indonesian"); the tag itself when unknown. */
+export function langName(tag: string): string {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(tag);
+    return name && name !== tag ? name : tag;
+  } catch {
+    return tag;
+  }
+}
+
+/** A model's languages against the owner's: "Many languages", "English only", "Speaks Indonesian", "3 languages, not Indonesian". */
+export function langWords(m: Pick<SpeechModel, "languages" | "role">, lang: string): string {
+  const langs = m.languages;
+  if (langs === null) return "Many languages";
+  if (lang && langs.includes(lang)) return `${m.role === "listen" ? "Understands" : "Speaks"} ${langName(lang)}`;
+  if (langs.length === 1) return `${langName(langs[0]!)} only`;
+  return `${langs.length} languages${lang ? `, not ${langName(lang)}` : ""}`;
+}

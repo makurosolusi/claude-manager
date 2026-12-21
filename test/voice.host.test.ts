@@ -286,7 +286,7 @@ describe("failures", () => {
     expect(h.played).toHaveLength(2);
     expect(calls.filter((c) => c.url === "http://127.0.0.1:9/v1/audio/speech")).toHaveLength(2); // one per sentence, no retry
     expect(calls.filter((c) => c.url === "http://127.0.0.1:8/or/audio/speech").map((c) => c.auth)).toEqual(["Bearer or-key", "Bearer or-key"]);
-    expect(h.notices).toEqual(["Manager voice: Speech server is not answering; OpenRouter speaks meanwhile."]);
+    expect(h.notices).toEqual(["Manager voice: Custom is not answering; OpenRouter speaks meanwhile."]);
     expect(rows.filter((r) => r.ok).map((r) => [r.id, r.chars])).toEqual([["openrouter", 11], ["openrouter", 10]]);
     primary = 200;
     h.clock.t += 10 * MIN; // past the server's 5-minute cooldown
