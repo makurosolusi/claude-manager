@@ -86,6 +86,8 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-[8vh] pb-8 max-sm:pt-4">
       <div className="flex w-full max-w-[760px] flex-col gap-5 max-sm:gap-3">
         <TeamHero hero={hero} cards={teamCards(data.snap)} onPick={onAgent} busy={data.busy} spendUsd={hero.agent && data.snap ? teamSpend(data.roles, hero) : undefined} onAsk={put} />
+        {/* The hint strip through the composer is one stack the floating companion dodges (companion.layer.tsx). */}
+        <div data-composer-stack="" className="flex flex-col gap-5 max-sm:gap-3">
         <HowItWorks />
         <ManagerExistsDialog existing={failed?.existing ?? null} onOpen={() => failed?.exists?.open()} onAnother={() => failed?.exists?.another()} onCancel={() => failed?.cancel?.()} />
         {failed?.existing ? null : failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
@@ -110,6 +112,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           chips={<>{agent && <AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} />}<ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
         />
+        </div>
         <TeamStarters starters={startersFor(hero, root.name)} onPick={put} />
       </div>
     </div>
