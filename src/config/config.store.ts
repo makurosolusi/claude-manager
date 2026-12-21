@@ -86,6 +86,8 @@ export interface Config extends Partial<ManagersSettings> {
   feedbackUrl?: string;
   /** Telegram owner channel (src/telegram/telegram.config.ts), kept raw; `telegramSettings` validates. Owner-only. Absent = defaults. */
   telegram?: Partial<TelegramSettings>;
+  /** Manager voice (src/voice/voice.config.ts), kept raw; `voiceSettings` validates. Absent = defaults. */
+  voice?: Partial<import("../voice/voice.config.ts").VoiceSettings>;
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
   migrations?: string[];
 }

@@ -1,0 +1,79 @@
+import { assertUrlUsable } from "../feedback/feedback.config.ts";
+import { FALLBACK_VOICES } from "./voice.config.ts";
+
+// Client of an OpenAI-style speech server: POST {baseUrl}/audio/speech, GET {baseUrl}/audio/voices. The token goes only in
+// the Authorization header and is never part of an error message.
+
+export interface TtsConfig {
+  baseUrl: string;
+  model: string;
+  voice: string;
+  lang: string;
+  token: string;
+}
+export interface TtsOptions {
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export type TtsErrorCode = "auth" | "server" | "network" | "timeout" | "format";
+
+export class TtsError extends Error {
+  constructor(readonly code: TtsErrorCode, message: string) {
+    super(`speech server: ${message}`);
+    this.name = "TtsError";
+  }
+}
+
+export const TTS_TIMEOUT_MS = 20_000;
+/** The API's input limit (characters). */
+export const TTS_INPUT_MAX = 4096;
+/** An answer larger than this is not a spoken update. */
+export const TTS_AUDIO_MAX_BYTES = 5 * 1024 * 1024;
+const VOICES_LIMIT = 50;
+
+async function call(url: string, init: RequestInit, token: string, o: TtsOptions): Promise<Response> {
+  assertUrlUsable(url, "voice.baseUrl");
+  const f = o.fetch ?? fetch;
+  try {
+    const res = await f(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(o.timeoutMs ?? TTS_TIMEOUT_MS) });
+    if (res.status === 401 || res.status === 403) throw new TtsError("auth", `refused the token (${res.status})`);
+    return res;
+  } catch (err) {
+    if (err instanceof TtsError) throw err;
+    const name = (err as Error).name;
+    if (name === "TimeoutError" || name === "AbortError") throw new TtsError("timeout", "did not answer in time");
+    throw new TtsError("network", `request failed: ${(err as Error).message.replaceAll(token, "***")}`.slice(0, 200));
+  }
+}
+
+/** The mp3 for `input`. Throws `TtsError`. */
+export async function synthesize(cfg: TtsConfig, input: string, o: TtsOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+  const body = JSON.stringify({ model: cfg.model, voice: cfg.voice, input: input.slice(0, TTS_INPUT_MAX), response_format: "mp3", lang: cfg.lang });
+  const res = await call(`${cfg.baseUrl}/audio/speech`, { method: "POST", headers: { "content-type": "application/json" }, body }, cfg.token, o);
+  if (!res.ok) throw new TtsError("server", `answered ${res.status}`);
+  let audio: Uint8Array<ArrayBuffer>;
+  try {
+    audio = new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    throw new TtsError("network", `audio not received: ${(err as Error).message}`.slice(0, 200));
+  }
+  if (audio.length === 0 || audio.length > TTS_AUDIO_MAX_BYTES) throw new TtsError("format", `audio of ${audio.length} bytes`);
+  return audio;
+}
+
+/** Voice names the server offers; the built-in list when it has no such route or an unknown shape. A refused token still throws. */
+export async function listVoices(cfg: TtsConfig, o: TtsOptions = {}): Promise<string[]> {
+  let res: Response;
+  try {
+    res = await call(`${cfg.baseUrl}/audio/voices`, { method: "GET" }, cfg.token, o);
+  } catch (err) {
+    if (err instanceof TtsError && err.code === "auth") throw err;
+    return [...FALLBACK_VOICES];
+  }
+  if (!res.ok) return [...FALLBACK_VOICES];
+  const json: unknown = await res.json().catch(() => null);
+  const list = Array.isArray(json) ? json : json && typeof json === "object" && Array.isArray((json as { voices?: unknown }).voices) ? (json as { voices: unknown[] }).voices : null;
+  const names = (list ?? []).map((v) => (typeof v === "string" ? v : v && typeof v === "object" ? ((v as { id?: unknown; name?: unknown }).id ?? (v as { name?: unknown }).name) : null)).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64);
+  return names.length > 0 ? names.slice(0, VOICES_LIMIT) : [...FALLBACK_VOICES];
+}

@@ -1,6 +1,7 @@
 import { MANAGERS_DEFAULTS, FIXED_KEYS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
 import { NODE_SETTINGS } from "../nodes/nodes.config.ts";
 import { FEEDBACK_SETTINGS } from "../feedback/feedback.config.ts";
+import { VOICE_SETTINGS } from "../voice/voice.config.ts";
 import { TELEGRAM_SETTINGS } from "../telegram/telegram.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
@@ -87,6 +88,7 @@ export const SETTINGS: readonly Setting[] = [
   ...NODE_SETTINGS,
   ...FEEDBACK_SETTINGS,
   ...TELEGRAM_SETTINGS,
+  ...VOICE_SETTINGS,
 ];
 
 /** Keys of config.json set by other commands, so `config list` can say where. */

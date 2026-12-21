@@ -1,0 +1,83 @@
+import type { Config } from "../config/config.store.ts";
+import type { Setting } from "../control/config.settings.ts";
+import { assertUrlUsable } from "../feedback/feedback.config.ts";
+
+// Manager voice settings (config.json `voice`): a spoken summary of owner notices, on this Mac or as a Telegram voice note.
+
+export const VOICE_WHERE = ["auto", "computer", "browser", "telegram"] as const;
+export type VoiceWhere = (typeof VOICE_WHERE)[number];
+
+export interface VoiceSettings {
+  enabled: boolean;
+  where: VoiceWhere;
+  /** Minutes without input at this Mac or the dashboard before the owner counts as away. */
+  awayMin: number;
+  /** Spoken updates per hour at most. */
+  maxPerHour: number;
+  baseUrl: string;
+  model: string;
+  voice: string;
+  /** Language of the spoken text; null = the owner's language. */
+  lang: string | null;
+}
+
+/** Vault name of the speech server's bearer token (host-only: agents cannot read it). */
+export const TTS_TOKEN_SECRET = "tts-token";
+export const VOICE_RANGES = { awayMin: [1, 120], maxPerHour: [1, 30] } as const;
+/** Voice names offered when the server does not list its own. */
+export const FALLBACK_VOICES: readonly string[] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
+
+export const VOICE_DEFAULTS: VoiceSettings = {
+  enabled: true,
+  where: "auto",
+  awayMin: 5,
+  maxPerHour: 6,
+  baseUrl: "https://nguomong.malikkurosaki.com/v1",
+  model: "supertonic-3",
+  voice: "F1",
+  lang: null,
+};
+
+const inRange = (v: unknown, [lo, hi]: readonly [number, number]): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+const text = (v: unknown, d: string): string => (typeof v === "string" && v.trim() ? v.trim() : d);
+
+/** True when `value` passes the same URL rules as any token-carrying request (https, no login in it, loopback only under test). */
+function urlOk(value: string): boolean {
+  try {
+    assertUrlUsable(value, "voice.baseUrl");
+    return true;
+  } catch {
+    return false; // an unusable saved URL reads as the default
+  }
+}
+
+/** The effective settings: a saved value of the wrong shape reads as the default; the URL has no trailing slash. */
+export function voiceSettings(c: Config): VoiceSettings {
+  const raw = c.voice ?? {};
+  const D = VOICE_DEFAULTS;
+  const base = typeof raw.baseUrl === "string" ? raw.baseUrl.trim().replace(/\/+$/, "") : "";
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : D.enabled,
+    where: (VOICE_WHERE as readonly unknown[]).includes(raw.where) ? (raw.where as VoiceWhere) : D.where,
+    awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
+    maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
+    baseUrl: base && urlOk(base) ? base : D.baseUrl,
+    model: text(raw.model, D.model),
+    voice: text(raw.voice, D.voice),
+    lang: typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : D.lang,
+  };
+}
+
+const OWNER = "the dashboard's Manager voice settings";
+
+/** Settings table rows for `config list|get|set`. The URL, model and on/off are owner-only: the URL receives the token. */
+export const VOICE_SETTINGS: readonly Setting[] = [
+  { key: "voice.enabled", type: "bool", default: VOICE_DEFAULTS.enabled, summary: "Speak short updates for your notices (needs the `tts-token` secret: claude-manager secret set tts-token)", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).enabled },
+  { key: "voice.where", type: "text", values: VOICE_WHERE, default: VOICE_DEFAULTS.where, summary: "Where updates are spoken when you are away: auto, computer (this Mac), browser (a dashboard tab with sound on) or telegram (voice note)", applies: "now", get: (c) => voiceSettings(c).where },
+  { key: "voice.awayMin", type: "int", range: VOICE_RANGES.awayMin, default: VOICE_DEFAULTS.awayMin, summary: "Minutes without input before you count as away", applies: "now", get: (c) => voiceSettings(c).awayMin },
+  { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
+  { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => assertUrlUsable(v, "voice.baseUrl"), get: (c) => voiceSettings(c).baseUrl },
+  { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },
+  { key: "voice.voice", type: "text", default: VOICE_DEFAULTS.voice, summary: "Voice name", applies: "now", get: (c) => voiceSettings(c).voice },
+  { key: "voice.lang", type: "text", nullable: true, default: null, summary: "Spoken language (none = your language)", applies: "now", get: (c) => voiceSettings(c).lang },
+];
