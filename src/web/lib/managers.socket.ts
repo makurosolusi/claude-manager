@@ -1,4 +1,5 @@
 import { WS_CLOSE, type ServerFrame, type TermFrame } from "../../server/managers.types.ts";
+import type { DriveActiveFrame, DriveEvent, DriveResultFrame } from "../../host/drive.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
 export const WS_PATH = "/api/managers/ws";
@@ -29,7 +30,7 @@ export interface SocketOptions {
 }
 
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
-export type SocketEvent = ServerFrame["type"] | "connection" | "terror" | ShellEvent;
+export type SocketEvent = ServerFrame["type"] | DriveEvent["type"] | "connection" | "terror" | ShellEvent;
 /** Workspace shell and file-watch frames (PLAN/plan.workspace-phase4.md, API). */
 export type ShellEvent = "sh.snapshot" | "sh.data" | "sh.exit" | "sh.hint" | "sh.list" | "sherror" | "fs";
 /** shin/shresize: sent only while connected, never queued, like `TermSend`. */
@@ -139,6 +140,11 @@ export class ManagersSocket {
     if (n > 1) return void this.roots.set(root, n - 1);
     this.roots.delete(root);
     this.sendFrame({ type: "funsub", root });
+  }
+
+  /** A drive frame (T-838): this tab's visibility, or the result of a drive op; false when the socket is down and it was dropped. */
+  sendDrive(frame: DriveActiveFrame | DriveResultFrame): boolean {
+    return this.sendFrame(frame);
   }
 
   /** Stops for good: no reconnect. */
