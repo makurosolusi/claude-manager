@@ -18,6 +18,7 @@ import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
 import { startConvLive } from "@/lib/conversation.live.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
+import { addSpeechPlayer, stopAllSpeech } from "@/lib/voice.stop.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -297,15 +298,23 @@ export function createConversation(d: ConvDeps) {
     d.onNote(null, null);
     go("hearing");
     void startPreview(turn);
+    stopAllSpeech({ cut: true }); // every other player in the tab stops too, and the host stops making the rest of the reply
   }
 
-  /** Space, Esc or a tap while a reply plays: it stops and the owner's turn starts. False when nothing was playing. */
-  function interrupt(): boolean {
+  /** This conversation's part of "stop all speech" (voice.stop.ts): a reply playing stops and the owner's turn starts. */
+  function cutHere(): boolean {
     if (state !== "speaking") return false;
     stopReply();
     void closeMic(false);
     void listen("turn");
     return true;
+  }
+  let offStop: (() => void) | null = null;
+
+  /** Space, Esc or a tap while a reply plays: every player in the tab stops (this reply too) and the owner's turn starts. False when
+   *  nothing was playing. */
+  function interrupt(): boolean {
+    return stopAllSpeech();
   }
 
   /** Nothing ready to play: a missing chunk is waited for a moment, else the reply is over for now. */
@@ -404,6 +413,8 @@ export function createConversation(d: ConvDeps) {
     ctx?.close().catch(warn("the audio could not be closed"));
     ctx = null;
     claimClips(null);
+    offStop?.();
+    offStop = null;
     setAudioSession("auto");
     setConversationOn(false);
     if (wasOn === false) putReplies(d.managerId, false).catch(warn(`voice replies of ${d.managerId} could not be turned off`));
@@ -435,6 +446,7 @@ export function createConversation(d: ConvDeps) {
       cues = p.cues;
       barge = p.bargeIn;
       claimClips(onClip);
+      offStop ??= addSpeechPlayer({ active: () => state === "speaking", stop: cutHere });
       timer = setInterval(tick, CONV.TICK_MS);
       void listen("turn");
     })();

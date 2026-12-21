@@ -33,6 +33,8 @@ export interface BrowserClip {
   seq?: number;
   /** The last frame of that turn: no audio (`text` is empty, the id is not a clip); the reply is over. */
   end?: true;
+  /** With `end`: the owner cut the reply short (T-877), every tab stops all its speech now. A tab that does not know it ignores it. */
+  stop?: true;
 }
 
 export interface VoiceStatus {

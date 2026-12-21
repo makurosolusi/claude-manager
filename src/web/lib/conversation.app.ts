@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { holdFocus, takeFocusLine } from "@/lib/companion.focus.ts";
 import { createConversation, type ConvDeps } from "@/lib/conversation.loop.ts";
 import { interruptKey } from "@/lib/conversation.bargein.ts";
+import { speechActive, stopAllSpeech } from "@/lib/voice.stop.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
@@ -100,9 +101,10 @@ function listen(id: string): void {
   const hide = () => { if (document.visibilityState === "hidden" && !snap.popOut) leave(); };
   // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
   const key = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return; // the app-wide Space/Esc handler (voice.stop.ts) already stopped a reply with this key
     const inCompanion = typeof Element !== "undefined" && e.target instanceof Element && !!e.target.closest(`[${COMPANION_ATTR}]`);
-    if (snap.state === "speaking" && !(e.key === "Escape" && inCompanion) && interruptKey(e, e.target)) {
-      e.preventDefault(); e.stopPropagation(); conv?.interrupt();
+    if ((snap.state === "speaking" || speechActive()) && !(e.key === "Escape" && inCompanion) && interruptKey(e, e.target)) {
+      e.preventDefault(); e.stopPropagation(); stopAllSpeech();
     } else if (e.key === "Escape") {
       if (inCompanion) return;
       e.preventDefault(); conv?.stop(CONV_SAY.stopped);
@@ -144,12 +146,13 @@ export function startConversation(managerId: string | null = targetOf()): void {
   c.start();
 }
 
-/** Ends the running conversation as the owner's choice. */
-export const stopConversation = (): void => conv?.stop(CONV_SAY.stopped);
+/** Ends the running conversation as the owner's choice; any other speech in the tab stops with it. */
+export const stopConversation = (): void => { conv?.stop(CONV_SAY.stopped); stopAllSpeech(); };
 /** Sends the turn now instead of waiting out the pause. */
 export const sendNowConversation = (): void => conv?.sendNow();
-/** Cuts the reply being spoken and listens (a tap on the companion or the subtitle bar); false when no reply was playing. */
-export const interruptConversation = (): boolean => conv?.interrupt() ?? false;
+/** Stops all speech in the tab (a tap on the companion or the subtitle bar): a conversation's reply is cut and it listens, a plain
+ *  spoken reply just stops (voice.stop.ts). False when nothing was playing. */
+export const interruptConversation = (): boolean => stopAllSpeech();
 /** Stops sending without ending the talk, like saying "manager jeda". */
 export const pauseConversation = (): void => conv?.pause();
 /** Listens again after a pause. */

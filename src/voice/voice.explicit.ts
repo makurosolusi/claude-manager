@@ -107,6 +107,8 @@ export interface Explicit {
    * also takes the floor from an older reply still being read out (voice.floor.ts). Called at the reply's first text.
    */
   openReply(scope: VoiceScope, managerId: string, o?: ReplyOptions): ReplyStream;
+  /** The owner cut the reply being read out short (T-877): the rest of it is not made or sent. True when one was being read out. */
+  stopReply(): boolean;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
   /** The voices the server offers. */
@@ -236,5 +238,5 @@ export function createExplicit(c: ExplicitCore): Explicit {
     }
   };
 
-  return { speak, openReply, samples, voices, test, preview };
+  return { speak, openReply, stopReply: () => floor.stop(), samples, voices, test, preview };
 }

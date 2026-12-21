@@ -78,6 +78,8 @@ export interface VoiceHost {
     "voice.preview": (a: { voice?: string }) => Promise<VoiceTestResult>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
+    /** The owner cut a spoken reply short (T-877): the rest is not made, this computer stops playing and every tab gets a stop frame. */
+    "voice.stop": (a?: Record<string, never>) => Promise<{ stopped: boolean }>;
   };
   /** The mp3 of a clip made for a browser (for the API to serve), or null when it is gone. */
   clip(id: string): Uint8Array | null;
@@ -121,6 +123,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   /** What the server offers, per address and key: a new key or address is asked again at once. */
   let server: { of: string; at: number; voices: string[]; models: string[] } | null = null;
   let disposed = false;
+  let hush = 0; // one per owner stop (voice.stop): the sentences of a reply this computer was playing are dropped
   const speaker = speakChain({ order: () => ["server"], key: async () => null, ...d.speech, now, log: d.log });
 
   const tabReady = () => browserAt !== null && now() - browserAt < BROWSER_READY_MS;
@@ -173,8 +176,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     };
     try {
       let next = parts.length ? fetchPart(0) : null;
+      const h = hush;
       for (let i = 0; next; i++) {
         const audio = await next;
+        if (h !== hush) break; // the owner stopped the speech: the sentences left are not played
         next = i + 1 < parts.length ? fetchPart(i + 1) : null;
         const file = join(dir, `${i}.${audioType(audio) === "audio/wav" ? "wav" : "mp3"}`);
         writeFileSync(file, audio, { mode: 0o600 });
@@ -330,6 +335,13 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       "voice.clip": async (a) => {
         const audio = typeof a?.id === "string" ? clips.get(a.id) : null;
         return audio ? Buffer.from(audio).toString("base64") : null;
+      },
+      "voice.stop": async () => {
+        const stopped = explicit.stopReply(); // the T-841 floor: like a newer reply, the cut one makes and sends nothing more
+        hush++;
+        player.stop();
+        d.toBrowser({ id: crypto.randomUUID(), text: "", at: now(), end: true, stop: true }); // the owner's other tabs stop too
+        return { stopped };
       },
     },
     clip: (id) => clips.get(id),

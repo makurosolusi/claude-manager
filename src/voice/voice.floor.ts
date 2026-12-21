@@ -25,6 +25,17 @@ export class ReplyFloor {
     return busy;
   }
 
+  /** The owner cut the reply being read out short (T-877): it stops like one a newer reply cut (nothing more is made or sent, no `end`
+   *  frame). True when a reply was still being read out. */
+  stop(): boolean {
+    const c = this.cur;
+    if (!c || !(c.open || this.now() < this.until)) return false;
+    c.stop();
+    c.open = false;
+    this.until = this.now();
+    return true;
+  }
+
   /** A clip of `turn` went to a tab: it plays after what is queued there. */
   sent(turn: string, text: string): void {
     if (this.cur?.turn !== turn) return;
