@@ -43,7 +43,7 @@ export function StatusLineBody({ view, readOnly, busy, onPick }: { view: StatusL
           {!readOnly && view.installed && <Button size="sm" variant="outline" disabled={busy} onClick={() => onPick("standard")} className={TAP}>Use ours instead</Button>}
         </p>
       )}
-      {!view.installed && <p className="text-sm text-muted-foreground">Needs the installed binary. Run: claude-manager install</p>}
+      {!view.installed && <p className="text-sm text-muted-foreground">The status line can't change until claude-manager is installed on this computer. To install it, run <code className="rounded-sm bg-muted px-1 font-mono text-xs">claude-manager install</code> in a terminal.</p>}
       {view.notes.map((n) => <p key={n} role="status" className="text-xs text-tone-warning-fg">{n}</p>)}
     </div>
   );

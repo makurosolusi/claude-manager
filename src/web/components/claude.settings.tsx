@@ -48,7 +48,7 @@ export function SettingsTab({ project, readOnly, q = "" }: { project: string | u
             {readOnly && <p role="status" className="text-xs text-muted-foreground">{READ_ONLY_BANNER}</p>}
             {view.warnings.map((m) => <p key={m} role="status" className="text-xs text-tone-warning-fg">{m}</p>)}
             {raw ? <SettingsRaw sources={view.sources} /> : (
-              <SettingsGroups onChanged={reload}
+              <SettingsGroups onChanged={reload} searching={q !== ""}
                 view={filterView(view, q)} readOnly={readOnly} pending={w.pending} onSave={(key, value, scope) => save(view, key, value, scope)}
                 envAdd={readOnly ? undefined : <EnvAdd hasProject={!!project} busy={w.pending !== null} onSave={(name, value, scope) => saveEnv(view, name, value, scope)} />}
               />

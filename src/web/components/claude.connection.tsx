@@ -17,7 +17,18 @@ import {
   APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
-type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
+/** What the card says when the list can't be read; never the raw status, path or error. */
+export const CONNECTIONS_DOWN = "Can't read connections right now; the background service isn't running.";
+export function ConnectionsDown({ onRetry }: { onRetry: () => void }) {
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      {CONNECTIONS_DOWN}
+      <Button size="xs" variant="outline" onClick={onRetry} className={TAP}>Retry</Button>
+    </p>
+  );
+}
+const HOST_ENV_DOWN = "Couldn't check the background service's environment right now.";
+type Notice ={ tone: "success" | "danger"; text: string; reload?: boolean };
 type Edit = { entry: ConnEntryView | null } | null;
 const EDGE_MID = 0.5;
 /** After a save, a connection not yet called is tested by the host (one ping); the card reloads once after this to show it. */
@@ -93,7 +104,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     let live = true;
     loadHostEnv().then(
       (found) => live && setHostEnv({ found, error: null }),
-      (e: unknown) => live && setHostEnv({ found: [], error: `Couldn't check the host environment. ${(e as Error).message}` }),
+      (e: unknown) => live && setHostEnv({ found: [], error: HOST_ENV_DOWN }),
     );
     return () => { live = false; };
   }, [state.data?.etag]);
@@ -177,7 +188,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
             </span>
           </NoticeBar>
         )}
-        <Async state={state} what="the connections" reload={reload}>
+        {state.error && state.data === undefined ? <ConnectionsDown onRetry={reload} /> : <Async state={state} what="the connections" reload={reload}>
           {(v) => (
             <>
               <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run("Moved to Connections.", () => importEnv(scope, cwd, v.etag))}
@@ -224,7 +235,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
               <BackupsDialog open={backups} busy={busy} onClose={() => setBackups(false)} onRestore={(id) => { setBackups(false); void run("Backup restored.", () => restoreBackup(id, v.etag)); }} />
             </>
           )}
-        </Async>
+        </Async>}
         <p className="text-xs text-muted-foreground">{CONN_NOTE}</p>
         <p className="text-xs text-muted-foreground">{TERMS_NOTE}</p>
       </CardContent>

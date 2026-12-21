@@ -186,7 +186,7 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle>{VERSION_TITLE}</CardTitle>
-        <p className="text-xs text-muted-foreground">{VERSION_NOTE} <a href={settingsHref("system")} className="underline">Settings › System</a>.</p>
+        <p className="text-xs text-muted-foreground">{VERSION_NOTE} <a href={settingsHref("system")} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">Settings › System</a>.</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}

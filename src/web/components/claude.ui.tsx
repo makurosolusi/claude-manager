@@ -9,7 +9,7 @@ export const TABLE = "w-full min-w-[32rem] text-left text-sm";
 export const TH = "px-2 py-1.5 text-xs font-medium text-muted-foreground";
 export const TD = "px-2 py-2 align-top";
 /** 44px tap target on phones. */
-export const TAP = "max-sm:min-h-11";
+export const TAP = "max-sm:min-h-11 max-sm:min-w-11";
 
 /** Horizontal-scroll wrapper for a table. */
 export const Scroll = ({ children }: { children: ReactNode }) => <div className="overflow-x-auto">{children}</div>;

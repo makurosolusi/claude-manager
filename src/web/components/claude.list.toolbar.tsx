@@ -7,7 +7,7 @@ import { UI_ICON } from "@/lib/icon.map.ts";
 /** A source filter chip; `id` null is "All". */
 export interface SourceChip { id: string; label: string }
 
-const CHIP = "inline-flex min-h-11 items-center rounded-full border px-3 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-7";
+const CHIP = "inline-flex min-h-11 items-center rounded-full border px-3 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-w-11 max-sm:justify-center sm:min-h-7";
 
 /**
  * Search box bound to the `q` hash param (replaced, so typing adds no history entries) plus optional source chips.

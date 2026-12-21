@@ -54,7 +54,7 @@ export function ClaudeList({ items, label, heading = "h3", empty }: { items: Cla
             <div className="flex min-w-0 items-center gap-1.5">
               <H className="min-w-0 text-sm font-medium">
                 <Tooltip content={it.name} className="max-w-full">
-                  <span className="block truncate">{it.name}</span>
+                  <span className="block break-words">{it.name}</span>
                 </Tooltip>
               </H>
               {it.nameExtra}

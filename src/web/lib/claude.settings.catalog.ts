@@ -114,6 +114,12 @@ const OPTION_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> 
 /** The plain label of `value` for `key`, or null when it has none (the value is shown as it is). */
 export const optionLabel = (key: string, value: unknown): string | null => (typeof value === "string" ? OPTION_LABELS[key]?.[value] ?? null : null);
 
+/** Settings an owner may want even while unset; every other unset row folds into "More settings". */
+export const COMMON_KEYS: readonly string[] = ["model", "theme", "language", "effortLevel"];
+
+/** Keys Claude Code replaced: hidden while unset; when set they show this note and no switch. */
+export const DEPRECATED: Readonly<Record<string, string>> = { includeCoAuthoredBy: "Deprecated: replaced by Commit attribution" };
+
 /** What applies while nothing sets a key, when the docs give nothing more. */
 export const CLAUDE_DEFAULT = "Claude Code's default";
 

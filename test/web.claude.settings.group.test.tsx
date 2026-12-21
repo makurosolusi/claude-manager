@@ -44,7 +44,7 @@ describe("settings groups list only what the owner can change", () => {
     const out = html(mixed);
     expect(out).toContain("3 more set by claude-manager (status line)");
     expect(out).toContain("1 set by managed settings (model)");
-    expect(out).toContain("3 changed outside this page (model for Opus, LD_PRELOAD, API key helper)");
+    expect(out).toContain("3 can&#x27;t be changed here (model for Opus, LD_PRELOAD, API key helper)");
     expect(foldLine([key("statusLine.type", "command", { lockedBy: "claude-manager" })], false)).toBe("1 set by claude-manager (status line)");
   });
 
