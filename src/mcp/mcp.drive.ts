@@ -1,4 +1,4 @@
-import { DRIVE_OPS, DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, type DriveArgs, type DriveResult } from "../host/drive.types.ts";
+import { DRIVE_KEYS, DRIVE_OPS, DRIVE_PLAN_MAX, DRIVE_SCROLL, DRIVE_TYPE_MAX, type DriveArgs, type DriveResult } from "../host/drive.types.ts";
 import { HostCallError } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
@@ -11,7 +11,7 @@ export interface DriveToolDeps {
   call: (req: HostCall) => Promise<unknown>;
 }
 
-const FIELDS = ["op", "path", "target", "value", "dir", "label", "text", "cell", "steps"];
+const FIELDS = ["op", "path", "target", "value", "submit", "key", "dir", "label", "text", "cell", "steps"];
 const reasonOf =(err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** What the manager should do next for each refusal. */
@@ -30,10 +30,12 @@ export function driveTool(d: DriveToolDeps): McpTool {
       "Drive the dashboard tab the owner has open when he asks you to open, show or click something there (buka, tunjukkan, klik): the page moves with a visible cursor and he can Undo or Stop. " +
       "Start with op look, then use refs from the snapshot it returns (a spot id or role:Label); never guess CSS. Ops: look; go {path: a dashboard route like /settings/voice}; point, open, click {target}; " +
       "point may add text (highlight those words inside the target) or cell {row: row label, col: column header} (a table cell); " +
-      "set {target, value: true/false or a choice}; type {target: a textbox ref, value: the text}; scroll {dir}; back; undo. " +
+      "set {target, value: true/false or a choice}; type {target: a textbox ref, value: the text, submit: true to press Enter after it, e.g. an address or search field}; " +
+      `key {key: ${DRIVE_KEYS.join(", ")}; target optional, else the focused element}; scroll {dir}; back; undo. ` +
+      "After a submit or key, check effect in the result: navigated (the route or the page's URL moved), changed (the field changed) or none (nothing visible happened: run look before you tell the owner it worked). " +
       `plan {steps: up to ${DRIVE_PLAN_MAX} of these ops, no nested plan}: the owner sees the steps once and presses Run (plans of only look, go, point, scroll and open run at once); ` +
       "they run in order and stop at the first error; you get each step's result and one snapshot. Every op returns a fresh snapshot. " +
-      "Click, set and type on owner-only things (protection, budget, secrets, approvals, delete, password or key fields and similar) are refused; the owner does those himself. " +
+      "Click, set, type and key on owner-only things (protection, budget, secrets, approvals, delete, password or key fields and similar) are refused; the owner does those himself. " +
       "Never put the typed text in label. One op at a time.",
     inputSchema: {
       type: "object",
@@ -42,6 +44,8 @@ export function driveTool(d: DriveToolDeps): McpTool {
         path: { type: "string", description: "for go: a dashboard route, e.g. /settings/voice" },
         target: { type: "string", maxLength: 120, description: "a ref from the last snapshot" },
         value: { type: ["string", "boolean"], description: `for set: true/false for a switch, or the option to select; for type: the text (at most ${DRIVE_TYPE_MAX} characters)` },
+        submit: { type: "boolean", description: "for type: press Enter after the text (a trailing new line in value means the same)" },
+        key: { enum: [...DRIVE_KEYS], description: "for key: the key to press" },
         dir: { enum: [...DRIVE_SCROLL] },
         label: { type: "string", maxLength: 120, description: "what you are doing, shown to the owner, e.g. opened Settings > Voice" },
         text: { type: "string", maxLength: 200, description: "for point: words inside the target to highlight" },

@@ -4,13 +4,21 @@
  * Plan: docs/plans/manager-drives-dashboard-t838.md
  */
 
-export const DRIVE_OPS = ["look", "go", "point", "scroll", "open", "click", "set", "back", "undo", "type", "plan"] as const;
+export const DRIVE_OPS = ["look", "go", "point", "scroll", "open", "click", "set", "back", "undo", "type", "key", "plan"] as const;
 export type DriveOp = (typeof DRIVE_OPS)[number];
 /** Ops that only look and move (T-857): a plan made of these alone runs without the owner's Run. */
 export const DRIVE_SAFE_OPS: readonly DriveOp[] = ["look", "go", "point", "scroll", "open"];
 
 export const DRIVE_SCROLL = ["up", "down", "top", "bottom"] as const;
 export type DriveScroll = (typeof DRIVE_SCROLL)[number];
+
+/** Keys the `key` op presses (#266): no shortcuts, no typing. */
+export const DRIVE_KEYS = ["Enter", "Tab", "Escape"] as const;
+export type DriveKey = (typeof DRIVE_KEYS)[number];
+/** What a submit or key visibly did: the route or a live page URL moved, the field's value changed, or nothing seen. */
+export type DriveEffect = "navigated" | "changed" | "none";
+/** How long the tab watches for that effect after a submit or key. */
+export const DRIVE_EFFECT_WAIT_MS = 1_500;
 
 /** What a manager asks the tab to do. `target` is a ref from a snapshot: a spot id or `role:Label`. */
 export type DriveArgs = {
@@ -28,13 +36,17 @@ export type DriveArgs = {
   cell?: DriveCell;
   /** plan: the steps, run in order after one confirmation (no nested plan). */
   steps?: DriveStep[];
+  /** type: press Enter after the text (a trailing new line in the text means the same). */
+  submit?: boolean;
+  /** key: the key to press on the target, or on the focused element without one. */
+  key?: DriveKey;
 };
 
 export type DriveCell = { row: string; col: string };
 /** One step of a plan. */
 export type DriveStep = Omit<DriveArgs, "managerId" | "steps">;
 /** What one plan step did; the plan's single snapshot is on the DriveResult. */
-export type DriveStepResult = { op: DriveOp; ok: boolean; done?: string; error?: DriveError; detail?: string };
+export type DriveStepResult = { op: DriveOp; ok: boolean; done?: string; error?: DriveError; detail?: string; effect?: DriveEffect };
 
 export type DriveItem = { ref: string; role: string; label: string; state?: string; locked?: "owner" };
 
@@ -59,6 +71,8 @@ export type DriveResult = {
   detail?: string;
   snapshot?: DriveSnapshot;
   undoable?: boolean;
+  /** After a submit or key: what visibly changed; "none" comes with a detail telling the manager to look. */
+  effect?: DriveEffect;
   /** plan: one result per step that ran, in order. */
   steps?: DriveStepResult[];
 };

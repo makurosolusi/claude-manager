@@ -40,6 +40,7 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
         className="flex items-center gap-1"
         role="search"
         aria-label="Address bar"
+        data-drive-url={url}
         onSubmit={(e) => { e.preventDefault(); onSubmit(draft ?? url); }}
       >
         {enabled && (

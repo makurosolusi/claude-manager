@@ -1,5 +1,6 @@
 import { DRIVE_OPS, DRIVE_PLAN_MAX, type DriveStep } from "../../host/drive.types.ts";
 import { parseRef } from "./drive.target.ts";
+import { splitSubmit } from "./drive.type.ts";
 
 // T-857: a plan is up to DRIVE_PLAN_MAX drive ops the owner approves once. This file says each step in plain words for the
 // confirmation card (never the text a step would type) and checks the steps again in the tab.
@@ -17,7 +18,11 @@ export function stepText(s: DriveStep): string {
     case "open": return `Open ${what(s.target)}`;
     case "click": return `Click ${what(s.target)}`;
     case "set": return `Set ${what(s.target)} to ${s.value === true ? "on" : s.value === false ? "off" : `"${String(s.value ?? "")}"`}`;
-    case "type": return `Type ${typeof s.value === "string" ? s.value.length : 0} characters into ${what(s.target)}`;
+    case "type": {
+      const { text, submit } = splitSubmit(typeof s.value === "string" ? s.value : "", s.submit);
+      return `Type ${text.length} characters into ${what(s.target)}${submit ? " and press Enter" : ""}`;
+    }
+    case "key": return `Press ${s.key ?? "a key"}${s.target ? ` in ${what(s.target)}` : ""}`;
     case "back": return "Go back";
     case "undo": return "Undo the last change";
     case "plan": return "A plan inside a plan (not allowed)";

@@ -12,7 +12,8 @@ const USAGE = `Usage: claude-manager drive look|back|undo [--json]
        claude-manager drive open|click <ref> [--label <text>] [--json]
        claude-manager drive scroll <dir> [--json]
        claude-manager drive set <ref> true|false [--label <text>] [--json]
-       claude-manager drive type <ref> <text> [--label <text>] [--json]
+       claude-manager drive type <ref> <text> [--submit] [--label <text>] [--json]
+       claude-manager drive key Enter|Tab|Escape [<ref>] [--label <text>] [--json]
        claude-manager drive plan '<steps as JSON>' [--json]
 
 Drive the dashboard tab the owner has open: the page moves with a visible cursor, and he can Undo or Stop it.
@@ -22,7 +23,9 @@ Start with look, then use refs from its snapshot (a spot id or role:Label). Ever
   point <ref>      point at something; open opens a fold, tab or menu; click clicks a button or link
   scroll <dir>     up, down, top or bottom
   set <ref> true   turn a switch on or off (true/false); for a list, give the option instead
-  type <ref> <t>   write text into a textbox (replaces what is there; undo puts it back)
+  type <ref> <t>   write text into a textbox (replaces what is there; undo puts it back); --submit then presses Enter
+  key <key> [ref]  press Enter, Tab or Escape on the ref, or on the focused element without one
+                   after a submit or key, effect says what happened: navigated, changed or none (run look to check)
   plan '<steps>'   up to ${DRIVE_PLAN_MAX} ops as a JSON list; the owner presses Run once (look, go, point, scroll and open
                    alone run at once); stops at the first error and prints each step's result
   --text <words>   point: highlight these words inside the target
@@ -30,14 +33,17 @@ Start with look, then use refs from its snapshot (a spot id or role:Label). Ever
   --label <text>   what you are doing, shown to the owner (never the typed text)
   --json           print the full result
 
-Click, set and type on owner-only things (protection, budget, secrets, approvals, delete, password or key fields and
-similar) are refused: the owner does those himself. Exit 1 when the op was not done (no tab, refused, timeout, ...).
+Click, set, type and key on owner-only things (protection, budget, secrets, approvals, delete, password or key fields
+and similar) are refused: the owner does those himself. Exit 1 when the op was not done (no tab, refused, timeout, ...).
 
 Examples:
   claude-manager drive look
   claude-manager drive go /settings/voice --label "opened the voice settings"
   claude-manager drive open "tab:Voice"
   claude-manager drive point "spot:costs" --text "this month"
+  claude-manager drive type "textbox:Address" "https://github.com" --submit
+  claude-manager drive key Enter
+  claude-manager drive key Escape "textbox:Search"
   claude-manager drive plan '[{"op":"go","path":"/notes"},{"op":"type","target":"textbox:Search","value":"voice"}]'`;
 
 /** Seams for tests: the host and the output. */
@@ -47,7 +53,9 @@ export interface DriveCmdDeps {
   out?: (text: string) => void;
 }
 
-const ARITY: Record<string, string[]> = { look: [], go: ["path"], point: ["target"], scroll: ["dir"], open: ["target"], click: ["target"], set: ["target", "value"], back: [], undo: [], type: ["target", "value"], plan: ["steps"] };
+const ARITY: Record<string, string[]> = { look: [], go: ["path"], point: ["target"], scroll: ["dir"], open: ["target"], click: ["target"], set: ["target", "value"], back: [], undo: [], type: ["target", "value"], key: ["key"], plan: ["steps"] };
+/** A last argument an op may leave out: key goes to the focused element without a target. */
+const OPTIONAL: Record<string, string> = { key: "target" };
 
 /** The plan's steps from their JSON text (the host checks each step's fields). */
 function stepsOf(text: string): unknown[] {
@@ -71,15 +79,22 @@ function snapshotText(s: DriveSnapshot): string {
 
 export async function runDrive(args: string[], d: DriveCmdDeps = {}): Promise<number> {
   const { values, positionals } = parseArgs({
-    args, options: { label: { type: "string" }, json: { type: "boolean" }, text: { type: "string" }, row: { type: "string" }, col: { type: "string" } }, allowPositionals: true,
+    args, options: { label: { type: "string" }, json: { type: "boolean" }, text: { type: "string" }, row: { type: "string" }, col: { type: "string" }, submit: { type: "boolean" } }, allowPositionals: true,
   });
   const [op, ...rest] = positionals;
-  const fields = op !== undefined ? ARITY[op] : undefined;
-  if (!fields) throw new CliError(`an op is required (${Object.keys(ARITY).join(", ")})\n${USAGE}`, 2);
-  if (rest.length !== fields.length) throw new CliError(`drive ${op} takes ${fields.length ? fields.map((f) => `<${f}>`).join(" ") : "no arguments"}\n${USAGE}`, 2);
+  const required = op !== undefined ? ARITY[op] : undefined;
+  if (!required) throw new CliError(`an op is required (${Object.keys(ARITY).join(", ")})\n${USAGE}`, 2);
+  const optional = OPTIONAL[op!];
+  const fields = optional && rest.length > required.length ? [...required, optional] : required;
+  if (rest.length !== fields.length) {
+    const takes = [...required.map((f) => `<${f}>`), ...(optional ? [`[<${optional}>]`] : [])].join(" ");
+    throw new CliError(`drive ${op} takes ${takes || "no arguments"}\n${USAGE}`, 2);
+  }
+  if (values.submit && op !== "type") throw new CliError(`drive: --submit goes with type only\n${USAGE}`, 2);
   const req: Record<string, unknown> = { op };
   const bool = (s: string | undefined) => op === "set" && (s === "true" || s === "false");
   fields.forEach((f, i) => (req[f] = f === "steps" ? stepsOf(rest[i]!) : bool(rest[i]) ? rest[i] === "true" : rest[i]));
+  if (values.submit) req.submit = true;
   if (values.label) req.label = values.label;
   if (values.text !== undefined) req.text = values.text;
   if (values.row !== undefined || values.col !== undefined) req.cell = { row: values.row, col: values.col };
@@ -89,7 +104,8 @@ export async function runDrive(args: string[], d: DriveCmdDeps = {}): Promise<nu
   const out = d.out ?? ((t: string) => void process.stdout.write(t));
   if (values.json) out(`${JSON.stringify(res, null, 2)}\n`);
   else {
-    const head = res.ok ? (res.done ?? "done") : `not done: ${res.error ?? "error"}${res.detail ? ` (${res.detail})` : ""}`;
+    const effect = res.effect ? ` [effect: ${res.effect}]${res.ok && res.detail ? ` (${res.detail})` : ""}` : "";
+    const head = res.ok ? `${res.done ?? "done"}${effect}` :`not done: ${res.error ?? "error"}${res.detail ? ` (${res.detail})` : ""}`;
     const steps = (res.steps ?? []).map((s, i) => `  ${i + 1}. ${s.op}: ${s.ok ? (s.done ?? "done") : `not done: ${s.error ?? "error"}${s.detail ? ` (${s.detail})` : ""}`}\n`).join("");
     out(`${head}${res.undoable ? " (undoable)" : ""}\n${steps}${res.snapshot ? `${snapshotText(res.snapshot)}\n` : ""}`);
   }
