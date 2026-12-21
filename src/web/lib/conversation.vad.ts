@@ -12,7 +12,7 @@ export const CONV = {
   /** Silence this long after speech ends the owner's turn (long enough to pause and think). */
   END_SILENCE_MS: 3000,
   /** Silence this long ends the turn when the live words read as a finished sentence (conversation.endpoint.ts). */
-  QUICK_SILENCE_MS: 1200,
+  QUICK_SILENCE_MS: 1500,
   /** Live words that came this long before the speech ended are stale: the full pause applies. */
   LIVE_STALE_MS: 1500,
   /** A pause this long shows the countdown to sending (shorter gaps are breaths between words). */

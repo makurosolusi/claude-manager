@@ -12,25 +12,27 @@ useConversationFakes();
 
 describe("a finished sentence", () => {
   test.each([
-    // complete: a closing mark, a closing particle, or a clause not ending on a connector
-    ["Tolong cek build-nya.", true], ["sudah selesai belum?", true], ["Mantap!", true], ["deploy sekarang ya", true], ["bisa kan", true],
-    ["cepetan dong", true], ["oke", true], ["Sudah", true], ["makasih", true], ["Thanks", true], ["run the tests please", true],
-    ["What is the status?", true], ["restart the worker now", true], ["coba jalankan lagi testnya", true], ["OK.", true],
-    // incomplete: a connector or filler last, a trailing comma or ellipsis, too short, or nothing
+    // complete: a closing "?" or "!", or a closing word or phrase (a trailing ".", "…" or "," is ignored)
+    ["sudah selesai belum?", true], ["Mantap!", true], ["deploy sekarang ya", true], ["bisa kan.", true], ["cepetan dong", true],
+    ["oke", true], ["Sudah.", true], ["udah", true], ["Siap.", true], ["makasih", true], ["Terima kasih.", true], ["Tolong cek ya.", true],
+    ["itu saja.", true], ["Gitu aja", true], ["selesai", true], ["Thanks.", true], ["run the tests please", true], ["What is the status?", true],
+    ["OK,", true], ["oke…", true],
+    // incomplete: a Whisper full stop on a partial thought, a clause with no closing word, a connector or filler last, or nothing
+    ["saya mau cek.", false], ["Tolong cek build-nya.", false], ["restart the worker now.", false], ["coba jalankan lagi testnya", false],
     ["cek build dan", false], ["lalu", false], ["saya mau yang", false], ["jalankan test untuk", false], ["karena", false],
     ["bagus tapi", false], ["kalau gagal", false], ["pakai ini atau", false], ["eh", false], ["jadi em", false], ["Hmm.", false],
-    ["deploy it and", false], ["fix the bug then", false], ["I think but", false], ["so", false], ["send it to", false],
+    ["deploy it and", false], ["fix the bug then", false], ["I think but", false], ["so?", false], ["send it to", false],
     ["because", false], ["open the", false], ["a lot of", false], ["start with", false], ["fix the build,", false], ["and then...", false],
-    ["deploy", false], ["", false], ["  ", false], ["Jadi.", false], ["UM", false],
+    ["deploy", false], ["", false], ["  ", false], ["Jadi.", false], ["UM", false], ["kasih", false],
   ])("%p -> %p", (text, want) => expect(looksComplete(text)).toBe(want));
 });
 
 describe("the pause that ends the turn", () => {
   test("complete and fresh: short; incomplete, stale or none: full", () => {
-    expect(endSilenceOf("run the tests.", 1000, 1000)).toBe(CONV.QUICK_SILENCE_MS);
-    expect(endSilenceOf("run the tests.", 3000, 1000)).toBe(CONV.QUICK_SILENCE_MS); // came after the speech ended
-    expect(endSilenceOf("run the tests.", 1000, 1000 + CONV.LIVE_STALE_MS)).toBe(CONV.QUICK_SILENCE_MS);
-    expect(endSilenceOf("run the tests.", 1000, 1001 + CONV.LIVE_STALE_MS)).toBe(CONV.END_SILENCE_MS);
+    expect(endSilenceOf("run the tests please.", 1000, 1000)).toBe(CONV.QUICK_SILENCE_MS);
+    expect(endSilenceOf("run the tests please.", 3000, 1000)).toBe(CONV.QUICK_SILENCE_MS); // came after the speech ended
+    expect(endSilenceOf("run the tests please.", 1000, 1000 + CONV.LIVE_STALE_MS)).toBe(CONV.QUICK_SILENCE_MS);
+    expect(endSilenceOf("run the tests please.", 1000, 1001 + CONV.LIVE_STALE_MS)).toBe(CONV.END_SILENCE_MS);
     expect(endSilenceOf("run the tests and", 1000, 1000)).toBe(CONV.END_SILENCE_MS);
     expect(endSilenceOf("", null, 1000)).toBe(CONV.END_SILENCE_MS);
   });
@@ -88,7 +90,7 @@ describe("the conversation loop sends sooner after a finished sentence", () => {
 
   test("stale live words (the owner talked on after them): the full pause", async () => {
     const h = await talk();
-    fx.transcript = "Run the tests.";
+    fx.transcript = "Run the tests please?";
     await h.speakFor(CONV.SPEECH_START_MS + LIVE_FALLBACK.firstMs + 500); // the first preview came
     let release = () => {};
     fx.transcribeGate = new Promise<void>((r) => { release = r; }); // later previews never answer
@@ -100,13 +102,13 @@ describe("the conversation loop sends sooner after a finished sentence", () => {
     fx.transcribeGate = null;
     release();
     await advance(0);
-    expect(h.sent).toEqual(["Run the tests."]);
+    expect(h.sent).toEqual(["Run the tests please?"]);
     h.c.stop(null);
   });
 
   test("more speech cancels the short pause", async () => {
     const h = await talk();
-    fx.transcript = "Run the tests.";
+    fx.transcript = "Run the tests please?";
     await h.speakFor(CONV.SPEECH_START_MS + LIVE_FALLBACK.firstMs + 500);
     await advance(CONV.QUICK_SILENCE_MS - 400);
     expect(h.pauses.at(-1)).toBe(1);
@@ -115,7 +117,7 @@ describe("the conversation loop sends sooner after a finished sentence", () => {
     await advance(CONV.QUICK_SILENCE_MS - 400);
     expect(h.sent).toEqual([]);
     await advance(500);
-    expect(h.sent).toEqual(["Run the tests."]);
+    expect(h.sent).toEqual(["Run the tests please?"]);
     h.c.stop(null);
   });
 });

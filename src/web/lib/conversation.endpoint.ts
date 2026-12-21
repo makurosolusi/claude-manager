@@ -1,7 +1,8 @@
 import { CONV } from "@/lib/conversation.vad.ts";
 
-// When the owner's turn may end (T-827): a pause after words that read as a finished sentence sends sooner (CONV.QUICK_SILENCE_MS); a pause
-// after a connector or filler ("dan", "so", "em"), or with no fresh live words, waits the full CONV.END_SILENCE_MS. Indonesian and English.
+// When the owner's turn may end (T-827): a pause after words that end on "?", "!" or a closing word ("ya", "thanks", "itu saja") sends
+// sooner (CONV.QUICK_SILENCE_MS); anything else, or no fresh live words, waits the full CONV.END_SILENCE_MS. A full stop means nothing:
+// the Whisper preview puts one after almost every partial transcript, and being cut off mid-thought is worse than waiting.
 
 /** Words a sentence does not end on: the owner is still going. */
 const OPEN_WORDS = new Set([
@@ -10,26 +11,23 @@ const OPEN_WORDS = new Set([
   "and", "then", "but", "so", "to", "because", "the", "a", "an", "of", "with", "or", "if", "for", "in", "on", "at", "my", "is", "are",
   "uh", "um", "umm", "er", "erm",
 ]);
-/** Closing words: a sentence ending on one is done even without a full stop. */
-const CLOSE_WORDS = new Set([
-  "ya", "kan", "dong", "deh", "sih", "kok", "sudah", "udah", "oke", "ok", "okay", "makasih", "terimakasih", "thanks", "thx", "please", "done",
-]);
-/** Words without punctuation that make a clause when the last one is not a connector. */
-const CLAUSE_WORDS = 3;
+/** Closing words and phrases: an utterance ending on one is done ("tolong ya" ends on "ya"). */
+const CLOSE_PHRASES = [
+  "ya", "kan", "dong", "sudah", "udah", "oke", "ok", "siap", "makasih", "terima kasih", "itu saja", "gitu aja", "selesai", "thanks", "please",
+];
 
 const wordsOf = (text: string): string[] => text.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** True when the live words so far read as a finished utterance (lowercase- and punctuation-insensitive, except a closing . ? !). */
+/** True when the live words so far read as a finished utterance: a closing "?" or "!" or a closing word, never a connector or filler
+ *  last. Lowercase-insensitive; a trailing ".", "…" or "," is ignored. */
 export function looksComplete(text: string): boolean {
-  const t = text.trim();
+  const t = text.trim().replace(/[.,…\s]+$/u, "");
   const words = wordsOf(t);
   const last = words.at(-1);
-  if (!last) return false;
-  if (/(?:,|…|\.\.|-|—|:|;)$/.test(t)) return false; // trailing off: "and then...", "so,"
-  if (OPEN_WORDS.has(last)) return false;
-  if (/[.?!]$/.test(t)) return true;
-  if (CLOSE_WORDS.has(last)) return true;
-  return words.length >= CLAUSE_WORDS;
+  if (!last || OPEN_WORDS.has(last)) return false;
+  if (/[?!]$/.test(t)) return true;
+  const tail = ` ${words.join(" ")}`;
+  return CLOSE_PHRASES.some((p) => tail.endsWith(` ${p}`));
 }
 
 /** The pause (ms) that ends the turn: short after complete live words that arrived no more than CONV.LIVE_STALE_MS before the speech

@@ -18,7 +18,7 @@ import { playCue, playSentCue } from "@/lib/conversation.cue.ts";
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
 // playback to the earpiece while a mic is live) and opened again for each listening turn. Replies play through one AudioContext made in the
-// start click, which is what unlocks sound in Safari. A turn ends after a 3 s pause, 1.2 s after a finished sentence (T-827) (counted down on screen, or sent at once with sendNow);
+// start click, which is what unlocks sound in Safari. A turn ends after a 3 s pause, 1.5 s after a finished sentence (T-827) (counted down on screen, or sent at once with sendNow);
 // while the manager works on it the mic stays open ("adding"), and anything more the owner says goes as another message (T-819).
 
 export { hostWhy, missingKeys } from "@/lib/conversation.keys.ts";

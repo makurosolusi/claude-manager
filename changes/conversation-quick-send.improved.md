@@ -1,1 +1,1 @@
-**Conversation mode sends your turn sooner when your sentence sounds finished**: after about a second of quiet instead of three, while a pause after "and", "terus" or "em" still waits the full three seconds.
+**Conversation mode sends your turn sooner when your sentence sounds finished**: after a second and a half of quiet instead of three when you end with a question, "ya", "oke", "thanks" or "itu saja"; any other pause still waits the full three seconds.
