@@ -12,9 +12,9 @@ export const SPOT_REVEAL_EVENT = "spotlight:reveal";
 /** The ring; `motion-safe:` keeps it still under prefers-reduced-motion. */
 const RING = ["ring-2", "ring-ring", "ring-offset-2", "ring-offset-background", "motion-safe:animate-pulse"];
 
-/** The element for a focus id: `data-spot="<id>"`, else a settings entry's `setting-<id>`. */
+/** The element for a focus id: `data-spot="<id>"`, else a settings entry's `setting-<id>`, else a plain element id. */
 const findSpot = (id: string): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`[data-spot="${id.replace(/["\\]/g, "\\$&")}"]`) ?? document.getElementById(`setting-${id}`);
+  document.querySelector<HTMLElement>(`[data-spot="${id.replace(/["\\]/g, "\\$&")}"]`) ?? document.getElementById(`setting-${id}`) ?? document.getElementById(id);
 
 let run = 0;
 let hideLast: (() => void) | null = null;
