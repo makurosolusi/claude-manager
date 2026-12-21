@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input.tsx";
 import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 /** A source filter chip; `id` null is "All". */
@@ -34,7 +35,7 @@ export function ClaudeListToolbar({ tab, project, q, placeholder = "Search", chi
           {[{ id: null, label: "All" } as const, ...chips].map((c) => (
             <button
               key={c.id ?? ""} type="button" aria-pressed={(source ?? null) === c.id} onClick={() => onSource(c.id)}
-              className={cn(CHIP, (source ?? null) === c.id ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+              className={cn(CHIP, (source ?? null) === c.id ? SELECTED : "text-muted-foreground hover:text-foreground")}
             >{c.label}</button>
           ))}
         </div>

@@ -49,13 +49,13 @@ export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: 
         const on = p === active;
         const name = baseName(p);
         return (
-          <div key={p} className={`group/tab relative flex max-w-48 flex-none items-center border-r ${on ? "bg-background" : "hover:bg-accent/50"}`}>
+          <div key={p} className={`group/tab relative flex max-w-48 flex-none items-center border-r ${on ? "bg-tone-info-bg" : "hover:bg-accent/50"}`}>
             {on && <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
             <button
               id={fileTabId(idBase, i)} type="button" role="tab" aria-selected={on} aria-controls={`${fileTabId(idBase, i)}-pane`} tabIndex={on ? 0 : -1} title={p}
               draggable={draggable} onDragStart={(e) => setMentionDrag(e.dataTransfer, [{ path: p, kind: "file" }])}
               onClick={() => onSelect(p)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(p); } }}
-              className={`flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 text-[13px] ${on ? "text-foreground" : "text-muted-foreground"} ${FOCUS}`}
+              className={`flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 text-[13px] ${on ? "text-tone-info-fg" : "text-muted-foreground"} ${FOCUS}`}
             >
               <FileIcon name={name} />
               <span className="truncate">{name}</span>

@@ -3,6 +3,7 @@ import { Archive, ArrowDownUp, Download, Ellipsis, Link2, X } from "lucide-react
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 import { fmtInt } from "@/lib/format.ts";
 
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent sm:min-h-8";
@@ -30,7 +31,7 @@ export function ArchivedChip({ count, shown, onToggle }: { count: number; shown:
   if (!count && !shown) return null;
   return (
     <button type="button" onClick={onToggle} aria-pressed={shown} title={shown ? "Back to active sessions" : "Show archived sessions"}
-      className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs max-sm:min-h-11", shown ? "border-primary/40 bg-primary/10 text-foreground" : "border-dashed text-muted-foreground hover:bg-accent hover:text-foreground", FOCUS)}>
+      className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs max-sm:min-h-11", shown ? SELECTED : "border-dashed text-muted-foreground hover:bg-accent hover:text-foreground", FOCUS)}>
       <Archive aria-hidden className="size-3.5" />
       Archived
       <span className="tabular-nums">{fmtInt(count)}</span>

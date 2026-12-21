@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { SELECTED_LINE } from "@/lib/selected.style.ts";
 import { SESSION_TABS, tabForKey, type SessionTab } from "@/lib/session.tabs.ts";
 
 export interface SessionTabDef { id: SessionTab; label: string; icon: LucideIcon; count?: number }
@@ -38,7 +39,7 @@ export function SessionTabs({ tabs, active, onChange, children }: { tabs: Sessio
               onClick={() => onChange(id)}
               className={cn(
                 "-mb-px inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring sm:h-9",
-                on ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                on ? SELECTED_LINE : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
               <t.icon aria-hidden className="size-4" />

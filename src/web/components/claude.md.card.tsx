@@ -5,6 +5,7 @@ import { Preview, headingId } from "@/components/claude.md.preview.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import { TOO_LARGE_TEXT, diffLines } from "@/lib/line.diff.ts";
 
 /** Shown over a draft kept across a Reload after the file changed on disk. */
@@ -52,7 +53,7 @@ export function MdCard({ file, text, canEdit, busy, kept, onText, onSave, onDisc
         {file.reason && <p role="note" className="flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{file.reason}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="View" className="flex gap-1">
-            {panes.map(([k, label]) => <Button key={k} size="xs" variant={pane === k ? "default" : "outline"} aria-pressed={pane === k} onClick={() => setPane(k)} className={TAP}>{label}</Button>)}
+            {panes.map(([k, label]) => <Button key={k} size="xs" variant="outline" aria-pressed={pane === k} onClick={() => setPane(k)} className={pane === k ? `${TAP} ${SELECTED_BUTTON}` : TAP}>{label}</Button>)}
           </div>
           {dirty && <span className="flex items-center gap-1 text-xs text-tone-warning-fg"><span aria-hidden className="size-2 rounded-full bg-tone-warning-fg" />Unsaved changes</span>}
         </div>

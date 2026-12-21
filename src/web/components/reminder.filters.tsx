@@ -3,6 +3,7 @@ import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { ALL_SCOPES, isFiltered, projectName, type ReminderQuery, type StatusView, type Who } from "@/lib/reminders.view.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const WHO: { id: Who; label: string }[] = [{ id: "all", label: "All" }, { id: "mine", label: "Mine" }, { id: "managers", label: "From managers" }];
 const STATUS: { id: StatusView; label: string }[] = [{ id: "open", label: "Open" }, { id: "done", label: "Done" }];
@@ -15,7 +16,7 @@ function Segmented<T extends string>({ label, value, options, counts, onChange }
       {options.map((o) => (
         <button key={o.id} type="button" role="radio" aria-checked={value === o.id} onClick={() => onChange(o.id)}
           className={cn("inline-flex min-h-11 min-w-11 justify-center items-center gap-1.5 rounded-[5px] px-3 text-sm font-medium text-muted-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
-            value === o.id ? "bg-background text-foreground shadow-xs" : "hover:text-foreground")}>
+            value === o.id ? SELECTED_FILL : "hover:text-foreground")}>
           {o.label}{counts?.[o.id] !== undefined && <span className="text-xs tabular-nums opacity-70">{counts[o.id]}</span>}
         </button>
       ))}

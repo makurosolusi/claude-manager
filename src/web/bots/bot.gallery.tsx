@@ -43,7 +43,7 @@ export function BotGrid({ color, size, theme, picked, onPick }: { color: BotColo
       {BOT_IDS.map((id) => (
         <li key={id}>
           <button type="button" aria-pressed={picked === id} onClick={() => onPick(id)}
-            className="flex w-full flex-col items-center gap-1 rounded-lg border p-3 text-center hover:bg-muted/50 aria-pressed:ring-2 aria-pressed:ring-ring">
+            className="flex w-full flex-col items-center gap-1 rounded-lg border p-3 text-center hover:bg-muted/50 aria-pressed:border-tone-info-border aria-pressed:bg-tone-info-bg aria-pressed:ring-2 aria-pressed:ring-tone-info-border">
             <BotFace id={id} color={galleryColor(id, color)} size={size} decorative />
             <span className="text-sm font-medium">{BOT_LABEL[id]}</span>
             <code className="font-mono text-xs opacity-70">{id}</code>

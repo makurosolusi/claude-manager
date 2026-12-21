@@ -22,7 +22,7 @@ export function IconButton({ label, kbd, side = "bottom", pressed, children, cla
   return (
     <Tooltip side={side} content={kbd ? <span className="flex items-center gap-2">{label}<kbd className="font-sans text-muted-foreground">{kbd}</kbd></span> : label}>
       <button type="button" aria-label={label} aria-pressed={pressed} aria-keyshortcuts={kbd ? kbdAria(kbd) : undefined}
-        className={cn("inline-flex size-hit flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-touch", className)} {...rest}>
+        className={cn("inline-flex size-hit flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg max-sm:size-touch", className)} {...rest}>
         {children}
       </button>
     </Tooltip>

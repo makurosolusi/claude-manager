@@ -11,6 +11,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
@@ -99,7 +100,7 @@ function TagFilter({ tags, tag, onTag }: { tags: { tag: string; count: number }[
         const on = t.tag === tag;
         return (
           <button key={t.tag} type="button" aria-pressed={on} onClick={() => onTag(on ? null : t.tag)} title={on ? `Clear the #${t.tag} filter` : `Show only #${t.tag}`}
-            className={cn("focus-ring inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-meta max-sm:min-h-touch", on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-hover")}>
+            className={cn("focus-ring inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-meta max-sm:min-h-touch", on ? SELECTED : "text-muted-foreground hover:bg-surface-hover")}>
             #{t.tag}{on && <X aria-hidden className="size-3" />}
           </button>
         );

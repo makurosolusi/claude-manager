@@ -3,6 +3,7 @@ import { ChartColumn } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { CostlyTable, RolesTable } from "@/components/tasks.analytics.table.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { fetchAnalytics, whyFailed } from "@/lib/tasks.client.ts";
 import { groupRoles, humanMin, mostBounced, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
 import { tokensText } from "@/lib/tasks.view.ts";
@@ -27,7 +28,7 @@ function AnalyticsDrawer({ a, open, onClose }: { a: TaskAnalytics; open: boolean
         <div role="tablist" aria-label="Analytics" className="inline-flex self-start overflow-hidden rounded-md border">
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} onClick={() => setTab(t.id)}
-              className={cn("h-9 px-3 text-sm max-sm:min-h-11", tab === t.id ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent")}>{t.label}</button>
+              className={cn("h-9 px-3 text-sm max-sm:min-h-11", tab === t.id ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent")}>{t.label}</button>
           ))}
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { cn } from "@/lib/cn.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
+import { SELECTED_LINE } from "@/lib/selected.style.ts";
 import { MANAGER_PANELS, nextTab, pageTabOf, shownTab, type PageTab } from "@/lib/manager.tabs.ts";
 
 const canMatch = () => typeof matchMedia === "function";
@@ -67,7 +68,7 @@ export function SessionTabs({ tab, wide, setTab, terminal, waiting }: Props) {
           aria-controls={t === tab ? panelId(t) : undefined}
           tabIndex={t === tab ? 0 : -1}
           onClick={() => setTab(t)}
-          className={cn("min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring", t === tab ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+          className={cn("min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring", t === tab ? SELECTED_LINE : "border-transparent text-muted-foreground hover:text-foreground")}
         >
           {label(t, terminal)}
           {t === "chat" && waiting > 0 && <span className="ml-1 tabular-nums">({waiting}<span className="sr-only"> waiting for you</span>)</span>}

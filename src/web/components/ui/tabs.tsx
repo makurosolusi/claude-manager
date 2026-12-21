@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL, SELECTED_LINE } from "@/lib/selected.style.ts";
 
 /** One tab. `marker` is a small mark after the label (an unread dot); `count` a muted number. */
 export interface TabItem<T extends string = string> { id: T; label: string; count?: number; marker?: ReactNode }
@@ -56,7 +57,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idBase, 
             <button key={t.id} id={`${idBase}-tab-${t.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${idBase}-panel-${t.id}`}
               tabIndex={on ? 0 : -1} onClick={() => onChange(t.id)}
               className={cn(TAB, line ? LINE : SEGMENT, on
-                ? cn("text-foreground", line ? "border-foreground" : "bg-background shadow-sm")
+                ? (line ? SELECTED_LINE : SELECTED_FILL)
                 : cn("text-muted-foreground hover:text-foreground", line && "border-transparent"))}>
               {t.label}
               {t.count !== undefined && <span className="ml-1.5 tabular-nums text-fg-subtle">{t.count}</span>}

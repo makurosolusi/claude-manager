@@ -49,7 +49,7 @@ export function CompactChats({ project, newChatHref, archived, onArchived, onNav
       </Tooltip>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1">
         <Tooltip side="right" content="Archived">
-          <button type="button" aria-label="Archived" aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground`}><Archive aria-hidden className="size-4" /></button>
+          <button type="button" aria-label="Archived" aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg`}><Archive aria-hidden className="size-4" /></button>
         </Tooltip>
         <TasksToggle onNavigate={onNavigate} compact />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} compact />}

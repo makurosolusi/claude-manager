@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import {
   APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
@@ -199,7 +200,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
                 <FieldHint label="Auto and Manual" text={HELP.mode} />
                 <span role="radiogroup" aria-label="Mode" className="flex gap-1">
                   {(["auto", "manual"] as const).map((m) => (
-                    <Button key={m} size="xs" role="radio" aria-checked={v.mode === m} variant={v.mode === m ? "default" : "outline"} disabled={busy || !canWrite} className={TAP}
+                    <Button key={m} size="xs" role="radio" aria-checked={v.mode === m} variant="outline" disabled={busy || !canWrite} className={v.mode === m ? `${TAP} ${SELECTED_BUTTON}` : TAP}
                       onClick={() => v.mode !== m && void put(v, `Mode: ${m}. ${APPLIES_NEW}`, { mode: m, preferred: m === "manual" ? v.preferred ?? v.active : null })}>
                       {m === "auto" ? "Auto" : "Manual"}
                     </Button>

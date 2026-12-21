@@ -15,7 +15,7 @@ import { REMINDERS_PATH, writeReminder, type Reminder } from "@/lib/reminders.cl
 import { REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
 
-const SEG = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 aria-checked:border-primary aria-checked:bg-primary aria-checked:text-primary-foreground hover:bg-surface-hover aria-checked:hover:bg-primary/90";
+const SEG = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 aria-checked:border-tone-info-border aria-checked:bg-tone-info-bg aria-checked:text-tone-info-fg hover:bg-surface-hover aria-checked:hover:bg-tone-info-bg";
 
 /** Radio buttons as a segmented row; arrows move like a native radio group. */
 function Choice({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string; icon?: ReactNode }[]; onChange: (v: string) => void }) {

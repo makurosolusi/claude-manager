@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { categoriesOf, MARKET_API, MARKET_PATH, MARKET_SORTS } from "@/lib/market.view.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
 
 const SKELETONS = 6;
 /** Pause after the last keystroke before the search runs. */
@@ -97,7 +98,7 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
 
   const chip = (value: string, label: string) => (
     <button key={value || "all"} type="button" aria-pressed={category === value} onClick={() => go({ category: value || undefined })}
-      className={`${CHIP} ${category === value ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{label}</button>
+      className={`${CHIP} ${category === value ? SELECTED : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{label}</button>
   );
   return (
     <div className="flex flex-col gap-4">

@@ -13,6 +13,7 @@ import { TableToolbar } from "@/components/table.toolbar.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import type { AgentTab } from "@/lib/agents.owner.ts";
 import { loadLayout, runAgents, saveLayout, SOURCE_LABEL, type AgentsCtx, type AgentsLayout } from "@/lib/agents.facets.ts";
 import { AGENT_SOURCES, AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_NONE, TIER_PINNED, agentGroupKey, levelLabel, orderByGroup } from "@/lib/agents.table.ts";
@@ -144,8 +145,8 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
           onChange={(v) => { const [sort, dir] = v.split(":") as [string, "asc" | "desc"]; view.go({ sort, dir }); }} />
       )}
       <div role="group" aria-label="Layout" className="flex rounded-md border p-0.5">
-        <Button size="sm" className="h-7 max-sm:min-h-11" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
-        <Button size="sm" className="h-7 max-sm:min-h-11" variant={table ? "secondary" : "ghost"} aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />List</Button>
+        <Button size="sm" className={cn("h-7 max-sm:min-h-11", !table && SELECTED_BUTTON)} variant="ghost" aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
+        <Button size="sm" className={cn("h-7 max-sm:min-h-11", table && SELECTED_BUTTON)} variant="ghost" aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />List</Button>
       </div>
     </div>
   );

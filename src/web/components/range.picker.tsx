@@ -1,5 +1,6 @@
 import { cn } from "@/lib/cn.ts";
 import { RANGES, type Range } from "@/lib/range.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const LABEL: Record<Range, string> = { "24h": "24h", "7d": "7d", "30d": "30d", "90d": "90d", all: "All" };
 
@@ -30,7 +31,7 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
           onClick={() => onChange(r)}
           className={cn(
             "min-h-11 rounded-sm px-3 sm:h-6 sm:min-h-0 sm:px-2 text-xs font-medium tabular-nums outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-            r === value ? "bg-surface-hover text-foreground" : "text-muted-foreground hover:text-foreground",
+            r === value ? SELECTED_FILL : "text-muted-foreground hover:text-foreground",
           )}
         >
           {LABEL[r]}

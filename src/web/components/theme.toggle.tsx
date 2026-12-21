@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 /** localStorage key; the pre-paint script in index.html reads the same key. */
 export const THEME_STORAGE_KEY = "cm-theme";
@@ -76,7 +77,7 @@ export function ThemeToggle({ compact, tooltipSide = "top" }: { compact?: boolea
           onClick={() => set(value)}
           className={cn(
             "inline-flex size-6 items-center justify-center rounded-sm max-lg:size-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-            choice === value ? "bg-surface-hover text-foreground" : "text-muted-foreground hover:text-foreground",
+            choice === value ? SELECTED_FILL : "text-muted-foreground hover:text-foreground",
           )}
         >
           <Icon aria-hidden className="size-3.5 max-lg:size-4" />
