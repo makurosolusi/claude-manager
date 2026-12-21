@@ -1,0 +1,40 @@
+import { useEffect } from "react";
+import { audioReady, noteInput, PREF_EVENT } from "@/lib/voice.browser.ts";
+import { markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
+
+/** While the tab is visible the host hears from it this often; real input is reported at most this often too. */
+export const SEEN_EVERY_MS = 60_000;
+const INPUT_EVENTS = ["pointerdown", "keydown"] as const;
+
+/** Whether a click or key should be reported now: the first one (it unlocks sound), then at most once a minute. */
+export const inputDue = (first: boolean, last: number, now: number): boolean => first || now - last >= SEEN_EVERY_MS;
+
+/** Tells the host this tab is open: `visible`, whether sound can play here (the switch is on and the page was clicked) and `input`.
+ *  A heartbeat (load, every 60 s while visible, a visibility or switch change) sends `input: false`, so an idle open tab never counts as the owner being active.
+ *  `input: true` goes out only after a real click or key, at most once a minute (at once for the first click, which also unlocks sound).
+ *  A failed ping is ignored: the next one tries again. */
+export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVoiceSeen, now: () => number = Date.now): void {
+  useEffect(() => {
+    let lastInput = -SEEN_EVERY_MS;
+    const visible = () => document.visibilityState === "visible";
+    const ping = (input: boolean) => { send({ visible: visible(), audio: audioReady(), input }).catch(() => undefined); };
+    const heartbeat = () => ping(false);
+    const onInput = () => {
+      const t = now();
+      if (!inputDue(noteInput(), lastInput, t)) return;
+      lastInput = t;
+      ping(true);
+    };
+    const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);
+    document.addEventListener("visibilitychange", heartbeat);
+    window.addEventListener(PREF_EVENT, heartbeat);
+    for (const e of INPUT_EVENTS) document.addEventListener(e, onInput, { passive: true });
+    heartbeat();
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", heartbeat);
+      window.removeEventListener(PREF_EVENT, heartbeat);
+      for (const e of INPUT_EVENTS) document.removeEventListener(e, onInput);
+    };
+  }, [send, now]);
+}
