@@ -7,6 +7,8 @@ import { playerArgv } from "../sounds/sounds.play.ts";
 import type { OutItem } from "../telegram/telegram.types.ts";
 import { FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { createClips } from "./voice.clips.ts";
+import { createEventDedupe } from "./voice.dedupe.ts";
+import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { listVoices, synthesize, TtsError, type TtsConfig } from "./voice.tts.ts";
@@ -20,8 +22,10 @@ const BATCH_MAX = 5;
 const QUEUE_MAX = 20;
 const FAILS_BEFORE_PAUSE = 3;
 const HOUR_MS = 3_600_000;
-const AUTH_NOTICE = "Manager voice: the speech server refused the token; run `claude-manager secret set tts-token`";
-const DOWN_NOTICE = "Manager voice: the speech server is not answering; updates stay text only for now";
+/** The engine's own host notices start with this tag; `offerItem` never speaks an item that does. */
+export const VOICE_NOTICE_PREFIX = "Manager voice:";
+const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the token; run \`claude-manager secret set tts-token\``;
+const DOWN_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server is not answering; updates stay text only for now`;
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
 
 export interface VoiceTelegram {
@@ -98,23 +102,18 @@ export interface VoiceHost {
 const KIND: Partial<Record<OutItem["kind"], VoiceItem["kind"]>> = { approvals: "ask", questions: "ask", failed: "alert", done: "done" };
 const hash = (s: string) => Bun.hash(s).toString(36);
 
-async function defaultPlay(file: string, volume: number, killMs: number): Promise<void> {
-  const argv = playerArgv(file, volume);
-  if (!argv) throw new Error("no audio player on this machine");
-  const child = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: killMs, killSignal: "SIGKILL" });
-  await child.exited;
-}
-
 export function startVoice(d: VoiceDeps): VoiceHost {
   const T = { ...VOICE_TIMING, ...d.timing };
   const now = d.now ?? Date.now;
   const probe = d.probe ?? (() => probePresence());
-  const play = d.play ?? ((f, v) => defaultPlay(f, v, T.playKillMs));
+  const player = createPlayer(T.playKillMs);
+  const play = d.play ?? player.play;
   const canPlay = d.canPlay ?? (() => playerArgv("x.mp3", 1) !== null);
   const abort = new AbortController();
   const seen = new Map<string, number>();
   const lastDone = new Map<string, number>();
-  const spoken: number[] = [];
+  const spoken: number[] = []; // every delivery attempt, failed or not, for the hourly cap
+  const events = createEventDedupe();
   let queue: VoiceItem[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let timerAt = 0;
@@ -132,7 +131,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   let disposed = false;
 
   const tabReady = () => browserAt !== null && now() - browserAt < BROWSER_READY_MS;
-  const perHour = () => spoken.filter((t) => now() - t < HOUR_MS).length;
+  const perHour = () => {
+    while (spoken.length && now() - spoken[0]! >= HOUR_MS) spoken.shift();
+    return spoken.length;
+  };
   const say = (text: string | null) => {
     if (text === noticeText) return;
     noticeText = text;
@@ -144,11 +146,11 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   async function tts(cfg: TtsConfig, input: string): Promise<Uint8Array<ArrayBuffer>> {
     try {
-      return await synthesize(cfg, input, { fetch: d.fetch });
+      return await synthesize(cfg, input, { fetch: d.fetch, signal: abort.signal });
     } catch (err) {
-      if (!(err instanceof TtsError) || err.code === "auth" || err.code === "format") throw err;
+      if (!(err instanceof TtsError) || err.code === "auth" || err.code === "format" || abort.signal.aborted) throw err;
       await Bun.sleep(T.retryMs); // one retry for a network, timeout or 5xx failure
-      return await synthesize(cfg, input, { fetch: d.fetch });
+      return await synthesize(cfg, input, { fetch: d.fetch, signal: abort.signal });
     }
   }
 
@@ -185,6 +187,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   /** Runs one delivery with the failure rules; true when it was spoken. */
   async function guarded(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string): Promise<boolean> {
+    spoken.push(now()); // a failed attempt counts too, so a broken player or server is not retried without end
     try {
       await deliver(where, cfg, text);
     } catch (err) {
@@ -193,7 +196,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       if (err instanceof TtsError && err.code === "auth") {
         pausedUntil = now() + T.authPauseMs;
         say(AUTH_NOTICE);
-      } else if (err instanceof TtsError && ++fails >= FAILS_BEFORE_PAUSE) {
+      } else if (++fails >= FAILS_BEFORE_PAUSE) {
         pausedUntil = now() + T.failPauseMs;
         fails = 0;
         say(DOWN_NOTICE);
@@ -223,7 +226,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const lang = langOf(s);
     const sum = await spokenSummary(items, lang, { model: d.model, claudeBin: d.claudeBin, run: d.run, signal: abort.signal });
     d.log(`voice: ${where}, ${items.length} item(s), summary via ${sum.via}, $${sum.costUsd.toFixed(4)}`);
-    if (await guarded(where, ttsCfg(s, token, lang), sum.text)) spoken.push(now());
+    await guarded(where, ttsCfg(s, token, lang), sum.text);
   }
 
   function flushQueue(): Promise<void> {
@@ -252,8 +255,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     seen.set(item.key, t);
     for (const [k, at] of seen) if (t - at >= T.dedupeMs) seen.delete(k);
     if (item.kind === "done") {
-      if (t - (lastDone.get(item.who) ?? -Infinity) < T.doneHoldMs) return; // one "done" per manager per 10 minutes
-      lastDone.set(item.who, t);
+      if (events.repeats(item, t)) return; // a push and a card for one event
+      const hold = item.source ?? item.who;
+      if (t - (lastDone.get(hold) ?? -Infinity) < T.doneHoldMs) return; // one "done" per manager per 10 minutes
+      lastDone.set(hold, t);
     }
     queue = [...queue, item].slice(-QUEUE_MAX);
     arm(item.kind === "done" ? T.batchMs : T.urgentMs);
@@ -267,13 +272,17 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
   };
 
+  // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
+  // quiet hours unless the owner names a place.
   const test = async (a: { where?: string }): Promise<{ ok: boolean; ms: number }> => {
     const s = d.settings();
     const t0 = now();
     if (t0 - lastTest < T.testGapMs) return { ok: false, ms: 0 };
+    const explicit = a.where === "computer" || a.where === "browser" || a.where === "telegram";
+    if (perHour() >= s.maxPerHour || (d.quiet() && !explicit)) return { ok: false, ms: 0 };
     lastTest = t0;
     const token = await d.token();
-    const want = a.where === "computer" || a.where === "browser" || a.where === "telegram" ? a.where : s.where;
+    const want = explicit ? (a.where as "computer" | "browser" | "telegram") : s.where;
     const where = want === "auto" ? (tabReady() ? "browser" : canPlay() ? "computer" : "telegram") : want;
     if (!token || (where === "telegram" && !d.telegram.sendable()) || (where === "computer" && !canPlay()) || (where === "browser" && !tabReady())) return { ok: false, ms: 0 };
     const lang = langOf(s);
@@ -287,7 +296,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     offerItem(item) {
       const kind = KIND[item.kind];
       if (!kind) return;
-      enqueue({ key: item.dedupe ?? `${item.kind}:${hash(item.text)}`, kind, who: d.nameOf(null), text: item.text, at: now() });
+      if (item.text.startsWith(VOICE_NOTICE_PREFIX)) return; // the engine's own AUTH/DOWN notice is never spoken
+      const key = item.dedupe ?? `${item.kind}:${hash(item.text)}`;
+      const parts = key.split(":"); // `kind:managerId:...` names the source; a key without one holds under the shared name
+      enqueue({ key, kind, who: d.nameOf(null), source: `push:${parts.length >= 3 ? parts[1] : ""}`, text: item.text, at: now() });
     },
     onCard(managerId, card) {
       if (!d.isChat(managerId)) return;
@@ -317,6 +329,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       timer = null;
       queue = [];
       abort.abort();
+      player.stop();
     },
   };
 }

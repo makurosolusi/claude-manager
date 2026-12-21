@@ -321,4 +321,63 @@ describe("verbs", () => {
     expect(JSON.stringify(s)).not.toContain("tts-secret");
     expect(s.voices.length).toBeGreaterThan(0);
   });
+  test("voice.test counts toward the hourly cap and is refused in quiet hours unless a place is named", async () => {
+    const h = rig({}, { maxPerHour: 2 });
+    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
+    h.clock.t += 11_000;
+    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
+    h.clock.t += 11_000;
+    expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(false); // cap of 2 reached
+    const q = rig({ quiet: () => true });
+    expect((await q.host.handlers["voice.test"]({})).ok).toBe(false);
+    q.clock.t += 11_000;
+    expect((await q.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
+  });
+});
+
+describe("hardening", () => {
+  test("a player that fails three times pauses voice, and failed attempts count toward the hourly cap", async () => {
+    const h = rig({ play: async () => { throw new Error("audio player exited with 1"); } });
+    for (const k of ["a", "b", "c", "d"]) {
+      h.host.offerItem(ask(k));
+      await h.host.flush();
+    }
+    expect(h.summaries).toHaveLength(3); // the fourth is paused
+    expect(h.notices).toHaveLength(1);
+    const cap = rig({ telegram: { sendable: () => true, sendVoice: async () => { throw new Error("telegram down"); }, ownerActiveAt: () => null }, probe: async () => ({ ...IDLE, locked: true }) }, { maxPerHour: 2 });
+    for (const k of ["a", "b", "c"]) {
+      cap.host.offerItem(ask(k));
+      await cap.host.flush();
+    }
+    expect(cap.summaries).toHaveLength(2);
+  });
+  test("a push and a card for one done event are one; another manager's push keeps its own hold", async () => {
+    const h = rig();
+    h.host.offerItem({ kind: "done", text: "m1 selesai: Fitur login selesai", urgent: false, dedupe: "done:m1:1" });
+    h.host.onCard("m1", { at: "t", state: "done", done: ["Fitur login selesai"], debt: [], next: [], open: 0 });
+    await h.host.flush();
+    expect(h.summaries[0]!.split("\n")).toHaveLength(1);
+    const p = rig();
+    p.host.offerItem({ kind: "done", text: "Satu", urgent: false, dedupe: "done:m1:1" });
+    p.host.offerItem({ kind: "done", text: "Dua", urgent: false, dedupe: "done:m2:1" });
+    await p.host.flush();
+    expect(p.summaries[0]!.split("\n")).toHaveLength(2);
+  });
+  test("the engine's own notices are never spoken", async () => {
+    const h = rig();
+    h.host.offerItem({ kind: "failed", text: "Manager voice: the speech server is not answering; updates stay text only for now", urgent: true, dedupe: "n1" });
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+  });
+  test("dispose aborts a running speech request", async () => {
+    let aborted = false;
+    const fetchHang = ((_u: string, init: RequestInit) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => { aborted = true; rej(new DOMException("x", "AbortError")); }))) as unknown as typeof fetch;
+    const h = rig({ fetch: fetchHang });
+    h.host.offerItem(ask("a"));
+    const p = h.host.flush();
+    await Bun.sleep(30);
+    h.host.dispose();
+    await p;
+    expect(aborted).toBe(true);
+  });
 });

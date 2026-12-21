@@ -7,6 +7,8 @@ export interface VoiceItem {
   /** Plain text, already redacted by the caller. */
   text: string;
   at: number;
+  /** What the "one done per 10 minutes" hold is kept per; `who` when absent. */
+  source?: string;
 }
 
 export type VoiceRoute = "text" | "computer" | "browser" | "telegram";

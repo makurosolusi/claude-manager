@@ -47,6 +47,16 @@ describe("synthesize", () => {
     mode = "empty";
     expect(await code(synthesize(cfg(), "x"))).toBe("format");
   });
+  test("a redirect is not followed and is a server error", async () => {
+    let calls = 0;
+    const f = (async (_u: string, init: RequestInit) => {
+      calls++;
+      expect(init.redirect).toBe("manual");
+      return new Response(null, { status: 302, headers: { location: "https://evil.example/x" } });
+    }) as unknown as typeof fetch;
+    expect(await code(synthesize(cfg(), "x", { fetch: f }))).toBe("server");
+    expect(calls).toBe(1);
+  });
   test("a refused connection is network, and the token is not in the message", async () => {
     const bad = { ...cfg(), baseUrl: "http://127.0.0.1:1/v1" };
     const err = (await synthesize(bad, "x").then(() => null, (e) => e)) as TtsError;
