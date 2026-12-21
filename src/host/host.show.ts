@@ -1,13 +1,16 @@
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
+import type { DriveVerbs } from "./drive.types.ts";
+import { DRIVE_VERBS, driveVerbs, type DriveDeps } from "./host.drive.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
 // `ui.show`: a manager offers to show the owner a spot on the dashboard he has open. The host broadcasts a `show` event to every
 // subscriber; the dashboard server passes it to owner tabs only, and the tab asks first: nothing moves until the owner clicks.
 
-export const SHOW_VERBS = ["ui.show"] as const;
+/** `ui.drive` (host.drive.ts) rides along here, so host.wiring.ts needs no change. */
+export const SHOW_VERBS = ["ui.show", ...DRIVE_VERBS] as const;
 
-export interface ShowVerbs {
+export interface ShowVerbs extends DriveVerbs {
   /** `path` is a dashboard hash route ("/settings/notifications"); `focus` an element id on it. `managerId` = who offers (rate-limited per id). */
   "ui.show": { args: { path: string; focus?: string; label: string; managerId?: string }; result: { delivered: number } };
 }
@@ -21,7 +24,7 @@ export const SHOW_LABEL_MAX = 120;
 /** At most one offer per manager in this window. */
 export const SHOW_INTERVAL_MS = 5000;
 
-export interface ShowDeps {
+export interface ShowDeps extends Pick<DriveDeps, "audit" | "timeoutMs" | "log"> {
   emit: (e: HostEvent) => void;
   /** How many dashboard servers have an owner tab open (they hold the host-wide feed). */
   tabs: () => number;
@@ -42,11 +45,12 @@ export function showArgs(a: { path?: unknown; focus?: unknown; label?: unknown }
   return { path, ...(a.focus ? { focus: a.focus as string } : {}), label: maskText(label, { prose: true }).text };
 }
 
-/** The `ui.show` handler. */
+/** The `ui.show` handler, plus `ui.drive` and `ui.drive.done`. */
 export function showVerbs(d: ShowDeps) {
   const now = d.now ?? Date.now;
   const last = new Map<string, number>();
   return {
+    ...driveVerbs(d),
     "ui.show": (args: ShowVerbs["ui.show"]["args"]): ShowVerbs["ui.show"]["result"] => {
       const ok = showArgs(args);
       const key = args.managerId ?? "cli";

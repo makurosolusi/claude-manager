@@ -2,6 +2,7 @@ import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { SleepEvent } from "../policy/sleep.events.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import type { Warning } from "./health.ts";
+import type { DriveEvent } from "./drive.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
 import type { ManagerRecord, ManagerStatus } from "./manager.record.ts";
 
@@ -38,5 +39,7 @@ export type HostEvent =
   | VoiceModeEvent
   /** Broadcast to every subscriber (`ui.show`): a manager offers to show the owner `path` (a dashboard hash route) and `focus` on it; the tab asks first. Dedupe by `id`. */
   | { type: "show"; id: string; path: string; focus?: string; label: string; by: string; at: number }
+  /** Broadcast to every subscriber (`ui.drive`): a manager drives the owner's dashboard; the dashboard server passes it to one owner tab, which answers through `ui.drive.done`. */
+  | DriveEvent
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
   | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };
