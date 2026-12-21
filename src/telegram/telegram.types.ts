@@ -102,6 +102,8 @@ export interface TgMessage {
   video?: unknown;
   animation?: unknown;
   document?: unknown;
+  /** A voice note: downloaded into memory and turned into text (telegram.listen.ts), never kept as audio. */
+  voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
 }
 
 /** Bot API `CallbackQuery` (an inline-button press). */
@@ -141,6 +143,8 @@ export class TgApiError extends Error {
 /** A Bot API client bound to one token; errors are `TgApiError` (API) or `Error` with the token scrubbed (network). */
 export interface TgApi {
   call<T>(method: string, params: Record<string, unknown> | FormData, timeoutMs?: number, signal?: AbortSignal): Promise<T>;
+  /** Downloads a file by its getFile `file_path` into memory, refusing more than `maxBytes`. Optional so test fakes may leave it out. */
+  file?(path: string, maxBytes: number, timeoutMs?: number): Promise<Uint8Array>;
 }
 
 /** Bot identity from getMe. `name` = first_name. */

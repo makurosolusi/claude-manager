@@ -41,6 +41,7 @@ import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
 import { voiceTap, type VoiceHost } from "./telegram.voice.ts";
+import { hostTranscriber, listenVoice } from "./telegram.listen.ts";
 import { createWatchdog } from "./telegram.watchdog.ts";
 import { withBugEvents } from "./telegram.bugevent.ts";
 import type { Clock, OutItem, TelegramSettings, TgApi } from "./telegram.types.ts";
@@ -108,6 +109,7 @@ export interface TelegramHostDeps {
   changeNoticeMs?: number; milestonePollMs?: number;
   voice?: (item: OutItem) => void; // every item pushed to the owner, text masked, for the manager voice (best effort)
   voiceWords?: InboundDeps["voiceWords"]; // the owner's own words, for voice replies (telegram.inbound.ts)
+  voiceNote?: InboundDeps["voiceNote"]; // his own voice note turns voice replies on for Telegram (telegram.inbound.ts)
   /** test-only: fake ssh and remotes for the remote link verbs. */
   nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
@@ -240,6 +242,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     record: (m) => void svc.history?.media(m),
   });
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
+  const hear = hostTranscriber(d.log);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
   inbound = createInbound({
     profile, pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
@@ -250,6 +253,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
+    listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }), voiceNote: d.voiceNote,
   });
 
   async function stopLoops(): Promise<void> {

@@ -4,6 +4,7 @@ import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
 import type { OrderCap } from "../policy/policy.orders.ts";
 import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "./telegram.contracts.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
+import { voiceOnWords, type Listened } from "./telegram.listen.ts";
 import type { ProfileScreens } from "./telegram.profile.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage, TgUpdate } from "./telegram.types.ts";
 export { AFK_NOTE, AFK_PHOTO_HINT, FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
@@ -19,6 +20,8 @@ export const INBOUND_PER_MIN = 20;
 export const ORDER_TTL_MS = 10 * 60_000;
 /** Lines of `/tasks`. */
 const TASKS_SHOWN = 10;
+/** Characters of a voice transcript echoed back as "Heard: …". */
+const HEARD_SHOWN = 300;
 const MINUTE_MS = 60_000;
 
 /**
@@ -67,6 +70,10 @@ export interface InboundDeps {
   fastLane?: (text: string) => Promise<string | null>;
   /** The owner's own (never forwarded) words to `managerId`, for voice replies; the line to tell him when they switch it, else null. */
   voiceWords?: (managerId: string, text: string) => string | null;
+  /** A voice note as text (telegram.listen.ts); absent = voice notes are refused like other media. */
+  listen?: (m: TgMessage) => Promise<Listened>;
+  /** His own voice note to `managerId` turns voice replies on for Telegram; the line to tell him when that switched it, else null. */
+  voiceNote?: (managerId: string, words: string) => Promise<string | null>;
   setAfk: (on: boolean) => void;
   /** Someone sent the pairing code: the dashboard asks the owner to confirm (H3). */
   onCandidate: (c: PairCandidate) => void;
@@ -151,6 +158,19 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     await deliver(target, text, forwarded);
   }
 
+  /** A voice note: echoed as "Heard: …", then handled as typed text. Never a command; forwarded audio never flips voice replies. */
+  async function onVoice(m: TgMessage, listen: NonNullable<InboundDeps["listen"]>, forwarded: boolean, by: string): Promise<void> {
+    const r = await listen(m);
+    if ("why" in r) return d.record?.(m), say(r.why);
+    d.record?.({ ...m, text: r.text });
+    if (r.notice) say(r.notice);
+    say(`Heard: ${r.text.length > HEARD_SHOWN ? `${r.text.slice(0, HEARD_SHOWN)}…` : r.text}`);
+    const target = forwarded ? null : d.target();
+    const line = target && (await d.voiceNote?.(target, voiceOnWords(r.text)).catch((err: unknown) => (d.log(`telegram: voice replies not switched on: ${msg(err)}`), null)));
+    if (line) say(line);
+    return onText(r.text, forwarded, by);
+  }
+
   async function command(cmd: string, arg: string, by: string): Promise<void> {
     const target = d.target();
     switch (cmd) {
@@ -199,13 +219,16 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       if (c) d.onCandidate(c);
       return;
     }
-    d.record?.(m); // every owner message, commands and refused photos included, goes into the conversation history
-    // Stale updates never get here: the poller drops them and the host tells the owner (M5).
-    if (!allow(d.now())) return;
     const text = (m.text ?? m.caption ?? "").trim();
-    if (!text) return say("Only text messages are read here.");
+    const heard = !text && m.voice !== undefined && d.listen ? d.listen : null;
+    // Every owner message, commands and refused photos included, goes into the conversation history; a voice note once heard.
+    if (!heard) d.record?.(m);
+    // Stale updates never get here: the poller drops them and the host tells the owner (M5).
+    if (!allow(d.now())) return void (heard && d.record?.(m));
     const by = `telegram:${m.from!.id}`;
     const forwarded = m.forward_origin !== undefined;
+    if (heard) return onVoice(m, heard, forwarded, by);
+    if (!text) return say("Only text messages are read here.");
     const cmd = !forwarded && /^\/([a-z_]{1,32})(?:@\w+)?(?:\s+(.*))?$/s.exec(text);
     if (cmd) return command(cmd[1]!, (cmd[2] ?? "").trim(), by); // the arg keeps its case: `/memory edit` carries the owner's text
     return onText(text, forwarded, by);

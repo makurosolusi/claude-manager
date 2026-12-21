@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import type { CallbackAction, CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "../src/telegram/telegram.contracts.ts";
-import { createInbound, FORWARDED_LABEL, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
+import { createInbound, type InboundDeps, FORWARDED_LABEL, HELP_TEXT, INBOUND_PER_MIN, PUSH_ORDER_TEXT, TELEGRAM_LABEL } from "../src/telegram/telegram.inbound.ts";
 import { recordHostOrder } from "../src/host/host.orders.ts";
 import { listOrders, writeOrder } from "../src/policy/policy.orders.ts";
 import { detectOrder, isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
@@ -16,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; voiceNote?: InboundDeps["voiceNote"] } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -56,6 +56,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     deliver: async (id, text, uuid) => void delivered.push({ id, text, uuid }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => (calls.push({ verb, args }), results[verb] as HostResult<V>),
     recordOrder: o.recordOrder ?? ((session, text, by) => void orders.push({ session, text, by })), track: (_id, uuid) => void tracked.push(uuid), ...(o.more ? { more: o.more } : {}), ...(o.statusNote ? { statusNote: o.statusNote } : {}), ...(o.profile ? { profile: o.profile } : {}), ...(o.voiceWords ? { voiceWords: o.voiceWords } : {}),
+    ...(o.listen ? { listen: o.listen } : {}), ...(o.voiceNote ? { voiceNote: o.voiceNote } : {}),
     setAfk: (on) => void (afk = on), onCandidate: (c) => void candidates.push(c), now: () => NOW, log: () => undefined, record: (m) => void recorded.push(m),
   });
   const msg = (text: string, p: Partial<TgMessage> = {}): TgMessage => ({ message_id: 1, from: { id: OWNER, is_bot: false, first_name: "Owner" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p });
@@ -165,6 +166,70 @@ describe("telegram inbound: owner messages", () => {
     for (let i = 0; i < INBOUND_PER_MIN + 3; i++) await s.say(`m${i}`);
     expect(s.delivered).toHaveLength(INBOUND_PER_MIN);
     expect(s.pushed.filter((p) => p.text.startsWith("Too many messages"))).toHaveLength(1);
+  });
+});
+
+describe("telegram inbound: voice notes", () => {
+  const VOICE = { text: undefined, voice: { file_id: "f1", duration: 3 } };
+  /** setup() whose voice notes are heard as `heard`; voiceNote/voiceWords calls are kept. */
+  function voiceSetup(heard: Awaited<ReturnType<NonNullable<InboundDeps["listen"]>>>, line: string | null = "Voice replies on.") {
+    const notes: { id: string; words: string }[] = [];
+    const words: string[] = [];
+    const s = setup({ listen: async () => heard, voiceNote: async (id, w) => (notes.push({ id, words: w }), line), voiceWords: (_id, t) => (words.push(t), null) });
+    return { ...s, notes, words };
+  }
+
+  test("a voice note is echoed, turns voice replies on, and reaches the manager as owner text", async () => {
+    const s = voiceSetup({ text: "please check the build", notice: null });
+    await s.say("", VOICE);
+    expect(s.pushed.map((p) => p.text)).toEqual(["Heard: please check the build", "Voice replies on."]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\nplease check the build`]);
+    expect(s.notes).toEqual([{ id: "m1", words: "voice mode" }]);
+    expect(s.words).toEqual(["please check the build"]);
+    expect(s.recorded.map((m) => [m.text, m.voice?.file_id])).toEqual([["please check the build", "f1"]]);
+  });
+
+  test("no key: the plain line, nothing delivered, the note still recorded", async () => {
+    const s = voiceSetup({ why: "To use voice, add a free Groq key in Settings › Speech providers." });
+    await s.say("", VOICE);
+    expect(s.pushed.map((p) => p.text)).toEqual(["To use voice, add a free Groq key in Settings › Speech providers."]);
+    expect([s.delivered, s.notes]).toEqual([[], []]);
+    expect(s.recorded).toHaveLength(1);
+  });
+
+  test("a spoken command is never run: it is delivered as text", async () => {
+    const s = voiceSetup({ text: "/stop", notice: null }, null);
+    await s.say("", VOICE);
+    expect(s.pushed.some((p) => p.buttons)).toBe(false);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${TELEGRAM_LABEL}\n/stop`]);
+  });
+
+  test("a forwarded voice note never switches voice replies and is not his order", async () => {
+    const s = voiceSetup({ text: "push it to main", notice: null });
+    await s.say("", { ...VOICE, forward_origin: { type: "user" } });
+    expect([s.notes, s.words, s.orders]).toEqual([[], [], []]);
+    expect(s.delivered.map((x) => x.text)).toEqual([`${FORWARDED_LABEL}\npush it to main`]);
+  });
+
+  test("a spoken push order still waits for Confirm", async () => {
+    const s = voiceSetup({ text: "push it to main", notice: null }, null);
+    await s.say("", VOICE);
+    expect(s.delivered).toEqual([]);
+    expect(s.pushed.flatMap((p) => p.buttons ?? []).flat().map((b) => b.text)).toEqual(["Confirm push", "Cancel"]);
+  });
+
+  test("a long transcript is cut in the echo, not in what is delivered; a provider notice is shown", async () => {
+    const long = "a".repeat(400);
+    const s = voiceSetup({ text: long, notice: "Listening now uses OpenRouter." }, null);
+    await s.say("", VOICE);
+    expect(s.pushed.map((p) => p.text)).toEqual(["Listening now uses OpenRouter.", `Heard: ${"a".repeat(300)}…`]);
+    expect(s.delivered[0]!.text).toEndWith(long);
+  });
+
+  test("without a listener a voice note is refused like other media", async () => {
+    const s = setup();
+    await s.say("", VOICE);
+    expect(s.pushed.map((p) => p.text)).toEqual(["Only text messages are read here."]);
   });
 });
 
