@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CONV, createVad, endWords, labelOf, rmsOf, thresholdOf, trimWindow, wavOf, type ConvState, type VadResult } from "../src/web/lib/conversation.vad.ts";
+import { CONV, createVad, endWords, labelOf, rmsOf, speechWindows, thresholdOf, wavOf, type ConvState, type VadResult } from "../src/web/lib/conversation.vad.ts";
 
 const LOUD = 0.2;
 const QUIET = 0.002;
@@ -101,8 +101,8 @@ describe("trimming a clip to its speech (T-882)", () => {
     r = run(vad, r.t, 1500, LOUD);
     r = run(vad, r.t, 3000, QUIET);
     const last = REC_AT + 2500 - CONV.TICK_MS; // the last loud frame
-    expect(vad.span()).toEqual({ from: REC_AT + 1000, to: last });
-    expect(trimWindow(vad.span(), REC_AT, r.t - REC_AT)).toEqual({ from: 1000 - PAD, to: last - REC_AT + PAD });
+    expect(vad.segments()).toEqual([{ from: REC_AT + 1000, to: last }]);
+    expect(speechWindows(vad.segments(), REC_AT, r.t - REC_AT)).toEqual([{ from: 1000 - PAD, to: last - REC_AT + PAD }]);
   });
 
   test("no speech frames (silence, or a click shorter than speech) gives nothing to send", () => {
@@ -110,13 +110,13 @@ describe("trimming a clip to its speech (T-882)", () => {
     let r = run(vad, REC_AT, 1000, QUIET);
     r = run(vad, r.t, CONV.SPEECH_START_MS - CONV.TICK_MS, LOUD);
     r = run(vad, r.t, 1000, QUIET);
-    expect(vad.span()).toBeNull();
-    expect(trimWindow(vad.span(), REC_AT, r.t - REC_AT)).toBeNull();
+    expect(vad.segments()).toEqual([]);
+    expect(speechWindows(vad.segments(), REC_AT, r.t - REC_AT)).toEqual([]);
   });
 
   test("speech at the clip's very edges stops at its ends", () => {
-    expect(trimWindow({ from: REC_AT + 100, to: REC_AT + 1950 }, REC_AT, 2000)).toEqual({ from: 0, to: 2000 });
-    expect(trimWindow({ from: REC_AT - 400, to: REC_AT + 900 }, REC_AT, 2000)).toEqual({ from: 0, to: 900 + PAD }); // talked over a reply
+    expect(speechWindows([{ from: REC_AT + 100, to: REC_AT + 1950 }], REC_AT, 2000)).toEqual([{ from: 0, to: 2000 }]);
+    expect(speechWindows([{ from: REC_AT - 400, to: REC_AT + 900 }], REC_AT, 2000)).toEqual([{ from: 0, to: 900 + PAD }]); // talked over a reply
   });
 
   test("a trimmed clip is 16-bit mono WAV", async () => {

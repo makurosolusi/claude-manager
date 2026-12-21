@@ -5,6 +5,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
 import { buildNotesEditor, NOTES_EMBED_DIR } from "../src/server/notes.editor.assets.ts";
+import { VAD_EMBED_DIR, vadSources } from "../src/server/vad.assets.ts";
 import { writeWhatsnew } from "../src/whatsnew/whatsnew.embed.ts";
 import { WHATSNEW_EMBED_DIR } from "../src/whatsnew/whatsnew.source.ts";
 
@@ -24,6 +25,8 @@ export const MONACO_OUT = join("dist", ".build", MONACO_EMBED_DIR);
 export const NOTES_EDITOR_OUT = join("dist", ".build", NOTES_EMBED_DIR);
 // The release notes (CHANGELOG.md plus changes/) and their images, read by the What's new page and `whatsnew`.
 export const WHATSNEW_OUT = join("dist", ".build", WHATSNEW_EMBED_DIR);
+// The voice detector's runtime (.mjs, .wasm) and model, copied as they are (src/server/vad.assets.ts).
+export const VAD_OUT = join("dist", ".build", VAD_EMBED_DIR);
 
 /** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
 export async function writeMonaco(dir: string): Promise<void> {
@@ -39,10 +42,18 @@ export async function writeNotesEditor(dir: string): Promise<void> {
   for (const [name, blob] of await buildNotesEditor()) await Bun.write(join(dir, name), blob);
 }
 
+/** Copies the voice detector's runtime and model to `dir` so the binary can embed them (src/server/vad.assets.ts). */
+export async function writeVad(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const [name, path] of vadSources()) await Bun.write(join(dir, name), Bun.file(path));
+}
+
 /** Compiles the CLI (with the Tailwind-styled dashboard UI), the prebuilt Monaco bundle and the release notes into one executable. */
 export async function buildBinary(outfile: string, target?: Target): Promise<void> {
   await writeMonaco(MONACO_OUT);
   await writeNotesEditor(NOTES_EDITOR_OUT);
+  await writeVad(VAD_OUT);
   writeWhatsnew(WHATSNEW_OUT, process.cwd());
   const result = await Bun.build({
     entrypoints: ["src/cli.ts"],
@@ -56,7 +67,7 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     compile: {
       outfile,
       ...(target ? { target } : {}),
-      assets: [MONACO_OUT, NOTES_EDITOR_OUT, WHATSNEW_OUT],
+      assets: [MONACO_OUT, NOTES_EDITOR_OUT, WHATSNEW_OUT, VAD_OUT],
       // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
       // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,

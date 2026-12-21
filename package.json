@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
+    "@ricky0123/vad-web": "^0.0.31",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-image": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
@@ -46,6 +47,7 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/suggestion": "^3.35.2",
     "monaco-editor": "^0.58.0",
+    "onnxruntime-web": "^1.31.1",
     "uqr": "0.1.3"
   },
   "overrides": {

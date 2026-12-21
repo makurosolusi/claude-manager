@@ -1,8 +1,8 @@
 import { keepStream, MIC_SAY, micError, previewSend, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
-import { CONV, CONV_SAY, countdownOf, createVad, endWords, rmsOf, type ConvState } from "@/lib/conversation.vad.ts";
-import { bargeStream, levelOf, loadClip, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
+import { CONV, CONV_SAY, countdownOf, createVad, endWords, type ConvState, type Hear } from "@/lib/conversation.vad.ts";
+import { bargeStream, hear, levelOf, loadClip, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
 import { BARGE, createBargeIn, echoOf, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createPauseControl } from "@/lib/conversation.control.ts";
@@ -278,19 +278,19 @@ export function createConversation(d: ConvDeps) {
   function bargeTick(now: number): void {
     const m = mic;
     if (!m || !det || !ctx) return;
-    m.analyser.getFloatTimeDomainData(m.buf);
-    const step = det.feed(rmsOf(m.buf), playLevel(ctx), m.vad.floor(), now);
+    const h = hear(m);
+    const step = det.feed(h, playLevel(ctx), m.vad.floor(), now);
     if (step === "duck" || step === "restore") { vol = step === "duck" ? BARGE.DUCK : 1; play?.volume(vol); }
-    else if (step === "cut") cutIn(m, now);
+    else if (step === "cut") cutIn(m, h, now);
     else if (det.idle() && now - m.recAt >= BARGE.ROLL_MS) restart(m); // keeps the pre-roll before his first word short
   }
 
   /** The owner talked over the reply: it stops, and the open mic (with what it recorded since he began) is his turn, already hearing. */
-  function cutIn(m: Mic, now: number): void {
+  function cutIn(m: Mic, h: Hear, now: number): void {
     cutText = saying.join(" ");
     stopReply();
     m.vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, now - BARGE.TRIGGER_MS - BARGE.CONFIRM_MS));
-    m.vad.feed(rmsOf(m.buf), now); // this frame was his voice: the speech so far counts toward the turn
+    m.vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
     replyDue = false;
     quietSince = now;
     heard = "";
@@ -354,11 +354,10 @@ export function createConversation(d: ConvDeps) {
     const m = mic;
     if (m && state === "paused") return paused.tick(m, now);
     if (!m || (state !== "listening" && state !== "adding" && state !== "hearing")) return;
-    m.analyser.getFloatTimeDomainData(m.buf);
     // The pause that ends this turn, from the live words so far; measured before this frame, which only matters if loud (then no pause).
     const q = m.vad.quiet(now);
     const endMs = q === null ? CONV.END_SILENCE_MS : endSilenceOf(heard, heardAt, now - q);
-    const r = m.vad.feed(rmsOf(m.buf), now, endMs);
+    const r = m.vad.feed(hear(m), now, endMs);
     if (r === "speech" && state !== "hearing") { go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
