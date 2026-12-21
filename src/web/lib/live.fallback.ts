@@ -7,16 +7,19 @@ import type { Live } from "@/lib/live.transcript.ts";
 export const LIVE_FALLBACK = {
   /** The browser has this long to hear a word before the server takes over. */
   graceMs: 2_500,
-  /** A preview of the audio so far is asked for this often. */
-  everyMs: 2_000,
-  /** Previews per clip at most (each one is a small listening cost). */
-  max: 30,
+  /** A preview of the audio so far is asked for this often (Groq's free tier allows ~20 requests a minute; the final text needs one). */
+  everyMs: 3_000,
+  /** Previews per clip at most (each one is a small listening cost and a request from the provider's budget). */
+  max: 12,
   /** MediaRecorder timeslice: chunks arrive this often, so a preview has audio to send. */
   sliceMs: 1_000,
 } as const;
 
 /** What the transcribe route answers (MicResult fits). */
 export type PreviewAnswer = { text: string } | { error: string; code?: string };
+
+/** A rate-limit answer: the route's code "rate", an HTTP 429, or "rate" in the error. The previews then stop quietly (no reason line). */
+export const rateLimited = (a: { error: string; code?: string }): boolean => a.code === "rate" || /\b429\b|\brate\b|rate.?limit/i.test(a.error);
 
 /** The server preview: chunks in, `tick()` sends everything so far as one file. */
 export interface ServerPreview {
@@ -51,6 +54,7 @@ export function createServerPreview({ send, onText, onFail, type, max = LIVE_FAL
         const out = await send(new Blob(chunks, { type }));
         if (stopped) return;
         if ("text" in out) { if (out.text.trim()) onText(out.text.trim()); }
+        else if (rateLimited(out)) { stopped = true; console.warn(`live preview: stopped at the provider's rate limit, keeping its budget for the final text: ${out.error}`); }
         else if (out.code !== "silence") { stopped = true; onFail(out.error); } // no words yet is fine; any other refusal ends the previews
       } catch (err) {
         if (!stopped) { stopped = true; onFail(err instanceof Error ? err.message : String(err)); }

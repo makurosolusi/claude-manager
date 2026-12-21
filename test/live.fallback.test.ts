@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createServerPreview, LIVE_FALLBACK, liveReason, startLivePreview, type PreviewAnswer } from "../src/web/lib/live.fallback.ts";
+import { createServerPreview, LIVE_FALLBACK, liveReason, rateLimited, startLivePreview, type PreviewAnswer } from "../src/web/lib/live.fallback.ts";
 import { createLive, finalWords, type Live, type Recognition } from "../src/web/lib/live.transcript.ts";
 import { previewSend, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { LIVE_NOTE } from "../src/web/components/live.preview.row.tsx";
@@ -114,17 +114,33 @@ describe("createServerPreview", () => {
     for (let i = 0; i < 6; i++) { p.add(new Blob([String(i)])); await p.tick(); }
     expect(n).toBe(3);
     expect(p.sent).toBe(3);
-    expect(LIVE_FALLBACK.max).toBe(30);
+    expect(LIVE_FALLBACK).toMatchObject({ everyMs: 3000, max: 12 }); // Groq's free tier: ~20 requests a minute, one kept for the final text
   });
 
   test("silence keeps going; another refusal ends the previews with its reason", async () => {
-    const answers: PreviewAnswer[] = [{ error: "Nothing heard.", code: "silence" }, { error: "Every provider is at its limit.", code: "rate" }, { text: "never" }];
+    const answers: PreviewAnswer[] = [{ error: "Nothing heard.", code: "silence" }, { error: "The audio could not be read.", code: "type" }, { text: "never" }];
     let n = 0;
     const fails: string[] = [];
     const p = createServerPreview({ send: async () => answers[n++]!, onText: () => {}, onFail: (w) => fails.push(w), type: "audio/webm" });
     for (let i = 0; i < 3; i++) { p.add(new Blob([String(i)])); await p.tick(); }
     expect(n).toBe(2);
-    expect(fails).toEqual(["Every provider is at its limit."]);
+    expect(fails).toEqual(["The audio could not be read."]);
+  });
+
+  test("a rate-limit answer stops the previews quietly (no reason line), keeping the budget for the final text", async () => {
+    const limits: PreviewAnswer[] = [
+      { error: "Every provider is at its limit.", code: "rate" },
+      { error: "Writing it down failed (429)." },
+      { error: "Groq rate limit reached", code: "failed" },
+    ];
+    for (const limit of limits) {
+      let n = 0;
+      const fails: string[] = [];
+      const p = createServerPreview({ send: async () => (n++ === 0 ? limit : { text: "never" }), onText: () => {}, onFail: (w) => fails.push(w), type: "audio/webm" });
+      for (let i = 0; i < 3; i++) { p.add(new Blob([String(i)])); await p.tick(); }
+      expect([n, fails]).toEqual([1, []]);
+    }
+    expect(rateLimited({ error: "An accurate failure", code: "failed" })).toBe(false);
   });
 });
 
@@ -132,7 +148,7 @@ describe("startLivePreview", () => {
   const serverWith = (send: (clip: Blob) => Promise<PreviewAnswer>) =>
     (cb: { onText: (t: string) => void; onFail: (w: string) => void }) => createServerPreview({ ...cb, send, type: "audio/webm" });
 
-  test("a browser error (network: a Chromium browser without Google's speech service) hands over to the server every 2 s", async () => {
+  test("a browser error (network: a Chromium browser without Google's speech service) hands over to the server every 3 s", async () => {
     const t = fakeTimers();
     const { calls, send } = manualSend();
     const b = fakeBrowser();
@@ -272,7 +288,7 @@ describe("createLive onFail", () => {
     expect(fails).toEqual(["this browser has no speech recognition", "the browser's speech recognition would not start (boom)"]);
   });
   test("the Voice page says the fallback uses the listening provider at a small cost", () => {
-    expect(LIVE_NOTE).toContain("listening provider every 2 seconds");
+    expect(LIVE_NOTE).toContain("listening provider every 3 seconds");
     expect(LIVE_NOTE).toContain("small extra cost");
   });
 });

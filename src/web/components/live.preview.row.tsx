@@ -7,7 +7,7 @@ import { putSetting, type ConfigView } from "@/lib/settings.client.ts";
 
 export const LIVE_KEY = "speech.livePreview";
 export const LIVE_LABEL = "Show words while I speak";
-export const LIVE_NOTE = "Uses your browser's built-in speech recognition for the live preview. Where that is missing or hears nothing (some Chromium browsers, Firefox), the chat mic sends the audio so far to your listening provider every 2 seconds instead: a small extra cost. The final text always comes from your listening provider.";
+export const LIVE_NOTE = "Uses your browser's built-in speech recognition for the live preview. Where that is missing or hears nothing (some Chromium browsers, Firefox), the chat mic sends the audio so far to your listening provider every 3 seconds instead: a small extra cost. The final text always comes from your listening provider.";
 
 /** The switch row. `view` is the loaded config (its etag is the write's guard); the row keeps its own value after a write. */
 export function LivePreviewRow({ view, disabled }: { view: ConfigView | undefined; disabled: boolean }) {
