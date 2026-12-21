@@ -102,7 +102,7 @@ export function sendWhy(err: unknown): string {
   const s = e.status;
   if (s === 401 || s === 403) return `Not signed in (${s}).`;
   if (s === 0) return "Network down (no answer).";
-  if (s === 502 || s === 503 || s === 504 || e.startHost) return `Central is restarting (${s}).`;
+  if (s === 502 || s === 503 || s === 504 || e.startHost) return `The dashboard is restarting (${s}).`;
   return `${e.serverMessage} (${s}).`;
 }
 
