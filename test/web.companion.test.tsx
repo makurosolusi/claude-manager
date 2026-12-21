@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, moodOf, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
-import { bubbleLine, clampSpot, companionOn, CompanionSetting, DEFAULT_SPOT, dodgeComposer, readSpot, setCompanionOn, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
+import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
+import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
 import { MIC_FULL, MIC_GATE, micLevel, MOUTH_GATE, MOUTH_RANGE, mouthLevel, mouthOpen, mouthTap, resetMouth, ringOf, rms, smoothMouth } from "../src/web/lib/companion.mouth.ts";
 import { levelOf } from "../src/web/lib/conversation.mic.ts";
 import { copyStyles, pipSupported } from "../src/web/lib/companion.pip.ts";
@@ -134,13 +137,48 @@ describe("placement", () => {
     expect(dodgeComposer(low, 112, 1024, 800, null)).toBe(low);
   });
 
-  test("the remembered place, or the default", () => {
+  test("the remembered place, or none (the first place follows the page)", () => {
     const s = memory();
-    expect(readSpot(s)).toEqual(DEFAULT_SPOT);
+    expect(readSpot(s)).toBeNull();
     s.setItem("cm-companion-pos", JSON.stringify({ right: 40, bottom: 200 }));
     expect(readSpot(s)).toEqual({ right: 40, bottom: 200 });
     s.setItem("cm-companion-pos", "nonsense");
-    expect(readSpot(s)).toEqual(DEFAULT_SPOT);
+    expect(readSpot(s)).toBeNull();
+  });
+
+  test("first place: bottom right of the main column, left of an open side panel (Overview at 1440x813)", () => {
+    // Overview: #main is the centred 1280 px column; no side panel.
+    const main = { x: 80, y: 56, w: 1280, h: 757 };
+    expect(columnRight(main, [])).toBe(1360);
+    expect(defaultSpot(1440, columnRight(main, []))).toEqual({ right: 1440 - 1360 + DEFAULT_SPOT.right, bottom: DEFAULT_SPOT.bottom });
+    // Workspace: #main fills the window, the Files panel is open on the right: the avatar sits left of the panel.
+    const full = { x: 0, y: 56, w: 1440, h: 757 };
+    const panel = { x: 1000, y: 56, w: 440, h: 757 };
+    const spot = defaultSpot(1440, columnRight(full, [panel]));
+    expect(spot.right).toBe(440 + DEFAULT_SPOT.right);
+    expect(1440 - spot.right).toBeLessThanOrEqual(panel.x); // its right edge stays left of the panel
+    // A closed (zero-width) panel or one filling the column (full-page Tasks) does not count; no page measured: the old default.
+    expect(columnRight(full, [{ ...panel, w: 0 }, { x: 10, y: 56, w: 1400, h: 757 }])).toBe(1440);
+    expect(defaultSpot(1440, null)).toBe(DEFAULT_SPOT);
+  });
+
+  test("the side panel ids match the panels' own", () => {
+    expect([...SIDE_PANEL_IDS]).toEqual([PANEL_ID, DOCK_ID, TASKS_REGION_ID]);
+  });
+
+  test("a focused field under the avatar: moved above it, else below, else to its left; untouched when clear", () => {
+    const vw = 1440, vh = 813, size = SIZE_PX;
+    const at = { right: 104, bottom: 168 }; // covers x 1224-1336, y 533-645
+    const field = { x: 900, y: 560, w: 400, h: 36 };
+    expect(dodgeField(at, size, vw, vh, field)).toEqual({ right: 104, bottom: vh - 560 + 12 });
+    const top = { x: 900, y: 60, w: 400, h: 36 };
+    const high = { right: 104, bottom: vh - 60 - 20 - size }; // avatar from y 20, over the top field
+    expect(dodgeField(high, size, vw, vh, top)).toEqual({ right: 104, bottom: vh - 60 - 36 - 12 - size });
+    const tall = { x: 900, y: 10, w: 400, h: 790 }; // no room above or below
+    expect(dodgeField(at, size, vw, vh, tall)).toEqual({ right: vw - 900 + 12, bottom: 168 });
+    const clear = { x: 100, y: 560, w: 300, h: 36 };
+    expect(dodgeField(at, size, vw, vh, clear)).toBe(at);
+    expect(dodgeField(at, size, vw, vh, null)).toBe(at);
   });
 });
 

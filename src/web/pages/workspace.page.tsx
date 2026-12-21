@@ -17,6 +17,7 @@ import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useAuth } from "@/lib/claude.auth.ts";
+import { chatHeader, isCentralChat } from "@/lib/central.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { forget, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
@@ -164,12 +165,15 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
+  const header = chatHeader(!tasksTab && !termId && isCentralChat(chat, recents.all ?? recents.live),
+    tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat",
+    awaitingOpen ? undefined : root?.name);
   return (
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat"}
-      project={awaitingOpen ? undefined : root?.name}
+      title={header.title}
+      project={header.project}
       onRename={writable && chatActionsShown(place) ? renameChat : undefined}
       onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}

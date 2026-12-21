@@ -4,6 +4,7 @@ import { CompanionFace, MOOD_SAY, moodOf, SpeechBubble } from "@/components/comp
 import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
+import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralOf } from "@/lib/central.ts";
 import { bindCentral, COMPANION_ATTR, dismissConversationNote, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
@@ -57,52 +58,94 @@ export function useCompanionPref(): boolean {
 /** Where the companion sits: its distance from the window's right and bottom edges, so it stays in its corner when the window resizes. */
 export interface Spot { right: number; bottom: number }
 interface Box { x: number; y: number; w: number; h: number }
-/** First place: bottom right, above where the chat's composer sits. */
+/** First place without a page to measure: bottom right, above where the chat's composer sits. */
 export const DEFAULT_SPOT: Spot = { right: 24, bottom: 168 };
+/** The page's main content column (app.tsx). */
+const MAIN_ID = "main";
+/** Right-side panels the first place stays left of while open: Files (workspace.panel PANEL_ID), the chat's dock (DOCK_ID) and docked
+ * Tasks (tasks.panel TASKS_REGION_ID). Plain ids, not imports: those modules are whole panels of UI; a test keeps them in step. */
+export const SIDE_PANEL_IDS = ["workspace-panel", DOCK_ID, "workspace-tasks"] as const;
+/** A focused field the avatar moves off: text-like inputs, text areas, selects and editable regions. */
+const FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, [contenteditable='true'], [contenteditable='']";
 
 const within = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), Math.max(lo, hi));
 /** Keeps the whole avatar on screen. */
 export const clampSpot = (s: Spot, size: number, vw: number, vh: number): Spot =>
   ({ right: within(s.right, EDGE_PX, vw - size - EDGE_PX), bottom: within(s.bottom, EDGE_PX, vh - size - EDGE_PX) });
+const sameSpot = (a: Spot, b: Spot) => a.right === b.right && a.bottom === b.bottom;
+
+/** True when the avatar at `s` and `box` do not overlap. */
+const clearOf = (s: Spot, size: number, vw: number, vh: number, box: Box): boolean => {
+  const x = vw - s.right - size, y = vh - s.bottom - size;
+  return x >= box.x + box.w || x + size <= box.x || y >= box.y + box.h || y + size <= box.y;
+};
 
 /** Lifts the avatar above `composer` when it would cover it (the Send button); unchanged when clear. */
 export function dodgeComposer(s: Spot, size: number, vw: number, vh: number, composer: Box | null): Spot {
-  if (!composer) return s;
-  const x = vw - s.right - size, y = vh - s.bottom - size;
-  const clear = x >= composer.x + composer.w || x + size <= composer.x || y >= composer.y + composer.h || y + size <= composer.y;
-  return clear ? s : clampSpot({ ...s, bottom: vh - composer.y + GAP_PX }, size, vw, vh);
+  if (!composer || clearOf(s, size, vw, vh, composer)) return s;
+  return clampSpot({ ...s, bottom: vh - composer.y + GAP_PX }, size, vw, vh);
 }
 
-export function readSpot(store?: Pick<Storage, "getItem">): Spot {
+/** Moves the avatar off a focused `field` under it: above it when there is room, else below it, else to its left; unchanged when clear. */
+export function dodgeField(s: Spot, size: number, vw: number, vh: number, field: Box | null): Spot {
+  if (!field || clearOf(s, size, vw, vh, field)) return s;
+  if (field.y - GAP_PX - size >= EDGE_PX) return { ...s, bottom: vh - field.y + GAP_PX };
+  if (field.y + field.h + GAP_PX + size <= vh - EDGE_PX) return { ...s, bottom: vh - field.y - field.h - GAP_PX - size };
+  return clampSpot({ ...s, right: vw - field.x + GAP_PX }, size, vw, vh);
+}
+
+/** Right edge of the main content column: #main's, cut at the left edge of an open right-side panel. A panel starting in the column's left half fills it (a full-page view), so it does not count. */
+export function columnRight(main: Box | null, panels: readonly Box[]): number | null {
+  if (!main) return null;
+  const mid = main.x + main.w / 2;
+  return panels.reduce((r, p) => (p.w > 0 && p.x > mid ? Math.min(r, p.x) : r), main.x + main.w);
+}
+
+/** The first place (nothing remembered): bottom right of the main content column (`right` its right edge), above the composer. */
+export const defaultSpot = (vw: number, right: number | null): Spot =>
+  right === null ? DEFAULT_SPOT : { ...DEFAULT_SPOT, right: Math.max(DEFAULT_SPOT.right, vw - right + DEFAULT_SPOT.right) };
+
+/** The place the owner dragged it to, or null (never moved: the first place follows the page). */
+export function readSpot(store?: Pick<Storage, "getItem">): Spot | null {
   try {
     const v = JSON.parse((store ?? localStorage).getItem(POS_KEY) ?? "null") as Partial<Spot> | null;
     if (v && Number.isFinite(v.right) && Number.isFinite(v.bottom)) return { right: v.right!, bottom: v.bottom! };
   } catch { /* unreadable or blocked storage: the default place */ }
-  return DEFAULT_SPOT;
+  return null;
 }
 const writeSpot = (s: Spot) => { try { localStorage.setItem(POS_KEY, JSON.stringify(s)); } catch { /* storage blocked: the place holds for this page view only */ } };
 
-const composerBox = (): Box | null => {
-  const r = document.getElementById(COMPOSER_DOM_ID)?.getBoundingClientRect();
+const rectBox = (el: Element | null | undefined): Box | null => {
+  const r = el?.getBoundingClientRect();
   return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };
+const boxOf = (id: string): Box | null => rectBox(document.getElementById(id));
+/** The focused field, unless it is the companion's own. */
+const focusedBox = (): Box | null => {
+  const el = document.activeElement;
+  return el instanceof HTMLElement && el.matches(FIELD) && !el.closest(`[${COMPANION_ATTR}]`) ? rectBox(el) : null;
+};
+const mainColumnRight = () => columnRight(boxOf(MAIN_ID), SIDE_PANEL_IDS.flatMap((id) => boxOf(id) ?? []));
 
-/** The remembered place, kept on screen and off the composer; `begin` starts a drag, `moved` says the last press was one. */
+/** The remembered place (else the first place beside the side panel), kept on screen and off the composer and the focused field; `begin` starts a drag, `moved` says the last press was one. */
 function useSpot(size: number) {
   const { vw, vh } = useViewport();
-  const [saved, setSaved] = useState<Spot>(readSpot);
+  const [saved, setSaved] = useState<Spot | null>(readSpot);
+  const [auto, setAuto] = useState<Spot>(DEFAULT_SPOT);
   const [dodged, setDodged] = useState<Spot | null>(null);
   const moved = useRef(false);
-  const base = clampSpot(saved, size, vw, vh);
+  const base = clampSpot(saved ?? auto, size, vw, vh);
   useEffect(() => {
     const check = () => {
-      const d = dodgeComposer(base, size, innerWidth, innerHeight, composerBox());
-      setDodged((old) => (d === base ? null : old && old.right === d.right && old.bottom === d.bottom ? old : d));
+      if (!saved) { const a = defaultSpot(innerWidth, mainColumnRight()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
+      const d = dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, boxOf(COMPOSER_DOM_ID)), size, innerWidth, innerHeight, focusedBox());
+      setDodged((old) => (d === base ? null : old && sameSpot(old, d) ? old : d));
     };
     check();
     const t = setInterval(check, DODGE_CHECK_MS);
-    return () => clearInterval(t);
-  }, [base.right, base.bottom, size, vw, vh]); // eslint-disable-line react-hooks/exhaustive-deps -- base is derived from these
+    addEventListener("focusin", check); // a field focused under the avatar: move off it now, not a second later
+    return () => { clearInterval(t); removeEventListener("focusin", check); };
+  }, [base.right, base.bottom, size, vw, vh, saved === null]); // eslint-disable-line react-hooks/exhaustive-deps -- base is derived from these
   const begin = useCallback((e: ReactPointerEvent) => {
     if (e.button !== 0) return;
     const start = { x: e.clientX, y: e.clientY, spot: dodged ?? base };
@@ -145,7 +188,7 @@ function Panel({ conv, chatHref, pip, onClose }: { conv: AppConversation; chatHr
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => { first.current?.focus(); }, []);
   return (
-    <div role="menu" aria-label="Companion" className="flex w-60 flex-col gap-0.5 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
+    <div role="menu" aria-label="Companion" {...{ [COMPANION_ATTR]: "" }} className="flex w-60 flex-col gap-0.5 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
       <button ref={first} type="button" role="menuitem" disabled={!on && (!target || micBusy)} aria-pressed={on}
         onClick={() => { if (on) stopConversation(); else startConversation(target); }} className={`${ITEM} ${on ? SELECTED : ""}`}>
         {on ? "End conversation (Esc)" : "Start conversation"}
@@ -210,12 +253,16 @@ function Companion({ route }: { route: Route }) {
   const live = conv.hearing && !chat ? conv.live : "";
   const label = statusOf(conv);
   const close = () => { setOpen(false); button.current?.querySelector("button")?.focus(); };
-  const onKey = (e: ReactKeyboardEvent) => { if (e.key === "Escape" && open) { e.preventDefault(); close(); } };
+  // The root is marked COMPANION_ATTR, so the conversation's own Esc skips it: Esc closes the panel, else ends a running conversation.
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    if (open) { e.preventDefault(); close(); } else if (isRunning(conv)) { e.preventDefault(); stopConversation(); }
+  };
   const press = () => { if (moved.current) { moved.current = false; return; } setOpen((o) => !o); };
   const below = spot.bottom > vh / 2; // high on the screen: the bubble and panel open below the face
 
   if (pip.win) return createPortal(
-    <div className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
+    <div {...{ [COMPANION_ATTR]: "" }} className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
       {said || live ? <SpeechBubble cur={said} live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}
       <CompanionFace mood={moodOf(conv.state)} hearing={conv.hearing} size={SIZE_PX} />
       <div className="flex gap-2">
@@ -226,7 +273,7 @@ function Companion({ route }: { route: Route }) {
     </div>, pip.win.document.body);
 
   return (
-    <div ref={button} {...(open ? { [COMPANION_ATTR]: "" } : {})} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom }}
+    <div ref={button} {...{ [COMPANION_ATTR]: "" }} onKeyDown={onKey} style={{ right: spot.right, bottom: spot.bottom }}
       className={`fixed ${Z.sticky} flex ${below ? "flex-col-reverse" : "flex-col"} items-end gap-2`}>
       {open ? <Panel conv={conv} chatHref={chatHref} pip={pip} onClose={() => setOpen(false)} />
         : (said || live) && <SpeechBubble cur={said} live={live} />}

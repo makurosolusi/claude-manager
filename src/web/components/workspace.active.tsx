@@ -14,7 +14,8 @@ import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.wor
 import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
-import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { AgentChip, FixedAgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { VoiceRepliesChip } from "@/components/voice.replies.chip.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
@@ -144,7 +145,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests, deviceNames, readOnly };
   const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const pool = teamData.divisions?.pool ?? [];
-  const speaker = { ...speakerOf(team), ...(m.callName ? { call: m.callName } : {}), ...(m.animal ? { animal: m.animal } : {}) };
+  const central = isCentralRow(m); // Central: fixed name, its own starters, no agent switch
+  const speaker = { ...speakerOf(team), ...(central ? { call: CENTRAL_NAME } : m.callName ? { call: m.callName } : {}), ...(m.animal ? { animal: m.animal } : {}) };
   // The live strip and the faces read the last reply: its hand-offs, their workers, and how the turn ended.
   const lastReply = repliesOf(chat.messages).at(-1);
   const lastCalls = lastReply ? callsOf(lastReply, chat) : [];
@@ -199,7 +201,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <PathContext.Provider value={{ root: root?.id, onOpenFile }}>
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
-          {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
+          {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
@@ -225,11 +227,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             attach={attach}
             fill={fill}
             insert={insert}
-            placeholder={`Reply to ${speakerName(speaker)}…`}
+            placeholder={replyPlaceholder(central, speakerName(speaker))}
             sendLabel={team ? SEND_TO_TEAM : undefined}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
-            chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} />{!readOnly && <VoiceRepliesChip managerId={id} />}</>}
+            chips={<>{central ? <FixedAgentChip label={CENTRAL_NAME} reason={CENTRAL_AGENT_HINT} /> : <AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} />}<ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} />{!readOnly && <VoiceRepliesChip managerId={id} />}</>}
           />
         </div>
       </div>

@@ -1,8 +1,10 @@
-import { BookOpen, Bug, FlaskConical, Sparkles } from "lucide-react";
+import { BookOpen, Bug, FlaskConical, LayoutList, Lightbulb, Sparkles, Target } from "lucide-react";
+import { CENTRAL_STARTERS } from "@/lib/central.ts";
 import { greeting, STARTERS } from "@/lib/workspace.model.ts";
 
-/** One icon per starter, in STARTERS order. */
+/** One icon per starter, in STARTERS order; Central's in CENTRAL_STARTERS order. */
 const STARTER_ICONS = [BookOpen, Bug, FlaskConical] as const;
+const CENTRAL_ICONS = [LayoutList, Target, Lightbulb] as const;
 
 /** Hello and the question that starts a chat. */
 export function Greeting() {
@@ -14,12 +16,14 @@ export function Greeting() {
   );
 }
 
-/** Three compact starters: a click puts the prompt in the composer so it can be edited before sending. */
-export function Starters({ onPick }: { onPick: (prompt: string) => void }) {
+/** Three compact starters, the project ones or Central's (`central`): a click puts the prompt in the composer so it can be edited before sending. */
+export function Starters({ onPick, central = false }: { onPick: (prompt: string) => void; central?: boolean }) {
+  const items = central ? CENTRAL_STARTERS : STARTERS;
+  const icons = central ? CENTRAL_ICONS : STARTER_ICONS;
   return (
     <div role="group" aria-label="Ways to start" className="flex flex-wrap justify-center gap-2">
-      {STARTERS.map((s, i) => {
-        const Icon = STARTER_ICONS[i] ?? Sparkles;
+      {items.map((s, i) => {
+        const Icon = icons[i] ?? Sparkles;
         return (
           <button key={s.label} type="button" onClick={() => onPick(s.prompt)} className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
             <Icon aria-hidden className="size-3.5" />{s.label}
