@@ -25,16 +25,20 @@ export interface ProviderSpec {
   keyCheckPath?: string;
   /** Has a free tier (the owner is told to add a free key). */
   free?: true;
+  /** The only languages its speaking models speak (absent = any). */
+  speakLangs?: readonly string[];
 }
 
 export const SPEECH_KEY_GROQ = "speech-key-groq";
 export const SPEECH_KEY_OPENROUTER = "speech-key-openrouter";
+export { NO_KEY, sendsKey } from "./speech.http.ts";
 
 export const SPEECH_PROVIDERS: Readonly<Record<SpeechProviderId, ProviderSpec>> = {
-  server: { id: "server", name: "Speech server", can: ["speak"], keyName: TTS_TOKEN_SECRET, keyUrl: null, base: null },
+  // `server` keeps its id, address (voice.baseUrl) and key (tts-token); only its display name is "Custom".
+  server: { id: "server", name: "Custom", can: ["listen", "speak"], keyName: TTS_TOKEN_SECRET, keyUrl: null, base: null },
   groq: {
-    id: "groq", name: "Groq", can: ["listen"], keyName: SPEECH_KEY_GROQ, keyUrl: "https://console.groq.com/keys", base: "https://api.groq.com/openai/v1",
-    listenModel: "whisper-large-v3-turbo", usdPerHour: 0.04, minSeconds: 10, keyCheckPath: "/models", free: true,
+    id: "groq", name: "Groq", can: ["listen", "speak"], keyName: SPEECH_KEY_GROQ, keyUrl: "https://console.groq.com/keys", base: "https://api.groq.com/openai/v1",
+    listenModel: "whisper-large-v3-turbo", speakModel: "canopylabs/orpheus-v1-english", usdPerHour: 0.04, minSeconds: 10, keyCheckPath: "/models", free: true, speakLangs: ["en", "ar"],
   },
   openrouter: {
     id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], keyName: SPEECH_KEY_OPENROUTER, keyUrl: "https://openrouter.ai/keys", base: "https://openrouter.ai/api/v1",

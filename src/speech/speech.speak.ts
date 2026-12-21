@@ -2,7 +2,8 @@ import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type Tts
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
-import type { SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
+import { priceUsd } from "./speech.pick.ts";
+import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Speaking with automatic fallback down speech.speak: `server` with today's voice settings, then OpenRouter through the
 // same OpenAI-style `synthesize`. OpenRouter's voice for the spoken language comes from GET /audio/speech/models (kept a
@@ -26,6 +27,17 @@ export interface SpeakDeps {
   log?: (line: string) => void;
   /** Records a usage row (appendUsage); a failure is logged, speaking goes on. */
   usage?: (row: UsageRow) => void | Promise<void>;
+  /** The model and voice of a provider other than `server` for `lang` (speech.pick.ts `pickFor`); null skips it. Absent = from its list as before. */
+  pick?: (id: SpeechProviderId, lang: string, key: string) => Promise<SpeakPick | null>;
+}
+
+/** What a speaking provider uses: model, voice, and when known its format, length limit and price. */
+export interface SpeakPick {
+  model: string;
+  voice: string;
+  format?: "mp3" | "wav";
+  maxChars?: number;
+  price?: ModelPrice | null;
 }
 
 export interface SpeakChain {
@@ -44,7 +56,7 @@ const clock = (ms: number) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-interface Pick { model: string; voice: string }
+type Pick = SpeakPick;
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 128 ? v : null);
 /** Language tags of a list entry (language, languages, locale, ...), lower case. */
 const tagsOf = (rec: Record<string, unknown>): string[] =>
@@ -123,21 +135,27 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       for (const id of health.plan(ids, print)) {
         const key = keys.get(id)!;
         const fallback = id !== first ? { fallback: true as const } : {};
+        let cfg = server;
+        let price: ModelPrice | null = null;
         try {
-          let cfg = server;
           if (id !== "server") {
-            const pick = await voiceFor(id, key, server.lang, o);
+            const pick = d.pick ? await d.pick(id, server.lang, key) : await voiceFor(id, key, server.lang, o);
             if (!pick) {
               noVoice = id;
               d.log?.(`speech: ${id} lists no ${server.lang} voice; skipped`);
               continue;
             }
-            cfg = { baseUrl: baseOf(id), model: pick.model, voice: pick.voice, lang: server.lang, token: key };
+            if (pick.maxChars !== undefined && input.length > pick.maxChars) {
+              d.log?.(`speech: ${id} ${pick.model} speaks at most ${pick.maxChars} characters, this is ${input.length}; skipped`);
+              continue;
+            }
+            price = pick.price ?? null;
+            cfg = { baseUrl: baseOf(id), model: pick.model, voice: pick.voice, lang: server.lang, token: key, ...(pick.format ? { format: pick.format } : {}) };
           }
           const started = now();
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
-          await record({ id, ok: true, chars: input.length, usd: null, ...fallback, ms: now() - started });
+          await record({ id, ok: true, chars: input.length, usd: priceUsd(price, { chars: input.length }), ...fallback, ms: now() - started, model: cfg.model });
           note = id === first ? null : fellBack(first!, id, print(first!));
           return audio;
         } catch (err) {
@@ -147,7 +165,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
-          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback });
+          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }

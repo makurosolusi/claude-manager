@@ -74,6 +74,14 @@ Two ordered lists choose who turns your voice into text and who speaks updates. 
 | `speech.auto` | `true` | Pick the order automatically. `false` uses `speech.listen` and `speech.speak` as saved. Owner only. |
 | `speech.listen` | `["groq","openrouter"]` | My order for listening (voice to text). Used when `speech.auto` is `false`. Owner only. |
 | `speech.speak` | `["server","openrouter"]` | My order for speaking. `server` is the speech server of [Manager voice](#manager-voice) (`voice.baseUrl`, its key). Used when `speech.auto` is `false`. Owner only. |
+| `speech.primary.listen`, `speech.primary.speak` | none | First choice for the role (`server`, `groq` or `openrouter`); none = Automatic. It goes before the list above, which still takes over when it fails. Owner only. |
+| `speech.models.listen.{groq,openrouter,server}`, `speech.models.speak.{groq,openrouter}` | `auto` | The model a provider uses; `auto` = the recommended one (the cheapest that understands or speaks your language). Custom listens only when its model is set. Owner only. |
+| `speech.voices.{groq,openrouter}` | `auto` | The speaking voice; `auto` = one in the spoken language. Owner only. |
+| `speech.customOpen` | `false` | Custom needs no key: no Authorization header is sent. Owner only. |
+
+**Custom** is the speech server of [Manager voice](#manager-voice) under a new name: its address stays `voice.baseUrl`, its key `tts-token`, and its speaking model and voice stay `voice.model` and `voice.voice`, so nothing moves. It can also listen once you name its listening model. Groq can now speak too (Orpheus, English and Arabic only, wav, at most 200 characters a call); it speaks only when you choose it and the spoken language is one of those. With none of these keys set, everything works as before.
+
+**Models and prices.** Each provider's models are read live and kept for a day (a week as a fallback when the provider stops answering): OpenRouter's list with its prices (it answers even without a key), Groq's list priced from Groq's published price list, and Custom's own list. A price that can't be read is shown as "Price not listed", never guessed. Trying a model in Settings costs what it says; tries count in the month's spend but not in the automatic order or a provider's health.
 
 The usage ledger (`<appDir>/speech/usage.jsonl`) also notes how long each call took, which feeds the automatic order and the "typical" time on each provider. Checking the keys (Test everything) asks each provider with a key for its model list, which costs nothing and writes no usage; for the speech server it proves the server answers, not that it takes the key.
 

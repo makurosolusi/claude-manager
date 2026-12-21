@@ -5,6 +5,12 @@ import type { SpeechFail } from "./speech.types.ts";
 // are not followed; the HTTP status picks the failure class (speech.health.ts).
 
 export const SPEECH_TIMEOUT_MS = 60_000;
+/** A key with this value means "no key needed": no Authorization header is sent. */
+export const NO_KEY = "none";
+/** True when `key` goes in an Authorization header (not empty, not NO_KEY). */
+export const sendsKey = (key: string | null | undefined): key is string => !!key && key !== NO_KEY;
+/** The Authorization header of `key`, or none. */
+export const authHeader = (key: string): Record<string, string> => (sendsKey(key) ? { authorization: `Bearer ${key}` } : {});
 const MESSAGE_MAX = 200;
 
 export class SpeechCallError extends Error {
@@ -72,7 +78,7 @@ export async function readJsonCapped(res: Response, max = LIST_MAX_BYTES): Promi
 
 /** Sends the request and returns a 2xx response; anything else throws `SpeechCallError`. */
 export async function speechCall(url: string, init: RequestInit, key: string, o: SpeechHttpOptions = {}): Promise<Response> {
-  const scrub = (text: string) => (key ? text.replaceAll(key, "***") : text);
+  const scrub = (text: string) => (sendsKey(key) ? text.replaceAll(key, "***") : text);
   try {
     assertUrlUsable(url, "speech provider address");
   } catch (err) {
@@ -81,7 +87,7 @@ export async function speechCall(url: string, init: RequestInit, key: string, o:
   let res: Response;
   try {
     const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? SPEECH_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-    res = await (o.fetch ?? fetch)(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${key}` }, redirect: "manual", signal });
+    res = await (o.fetch ?? fetch)(url, { ...init, headers: { ...init.headers, ...authHeader(key) }, redirect: "manual", signal });
   } catch (err) {
     const name = (err as Error).name;
     if (name === "TimeoutError" || name === "AbortError") throw new SpeechCallError("timeout", "did not answer in time");

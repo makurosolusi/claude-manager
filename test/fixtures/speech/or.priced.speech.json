@@ -1,0 +1,1016 @@
+{
+ "data": [
+  {
+   "id": "stepfun/stepaudio-3-tts",
+   "canonical_slug": "stepfun/stepaudio-3-tts-20261208",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "StepFun: StepAudio 3 TTS",
+   "created": 1797304156,
+   "description": "StepAudio 3 TTS is a multilingual text-to-speech model from StepFun. It is suited for natural speech synthesis across English, Chinese, and Japanese, with seven preset voices, adjustable playback speed (0.5x...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000014",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "lively-girl",
+    "livelybreezy-female",
+    "elegantgentle-female",
+    "magnetic-voiced-male",
+    "vibrant-youth",
+    "soft-spoken-gentleman",
+    "zixinnansheng"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/stepfun/stepaudio-3-tts-20261208/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "qwen/qwen-audio-3.1-tts-next",
+   "canonical_slug": "qwen/qwen-audio-3.1-tts-next-20261207",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Qwen: Qwen-Audio-3.1-TTS Next",
+   "created": 1796672504,
+   "description": "Qwen-Audio-3.1-TTS Next is a prompt-driven text-to-speech model from Alibaba's Qwen team. Instead of choosing from a fixed voice catalog, you describe the speaker, tone, and delivery in the input text...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000093",
+    "completion": "0.00000187"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": null,
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/qwen/qwen-audio-3.1-tts-next-20261207/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "fish-audio/s3-pro",
+   "canonical_slug": "fish-audio/s3-pro-20261202",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Fish Audio: S3 Pro",
+   "created": 1796082674,
+   "description": "S3 Pro is Fish Audio's flagship text-to-speech model for low-latency voice agents, with improved naturalness, accuracy and multilingual support over S2.1 Pro.",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000015",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": null,
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/fish-audio/s3-pro-20261202/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "fish-audio/s3-pro:free",
+   "canonical_slug": "fish-audio/s3-pro-20261202",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Fish Audio: S3 Pro (free)",
+   "created": 1796082674,
+   "description": "S3 Pro is Fish Audio's flagship text-to-speech model for low-latency voice agents, with improved naturalness, accuracy and multilingual support over S2.1 Pro.",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": null,
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/fish-audio/s3-pro-20261202/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "google/gemini-2.5-flash-tts",
+   "canonical_slug": "google/gemini-2.5-flash-tts",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Google: Gemini 2.5 Flash TTS",
+   "created": 1795135869,
+   "description": "Gemini 2.5 Flash TTS is a text-to-speech model from Google. It turns text into single-speaker or multi-speaker audio, with style, pace, and tone steered by natural-language instructions in the prompt,...",
+   "context_length": 8192,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Gemini",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000005",
+    "completion": "0.00001"
+   },
+   "top_provider": {
+    "context_length": 8192,
+    "max_completion_tokens": 7372,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "Zephyr",
+    "Puck",
+    "Charon",
+    "Kore",
+    "Fenrir",
+    "Leda",
+    "Orus",
+    "Aoede",
+    "Callirrhoe",
+    "Autonoe",
+    "Enceladus",
+    "Iapetus",
+    "Umbriel",
+    "Algieba",
+    "Despina",
+    "Erinome",
+    "Algenib",
+    "Rasalgethi",
+    "Laomedeia",
+    "Achernar",
+    "Alnilam",
+    "Schedar",
+    "Gacrux",
+    "Pulcherrima",
+    "Achird",
+    "Zubenelgenubi",
+    "Vindemiatrix",
+    "Sadachbia",
+    "Sadaltager",
+    "Sulafat"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/google/gemini-2.5-flash-tts/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "heygen/heygen-voice-1",
+   "canonical_slug": "heygen/heygen-voice-1-20261009",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "HeyGen: HeyGen Voice",
+   "created": 1791929559,
+   "description": "HeyGen Voice is a text-to-speech model from HeyGen. It comes with 10 default voices, or bring your own HeyGen key to use voice clones from your own account. It streams...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000015",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "nadine",
+    "tabitha",
+    "bram",
+    "gareth",
+    "noelle",
+    "meredith",
+    "sabrina",
+    "lucian",
+    "weston",
+    "vincent",
+    "soren",
+    "elowen",
+    "jocelyn",
+    "marielle",
+    "corinne",
+    "kieran",
+    "hugh",
+    "ewan",
+    "jonah",
+    "iona",
+    "cecily",
+    "simon",
+    "felicity",
+    "rory"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/heygen/heygen-voice-1-20261009/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "elevenlabs/eleven-flash-v2.5",
+   "canonical_slug": "elevenlabs/eleven-flash-v2.5-20260930",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "ElevenLabs: Eleven Flash v2.5",
+   "created": 1791386250,
+   "description": "Eleven Flash v2.5 is an ultra-low-latency text-to-speech model from ElevenLabs. It is suited for conversational and real-time use cases, supports 32 languages, and has a 40,000-character request limit.",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00004",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "george",
+    "sarah",
+    "adam",
+    "alice",
+    "bella",
+    "bill",
+    "brian",
+    "callum",
+    "charlie",
+    "chris",
+    "daniel",
+    "eric",
+    "harry",
+    "jessica",
+    "laura",
+    "liam",
+    "lily",
+    "matilda",
+    "river",
+    "roger",
+    "will"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/elevenlabs/eleven-flash-v2.5-20260930/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "microsoft/mai-voice-2.1-flash",
+   "canonical_slug": "microsoft/mai-voice-2.1-flash-20261001",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Microsoft AI: MAI-Voice-2.1-Flash",
+   "created": 1790870485,
+   "description": "MAI-Voice-2.1-Flash is a low-latency text-to-speech model from Microsoft AI, optimized for real-time responsiveness. It produces natural, expressive speech across 23 languages, with human-like intonation, rhythm, and emotional nuance. It is...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000015",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "cs-CZ-Grant:MAI-Voice-2.1-Flash",
+    "cs-CZ-Harper:MAI-Voice-2.1-Flash",
+    "da-DK-Grant:MAI-Voice-2.1-Flash",
+    "da-DK-Harper:MAI-Voice-2.1-Flash",
+    "de-DE-Grant:MAI-Voice-2.1-Flash",
+    "de-DE-Harper:MAI-Voice-2.1-Flash",
+    "de-DE-Klaus:MAI-Voice-2.1-Flash",
+    "de-DE-Mia:MAI-Voice-2.1-Flash",
+    "en-AU-Isla:MAI-Voice-2.1-Flash",
+    "en-GB-Emily:MAI-Voice-2.1-Flash",
+    "en-GB-Harry:MAI-Voice-2.1-Flash",
+    "en-IN-Dhruv:MAI-Voice-2.1-Flash",
+    "en-IN-Priya:MAI-Voice-2.1-Flash",
+    "en-US-Ethan:MAI-Voice-2.1-Flash",
+    "en-US-Grant:MAI-Voice-2.1-Flash",
+    "en-US-Harper:MAI-Voice-2.1-Flash",
+    "en-US-Iris:MAI-Voice-2.1-Flash",
+    "en-US-Jasper:MAI-Voice-2.1-Flash",
+    "en-US-Olivia:MAI-Voice-2.1-Flash",
+    "en-US-Sage:MAI-Voice-2.1-Flash",
+    "es-ES-Marta:MAI-Voice-2.1-Flash",
+    "es-MX-Alejo:MAI-Voice-2.1-Flash",
+    "es-MX-Grant:MAI-Voice-2.1-Flash",
+    "es-MX-Harper:MAI-Voice-2.1-Flash",
+    "es-MX-Valeria:MAI-Voice-2.1-Flash",
+    "fi-FI-Grant:MAI-Voice-2.1-Flash",
+    "fi-FI-Harper:MAI-Voice-2.1-Flash",
+    "fr-FR-Grant:MAI-Voice-2.1-Flash",
+    "fr-FR-Harper:MAI-Voice-2.1-Flash",
+    "fr-FR-Marc:MAI-Voice-2.1-Flash",
+    "fr-FR-Soleil:MAI-Voice-2.1-Flash",
+    "hi-IN-Arjun:MAI-Voice-2.1-Flash",
+    "hi-IN-Dhruv:MAI-Voice-2.1-Flash",
+    "hi-IN-Grant:MAI-Voice-2.1-Flash",
+    "hi-IN-Harper:MAI-Voice-2.1-Flash",
+    "hi-IN-Kavya:MAI-Voice-2.1-Flash",
+    "hi-IN-Priya:MAI-Voice-2.1-Flash",
+    "hu-HU-Bence:MAI-Voice-2.1-Flash",
+    "hu-HU-Grant:MAI-Voice-2.1-Flash",
+    "hu-HU-Harper:MAI-Voice-2.1-Flash",
+    "hu-HU-Levente:MAI-Voice-2.1-Flash",
+    "hu-HU-Lilla:MAI-Voice-2.1-Flash",
+    "hu-HU-Reka:MAI-Voice-2.1-Flash",
+    "id-ID-Grant:MAI-Voice-2.1-Flash",
+    "id-ID-Harper:MAI-Voice-2.1-Flash",
+    "it-IT-Grant:MAI-Voice-2.1-Flash",
+    "it-IT-Harper:MAI-Voice-2.1-Flash",
+    "it-IT-Luca:MAI-Voice-2.1-Flash",
+    "it-IT-Rosa:MAI-Voice-2.1-Flash",
+    "ko-KR-Grant:MAI-Voice-2.1-Flash",
+    "ko-KR-Haena:MAI-Voice-2.1-Flash",
+    "ko-KR-Harper:MAI-Voice-2.1-Flash",
+    "ko-KR-Junho:MAI-Voice-2.1-Flash",
+    "nb-NO-Grant:MAI-Voice-2.1-Flash",
+    "nb-NO-Harper:MAI-Voice-2.1-Flash",
+    "nl-NL-Grant:MAI-Voice-2.1-Flash",
+    "nl-NL-Harper:MAI-Voice-2.1-Flash",
+    "nl-NL-Sander:MAI-Voice-2.1-Flash",
+    "pl-PL-Grant:MAI-Voice-2.1-Flash",
+    "pl-PL-Harper:MAI-Voice-2.1-Flash",
+    "pt-BR-Caio:MAI-Voice-2.1-Flash",
+    "pt-BR-Grant:MAI-Voice-2.1-Flash",
+    "pt-BR-Harper:MAI-Voice-2.1-Flash",
+    "pt-BR-Luana:MAI-Voice-2.1-Flash",
+    "pt-BR-Pedro:MAI-Voice-2.1-Flash",
+    "pt-BR-Rafael:MAI-Voice-2.1-Flash",
+    "pt-PT-Grant:MAI-Voice-2.1-Flash",
+    "pt-PT-Harper:MAI-Voice-2.1-Flash",
+    "pt-PT-Rui:MAI-Voice-2.1-Flash",
+    "ro-RO-Andrei:MAI-Voice-2.1-Flash",
+    "ro-RO-Elena:MAI-Voice-2.1-Flash",
+    "ro-RO-Grant:MAI-Voice-2.1-Flash",
+    "ro-RO-Harper:MAI-Voice-2.1-Flash",
+    "ro-RO-Ioana:MAI-Voice-2.1-Flash",
+    "ro-RO-Radu:MAI-Voice-2.1-Flash",
+    "ru-RU-Grant:MAI-Voice-2.1-Flash",
+    "ru-RU-Harper:MAI-Voice-2.1-Flash",
+    "ru-RU-Lev:MAI-Voice-2.1-Flash",
+    "ru-RU-Masha:MAI-Voice-2.1-Flash",
+    "sv-SE-Grant:MAI-Voice-2.1-Flash",
+    "sv-SE-Harper:MAI-Voice-2.1-Flash",
+    "th-TH-Grant:MAI-Voice-2.1-Flash",
+    "th-TH-Harper:MAI-Voice-2.1-Flash",
+    "th-TH-Krit:MAI-Voice-2.1-Flash",
+    "th-TH-Nattapong:MAI-Voice-2.1-Flash",
+    "tr-TR-Aydin:MAI-Voice-2.1-Flash",
+    "tr-TR-Elif:MAI-Voice-2.1-Flash",
+    "tr-TR-Grant:MAI-Voice-2.1-Flash",
+    "tr-TR-Harper:MAI-Voice-2.1-Flash",
+    "vi-VN-Grant:MAI-Voice-2.1-Flash",
+    "vi-VN-Harper:MAI-Voice-2.1-Flash",
+    "zh-CN-Bo:MAI-Voice-2.1-Flash",
+    "zh-CN-Grant:MAI-Voice-2.1-Flash",
+    "zh-CN-Harper:MAI-Voice-2.1-Flash",
+    "zh-CN-Lan:MAI-Voice-2.1-Flash",
+    "zh-CN-Mei:MAI-Voice-2.1-Flash",
+    "zh-CN-Wei:MAI-Voice-2.1-Flash"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/microsoft/mai-voice-2.1-flash-20261001/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "microsoft/mai-voice-2.1",
+   "canonical_slug": "microsoft/mai-voice-2.1-20261001",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Microsoft AI: MAI-Voice-2.1",
+   "created": 1790870467,
+   "description": "MAI-Voice-2.1 is Microsoft AI's highest-fidelity, most expressive text-to-speech model. It produces natural, studio-grade speech across 23 languages, with detailed prosody, nuanced expressiveness, and speaker consistency over long-form content. It is...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000022",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "cs-CZ-Grant:MAI-Voice-2.1",
+    "cs-CZ-Harper:MAI-Voice-2.1",
+    "da-DK-Grant:MAI-Voice-2.1",
+    "da-DK-Harper:MAI-Voice-2.1",
+    "de-DE-Grant:MAI-Voice-2.1",
+    "de-DE-Harper:MAI-Voice-2.1",
+    "de-DE-Klaus:MAI-Voice-2.1",
+    "de-DE-Mia:MAI-Voice-2.1",
+    "en-AU-Isla:MAI-Voice-2.1",
+    "en-GB-Emily:MAI-Voice-2.1",
+    "en-GB-Harry:MAI-Voice-2.1",
+    "en-IN-Dhruv:MAI-Voice-2.1",
+    "en-IN-Priya:MAI-Voice-2.1",
+    "en-US-Ethan:MAI-Voice-2.1",
+    "en-US-Grant:MAI-Voice-2.1",
+    "en-US-Harper:MAI-Voice-2.1",
+    "en-US-Iris:MAI-Voice-2.1",
+    "en-US-Jasper:MAI-Voice-2.1",
+    "en-US-Olivia:MAI-Voice-2.1",
+    "en-US-Sage:MAI-Voice-2.1",
+    "es-ES-Marta:MAI-Voice-2.1",
+    "es-MX-Alejo:MAI-Voice-2.1",
+    "es-MX-Grant:MAI-Voice-2.1",
+    "es-MX-Harper:MAI-Voice-2.1",
+    "es-MX-Valeria:MAI-Voice-2.1",
+    "fi-FI-Grant:MAI-Voice-2.1",
+    "fi-FI-Harper:MAI-Voice-2.1",
+    "fr-FR-Grant:MAI-Voice-2.1",
+    "fr-FR-Harper:MAI-Voice-2.1",
+    "fr-FR-Marc:MAI-Voice-2.1",
+    "fr-FR-Soleil:MAI-Voice-2.1",
+    "hi-IN-Arjun:MAI-Voice-2.1",
+    "hi-IN-Dhruv:MAI-Voice-2.1",
+    "hi-IN-Grant:MAI-Voice-2.1",
+    "hi-IN-Harper:MAI-Voice-2.1",
+    "hi-IN-Kavya:MAI-Voice-2.1",
+    "hi-IN-Priya:MAI-Voice-2.1",
+    "hu-HU-Bence:MAI-Voice-2.1",
+    "hu-HU-Grant:MAI-Voice-2.1",
+    "hu-HU-Harper:MAI-Voice-2.1",
+    "hu-HU-Levente:MAI-Voice-2.1",
+    "hu-HU-Lilla:MAI-Voice-2.1",
+    "hu-HU-Reka:MAI-Voice-2.1",
+    "id-ID-Grant:MAI-Voice-2.1",
+    "id-ID-Harper:MAI-Voice-2.1",
+    "it-IT-Grant:MAI-Voice-2.1",
+    "it-IT-Harper:MAI-Voice-2.1",
+    "it-IT-Luca:MAI-Voice-2.1",
+    "it-IT-Rosa:MAI-Voice-2.1",
+    "ko-KR-Grant:MAI-Voice-2.1",
+    "ko-KR-Haena:MAI-Voice-2.1",
+    "ko-KR-Harper:MAI-Voice-2.1",
+    "ko-KR-Junho:MAI-Voice-2.1",
+    "nb-NO-Grant:MAI-Voice-2.1",
+    "nb-NO-Harper:MAI-Voice-2.1",
+    "nl-NL-Grant:MAI-Voice-2.1",
+    "nl-NL-Harper:MAI-Voice-2.1",
+    "nl-NL-Sander:MAI-Voice-2.1",
+    "pl-PL-Grant:MAI-Voice-2.1",
+    "pl-PL-Harper:MAI-Voice-2.1",
+    "pt-BR-Caio:MAI-Voice-2.1",
+    "pt-BR-Grant:MAI-Voice-2.1",
+    "pt-BR-Harper:MAI-Voice-2.1",
+    "pt-BR-Luana:MAI-Voice-2.1",
+    "pt-BR-Pedro:MAI-Voice-2.1",
+    "pt-BR-Rafael:MAI-Voice-2.1",
+    "pt-PT-Grant:MAI-Voice-2.1",
+    "pt-PT-Harper:MAI-Voice-2.1",
+    "pt-PT-Rui:MAI-Voice-2.1",
+    "ro-RO-Andrei:MAI-Voice-2.1",
+    "ro-RO-Elena:MAI-Voice-2.1",
+    "ro-RO-Grant:MAI-Voice-2.1",
+    "ro-RO-Harper:MAI-Voice-2.1",
+    "ro-RO-Ioana:MAI-Voice-2.1",
+    "ro-RO-Radu:MAI-Voice-2.1",
+    "ru-RU-Grant:MAI-Voice-2.1",
+    "ru-RU-Harper:MAI-Voice-2.1",
+    "ru-RU-Lev:MAI-Voice-2.1",
+    "ru-RU-Masha:MAI-Voice-2.1",
+    "sv-SE-Grant:MAI-Voice-2.1",
+    "sv-SE-Harper:MAI-Voice-2.1",
+    "th-TH-Grant:MAI-Voice-2.1",
+    "th-TH-Harper:MAI-Voice-2.1",
+    "th-TH-Krit:MAI-Voice-2.1",
+    "th-TH-Nattapong:MAI-Voice-2.1",
+    "tr-TR-Aydin:MAI-Voice-2.1",
+    "tr-TR-Elif:MAI-Voice-2.1",
+    "tr-TR-Grant:MAI-Voice-2.1",
+    "tr-TR-Harper:MAI-Voice-2.1",
+    "vi-VN-Grant:MAI-Voice-2.1",
+    "vi-VN-Harper:MAI-Voice-2.1",
+    "zh-CN-Bo:MAI-Voice-2.1",
+    "zh-CN-Grant:MAI-Voice-2.1",
+    "zh-CN-Harper:MAI-Voice-2.1",
+    "zh-CN-Lan:MAI-Voice-2.1",
+    "zh-CN-Mei:MAI-Voice-2.1",
+    "zh-CN-Wei:MAI-Voice-2.1"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/microsoft/mai-voice-2.1-20261001/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "microsoft/mai-voice-2-flash",
+   "canonical_slug": "microsoft/mai-voice-2-flash-20260723",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Microsoft AI: MAI-Voice-2-Flash",
+   "created": 1784822080,
+   "description": "MAI-Voice-2-Flash is a low-latency text-to-speech model from Microsoft AI for voice agents, assistants, call centers, accessibility, narration, and other interactive applications. It generates expressive 24 kHz mono speech across 15...",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000015",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "en-US-Harper:MAI-Voice-2",
+    "es-MX-Valeria:MAI-Voice-2",
+    "fr-FR-Soleil:MAI-Voice-2",
+    "de-DE-Klaus:MAI-Voice-2"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": "2026-12-31",
+   "links": {
+    "details": "/api/v1/models/microsoft/mai-voice-2-flash-20260723/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ],
+   "benchmarks": {
+    "design_arena": [
+     {
+      "arena": "models",
+      "category": "audiorealism",
+      "elo": 1154,
+      "win_rate": 52.5,
+      "rank": 2
+     },
+     {
+      "arena": "models",
+      "category": "text-to-speech",
+      "elo": 1125,
+      "win_rate": 44.8,
+      "rank": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "deepgram/aura-2",
+   "canonical_slug": "deepgram/aura-2-20260716",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Deepgram: Aura-2",
+   "created": 1784237167,
+   "description": "Aura-2 is a multilingual text-to-speech model from Deepgram. It supports Deepgram’s canonical Aura-2 voice catalog for speech synthesis across multiple languages.",
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00003",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 0,
+    "max_completion_tokens": 0,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {
+    "temperature": null,
+    "top_p": null,
+    "top_k": null,
+    "frequency_penalty": null,
+    "presence_penalty": null,
+    "repetition_penalty": null
+   },
+   "supported_voices": [
+    "aura-2-thalia-en",
+    "aura-2-agathe-fr",
+    "aura-2-agustina-es",
+    "aura-2-alvaro-es",
+    "aura-2-ama-ja",
+    "aura-2-amalthea-en",
+    "aura-2-andromeda-en",
+    "aura-2-antonia-es",
+    "aura-2-apollo-en",
+    "aura-2-aquila-es",
+    "aura-2-arcas-en",
+    "aura-2-aries-en",
+    "aura-2-asteria-en",
+    "aura-2-athena-en",
+    "aura-2-atlas-en",
+    "aura-2-aurelia-de",
+    "aura-2-aurora-en",
+    "aura-2-beatrix-nl",
+    "aura-2-callista-en",
+    "aura-2-carina-es",
+    "aura-2-celeste-es",
+    "aura-2-cesare-it",
+    "aura-2-cinzia-it",
+    "aura-2-cora-en",
+    "aura-2-cordelia-en",
+    "aura-2-cornelia-nl",
+    "aura-2-daphne-nl",
+    "aura-2-delia-en",
+    "aura-2-demetra-it",
+    "aura-2-diana-es",
+    "aura-2-dionisio-it",
+    "aura-2-draco-en",
+    "aura-2-ebisu-ja",
+    "aura-2-elara-de",
+    "aura-2-electra-en",
+    "aura-2-elio-it",
+    "aura-2-estrella-es",
+    "aura-2-fabian-de",
+    "aura-2-flavio-it",
+    "aura-2-fujin-ja",
+    "aura-2-gloria-es",
+    "aura-2-harmonia-en",
+    "aura-2-hector-fr",
+    "aura-2-helena-en",
+    "aura-2-hera-en",
+    "aura-2-hermes-en",
+    "aura-2-hestia-nl",
+    "aura-2-hyperion-en",
+    "aura-2-iris-en",
+    "aura-2-izanami-ja",
+    "aura-2-janus-en",
+    "aura-2-javier-es",
+    "aura-2-julius-de",
+    "aura-2-juno-en",
+    "aura-2-jupiter-en",
+    "aura-2-kara-de",
+    "aura-2-lara-de",
+    "aura-2-lars-nl",
+    "aura-2-leda-nl",
+    "aura-2-livia-it",
+    "aura-2-luciano-es",
+    "aura-2-luna-en",
+    "aura-2-maia-it",
+    "aura-2-mars-en",
+    "aura-2-melia-it",
+    "aura-2-minerva-en",
+    "aura-2-neptune-en",
+    "aura-2-nestor-es",
+    "aura-2-odysseus-en",
+    "aura-2-olivia-es",
+    "aura-2-ophelia-en",
+    "aura-2-orion-en",
+    "aura-2-orpheus-en",
+    "aura-2-pandora-en",
+    "aura-2-phoebe-en",
+    "aura-2-pluto-en",
+    "aura-2-rhea-nl",
+    "aura-2-roman-nl",
+    "aura-2-sander-nl",
+    "aura-2-saturn-en",
+    "aura-2-selena-es",
+    "aura-2-selene-en",
+    "aura-2-silvia-es",
+    "aura-2-sirio-es",
+    "aura-2-theia-en",
+    "aura-2-uzume-ja",
+    "aura-2-valerio-es",
+    "aura-2-vesta-en",
+    "aura-2-viktoria-de",
+    "aura-2-zeus-en"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/deepgram/aura-2-20260716/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "canopylabs/orpheus-3b-0.1-ft",
+   "canonical_slug": "canopylabs/orpheus-3b-0.1-ft",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "Canopy Labs: Orpheus 3B",
+   "created": 1776983168,
+   "description": "Orpheus 3B is an English text-to-speech model from Canopy Labs, fine-tuned for natural prosody and expressive delivery. It offers 7 preset voices and is suited for narration, voice assistants, and...",
+   "context_length": 4096,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000007",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 4096,
+    "max_completion_tokens": 3686,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "tara",
+    "leah",
+    "jess",
+    "leo",
+    "dan",
+    "mia",
+    "zac"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/canopylabs/orpheus-3b-0.1-ft/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  },
+  {
+   "id": "hexgrad/kokoro-82m",
+   "canonical_slug": "hexgrad/kokoro-82m",
+   "hugging_face_id": null,
+   "is_open_weight": false,
+   "name": "hexgrad: Kokoro 82M",
+   "created": 1776983167,
+   "description": "Kokoro 82M is a lightweight, open-weight text-to-speech model from hexgrad. It converts text to speech across 8 languages (American and British English, Spanish, French, Hindi, Italian, Japanese, Portuguese, and Chinese)...",
+   "context_length": 4096,
+   "architecture": {
+    "modality": "text->speech",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000099",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 4096,
+    "max_completion_tokens": 3686,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [],
+   "default_parameters": {},
+   "supported_voices": [
+    "af_alloy",
+    "af_aoede",
+    "af_bella",
+    "af_heart",
+    "af_jessica",
+    "af_kore",
+    "af_nicole",
+    "af_nova",
+    "af_river",
+    "af_sarah",
+    "af_sky",
+    "am_adam",
+    "am_echo",
+    "am_eric",
+    "am_fenrir",
+    "am_liam",
+    "am_michael",
+    "am_onyx",
+    "am_puck",
+    "am_santa",
+    "bf_alice",
+    "bf_emma",
+    "bf_isabella",
+    "bf_lily",
+    "bm_daniel",
+    "bm_fable",
+    "bm_george",
+    "bm_lewis",
+    "ef_dora",
+    "em_alex",
+    "em_santa",
+    "ff_siwis",
+    "hf_alpha",
+    "hf_beta",
+    "hm_omega",
+    "hm_psi",
+    "if_sara",
+    "im_nicola",
+    "jf_alpha",
+    "jf_gongitsune",
+    "jf_nezumi",
+    "jf_tebukuro",
+    "jm_kumo",
+    "pf_dora",
+    "pm_alex",
+    "pm_santa",
+    "zf_xiaobei",
+    "zf_xiaoni",
+    "zf_xiaoxiao",
+    "zf_xiaoyi",
+    "zm_yunjian",
+    "zm_yunxi",
+    "zm_yunxia",
+    "zm_yunyang"
+   ],
+   "knowledge_cutoff": null,
+   "expiration_date": null,
+   "links": {
+    "details": "/api/v1/models/hexgrad/kokoro-82m/endpoints"
+   },
+   "endpoints": [
+    "/api/v1/audio/speech"
+   ]
+  }
+ ]
+}

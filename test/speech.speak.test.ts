@@ -48,7 +48,7 @@ describe("speakChain", () => {
     expect([...(await r.chain.speak(cfg(), "Halo dunia."))]).toEqual([...MP3]);
     expect(paths()).toEqual(["/primary/audio/speech"]);
     expect(r.chain.notice()).toBeNull();
-    expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "server", ok: true, chars: 11, usd: null, ms: 0 }]); // the test clock stands still
+    expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "server", ok: true, chars: 11, usd: null, ms: 0, model: "m" }]); // the test clock stands still
   });
 
   test("a 5xx falls back to OpenRouter's Indonesian voice, with its own key, and says so once in plain words", async () => {
@@ -59,7 +59,7 @@ describe("speakChain", () => {
     const post = seen.at(-1)!;
     expect(post.auth).toBe("Bearer or-key");
     expect(post.body).toMatchObject({ model: "microsoft/mai-voice-2.1-flash", voice: "Gadis", input: "Satu kabar.", lang: "id" });
-    expect(r.chain.notice()).toBe("Speech server is not answering; OpenRouter speaks meanwhile.");
+    expect(r.chain.notice()).toBe("Custom is not answering; OpenRouter speaks meanwhile.");
     expect(r.rows.map((x) => [x.id, x.ok, x.cls, x.chars, x.fallback])).toEqual([["server", false, "server", undefined, undefined], ["openrouter", true, undefined, 11, true]]);
     expect(JSON.stringify(r.rows)).not.toContain("Satu");
     seen.length = 0;
@@ -73,7 +73,7 @@ describe("speakChain", () => {
     const r = rig();
     await r.chain.speak(cfg(), "x");
     expect(r.rows[0]).toMatchObject({ id: "server", ok: false, cls: "rate", until: "2026-12-21T10:10:00.000Z" });
-    expect(r.chain.notice()).toMatch(/^Speech server is at its limit until \d\d:\d\d; OpenRouter speaks meanwhile\.$/);
+    expect(r.chain.notice()).toMatch(/^Custom is at its limit until \d\d:\d\d; OpenRouter speaks meanwhile\.$/);
     seen.length = 0;
     r.clock.t += 60_000;
     await r.chain.speak(cfg(), "y");
@@ -122,7 +122,7 @@ describe("speakChain", () => {
     expect(await r.chain.hasFallback()).toBe(true);
     await r.chain.speak(cfg(""), "x");
     expect(paths()).toEqual(["/or/audio/speech/models", "/or/audio/speech"]);
-    expect(r.chain.notice()).toBe("Speech server has no key; OpenRouter speaks meanwhile.");
+    expect(r.chain.notice()).toBe("Custom has no key; OpenRouter speaks meanwhile.");
     delete r.keys.openrouter;
     expect(await r.chain.hasFallback()).toBe(false);
     seen.length = 0;
@@ -142,7 +142,31 @@ describe("speakChain", () => {
     await r.chain.speak(cfg(), "x");
     await r.chain.speak(cfg(), "x");
     expect(paths()).toEqual(["/primary/audio/speech", "/or/audio/speech/models", "/or/audio/speech", "/or/audio/speech"]);
-    expect(r.chain.notice()).toBe("Speech server refused its key; OpenRouter speaks meanwhile.");
+    expect(r.chain.notice()).toBe("Custom refused its key; OpenRouter speaks meanwhile.");
+  });
+
+  test("pick(): its model, voice and wav format are sent; the cost is characters × price; the row carries the model", async () => {
+    primary = 500;
+    const r = rig({ pick: async () => ({ model: "or/tts", voice: "Ardi", format: "wav", price: { usd: 15, unit: "mchar" } }) });
+    await r.chain.speak(cfg(), "Satu kabar.");
+    expect(paths()).toEqual(["/primary/audio/speech", "/or/audio/speech"]);
+    expect(seen.at(-1)!.body).toMatchObject({ model: "or/tts", voice: "Ardi", response_format: "wav" });
+    const ok = r.rows.at(-1)!;
+    expect(ok).toMatchObject({ id: "openrouter", ok: true, chars: 11, model: "or/tts" });
+    expect(ok.usd).toBeCloseTo((11 / 1_000_000) * 15);
+  });
+
+  test("a text longer than the model's limit skips that provider with a log line; a null pick skips it too", async () => {
+    primary = 500;
+    const long = "x".repeat(201);
+    const r = rig({ pick: async () => ({ model: "canopylabs/orpheus-v1-english", voice: "troy", maxChars: 200 }) });
+    await expect(r.chain.speak(cfg(), long)).rejects.toBeInstanceOf(TtsError);
+    expect(paths()).toEqual(["/primary/audio/speech"]);
+    expect(r.logs.some((l) => l.includes("speaks at most 200 characters, this is 201; skipped"))).toBe(true);
+    seen.length = 0;
+    const none = rig({ pick: async () => null });
+    await expect(none.chain.speak(cfg(), "x")).rejects.toBeInstanceOf(TtsError);
+    expect(paths()).toEqual(["/primary/audio/speech"]);
   });
 });
 

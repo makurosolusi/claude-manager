@@ -15,24 +15,29 @@ const by = (m: Partial<Record<SpeechProviderId, RoleStats>>) => (id: SpeechProvi
 const row = (o: Partial<UsageRow>, agoMs = 1000): UsageRow => ({ at: new Date(NOW - agoMs).toISOString(), id: "groq", role: "listen", ok: true, usd: null, ...o });
 
 describe("rankOrder", () => {
-  test("no history: free or own server first, then the default order; only providers that can do the role", () => {
-    expect(rankOrder("listen", by({}))).toEqual(["groq", "openrouter"]);
-    expect(rankOrder("speak", by({}))).toEqual(["server", "openrouter"]);
+  // Every provider can now do both roles; speechSettings (speech.config.ts) drops Custom listening and Groq speaking unless chosen.
+  test("no history: free or own server first, then the default order; every provider that can do the role", () => {
+    expect(rankOrder("listen", by({}))).toEqual(["groq", "server", "openrouter"]);
+    expect(rankOrder("speak", by({}))).toEqual(["server", "groq", "openrouter"]);
   });
 
   test("free before paid even when the paid one is faster", () => {
-    expect(rankOrder("listen", by({ groq: st({ calls: 5, ok: 5, p50Ms: 2400 }), openrouter: st({ calls: 5, ok: 5, p50Ms: 300 }) }))).toEqual(["groq", "openrouter"]);
+    expect(rankOrder("listen", by({ groq: st({ calls: 5, ok: 5, p50Ms: 2400 }), openrouter: st({ calls: 5, ok: 5, p50Ms: 300 }) }))).toEqual(["groq", "server", "openrouter"]);
   });
 
   test("unreliable goes last, but only from 3 calls on", () => {
     const failing = (calls: number) => st({ calls, ok: 0 });
-    expect(rankOrder("speak", by({ server: failing(2) }))).toEqual(["server", "openrouter"]);
-    expect(rankOrder("speak", by({ server: failing(3) }))).toEqual(["openrouter", "server"]);
-    expect(rankOrder("speak", by({ server: st({ calls: 5, ok: 4 }) }))).toEqual(["server", "openrouter"]); // 80% is still reliable
+    expect(rankOrder("speak", by({ server: failing(2) }))).toEqual(["server", "groq", "openrouter"]);
+    expect(rankOrder("speak", by({ server: failing(3) }))).toEqual(["groq", "openrouter", "server"]);
+    expect(rankOrder("speak", by({ server: st({ calls: 5, ok: 4 }) }))).toEqual(["server", "groq", "openrouter"]); // 80% is still reliable
   });
 
   test("a faster paid provider does not beat a free one", () => {
-    expect(rankOrder("speak", by({ server: st({ calls: 4, ok: 4, p50Ms: 1600 }), openrouter: st({ calls: 4, ok: 4, p50Ms: 200 }) }))).toEqual(["server", "openrouter"]);
+    expect(rankOrder("speak", by({ server: st({ calls: 4, ok: 4, p50Ms: 1600 }), openrouter: st({ calls: 4, ok: 4, p50Ms: 200 }) }))).toEqual(["server", "groq", "openrouter"]);
+  });
+
+  test("Settings tries are left out of the record", () => {
+    expect(statsOf([row({ try: true }), row({ try: true, ok: false, cls: "auth" }), row({})], "groq", "listen", NOW)).toMatchObject({ calls: 1, ok: 1 });
   });
 
   test("keys: latency decides within a tier in 500 ms buckets; unknown latency ties; then the default place", () => {

@@ -1,5 +1,5 @@
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
-import { retryAfterSeconds } from "../speech/speech.http.ts";
+import { authHeader, retryAfterSeconds, sendsKey } from "../speech/speech.http.ts";
 import { FALLBACK_VOICES } from "./voice.config.ts";
 import type { VoiceInfo } from "./voice.types.ts";
 
@@ -11,7 +11,10 @@ export interface TtsConfig {
   model: string;
   voice: string;
   lang: string;
+  /** "" or NO_KEY = no Authorization header. */
   token: string;
+  /** Asked as `response_format`; absent = mp3. */
+  format?: "mp3" | "wav";
 }
 export interface TtsOptions {
   fetch?: typeof fetch;
@@ -44,7 +47,7 @@ export async function call(url: string, init: RequestInit, token: string, o: Tts
   assertUrlUsable(url, "voice.baseUrl");
   const f = o.fetch ?? fetch;
   try {
-    const res = await f(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? TTS_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]) });
+    const res = await f(url, { ...init, headers: { ...init.headers, ...authHeader(token) }, redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? TTS_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]) });
     if (res.status === 401 || res.status === 403) throw new TtsError("auth", `refused the token (${res.status})`);
     if (res.status === 429) throw new TtsError("rate", "is at its limit (429)", retryAfterSeconds(res.headers.get("retry-after"), Date.now()));
     if (res.status === 402) throw new TtsError("billing", "needs credit (402)");
@@ -54,13 +57,18 @@ export async function call(url: string, init: RequestInit, token: string, o: Tts
     if (err instanceof TtsError) throw err;
     const name = (err as Error).name;
     if (name === "TimeoutError" || name === "AbortError") throw new TtsError("timeout", "did not answer in time");
-    throw new TtsError("network", `request failed: ${(err as Error).message.replaceAll(token, "***")}`.slice(0, 200));
+    const message = (err as Error).message;
+    throw new TtsError("network", `request failed: ${sendsKey(token) ? message.replaceAll(token, "***") : message}`.slice(0, 200));
   }
 }
 
-/** The mp3 for `input`. Throws `TtsError`. */
+/** The content type of spoken audio from its first bytes: RIFF is wav, anything else is taken as mp3. */
+export const audioType = (bytes: Uint8Array): "audio/wav" | "audio/mpeg" =>
+  bytes.length >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 ? "audio/wav" : "audio/mpeg";
+
+/** The audio for `input` (mp3 unless `cfg.format` asks for wav). Throws `TtsError`. */
 export async function synthesize(cfg: TtsConfig, input: string, o: TtsOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const body = JSON.stringify({ model: cfg.model, voice: cfg.voice, input: input.slice(0, TTS_INPUT_MAX), response_format: "mp3", lang: cfg.lang });
+  const body = JSON.stringify({ model: cfg.model, voice: cfg.voice, input: input.slice(0, TTS_INPUT_MAX), response_format: cfg.format ?? "mp3", lang: cfg.lang });
   const res = await call(`${cfg.baseUrl}/audio/speech`, { method: "POST", headers: { "content-type": "application/json" }, body }, cfg.token, o);
   if (!res.ok) throw new TtsError(INPUT_STATUSES.has(res.status) ? "input" : "server", `answered ${res.status}`);
   let audio: Uint8Array<ArrayBuffer>;

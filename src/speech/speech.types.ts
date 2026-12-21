@@ -38,6 +38,75 @@ export interface UsageRow {
   fallback?: boolean;
   /** How long the call took, in milliseconds (older rows have none). */
   ms?: number;
+  /** The model used (older rows have none). */
+  model?: string;
+  /** A Settings "Try it" call: counted in the month's spend, never in health or ranking. */
+  try?: true;
+}
+
+/** How a model is priced: per hour of audio, per 1M characters, or per 1M audio tokens. */
+export type PriceUnit = "audio-hour" | "mchar" | "mtoken-audio";
+export interface ModelPrice {
+  usd: number;
+  unit: PriceUnit;
+  /** Least seconds billed per request. */
+  minSeconds?: number;
+  freeTier?: true;
+}
+export interface SpeechVoice {
+  id: string;
+  label: string;
+  gender: "female" | "male" | null;
+  /** Lower-case primary language tag, null = unknown. */
+  lang: string | null;
+}
+export interface SpeechModel {
+  id: string;
+  provider: SpeechProviderId;
+  role: SpeechRole;
+  name: string;
+  /** Lower-case primary tags; null = many or unknown. */
+  languages: string[] | null;
+  voices: SpeechVoice[];
+  price: ModelPrice | null;
+  source: "live" | "builtin";
+  format?: "mp3" | "wav";
+  /** Most characters one speaking call takes. */
+  maxChars?: number;
+}
+export interface ProviderList {
+  id: SpeechProviderId;
+  state: "ok" | "stale" | "needs-key" | "failed" | "no-address";
+  fetchedAt: string | null;
+  why?: string;
+}
+export interface SpeechPickRef {
+  id: SpeechProviderId;
+  model: string;
+  voice?: string;
+}
+export interface ModelsAnswer {
+  role: SpeechRole;
+  lang: string;
+  models: SpeechModel[];
+  providers: ProviderList[];
+  recommended: SpeechPickRef | null;
+  using: SpeechPickRef | null;
+  then: SpeechProviderId[];
+}
+/** The owner's choice for one role: a first provider (null = Automatic), and a model and voice per provider (absent = automatic). */
+export interface SpeechChoice {
+  primary: SpeechProviderId | null;
+  models: Partial<Record<SpeechProviderId, string>>;
+  voices: Partial<Record<SpeechProviderId, string>>;
+}
+export interface TryHeard {
+  text: string;
+  id: SpeechProviderId;
+  model: string;
+  ms: number;
+  seconds: number | null;
+  usd: number | null;
 }
 
 export type ProviderStatus = "ready" | "needs-key" | "limit" | "refused" | "down";
@@ -73,6 +142,8 @@ export interface LastUse {
   at: string;
   fallback: boolean;
   ms: number | null;
+  /** The model of that call; null for rows from before models were recorded. Optional until the dashboard's fixtures carry it. */
+  model?: string | null;
 }
 export interface SpeechView {
   providers: ProviderView[];
@@ -85,6 +156,12 @@ export interface SpeechView {
   last: Record<SpeechRole, LastUse | null>;
   /** Cost of this calendar month, all providers. */
   monthUsd: number;
+  // The three below are always set by speechView; optional only so older dashboard fixtures still type-check.
+  choice?: Record<SpeechRole, SpeechChoice>;
+  /** The Custom provider: its address (voice.baseUrl), why it can't be used, and whether it needs no key (speech.customOpen). */
+  custom?: { baseUrl: string; addressProblem: string | null; open: boolean };
+  /** This calendar month per role, tries included. */
+  monthByRole?: { listen: { usd: number; seconds: number }; speak: { usd: number; chars: number } };
 }
 
 export interface SpeechUsage {

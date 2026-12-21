@@ -4,7 +4,7 @@ import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { findSetting } from "../src/control/config.settings.ts";
 import { HOST_ONLY_SECRETS } from "../src/secrets/secrets.names.ts";
 import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../src/speech/speech.catalog.ts";
-import { SPEECH_DEFAULTS, savedOrder, speechAuto, speechSettings } from "../src/speech/speech.config.ts";
+import { choiceOf, SPEECH_DEFAULTS, savedOrder, speechAuto, speechSettings } from "../src/speech/speech.config.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -29,6 +29,26 @@ describe("speechSettings", () => {
   test("auto=false uses the saved lists; drops ids that can't do the role and duplicates", () => {
     expect(speechSettings(cfg({ auto: false, listen: ["openrouter", "server", "groq", "openrouter"], speak: ["openrouter", "groq"] }))).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"], auto: false });
   });
+  test("first choice goes first; Custom listens only with a chosen model; Groq speaks only when chosen and in en/ar", () => {
+    expect(speechSettings(cfg({ primary: { listen: "openrouter" } }), none, "id").listen).toEqual(["openrouter", "groq"]);
+    expect(speechSettings(cfg({ primary: { listen: "server" } }), none, "id").listen).toEqual(["groq", "openrouter"]);
+    expect(speechSettings(cfg({ primary: { listen: "server" }, models: { listen: { server: "whisper-small" } } }), none, "id").listen).toEqual(["server", "groq", "openrouter"]);
+    expect(speechSettings(cfg({ auto: false, listen: ["openrouter"], primary: { listen: "groq" } }), none, "id").listen).toEqual(["groq", "openrouter"]);
+    expect(speechSettings(cfg(undefined), none, "en").speak).toEqual(["server", "openrouter"]);
+    expect(speechSettings(cfg({ primary: { speak: "groq" } }), none, "id").speak).toEqual(["server", "openrouter"]);
+    expect(speechSettings(cfg({ primary: { speak: "groq" } }), none, "en").speak).toEqual(["groq", "server", "openrouter"]);
+    expect(speechSettings(cfg({ models: { speak: { groq: "canopylabs/orpheus-v1-english" } } }), none, "en").speak).toEqual(["server", "groq", "openrouter"]);
+  });
+  test("choiceOf: \"auto\", unknown ids and broken shapes read as automatic", () => {
+    expect(choiceOf(cfg({ primary: { listen: "nope", speak: 7 }, models: { listen: { groq: "auto", openrouter: "x".repeat(200) } }, voices: "F1" }), "listen")).toEqual({ primary: null, models: {}, voices: {} });
+    expect(choiceOf(cfg({ voices: { openrouter: "id-ID-Grant" } }), "speak")).toEqual({ primary: null, models: {}, voices: { openrouter: "id-ID-Grant", server: "F1" } });
+  });
+  test("new settings rows: owner-only, absent = automatic", () => {
+    expect(findSetting("speech.primary.listen")).toMatchObject({ type: "text", nullable: true, default: null, ownerOnly: expect.any(String) });
+    for (const key of ["speech.models.listen.server", "speech.models.speak.groq", "speech.voices.openrouter"]) expect(findSetting(key)).toMatchObject({ type: "text", default: "auto", ownerOnly: expect.any(String) });
+    expect(findSetting("speech.customOpen")).toMatchObject({ type: "bool", default: false });
+    expect(findSetting("speech.models.listen.groq")!.get(cfg({ models: { listen: { groq: "whisper-large-v3" } } }))).toBe("whisper-large-v3");
+  });
   test("settings rows are owner-only (the owner's page may change them)", () => {
     for (const key of ["speech.listen", "speech.speak"]) expect(findSetting(key)).toMatchObject({ type: "list", ownerOnly: expect.any(String) });
     expect(findSetting("speech.auto")).toMatchObject({ type: "bool", default: true, applies: "now", ownerOnly: expect.any(String) });
@@ -38,6 +58,14 @@ describe("speechSettings", () => {
 // Regression guard: withDefaults once dropped the nested `voice` field; `speech` must survive a load and other writes.
 describe("persist", () => {
   const set = (key: string, value: string) => runConfig(["set", key, value], { out: () => {}, env: {} });
+  test("the nested choice keys save through dotted paths and read back", async () => {
+    expect(await set("speech.primary.listen", "openrouter")).toBe(0);
+    expect(await set("speech.models.listen.groq", "whisper-large-v3")).toBe(0);
+    expect(await set("speech.voices.openrouter", "id-ID-Grant")).toBe(0);
+    const c = await loadConfig();
+    expect(choiceOf(c, "listen")).toEqual({ primary: "openrouter", models: { groq: "whisper-large-v3" }, voices: {} });
+    expect(choiceOf(c, "speak").voices.openrouter).toBe("id-ID-Grant");
+  });
   test("speech.listen and speech.speak save and read back, and survive another write", async () => {
     expect(await set("speech.listen", "openrouter,groq")).toBe(0);
     expect(await set("speech.speak", "openrouter")).toBe(0);

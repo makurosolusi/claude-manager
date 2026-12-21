@@ -34,7 +34,7 @@ const median = (xs: number[]): number | null => {
 /** The record of `id` in `role` (null = both roles) over the STATS_DAYS days before `now`. */
 export function statsOf(rows: readonly UsageRow[], id: SpeechProviderId, role: SpeechRole | null, now: number): RoleStats {
   const cut = now - STATS_DAYS * DAY_MS;
-  const mine = rows.filter((r) => r.id === id && (role === null || r.role === role) && Date.parse(r.at) >= cut);
+  const mine = rows.filter((r) => r.id === id && !r.try && (role === null || r.role === role) && Date.parse(r.at) >= cut);
   const ok = mine.filter((r) => r.ok);
   const fail = mine.findLast((r) => !r.ok);
   return {

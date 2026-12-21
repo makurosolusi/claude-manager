@@ -1,7 +1,8 @@
 import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, type SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
-import type { Heard, HeardFail, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
+import { priceUsd } from "./speech.pick.ts";
+import type { Heard, HeardFail, ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Listening: audio to text with automatic fallback down speech.listen. Audio stays in memory; logs and usage rows keep
 // provider, seconds, ms and the character count, never the transcript or a key.
@@ -30,6 +31,8 @@ export interface ListenDeps {
   usage?: (row: UsageRow) => void | Promise<void>;
   /** The notice of the first provider changed: a text to show, or null to withdraw the shown one. */
   onNotice?: (text: string | null) => void;
+  /** The provider's model and price (speech.pick.ts `pickFor`); null skips the provider. Absent = the catalog's (OpenRouter: from its list). */
+  model?: (id: SpeechProviderId, key: string) => Promise<{ model: string; price: ModelPrice | null } | null>;
 }
 
 const FILE_NAMES: Readonly<Record<string, string>> = {
@@ -106,9 +109,18 @@ async function openrouterModel(base: string, key: string, d: ListenDeps, now: nu
   }
 }
 
-async function ask(id: SpeechProviderId, key: string, audio: Uint8Array, mime: string, file: string, d: ListenDeps, now: number): Promise<Answer> {
-  const base = (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
-  const model = id === "openrouter" ? await openrouterModel(base, key, d, now) : SPEECH_PROVIDERS[id].listenModel!;
+const baseOf = (id: SpeechProviderId, d: ListenDeps) => (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
+
+/** The model `id` listens with; null = skip it (no model known). */
+async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: number): Promise<{ model: string; price: ModelPrice | null } | null> {
+  if (d.model) return d.model(id, key);
+  if (id === "openrouter") return { model: await openrouterModel(baseOf(id, d), key, d, now), price: null };
+  const model = SPEECH_PROVIDERS[id].listenModel;
+  return model ? { model, price: null } : null;
+}
+
+async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint8Array, mime: string, file: string, d: ListenDeps): Promise<Answer> {
+  const base = baseOf(id, d);
   const form = new FormData();
   form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), file);
   form.append("model", model);
@@ -156,12 +168,20 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   for (const id of d.health.plan(order, print)) {
     if (tries-- <= 0) break;
     const started = now();
+    let model: string | undefined;
     try {
-      const a = await ask(id, keys.get(id)!, audio, mime, file, d, started);
+      const pick = await modelOf(id, keys.get(id)!, d, started);
+      if (!pick) {
+        d.log?.(`speech: listen ${id} has no model; skipped`);
+        continue;
+      }
+      model = pick.model;
+      const a = await ask(id, keys.get(id)!, pick.model, audio, mime, file, d);
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
-      await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd: a.cost ?? listenPrice(id, seconds), ...(id !== first ? { fallback: true } : {}), ms });
+      const usd = a.cost ?? (pick.price ? priceUsd(pick.price, { seconds }) : listenPrice(id, seconds));
+      await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
       if (isSilence(a.text)) return { why: SAY.silence, notice: shown };
@@ -170,7 +190,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

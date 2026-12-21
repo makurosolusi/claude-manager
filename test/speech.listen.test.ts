@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { NO_KEY } from "../src/speech/speech.catalog.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { audioFileName, isSilence, SAY, transcribe, type ListenDeps } from "../src/speech/speech.listen.ts";
 import type { Heard, HeardFail, SpeechProviderId, UsageRow } from "../src/speech/speech.types.ts";
@@ -58,7 +59,7 @@ describe("transcribe", () => {
     expect(r).toMatchObject({ text: SPOKEN, via: "groq", seconds: 3.5, notice: null });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ who: "groq", auth: `Bearer ${KEYS.groq}`, fileName: "voice.ogg", fields: { model: "whisper-large-v3-turbo", language: "id", response_format: "verbose_json", temperature: "0" } });
-    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "groq", ok: true, seconds: 3.5, usd: (10 / 3600) * 0.04, ms: 0 }]); // the test clock stands still
+    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "groq", ok: true, seconds: 3.5, usd: (10 / 3600) * 0.04, ms: 0, model: "whisper-large-v3-turbo" }]); // the test clock stands still
   });
 
   test("429 with retry-after moves to OpenRouter, shows one notice, and skips Groq until it recovers", async () => {
@@ -141,6 +142,23 @@ describe("transcribe", () => {
     const all = JSON.stringify([logs, rows]);
     expect(logs.length).toBeGreaterThan(0);
     for (const secret of [SPOKEN, KEYS.groq, KEYS.openrouter]) expect(all).not.toContain(secret);
+  });
+
+  test("model(): its model is sent and priced when the provider reports no cost; null skips the provider", async () => {
+    const model: ListenDeps["model"] = async (id) => (id === "groq" ? null : { model: "openai/whisper-1", price: { usd: 0.36, unit: "audio-hour" } });
+    reply.or = { status: 200, body: { text: SPOKEN, duration: 10 } };
+    const r = heard(await transcribe(AUDIO, "audio/ogg", {}, deps({ model })));
+    expect(r.via).toBe("openrouter");
+    expect(seen.map((s) => [s.who, s.fields.model])).toEqual([["or", "openai/whisper-1"]]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: "openrouter", model: "openai/whisper-1", seconds: 10 });
+    expect(rows[0]!.usd).toBeCloseTo(0.001);
+    expect(logs).toContain("speech: listen groq has no model; skipped");
+  });
+
+  test("a NO_KEY key (Custom with no key needed) sends no Authorization header", async () => {
+    await transcribe(AUDIO, "audio/ogg", {}, deps({ order: ["groq"], key: () => NO_KEY }));
+    expect(seen.map((s) => s.auth)).toEqual([null]);
   });
 
   test("a non-local address is refused under test, so no real provider is called", async () => {
