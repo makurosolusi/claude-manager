@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { ReloadNotice, RELOAD_TEXT } from "../src/web/components/whatsnew.toast.tsx";
+
+// test-only fakes: a server whose build the test sets, a clock, and a sessionStorage map.
+function fake(over: Partial<BuildEnv> = {}) {
+  const box = { build: "3.28.1+a", now: 1_000_000, hidden: false, editing: false, reloads: 0, fail: false };
+  const mem = new Map<string, string>();
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  const env: BuildEnv = {
+    fetchBuild: async () => { if (box.fail) throw new Error("connection refused"); return box.build; },
+    hidden: () => box.hidden,
+    editing: () => box.editing,
+    now: () => box.now,
+    storage,
+    hash: () => "#/settings/voice",
+    scrollY: () => 420,
+    reload: () => { box.reloads++; },
+    ...over,
+  };
+  return { box, mem, env, watch: new BuildWatch(env) };
+}
+
+describe("BuildWatch", () => {
+  test("the first answer is the tab's own build; the same build again does nothing", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    await watch.check();
+    expect(watch.state).toEqual({ loaded: "3.28.1+a", next: null, banner: false });
+    expect(box.reloads).toBe(0);
+  });
+
+  test("a new build reloads a hidden tab at once and keeps the route and scroll", async () => {
+    const { box, mem, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    box.hidden = true;
+    await watch.check();
+    expect(box.reloads).toBe(1);
+    expect(mem.get(RELOADED_KEY)).toBe("3.28.1+b");
+    expect(JSON.parse(mem.get(SCROLL_KEY)!)).toEqual({ hash: "#/settings/voice", y: 420 });
+  });
+
+  test("a visible tab in use shows the banner and reloads only once idle for IDLE_MS", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    await watch.check();
+    expect(watch.state.banner).toBe(true);
+    expect(box.reloads).toBe(0);
+    box.now += IDLE_MS - 1;
+    expect(watch.trySafe()).toBe(false);
+    box.now += 1;
+    expect(watch.trySafe()).toBe(true);
+    expect(box.reloads).toBe(1);
+  });
+
+  test("a focused text field holds the reload however long it stays idle; hiding the tab releases it", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    box.editing = true;
+    box.now += IDLE_MS * 10;
+    await watch.check();
+    expect(box.reloads).toBe(0);
+    box.hidden = true;
+    expect(watch.trySafe()).toBe(true);
+  });
+
+  test("activity restarts the idle wait", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    await watch.check();
+    box.now += IDLE_MS - 5;
+    watch.activity();
+    box.now += IDLE_MS - 5;
+    expect(watch.trySafe()).toBe(false);
+  });
+
+  test("never loops: a build this tab already reloaded for only shows the banner", async () => {
+    const { box, mem, watch } = fake();
+    mem.set(RELOADED_KEY, "3.28.1+b");
+    await watch.check();
+    box.build = "3.28.1+b";
+    box.hidden = true;
+    await watch.check();
+    expect(box.reloads).toBe(0);
+    expect(watch.state.banner).toBe(true);
+    watch.reloadNow(); // the owner's own Reload still works
+    expect(box.reloads).toBe(1);
+  });
+
+  test("a failed read (dashboard restarting) keeps the state and does not reload", async () => {
+    const { box, watch } = fake();
+    box.fail = true;
+    await watch.check();
+    expect(watch.state.loaded).toBeNull();
+    box.fail = false;
+    await watch.check();
+    expect(watch.state.loaded).toBe("3.28.1+a");
+  });
+
+  test("dismiss hides the banner but the reload still comes at the safe moment", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    await watch.check();
+    watch.dismiss();
+    expect(watch.state.banner).toBe(false);
+    box.now += IDLE_MS;
+    expect(watch.trySafe()).toBe(true);
+  });
+});
+
+describe("takeScroll", () => {
+  test("returns the saved position once, only for the same hash route", () => {
+    const { env, mem } = fake();
+    mem.set(SCROLL_KEY, JSON.stringify({ hash: "#/a", y: 300 }));
+    expect(takeScroll(env.storage, "#/a")).toBe(300);
+    expect(takeScroll(env.storage, "#/a")).toBeNull();
+    mem.set(SCROLL_KEY, JSON.stringify({ hash: "#/a", y: 300 }));
+    expect(takeScroll(env.storage, "#/b")).toBeNull();
+    mem.set(SCROLL_KEY, "{broken");
+    expect(takeScroll(env.storage, "#/a")).toBeNull();
+  });
+});
+
+test("ReloadNotice shows the text and one Reload button", () => {
+  const html = renderToStaticMarkup(ReloadNotice({ onReload: () => {}, onClose: () => {} }));
+  expect(html).toContain(RELOAD_TEXT);
+  expect(html.match(/>Reload</g)?.length).toBe(1);
+});

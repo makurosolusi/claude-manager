@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { Toast } from "@/components/toaster.tsx";
+import { useBuildWatch } from "@/lib/build.watch.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { markToast, toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
@@ -40,5 +41,24 @@ export function WhatsnewToast({ dataVersion }: { dataVersion?: number }) {
     markToast(toastKey(view)).catch((e: unknown) => console.warn(`whatsnew: remembering the update toast failed: ${(e as Error).message}`));
   }, [due, view]);
   const close = useCallback(() => setShown(null), []);
-  return shown ? <UpdateToast view={shown} onClose={close} /> : null;
+  return (
+    <>
+      {shown && <UpdateToast view={shown} onClose={close} />}
+      <ReloadBanner />
+    </>
+  );
+}
+
+/** The banner text while a newer build waits for its safe moment. */
+export const RELOAD_TEXT = "A new version is ready";
+
+/** The banner itself, without data hooks (tests render it): one Reload button; X hides it, the reload still comes later. */
+export function ReloadNotice({ onReload, onClose }: { onReload: () => void; onClose: () => void }) {
+  return <Toast tone="info" autoDismissMs={0} action={{ label: "Reload", onClick: onReload }} onClose={onClose}><span className="font-medium">{RELOAD_TEXT}</span></Toast>;
+}
+
+/** Follows the server's build (lib/build.watch.ts) and shows the Reload banner when this tab runs an older one. */
+function ReloadBanner() {
+  const { state, reload, dismiss } = useBuildWatch();
+  return state.banner ? <ReloadNotice onReload={reload} onClose={dismiss} /> : null;
 }
