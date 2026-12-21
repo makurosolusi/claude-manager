@@ -49,19 +49,23 @@ export const fits = (m: SpeechModel, role: SpeechRole, lang: string): boolean =>
 
 /** Price for sorting: per hour or per 1M characters as is; a token price or no price sorts last. */
 const sortPrice = (m: SpeechModel): number => (m.price && m.price.unit !== "mtoken-audio" ? m.price.usd : Infinity);
+/** A provider with a free tier (Groq: free up to a daily limit) costs nothing until the limit is hit. */
+const freeTier = (id: SpeechProviderId): boolean => SPEECH_PROVIDERS[id].free === true;
 const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
   const i = SPEECH_DEFAULTS[role].indexOf(id);
   return i < 0 ? SPEECH_DEFAULTS[role].length : i;
 };
 
 /**
- * The recommended model (and voice) of `role` in `lang` among the `ready` providers: Custom first (own server), then the
+ * The recommended model (and voice) of `role` in `lang` among the `ready` providers: Custom first (own server), then a
+ * provider's free tier (as the automatic order of speech.rank.ts ranks it, so the badge sits on what runs), then the
  * cheapest, then the preferred id, then the default provider order. `:free` variants are never recommended.
  */
 export function recommend(models: readonly SpeechModel[], role: SpeechRole, lang: string, ready: readonly SpeechProviderId[]): SpeechPickRef | null {
   const ok = models.filter((m) => ready.includes(m.provider) && !isFree(m.id) && fits(m, role, lang));
   ok.sort((a, b) =>
     Number(b.provider === "server") - Number(a.provider === "server") ||
+    Number(freeTier(b.provider)) - Number(freeTier(a.provider)) ||
     sortPrice(a) - sortPrice(b) ||
     Number(lastPart(b.id) === PREFERRED[role]) - Number(lastPart(a.id) === PREFERRED[role]) ||
     defaultPlace(a.provider, role) - defaultPlace(b.provider, role));
