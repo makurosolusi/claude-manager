@@ -88,6 +88,12 @@ function withSmart(c: Config, key: string, value: unknown): Config {
   return next;
 }
 
+/**
+ * Plain keys whose change can loosen protection: applyConfig's owner check (policy.owner.ts assertOwnerLoosens) asks for a terminal
+ * "yes" unless the caller is the plain dashboard page. The dashboard over an ssh tunnel is not, so it must not offer them.
+ */
+export const LOOSENING_KEYS: ReadonlySet<string> = new Set(["marketAgentPublish"]);
+
 /** Sets (or, without `raw`, resets) one setting with the page's side effects. */
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean; /** If-Match of the dashboard: a plain key is written only while config.json still hashes to it. */ expectedEtag?: string }): Promise<ConfigChange> {
   const s = settingOf(key);

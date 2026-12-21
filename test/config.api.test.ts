@@ -249,6 +249,18 @@ test("through the ssh tunnel a plain key is changeable and audited as the tunnel
   expect(saved()).not.toHaveProperty("notifyCommand");
 });
 
+test("a key that can loosen protection is locked over the tunnel (403 local-only), but changeable on this computer", async () => {
+  expect(row(await tunnelGet(), "marketAgentPublish")).toMatchObject({ lock: "this-computer" });
+  expect(row(await tunnelGet(), "managerApprovals")).not.toHaveProperty("lock");
+  expect(row(await get(), "marketAgentPublish")).not.toHaveProperty("lock");
+  const res = await tunnelPut({ key: "marketAgentPublish", value: false });
+  const body = (await res.json()) as { error: string; code: string };
+  expect([res.status, body.code]).toEqual([403, "local-only"]);
+  expect(body.error).toContain("loosen protection");
+  expect(existsSync(configPath())).toBe(false);
+  expect((await put({ key: "marketAgentPublish", value: false })).status).toBe(200);
+});
+
 test("a tunnelled request with a proxy header, and an agent, are still refused", async () => {
   const etag = (await get()).etag;
   const headers = { origin: `http://${tunnelHost}`, host: tunnelHost, "x-forwarded-for": "203.0.113.9", "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag };
