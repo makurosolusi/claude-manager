@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { readRole, roleFile } from "../src/nodes/nodes.role.ts";
 import { Subscribers } from "../src/host/host.dispatch.ts";
 import type { hostSubscribe } from "../src/host/host.client.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
@@ -26,7 +29,6 @@ function rig(over: Partial<StartVoiceFor> = {}) {
     withdraw: (c) => void r.withdrawn.push(c),
     toBrowser: (c) => void r.clips.push(c),
     log: (l) => void r.logs.push(l),
-    isNode: () => false,
     start: (d) => ((r.deps = d), fakeHost),
     ...over,
   });
@@ -42,17 +44,24 @@ describe("startVoiceFor", () => {
     expect(typeof r.deps?.model).toBe("string");
   });
 
-  test("a node machine runs no voice", () => {
-    const { r, host } = rig({ isNode: () => true });
-    expect(host).toBeUndefined();
-    expect(r.deps).toBeNull();
+  test("a node machine runs the voice too (the owner sits at whichever machine he uses)", () => {
+    mkdirSync(dirname(roleFile()), { recursive: true });
+    writeFileSync(roleFile(), JSON.stringify({ role: "node", nodeName: "office", principals: [] }));
+    expect(readRole()?.role).toBe("node");
+    const { r, host } = rig();
+    expect(host).toBe(fakeHost);
+    expect(r.deps).not.toBeNull();
   });
 
-  test("a failing start is logged and the host goes on without voice", () => {
+  test("a failing start is logged and the verbs still answer, saying why", async () => {
     const { r, host } = rig({ start: () => { throw new Error("boom"); } });
-    expect(host).toBeUndefined();
     expect(r.logs.join("\n")).toContain("voice: not started");
     expect(r.logs.join("\n")).toContain("boom");
+    const s = await host.handlers["voice.status"]();
+    expect(s.running).toBe(false);
+    expect(s.reason).toContain("boom");
+    expect((await host.handlers["voice.test"]({})).ok).toBe(false);
+    expect((await host.handlers["voice.preview"]({ voice: "F1" })).ok).toBe(false);
   });
 
   test("the token comes from the injected reader and is not logged", async () => {

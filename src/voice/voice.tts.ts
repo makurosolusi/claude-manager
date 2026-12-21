@@ -80,3 +80,21 @@ export async function listVoices(cfg: TtsConfig, o: TtsOptions = {}): Promise<st
   const names = (list ?? []).map((v) => (typeof v === "string" ? v : v && typeof v === "object" ? ((v as { id?: unknown; name?: unknown }).id ?? (v as { name?: unknown }).name) : null)).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64);
   return names.length > 0 ? names.slice(0, VOICES_LIMIT) : [...FALLBACK_VOICES];
 }
+
+/** Model ids of GET {baseUrl}/models (OpenAI-style `{ data: [{ id }] }`); empty when the server has no such list, so the caller keeps its default. */
+export async function listModels(cfg: Pick<TtsConfig, "baseUrl" | "token">, o: TtsOptions = {}): Promise<string[]> {
+  let res: Response;
+  try {
+    res = await call(`${cfg.baseUrl}/models`, { method: "GET" }, cfg.token, o);
+  } catch {
+    return []; // detection is a nicety: a server without /models, or a refused key, keeps the default model
+  }
+  if (!res.ok) return [];
+  const json: unknown = await res.json().catch(() => null);
+  const data = json && typeof json === "object" && Array.isArray((json as { data?: unknown }).data) ? (json as { data: unknown[] }).data : [];
+  return data.map((m) => (m && typeof m === "object" ? (m as { id?: unknown }).id : null)).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64).slice(0, VOICES_LIMIT);
+}
+
+const TTS_LIKE = /tts|speech|supertonic/i;
+/** The first speech-looking model the server lists, else `fallback`. */
+export const pickModel = (models: readonly string[], fallback: string): string => models.find((m) => TTS_LIKE.test(m)) ?? fallback;

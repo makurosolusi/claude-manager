@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
-import { listVoices, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
+import { listModels, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
 
 const TOKEN = "tok-secret-123";
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3]);
@@ -16,6 +16,7 @@ const server = Bun.serve({
     if (mode === "500") return new Response("boom", { status: 500 });
     if (mode === "slow") await Bun.sleep(500);
     if (mode === "empty") return new Response(new Uint8Array());
+    if (path.endsWith("/models")) return mode === "voices-404" ? Response.json({ nope: true }) : Response.json({ data: [{ id: "whisper-1" }, { id: "supertonic-3" }, { id: "gpt-4o" }, { x: 1 }] });
     if (path.endsWith("/audio/voices")) {
       if (mode === "voices-404") return new Response("", { status: 404 });
       return Response.json(mode === "voices-objs" ? { voices: [{ id: "A" }, { name: "B" }, 7] } : ["X", "Y"]);
@@ -85,5 +86,24 @@ describe("listVoices", () => {
   test("a refused token still throws", async () => {
     mode = "401";
     expect(await code(listVoices(cfg()))).toBe("auth");
+  });
+});
+
+describe("listModels and pickModel", () => {
+  test("reads an OpenAI-style model list and picks the speech-looking one", async () => {
+    mode = "ok";
+    const ids = await listModels(cfg());
+    expect(ids).toEqual(["whisper-1", "supertonic-3", "gpt-4o"]);
+    expect(seen.at(-1)).toMatchObject({ path: "/v1/models", auth: `Bearer ${TOKEN}` });
+    expect(pickModel(ids, "fallback")).toBe("supertonic-3");
+    expect(pickModel(["tts-1-hd"], "fallback")).toBe("tts-1-hd");
+    expect(pickModel(["gpt-4o", "whisper-1"], "fallback")).toBe("fallback");
+  });
+  test("any failure is an empty list, so the default model stays (never throws, even on a refused key)", async () => {
+    for (const m of ["500", "401", "voices-404"] as const) {
+      mode = m;
+      expect(await listModels(cfg())).toEqual([]);
+    }
+    expect(await listModels({ ...cfg(), baseUrl: "http://127.0.0.1:1/v1" })).toEqual([]);
   });
 });

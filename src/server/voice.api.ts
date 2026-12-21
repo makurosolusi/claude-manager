@@ -18,13 +18,15 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   PUT  /api/voice/key        { token } -> { saved }                    (the speech server key into the secret vault; never echoed)
 //   DELETE /api/voice/key      -> { removed }
 //   PUT  /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
-//   POST /api/voice/test       { where? } -> { ok, ms, error?, kind? }              (speaks one fixed sentence)
+//   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
+//   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
 //   GET  /api/voice/clip/:id   -> audio/mpeg | 404                       (a spoken update the host announced; no-store)
 
 export const VOICE_PATH = "/api/voice";
 const SETTINGS_PATH = "/api/voice/settings";
 const TEST_PATH = "/api/voice/test";
+const PREVIEW_PATH = "/api/voice/preview";
 const SEEN_PATH = "/api/voice/seen";
 const KEY_PATH = "/api/voice/key";
 /** One synthesized sentence plus playback; longer than the usual host call. */
@@ -44,8 +46,9 @@ export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved:
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST seen" | "PUT key" | "DELETE key";
-const ROUTES: Record<string, Route[]> = { [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "PUT key" | "DELETE key";
+const ROUTES: Record<string, Route[]> = { [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
 /** The speech server key in the secret vault (name `tts-token`); the engine re-reads it on every speak, so a change needs no restart. */
@@ -88,9 +91,20 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
 
   async function test(body: Record<string, unknown>): Promise<Response> {
     const where = body.where;
-    if (where !== undefined && where !== "computer" && where !== "browser" && where !== "telegram") return fail(STATUS.badRequest, "where: expected computer, browser or telegram");
+    if (where !== undefined && where !== "computer" && where !== "browser" && where !== "telegram" && where !== "here") return fail(STATUS.badRequest, "where: expected computer, browser, telegram or here");
     try {
       return Response.json(await verb("voice.test", where ? { where } : {}, { timeoutMs: VOICE_TEST_TIMEOUT_MS }));
+    } catch (err) {
+      if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
+      throw err;
+    }
+  }
+
+  async function preview(body: Record<string, unknown>): Promise<Response> {
+    const voice = typeof body.voice === "string" ? body.voice.trim() : "";
+    if (!voice || voice.length > VOICE_NAME_MAX) return fail(STATUS.badRequest, "voice: send the voice name to preview");
+    try {
+      return Response.json(await verb("voice.preview", { voice }, { timeoutMs: VOICE_TEST_TIMEOUT_MS }));
     } catch (err) {
       if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
       throw err;
@@ -157,6 +171,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (route === "DELETE key") return Response.json({ removed: await vault.remove() });
         if (route === "PUT settings") return await settings(db, body);
         if (route === "POST test") return await test(body);
+        if (route === "POST preview") return await preview(body);
         return await seen(body);
       } catch (err) {
         return hostFailure(err, `${req.method} ${trim(pathname)}`);

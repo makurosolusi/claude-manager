@@ -7,9 +7,8 @@ import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 export const VOICE_API = "/api/voice";
 const ANY = "*";
 const FORBIDDEN = 403;
-export const VOICE_NEEDS_KEY_TEXT = "Add the speech server key to turn on manager voice.";
+/** Only for a host too old to know the voice verbs; a host whose voice could not start says why instead. */
 export const VOICE_WAITING_TEXT = "Manager voice starts after the next update";
-export const VOICE_DOWN_TEXT = "The background service isn't running, so the voice is paused";
 const KIND_WORDS: Record<string, string> = {
   auth: "The speech server refused the key",
   network: "Can't reach the speech server",
@@ -26,6 +25,9 @@ export type VoiceWhere = "auto" | "computer" | "browser" | "telegram";
 export interface SeenBody { visible: boolean; audio: boolean; input: boolean }
 
 export interface VoiceStatus {
+  /** False when the host could not start the voice; `reason` says why. Missing from older hosts (read as running). */
+  running?: boolean;
+  reason?: string;
   enabled: boolean;
   /** A speech token is stored (never the token itself). */
   token: boolean;
@@ -36,6 +38,9 @@ export interface VoiceStatus {
   lastErrorKind?: string | null;
   spokenThisHour?: number;
   voices?: string[];
+  /** Models the server lists, and the one in use now ("auto" resolved). */
+  models?: string[];
+  model?: string;
 }
 export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; telegram: boolean; baseUrl: string; model: string; voice: string; lang: string | null; /** Plain words when the saved speech server address can't be used. */ addressProblem?: string | null }
 export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; /** A speech server key is in the secret vault (never the key itself). */ keySaved?: boolean; hostDown?: true; hostOld?: true }
@@ -77,7 +82,10 @@ export function useVoice(tick: number): { data: VoiceView | undefined; error: Er
 
 export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings[K]) =>
   sendJson<{ settings: VoiceSettings }>("PUT", `${VOICE_API}/settings`, { key, value }, ANY);
-export const testVoice = (where?: Exclude<VoiceWhere, "auto">) => sendJson<{ ok: boolean; ms?: number; error?: string; kind?: string }>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
+/** A test or preview answer; `id` is a clip for this tab to play (where "here", and every preview). */
+export interface VoiceTestResult { ok: boolean; ms?: number; error?: string; kind?: string; id?: string }
+export const testVoice = (where?: Exclude<VoiceWhere, "auto"> | "here") => sendJson<VoiceTestResult>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
+export const previewVoice = (voice: string) => sendJson<VoiceTestResult>("POST", `${VOICE_API}/preview`, { voice }, ANY);
 export const putVoiceKey = (token: string) => sendJson<{ saved: boolean }>("PUT", `${VOICE_API}/key`, { token }, ANY);
 export const removeVoiceKey = () => sendJson<{ removed: boolean }>("DELETE", `${VOICE_API}/key`, undefined, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
@@ -88,6 +96,30 @@ const PRESENT_TEXT_WORDS = "nowhere right now (no dashboard tab with sound on an
 /** Added to the "nowhere" line while Telegram voice notes are off, so the owner sees why Telegram is not used. */
 const NO_TELEGRAM_NOTE = " (Telegram voice notes are off)";
 export const WHERE_LABELS: Record<VoiceWhere, string> = { auto: "Auto", computer: "This computer", browser: "This browser", telegram: "Telegram" };
+
+/** `voice.model` value for "pick it for me". */
+export const AUTO_MODEL = "auto";
+export const PREVIEW_GAP_MS = 3000;
+
+/** F1..F5 read as "Female 1..5", M1..M5 as "Male 1..5"; other names as they are. */
+export function voiceLabel(name: string): string {
+  const m = /^([FM])(\d{1,2})$/.exec(name);
+  return m ? `${m[1] === "F" ? "Female" : "Male"} ${m[2]}` : name;
+}
+
+/** The one plain line at the top of the card: ready and where it would speak, or why it is paused. */
+export function summaryLine(view: VoiceView, hereCanPlay: boolean): { text: string; ok: boolean } {
+  const { settings: s, status } = view;
+  if (view.hostDown) return { text: "Paused: the background service isn't running.", ok: false };
+  if (!status) return { text: VOICE_WAITING_TEXT, ok: false };
+  if (status.running === false) return { text: `Paused: ${status.reason ?? "the voice could not start"}.`, ok: false };
+  if (!(view.keySaved ?? status.token)) return { text: "Paused: add the speech server key.", ok: false };
+  if (s.addressProblem) return { text: "Paused: fix the speech server address under Speech server.", ok: false };
+  if (!s.enabled) return { text: "Off: turn on Speak updates to hear your managers.", ok: false };
+  if (status.route === "text") return { text: "Ready. Right now updates stay text (you are here).", ok: true };
+  const where = status.route === "browser" ? (hereCanPlay ? "in this browser" : "in a browser tab") : ROUTE_WORDS[status.route];
+  return { text: `Ready. Right now it would speak ${where}.`, ok: true };
+}
 
 /** "3 min ago", "just now"; "never" when it has not spoken. `at` is epoch ms or an ISO date. */
 export function agoText(at: number | string | null | undefined, now: number): string {

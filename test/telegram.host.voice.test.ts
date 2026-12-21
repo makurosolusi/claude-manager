@@ -127,7 +127,7 @@ describe("the host wiring of the voice (T-696 step C)", () => {
         voice = { offerItem: (i) => void offered.push(i) };
         startVoiceFor({
           list: () => [MAIN], sleeping: () => false, claudeBin: "claude", notice: () => undefined, withdraw: () => undefined, toBrowser: () => undefined, log: () => undefined,
-          isNode: () => false, start: (d) => ((deps = d), {} as VoiceHost),
+          start: (d) => ((deps = d), {} as VoiceHost),
           telegram: () => ({ sendable: () => host.voiceSendable(), sendVoice: (a, c) => host.sendVoice(a, c), ownerActiveAt: () => host.ownerActiveAt() }),
         });
         return deps!;

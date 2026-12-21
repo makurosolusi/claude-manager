@@ -1,0 +1,1 @@
+Manager voice now works on every computer, picks the speech model and lists the voices by itself, lets you preview each voice, and says in one line whether it is ready; see [Open Settings](#/settings/notifications).

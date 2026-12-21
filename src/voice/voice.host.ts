@@ -5,19 +5,19 @@ import type { Card } from "../board/board.types.ts";
 import type { OneshotRun } from "../claude/claude.oneshot.ts";
 import { playerArgv } from "../sounds/sounds.play.ts";
 import type { OutItem } from "../telegram/telegram.types.ts";
-import { ADDRESS_PROBLEM_TEXT, FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
+import { ADDRESS_PROBLEM_TEXT, AUTO_MODEL, DEFAULT_MODEL, FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { createClips } from "./voice.clips.ts";
 import { createEventDedupe } from "./voice.dedupe.ts";
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
-import { listVoices, synthesize, TtsError, type TtsConfig } from "./voice.tts.ts";
+import { listModels, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "./voice.tts.ts";
 import type { VoiceItem, VoiceLang, VoiceRoute } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
 // audio and plays it on this Mac or hands an mp3 to Telegram. Telegram is injected; nothing here imports it.
 
-export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, authPauseMs: 30 * 60_000, failPauseMs: 15 * 60_000, testGapMs: 10_000, playKillMs: 60_000, voicesTtlMs: 10 * 60_000 };
+export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, authPauseMs: 30 * 60_000, failPauseMs: 15 * 60_000, testGapMs: 10_000, previewGapMs: 3000, playKillMs: 60_000, voicesTtlMs: 10 * 60_000 };
 const BATCH_MAX = 5;
 const QUEUE_MAX = 20;
 const FAILS_BEFORE_PAUSE = 3;
@@ -27,6 +27,10 @@ export const VOICE_NOTICE_PREFIX = "Manager voice:";
 const AUTH_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server refused the key; update it in Settings › Notifications › Manager voice`;
 const DOWN_NOTICE = `${VOICE_NOTICE_PREFIX} the speech server is not answering; updates stay text only for now`;
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
+const PREVIEW_SPEECH: Record<VoiceLang, string> = { id: "Halo, ini suara manajer kamu.", en: "Hello, this is your manager's voice." };
+/** Where a test can be sent: a named place, or `here` = make a clip and hand its id back for the asking tab to play. */
+export type VoiceTestWhere = "computer" | "browser" | "telegram" | "here";
+export interface VoiceTestResult { ok: boolean; ms: number; error?: string; kind?: string; id?: string }
 
 export interface VoiceTelegram {
   sendable(): boolean;
@@ -72,6 +76,9 @@ export interface BrowserClip {
 }
 
 export interface VoiceStatus {
+  /** The engine runs; false only from the stand-in host.voice.ts answers with when it could not start (then `reason` says why). */
+  running: boolean;
+  reason?: string;
   enabled: boolean;
   token: boolean;
   route: VoiceRoute;
@@ -84,13 +91,18 @@ export interface VoiceStatus {
   /** A dashboard tab is open, visible and able to play sound. */
   browser: boolean;
   voices: string[];
+  /** Models the server lists (empty when it has no list) and the one speaking uses now (`voice.model`, or the pick for "auto"). */
+  models: string[];
+  model: string;
 }
 export interface VoiceHost {
   offerItem(item: OutItem): void;
   onCard(managerId: string, card: Card): void;
   handlers: {
     "voice.status": () => Promise<VoiceStatus>;
-    "voice.test": (a: { where?: string }) => Promise<{ ok: boolean; ms: number; error?: string; kind?: string }>;
+    "voice.test": (a: { where?: string }) => Promise<VoiceTestResult>;
+    /** A short sample of one voice as a clip id for the asking tab; not counted toward the hourly cap, at most one per `previewGapMs`. */
+    "voice.preview": (a: { voice?: string }) => Promise<VoiceTestResult>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
   };
@@ -131,7 +143,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   /** The kind of the last speech-server failure (auth, network, timeout, ...), so Settings can word it plainly. */
   let lastKind: string | null = null;
   let lastTest = 0;
-  let voices: { at: number; list: string[] } | null = null;
+  let lastPreview = 0;
+  /** What the server offers, per address and key: a new key or address is asked again at once. */
+  let server: { of: string; at: number; voices: string[]; models: string[] } | null = null;
   let disposed = false;
 
   const tabReady = () => browserAt !== null && now() - browserAt < BROWSER_READY_MS;
@@ -145,7 +159,19 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     if (text) d.notice(text);
     else d.withdraw();
   };
-  const ttsCfg = (s: VoiceSettings, token: string, lang: VoiceLang): TtsConfig => ({ baseUrl: s.baseUrl, model: s.model, voice: s.voice, lang, token });
+  /** The server's voices and models, cached for `voicesTtlMs`; a failed list reads as the built-in voices and no models. */
+  async function offer(s: VoiceSettings, token: string): Promise<{ voices: string[]; models: string[] }> {
+    const of = hash(`${s.baseUrl}\n${token}`);
+    if (server?.of === of && now() - server.at <= T.voicesTtlMs) return server;
+    const base = { baseUrl: s.baseUrl, token };
+    const o = { fetch: d.fetch, signal: abort.signal };
+    const [v, models] = await Promise.all([listVoices({ ...base, model: "", voice: "", lang: "" }, o).catch(() => [...FALLBACK_VOICES]), listModels(base, o)]);
+    server = { of, at: now(), voices: v, models };
+    return server;
+  }
+  const modelOf = (s: VoiceSettings, models: readonly string[]) => (s.model === AUTO_MODEL ? pickModel(models, DEFAULT_MODEL) : s.model);
+  const ttsCfg = async (s: VoiceSettings, token: string, lang: VoiceLang, voice = s.voice): Promise<TtsConfig> =>
+    ({ baseUrl: s.baseUrl, model: s.model === AUTO_MODEL ? modelOf(s, (await offer(s, token)).models) : s.model, voice, lang, token });
   const langOf = (s: VoiceSettings): VoiceLang => (s.lang ? (/^(en|english|inggris)/i.test(s.lang) ? "en" : "id") : d.lang());
 
   async function tts(cfg: TtsConfig, input: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -182,18 +208,20 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     }
   }
 
-  async function deliver(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string): Promise<void> {
+  /** `here` gives the clip to `onClip` (the asking tab plays it) instead of broadcasting it. */
+  async function deliver(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string, onClip?: (id: string) => void): Promise<void> {
     if (where === "computer") return playSentences(cfg, text);
     const audio = await tts(cfg, text);
+    if (where === "browser" && onClip) return onClip(clips.put(audio));
     if (where === "browser") return d.toBrowser({ id: clips.put(audio), text, at: now() });
     await d.telegram.sendVoice(new Blob([audio], { type: "audio/mpeg" }), text);
   }
 
   /** Runs one delivery with the failure rules; true when it was spoken. */
-  async function guarded(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string): Promise<boolean> {
+  async function guarded(where: Exclude<VoiceRoute, "text">, cfg: TtsConfig, text: string, onClip?: (id: string) => void): Promise<boolean> {
     spoken.push(now()); // a failed attempt counts too, so a broken player or server is not retried without end
     try {
-      await deliver(where, cfg, text);
+      await deliver(where, cfg, text, onClip);
     } catch (err) {
       lastError = err instanceof Error ? err.message.slice(0, 200) : "voice failed";
       lastKind = err instanceof TtsError ? err.code : null;
@@ -232,7 +260,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     const lang = langOf(s);
     const sum = await spokenSummary(items, lang, { model: d.model, claudeBin: d.claudeBin, run: d.run, signal: abort.signal });
     d.log(`voice: ${where}, ${items.length} item(s), summary via ${sum.via}, $${sum.costUsd.toFixed(4)}`);
-    await guarded(where, ttsCfg(s, token, lang), sum.text);
+    const cfg = await ttsCfg(s, token, lang);
+    if (disposed) return; // the host stopped while the server was asked for its models
+    await guarded(where, cfg, sum.text);
   }
 
   function flushQueue(): Promise<void> {
@@ -273,26 +303,26 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const status = async (): Promise<VoiceStatus> => {
     const s = d.settings();
     const token = await d.token();
-    if (token && !s.addressProblem && (!voices || now() - voices.at > T.voicesTtlMs)) voices = { at: now(), list: await listVoices(ttsCfg(s, token, langOf(s)), { fetch: d.fetch }).catch(() => [...FALLBACK_VOICES]) };
+    const offered = token && !s.addressProblem ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [] };
     const presence = await probe();
-    return { enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: voices?.list ?? [...FALLBACK_VOICES] };
+    return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered.models) };
   };
 
   // Owner-only is enforced at the API (managers cannot reach this verb). Here it counts toward the hourly cap and keeps
   // quiet hours unless the owner names a place.
-  const test = async (a: { where?: string }): Promise<{ ok: boolean; ms: number; error?: string; kind?: string }> => {
+  const test = async (a: { where?: string }): Promise<VoiceTestResult> => {
     const s = d.settings();
     const t0 = now();
     if (t0 - lastTest < T.testGapMs) return { ok: false, ms: 0, error: "A test just ran. Wait a few seconds." };
     /** A refused test is recorded as the last problem, so Settings shows it. */
     const refuse = (error: string) => { lastError = error; lastKind = null; return { ok: false, ms: 0, error }; };
-    const explicit = a.where === "computer" || a.where === "browser" || a.where === "telegram";
+    const explicit = a.where === "computer" || a.where === "browser" || a.where === "telegram" || a.where === "here";
     if (s.addressProblem) return refuse(ADDRESS_PROBLEM_TEXT);
     if (perHour() >= s.maxPerHour) return refuse("The hourly voice limit is reached");
     if (d.quiet() && !explicit) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;
     const token = await d.token();
-    const want = explicit ? (a.where as "computer" | "browser" | "telegram") : s.where;
+    const want = explicit ? (a.where as VoiceTestWhere) : s.where;
     const where = want === "auto" ? (tabReady() ? "browser" : canPlay() || !s.telegram ? "computer" : "telegram") : want;
     if (!token) return refuse("No speech key is stored yet");
     if (where === "telegram" && !d.telegram.sendable()) return refuse("Telegram is not ready to send a voice note");
@@ -300,9 +330,31 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     if (where === "browser" && !tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = langOf(s);
     let ok = false;
-    chain = chain.then(async () => void (ok = await guarded(where, ttsCfg(s, token, lang), TEST_SPEECH[lang])));
+    let id: string | undefined;
+    const cfg = await ttsCfg(s, token, lang);
+    chain = chain.then(async () => void (ok = where === "here" ? await guarded("browser", cfg, TEST_SPEECH[lang], (c) => void (id = c)) : await guarded(where, cfg, TEST_SPEECH[lang])));
     await chain;
-    return ok ? { ok, ms: now() - t0 } : { ok, ms: now() - t0, error: lastError ?? "The test did not play", ...(lastKind ? { kind: lastKind } : {}) };
+    return ok ? { ok, ms: now() - t0, ...(id ? { id } : {}) } : { ok, ms: now() - t0, error: lastError ?? "The test did not play", ...(lastKind ? { kind: lastKind } : {}) };
+  };
+
+  /** One short sample in `voice` for the asking tab. Not a spoken update: no hourly cap, no last-problem record. */
+  const preview = async (a: { voice?: string }): Promise<VoiceTestResult> => {
+    const s = d.settings();
+    const t0 = now();
+    const voice = typeof a?.voice === "string" ? a.voice.trim() : "";
+    if (!voice || voice.length > 64) return { ok: false, ms: 0, error: "Pick a voice to preview" };
+    if (t0 - lastPreview < T.previewGapMs) return { ok: false, ms: 0, error: "A preview just played. Wait a moment." };
+    if (s.addressProblem) return { ok: false, ms: 0, error: ADDRESS_PROBLEM_TEXT };
+    const token = await d.token();
+    if (!token) return { ok: false, ms: 0, error: "No speech key is stored yet" };
+    lastPreview = t0;
+    const lang = langOf(s);
+    try {
+      const audio = await synthesize(await ttsCfg(s, token, lang, voice), PREVIEW_SPEECH[lang], { fetch: d.fetch, signal: abort.signal });
+      return { ok: true, ms: now() - t0, id: clips.put(audio) };
+    } catch (err) {
+      return { ok: false, ms: now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : "The preview did not play", ...(err instanceof TtsError ? { kind: err.code } : {}) };
+    }
   };
 
   return {
@@ -324,6 +376,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     handlers: {
       "voice.status": status,
       "voice.test": test,
+      "voice.preview": preview,
       "voice.seen": async (a) => {
         if (a?.input !== false) webSeenAt = now();
         if (a?.visible && a.audio) browserAt = now();

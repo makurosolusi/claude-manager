@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceRows } from "../src/web/components/voice.settings.tsx";
 import { inputDue, SEEN_EVERY_MS } from "../src/web/lib/use.voice.seen.ts";
 import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoiceEvent, resetVoiceBrowser, setBrowserVoice, soundBlocked, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
-import { agoText, problemWords, statusLines, VOICE_DOWN_TEXT, VOICE_NEEDS_KEY_TEXT, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
+import { agoText, problemWords, statusLines, summaryLine, voiceLabel, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
 const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, telegram: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
@@ -18,7 +18,9 @@ describe("Manager voice settings", () => {
   test("shows status in plain words, every control and a collapsed Advanced fold", () => {
     const html = render({ settings, status });
     for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Replace", "Remove"]) expect(html).toContain(t);
-    expect(html).toContain('<option value="M1">M1</option>');
+    expect(html).toMatch(/<input type="radio"[^>]*value="M1"[^>]*\/>Male 1<\/label>/);
+    expect(html).toContain('aria-label="Preview Female 2"');
+    expect(html).toContain("Ready. Right now it would speak on this computer.");
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).not.toContain("voice.");
     expect(html).not.toContain(">Advanced<"); // one fold only: the page level one
@@ -27,7 +29,8 @@ describe("Manager voice settings", () => {
 
   test("without a key the card asks for it with a masked field and shows no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
-    expect(html).toContain(VOICE_NEEDS_KEY_TEXT);
+    expect(html).toContain("Paused: add the speech server key.");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
     expect(html).toContain("On, but it needs the speech server key");
     expect(html).toMatch(/<input[^>]*type="password"/);
     expect(html).not.toContain("secret set");
@@ -38,17 +41,43 @@ describe("Manager voice settings", () => {
     const html = render({ settings, status, keySaved: true });
     expect(html).toContain("Key saved");
     expect(html).not.toMatch(/type="password"/);
-    expect(html).not.toContain(VOICE_NEEDS_KEY_TEXT);
+    expect(html).not.toContain("Paused");
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Test voice/); // a saved key and a running host: Test voice works
   });
 
   test("a stopped service says the voice is paused; an old host keeps the update text; both disable Test voice", () => {
-    const down = render({ settings, status: null, hostDown: true });
-    expect(down).toContain(VOICE_DOWN_TEXT.replace("'", "&#x27;")); // the markup escapes the apostrophe
+    const down = render({ settings, status: null, hostDown: true, keySaved: true });
+    expect(down).toContain("Paused: the background service isn&#x27;t running."); // the markup escapes the apostrophe
     expect(down).not.toContain(VOICE_WAITING_TEXT);
     expect(down).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
-    const old = render({ settings, status: null, hostOld: true });
+    const old = render({ settings, status: null, hostOld: true, keySaved: true });
     expect(old).toContain(VOICE_WAITING_TEXT);
-    expect(old).not.toContain(VOICE_DOWN_TEXT);
+    expect(old).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+  });
+
+  test("a voice that could not start says why in plain words, never the update text", () => {
+    const html = render({ settings, status: { ...status, running: false, reason: "The voice could not start: boom" }, keySaved: true });
+    expect(html).toContain("Paused: The voice could not start: boom.");
+    expect(html).not.toContain(VOICE_WAITING_TEXT);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
+  });
+
+  test("voices read as friendly names; the model offers Automatic first, then what the server lists", () => {
+    expect(["F1", "F5", "M3", "alloy", "F10x"].map(voiceLabel)).toEqual(["Female 1", "Female 5", "Male 3", "alloy", "F10x"]);
+    const html = render({ settings: { ...settings, model: "auto" }, status: { ...status, models: ["whisper-1", "supertonic-3"], model: "supertonic-3" }, keySaved: true });
+    expect(html).toMatch(/<option value="auto" selected="">Automatic \(supertonic-3\)<\/option><option value="whisper-1">whisper-1<\/option><option value="supertonic-3">/);
+  });
+
+  test("the summary says where it would speak, or why it is quiet", () => {
+    const view = { settings, status: { ...status, route: "browser" as const }, keySaved: true };
+    expect(summaryLine(view, true).text).toBe("Ready. Right now it would speak in this browser.");
+    expect(summaryLine(view, false).text).toBe("Ready. Right now it would speak in a browser tab.");
+    expect(summaryLine({ ...view, settings: { ...settings, enabled: false } }, true).ok).toBe(false);
+  });
+
+  test("the Speech server fold has a chevron that turns and a 44 px summary", () => {
+    const html = render({ settings, status });
+    expect(html).toMatch(/<summary class="[^"]*min-h-11[^"]*hover:[^"]*focus-ring-inset[^"]*"><svg[^>]*group-open\/fold:rotate-90[^>]*>.*?<\/svg>Speech server<\/summary>/);
   });
 
   test("speech failures read in plain words by kind", () => {
