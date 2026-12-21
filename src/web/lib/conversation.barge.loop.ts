@@ -1,0 +1,263 @@
+import { keepStream } from "@/lib/mic.record.ts";
+import { type ConvState, createVad, CONV, type Hear } from "@/lib/conversation.vad.ts";
+import { bargeStream, hear, levelOf, loadClip, micReport, type Mic } from "@/lib/conversation.mic.ts";
+import { createReplyOut, type ReplyOut } from "@/lib/conversation.out.ts";
+import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
+import { BARGE, createBargeIn } from "@/lib/conversation.bargein.ts";
+import { warn } from "@/lib/conversation.start.ts";
+import { playClip, playLevel, type Playing } from "@/lib/conversation.play.ts";
+import { stopAllSpeech } from "@/lib/voice.stop.ts";
+import type { ClipQueue } from "@/lib/voice.queue.ts";
+
+// The reply side of the conversation loop (conversation.loop.ts): playing the manager's clips in turn, and the talk-over wiring (T-877,
+// conversation.bargein.ts) that keeps a mic open while a reply plays: a voice ducks the reply, a voice that keeps its level pauses it,
+// and his words then resume or cut it. The loop owns the mic, the turn and the state; this owns the reply's own state (`r`).
+
+/** A reply clip: the one playing (or loading), or one paused by talking over it, `at` seconds in. */
+export interface ReplyClip { id: string; audio: Promise<AudioBuffer | null>; at?: number }
+/** How far the talk-over detector got on one reply, for its `[barge] reply` summary. */
+const STEPS = ["none", "duck", "pause", "resume", "cut"] as const;
+type ReplyStep = (typeof STEPS)[number];
+
+const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
+
+/** What the reply side needs from the loop. */
+export interface BargeEnv {
+  managerId: string;
+  queue: ClipQueue;
+  ctx: () => AudioContext | null;
+  mic: () => Mic | null;
+  setMic: (m: Mic) => void;
+  state: () => ConvState;
+  go: (s: ConvState) => void;
+  live: () => boolean;
+  stale: (g: number) => boolean;
+  gen: () => number;
+  /** Starts a new mic turn (any late mic grant for an older one is dropped) and returns its number; `turn` reads it. */
+  nextTurn: () => number;
+  turn: () => number;
+  /** "Interrupt by talking" is on for this session. */
+  barge: () => boolean;
+  /** Paused by "manager jeda": no talk-over then. */
+  paused: () => boolean;
+  working: () => boolean;
+  note: (note: string | null) => void;
+  record: (m: Pick<Mic, "stream"> & Partial<Mic>) => Mic;
+  closeMic: (keep: boolean) => Promise<unknown>;
+  restart: (m: Mic) => void;
+  listen: (sound?: "turn") => Promise<void>;
+  startPreview: (my: number) => Promise<void>;
+  think: (working: boolean) => void;
+  /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. */
+  hearing: (now: number) => void;
+}
+
+export function createBarge(e: BargeEnv) {
+  /** The reply's own state. */
+  const r = {
+    play: null as Playing | null,
+    playing: false,
+    cur: null as ReplyClip | null, // the clip playing or loading
+    held: null as ReplyClip | null, // the clip paused by talking over it, until his words show whether to resume or cut
+    ahead: null as ReplyClip | null, // the next clip, fetched and decoded while one plays
+    det: null as ReturnType<typeof createBargeIn> | null, // the talk-over detector while a reply plays with the mic open
+    vol: 1, // the reply's volume (BARGE.DUCK while the owner may be talking over it)
+    cuts: 0, // one per reply cut short (or paused): a clip decoded for it meanwhile is not played
+    saying: [] as string[], // the words of the reply played so far
+    cutText: null as string | null, // the words of the reply the owner talked over: a transcript that is mostly them is echo
+    interrupted: false, // the next message says the owner cut the spoken reply short
+    out: null as ReplyOut | null, // where replies leave the page (the loopback while talk-over is on)
+    wait: null as ReturnType<typeof setTimeout> | null,
+    sum: fresh(), // this reply's talk-over summary
+    said: new Map<string, string>(), // clip id -> its words, for the echo check
+  };
+
+  /** Fetches and decodes the next ready clip; null when none is ready. */
+  function load(): ReplyClip | null {
+    const id = e.queue.next(Date.now());
+    const c = e.ctx();
+    return id === null || !c ? null : { id, audio: loadClip(id, c, e.ctx) };
+  }
+
+  /** Runs `fn` after `ms` in place of whatever was waiting (one pending step at a time). */
+  function later(fn: () => void, ms: number): void {
+    if (r.wait) clearTimeout(r.wait);
+    r.wait = setTimeout(() => { r.wait = null; fn(); }, ms);
+  }
+
+  /** Plays the next ready clip; `from` is a paused clip playing on from its `at`. */
+  async function playNext(from: ReplyClip | null = null): Promise<void> {
+    if (r.playing || !e.live() || !e.ctx()) return;
+    const next = from ?? r.ahead ?? load();
+    if (!from) r.ahead = null;
+    if (!next) return idle();
+    const g = e.gen(), k = r.cuts;
+    r.playing = true;
+    r.cur = next;
+    e.go("speaking");
+    if (e.barge() && !e.paused() && !e.mic()) void openBarge();
+    const audio = await next.audio;
+    const c = e.ctx();
+    if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
+    if (!audio || e.queue.stale(next.id)) { r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
+    r.ahead ??= load();
+    if (!from) r.saying = [...r.saying, r.said.get(next.id) ?? ""].slice(-3);
+    r.play = playClip(c, audio, () => { r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
+    r.play.volume(r.vol);
+  }
+
+  /** Sends replies through the loopback (the echo canceller's reference) once the audio runs; closed again if the session ended. */
+  async function openOut(g: number): Promise<void> {
+    const c = e.ctx();
+    if (e.stale(g) || !c || typeof Audio !== "function") return;
+    const o = await createReplyOut(c, new Audio());
+    if (e.stale(g)) return o.close();
+    r.out = o;
+  }
+
+  /** Keeps a mic open while the reply plays, for talking over it; a refused mic only means no talk-over this time. */
+  async function openBarge(): Promise<void> {
+    const my = e.nextTurn();
+    let stream: MediaStream;
+    try {
+      stream = await bargeStream();
+    } catch (err) {
+      warn("the mic could not stay open while the reply plays")(err);
+      return;
+    }
+    const c = e.ctx();
+    if (!keepStream(stream, () => my !== e.turn() || e.state() !== "speaking" || !e.ctx()) || !c) return;
+    e.setMic(e.record(levelOf(c, stream)));
+    r.det = createBargeIn();
+    traceInfo("open", { ...micReport(stream), out: r.out?.mode ?? "direct" });
+    // A dead or silent mic (a system-audio tap that ended, R1 of the plan) is logged; an ended one stops talk-over for this reply.
+    stream.getAudioTracks().forEach((t) => {
+      t.onended = () => {
+        if (e.mic()?.stream !== stream) return;
+        traceInfo("mic ended", { ...micReport(stream) });
+        r.det = null;
+        void e.closeMic(false);
+      };
+      t.onmute = () => { if (e.mic()?.stream === stream) traceInfo("mic muted", { ...micReport(stream) }); };
+    });
+  }
+
+  const reach = (s: ReplyStep) => { if (STEPS.indexOf(s) > STEPS.indexOf(r.sum.step)) r.sum.step = s; };
+  /** One `[barge] reply` line per reply heard with the mic open: its top speech probability, its ticks at BARGE.PROB and the furthest
+   *  step (or, with no duck, the gate that held: the probability, or speech too short). */
+  function report(): void {
+    const s = r.sum;
+    r.sum = fresh();
+    if (!s.ticks) return;
+    traceInfo("reply", { ticks: s.ticks, maxProb: Number(s.maxProb.toFixed(2)), voiced: s.voiced, step: s.step,
+      ...(s.step === "none" ? { blocked: s.maxProb < BARGE.PROB ? "prob" : "short" } : {}) });
+  }
+
+  /** Stops the reply playing now and drops the rest of it (late clips of its turn too); the next message says it was cut short. */
+  function stopReply(): void {
+    r.interrupted = true;
+    r.cuts++;
+    report();
+    r.play?.stop();
+    r.play = null;
+    r.cur = null;
+    r.held = null;
+    r.playing = false;
+    r.ahead = null;
+    r.det = null;
+    r.vol = 1;
+    r.saying = [];
+    e.queue.cut();
+    if (r.wait) clearTimeout(r.wait);
+    r.wait = null;
+  }
+
+  /** One level reading while a reply plays with the mic open: the owner talking over it ducks, then cuts it. */
+  function bargeTick(now: number): void {
+    const m = e.mic(), ctx = e.ctx();
+    if (!m || !r.det || !ctx) return;
+    const h = hear(m);
+    const level = playLevel(ctx);
+    const step = r.det.feed(h, level, m.vad.floor(), now);
+    traceTick({ t: now, rms: h.rms, play: level, prob: h.prob, step });
+    r.sum.ticks++;
+    if (h.prob !== null) { r.sum.maxProb = Math.max(r.sum.maxProb, h.prob); if (h.prob >= BARGE.PROB) r.sum.voiced++; }
+    if (step === "duck" || step === "restore") { r.vol = step === "duck" ? BARGE.DUCK : 1; r.play?.volume(r.vol); if (step === "duck") reach("duck"); }
+    else if (step === "cut") cutIn(m, h, now);
+    else if (r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
+  }
+
+  /** The owner talked over the reply: it pauses (kept with where it stopped, the host not told yet), and the open mic (with what it
+   *  recorded since he began) is his turn, already hearing; his words then resume or cut the reply (finishTurn). Between two clips
+   *  there is nothing to pause: the reply is cut at once. */
+  function cutIn(m: Mic, h: Hear, now: number): void {
+    r.cutText = r.saying.join(" ");
+    const at = r.play ? r.play.pause() : (r.cur?.at ?? 0);
+    const c = r.cur;
+    if (c) {
+      r.held = { id: c.id, audio: c.audio, at };
+      reach("pause");
+      r.cuts++; // a clip decoding for it meanwhile is not played
+      r.play = null;
+      r.cur = null;
+      r.playing = false;
+      r.det = null;
+      r.vol = 1;
+    } else stopReply();
+    m.vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, now - BARGE.TRIGGER_MS - BARGE.CONFIRM_MS));
+    m.vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
+    e.hearing(now);
+    void e.startPreview(e.turn());
+    if (!r.held) stopAllSpeech({ cut: true }); // cut at once: every other player in the tab stops too, and the host stops the reply
+  }
+
+  /** A false interruption (no words of his own): the paused reply plays on from a little before where it stopped; nothing was sent
+   *  and the host was never told. */
+  function resumeReply(): Promise<void> {
+    const h = r.held!;
+    r.held = null;
+    reach("resume");
+    return playNext({ ...h, at: Math.max(0, (h.at ?? 0) - BARGE.RESUME_BACK_S) });
+  }
+
+  /** His own words: the paused reply is cut for good (late clips of its turn too), every other player in the tab stops, the host stops
+   *  making the rest of the reply, and his message is marked as an interruption. */
+  function confirmCut(): void {
+    if (!r.held) return;
+    reach("cut");
+    stopReply();
+    stopAllSpeech({ cut: true });
+  }
+
+  /** This conversation's part of "stop all speech" (voice.stop.ts): a reply playing stops and the owner's turn starts; a reply paused
+   *  while the owner talks is cut for good. */
+  function cutHere(): boolean {
+    if (r.held) { stopReply(); return true; } // he is already talking: his turn goes on
+    if (e.state() !== "speaking") return false;
+    stopReply();
+    void e.closeMic(false);
+    void e.listen("turn");
+    return true;
+  }
+
+  /** Nothing ready to play: a missing chunk is waited for a moment, else the reply is over for now. */
+  function idle(): void {
+    const ms = e.queue.retryIn(Date.now());
+    if (ms !== null) return later(() => void playNext(), ms);
+    afterPlay();
+  }
+
+  function afterPlay(): void {
+    // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
+    // Paused, the mic goes back to waiting for "manager lanjut" with no tone. The mic kept open for talking over it closes.
+    if (e.mic()) void e.closeMic(false);
+    report();
+    r.det = null;
+    r.vol = 1;
+    r.saying = [];
+    if (!e.paused() && !e.queue.over(e.managerId) && e.working()) return e.think(true);
+    later(() => void e.listen("turn"), CONV.POST_PLAY_MS);
+  }
+
+  return { r, load, later, playNext, openOut, bargeTick, resumeReply, confirmCut, cutHere, stopReply, report };
+}
