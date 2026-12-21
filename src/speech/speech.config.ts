@@ -44,6 +44,18 @@ export const customOpen = (c: Config): boolean => c.speech?.customOpen === true;
 /** speech.livePreview: show spoken words in the chat box while recording; anything but an explicit false is on. */
 export const livePreview = (c: Config): boolean => c.speech?.livePreview !== false;
 
+/** The conversation's sound cues (src/web/lib/cue.sets.ts): one set for all, and a per-cue override ("default" follows the set). */
+export const CUE_SET_VALUES = ["robot", "soft", "off"] as const;
+export const CUE_OVERRIDE_VALUES = ["default", ...CUE_SET_VALUES] as const;
+const CUE_NAMES = ["turn", "sent", "pause", "resume"] as const;
+const CUE_WHAT: Record<(typeof CUE_NAMES)[number], string> = { turn: "your turn to speak", sent: "your words were sent", pause: "stopped listening (manager jeda)", resume: "listening again" };
+const cueValue = (c: Config, key: string, values: readonly string[], fallback: string): string => {
+  const v = rec(c.speech?.cues)[key];
+  return typeof v === "string" && values.includes(v) ? v : fallback;
+};
+/** speech.cues.set: robot unless set to soft or off. */
+export const cueSet = (c: Config): string => cueValue(c, "set", CUE_SET_VALUES, "robot");
+
 /** The owner's choice for `role`: first provider (null = Automatic), models and voices per provider (absent = automatic). */
 export function choiceOf(c: Config, role: SpeechRole): SpeechChoice {
   const p = rec(c.speech?.primary)[role];
@@ -133,4 +145,9 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
   })),
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
   { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; where that is missing or fails, a short preview from your listening provider every few seconds while you speak; the final text still comes from your listening provider)", applies: "now", get: livePreview },
+  { key: "speech.cues.set", type: "text", values: CUE_SET_VALUES, default: "robot", summary: "Sound cues of conversation mode: robot bleeps, soft tones, or off", applies: "now", get: cueSet },
+  ...CUE_NAMES.map((name): Setting => ({
+    key: `speech.cues.${name}`, type: "text", values: CUE_OVERRIDE_VALUES, default: "default", applies: "now",
+    summary: `Sound cue for ${CUE_WHAT[name]} (default = speech.cues.set)`, get: (c) => cueValue(c, name, CUE_OVERRIDE_VALUES, "default"),
+  })),
 ];

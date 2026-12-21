@@ -6,6 +6,7 @@ import { CONV_SAY, labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { endedOnPurpose, forgetOn, rememberOn, resumeLeft } from "@/lib/conversation.resume.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
+import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 
 /** The conversation of one chat: state, the last note (and the settings link it needs), start and stop. Ends on Esc, a hidden tab or leaving. */
 export function useConversation({ managerId, send, working, onLive }: { managerId: string; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
@@ -68,6 +69,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
     noteHref: note?.href ?? null,
     pause: running ? pause : null,
     sendNow: () => conv.current?.sendNow(),
+    resume: () => conv.current?.resume(),
     start: () => conv.current?.start(),
     stop: () => conv.current?.stop(CONV_SAY.stopped),
     dismiss: () => setNote(null),
@@ -92,6 +94,14 @@ export const CONVERSATION_TIP = "Conversation: I listen, send what you say and r
 export const RESUME_LABEL = "Resume conversation";
 export const RESUME_TIP = "The conversation was on before the page reloaded: one click picks it up again";
 
+/** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
+export function ResumeButton({ onResume }: { onResume: () => void }) {
+  return (
+    <button type="button" title={PAUSE_SAY.resumeTip} onClick={onResume}
+      className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{PAUSE_SAY.resume}</button>
+  );
+}
+
 /** The conversation mic: one click and the owner and the manager take turns speaking until it is clicked again. */
 export function ConversationButton({ managerId, working, send, onLive }: { managerId: string; working: boolean; send: ConvDeps["send"]; onLive?: ConvDeps["onLive"] }) {
   const conv = useConversation({ managerId, send, working, onLive });
@@ -107,6 +117,7 @@ export function ConversationButton({ managerId, working, send, onLive }: { manag
       {on && (conv.pause !== null
         ? <button type="button" title={SEND_NOW} onClick={conv.sendNow} className={`${chip} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{label}</span><span className="sr-only">. {SEND_NOW}</span></button>
         : <span role="status" aria-live="polite" className={chip}>{label}</span>)}
+      {conv.state === "paused" && <ResumeButton onResume={conv.resume} />}
       {conv.resumable && (
         <button type="button" title={RESUME_TIP} disabled={micBusy} onClick={conv.start}
           className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{RESUME_LABEL}</button>

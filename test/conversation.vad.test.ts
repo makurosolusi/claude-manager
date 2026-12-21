@@ -86,7 +86,7 @@ describe("end words", () => {
 
 test("plain words for every state", () => {
   const want: Record<ConvState, string> = {
-    off: "", starting: "Starting…", listening: "Listening…", adding: "Still listening — add more", hearing: "Hearing you…", sending: "Sending…", thinking: "Waiting for the reply…", speaking: "Speaking…",
+    off: "", starting: "Starting…", listening: "Listening…", adding: "Still listening — add more", hearing: "Hearing you…", sending: "Sending…", thinking: "Waiting for the reply…", speaking: "Speaking…", paused: "Paused — say “manager lanjut”",
   };
   for (const [s, text] of Object.entries(want)) expect(labelOf(s as ConvState)).toBe(text);
 });

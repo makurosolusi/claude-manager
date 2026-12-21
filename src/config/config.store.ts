@@ -89,7 +89,7 @@ export interface Config extends Partial<ManagersSettings> {
   /** Manager voice (src/voice/voice.config.ts), kept raw; `voiceSettings` validates. Absent = defaults. */
   voice?: Partial<import("../voice/voice.config.ts").VoiceSettings>;
   /** Speech provider order (src/speech/speech.config.ts), kept raw; `speechSettings` validates. Owner-only. Absent = defaults. */
-  speech?: { listen?: unknown; speak?: unknown; auto?: unknown; primary?: unknown; models?: unknown; voices?: unknown; customOpen?: unknown; livePreview?: unknown };
+  speech?: { listen?: unknown; speak?: unknown; auto?: unknown; primary?: unknown; models?: unknown; voices?: unknown; customOpen?: unknown; livePreview?: unknown; cues?: unknown };
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
   migrations?: string[];
 }

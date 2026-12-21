@@ -1,6 +1,9 @@
-// The conversation mic's "your turn" tone: a short soft sine made with Web Audio (no audio file), played on the conversation's own
-// AudioContext (the one unlocked in the start click) before the mic opens, so the tone is never recorded or taken for speech.
+import { CUE_SETS, cueLength, scheduleCue, type CueChoice, type CueName } from "@/lib/cue.sets.ts";
 
+// The conversation mic's sound cues (cue.sets.ts), played on the conversation's own AudioContext (the one unlocked in the start click).
+// A cue that comes before the mic opens is awaited, so it is never recorded or taken for speech.
+
+/** The soft "your turn" ting. */
 export const CUE = {
   hz: 880,
   /** Length of the tone. */
@@ -13,46 +16,29 @@ export const CUE = {
   waitMs: 150,
 } as const;
 
-/** The "sent" tone: two quick soft notes going down, clearly not the "your turn" ting. */
+/** The soft "sent" tone: two quick notes going down, clearly not the "your turn" ting. */
 export const SENT_CUE = { hz: [660, 520], noteMs: 70, fadeMs: 10, gain: 0.15 } as const;
 
-/** Schedules one soft sine of `hz` that starts at `at` (context clock, seconds) and lasts `ms`. */
-function tone(ctx: AudioContext, hz: number, at: number, ms: number, fadeMs: number, peak: number): void {
-  const end = at + ms / 1000;
-  const fade = fadeMs / 1000;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = "sine";
-  osc.frequency.value = hz;
-  gain.gain.setValueAtTime(0, at);
-  gain.gain.linearRampToValueAtTime(peak, at + fade);
-  gain.gain.setValueAtTime(peak, end - fade);
-  gain.gain.linearRampToValueAtTime(0, end);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(at);
-  osc.stop(end);
+/** Extra wait after a cue's last note, before the mic may open. */
+export const CUE_TAIL_MS = CUE.waitMs - CUE.ms;
+
+/** Plays cue `name` in `choice`; resolves once it has ended (at once for "off" or a context that can't make one). */
+export function playCueSound(ctx: AudioContext, name: CueName, choice: CueChoice): Promise<void> {
+  if (choice === "off" || typeof ctx.createOscillator !== "function") return Promise.resolve();
+  const sound = CUE_SETS[choice][name];
+  try {
+    scheduleCue(ctx, sound);
+  } catch (err) {
+    console.warn(`conversation: the ${name} tone could not play: ${err instanceof Error ? err.message : String(err)}`);
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => setTimeout(resolve, cueLength(sound) + CUE_TAIL_MS));
 }
 
 /** Plays the "sent" tone (the owner's words are on their way); not awaited, the mic is already closed. */
-export function playSentCue(ctx: AudioContext): void {
-  if (typeof ctx.createOscillator !== "function") return;
-  try {
-    const t = ctx.currentTime;
-    SENT_CUE.hz.forEach((hz, i) => tone(ctx, hz, t + (i * SENT_CUE.noteMs) / 1000, SENT_CUE.noteMs, SENT_CUE.fadeMs, SENT_CUE.gain));
-  } catch (err) {
-    console.warn(`conversation: the sent tone could not play: ${err instanceof Error ? err.message : String(err)}`);
-  }
+export function playSentCue(ctx: AudioContext, choice: CueChoice = "soft"): void {
+  void playCueSound(ctx, "sent", choice);
 }
 
-/** Plays the tone; resolves once it has ended. Resolves at once when this AudioContext can't make one. */
-export function playCue(ctx: AudioContext): Promise<void> {
-  if (typeof ctx.createOscillator !== "function") return Promise.resolve();
-  try {
-    tone(ctx, CUE.hz, ctx.currentTime, CUE.ms, CUE.fadeMs, CUE.gain);
-  } catch (err) {
-    console.warn(`conversation: the turn tone could not play: ${err instanceof Error ? err.message : String(err)}`);
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => setTimeout(resolve, CUE.waitMs));
-}
+/** Plays the "your turn" tone; resolves once it has ended. */
+export const playCue = (ctx: AudioContext, choice: CueChoice = "soft"): Promise<void> => playCueSound(ctx, "turn", choice);

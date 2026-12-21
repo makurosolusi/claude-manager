@@ -1,8 +1,11 @@
 // Pure part of the conversation mic (docs/plans/conversation-mic-t756.md): the states, the timings, the words on screen, and the voice-activity
 // detector that decides when the owner's turn is over. RMS against an adaptive noise floor: no dependency, enough for one person at a desk.
 
-/** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays. */
-export type ConvState = "off" | "starting" | "listening" | "adding" | "hearing" | "sending" | "thinking" | "speaking";
+import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
+
+/** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays.
+ *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts). */
+export type ConvState = "off" | "starting" | "listening" | "adding" | "hearing" | "sending" | "thinking" | "speaking" | "paused";
 
 export const CONV = {
   /** How often the detector reads the mic level. */
@@ -130,6 +133,7 @@ const LABELS: Record<ConvState, string> = {
   sending: "Sending…",
   thinking: "Waiting for the reply…",
   speaking: "Speaking…",
+  paused: PAUSE_SAY.label,
 };
 /** The words shown for a state ("" when off). */
 export const labelOf = (s: ConvState): string => LABELS[s];

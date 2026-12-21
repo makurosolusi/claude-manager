@@ -4,6 +4,7 @@ import { LivePreviewRow } from "@/components/live.preview.row.tsx";
 import { SpeechProviderRows, type CustomWrites } from "@/components/speech.providers.tsx";
 import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
+import { SoundCues } from "@/components/voice.cues.tsx";
 import { TextRow, VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { VoiceStatus } from "@/components/voice.status.tsx";
@@ -129,6 +130,7 @@ export function VoicePage({ write, config, Anchor }: {
               placeholder="Same as managers" disabled={!write} onSave={(v) => onSet("lang", v.trim() === "" ? null : v.trim())} /> : undefined} />}
         </Anchor>
       ))}
+      <Anchor id="voice-cues"><SoundCues view={config.view} disabled={!write} /></Anchor>
       <Anchor id="voice">
         <SettingGroup title="Spoken updates">
           {voiceView ? <VoiceRows view={voiceView} now={now} disabled={!write} message={message} browser={browser} onSet={onSet} />
