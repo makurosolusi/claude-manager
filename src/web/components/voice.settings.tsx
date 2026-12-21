@@ -53,7 +53,7 @@ function SwitchRow({ on, label, disabled, onToggle }: { on: boolean; label: stri
 /** The speech server key now lives in Speech providers: this row only says whether one is saved and links there. */
 function KeyLink({ saved }: { saved: boolean }) {
   return (
-    <Row label="Speech server key" spot="voice-key" hint={saved ? "Key saved. Change or remove it in Speech providers." : "No key yet. Paste it in Speech providers."}>
+    <Row label="Speech server key" hint={saved ? "Key saved. Change or remove it in Speech providers." : "No key yet. Paste it in Speech providers."}>
       <a href={SPEECH_SERVER_HREF} className="inline-flex min-h-11 items-center text-sm text-primary underline sm:min-h-0">{saved ? "Open Speech providers" : "Add the key in Speech providers"}</a>
     </Row>
   );

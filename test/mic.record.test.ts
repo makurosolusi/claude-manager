@@ -72,3 +72,21 @@ test("a failed request or a non-JSON answer still gives a plain error", async ()
   const html = (async () => new Response("<html>", { status: 502 })) as unknown as typeof fetch;
   expect(await sendAudio(new Blob([]), 1, "t", html)).toEqual({ error: "Writing it down failed (502).", notice: null });
 });
+
+test("listenReady: asks once, caches briefly, asks again after the TTL, and says yes when it cannot check", async () => {
+  const { listenReady, resetListenCheck, LISTEN_CHECK_TTL_MS } = await import("../src/web/lib/speech.client.ts");
+  resetListenCheck();
+  let calls = 0;
+  let t = 1000;
+  const load = (ready: boolean) => async () => { calls++; return { providers: [], listenReady: ready, speakReady: true }; };
+  expect(await listenReady(load(false), () => t)).toBe(false);
+  expect(await listenReady(load(true), () => t + 1)).toBe(false); // cached
+  expect(calls).toBe(1);
+  t += LISTEN_CHECK_TTL_MS + 1;
+  expect(await listenReady(load(true), () => t)).toBe(true);
+  resetListenCheck();
+  expect(await listenReady(async () => { throw new Error("offline"); }, () => t)).toBe(true); // the 422 stays the backstop
+  expect(needsKey(MIC_SAY.noKey, "no-key")).toBe(true);
+  expect(needsKey(MIC_SAY.noKey)).toBe(true);
+  resetListenCheck();
+});

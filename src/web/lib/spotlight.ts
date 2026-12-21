@@ -25,6 +25,8 @@ function show(el: HTMLElement): void {
   for (let p: HTMLElement | null = el; p; p = p.parentElement) if (p.tagName === "DETAILS") p.setAttribute("open", "");
   const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   el.scrollIntoView?.({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  if (el.tabIndex < 0 && !el.hasAttribute?.("tabindex")) el.tabIndex = -1; // a plain row can take focus
+  el.focus?.({ preventScroll: true }); // keyboard users continue from the target
   el.classList.add(...RING);
   el.dataset.flash = ""; // settings rows also tint their background (data-[flash])
   const hide = () => { clearTimeout(timer); el.classList.remove(...RING); delete el.dataset.flash; if (hideLast === hide) hideLast = null; };

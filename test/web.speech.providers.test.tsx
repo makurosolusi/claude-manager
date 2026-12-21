@@ -66,4 +66,10 @@ describe("order helpers", () => {
     expect(toggled({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) }, "listen", "openrouter")).toEqual(["groq", "openrouter"]);
     expect(firstOf(VIEW, "listen", "openrouter")).toEqual(["openrouter", "groq"]);
   });
+
+  test("the last provider of a role says why its toggle is off, as a visible line", () => {
+    const only = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) };
+    expect(render(only)).toContain('<p class="text-xs text-muted-foreground">Keep at least one provider that listens</p>');
+    expect(render()).not.toContain("Keep at least one provider");
+  });
 });

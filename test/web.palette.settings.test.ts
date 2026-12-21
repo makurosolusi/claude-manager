@@ -22,12 +22,12 @@ test("the voice entry reads Settings › Notifications and its spots are rows of
   expect(settingItems("Manager voice")[0]).toMatchObject({ label: "Manager voice", hint: "Settings › Notifications", href: "#/settings/notifications?focus=voice" });
   const server = settingItems("speech server address").find((i) => i.id === "set:voice:voice-server");
   expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Notifications › Manager voice", href: "#/settings/notifications?focus=voice-server" });
-  for (const q of ["Test voice", "Send voice notes on Telegram", "Also speak while I'm at the screen", "Speech server key"]) expect(settingItems(q)[0]?.label).toBe(q);
+  for (const q of ["Test voice", "Send voice notes on Telegram", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
 });
 
 test("typos find their targets: spech, speach, telgram", () => {
   expect(ids("spech")).toContain("set:voice");
-  expect(ids("spech")).toContain("set:voice:voice-key");
+  expect(ids("spech")).toContain("set:speech-providers:speech-server");
   expect(ids("speach")).toContain("set:voice");
   expect(ids("telgram")[0]).toBe("set:telegram");
   expect(mergeItems("spech", [], []).some((i) => i.id === "set:voice")).toBe(true);
@@ -79,11 +79,13 @@ test("every voice spot in the registry has a data-spot on the voice card, and fo
     now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {}, onTest: () => {},
   }));
   const spots = ENTRIES.find((e) => e.id === "voice")?.spots ?? [];
-  expect(spots.map((s) => s.id)).toEqual(["voice-key", "voice-server", "voice-test", "voice-telegram", "voice-present"]);
+  expect(spots.map((s) => s.id)).toEqual(["voice-server", "voice-test", "voice-telegram", "voice-present"]);
   for (const s of spots) {
     expect(html).toContain(`data-spot="${s.id}"`);
     expect(focusSection(s.id)).toBe("notifications");
   }
+  expect(html).not.toContain('data-spot="voice-key"'); // the one voice-key spot is the Speech providers server row
+  expect(settingItems("Speech server key").filter((i) => i.label === "Speech server key")).toHaveLength(1);
   expect(focusSection("telegram")).toBe("notifications");
   expect(focusSection("nope")).toBeUndefined();
 });

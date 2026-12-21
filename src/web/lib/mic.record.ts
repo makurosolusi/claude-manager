@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
+import { listenReady } from "@/lib/speech.client.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
@@ -18,6 +19,7 @@ export const MIC_SAY = {
   unsupported: "This browser can't record audio here.",
   short: "That was too short. Click the mic, talk, then click it again to stop.",
   failed: "The microphone could not start. Try again.",
+  noKey: "Voice input needs a free key first. Add one in Settings › Speech providers.",
   network: "The recording did not reach the dashboard. Try again.",
 } as const;
 
@@ -48,7 +50,7 @@ export function micError(err: unknown): string {
 
 /** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Speech providers. */
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › Speech providers/.test(msg));
-export const SPEECH_SETTINGS_HREF = "#/settings/notifications?focus=speech-providers";
+export const SPEECH_SETTINGS_HREF = "#/settings/notifications?focus=speech-groq";
 
 export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null; code?: string };
 
@@ -115,6 +117,13 @@ export function useMic({ onText }: { onText: (text: string) => void }) {
     setCode(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { setMessage(MIC_SAY.unsupported); return; }
     setState("asking");
+    if (!(await listenReady())) {
+      setState("idle");
+      setMessage(MIC_SAY.noKey);
+      setCode("no-key");
+      return;
+    }
+    if (gone.current) return;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
