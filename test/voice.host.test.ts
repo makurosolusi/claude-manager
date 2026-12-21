@@ -250,7 +250,7 @@ describe("failures", () => {
     h.status = 401;
     h.host.offerItem(ask("a"));
     await h.host.flush();
-    expect(h.notices).toEqual(["Manager voice: the speech server refused the token; run `claude-manager secret set tts-token`"]);
+    expect(h.notices).toEqual(["Manager voice: the speech server refused the key; update it in Settings › Notifications › Manager voice"]);
     const before = h.requests.length;
     h.host.offerItem(ask("b"));
     await h.host.flush();

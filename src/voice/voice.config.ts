@@ -14,6 +14,8 @@ export interface VoiceSettings {
   awayMin: number;
   /** Spoken updates per hour at most. */
   maxPerHour: number;
+  /** Also speak while the owner is at this Mac or the dashboard (never as a Telegram voice note then). */
+  whenPresent: boolean;
   baseUrl: string;
   model: string;
   voice: string;
@@ -32,6 +34,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   where: "auto",
   awayMin: 5,
   maxPerHour: 6,
+  whenPresent: false,
   baseUrl: "https://nguomong.malikkurosaki.com/v1",
   model: "supertonic-3",
   voice: "F1",
@@ -61,6 +64,7 @@ export function voiceSettings(c: Config): VoiceSettings {
     where: (VOICE_WHERE as readonly unknown[]).includes(raw.where) ? (raw.where as VoiceWhere) : D.where,
     awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
     maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
+    whenPresent: typeof raw.whenPresent === "boolean" ? raw.whenPresent : D.whenPresent,
     baseUrl: base && urlOk(base) ? base : D.baseUrl,
     model: text(raw.model, D.model),
     voice: text(raw.voice, D.voice),
@@ -76,6 +80,7 @@ export const VOICE_SETTINGS: readonly Setting[] = [
   { key: "voice.where", type: "text", values: VOICE_WHERE, default: VOICE_DEFAULTS.where, summary: "Where updates are spoken when you are away: auto, computer (this Mac), browser (a dashboard tab with sound on) or telegram (voice note)", applies: "now", get: (c) => voiceSettings(c).where },
   { key: "voice.awayMin", type: "int", range: VOICE_RANGES.awayMin, default: VOICE_DEFAULTS.awayMin, summary: "Minutes without input before you count as away", applies: "now", get: (c) => voiceSettings(c).awayMin },
   { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
+  { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac, never as a Telegram voice note)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
   { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => assertUrlUsable(v, "voice.baseUrl"), get: (c) => voiceSettings(c).baseUrl },
   { key: "voice.model", type: "text", default: VOICE_DEFAULTS.model, summary: "Speech model", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).model },
   { key: "voice.voice", type: "text", default: VOICE_DEFAULTS.voice, summary: "Voice name", applies: "now", get: (c) => voiceSettings(c).voice },

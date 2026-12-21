@@ -5,7 +5,8 @@ const NOW = 10_000_000;
 const MIN = 60_000;
 const away: PresenceFacts = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false, webSeenAt: null, telegramAt: null, browserAt: null };
 const env: RouteEnv = { now: NOW, quiet: false, telegram: true, canPlay: true };
-const S = { where: "auto", awayMin: 5 } as const;
+const S = { where: "auto", awayMin: 5, whenPresent: false } as const;
+const P = { ...S, whenPresent: true } as const;
 
 describe("route", () => {
   test("an idle, unlocked Mac with a player plays here", () => {
@@ -24,6 +25,22 @@ describe("route", () => {
     expect(route({ ...away, webSeenAt: NOW - 6 * MIN }, S, env)).toBe("computer");
     expect(route({ ...away, telegramAt: NOW - MIN }, S, env)).toBe("text");
     expect(route({ ...away, telegramAt: NOW - 3 * MIN }, S, env)).toBe("computer");
+  });
+  test("whenPresent speaks at the screen: a ready tab first, else this Mac, else text, never Telegram", () => {
+    const here = { ...away, hidIdleMs: MIN, webSeenAt: NOW - MIN };
+    expect(route(here, S, env)).toBe("text");
+    expect(route({ ...here, browserAt: NOW - MIN }, P, env)).toBe("browser");
+    expect(route(here, P, env)).toBe("computer");
+    expect(route({ ...here, mediaAwake: true }, P, env)).toBe("computer");
+    expect(route(here, P, { ...env, canPlay: false })).toBe("text");
+    expect(route({ ...here, locked: true }, P, env)).toBe("text");
+    expect(route(here, { ...P, where: "telegram" }, env)).toBe("text");
+  });
+  test("whenPresent still obeys quiet hours and a recent Telegram message, and away still reaches Telegram", () => {
+    const here = { ...away, hidIdleMs: MIN, browserAt: NOW - MIN };
+    expect(route(here, P, { ...env, quiet: true })).toBe("text");
+    expect(route({ ...here, telegramAt: NOW - MIN }, P, env)).toBe("text");
+    expect(route({ ...away, locked: true }, P, env)).toBe("telegram");
   });
   test("awayMin moves the threshold", () => {
     expect(route({ ...away, hidIdleMs: 4 * MIN }, { ...S, awayMin: 2 }, env)).toBe("computer");

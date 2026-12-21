@@ -7,7 +7,7 @@ import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoic
 import { agoText, problemWords, statusLines, VOICE_DOWN_TEXT, VOICE_NEEDS_KEY_TEXT, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
-const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
+const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
 const status: VoiceStatus = { enabled: true, token: true, route: "computer", lastSpokenAt: NOW - 3 * 60_000, lastError: null, voices: ["F1", "F2", "M1"] };
 const noop = () => {};
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
@@ -71,6 +71,14 @@ describe("Manager voice settings", () => {
     expect(html).toContain("The speech server refused the token");
     // The only live control is this browser's own switch: it is saved in the browser, not on the server.
     expect([...html.matchAll(/<(input|select|button)(?![^>]*disabled="")[^>]*>/g)].map((m) => m[0])).toEqual([expect.stringContaining('aria-label="Play voice in this browser"')]);
+  });
+
+  test("the at-the-screen switch is shown and changes what Speaks now says", () => {
+    expect(render({ settings, status }, true)).toContain("Also speak while I&#x27;m at the screen");
+    const off = statusLines({ ...status, route: "text" }, NOW).find((l) => l.label === "Speaks now")!.value;
+    const on = statusLines({ ...status, route: "text" }, NOW, true).find((l) => l.label === "Speaks now")!.value;
+    expect(off).toContain("you are here");
+    expect(on).toContain("no dashboard tab with sound on");
   });
 
   test("the status lines say off, text-only and never spoken", () => {

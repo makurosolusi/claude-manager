@@ -51,6 +51,7 @@
 | `voice.where` | `auto` | Where it speaks: `auto`, `computer` (this computer) or `telegram` (a voice note). |
 | `voice.awayMin` | `5` | Minutes (1 to 120) you must be away from this computer and the dashboard before it speaks. |
 | `voice.maxPerHour` | `6` | Most spoken updates per hour (1 to 30). |
+| `voice.whenPresent` | `false` | Also speak while you are using this computer or the dashboard: in a dashboard tab with sound on, else on this computer, never as a Telegram voice note. Quiet hours, sleep mode and `voice.maxPerHour` still apply. |
 | `voice.baseUrl` | `https://nguomong.malikkurosaki.com/v1` | Speech server (OpenAI-style `/audio/speech`). Owner only. |
 | `voice.model` | `supertonic-3` | Speech model. Owner only. |
 | `voice.voice` | `F1` | Voice name; Settings › Notifications lists what the server offers. |

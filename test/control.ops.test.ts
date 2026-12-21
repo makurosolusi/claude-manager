@@ -154,7 +154,7 @@ describe("managers", () => {
       ["managers", "mode", MID, "--mode", "terminal"], ["managers", "resume", MID], ["managers", "stop", MID, "--yes"], ["managers", "forget", MID, "--yes"], ["app", "change", "workers.stop", MID, "t1", "--yes"]];
     for (const s of steps) expect([s, (await cli(s, { env: AGENT_ENV })).code]).toEqual([s, 0]);
     const sent = Object.fromEntries(calls.map((c) => [c.verb, c.args]));
-    expect(sent.rename).toEqual({ managerId: MID, name: null, by: `manager:${MID}` });
+    expect(sent.rename).toEqual({ managerId: MID, name: null, by: `manager:${MID}`, owner: false }); // an agent's rename is a replaceable title (7a9046bb)
     expect(sent.model).toMatchObject({ model: "fable", by: `manager:${MID}` });
     expect(sent.mode).toMatchObject({ mode: "terminal", by: `manager:${MID}` });
     expect(sent.pin).toMatchObject({ pinned: true });
