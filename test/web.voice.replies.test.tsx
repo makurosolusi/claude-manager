@@ -16,6 +16,7 @@ describe("voice replies chip", () => {
     expect(html).toContain("<svg");
     expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*title="Voice replies are on\. Click to turn off"/);
     expect(html).toContain("max-sm:min-h-11");
+    expect(html).toMatch(/<button[^>]*class="[^"]*tone-info[^"]*"/);
     expect(html).not.toContain("claude-manager");
   });
 

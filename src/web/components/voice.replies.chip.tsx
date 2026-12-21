@@ -8,7 +8,8 @@ import { IDLE_OFF_TEXT, NO_KEY_TEXT, useVoiceReplies, VOICE_KEY_HREF, type Repli
 
 const BASE = "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[13px] outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center";
 const CALM = "text-muted-foreground hover:bg-accent hover:text-accent-foreground";
-const ACTIVE = "bg-accent text-accent-foreground hover:bg-accent/80";
+const ACTIVE = "bg-tone-info-bg text-tone-info-fg border border-tone-info-border hover:bg-tone-info-bg/80";
+const OFF_BORDER = "border border-transparent";
 const WARN = "text-tone-warning-fg hover:bg-accent";
 
 /** The chip for one state; separate from the hook so it renders without a socket. */
@@ -28,7 +29,7 @@ export function VoiceRepliesChipView({ view, onTurnOn, onTurnOff, onDismiss }: {
       <span className="truncate max-sm:sr-only">Voice replies</span>
     </button>
   ) : (
-    <button type="button" onClick={onTurnOn} aria-pressed="false" title="Voice replies are off. Click to turn on" className={cn(BASE, CALM)}>
+    <button type="button" onClick={onTurnOn} aria-pressed="false" title="Voice replies are off. Click to turn on" className={cn(BASE, OFF_BORDER, CALM)}>
       <VolumeX aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate max-sm:sr-only">Voice replies</span>
     </button>
