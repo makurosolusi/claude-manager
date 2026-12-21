@@ -63,7 +63,7 @@ describe("reminders list render", () => {
     const form = (linked?: boolean) => renderToStaticMarkup(<ReminderAddForm onAdd={async () => true} busy={false} linked={linked} />);
     expect(form()).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Send to Telegram when due/);
     expect(form(false)).toContain("Telegram not linked");
-    expect(form(false)).toMatch(/href="#\/settings\/managers\?focus=telegram"[^>]*>Link Telegram</);
+    expect(form(false)).toMatch(/href="#\/settings\/notifications\?focus=telegram"[^>]*>Link Telegram</);
     expect(form(false)).not.toContain("type=\"checkbox\"");
     expect(form(true)).not.toContain("Telegram not linked");
     expect(form()).not.toContain("Telegram not linked");
