@@ -30,7 +30,7 @@ export function StatusLineBody({ view, readOnly, busy, onPick }: { view: StatusL
   const off = readOnly || busy || !view.installed;
   return (
     <div className="flex flex-col gap-3">
-      <fieldset className="grid gap-2 sm:grid-cols-3">
+      <fieldset className="grid gap-2 sm:grid-cols-3 max-sm:[&_label]:min-h-11 max-sm:[&_label]:items-center max-sm:[&_input]:size-6">
         <legend className="sr-only">Status line</legend>
         {CHOICES.map((c) => <Choice key={c.mode} name="statusline" checked={view.mode === c.mode} disabled={off} onChange={() => onPick(c.mode)} title={c.title} text={c.text} />)}
       </fieldset>

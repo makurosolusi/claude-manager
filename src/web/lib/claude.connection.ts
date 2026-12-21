@@ -46,8 +46,11 @@ export const switchNow = (id: string, etag: string) => sendJson<ConnectionsView>
 export interface HostEnvFinding { name: string; fp: string; baseUrlHost?: string }
 export const loadHostEnv = () => read<{ found: HostEnvFinding[] }>(`${CONN_PATH}/host-env`).then((r) => r.found);
 export const importHostEnv = (etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-host-env`, {}, etag);
-/** "ANTHROPIC_AUTH_TOKEN …abcd·1a2b3c4d (proxy.example.com)" for the banner. */
-export const hostEnvText = (f: HostEnvFinding): string => `${f.name} ${f.fp}${f.baseUrlHost ? ` (${f.baseUrlHost})` : ""}`;
+/** The banner's plain words for a host variable: no variable name, token tail or fingerprint. */
+export const hostEnvText = (f: HostEnvFinding): string =>
+  `${f.name === "ANTHROPIC_API_KEY" ? "an API key" : "a sign-in key"} from this computer's settings${f.baseUrlHost ? ` (for ${f.baseUrlHost})` : ""}`;
+/** The technical line for the closed "Details" fold: the variable name and server only, never the token tail or fingerprint. */
+export const hostEnvDetail = (f: HostEnvFinding): string => `${f.name}${f.baseUrlHost ? ` (${f.baseUrlHost})` : ""}`;
 export const restoreBackup = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/restore`, { id }, etag);
 export const importEnv = (scope: "user" | "project" | "local", cwd: string | undefined, etag: string) =>
   sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-env`, { scope, ...(cwd ? { cwd } : {}) }, etag);

@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.t
 import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 /** What the card says when the list can't be read; never the raw status, path or error. */
@@ -43,7 +43,8 @@ export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], 
     <>
       {hostEnv.length > 0 && (
         <p role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-info-border bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
-          <span>claude-manager's own environment has {hostEnv.map(hostEnvText).join(", ")}. Chats do not use it; add it as a connection to use it.</span>
+          <span>This computer is signed in with {hostEnv.map(hostEnvText).join(", ")}. Chats do not use it; add it as a connection to use it.</span>
+          <details className="w-full text-xs"><summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">Details</summary><p className="break-words">Set in the environment of claude-manager: {hostEnv.map(hostEnvDetail).join(", ")}</p></details>
           {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>Add from host environment</Button>}
         </p>
       )}

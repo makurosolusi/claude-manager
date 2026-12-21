@@ -53,7 +53,7 @@ export function SettingsNav({ active, rows }: Props) {
       </div>
       {q ? <Results q={q} results={results} onPick={go} /> : (
         <ScrollFade keep='[aria-current="page"]' keepKey={active} className="-mx-4 border-b px-4 md:mx-0 md:overflow-visible md:border-0 md:px-0">
-        <nav aria-label="Settings sections" className="flex gap-1 md:flex-col md:gap-0.5">
+        <nav aria-label="Settings sections" className="flex flex-wrap gap-x-1 md:flex-col md:gap-0.5">
           {SECTIONS.map((s) => {
             const Icon = ICON[s.id];
             const on = s.id === active;
