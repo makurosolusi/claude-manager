@@ -37,6 +37,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
         done: Promise.resolve({ spoken: true, where: "browser" }),
       };
     },
+    stopReply: () => false,
     samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "browser" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),

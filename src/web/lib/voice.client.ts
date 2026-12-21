@@ -95,6 +95,8 @@ export const previewVoice = (voice: string) => sendJson<VoiceTestResult>("POST",
 export const putVoiceKey = (token: string) => sendJson<{ saved: boolean }>("PUT", `${VOICE_API}/key`, { token }, ANY);
 export const removeVoiceKey = () => sendJson<{ removed: boolean }>("DELETE", `${VOICE_API}/key`, undefined, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
+/** The owner cut a spoken reply short: the host stops making the rest of it and tells his other tabs to stop playing (T-877). */
+export const stopVoiceReply = () => sendJson<{ ok: boolean; stopped?: boolean }>("POST", `${VOICE_API}/stop`, {}, ANY);
 
 const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you are here, so updates stay text)", computer: "on this computer", browser: "in your browser" };
 /** With "also speak while I'm at the screen" on, text only means no open tab can play sound and this Mac has no player. */

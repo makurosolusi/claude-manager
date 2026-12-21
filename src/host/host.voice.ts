@@ -54,6 +54,7 @@ export function stoppedVoice(reason: string): VoiceHost {
       "voice.preview": async () => no,
       "voice.seen": async () => ({}),
       "voice.clip": async () => null,
+      "voice.stop": async () => ({ stopped: false }),
     },
     clip: () => null,
     flush: async () => {},

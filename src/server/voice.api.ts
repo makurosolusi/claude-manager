@@ -25,6 +25,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false)
+//   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
 //   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
 //   GET  /api/voice/clip/:id  -> audio (mpeg|wav) | 404                      (a spoken update the host announced; no-store)
@@ -34,6 +35,7 @@ const SETTINGS_PATH = "/api/voice/settings";
 const TEST_PATH = "/api/voice/test";
 const PREVIEW_PATH = "/api/voice/preview";
 const SEEN_PATH = "/api/voice/seen";
+const STOP_PATH = "/api/voice/stop";
 const KEY_PATH = "/api/voice/key";
 const REPLIES_PATH = "/api/voice/replies";
 /** One synthesized sentence plus playback; longer than the usual host call. */
@@ -53,8 +55,8 @@ export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved:
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "PUT key" | "DELETE key" | "PUT replies";
-const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"],[SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [KEY_PATH]: ["PUT key", "DELETE key"] };
+type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "POST stop" | "PUT key" | "DELETE key" | "PUT replies";
+const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"],[SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"], [KEY_PATH]: ["PUT key", "DELETE key"] };
 const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
@@ -116,6 +118,17 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       return Response.json(await verb("voice.preview", { voice }, { timeoutMs: VOICE_TEST_TIMEOUT_MS }));
     } catch (err) {
       if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
+      throw err;
+    }
+  }
+
+  /** The owner cut a spoken reply short in a tab: the host stops the rest of it everywhere. A host that is down or too old: `ok: false`. */
+  async function stop(): Promise<Response> {
+    try {
+      const r = (await verb("voice.stop", {})) as { stopped?: unknown } | null;
+      return Response.json({ ok: true, stopped: r?.stopped === true });
+    } catch (err) {
+      if (err instanceof HostDownError || unknownVerb(err)) return Response.json({ ok: false, stopped: false });
       throw err;
     }
   }
@@ -210,6 +223,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (route === "PUT replies") return await setReplies(body);
         if (route === "POST test") return await test(body);
         if (route === "POST preview") return await preview(body);
+        if (route === "POST stop") return await stop();
         return await seen(body);
       } catch (err) {
         return hostFailure(err, `${req.method} ${trim(pathname)}`);

@@ -6,6 +6,7 @@ import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { findSpoken, flash, MANUAL_HOLD_MS } from "@/lib/subtitle.scroll.ts";
 import { hideSubtitles, SUBTITLES_EVENT, subtitlesOn, useSubtitle, type SubtitleLine } from "@/lib/subtitle.store.ts";
 import { splitWords, wordAt } from "@/lib/subtitle.timing.ts";
+import { speechActive } from "@/lib/voice.stop.ts";
 
 // The spoken reply as a subtitle over the composer (T-848): the sentence being read, its word lit as the voice reaches it, the sentence
 // before it faded above. Click it to see the message in the chat (while a conversation reply plays, a click cuts it and listens: T-877);
@@ -76,7 +77,8 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
   const lines = useRef<HTMLSpanElement>(null);
   const shown = on && !hidden && !!cur;
   const mine = !!cur && (cur.managerId === undefined || cur.managerId === managerId);
-  const speaking = useAppConversation().state === "speaking"; // a tap then cuts the reply and listens (T-877)
+  // A tap then stops all speech in the tab: a conversation's reply is cut and it listens, a plain spoken reply just stops (T-877).
+  const speaking = useAppConversation().state === "speaking" || speechActive();
 
   useEffect(() => { // a new sentence: the chat follows to it, unless the owner just scrolled away
     if (!shown || !mine || Date.now() - manualAt.current < MANUAL_HOLD_MS || !box.current) return;

@@ -6,7 +6,7 @@ import type { RepliesState, SamplesResult, SpeakResult, VoiceScope } from "./voi
  * Host verbs of the manager voice: status for Settings, a spoken test, a voice preview, "the owner is at a dashboard tab",
  * and speech on request (speak now, voice replies on/off, numbered samples, pick a voice).
  */
-export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.seen", "voice.clip", "voice.speak", "voice.replies", "voice.samples", "voice.use"] as const;
+export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.replies", "voice.samples", "voice.use"] as const;
 
 export interface VoiceVerbs {
   "voice.status": { args: Record<string, never>; result: VoiceStatus };
@@ -18,6 +18,9 @@ export interface VoiceVerbs {
   "voice.seen": { args: { visible?: boolean; audio?: boolean; input?: boolean }; result: Record<string, never> };
   /** A clip made for a browser, as base64 mp3; null when it is gone (clips live 10 minutes). */
   "voice.clip": { args: { id: string }; result: string | null };
+  /** The owner cut a spoken reply short in a tab (T-877): the rest of it is not made, this computer's player stops and every tab gets a
+   *  stop frame. `stopped`: a reply was still being read out. */
+  "voice.stop": { args: Record<string, never>; result: { stopped: boolean } };
   /** Speaks `text` now where the owner last wrote to `managerId`; only while he wrote to it in the last 15 minutes. */
   "voice.speak": { args: { managerId: string; text: string }; result: SpeakResult };
   /** Reads (no `on`) or switches voice replies; turning on needs the 15-minute window. */

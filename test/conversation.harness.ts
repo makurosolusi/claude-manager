@@ -4,6 +4,7 @@ import { CONV, type ConvState } from "../src/web/lib/conversation.vad.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { resetBargeIn } from "../src/web/lib/conversation.bargein.ts";
+import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 
 // Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
 // analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so, and a fake dashboard
@@ -140,6 +141,7 @@ export function useConversationFakes(): void {
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: { getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; } } } });
     Date.now = () => fx.now;
     resetVoiceBrowser();
+    resetSpeechStop(); // no player of an earlier test is stopped, and the host is not called
   });
   afterEach(() => {
     resetVoiceBrowser();
