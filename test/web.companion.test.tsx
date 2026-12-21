@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, moodOf, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
-import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
 import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
@@ -135,6 +135,27 @@ describe("placement", () => {
     const clear = { right: 24, bottom: 300 };
     expect(dodgeComposer(clear, 112, 1024, 800, composer)).toBe(clear);
     expect(dodgeComposer(low, 112, 1024, 800, null)).toBe(low);
+  });
+
+  test("a banner stacked above the composer is dodged too (the stack box, not only the composer)", () => {
+    const stack = { x: 300, y: 560, w: 700, h: 230 }; // paused banner (y 560) + composer (y 650)
+    const onBanner = { right: 24, bottom: 800 - 590 - 56 }; // sits over the banner's Resume button, clear of the composer
+    expect(dodgeComposer(onBanner, 112, 1024, 800, { x: 300, y: 650, w: 700, h: 140 })).toBe(onBanner);
+    expect(dodgeComposer(onBanner, 112, 1024, 800, stack)).toEqual({ right: 24, bottom: 800 - 560 + 12 });
+  });
+
+  test("first place: in the gutter beside the stack when it has room, above the stack when not", () => {
+    const first = { right: 24, bottom: 168 };
+    const stack = { x: 300, y: 560, w: 700, h: 230 };
+    const roomy = gutterSpot(first, 112, 1440, 813, 1440, stack); // 440px gutter
+    expect(roomy).toEqual({ right: 12, bottom: 813 - 790 + 12 });
+    expect(dodgeComposer(roomy, 112, 1440, 813, stack)).toBe(roomy); // clear of the stack
+    expect(gutterSpot(first, 112, 1440, 813, 1000 + 112 + 23, stack)).toBe(first); // one px short of size + 2 gaps
+    expect(gutterSpot(first, 112, 1440, 813, 1000 + 112 + 24, stack)).not.toBe(first);
+    expect(gutterSpot(first, 112, 1440, 813, null, stack)).toBe(first);
+    expect(gutterSpot(first, 112, 1440, 813, 1440, null)).toBe(first);
+    const narrow = dodgeComposer(first, 112, 1100, 813, { x: 300, y: 560, w: 700, h: 230 });
+    expect(narrow.bottom).toBe(813 - 560 + 12); // no gutter: above the stack
   });
 
   test("the remembered place, or none (the first place follows the page)", () => {
