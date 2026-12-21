@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { ReloadNotice, RELOAD_TEXT } from "../src/web/components/whatsnew.toast.tsx";
 
 // test-only fakes: a server whose build the test sets, a clock, and a sessionStorage map.
 function fake(over: Partial<BuildEnv> = {}) {
-  const box = { build: "3.28.1+a", now: 1_000_000, hidden: false, editing: false, reloads: 0, fail: false };
+  const box = { build: "3.28.1+a", now: 1_000_000, hidden: false, editing: false, voice: false, reloads: 0, fail: false };
   const mem = new Map<string, string>();
   const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const env: BuildEnv = {
     fetchBuild: async () => { if (box.fail) throw new Error("connection refused"); return box.build; },
     hidden: () => box.hidden,
     editing: () => box.editing,
+    voiceBusy: () => box.voice,
     now: () => box.now,
     storage,
     hash: () => "#/settings/voice",
@@ -23,6 +25,39 @@ function fake(over: Partial<BuildEnv> = {}) {
 }
 
 describe("BuildWatch", () => {
+  test("no reload while voice is busy, even hidden or long idle; banner stays; reloads after IDLE_MS of quiet voice", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    box.voice = true;
+    box.now += IDLE_MS * 4;
+    await watch.check();
+    expect(watch.state.banner).toBe(true);
+    expect(box.reloads).toBe(0);
+    box.hidden = true;
+    expect(watch.trySafe()).toBe(false);
+    box.hidden = false;
+    box.now += IDLE_MS * 4;
+    expect(watch.trySafe()).toBe(false);
+    box.voice = false;
+    box.now += IDLE_MS - 1;
+    expect(watch.trySafe()).toBe(false);
+    box.now += 1;
+    expect(watch.trySafe()).toBe(true);
+    expect(box.reloads).toBe(1);
+  });
+
+  test("the lock getters follow conversation and plain mic state", () => {
+    expect(isConversationOn() || isPlainMicBusy()).toBe(false);
+    setConversationOn(true);
+    expect(isConversationOn()).toBe(true);
+    setConversationOn(false);
+    const release = holdPlainMic();
+    expect(isPlainMicBusy()).toBe(true);
+    release();
+    expect(isPlainMicBusy()).toBe(false);
+  });
+
   test("the first answer is the tab's own build; the same build again does nothing", async () => {
     const { box, watch } = fake();
     await watch.check();

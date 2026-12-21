@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { buildKey } from "../../whatsnew/whatsnew.types.ts";
+import { isConversationOn, isPlainMicBusy } from "./conversation.lock.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { WHATSNEW_IO } from "./whatsnew.client.ts";
 
@@ -25,6 +26,8 @@ const ACTIVITY = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as c
 export interface BuildEnv {
   fetchBuild(): Promise<string>;
   hidden(): boolean;
+  /** Voice is in use: a conversation runs or the chat mic records. Never reload then (reply playback has no getter yet). */
+  voiceBusy?(): boolean;
   /** A text field (input, textarea, contenteditable) has focus. */
   editing(): boolean;
   now(): number;
@@ -66,8 +69,10 @@ export class BuildWatch {
     this.trySafe();
   }
 
-  /** Safe: the tab is hidden, or no text field has focus and the page has been idle for IDLE_MS. */
+  /** Safe: voice is idle, and the tab is hidden or no text field has focus and the page has been idle for IDLE_MS.
+   *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
+    if (this.env.voiceBusy?.()) { this.lastActivity = this.env.now(); return false; }
     return this.env.hidden() || (!this.env.editing() && this.env.now() - this.lastActivity >= IDLE_MS);
   }
 
@@ -121,6 +126,7 @@ function session(): BuildEnv["storage"] {
 const browserEnv = (): BuildEnv => ({
   fetchBuild: async () => buildKey(await WHATSNEW_IO.get(0, 1)),
   hidden: () => document.visibilityState === "hidden",
+  voiceBusy: () => isConversationOn() || isPlainMicBusy(),
   editing: () => isEditing(document.activeElement),
   now: Date.now,
   storage: session(),

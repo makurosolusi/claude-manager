@@ -21,5 +21,8 @@ export function holdPlainMic(): () => void {
   notify();
   return () => { if (plain.delete(key)) notify(); };
 }
+/** Non-hook reads of the conversation and plain mic flags, for code outside React (the build watcher). */
+export const isConversationOn = (): boolean => conv;
+export const isPlainMicBusy = (): boolean => plain.size > 0;
 /** True while a plain mic records or asks for the mic (the Conversation button stays off meanwhile). */
 export const usePlainMicBusy = (): boolean => useSyncExternalStore(subscribe, () => plain.size > 0, () => false);
