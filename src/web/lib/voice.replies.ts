@@ -55,7 +55,7 @@ export const putReplies = (managerId: string, on: boolean) =>
   sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on }, ANY);
 
 /** Voice replies of one manager chat: read once, then kept live by `voiceMode` frames. `view` is null while unknown or when the host can't do it. */
-export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; turnOff: () => void; dismiss: () => void } {
+export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
   const socket = useManagersSocket();
   const [view, setView] = useState<RepliesView | null>(null);
   useEffect(() => {
@@ -69,10 +69,20 @@ export function useVoiceReplies(managerId: string | undefined): { view: RepliesV
     const off = socket.on("voiceMode" as SocketEvent, (ev: unknown) => setView((cur) => applyFrame(cur, ev, managerId)));
     return () => { ctrl.abort(); off(); };
   }, [socket, managerId]);
-  const turnOff = useCallback(() => {
+  const setOn = useCallback((on: boolean) => {
     if (!managerId) return;
-    putReplies(managerId, false).then((r) => setView(viewOf(r.state, managerId)), (err: unknown) => console.warn(`voice replies: could not turn off ${managerId}: ${(err as Error).message}`)); // a failure leaves the chip as it was
+    let before: RepliesView | null = null;
+    setView((cur) => { before = cur; return cur ? { ...cur, on, idle: false } : cur; }); // optimistic; the host's answer replaces it
+    putReplies(managerId, on).then(
+      (r) => setView(viewOf(r.state, managerId)),
+      (err: unknown) => {
+        setView(before); // a failure puts the toggle back as it was
+        console.warn(`voice replies: could not turn ${on ? "on" : "off"} ${managerId}: ${(err as Error).message}`);
+      },
+    );
   }, [managerId]);
+  const turnOn = useCallback(() => setOn(true), [setOn]);
+  const turnOff = useCallback(() => setOn(false), [setOn]);
   const dismiss = useCallback(() => setView((v) => (v ? { ...v, idle: false } : v)), []);
-  return { view, turnOff, dismiss };
+  return { view, turnOn, turnOff, dismiss };
 }

@@ -5,7 +5,7 @@ import { VoiceRepliesChipView } from "../src/web/components/voice.replies.chip.t
 import { applyFrame, IDLE_OFF_TEXT, viewOf, VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
-const render = (view: RepliesView | null) => renderToStaticMarkup(createElement(VoiceRepliesChipView, { view, onTurnOff: noop, onDismiss: noop }));
+const render = (view: RepliesView | null) => renderToStaticMarkup(createElement(VoiceRepliesChipView, { view, onTurnOn: noop, onTurnOff: noop, onDismiss: noop }));
 const on: RepliesView = { on: true, ready: true, why: null, idle: false };
 const frame = (o: Record<string, unknown>) => ({ type: "voiceMode", id: "e1", managerId: "m1", scope: "web", on: true, ready: true, at: 1, ...o });
 
@@ -14,7 +14,7 @@ describe("voice replies chip", () => {
     const html = render(on);
     expect(html).toContain("Voice replies");
     expect(html).toContain("<svg");
-    expect(html).toMatch(/<button[^>]*aria-label="Voice replies are on\. Turn off"/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*title="Voice replies are on\. Click to turn off"/);
     expect(html).toContain("max-sm:min-h-11");
     expect(html).not.toContain("claude-manager");
   });
@@ -27,12 +27,27 @@ describe("voice replies chip", () => {
     expect(html).not.toContain("<button");
   });
 
-  test("off shows nothing, an unknown host shows nothing, a quiet-stretch switch-off says so in plain words", () => {
-    expect(render({ ...on, on: false })).toBe("");
+  test("off: a muted toggle (aria-pressed false); an unknown host shows nothing", () => {
+    const html = render({ ...on, on: false });
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*title="Voice replies are off\. Click to turn on"/);
+    expect(html).toContain("max-sm:min-h-11");
     expect(render(null)).toBe("");
+  });
+
+  test("the toggle calls turn-on when off and turn-off when on", () => {
+    const calls: string[] = [];
+    const handlers = { onTurnOn: () => calls.push("on"), onTurnOff: () => calls.push("off"), onDismiss: noop };
+    const press = (view: RepliesView) => (VoiceRepliesChipView({ view, ...handlers }) as unknown as { props: { onClick: () => void } }).props.onClick();
+    press({ ...on, on: false });
+    press(on);
+    expect(calls).toEqual(["on", "off"]);
+  });
+
+  test("a quiet-stretch switch-off says so in plain words beside the toggle", () => {
     const html = render({ on: false, ready: true, why: null, idle: true });
     expect(html).toContain("Voice replies turned off after a quiet stretch");
     expect(IDLE_OFF_TEXT).toBe("Voice replies turned off after a quiet stretch");
+    expect(html).toContain('aria-pressed="false"');
     expect(html).toContain('aria-label="Close this note"');
   });
 });
