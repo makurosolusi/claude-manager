@@ -18,7 +18,9 @@ let spots: Record<string, FakeEl> = {};
 let byId: Record<string, FakeEl> = {};
 let reduce = false;
 const g = globalThis as Record<string, unknown>;
-const saved = { document: g.document, matchMedia: g.matchMedia, location: g.location };
+// Descriptors, not values: an own `location: undefined` left behind would break later files that render (T-902).
+const saved = (["document", "matchMedia", "location"] as const).map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
+const restore = () => { for (const [k, d] of saved) { if (d) Object.defineProperty(g, k, d); else delete g[k]; } };
 
 beforeEach(() => {
   spots = {}; byId = {}; reduce = false;
@@ -28,7 +30,7 @@ beforeEach(() => {
   };
   g.matchMedia = () => ({ matches: reduce });
 });
-afterEach(() => { Object.assign(g, saved); });
+afterEach(restore);
 
 test("opens every closed <details> around a data-spot, tells other folds, scrolls to center and rings it", async () => {
   const outer = new FakeEl("DETAILS");
