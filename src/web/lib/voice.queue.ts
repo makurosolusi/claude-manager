@@ -1,7 +1,8 @@
 // The order spoken reply clips play in (docs/plans/streamed-voice-replies-t802.md, part C). The host sends one clip per sentence chunk,
 // tagged with the reply's `turn` and its `seq`, then a closing `end` frame (no audio). Clips of a turn come out in seq order; a newer turn
-// of the same manager drops what is left of the older one; a missing seq (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the
-// end frame says nothing more is coming. Clips without a turn (notices, an older host) play in arrival order. Pure: the caller gives the time.
+// (of any manager: one voice speaks at a time, T-841) drops what is left of the older one, and an older clip already taken (fetched ahead)
+// but not played yet is `stale`; a missing seq (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the end frame says nothing
+// more is coming. Clips without a turn (notices, an older host) play in arrival order. Pure: the caller gives the time.
 
 export interface QueuedClip { id: string; managerId?: string; turn?: string; seq?: number; end?: boolean }
 
@@ -9,6 +10,8 @@ export interface QueuedClip { id: string; managerId?: string; turn?: string; seq
 export const SEQ_WAIT_MS = 3000;
 /** Retired turns remembered, so a late frame of one is dropped. */
 const GONE_MAX = 32;
+/** Taken clips remembered with their turn (a player holds one fetched ahead). */
+const TAKEN_MAX = 4;
 
 interface Lane { turn: string; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
 
@@ -16,6 +19,8 @@ export class ClipQueue {
   private readonly plain: string[] = [];
   private readonly lanes = new Map<string, Lane>(); // by managerId ("" = none named)
   private readonly gone: string[] = [];
+  private readonly taken = new Map<string, string>(); // clip id -> its turn
+  private newest: string | null = null; // the latest turn started
 
   /** Adds a clip or an end frame; false when it was dropped (a stale turn or a malformed frame). */
   push(c: QueuedClip, now: number): boolean {
@@ -31,8 +36,11 @@ export class ClipQueue {
       if (lane) this.retire(lane.turn);
       // The end of a turn never heard (cancelled before its first clip) only retires it: it says nothing about the reply being waited for.
       if (c.end) { this.retire(c.turn); this.lanes.delete(key); return false; }
+      for (const other of this.lanes.values()) this.retire(other.turn); // another manager's older turn stops too
+      this.lanes.clear();
       lane = { turn: c.turn, next: 0, held: new Map(), endSeq: null, gapAt: null };
       this.lanes.set(key, lane);
+      this.newest = c.turn;
     }
     if (c.end) lane.endSeq = c.seq;
     else if (c.seq >= lane.next) lane.held.set(c.seq, c.id);
@@ -50,6 +58,12 @@ export class ClipQueue {
       if (id !== null) return id;
     }
     return null;
+  }
+
+  /** The clip was taken (fetched ahead) but a newer turn started since: it is not played. */
+  stale(id: string): boolean {
+    const turn = this.taken.get(id);
+    return turn !== undefined && turn !== this.newest;
   }
 
   /** Ms until a held gap may be skipped; null when nothing is held. */
@@ -94,6 +108,8 @@ export class ClipQueue {
     l.held.delete(l.next);
     l.next++;
     l.gapAt = l.held.size > 0 && !l.held.has(l.next) ? now : null;
+    this.taken.set(id, l.turn);
+    if (this.taken.size > TAKEN_MAX) this.taken.delete(this.taken.keys().next().value!);
     return id;
   }
 
