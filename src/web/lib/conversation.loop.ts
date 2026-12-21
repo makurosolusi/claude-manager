@@ -6,6 +6,7 @@ import { getReplies, putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, createVad, endWords, rmsOf, type ConvState, type Vad } from "@/lib/conversation.vad.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { playClip } from "@/lib/conversation.play.ts";
+import { ClipQueue } from "@/lib/voice.queue.ts";
 import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords, type Live } from "@/lib/live.transcript.ts";
 
@@ -62,7 +63,8 @@ export function createConversation(d: ConvDeps) {
   let stopPlay: (() => void) | null = null;
   let playing = false;
   let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
-  const queue: string[] = [];
+  const queue = new ClipQueue(); // this manager's reply clips in turn order (voice.queue.ts)
+  let ahead: Promise<AudioBuffer | null> | null = null; // the next clip, fetched and decoded while one plays
   let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0;
   let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
 
@@ -104,7 +106,7 @@ export function createConversation(d: ConvDeps) {
 
   async function listen(): Promise<void> {
     if (!live() || !ctx) return;
-    if (queue.length) return playNext();
+    if (queue.pending()) return playNext();
     go("listening");
     quietSince = Date.now();
     const my = ++turn;
@@ -154,8 +156,9 @@ export function createConversation(d: ConvDeps) {
     const ok = await Promise.resolve(d.send(text)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
     if (stale(g)) return;
     if (ok === false) return end(CONV_SAY.notSent);
+    queue.settle(d.managerId); // the reply heard before is done with: only a new turn's end counts now
     think(false);
-    if (queue.length) void playNext();
+    if (queue.pending()) void playNext();
   }
 
   function think(working: boolean): void {
@@ -165,26 +168,51 @@ export function createConversation(d: ConvDeps) {
     sawWorking = working;
   }
 
+  /** Fetches and decodes the next ready clip; null when none is ready. */
+  function load(): Promise<AudioBuffer | null> | null {
+    const id = queue.next(Date.now());
+    const c = ctx;
+    if (id === null || !c) return null;
+    return (async () => {
+      const blob = await fetchClip(id).catch((err: unknown) => { warn(`clip ${id} could not be fetched`)(err); return null; });
+      const bytes = blob ? await blob.arrayBuffer() : null;
+      if (!bytes || ctx !== c) return null;
+      return c.decodeAudioData(bytes).catch((err: unknown) => { warn(`clip ${id} could not be decoded`)(err); return null; });
+    })();
+  }
+
+  /** Runs `fn` after `ms` in place of whatever was waiting (one pending step at a time). */
+  function later(fn: () => void, ms: number): void {
+    if (wait) clearTimeout(wait);
+    wait = setTimeout(() => { wait = null; fn(); }, ms);
+  }
+
   async function playNext(): Promise<void> {
     if (playing || !live() || !ctx) return;
-    const id = queue.shift();
-    if (id === undefined) return afterPlay();
+    const next = ahead ?? load();
+    ahead = null;
+    if (!next) return idle();
     const g = gen;
     playing = true;
     go("speaking");
-    const blob = await fetchClip(id).catch((err: unknown) => { warn(`clip ${id} could not be fetched`)(err); return null; });
-    if (stale(g) || !ctx) return;
-    const bytes = blob ? await blob.arrayBuffer() : null;
-    if (stale(g) || !ctx) return;
-    const audio = bytes ? await ctx.decodeAudioData(bytes).catch((err: unknown) => { warn(`clip ${id} could not be decoded`)(err); return null; }) : null;
+    const audio = await next;
     if (stale(g) || !ctx) return;
     if (!audio) { playing = false; return playNext(); } // skipped: gone or unreadable
+    ahead ??= load();
     stopPlay = playClip(ctx, audio, () => { stopPlay = null; playing = false; void playNext(); });
   }
 
+  /** Nothing ready to play: a missing chunk is waited for a moment, else the reply is over for now. */
+  function idle(): void {
+    const ms = queue.retryIn(Date.now());
+    if (ms !== null) return later(() => void playNext(), ms);
+    afterPlay();
+  }
+
   function afterPlay(): void {
-    if (d.working()) return think(true);
-    wait = setTimeout(() => { wait = null; void listen(); }, CONV.POST_PLAY_MS);
+    // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
+    if (!queue.over(d.managerId) && d.working()) return think(true);
+    later(() => void listen(), CONV.POST_PLAY_MS);
   }
 
   function tick(): void {
@@ -213,12 +241,19 @@ export function createConversation(d: ConvDeps) {
 
   /** Takes this manager's clips (an unnamed clip while it waits or speaks only from an older host that names none). */
   function onClip(ev: VoiceEvent): boolean {
-    if (!live() || !isClipId(ev.id)) return false;
+    if (!live() || (!ev.end && !isClipId(ev.id))) return false;
     if (ev.managerId !== undefined) named = true;
     const mine = ev.managerId !== undefined ? ev.managerId === d.managerId : !named && (state === "thinking" || state === "speaking");
     if (!mine) return false;
-    queue.push(ev.id);
-    if (state === "thinking") void playNext();
+    if (!queue.push(ev, Date.now())) return true; // a stale turn's frame: dropped
+    if (playing) { ahead ??= load(); return true; } // fetched while the current clip plays
+    if (state === "thinking" || state === "speaking") {
+      // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left
+      // to play goes straight to the owner's turn.
+      if (wait) clearTimeout(wait);
+      wait = null;
+      void playNext();
+    } else if (ev.end) return true;
     else if (state === "listening") { void closeMic(false); void playNext(); } // nothing said yet: the reply comes first
     return true; // hearing or sending: held until the owner's words are sent
   }
@@ -233,7 +268,8 @@ export function createConversation(d: ConvDeps) {
     stopPlay?.();
     stopPlay = null;
     playing = false;
-    queue.length = 0;
+    queue.clear();
+    ahead = null;
     ctx?.close().catch(warn("the audio could not be closed"));
     ctx = null;
     claimClips(null);

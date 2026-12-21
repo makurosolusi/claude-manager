@@ -3,6 +3,7 @@ import { createConversation } from "../src/web/lib/conversation.loop.ts";
 import { CONV, CONV_SAY, type ConvState } from "../src/web/lib/conversation.vad.ts";
 import { MIC_SAY } from "../src/web/lib/mic.record.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { SEQ_WAIT_MS } from "../src/web/lib/voice.queue.ts";
 
 // The conversation loop's state machine against fake browser parts: a hand-driven clock and timers, a fake mic (getUserMedia,
 // MediaRecorder, an analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so,
@@ -85,8 +86,10 @@ let transcribeGate: Promise<void> | null = null;
 let repliesFail = false;
 let puts: unknown[] = [];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+let fetched: string[] = [];
 async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> {
   const url = String(input);
+  fetched.push(url);
   if (url === "/api/session") return json({ token: "tok" });
   if (url === "/api/speech") return json({ listenReady: true });
   if (url === "/api/voice/replies") {
@@ -102,7 +105,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
 
 beforeEach(() => {
-  now = 1_000_000; timers = []; level = QUIET; streams = []; sources = []; contexts = []; puts = [];
+  now = 1_000_000; timers = []; level = QUIET; streams = []; sources = []; contexts = []; puts = []; fetched = [];
   transcript = "hello there"; transcribeGate = null; repliesFail = false; resumeHangs = false;
   Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
     setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
@@ -261,6 +264,88 @@ describe("conversation loop", () => {
     expect(deliver(clip("c2", M))).toBe(true);
     expect(deliver(clip("notice-1"))).toBe(false); // this host names its clips: an unnamed one is a notice
     expect(deliver(clip("c3", "other"))).toBe(false);
+  });
+
+  describe("a streamed reply", () => {
+    const part = (id: string, seq: number, turn = "t1"): VoiceEvent => ({ type: "voice", id, text: "one sentence.", at: 1, managerId: M, turn, seq });
+    const endOf = (seq: number, turn = "t1"): VoiceEvent => ({ type: "voice", id: `end-${turn}`, text: "", at: 1, managerId: M, turn, seq, end: true });
+    const fetchedClips = () => fetched.filter((u) => u.startsWith("/api/voice/clip/")).map((u) => u.slice("/api/voice/clip/".length));
+
+    test("plays its clips in seq order, fetching the next while one plays, and listens once the end came and the last clip ended", async () => {
+      const h = setup(true); // the manager still works: only the end frame ends its turn
+      h.c.start();
+      await advance(0);
+      await speak();
+      expect(deliver(part("c1", 1))).toBe(true);
+      expect(deliver(part("c0", 0))).toBe(true);
+      await advance(0);
+      expect(h.state()).toBe("speaking");
+      expect(fetchedClips()).toEqual(["c0", "c1"]); // c1 fetched while c0 plays
+      sources[0]!.onended!();
+      await advance(0);
+      expect(sources).toHaveLength(2);
+      expect(deliver(endOf(2))).toBe(true);
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("speaking"); // the last clip still plays
+      sources[1]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("listening");
+      expect(h.notes).not.toContain(CONV_SAY.noReply);
+      expect(fetchedClips()).not.toContain("end-t1");
+    });
+
+    test("an end frame while waiting goes straight to listening, without the no-reply wait", async () => {
+      const h = setup(true);
+      h.c.start();
+      await advance(0);
+      await speak();
+      deliver(part("c0", 0));
+      await advance(0);
+      sources[0]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("thinking"); // working, end not yet seen
+      deliver(endOf(1));
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("listening");
+      expect(h.notes).not.toContain(CONV_SAY.noReply);
+    });
+
+    test("a missing chunk is skipped after a short wait", async () => {
+      const h = setup(true);
+      h.c.start();
+      await advance(0);
+      await speak();
+      deliver(part("c0", 0));
+      deliver(part("c2", 2));
+      await advance(0);
+      sources[0]!.onended!();
+      await advance(SEQ_WAIT_MS - 100);
+      expect(sources).toHaveLength(1);
+      await advance(100);
+      expect(sources).toHaveLength(2);
+      expect(fetchedClips()).toEqual(["c0", "c2"]);
+    });
+
+    test("a newer turn drops the older one's queue, and the old turn's end does not end the new reply", async () => {
+      const h = setup(true);
+      h.c.start();
+      await advance(0);
+      await speak();
+      deliver(part("a0", 0, "old"));
+      await advance(0);
+      deliver(part("a1", 1, "old")); // prefetched behind a0
+      deliver(part("a2", 2, "old"));
+      deliver(part("b0", 0, "new"));
+      expect(deliver(endOf(3, "old"))).toBe(true);
+      sources[0]!.onended!();
+      await advance(0);
+      sources[1]!.onended!();
+      await advance(0);
+      expect(fetchedClips()).toEqual(["a0", "a1", "b0"]);
+      sources[2]!.onended!();
+      await advance(CONV.POST_PLAY_MS);
+      expect(h.state()).toBe("thinking"); // the new turn has not ended
+    });
   });
 
   test("the mic track ending (unplugged, taken by the system) ends the conversation", async () => {

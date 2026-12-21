@@ -3,13 +3,15 @@ import type { SocketEvent } from "./managers.socket.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
+import { ClipQueue, type QueuedClip } from "./voice.queue.ts";
 
 // Manager voice in this browser: the per-browser switch, the audio unlock and the clip player. The host announces a spoken update with a live
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
 // with the page token (an <audio> src cannot send it) and played one at a time through one shared Audio element.
 
-/** `managerId`: whose reply this clip reads out (a newer host only). */
-export interface VoiceEvent { type: "voice"; id: string; text: string; at: number; managerId?: string }
+/** `managerId`: whose reply this clip reads out (a newer host only). A streamed reply tags each clip with its `turn` and `seq` and closes the
+ *  turn with an `end` frame (empty text, an id that is not a clip). */
+export interface VoiceEvent { type: "voice"; id: string; text: string; at: number; managerId?: string; turn?: string; seq?: number; end?: boolean }
 export const BROWSER_VOICE_KEY = "cm.voice.browser";
 export const PREF_EVENT = "cm-voice-browser-pref";
 export const BLOCKED_TEXT = "This browser blocked sound. Click anywhere on the page, then try Test voice.";
@@ -21,6 +23,9 @@ let unlocked = false;
 let blocked = false;
 /** A conversation in this tab takes the clips it wants (true) before the toast and the shared player see them. */
 let claim: ((ev: VoiceEvent) => boolean) | null = null;
+/** Reply turns that already showed their toast (one per turn, not one per sentence). */
+const toasted: string[] = [];
+const TOASTED_MAX = 32;
 const safe = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch { return otherwise; } }; // storage can be off in private modes
 
 /** The per-browser switch: on unless the owner turned it off here. */
@@ -40,7 +45,7 @@ export const audioUnlocked = (): boolean => unlocked;
 export const audioReady = (): boolean => unlocked && (browserVoiceOn() || claim !== null);
 export const soundBlocked = (): boolean => blocked;
 /** Test hook. */
-export function resetVoiceBrowser(): void { unlocked = false; blocked = false; claim = null; }
+export function resetVoiceBrowser(): void { unlocked = false; blocked = false; claim = null; toasted.length = 0; }
 
 /** Sets (or with null drops) the conversation's claim; tells the host at once, so spoken replies are routed to this tab. */
 export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
@@ -52,28 +57,44 @@ export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
 export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void> }
 export interface PlayerDeps { audio: AudioLike; fetchClip: (id: string) => Promise<Blob | null>; makeUrl?: (b: Blob) => string; revoke?: (u: string) => void; onBlocked?: () => void }
 
-/** Plays clips one at a time; a clip that is gone (404) or refused by the browser is skipped. */
+/** Plays clips one at a time in turn order (`ClipQueue`), fetching the next while one plays; a clip that is gone (404) or refused is skipped. */
 export class ClipPlayer {
-  private readonly queue: string[] = [];
+  private readonly q = new ClipQueue();
   private busy = false;
+  private ahead: Promise<Blob | null> | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
   constructor(private readonly d: PlayerDeps) {}
-  enqueue(id: string): void {
-    if (!CLIP_ID.test(id)) return;
-    this.queue.push(id);
-    void this.drain();
+  /** A clip id, or a live clip with its turn and seq (an `end` frame only closes its turn; it is never fetched). */
+  enqueue(c: string | QueuedClip): void {
+    const clip = typeof c === "string" ? { id: c } : c;
+    if (!clip.end && !CLIP_ID.test(clip.id)) return;
+    if (!this.q.push(clip, Date.now())) return;
+    if (this.busy) this.ahead ??= this.load();
+    else void this.drain();
+  }
+  private load(): Promise<Blob | null> | null {
+    const id = this.q.next(Date.now());
+    return id === null ? null : this.d.fetchClip(id).catch(() => null);
   }
   private async drain(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
     try {
-      for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) await this.playOne(id);
+      for (let cur = this.ahead ?? this.load(); cur; cur = this.ahead ?? this.load()) {
+        this.ahead = null;
+        const blob = await cur;
+        this.ahead ??= this.load(); // fetched while this one plays
+        if (blob) await this.playOne(blob);
+      }
     } finally {
       this.busy = false;
     }
+    const wait = this.q.retryIn(Date.now()); // a missing chunk: the clips after it play once the wait is over
+    if (wait !== null) this.retry = setTimeout(() => void this.drain(), wait);
   }
-  private async playOne(id: string): Promise<void> {
-    const blob = await this.d.fetchClip(id).catch(() => null);
-    if (!blob) return;
+  private async playOne(blob: Blob): Promise<void> {
     const url = (this.d.makeUrl ?? URL.createObjectURL)(blob);
     const a = this.d.audio;
     try {
@@ -109,12 +130,24 @@ export function playClipHere(id: string): void {
   herePlayer.enqueue(id);
 }
 
-/** What to do with one live event: the toast when the tab is visible, the sound when the switch is on and the tab is visible or unlocked. */
-export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (id: string) => void; toast: (t: { id: string; text: string }) => void }): void {
+/** A reply turn's first clip shows the toast; true for a clip without a turn. */
+function firstOfTurn(turn: string | undefined): boolean {
+  if (turn === undefined) return true;
+  if (toasted.includes(turn)) return false;
+  toasted.push(turn);
+  if (toasted.length > TOASTED_MAX) toasted.shift();
+  return true;
+}
+
+/** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on and the tab is
+ *  visible or unlocked. An `end` frame has no sound and no toast: it only closes its turn in the player. */
+export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: { id: string; text: string }) => void }): void {
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;
   if (claim?.(ev)) return;
-  if (d.visible) d.toast({ id: ev.id, text: ev.text });
-  if (browserVoiceOn() && (d.visible || unlocked)) d.enqueue(ev.id);
+  const sound = browserVoiceOn() && (d.visible || unlocked);
+  if (ev.end) { if (sound) d.enqueue(ev); return; }
+  if (d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text });
+  if (sound) d.enqueue(ev);
 }
 
 /** Listens for the host's spoken updates for the whole app; returns the toast to show (null when none) and its close. */
@@ -125,7 +158,7 @@ export function useVoiceClips(): { toast: { id: string; text: string } | null; c
   useEffect(() => {
     const player = new ClipPlayer({ audio: new Audio(), fetchClip, onBlocked: () => window.dispatchEvent(new Event(PREF_EVENT)) });
     return socket.on("voice" as SocketEvent, (ev: VoiceEvent) =>
-      onVoiceEvent(ev, { visible: document.visibilityState === "visible", enqueue: (id) => player.enqueue(id), toast: setToast }));
+      onVoiceEvent(ev, { visible: document.visibilityState === "visible", enqueue: (c) => player.enqueue(c), toast: setToast }));
   }, [socket]);
   return { toast, close };
 }
