@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { CentralRow } from "@/components/workspace.central.row.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
@@ -214,6 +215,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
           onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
+        <CentralRow managers={live} chatId={chatId} onNavigate={onNavigate} editable={editable} />
         <ProjectsFind value={q} onChange={setQ} />
         <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
           onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>

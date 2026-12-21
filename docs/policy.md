@@ -116,6 +116,10 @@ Longer, endless or machine-wide sleep stays yours. A **node** machine (see [node
 
 A worker's shell command that writes a file is denied at every protection level (`worker:shell-write`), so each change is tracked and diffed: `sed -i`, `perl -i`, `ruby -i`, `awk -i inplace`, a redirect `>` or `>>` to a path (also `cat > f <<EOF`), `tee`, `dd of=`, `cp` or `install` from `/dev/stdin`, and `python -c`, `node -e`, `bun -e`, `ruby -e` or `perl -e` code that opens a file for writing. Allowed: `/dev/null`, `/dev/stderr`, `/dev/stdout`, `2>&1`, scratch under `/tmp/claude`, `/private/tmp/claude` and `$TMPDIR/`, `git commit -F -`, `gh … --body-file -`, `mkdir`, `rm`, `mv`, `cp`, and test or build commands. Quoted text is never a redirect. Your main session is not checked. Known limits: a script file a worker wrote and runs, or a heredoc fed to an interpreter, is not read; inline code is matched by pattern, so one that writes only scratch files is also denied.
 
+## Cross-project rule
+
+While a [Central](managers.md#central) exists, a project manager stays in its own project. Starting or acting on a manager of another project, or opening a chat with one, is refused (403) with a hint: ask Central with `central_report` (kind ask), or tell you. Allowed: you, Central itself, a target in the caller's own project, and reporting up to Central; people in Contacts are exempt. Driving your dashboard and the nodes send/reply verbs are Central-only. A request Central routes is an app turn, not your order, so owner-only steps (push, deploy) still need your word. Read access to another project's files is not guarded by this rule. Without a Central nothing changes.
+
 ## What is written
 
 `install` adds one PreToolUse hook and the session hooks to `settings.json`, never a permission rule. `protect ask` and `protect manager` add one more hook (owner orders), and `protect off` removes it again, byte for byte. `uninstall` restores the file you had. A hook that fails says nothing and Claude Code goes on; with protection on it also leaves one stderr line.

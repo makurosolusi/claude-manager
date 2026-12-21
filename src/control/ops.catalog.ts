@@ -194,5 +194,6 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/feedback/remotes/url", reason: "owner only, dashboard only: sets every remote's feedback server over ssh, and whoever runs that server receives their reports" },
   { method: "POST", path: "/api/claude/version/recheck", reason: "dashboard button (Re-check): the host reads the version again; from Terminal `claude-manager doctor` reads it" },
   { method: "POST", path: "/api/claude/remotes/update", reason: "owner only, dashboard only: installs software on every remote over ssh; on a node the owner runs `claude update`" },
+  { method: "POST", path: "/api/central", reason: "owner only, dashboard only: the owner opens Central from the Workspace sidebar; the route refuses agent callers, and a manager reports up with its central_report tool" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },
 ];
