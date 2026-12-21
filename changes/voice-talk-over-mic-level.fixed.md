@@ -1,0 +1,1 @@
+**Talking over a spoken reply now stops it at a normal speaking voice.** Before, your voice on the microphone had to be louder than the reply itself, so in conversation mode the reply usually kept playing; now the reply ducks and stops within about a second of you starting to talk.

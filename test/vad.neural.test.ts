@@ -134,6 +134,38 @@ describe("talking over a reply with speech probability", () => {
   });
 });
 
+describe("the echo gate on the mic's own scale (T-877, live talk-over failed)", () => {
+  // Measured in a real Chrome page (the conversation's own player, Silero running): the reply leaves for the speakers at RMS 0.1-0.2,
+  // while the owner's voice on the mic (gain control off) is about 0.02 with a speech probability near 1. The mic is never 1.5 times
+  // louder than the digital reply, so the gate has to compare him with the reply as the mic actually hears it.
+  const REPLY = 0.15, ROOM = 0.001, OWNER = 0.02;
+  function steps(parts: { rms: number; prob: number; ms: number }[]): { t: number; step: BargeStep }[] {
+    const d = createBargeIn();
+    const out: { t: number; step: BargeStep }[] = [];
+    let t = 0;
+    for (const p of parts) for (const end = t + p.ms; t < end; t += CONV.TICK_MS) { const step = d.feed(hearing(p.prob, p.rms), REPLY, null, t); if (step !== "none") out.push({ t, step }); }
+    return out;
+  }
+
+  test("the owner at a real mic level cuts a reply playing at full level within a second", () => {
+    const talkAt = 1500;
+    const out = steps([{ rms: ROOM, prob: 0.02, ms: talkAt }, { rms: OWNER, prob: 0.99, ms: 2000 }]);
+    const cut = out.find((s) => s.step === "cut");
+    expect(out[0]?.step).toBe("duck");
+    expect(cut).toBeDefined();
+    expect(cut!.t - talkAt).toBeLessThanOrEqual(1000);
+  });
+
+  test("the reply's own echo, as loud as it was heard all along, does not cut even where the model calls it speech", () => {
+    const echo = REPLY * 0.3; // a weak echo canceller: the reply comes back at 30 % of its level
+    expect(steps([{ rms: echo, prob: 0.2, ms: 1500 }, { rms: echo, prob: 0.9, ms: 3000 }])).toEqual([]);
+  });
+
+  test("nothing learned yet: the gate is as strict as before", () => {
+    expect(steps([{ rms: OWNER, prob: 0.99, ms: 2000 }])).toEqual([]);
+  });
+});
+
 describe("frames for the model", () => {
   test("48 kHz audio becomes 512-sample frames at 16 kHz, averaged", () => {
     const frames: Float32Array[] = [];
