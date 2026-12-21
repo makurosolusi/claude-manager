@@ -5,6 +5,7 @@ import { SpeechProviderRows, type CustomWrites } from "@/components/speech.provi
 import { ROLE_TITLE, RoleSection } from "@/components/speech.role.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
 import { TextRow, VoiceRows } from "@/components/voice.settings.tsx";
+import { ResponseSpeed } from "@/components/voice.speed.tsx";
 import { VoiceStatus } from "@/components/voice.status.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { putSpeechAuto, putSpeechOrder, resetListenCheck, speechError, useSpeech, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
@@ -134,6 +135,7 @@ export function VoicePage({ write, config, Anchor }: {
             : voice.error ? failed("Spoken updates", voice.error) : loading}
         </SettingGroup>
       </Anchor>
+      <ResponseSpeed status={voiceView?.status} />
     </>
   );
 }

@@ -57,6 +57,12 @@ describe("GET /api/voice", () => {
     expect(calls.map((c) => c.verb)).toEqual(["voice.status"]);
   });
 
+  test("the response speed of spoken replies comes in status.timing, as the host keeps it", async () => {
+    const timing = [{ turn: "t1", managerId: "m1", ownerAt: 1000, firstDeltaAt: 2500, firstClipReadyAt: 3200, firstClipSentAt: 3300, chunks: 3, ttsMs: [700, 900, null] }];
+    reply = () => ({ ...STATUS, timing });
+    expect((await get()).body.status.timing).toEqual(timing);
+  });
+
   test("a stopped host says hostDown; a host that does not know voice yet says hostOld; both give status null", async () => {
     reply = () => { throw new HostDownError("down"); };
     expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: null, hostDown: true });

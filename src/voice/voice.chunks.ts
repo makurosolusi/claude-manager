@@ -1,10 +1,12 @@
 // Cuts a streamed reply into speakable chunks, one sentence or a few merged, as the text arrives (T-802). Pure: no clock,
-// no model. Fenced code and table lines are dropped; text is cut only at sentence ends, newlines, or (when a sentence
-// runs past `max`) at a comma or space, so a word, and with it a secret, is never split.
+// no model. Fenced code and table lines are dropped; text is cut only at sentence ends, newlines, the first chunk's clause
+// mark (T-827), or (when a sentence runs past `max`) at a comma or space, so a word, and with it a secret, is never split.
 
 export interface ChunkOptions {
   /** The first chunk goes out as soon as it has this many characters at a sentence end, so speech starts early. */
   firstMin?: number;
+  /** The first chunk may also end at a comma, semicolon or colon once it has this many characters (a sentence end that comes first still wins). */
+  firstClauseMin?: number;
   /** Later chunks merge sentences until they reach this many characters. */
   min?: number;
   /** No chunk is longer than this. */
@@ -18,6 +20,7 @@ export interface Chunker {
 }
 
 export const CHUNK_FIRST_MIN = 12;
+export const CHUNK_FIRST_CLAUSE_MIN = 24;
 export const CHUNK_MIN = 80;
 export const CHUNK_MAX = 260;
 
@@ -25,6 +28,8 @@ export const CHUNK_MAX = 260;
 const ABBREVIATIONS: ReadonlySet<string> = new Set(["dll", "dsb", "dst", "dkk", "yg", "tsb", "hlm", "no", "vs", "etc", "dr", "mr", "mrs", "ms", "mis", "spt", "sbb", "dg", "pt", "cv", "jl"]);
 /** Sentence end marks (and closing quotes or brackets), followed by white space. */
 const END_RE = /[.!?…]+["'”’)\]]*(?=\s)/g;
+/** A clause end inside a sentence, followed by white space (so "1,5" or "https://" is never cut). */
+const CLAUSE_RE = /[,;:](?=\s)/g;
 
 /** Where the sentence that ends at `end` starts matters for abbreviations: the word right before the mark. */
 function isAbbreviation(text: string, markAt: number): boolean {
@@ -56,6 +61,7 @@ function hardCut(text: string, max: number): { head: string; tail: string } {
 
 export function createChunker(o: ChunkOptions = {}): Chunker {
   const firstMin = o.firstMin ?? CHUNK_FIRST_MIN;
+  const firstClauseMin = o.firstClauseMin ?? CHUNK_FIRST_CLAUSE_MIN;
   const min = o.min ?? CHUNK_MIN;
   const max = o.max ?? CHUNK_MAX;
   let buf = ""; // the current line, not finished yet
@@ -96,6 +102,15 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
     for (const s of done) add(s);
     add(rest);
   }
+  /** The first chunk, still open, ends at the first clause mark where it reaches `firstClauseMin`, so speech starts sooner. */
+  function clause() {
+    for (const m of buf.matchAll(CLAUSE_RE)) {
+      const head = buf.slice(0, m.index + 1).trim();
+      if ((pending ? pending.length + 1 : 0) + head.length < firstClauseMin) continue;
+      buf = buf.slice(m.index + 1);
+      return add(head);
+    }
+  }
   /** The part of the open line that is safe to speak already: whole sentences, or a long run cut at a comma or space. */
   function partial() {
     const t = buf.trimStart();
@@ -103,6 +118,7 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
     const { done, rest } = sentencesOf(buf);
     for (const s of done) add(s);
     buf = rest;
+    if (first) clause();
     while (buf.trim().length > max) {
       const { head, tail } = hardCut(buf.trim(), max);
       add(head);

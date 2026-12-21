@@ -72,6 +72,22 @@ describe("createChunker", () => {
     expect(c.push("Halo dunia ya. x")).toEqual(["Halo dunia ya."]);
   });
 
+  test("the first chunk ends at a comma, semicolon or colon once it has 24+ characters; later chunks do not", () => {
+    const c = createChunker();
+    expect(c.push("Oke, ")).toEqual([]); // 4 characters: too short
+    expect(c.push("saya sudah cek semua berkasnya, lalu")).toEqual(["Oke, saya sudah cek semua berkasnya,"]);
+    expect(c.push(" saya lihat hasilnya, dan semuanya aman")).toEqual([]);
+    expect(c.flush()).toEqual(["lalu saya lihat hasilnya, dan semuanya aman"]);
+    expect(createChunker().push("Hasil pengecekan terakhir; semua aman")).toEqual(["Hasil pengecekan terakhir;"]);
+    expect(createChunker().push("Yang perlu kamu tahu sekarang: ini")).toEqual(["Yang perlu kamu tahu sekarang:"]);
+  });
+
+  test("a sentence end that comes first still wins, and a mark with no space after it is not a cut", () => {
+    const c = createChunker();
+    expect(c.push("Sudah saya cek semuanya. Lalu, kalau mau lanjut, bilang")).toEqual(["Sudah saya cek semuanya."]);
+    expect(createChunker().push("Totalnya Rp 1,500 untuk semua berkas di folder itu")).toEqual([]);
+  });
+
   test("empty and symbol-only pieces give nothing", () => {
     expect(run(["", "  \n", "...", "\n"])).toEqual([]);
   });

@@ -6,6 +6,7 @@ import { plainLang } from "./voice.plain.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import { listVoiceInfo, synthesize, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import type { Timings, TurnTiming } from "./voice.timing.ts";
 import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, VoiceSample, VoiceScope } from "./voice.types.ts";
 
 // Speech the owner asked for: the Settings test and preview, "speak this now", numbered voice samples and spoken replies.
@@ -19,6 +20,8 @@ export const SPEAK_MAX_CHARS = 1000;
 export const REPLY_STREAM_MAX_CHARS = 1500;
 /** Longest single spoken chunk of a reply. */
 const REPLY_CHUNK_MAX_CHARS = 260;
+/** Speech synthesis calls one reply turn keeps in flight; a provider's 429 drops the turn to one. */
+export const REPLY_PARALLEL = 3;
 /** One samples call per this long; at most this many voices in it. */
 export const SAMPLES_GAP_MS = 30_000;
 export const SAMPLES_MAX = 10;
@@ -58,6 +61,8 @@ export interface DeliverOptions {
   seq?: number;
   /** Sends the turn's closing frame (no audio) to the tabs instead of speaking. */
   end?: boolean;
+  /** The clip's audio, already being made (a streamed reply synthesizes ahead); browser route only. */
+  audio?: Promise<Uint8Array>;
 }
 
 /** What the engine (voice.host.ts) lends this module. */
@@ -82,6 +87,10 @@ export interface ExplicitCore {
   refuse: (error: string) => void;
   clips: ClipStore;
   ttsOptions: () => TtsOptions;
+  /** The engine's speech synthesis (providers, fallback and its one retry), outside the queue. */
+  synth: (cfg: TtsConfig, text: string) => Promise<Uint8Array>;
+  /** Where each spoken reply turn's speed is kept. */
+  timings: Timings;
   /** Vault values to mask before anything is spoken. */
   secrets: () => Promise<readonly string[]>;
   now: () => number;
@@ -94,7 +103,7 @@ export interface ExplicitCore {
 
 /** A reply being read out chunk by chunk while the manager still writes it. */
 export interface ReplyStream {
-  /** Queues one chunk of the written reply (cleaned, masked and spoken in order after what is queued). Returns at once. */
+  /** Queues one chunk of the written reply (cleaned, masked, made up to REPLY_PARALLEL at a time and spoken in order). Returns at once. */
   say(chunk: string): void;
   /** The reply is complete: after the last chunk the tabs get the closing `end` frame. */
   end(): void;
@@ -107,8 +116,11 @@ export interface ReplyStream {
 export interface Explicit {
   /** Speaks `text` now in the conversation `scope`, as written (cleaned and masked, no rewrite). */
   speak(text: string, scope: VoiceScope, o?: { managerId?: string }): Promise<SpeakResult>;
-  /** Starts a streamed reply for `managerId`'s dashboard chat; the readiness, cap and language are settled at the first chunk. */
-  openReply(scope: VoiceScope, managerId: string): ReplyStream;
+  /**
+   * Starts a streamed reply for `managerId`'s dashboard chat; the readiness, cap and language are settled at the first chunk.
+   * Called at the reply's first text; `ownerAt`: when the owner sent the message it answers, if known (for the timing).
+   */
+  openReply(scope: VoiceScope, managerId: string, o?: { ownerAt?: number }): ReplyStream;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
   samples(scope: VoiceScope, match?: string): Promise<SamplesResult>;
   /** The voices the server offers. */
@@ -159,7 +171,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 
-  function openReply(scope: VoiceScope, managerId: string): ReplyStream {
+  function openReply(scope: VoiceScope, managerId: string, o: { ownerAt?: number } = {}): ReplyStream {
     const turn = crypto.randomUUID();
     type Ctx = { where: Where; cfg: TtsConfig; redact: (t: string) => string };
     let ctx: Ctx | null | undefined; // undefined = not opened yet; null = it cannot speak
@@ -170,8 +182,48 @@ export function createExplicit(c: ExplicitCore): Explicit {
     let spoken = false;
     let closed = false;
     const tag = { count: false, managerId, turn };
+    const timing: TurnTiming = { turn, managerId, ownerAt: o.ownerAt ?? null, firstDeltaAt: c.now(), firstClipReadyAt: null, firstClipSentAt: null, chunks: 0, ttsMs: [] };
+    /** Chunks are prepared one after another (cap and order), then synthesized up to `limit` at a time and delivered in order. */
+    let prep: Promise<void> = Promise.resolve();
+    let limit = REPLY_PARALLEL;
+    let active = 0;
+    const waiting: (() => void)[] = [];
+    const next = () => {
+      while (active < limit && waiting.length) waiting.shift()!();
+    };
+    /** The audio of chunk `n`, made when a slot is free; null when the turn died before it started. */
+    function synthAhead(n: number, text: string): Promise<Uint8Array | null> {
+      return new Promise((resolve, reject) => {
+        waiting.push(() => {
+          if (dead) return resolve(null);
+          active++;
+          const t0 = c.now();
+          c.synth(ctx!.cfg, text).then(
+            (audio) => {
+              timing.ttsMs[n] = c.now() - t0;
+              if (n === 0) timing.firstClipReadyAt = c.now();
+              resolve(audio);
+            },
+            (err: unknown) => {
+              if (err instanceof TtsError && err.code === "rate") limit = 1; // the provider is at its limit: one at a time for the rest of the turn
+              reject(err);
+            },
+          ).finally(() => ((active -= 1), next()));
+        });
+        next();
+      });
+    }
+    /** Delivers chunk `n` in the engine's queue, after its audio is made; skipped once the turn is dead. */
+    async function deliverChunk(n: number, text: string, audio: Promise<Uint8Array | null> | null): Promise<void> {
+      await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
+      if (dead || !ctx) return;
+      const ok = await c.guarded(ctx.where, ctx.cfg, text, { ...tag, seq: n, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
+      if (!ok) return void ((why = c.problem().error ?? "it did not play"), (dead = true)); // a failed chunk stops the rest of the turn
+      spoken = true;
+      if (timing.firstClipSentAt === null && ctx.where === "browser") timing.firstClipSentAt = c.now();
+    }
 
-    /** Settled at the first chunk, inside the queue: readiness, the one cap hit for the turn, the language and the voice for the whole reply. */
+    /** Settled at the first chunk, in the turn's own order: readiness, the one cap hit for the turn, the language and the voice for the whole reply. */
     async function open(first: string): Promise<Ctx | null> {
       const r = await ready(scope);
       if ("why" in r) return (why = r.why), null;
@@ -192,21 +244,26 @@ export function createExplicit(c: ExplicitCore): Explicit {
       }
       if (!text) return;
       chars += text.length;
-      if (await c.guarded(ctx.where, ctx.cfg, text, { ...tag, seq: seq++ })) spoken = true;
-      else (why = c.problem().error ?? "it did not play"), (dead = true); // a failed chunk stops the rest of the turn
+      const n = seq++;
+      timing.chunks++;
+      // This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead.
+      const audio = ctx.where === "browser" ? synthAhead(n, text) : null;
+      audio?.catch(() => {}); // reported where it is delivered
+      void c.serial(() => deliverChunk(n, text, audio)).catch(fail);
     }
     const fail = (err: unknown) => void ((dead = true), (why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
     function close(): void {
       if (closed) return;
       closed = true;
-      done = c.serial(async () => {
+      done = prep.then(() => c.serial(async () => {
         if (ctx) await c.guarded(ctx.where, ctx.cfg, "", { ...tag, seq, end: true }); // the tab stops waiting for more; no audio, browser route only
+        if (ctx?.where === "browser" && timing.chunks) c.timings.add(timing);
         return spoken ? { spoken: true, where: ctx!.where } : no(why ?? "nothing in the reply can be read out");
-      }).catch((err: unknown): SpeakResult => (fail(err), no(why!)));
+      })).catch((err: unknown): SpeakResult => (fail(err), no(why!)));
     }
     let done: Promise<SpeakResult> = new Promise(() => {});
     return {
-      say: (chunk) => void c.serial(() => speakChunk(chunk)).catch(fail),
+      say: (chunk) => void (prep = prep.then(() => speakChunk(chunk)).catch(fail)),
       end: close,
       cancel: () => ((dead = true), close()),
       get done() { return done; },
