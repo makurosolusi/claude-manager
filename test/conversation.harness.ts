@@ -18,12 +18,17 @@ export const M = "m1";
 
 class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } }
 export class Stream { tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
-export interface Source { started: boolean; stopped: boolean; onended: (() => void) | null }
+/** `from`: the offset in seconds it started at (a resumed clip plays on from where it paused). */
+export interface Source { started: boolean; stopped: boolean; from: number; onended: (() => void) | null }
 interface Timer { id: number; at: number; every: number | null; fn: () => void }
 
 export const fx = {
   now: 0,
-  level: QUIET,
+  /** The mic's (and the reply's) level now; a function is read on every tick. */
+  level: QUIET as number | (() => number),
+  peers: [] as Peer[],
+  /** The loopback's peers connect. */
+  pairs: true,
   streams: [] as Stream[],
   recs: [] as Rec[],
   sources: [] as Source[],
@@ -89,6 +94,7 @@ export class Rec {
 }
 
 // ---- audio out ------------------------------------------------------------------------------------------------------------------
+const levelNow = () => (typeof fx.level === "function" ? fx.level() : fx.level);
 export class Ctx {
   closed = false;
   destination = {};
@@ -96,14 +102,40 @@ export class Ctx {
   resume() { return fx.resumeHangs ? new Promise<void>(() => {}) : Promise.resolve(); }
   close() { this.closed = true; return Promise.resolve(); }
   createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-  createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => b.fill(fx.level) }; }
+  createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => b.fill(levelNow()), connect() {}, disconnect() {} }; }
+  createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{ kind: "audio" }] } }; }
   decodeAudioData() { return Promise.resolve({ duration: 1 }); }
   createBufferSource() {
-    const s = { buffer: null, started: false, stopped: false, onended: null, connect() {}, start() { s.started = true; }, stop() { s.stopped = true; } };
+    const s: Source & Record<string, unknown> = { buffer: null, started: false, stopped: false, from: 0, onended: null, connect() {},
+      start(_when = 0, offset = 0) { s.started = true; s.from = offset; }, stop() { s.stopped = true; } };
     fx.sources.push(s);
     return s;
   }
 }
+
+/** The reply's loopback (conversation.out.ts): two local peers that pair at once unless `fx.pairs` is false. */
+export class Peer {
+  connectionState = "new";
+  other: Peer | null = null;
+  closed = false;
+  tracks: unknown[] = [];
+  onicecandidate: ((e: { candidate: unknown }) => void) | null = null;
+  ontrack: ((e: { streams: unknown[]; track: unknown }) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  constructor() { fx.peers.push(this); if (fx.peers.length % 2 === 0) { this.other = fx.peers.at(-2)!; this.other.other = this; } }
+  addTrack(track: unknown) { this.tracks.push(track); return { getParameters: () => ({ encodings: [{}] }), setParameters: async () => {} }; }
+  async createOffer() { return { type: "offer", sdp: "o" }; }
+  async createAnswer() { return { type: "answer", sdp: "a" }; }
+  async setLocalDescription() {}
+  async setRemoteDescription(d: { type: string }) {
+    if (d.type === "offer") this.ontrack?.({ streams: [{ id: "remote" }], track: this.other!.tracks[0] });
+    if (d.type === "answer" && fx.pairs) queueMicrotask(() => { const b = this.other!; b.connectionState = "connected"; b.onconnectionstatechange?.(); });
+  }
+  async addIceCandidate() {}
+  close() { this.closed = true; this.connectionState = "closed"; }
+}
+/** The hidden <audio> element the loopback plays into. */
+export class El { srcObject: unknown = null; playing = false; async play() { this.playing = true; } pause() { this.playing = false; } }
 
 // ---- dashboard ------------------------------------------------------------------------------------------------------------------
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -130,14 +162,14 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 // ---- harness --------------------------------------------------------------------------------------------------------------------
 /** Installs the fakes before each test of the calling file and restores the real globals after. */
 export function useConversationFakes(): void {
-  const saved = { window: g.window, MediaRecorder: g.MediaRecorder, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
+  const saved = { window: g.window, MediaRecorder: g.MediaRecorder, RTCPeerConnection: g.RTCPeerConnection, Audio: g.Audio, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
-    Object.assign(fx, { now: 1_000_000, level: QUIET, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
+    Object.assign(fx, { now: 1_000_000, level: QUIET, peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
       transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS] });
     timers = [];
     resetCuePrefs();
     resetBargeIn();
-    Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, fetch: fakeFetch,
+    Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, RTCPeerConnection: Peer, Audio: El, fetch: fakeFetch,
       setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
       setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: { getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; } } } });
@@ -148,7 +180,7 @@ export function useConversationFakes(): void {
   afterEach(() => {
     resetVoiceBrowser();
     Date.now = saved.dateNow;
-    Object.assign(g, { window: saved.window, MediaRecorder: saved.MediaRecorder, fetch: saved.fetch, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout, setInterval: saved.setInterval, clearInterval: saved.clearInterval });
+    Object.assign(g, { window: saved.window, MediaRecorder: saved.MediaRecorder, RTCPeerConnection: saved.RTCPeerConnection, Audio: saved.Audio, fetch: saved.fetch, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout, setInterval: saved.setInterval, clearInterval: saved.clearInterval });
     if (saved.nav) Object.defineProperty(globalThis, "navigator", saved.nav);
   });
 }

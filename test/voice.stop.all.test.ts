@@ -4,7 +4,7 @@ import { CONV } from "../src/web/lib/conversation.vad.ts";
 import { ClipPlayer, onVoiceEvent, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { interruptConversation, resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { onSpeechKey, resetSpeechStop, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
-import { advance, deliver, fx, LOUD, M, setup, speak, useConversationFakes } from "./conversation.harness.ts";
+import { advance, deliver, fx, LOUD, M, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // One "stop all speech now" for the tab (T-877). The owner talked over Central's reply and the conversation cut its own reply, but the
 // sound went on: a tab has more than one player (the conversation's AudioContext and the app-wide clip player that plays every spoken
@@ -80,7 +80,10 @@ describe("every interrupt stops every player", () => {
     fx.level = LOUD;
     await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
     expect(h.state()).toBe("hearing");
-    expect(fx.sources[0]!.stopped).toBe(true);
+    expect(fx.sources[0]!.stopped).toBe(true); // paused until his words show it was him (T-877 duck-and-see)
+    expect(told).toBe(0);
+    fx.level = QUIET;
+    await advance(CONV.END_SILENCE_MS + 200); // his words ("hello there") are his own: the cut is confirmed
     expect(audio.paused).toBe(true);
     expect(told).toBe(1);
     h.c.stop();

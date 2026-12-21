@@ -45,6 +45,13 @@ Turn-detection models solve "has he finished talking", which matters for our STT
 
 ## 5. Recommendation: simplest robust design
 
+> **Update (T-877, task C; design in `docs/plans/barge-in-root-t877.md`).** What shipped differs from steps 1-4 below:
+> - Capture asks for `echoCancellation: true`, never `"all"`: on macOS `"all"` builds on a system-audio tap that can end the track or deliver silence.
+> - The reply plays through a loopback peer connection into a hidden `<audio>` (`conversation.out.ts`), so the canceller has it as its reference. It falls back to direct playback after 2 s.
+> - The echo gate and its calibrated coefficient (step 3) are gone. Silero's probability ≥ 0.6 held for 250 ms ducks the reply. The echo falls with the duck; the owner's voice does not. Speech that stays at ≥ 0.5× its pre-duck level for 400 ms pauses the reply, and with no confirmation in 1.2 s the volume comes back (`BARGE` in `conversation.bargein.ts`).
+> - The transcript decides. If it is empty or mostly the reply's words, the reply resumes 0.3 s before where it paused. Otherwise the reply is cut, the host is told and the message is marked.
+> - The thresholds are not yet set from the owner's Talk-over test numbers. `[barge] open/reply` logs and `voiceTrace()` give the data.
+
 1. **Capture**: `getUserMedia({audio:{echoCancellation:"all", noiseSuppression:true, autoGainControl:false}})`. Log `track.getSettings().echoCancellation` to see what was granted. Keep playback in the same tab; optionally pipe the Web Audio output through a MediaStream destination to an `<audio>` element and A/B test both ways.
 2. **Detect speech while the reply plays**: Silero VAD (vad-web), not raw energy. Use a stricter threshold while playing (e.g. positive-speech probability 0.8+ vs 0.5 when idle) and require a longer minimum duration (about 400 to 600 ms of continuous speech).
 3. **Echo gate**: put an AnalyserNode on the TTS output. Ignore frames where the mic RMS is not clearly above (playback RMS times an echo coefficient, calibrated at start). Calibrate with a 1 s test tone or the first clip.
