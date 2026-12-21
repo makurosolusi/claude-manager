@@ -120,30 +120,35 @@ describe("talking over a reply with speech probability", () => {
   });
 
   test("a short burst does not duck; a duck with no more speech restores", () => {
-    expect(feed([{ prob: 0.95, ms: 300 }, { prob: 0.05, ms: 2000 }])).not.toContain("duck");
+    expect(feed([{ prob: 0.95, ms: BARGE.TRIGGER_MS - CONV.TICK_MS }, { prob: 0.05, ms: 2000 }])).not.toContain("duck");
     const out = feed([{ prob: 0.95, ms: BARGE.TRIGGER_MS + CONV.TICK_MS }, { prob: 0.05, ms: 2000 }]);
     expect(out).toContain("duck");
     expect(out).toContain("restore");
     expect(out).not.toContain("cut");
   });
 
-  test("the echo gate stays a second check: as loud as the reply is echo even at a high probability", () => {
-    expect(ownerSpeech(hearing(0.99, 0.1), 0.1, null)).toBe(false);
-    expect(ownerSpeech(hearing(0.99, 0.1), 0.1 / BARGE.ECHO_TIMES - 0.01, null)).toBe(true);
-    expect(feed([{ prob: 0.99, ms: 2000, rms: 0.1 }], 0.1).every((s) => s === "none")).toBe(true);
+  test("the probability alone decides a voice; the reply's level is no gate (the duck is the echo check)", () => {
+    expect(ownerSpeech(hearing(0.99, 0.01), null)).toBe(true);
+    expect(ownerSpeech(hearing(BARGE.PROB - 0.01, 0.5), null)).toBe(false);
   });
 });
 
-describe("the echo gate on the mic's own scale (T-877, live talk-over failed)", () => {
+describe("duck-and-see on the mic's own scale (T-877, live talk-over failed)", () => {
   // Measured in a real Chrome page (the conversation's own player, Silero running): the reply leaves for the speakers at RMS 0.1-0.2,
-  // while the owner's voice on the mic (gain control off) is about 0.02 with a speech probability near 1. The mic is never 1.5 times
-  // louder than the digital reply, so the gate has to compare him with the reply as the mic actually hears it.
+  // while the owner's voice on the mic (gain control off) is about 0.02 with a speech probability near 1. Our echo follows the reply's
+  // volume, so it falls with the duck; his voice does not.
   const REPLY = 0.15, ROOM = 0.001, OWNER = 0.02;
-  function steps(parts: { rms: number; prob: number; ms: number }[]): { t: number; step: BargeStep }[] {
+  /** `echo` parts are our own reply as the mic hears it: their level follows the duck. */
+  function steps(parts: { rms: number; prob: number; ms: number; echo?: boolean }[]): { t: number; step: BargeStep }[] {
     const d = createBargeIn();
     const out: { t: number; step: BargeStep }[] = [];
-    let t = 0;
-    for (const p of parts) for (const end = t + p.ms; t < end; t += CONV.TICK_MS) { const step = d.feed(hearing(p.prob, p.rms), REPLY, null, t); if (step !== "none") out.push({ t, step }); }
+    let t = 0, vol = 1;
+    for (const p of parts) for (const end = t + p.ms; t < end; t += CONV.TICK_MS) {
+      const step = d.feed(hearing(p.prob, p.echo ? p.rms * vol : p.rms), REPLY, null, t);
+      if (step === "duck") vol = BARGE.DUCK;
+      if (step === "restore") vol = 1;
+      if (step !== "none") out.push({ t, step });
+    }
     return out;
   }
 
@@ -156,13 +161,11 @@ describe("the echo gate on the mic's own scale (T-877, live talk-over failed)", 
     expect(cut!.t - talkAt).toBeLessThanOrEqual(1000);
   });
 
-  test("the reply's own echo, as loud as it was heard all along, does not cut even where the model calls it speech", () => {
+  test("the reply's own echo, called speech by the model, ducks but falls with the duck: the volume comes back, no cut", () => {
     const echo = REPLY * 0.3; // a weak echo canceller: the reply comes back at 30 % of its level
-    expect(steps([{ rms: echo, prob: 0.2, ms: 1500 }, { rms: echo, prob: 0.9, ms: 3000 }])).toEqual([]);
-  });
-
-  test("nothing learned yet: the gate is as strict as before", () => {
-    expect(steps([{ rms: OWNER, prob: 0.99, ms: 2000 }])).toEqual([]);
+    const out = steps([{ rms: echo, prob: 0.2, ms: 1500, echo: true }, { rms: echo, prob: 0.9, ms: 3000, echo: true }]);
+    expect(out.map((s) => s.step)).not.toContain("cut");
+    expect(out.map((s) => s.step).slice(0, 2)).toEqual(["duck", "restore"]);
   });
 });
 
