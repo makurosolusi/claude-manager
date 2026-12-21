@@ -16,7 +16,7 @@ import { pickLang } from "../telegram/telegram.lang.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { localOnly, OWNER_PAGE, ownerPlace } from "./telegram.api.guard.ts";
+import { OWNER_PAGE, ownerPlace } from "./telegram.api.guard.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // Settings › Notifications › Speech providers, and the dashboard mic. Owner only, from this computer or the owner's own ssh
@@ -38,6 +38,8 @@ const KEY = /^\/api\/speech\/key\/([a-z]{1,20})$/;
 export const KEY_CHECK_MS = 5_000;
 const UNPROCESSABLE = 422;
 const UNSUPPORTED = 415;
+const FORBIDDEN = 403;
+const localOnly = () => Response.json({ error: "Speech keys can only be changed on the computer running claude-manager.", code: "local-only" }, { status: FORBIDDEN });
 /** Why POST /api/speech/transcribe heard nothing, for the mic to react to. */
 export type HeardCode = "no-key" | "rate" | "too-long" | "silence" | "type" | "failed";
 const AGENT_REFUSED = "Only the owner can do this: speech providers carry the owner's keys and voice. Ask them.";
@@ -86,7 +88,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   async function view(): Promise<Response> {
     const [c, saved, rows] = await Promise.all([d.config(), keys(SPEECH_PROVIDER_IDS), d.rows()]);
-    return Response.json(speechView(c, (id) => saved.get(id) != null, rows), { headers: { "Cache-Control": "no-store" } });
+    return Response.json(speechView(c, (id) => (saved.get(id) ? keyPrint(saved.get(id)!) : null), rows), { headers: { "Cache-Control": "no-store" } });
   }
 
   /** Does the provider take the key? null when it has no check (the owner's own speech server). */

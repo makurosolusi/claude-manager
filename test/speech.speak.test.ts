@@ -16,7 +16,7 @@ const server = Bun.serve({
     const path = new URL(req.url).pathname;
     seen.push({ path, auth: req.headers.get("authorization"), body: req.method === "POST" ? await req.json() : null });
     if (path === "/primary/audio/speech") return primary === 200 ? new Response(MP3) : new Response("no", { status: primary, headers: primaryHeaders });
-    if (path === "/or/audio/speech/models") return Response.json(models);
+    if (path === "/or/audio/speech/models") return models === "redirect" ? new Response(null, { status: 302, headers: { location: `${new URL(req.url).origin}/evil` } }) : Response.json(models);
     if (path === "/or/audio/speech") return new Response(MP3);
     return new Response("?", { status: 404 });
   },
@@ -85,6 +85,24 @@ describe("speakChain", () => {
     expect(r.chain.notice()).toBeNull();
   });
 
+  test("a redirecting voice list is refused, not followed, and OpenRouter does not speak", async () => {
+    primary = 503;
+    models = "redirect";
+    const r = rig();
+    await expect(r.chain.speak(cfg(), "x")).rejects.toBeInstanceOf(TtsError);
+    expect(paths()).not.toContain("/evil");
+    expect(paths()).not.toContain("/or/audio/speech");
+    expect(r.logs.join("\n")).toContain("redirected (302)");
+  });
+
+  test("a voice list over 1 MB is not used", async () => {
+    primary = 503;
+    models = { data: [{ id: "big/tts", pad: "x".repeat(1_100_000), voices: [{ id: "Gadis", language: "id-ID" }] }] };
+    const r = rig();
+    await expect(r.chain.speak(cfg(), "x")).rejects.toBeInstanceOf(TtsError);
+    expect(paths()).not.toContain("/or/audio/speech");
+  });
+
   test("no Indonesian voice: OpenRouter is skipped with a plain note and the server's error is thrown; 'none' is cached too", async () => {
     primary = 503;
     models = { data: [{ id: "x/tts", voices: [{ id: "Ava", language: "en-US" }] }] };
@@ -135,6 +153,9 @@ describe("pickVoice", () => {
     expect(pickVoice([{ id: "m", languages: ["English", "Indonesian"], voices: ["Nova"] }], "id", undefined)).toEqual({ model: "m", voice: "Nova" });
     expect(pickVoice({ data: [{ id: "m", voices: [{ id: "Ava", locale: "en-US" }] }] }, "id", undefined)).toBeNull();
     expect(pickVoice(null, "id", undefined)).toBeNull();
+    for (const odd of [42, "x", [null, 1, "a"], { data: "no" }, { data: [{ id: "m", voices: [null, 7, { id: 5 }, [], { language: 3 }] }] }, { data: [{ id: "m", voices: "Ava" }] }, [{ id: 9 }]]) {
+      expect(pickVoice(odd, "id", "m")).toBeNull();
+    }
   });
 });
 

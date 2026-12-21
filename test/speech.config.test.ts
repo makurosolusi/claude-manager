@@ -46,7 +46,7 @@ describe("speechView", () => {
   const now = Date.UTC(2026, 11, 21);
   const at = new Date(now - 1000).toISOString();
   test("places, saved keys and status from the newest row", () => {
-    const v = speechView(cfg({ listen: ["openrouter", "groq"] }), (id) => id !== "server", [
+    const v = speechView(cfg({ listen: ["openrouter", "groq"] }), (id) => (id !== "server" ? "print-a" : null), [
       { at, id: "groq", role: "listen", ok: false, cls: "rate", usd: null, until: new Date(now + 60_000).toISOString() },
       { at, id: "openrouter", role: "listen", ok: false, cls: "auth", usd: null },
     ], now);
@@ -55,5 +55,12 @@ describe("speechView", () => {
     expect(by.openrouter).toMatchObject({ listen: 0, speak: 1, status: "refused" });
     expect(by.server).toMatchObject({ listen: null, speak: 0, keySaved: false, status: "needs-key" });
     expect(v).toMatchObject({ listenReady: true, speakReady: false });
+  });
+
+  test("a refusal holds only for the key it was about: a newly saved key is ready", () => {
+    const rows = [{ at, id: "groq" as const, role: "listen" as const, ok: false, cls: "auth" as const, usd: null, print: "old" }];
+    const status = (print: string) => speechView(cfg({ listen: ["groq"] }), () => print, rows, now).providers.find((p) => p.id === "groq")!.status;
+    expect(status("old")).toBe("refused");
+    expect(status("new")).toBe("ready");
   });
 });

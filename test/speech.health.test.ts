@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
-import { classOf, retryAfterSeconds } from "../src/speech/speech.http.ts";
+import { classOf, readJsonCapped, retryAfterSeconds, SpeechCallError, speechCall } from "../src/speech/speech.http.ts";
 
 const setup = () => {
   const clock = { t: 1_000_000 };
@@ -88,5 +88,23 @@ describe("http mapping", () => {
     expect(retryAfterSeconds(new Date(90_000).toUTCString(), 0)).toBe(90);
     expect(retryAfterSeconds(null, 0)).toBeNull();
     expect(retryAfterSeconds("soon", 0)).toBeNull();
+  });
+});
+
+describe("speechCall", () => {
+  test("a redirect is refused, not followed", async () => {
+    let init: RequestInit | undefined;
+    const fake = (async (_u: string, i: RequestInit) => { init = i; return new Response("moved", { status: 302, headers: { location: "http://127.0.0.1:1/x" } }); }) as unknown as typeof fetch;
+    const err = await speechCall("http://127.0.0.1:9/x", { method: "GET" }, "k-secret-key-123", { fetch: fake }).then(() => null, (e) => e);
+    expect(err).toBeInstanceOf(SpeechCallError);
+    expect(err.cls).toBe("server");
+    expect(err.message).toBe("redirected (302)");
+    expect(init?.redirect).toBe("manual");
+  });
+
+  test("readJsonCapped reads small JSON, refuses a body over the cap and junk", async () => {
+    expect(await readJsonCapped(new Response('{"a":1}'))).toEqual({ a: 1 });
+    expect(await readJsonCapped(new Response(JSON.stringify({ pad: "x".repeat(50) })), 20)).toBeNull();
+    expect(await readJsonCapped(new Response("not json"))).toBeNull();
   });
 });
