@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SpeechProviderRows } from "../src/web/components/speech.providers.tsx";
+import { SpeechProviderRows, summaryOf } from "../src/web/components/speech.providers.tsx";
+import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { ENTRIES, focusSection } from "../src/web/lib/settings.registry.ts";
-import { firstOf, orderOf, statusWords, toggled, type ProviderView, type SpeechView } from "../src/web/lib/speech.client.ts";
+import { firstOf, orderOf, speechError, statusWords, toggled, type ProviderView, type SpeechView } from "../src/web/lib/speech.client.ts";
 
 const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can">): ProviderView =>
   ({ listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, ...over });
@@ -28,6 +29,15 @@ describe("Speech providers card", () => {
     expect(html).toContain("add a free Groq key");
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("claude-manager");
+  });
+
+  test("the top line names what is missing: a key that listens, one that speaks, or nothing", () => {
+    expect(summaryOf(VIEW)).toBe("Voice input needs a key that listens: add a free Groq key below (or OpenRouter).");
+    const groqOnly = summaryOf({ ...VIEW, listenReady: true, speakReady: false });
+    expect(groqOnly).toContain("Ready to listen.");
+    expect(groqOnly).toContain("Conversation also need a key that speaks: OpenRouter or the speech server.");
+    expect(summaryOf({ ...VIEW, listenReady: false, speakReady: false })).toContain("also need a key that speaks");
+    expect(summaryOf({ ...VIEW, listenReady: true })).toStartWith("Ready to listen and speak.");
   });
 
   test("taps are 44 px on phones and the old voice-key link lands on the server row's key", () => {
@@ -55,6 +65,12 @@ describe("Speech providers card", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Keep at least one provider that speaks"/);
     expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "refused" })).toEqual({ text: "Key refused: paste a new one", bad: true });
     expect(statusWords({ ...VIEW.providers[1]!, keySaved: true, status: "limit", until: null })).toEqual({ text: "Limit used up", bad: true });
+  });
+
+  test("a refused save shows the server's own sentence, never the method, path and status", () => {
+    const why = "That does not look like an OpenRouter key: 16 or more letters, digits or . _ ~ + / = - with no spaces.";
+    expect(speechError(new ApiWriteError("PUT", "/api/speech/key/openrouter", 400, why))).toBe(why);
+    expect(speechError(new Error("offline"))).toBe("offline");
   });
 });
 

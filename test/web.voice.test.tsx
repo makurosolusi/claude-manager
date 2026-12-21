@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceRows } from "../src/web/components/voice.settings.tsx";
 import { inputDue, SEEN_EVERY_MS } from "../src/web/lib/use.voice.seen.ts";
 import { audioReady, BLOCKED_TEXT, browserVoiceOn, ClipPlayer, noteInput, onVoiceEvent, resetVoiceBrowser, setBrowserVoice, soundBlocked, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
-import { agoText, problemWords, statusLines, summaryLine, voiceLabel, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
+import { agoText, NO_SPEAK_KEY_TEXT, problemWords, statusLines, summaryLine, voiceLabel, VOICE_WAITING_TEXT, type VoiceSettings, type VoiceStatus } from "../src/web/lib/voice.client.ts";
 
 const NOW = Date.parse("2026-12-21T10:00:00Z"); // test-only
 const settings: VoiceSettings = { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m-1", voice: "F1", lang: null };
@@ -29,14 +29,26 @@ describe("Manager voice settings", () => {
 
   test("without a key the card links to Speech providers, which holds the key, and shows no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
-    expect(html).toContain("Paused: add the speech server key.");
+    expect(html).toContain(NO_SPEAK_KEY_TEXT);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
-    expect(html).toContain("On, but it needs the speech server key");
+    expect(html).toContain("On, but it needs a key for OpenRouter or the speech server");
     expect(html).toContain('href="#/settings/voice?focus=speech-server"');
     expect(html).toContain("Add the key in Speech providers");
     expect(html).not.toMatch(/type="password"/);
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("terminal");
+  });
+
+  test("only an OpenRouter key (no speech server key) still counts as ready to speak", () => {
+    const view = { settings, status: { ...status, token: false }, keySaved: false, speakReady: true };
+    const html = render(view);
+    expect(html).not.toContain("Paused");
+    expect(html).toContain("Ready. Right now it would speak on this computer.");
+    expect(html).not.toMatch(/Speaks now<\/dt><dd[^>]*>nowhere/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Test voice/);
+    expect(html).toContain("No key yet. Paste it in Speech providers."); // the speech server row still says its own key is missing
+    expect(statusLines(view.status, NOW, false, true)[0]!.value).toBe("On");
+    expect(summaryLine({ ...view, speakReady: false }, true).text).toBe(NO_SPEAK_KEY_TEXT);
   });
 
   test("a saved key shows Key saved with Replace and Remove, and never the key", () => {

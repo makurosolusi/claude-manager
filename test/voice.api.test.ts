@@ -52,16 +52,24 @@ describe("GET /api/voice", () => {
   test("answers the settings (defaults when none are saved) and the host status", async () => {
     const r = await get();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: STATUS });
+    expect(r.body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: STATUS });
     expect(VOICE_DEFAULTS.enabled).toBe(true);
     expect(calls.map((c) => c.verb)).toEqual(["voice.status"]);
   });
 
   test("a stopped host says hostDown; a host that does not know voice yet says hostOld; both give status null", async () => {
     reply = () => { throw new HostDownError("down"); };
-    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: null, hostDown: true });
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: null, hostDown: true });
     reply = () => { throw new HostCallError('unknown verb "voice.status"', 400); };
-    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, status: null, hostOld: true });
+    expect((await get()).body).toEqual({ settings: VOICE_DEFAULTS, keySaved: false, speakReady: false, status: null, hostOld: true });
+  });
+
+  test("speakReady counts any speaking provider's key, not only the speech server key", async () => {
+    let speaks = true; // e.g. only an OpenRouter key is saved
+    mod = makeVoiceModule(async () => STATUS, async () => {}, { has: async () => false, put: async () => {}, remove: async () => false, speaks: async () => speaks });
+    expect((await get()).body).toMatchObject({ keySaved: false, speakReady: true });
+    speaks = false;
+    expect((await get()).body).toMatchObject({ keySaved: false, speakReady: false });
   });
 
   test("the speech server key goes to the vault, is never returned, and an agent is refused", async () => {

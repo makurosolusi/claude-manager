@@ -87,9 +87,9 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "voice-test", label: "Test voice", keywords: ["test", "try", "play", "speak"] },
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
-  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak"], group: "Speech providers",
+  { id: "speech-providers", section: "voice", label: "Speech providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech", "stt", "tts", "groq", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak"], group: "Speech providers",
     spots: [
-      { id: "speech-groq", label: "Groq key (voice to text)", keywords: ["groq", "key", "free", "whisper", "listen", "mic", "voice note"] },
+      { id: "speech-groq", label: "Groq key (voice to text)", keywords: ["groq", "key", "free", "whisper", "listen", "mic", "microphone", "talk", "conversation", "voice note"] },
       { id: "speech-openrouter", label: "OpenRouter key (voice to text and speech)", keywords: ["openrouter", "key", "fallback", "listen", "speak"] },
       { id: "speech-server", label: "Speech server key", keywords: ["server", "key", "token", "secret", "api", "tts", "speak", "nguomong"] },
     ] },

@@ -19,7 +19,7 @@ export const MIC_SAY = {
   unsupported: "This browser can't record audio here.",
   short: "That was too short. Click the mic, talk, then click it again to stop.",
   failed: "The microphone could not start. Try again.",
-  noKey: "Voice input needs a free key first. Add one in Settings › Speech providers.",
+  noKey: "Voice input needs a free key first. Add one in Settings › Voice.",
   network: "The recording did not reach the dashboard. Try again.",
 } as const;
 
@@ -48,8 +48,8 @@ export function micError(err: unknown): string {
   return MIC_SAY.failed;
 }
 
-/** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Speech providers. */
-export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › Speech providers/.test(msg));
+/** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Settings › Voice (or its old name, Speech providers). */
+export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › (?:Voice|Speech providers)/.test(msg));
 export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-groq";
 
 export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null; code?: string };
