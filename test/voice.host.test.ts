@@ -1,0 +1,324 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, statSync } from "node:fs";
+import type { Card } from "../src/board/board.types.ts";
+import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
+import type { OutItem } from "../src/telegram/telegram.types.ts";
+import { VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
+import { startVoice, type VoiceDeps } from "../src/voice/voice.host.ts";
+
+const MIN = 60_000;
+const IDLE = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false };
+
+function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {}) {
+  const clock = { t: 1_000_000_000 };
+  const r = {
+    clock,
+    notices: [] as string[],
+    withdrawn: 0,
+    summaries: [] as string[],
+    requests: [] as { input: string; auth: string | null }[],
+    played: [] as { file: string; mode: number; exists: boolean }[],
+    voiceNotes: [] as { size: number; caption: string }[],
+    browserClips: [] as { id: string; text: string; at: number }[],
+    status: 200,
+    facts: { ...IDLE } as typeof IDLE,
+    token: "tts-secret" as string | null,
+    quiet: false,
+    sendable: true,
+    ownerAt: null as number | null,
+  };
+  const run: OneshotRun = async (_a, o) => {
+    r.summaries.push(o.stdin);
+    return { code: 0, stdout: JSON.stringify({ structured_output: { speech: "Satu kabar. Dua kabar." }, total_cost_usd: 0.001 }), stderr: "" };
+  };
+  const fetchFake = (async (_url: string, init: RequestInit) => {
+    r.requests.push({ input: JSON.parse(String(init.body)).input, auth: new Headers(init.headers).get("authorization") });
+    return r.status === 200 ? new Response(new Uint8Array([1, 2, 3])) : new Response("x", { status: r.status });
+  }) as unknown as typeof fetch;
+  const host = startVoice({
+    settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }),
+    token: async () => r.token,
+    lang: () => "id",
+    quiet: () => r.quiet,
+    telegram: { sendable: () => r.sendable, sendVoice: async (b, caption) => void r.voiceNotes.push({ size: b.size, caption }), ownerActiveAt: () => r.ownerAt },
+    toBrowser: (c) => void r.browserClips.push(c),
+    nameOf: (id) => id ?? "Mgr",
+    isChat: (id) => id !== "unattended",
+    notice: (t) => void r.notices.push(t),
+    withdraw: () => void r.withdrawn++,
+    log: () => {},
+    now: () => r.clock.t,
+    claudeBin: "claude",
+    model: "haiku",
+    volume: () => 0.5,
+    timing: { batchMs: 3_600_000, urgentMs: 3_600_000, retryMs: 0 },
+    fetch: fetchFake,
+    run,
+    probe: async () => r.facts,
+    play: async (file) => void r.played.push({ file, mode: statSync(file).mode & 0o777, exists: existsSync(file) }),
+    canPlay: () => true,
+    ...over,
+  });
+  return Object.assign(r, { host }); // the same object, so a test can change status, facts, token and clock
+}
+const ask = (dedupe: string, text = "Boleh deploy?"): OutItem => ({ kind: "questions", text, urgent: true, dedupe });
+const done = (dedupe: string): OutItem => ({ kind: "done", text: "Selesai", urgent: false, dedupe });
+
+describe("playing on this Mac", () => {
+  test("an idle unlocked Mac: one summary, one request per sentence, played in order from private temp files that are removed", async () => {
+    const h = rig();
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(1);
+    expect(h.requests.map((q) => q.input)).toEqual(["Satu kabar.", "Dua kabar."]);
+    expect(h.requests.every((q) => q.auth === "Bearer tts-secret")).toBe(true);
+    expect(h.played.map((p) => [p.mode, p.exists])).toEqual([[0o600, true], [0o600, true]]);
+    expect(h.played.some((p) => existsSync(p.file))).toBe(false);
+    expect(h.voiceNotes).toHaveLength(0);
+    h.host.dispose();
+  });
+  test("items inside one window are one batch, and a sixth waits for the next", async () => {
+    const h = rig();
+    for (let i = 0; i < 6; i++) h.host.offerItem(ask(`k${i}`, `Tanya ${i}`));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(1);
+    expect(h.summaries[0]!.split("\n")).toHaveLength(5);
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(2);
+    h.host.dispose();
+  });
+  test("the same notice twice is spoken once; the same text under another key is not a duplicate", async () => {
+    const h = rig();
+    h.host.offerItem(ask("a"));
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries[0]!.split("\n")).toHaveLength(1);
+    h.clock.t += 7 * 3_600_000;
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(2);
+    h.host.dispose();
+  });
+  test("one 'done' per manager per 10 minutes", async () => {
+    const h = rig();
+    h.host.offerItem(done("d1"));
+    h.host.offerItem(done("d2"));
+    await h.host.flush();
+    expect(h.summaries[0]!.split("\n")).toHaveLength(1);
+    h.clock.t += 11 * MIN;
+    h.host.offerItem(done("d3"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(2);
+    h.host.dispose();
+  });
+  test("kinds that are not asks, failures or done are not spoken", async () => {
+    const h = rig();
+    h.host.offerItem({ kind: "summary", text: "x", urgent: false });
+    h.host.offerItem({ kind: "connection", text: "x", urgent: false });
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+  });
+});
+
+describe("when nothing is spoken", () => {
+  const silent = async (h: ReturnType<typeof rig>) => {
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0); // decided before the summary, so it costs nothing
+    expect(h.requests).toHaveLength(0);
+    expect(h.voiceNotes).toHaveLength(0);
+    h.host.dispose();
+  };
+  test("quiet hours", async () => silent(rig({ quiet: () => true })));
+  test("the owner is at the Mac", async () => silent(rig({ probe: async () => ({ ...IDLE, hidIdleMs: 1000 }) })));
+  test("the owner wrote on Telegram a minute ago", async () => {
+    const h = rig();
+    h.ownerAt = h.clock.t - MIN;
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+  });
+  test("voice is off", async () => silent(rig({}, { enabled: false })));
+  test("no token", async () => {
+    const h = rig();
+    h.token = null;
+    await silent(h);
+  });
+  test("an item that waited longer than 15 minutes is dropped", async () => {
+    const h = rig();
+    h.host.offerItem(ask("a"));
+    h.clock.t += 16 * MIN;
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+  });
+  test("the hourly cap", async () => {
+    const h = rig({}, { maxPerHour: 2 });
+    for (const k of ["a", "b", "c"]) {
+      h.host.offerItem(ask(k));
+      await h.host.flush();
+    }
+    expect(h.summaries).toHaveLength(2);
+    h.clock.t += 61 * MIN;
+    h.host.offerItem(ask("d"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(3);
+  });
+});
+
+describe("Telegram", () => {
+  test("a locked Mac gets one voice note with the spoken text as caption", async () => {
+    const h = rig();
+    h.facts = { ...IDLE, locked: true };
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.voiceNotes).toEqual([{ size: 3, caption: "Satu kabar. Dua kabar." }]);
+    expect(h.played).toHaveLength(0);
+    expect(h.requests).toHaveLength(1);
+  });
+});
+
+describe("browser", () => {
+  const tabReports = (h: ReturnType<typeof rig>) => h.host.handlers["voice.seen"]({ visible: true, audio: true, input: false });
+  test("a ready tab gets one clip for the whole text; nothing plays here or on Telegram; the mp3 is served by id", async () => {
+    const h = rig();
+    await tabReports(h);
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.requests.map((q) => q.input)).toEqual(["Satu kabar. Dua kabar."]);
+    expect(h.played).toHaveLength(0);
+    expect(h.voiceNotes).toHaveLength(0);
+    expect(h.browserClips).toHaveLength(1);
+    const c = h.browserClips[0]!;
+    expect(c.text).toBe("Satu kabar. Dua kabar.");
+    expect([...h.host.clip(c.id)!]).toEqual([1, 2, 3]);
+    expect(await h.host.handlers["voice.clip"]({ id: c.id })).toBe("AQID");
+    expect(await h.host.handlers["voice.clip"]({ id: "nope" })).toBeNull();
+  });
+  test("a heartbeat without input does not make the owner active; one with input does", async () => {
+    const h = rig();
+    await tabReports(h);
+    expect((await h.host.handlers["voice.status"]()).route).toBe("browser");
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    expect((await h.host.handlers["voice.status"]()).route).toBe("text");
+  });
+  test("a hidden tab or one without sound is not ready, and a tab goes stale after two minutes", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: false, audio: true, input: false });
+    await h.host.handlers["voice.seen"]({ visible: true, audio: false, input: false });
+    expect((await h.host.handlers["voice.status"]()).browser).toBe(false);
+    await tabReports(h);
+    expect((await h.host.handlers["voice.status"]()).browser).toBe(true);
+    h.clock.t += 3 * MIN;
+    expect((await h.host.handlers["voice.status"]()).browser).toBe(false);
+  });
+  test("where=browser with no ready tab stays text", async () => {
+    const h = rig({}, { where: "browser" });
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+  });
+  test("voice.test where=browser needs a ready tab", async () => {
+    const h = rig();
+    expect((await h.host.handlers["voice.test"]({ where: "browser" })).ok).toBe(false);
+    await tabReports(h);
+    h.clock.t += 11_000;
+    await tabReports(h);
+    expect((await h.host.handlers["voice.test"]({ where: "browser" })).ok).toBe(true);
+    expect(h.browserClips).toHaveLength(1);
+  });
+});
+
+describe("clip store", () => {
+  test("clips expire after 10 minutes and the store keeps at most 5", async () => {
+    let t = 0;
+    const { createClips } = await import("../src/voice/voice.clips.ts");
+    const s = createClips(() => t);
+    const ids = Array.from({ length: 6 }, (_, i) => s.put(new Uint8Array([i])));
+    expect(s.get(ids[0]!)).toBeNull();
+    expect([...s.get(ids[5]!)!]).toEqual([5]);
+    expect(new Set(ids).size).toBe(6);
+    t += 10 * 60_000 - 1;
+    expect(s.get(ids[5]!)).not.toBeNull();
+    t += 1;
+    expect(s.get(ids[5]!)).toBeNull();
+  });
+});
+
+describe("failures", () => {
+  test("a refused token pauses 30 minutes, shows one notice, and the next success withdraws it", async () => {
+    const h = rig();
+    h.status = 401;
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.notices).toEqual(["Manager voice: the speech server refused the token; run `claude-manager secret set tts-token`"]);
+    const before = h.requests.length;
+    h.host.offerItem(ask("b"));
+    await h.host.flush();
+    expect(h.requests).toHaveLength(before); // paused
+    h.clock.t += 31 * MIN;
+    h.status = 200;
+    h.host.offerItem(ask("c"));
+    await h.host.flush();
+    expect(h.withdrawn).toBe(1);
+    expect(h.notices).toHaveLength(1);
+  });
+  test("a down server is retried once, then after three failed updates it pauses with one notice", async () => {
+    const h = rig();
+    h.status = 500;
+    for (const k of ["a", "b", "c", "d"]) {
+      h.host.offerItem(ask(k));
+      await h.host.flush();
+    }
+    expect(h.requests).toHaveLength(6); // two tries for each of three updates; the fourth is paused
+    expect(h.notices).toHaveLength(1);
+    expect(h.notices[0]).toContain("not answering");
+    expect(JSON.stringify(h.notices)).not.toContain("tts-secret");
+  });
+});
+
+describe("cards", () => {
+  const card = (over: Partial<Card>): Card => ({ at: "t", state: "done", done: ["Fitur login selesai"], debt: [], next: [], open: 0, ...over });
+  test("a done card of a chat manager is spoken, and the same card again is not", async () => {
+    const h = rig();
+    h.host.onCard("m1", card({}));
+    h.host.onCard("m1", card({}));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(1);
+    expect(h.summaries[0]).toContain("[done] m1: Fitur login selesai");
+  });
+  test("unattended managers, open cards and empty cards are silent; done-debt is an ask", async () => {
+    const h = rig();
+    h.host.onCard("unattended", card({}));
+    h.host.onCard("m1", card({ state: "open", open: 2 }));
+    h.host.onCard("m1", card({ done: [] }));
+    await h.host.flush();
+    expect(h.summaries).toHaveLength(0);
+    h.host.onCard("m2", card({ state: "done-debt", debt: [{ kind: "question", text: "Pilih A atau B?" } as Card["debt"][number]] }));
+    await h.host.flush();
+    expect(h.summaries[0]).toContain("[ask] m2: Pilih A atau B?");
+  });
+});
+
+describe("verbs", () => {
+  test("voice.test speaks a fixed sentence without the presence rules, at most once per 10 seconds", async () => {
+    const h = rig({}, {});
+    h.facts = { ...IDLE, hidIdleMs: 0 }; // the owner is at the Mac: an update would stay text, a test still plays
+    const a = await h.host.handlers["voice.test"]({ where: "computer" });
+    expect(a.ok).toBe(true);
+    expect(h.summaries).toHaveLength(0);
+    expect(h.requests.length).toBeGreaterThan(0);
+    expect((await h.host.handlers["voice.test"]({})).ok).toBe(false);
+    h.clock.t += 11_000;
+    expect((await h.host.handlers["voice.test"]({ where: "telegram" })).ok).toBe(true);
+    expect(h.voiceNotes).toHaveLength(1);
+  });
+  test("voice.status reports the token as a flag, never the value, and voice.seen keeps updates as text", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({});
+    const s = await h.host.handlers["voice.status"]();
+    expect(s.token).toBe(true);
+    expect(s.route).toBe("text");
+    expect(JSON.stringify(s)).not.toContain("tts-secret");
+    expect(s.voices.length).toBeGreaterThan(0);
+  });
+});
