@@ -43,6 +43,8 @@ export const CONV = {
   FLOOR_TIMES: 3,
   /** Weight of one quiet frame in the running noise floor. */
   FLOOR_WEIGHT: 0.05,
+  /** Silence kept around the speech when a clip is trimmed before it is written down (T-882). */
+  TRIM_PAD_MS: 250,
 } as const;
 
 export const CONV_SAY = {
@@ -81,6 +83,8 @@ export interface Vad {
   /** Milliseconds since the last loud frame once speech started; null before it. */
   quiet(t: number): number | null;
   floor(): number | null;
+  /** When speech started and when it was last heard; null before speech. */
+  span(): { from: number; to: number } | null;
 }
 
 /** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. `speechAt`: speech is
@@ -109,7 +113,37 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
     heard: () => (started === null ? 0 : lastLoud - started),
     quiet: (t) => (started === null ? null : t - lastLoud),
     floor: () => noise,
+    span: () => (started === null ? null : { from: started, to: lastLoud }),
   };
+}
+
+/** The part of a `clipMs` clip recorded from `recAt` to keep: the speech `span` with `pad` ms around it, as offsets into the clip;
+ *  null when nothing was said (the clip is not sent). Speech at the very edges stops at the clip's ends. */
+export function trimWindow(span: { from: number; to: number } | null, recAt: number, clipMs: number, pad: number = CONV.TRIM_PAD_MS): { from: number; to: number } | null {
+  if (!span) return null;
+  const from = Math.max(0, span.from - recAt - pad);
+  const to = Math.min(clipMs, span.to - recAt + pad);
+  return to > from ? { from, to } : null;
+}
+
+/** 16-bit mono PCM WAV of `samples` (-1..1) at `rate` Hz: a trimmed clip every listening provider reads. */
+export function wavOf(samples: Float32Array, rate: number): Blob {
+  const out = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out.setUint8(at + i, s.charCodeAt(i)); };
+  text(0, "RIFF");
+  out.setUint32(4, 36 + samples.length * 2, true);
+  text(8, "WAVEfmt ");
+  out.setUint32(16, 16, true); // fmt chunk size
+  out.setUint16(20, 1, true); // PCM
+  out.setUint16(22, 1, true); // mono
+  out.setUint32(24, rate, true);
+  out.setUint32(28, rate * 2, true); // bytes per second
+  out.setUint16(32, 2, true); // bytes per frame
+  out.setUint16(34, 16, true); // bits per sample
+  text(36, "data");
+  out.setUint32(40, samples.length * 2, true);
+  samples.forEach((v, i) => out.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, v)) * 0x7fff), true));
+  return new Blob([out.buffer], { type: "audio/wav" });
 }
 
 /** Whole seconds left before a pause of `quietMs` sends the turn after `endMs`; null while there is no pause worth showing. */

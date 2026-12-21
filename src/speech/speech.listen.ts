@@ -1,6 +1,7 @@
 import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, type SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
+import { cleanTranscript } from "./speech.clean.ts";
 import { priceUsd } from "./speech.pick.ts";
 import type { Heard, HeardFail, ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
@@ -45,14 +46,8 @@ const FILE_NAMES: Readonly<Record<string, string>> = {
 /** The upload file name for an audio type (parameters such as `;codecs=opus` ignored); null = not readable. */
 export const audioFileName = (mime: string): string | null => FILE_NAMES[mime.split(";")[0]!.trim().toLowerCase()] ?? null;
 
-/** Phrases Whisper invents on silence (compared without case and punctuation). */
-const SILENCE: ReadonlySet<string> = new Set([
-  "terima kasih telah menonton", "terima kasih sudah menonton", "terima kasih telah menyaksikan", "sampai jumpa di video berikutnya",
-  "thank you for watching", "thanks for watching", "please subscribe", "subtitles by the amaraorg community",
-]);
-const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
-/** True for an empty transcript or one Whisper makes up on silence. */
-export const isSilence = (text: string): boolean => !bare(text) || SILENCE.has(bare(text));
+/** True for an empty transcript or one Whisper makes up on silence (speech.clean.ts). */
+export const isSilence = (text: string): boolean => !cleanTranscript(text);
 
 const SETTINGS_PLACE = "Settings › Speech providers";
 export const SAY = {
@@ -133,7 +128,8 @@ async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint
   return { text: json.text.trim(), duration: num(json.duration), usageSeconds: num(json.usage?.seconds), cost: num(json.usage?.cost) };
 }
 
-/** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. */
+/** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. The
+ *  transcript is cleaned (speech.clean.ts); the clip's length bounds its speech, so a lone "terima kasih" in a short clip is dropped. */
 export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, d: ListenDeps): Promise<Heard | HeardFail> {
   const now = d.now ?? Date.now;
   const file = audioFileName(mime);
@@ -184,8 +180,9 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
-      if (isSilence(a.text)) return { why: SAY.silence, notice: shown };
-      return { text: a.text, via: id, seconds, ms, notice: shown };
+      const text = cleanTranscript(a.text, { speechMs: seconds === null ? null : seconds * 1000 });
+      if (!text) return { why: SAY.silence, notice: shown };
+      return { text, via: id, seconds, ms, notice: shown };
     } catch (err) {
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;

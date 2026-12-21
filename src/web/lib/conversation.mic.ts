@@ -1,7 +1,7 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import { pickMime, sendAudio, type MicResult } from "@/lib/mic.record.ts";
+import { pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
-import { createVad, type Vad } from "@/lib/conversation.vad.ts";
+import { createVad, trimWindow, type Vad } from "@/lib/conversation.vad.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { micTap } from "@/lib/companion.mouth.ts";
 
@@ -9,7 +9,8 @@ import { micTap } from "@/lib/companion.mouth.ts";
 // fresh for each listening turn, released with or without what it recorded and written down; and a reply clip fetched for playing.
 
 export interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
-export interface Clip { blob: Blob; ms: number; heard: number }
+/** `speech`: the part with the owner's voice and a little pad (trimWindow), null when nothing was said. */
+export interface Clip { blob: Blob; ms: number; heard: number; speech: { from: number; to: number } | null }
 
 /** The mic kept open while a reply plays (T-877): the strongest echo cancellation the browser grants ("all" where Chrome knows it, else
  *  on), noise suppression on and gain control off, so our own reply stays quiet next to the owner's voice. */
@@ -54,10 +55,12 @@ export function record(m: Pick<Mic, "stream"> & Partial<Mic>, sliceMs: number | 
   return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor) }) as Mic;
 }
 
-/** Writes `clip` down through the listening provider, with this tab's session. */
+/** Writes `clip` down through the listening provider, with this tab's session: only its speech, so edge silence can't turn into
+ *  invented words (T-882). */
 export async function transcribe(clip: Clip): Promise<MicResult> {
   const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-  return sendAudio(clip.blob, clip.ms / 1000, token);
+  const a = clip.speech ? await trimClip(clip.blob, clip.speech, clip.ms) : { blob: clip.blob, seconds: clip.ms / 1000 };
+  return sendAudio(a.blob, a.seconds, token);
 }
 
 /** Releases `m`; with `keep`, resolves to what was recorded. */
@@ -66,7 +69,10 @@ export function releaseMic(m: Mic, keep: boolean): Promise<Clip | null> {
   const r = m.rec;
   const done = new Promise<Clip | null>((resolve) => {
     if (!keep || r.state === "inactive") return resolve(null);
-    r.onstop = () => resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms: Date.now() - m.recAt, heard: m.vad.heard() });
+    r.onstop = () => {
+      const ms = Date.now() - m.recAt;
+      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), speech: trimWindow(m.vad.span(), m.recAt, ms) });
+    };
   });
   if (r.state !== "inactive") r.stop();
   m.stream.getTracks().forEach((t) => t.stop());
