@@ -62,6 +62,8 @@ export interface Config extends Partial<ManagersSettings> {
   dashboardPort?: number;
   /** Start the dashboard in privacy mode (hides machine details for screenshots); `dashboard --privacy` does the same. */
   dashboardPrivacy?: boolean;
+  /** Install new releases by itself when it is safe (docs/configuration.md); a missing key reads as on. */
+  autoUpdate?: boolean;
   /** Permission policy (PLAN/08 §2.2); absent = never set up. Validated by policy.service on write. */
   policy?: PolicyConfig;
   /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
@@ -118,6 +120,7 @@ function withDefaults(stored: Partial<Config>): Config {
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
+    ...(typeof saved.autoUpdate === "boolean" ? { autoUpdate: saved.autoUpdate } : {}),
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(priv.length ? { privateProjects: priv } : {}),

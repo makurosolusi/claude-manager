@@ -1,0 +1,67 @@
+import { describe, expect, test } from "bun:test";
+import { type AutoMarker, emptyMarker, WAIT_NOTICE_MS } from "../src/update/update.auto.ts";
+import { updateNoticeTick, type NoticeDeps } from "../src/update/update.notice.ts";
+import type { UpdateRunState } from "../src/update/update.progress.ts";
+
+const run = (p: Partial<UpdateRunState>): UpdateRunState => ({ phase: "done", step: "", done: 0, total: null, from: "3.28.1", to: "3.29.0", pid: 77, supervised: true, ...p });
+
+function setup(marker: AutoMarker, state: UpdateRunState | null, now = 1_000_000) {
+  let m = marker;
+  const notices: [string, string][] = [];
+  const alerts: [string, string][] = [];
+  const logs: string[] = [];
+  const deps: NoticeDeps = {
+    readRun: () => state, readMarker: () => m, writeMarker: (x) => { m = x; },
+    notice: (c, t) => notices.push([c, t]), ownerAlert: (a, b) => alerts.push([a, b]), log: (l) => logs.push(l), now: () => now,
+  };
+  return { deps, notices, alerts, logs, marker: () => m };
+}
+const ours: AutoMarker = { ...emptyMarker(), version: "3.29.0", pid: 77, startedAt: 1 };
+
+describe("updateNoticeTick", () => {
+  test("done: one Indonesian notice and alert, announced once", () => {
+    const t = setup(ours, run({}));
+    updateNoticeTick(t.deps);
+    updateNoticeTick(t.deps);
+    expect(t.notices).toEqual([["update:3.29.0", "claude-manager diperbarui ke v3.29.0 (dari v3.28.1). Chat tetap berjalan."]]);
+    expect(t.alerts).toHaveLength(1);
+    expect(t.marker().announced).toBe(true);
+    expect(t.marker().failed ?? []).toEqual([]);
+  });
+  test("rolled back: says so and records the version as failed", () => {
+    const t = setup(ours, run({ phase: "rolled-back" }));
+    updateNoticeTick(t.deps);
+    expect(t.notices[0]![1]).toBe("Pembaruan ke v3.29.0 gagal, kembali ke v3.28.1. Dicoba lagi di versi berikutnya.");
+    expect(t.marker().failed).toEqual(["3.29.0"]);
+  });
+  test("failed: nothing changed, version recorded as failed", () => {
+    const t = setup(ours, run({ phase: "failed", to: null }));
+    updateNoticeTick(t.deps);
+    expect(t.notices[0]![1]).toBe("Pembaruan ke v3.29.0 gagal; tidak ada yang berubah.");
+    expect(t.marker().failed).toEqual(["3.29.0"]);
+  });
+  test("a run still going, or one that is not ours, says nothing", () => {
+    for (const [mk, st] of [[ours, run({ phase: "downloading" })], [ours, run({ pid: 5 })], [emptyMarker(), run({})]] as const) {
+      const t = setup(mk, st);
+      updateNoticeTick(t.deps);
+      expect(t.notices).toHaveLength(0);
+    }
+  });
+  test("a release waiting more than 72 h is announced once", () => {
+    const waiting: AutoMarker = { ...emptyMarker(), waitingSince: 0, waitingVersion: "3.29.0" };
+    const early = setup(waiting, null, WAIT_NOTICE_MS - 1);
+    updateNoticeTick(early.deps);
+    expect(early.notices).toHaveLength(0);
+    const late = setup(waiting, null, WAIT_NOTICE_MS + 1);
+    updateNoticeTick(late.deps);
+    updateNoticeTick(late.deps);
+    expect(late.notices).toEqual([["update:wait:3.29.0", "v3.29.0 siap dipasang; menunggu terminal di dashboard ditutup."]]);
+    expect(late.alerts).toHaveLength(1);
+  });
+  test("a failing read is logged, not thrown", () => {
+    const t = setup(ours, null);
+    t.deps.readRun = () => { throw new Error("disk gone"); };
+    updateNoticeTick(t.deps);
+    expect(t.logs[0]).toContain("disk gone");
+  });
+});

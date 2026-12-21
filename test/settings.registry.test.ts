@@ -34,6 +34,8 @@ describe("settings registry", () => {
     const at = (id: string) => ENTRIES.find((e) => e.id === id)!;
     expect(["telegram", "sounds", "notifyCommand", "nodes.escalateAfterMin"].map((i) => at(i).section)).toEqual(Array(4).fill("notifications"));
     expect(["dashboardHost", "dashboardPort", "allowedHosts", "allowedOrigins", "terminalInput", "service"].map((i) => at(i).section)).toEqual(Array(6).fill("system"));
+    expect(at("autoUpdate")).toMatchObject({ section: "system", configKey: "autoUpdate" });
+    expect(at("autoUpdate").advanced).toBeUndefined();
     expect(["ownerLanguage", "nameStyle"].map((i) => at(i).group)).toEqual(["Language", "Language"]);
     expect(at("copy-select").section).toBe("general");
     expect(at("managerApprovals").section).toBe("protection");

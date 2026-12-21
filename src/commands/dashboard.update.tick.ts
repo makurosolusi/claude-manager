@@ -1,0 +1,101 @@
+import pkg from "../../package.json" with { type: "json" };
+import { loadConfig } from "../config/config.store.ts";
+import { busyChats } from "../host/host.busy.ts";
+import { shells } from "../server/workspace.shells.ts";
+import { type AutoDecision, type AutoFacts, type AutoMarker, decideAutoUpdate, readMarker, writeMarker } from "../update/update.auto.ts";
+import { probeUrlFor, realRunDeps, startUpdateRun, updateInstallable } from "../update/update.run.ts";
+import { fetchLatestRelease, type LatestRelease } from "../update/update.service.ts";
+
+/** First check 10 minutes after start, then every 30. */
+export const UPDATE_FIRST_MS = 10 * 60_000;
+export const UPDATE_INTERVAL_MS = 30 * 60_000;
+
+export interface UpdateTickDeps {
+  enabled: () => Promise<boolean>;
+  supervised: boolean;
+  installable: () => Promise<boolean>;
+  latest: () => Promise<LatestRelease>;
+  busyChats: () => Promise<number>;
+  openTerminals: () => number;
+  /** Starts the Update button's run; returns the helper's pid. */
+  start: () => Promise<number>;
+  readMarker: () => AutoMarker;
+  writeMarker: (m: AutoMarker) => void;
+  now: () => number;
+  log: (line: string) => void;
+  current: string;
+}
+
+/** Keeps `waitingSince` while the same ready release waits on chats or terminals; clears it otherwise. */
+function trackWaiting(m: AutoMarker, d: AutoDecision, latestTag: string | null, now: number): AutoMarker {
+  const waiting = d.act === "wait" && (d.why === "busy" || d.why === "terminals") && latestTag !== null;
+  if (!waiting) {
+    const { waitingSince: _s, waitingVersion: _v, waitNotified: _n, ...rest } = m;
+    return rest;
+  }
+  const version = latestTag.replace(/^v/, "");
+  return m.waitingVersion === version && m.waitingSince !== undefined ? m : { ...m, waitingSince: now, waitingVersion: version, waitNotified: false };
+}
+
+/** One check: installs by itself when decideAutoUpdate says so. Never throws. */
+export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null> {
+  try {
+    if (!(await d.enabled())) return { act: "wait", why: "off" };
+    if (!d.supervised) return { act: "wait", why: "not-supervised" };
+    const marker = d.readMarker();
+    let release: LatestRelease | null = null;
+    try {
+      release = await d.latest();
+    } catch (err) {
+      d.log(`auto-update: release check failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const facts: AutoFacts = {
+      enabled: true, supervised: true, installable: await d.installable(), current: d.current,
+      latestTag: release?.tag ?? null, publishedAt: release?.publishedAt ?? null, now: d.now(),
+      failed: marker.failed ?? [], busyChats: await d.busyChats(), openTerminals: d.openTerminals(),
+    };
+    const decision = decideAutoUpdate(facts);
+    const next = trackWaiting(marker, decision, facts.latestTag, d.now());
+    if (decision.act === "install") {
+      d.writeMarker({ ...next, version: decision.version, pid: 0, startedAt: d.now(), announced: false });
+      const pid = await d.start();
+      d.writeMarker({ ...d.readMarker(), pid });
+      d.log(`auto-update: installing v${decision.version} (from v${d.current})`);
+    } else if (JSON.stringify(next) !== JSON.stringify(marker)) d.writeMarker(next);
+    return decision;
+  } catch (err) {
+    d.log(`auto-update: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** The real tick for a dashboard; null in read-only mode or when not supervised (nothing could restart it). */
+export function startUpdateLoop(readOnly: boolean, supervised: boolean, bind: string | undefined, port: number): (() => void) | null {
+  if (readOnly || !supervised) return null;
+  const deps: UpdateTickDeps = {
+    enabled: async () => (await loadConfig()).autoUpdate !== false,
+    supervised,
+    installable: async () => (await updateInstallable()).ok,
+    latest: () => fetchLatestRelease(),
+    // A host that is down has no chats; an unreadable answer must not install over a working chat, so it throws into the tick's catch.
+    busyChats: async () => (await busyChats()).length,
+    openTerminals: () => shells.openCount(),
+    start: async () => (await startUpdateRun(probeUrlFor(bind, port), realRunDeps(supervised))).pid,
+    readMarker: () => readMarker(),
+    writeMarker: (m) => writeMarker(m),
+    now: Date.now,
+    log: (line) => console.log(line),
+    current: pkg.version,
+  };
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const first = setTimeout(() => {
+    void updateTick(deps);
+    timer = setInterval(() => void updateTick(deps), UPDATE_INTERVAL_MS);
+    timer.unref();
+  }, UPDATE_FIRST_MS);
+  first.unref();
+  return () => {
+    clearTimeout(first);
+    if (timer) clearInterval(timer);
+  };
+}

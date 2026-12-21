@@ -19,6 +19,8 @@ import { markTick, startLagWatch } from "./host.lag.ts";
 import { JOB_INTERVAL_MS, jobTick, registerJobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
+import { readMarker, writeMarker } from "../update/update.auto.ts";
+import { readUpdateRun, updateNoticeTick } from "../update/update.notice.ts";
 import { notifyDueReminders, runNotify } from "./notify.ts";
 
 // The host daemon's recurring timers (`host serve` starts them, `onStopping` clears them). Host side only: the hook never imports this.
@@ -84,7 +86,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("watchdog"), lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`)),
       void scanOwnerSignals().then((r) => r.errors.forEach(log)).catch((err: unknown) => log(`owner signal scan failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
     setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
-    setInterval(() => (markTick("reminders"), conn.expiryTick(), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
+    setInterval(() => (markTick("reminders"), conn.expiryTick(), updateNoticeTick({ readRun: () => readUpdateRun(), readMarker: () => readMarker(), writeMarker: (m) => writeMarker(m), notice, ownerAlert, log, now: Date.now }), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),
     setInterval(() => (markTick("jobs"), void jobTick(jobDeps)), JOB_INTERVAL_MS),
