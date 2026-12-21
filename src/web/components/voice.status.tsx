@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useMic } from "@/lib/mic.record.ts";
+import { vadStatusLine } from "@/lib/vad.silero.ts";
 import type { SpeechRole, SpeechView } from "@/lib/speech.client.ts";
 import { factsOf, heardLine, HERO_KEY, heroHoldsKey, heroLine, NOT_HEARD, secondsLeft, type CheckLine } from "@/lib/voice.abilities.ts";
 
@@ -117,6 +118,7 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
         </div>
       )}
       {disabled && <p className="border-t px-4 py-3 text-xs text-muted-foreground">{READ_ONLY_NOTE}</p>}
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground">{vadStatusLine()}</p>
       <CheckList lines={all} />
     </section>
   );

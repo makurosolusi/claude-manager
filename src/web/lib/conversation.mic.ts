@@ -1,16 +1,24 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import { pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
+import { MIC_SAY, pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
-import { createVad, trimWindow, type Vad } from "@/lib/conversation.vad.ts";
+import { createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
+import { speechProbe, type Probe } from "@/lib/vad.probe.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { micTap } from "@/lib/companion.mouth.ts";
 
-// The conversation mic's audio parts (conversation.loop.ts): one open mic with its level reader, recorder and voice detector, started
-// fresh for each listening turn, released with or without what it recorded and written down; and a reply clip fetched for playing.
+// The conversation mic's audio parts (conversation.loop.ts): one open mic with its level reader, neural speech detector (vad.probe.ts),
+// recorder and turn detector, started fresh for each listening turn, released with or without what it recorded and written down; and a
+// reply clip fetched for playing.
 
-export interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
-/** `speech`: the part with the owner's voice and a little pad (trimWindow), null when nothing was said. */
-export interface Clip { blob: Blob; ms: number; heard: number; speech: { from: number; to: number } | null }
+export interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; probe: Probe; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
+/** `speech`: the parts with the owner's voice and a little pad (speechWindows), empty when nothing was said. */
+export interface Clip { blob: Blob; ms: number; heard: number; speech: Span[] }
+
+/** One reading of `m`: its level (the companion's ring and the echo gate use it too) and the speech probability since the last one. */
+export function hear(m: Pick<Mic, "analyser" | "buf" | "probe">): Hear {
+  m.analyser.getFloatTimeDomainData(m.buf);
+  return { rms: rmsOf(m.buf), prob: m.probe.read() };
+}
 
 /** The mic kept open while a reply plays (T-877): the strongest echo cancellation the browser grants ("all" where Chrome knows it, else
  *  on), noise suppression on and gain control off, so our own reply stays quiet next to the owner's voice. */
@@ -25,14 +33,14 @@ export async function bargeStream(): Promise<MediaStream> {
   }
 }
 
-/** A level reader on `stream`, for the voice detector. */
-export function levelOf(ctx: AudioContext, stream: MediaStream): Pick<Mic, "stream" | "source" | "analyser" | "buf"> {
+/** A level reader and the neural speech detector on `stream`, for the voice detectors. */
+export function levelOf(ctx: AudioContext, stream: MediaStream): Pick<Mic, "stream" | "source" | "analyser" | "buf" | "probe"> {
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 1024;
   source.connect(analyser);
   micTap(analyser); // the companion's listening ring reads the same level
-  return { stream, source, analyser, buf: new Float32Array(analyser.fftSize) };
+  return { stream, source, analyser, buf: new Float32Array(analyser.fftSize), probe: speechProbe(ctx, source) };
 }
 
 /** Fetches and decodes reply clip `id` on `ctx`; null when it is gone, unreadable, or `ctx` is no longer `current()`. */
@@ -56,22 +64,24 @@ export function record(m: Pick<Mic, "stream"> & Partial<Mic>, sliceMs: number | 
 }
 
 /** Writes `clip` down through the listening provider, with this tab's session: only its speech, so edge silence can't turn into
- *  invented words (T-882). */
+ *  invented words (T-882); a clip with no speech segment is never sent (T-886). */
 export async function transcribe(clip: Clip): Promise<MicResult> {
+  if (!clip.speech.length) return { error: MIC_SAY.quiet, notice: null, code: "silence" };
   const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-  const a = clip.speech ? await trimClip(clip.blob, clip.speech, clip.ms) : { blob: clip.blob, seconds: clip.ms / 1000 };
+  const a = await trimClip(clip.blob, clip.speech, clip.ms);
   return sendAudio(a.blob, a.seconds, token);
 }
 
 /** Releases `m`; with `keep`, resolves to what was recorded. */
 export function releaseMic(m: Mic, keep: boolean): Promise<Clip | null> {
+  m.probe.close();
   m.source.disconnect();
   const r = m.rec;
   const done = new Promise<Clip | null>((resolve) => {
     if (!keep || r.state === "inactive") return resolve(null);
     r.onstop = () => {
       const ms = Date.now() - m.recAt;
-      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), speech: trimWindow(m.vad.span(), m.recAt, ms) });
+      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), speech: speechWindows(m.vad.segments(), m.recAt, ms) });
     };
   });
   if (r.state !== "inactive") r.stop();

@@ -1,6 +1,6 @@
 import { getJson } from "@/lib/api.client.ts";
 import { CONFIG_PATH, type ConfigView } from "@/lib/settings.client.ts";
-import { thresholdOf } from "@/lib/conversation.vad.ts";
+import { hearOf, thresholdOf, type Hear } from "@/lib/conversation.vad.ts";
 
 // Talking over a spoken reply (T-877, docs/research/full-duplex-barge-in-2026.md section 5). While a reply plays the mic stays open with
 // the browser's echo cancellation; a stricter speech check plus an echo gate (the mic must be clearly louder than our own playback) finds
@@ -10,6 +10,8 @@ import { thresholdOf } from "@/lib/conversation.vad.ts";
 export const BARGE = {
   /** The speech level while a reply plays is this many times the normal threshold (the room is louder, and echo leaks). */
   LEVEL_TIMES: 2,
+  /** The speech probability (neural VAD, T-886) that counts while a reply plays: stricter than CONV.PROB_ON, as echo leaks. */
+  PROB: 0.8,
   /** The mic must be this many times louder than our own playback, else the frame is echo. */
   ECHO_TIMES: 1.5,
   /** Continuous speech this long ducks the reply. */
@@ -52,9 +54,13 @@ export async function loadBargeIn(now: number = Date.now()): Promise<boolean> {
   return cached.on;
 }
 
-/** One mic frame counts as the owner's speech: above the stricter level and clearly louder than the reply playing now. */
-export const ownerSpeech = (mic: number, play: number, floor: number | null): boolean =>
-  mic >= thresholdOf(floor) * BARGE.LEVEL_TIMES && mic > play * BARGE.ECHO_TIMES;
+/** One mic reading counts as the owner's speech: a speech probability of at least BARGE.PROB (above the stricter level when the neural
+ *  model is not running), and the mic clearly louder than the reply playing now (the echo gate, a second check). */
+export function ownerSpeech(mic: number | Hear, play: number, floor: number | null): boolean {
+  const h = hearOf(mic);
+  const voice = h.prob !== null ? h.prob >= BARGE.PROB : h.rms >= thresholdOf(floor) * BARGE.LEVEL_TIMES;
+  return voice && h.rms > play * BARGE.ECHO_TIMES;
+}
 
 /** "duck": lower the reply now; "restore": back to full volume; "cut": stop the reply and listen; "none": nothing changes. */
 export type BargeStep = "none" | "duck" | "restore" | "cut";
@@ -66,7 +72,7 @@ export function createBargeIn() {
   let duckAt: number | null = null;
   let confirm: number | null = null; // start of the speech after the duck
   return {
-    feed(mic: number, play: number, floor: number | null, t: number): BargeStep {
+    feed(mic: number | Hear, play: number, floor: number | null, t: number): BargeStep {
       const loud = ownerSpeech(mic, play, floor);
       if (loud) lastLoud = t;
       const gap = !loud && t - lastLoud > BARGE.GAP_MS;

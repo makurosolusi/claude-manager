@@ -1,6 +1,6 @@
-import { transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
+import { hear, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
 import { PAUSE, resumeWords } from "@/lib/conversation.pause.ts";
-import { CONV, rmsOf, type ConvState } from "@/lib/conversation.vad.ts";
+import { CONV, type ConvState } from "@/lib/conversation.vad.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
 
 // The conversation's pause (T-833, T-857), split out of conversation.loop.ts: "manager jeda" or the companion's Pause button stops sending
@@ -55,8 +55,7 @@ export function createPauseControl(h: PauseHost) {
 
   /** One level reading while paused: a short pause ends a clip (a resume phrase is short); no live words, no countdown. */
   function tick(m: Mic, now: number): void {
-    m.analyser.getFloatTimeDomainData(m.buf);
-    const r = m.vad.feed(rmsOf(m.buf), now, CONV.QUICK_SILENCE_MS);
+    const r = m.vad.feed(hear(m), now, CONV.QUICK_SILENCE_MS);
     if (r === "end" || r === "max") void clip();
     else if (r === "idle") h.restart(m);
   }

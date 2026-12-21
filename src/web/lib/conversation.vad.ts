@@ -1,5 +1,6 @@
 // Pure part of the conversation mic (docs/plans/conversation-mic-t756.md): the states, the timings, the words on screen, and the voice-activity
-// detector that decides when the owner's turn is over. RMS against an adaptive noise floor: no dependency, enough for one person at a desk.
+// detector that decides when the owner's turn is over. Speech is the neural model's probability per frame (Silero VAD, vad.silero.ts,
+// T-886) with hysteresis; where the model can't run, RMS against an adaptive noise floor decides instead.
 
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 
@@ -45,7 +46,20 @@ export const CONV = {
   FLOOR_WEIGHT: 0.05,
   /** Silence kept around the speech when a clip is trimmed before it is written down (T-882). */
   TRIM_PAD_MS: 250,
+  /** Speech probability (neural VAD) that starts speech, and the lower one that keeps it going (hysteresis). */
+  PROB_ON: 0.5,
+  PROB_OFF: 0.35,
+  /** A quiet gap longer than this splits the speech into two segments (only segments are sent). */
+  SEGMENT_GAP_MS: 300,
 } as const;
+
+/** One reading of the mic: its level, and the neural speech probability (0..1) since the last reading; `prob` null when the model is not
+ *  running (still loading, or it failed: vad.silero.ts), then the level decides. A bare number is a level with no probability. */
+export interface Hear { rms: number; prob: number | null }
+export const hearOf = (h: number | Hear): Hear => (typeof h === "number" ? { rms: h, prob: null } : h);
+
+/** A stretch of time in ms (absolute times, or offsets into a clip). */
+export interface Span { from: number; to: number }
 
 export const CONV_SAY = {
   stopped: "Conversation ended.",
@@ -73,57 +87,75 @@ export function rmsOf(buf: Float32Array): number {
 /** The level that counts as speech for a noise floor (null: nothing heard yet). */
 export const thresholdOf = (floor: number | null): number => Math.max(CONV.MIN_LEVEL, (floor ?? 0) * CONV.FLOOR_TIMES);
 
+/** True when reading `h` is speech: the probability with hysteresis (`inSpeech`: the last reading was speech), else the level. */
+export const isSpeech = (h: Hear, floor: number | null, inSpeech: boolean): boolean =>
+  h.prob !== null ? h.prob >= (inSpeech ? CONV.PROB_OFF : CONV.PROB_ON) : h.rms >= thresholdOf(floor);
+
 export type VadResult = "quiet" | "speech" | "end" | "idle" | "max";
 export interface Vad {
-  /** One level reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after `endMs` of closing silence
+  /** One reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after `endMs` of closing silence
    *  (END_SILENCE_MS by default), "idle" when nothing was said for IDLE_RESTART_MS, "max" when the turn hits TURN_MAX_MS. */
-  feed(rms: number, t: number, endMs?: number): VadResult;
-  /** Milliseconds of speech so far (first to last loud frame). */
+  feed(h: number | Hear, t: number, endMs?: number): VadResult;
+  /** Milliseconds of speech so far (first to last speech frame). */
   heard(): number;
-  /** Milliseconds since the last loud frame once speech started; null before it. */
+  /** Milliseconds since the last speech frame once speech started; null before it. */
   quiet(t: number): number | null;
   floor(): number | null;
-  /** When speech started and when it was last heard; null before speech. */
-  span(): { from: number; to: number } | null;
+  /** The stretches of speech so far (absolute times); empty before speech. */
+  segments(): Span[];
 }
 
 /** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. `speechAt`: speech is
  *  already known to have started then (the owner talked over a reply, T-877), so a short pause after it ends the turn. */
 export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null): Vad {
   let noise = floor;
-  let run: number | null = null; // start of the current loud stretch, before speech is confirmed
+  let run: number | null = null; // start of the current speech stretch, before speech is confirmed
   let started: number | null = speechAt;
   let lastLoud = speechAt ?? t0;
+  let was = false; // the last reading was speech (the probability's hysteresis)
+  const segs: Span[] = speechAt === null ? [] : [{ from: speechAt, to: speechAt }];
+  const extend = (from: number, t: number) => {
+    const last = segs.at(-1);
+    if (last && from - last.to <= CONV.SEGMENT_GAP_MS) last.to = t;
+    else segs.push({ from, to: t });
+  };
   return {
-    feed(rms, t, endMs = CONV.END_SILENCE_MS) {
-      const loud = rms >= thresholdOf(noise);
-      if (!loud) noise = noise === null ? rms : noise * (1 - CONV.FLOOR_WEIGHT) + rms * CONV.FLOOR_WEIGHT;
+    feed(level, t, endMs = CONV.END_SILENCE_MS) {
+      const h = hearOf(level);
+      const loud = (was = isSpeech(h, noise, was));
+      if (!loud) noise = noise === null ? h.rms : noise * (1 - CONV.FLOOR_WEIGHT) + h.rms * CONV.FLOOR_WEIGHT;
       if (started === null) {
         if (!loud) run = null;
         else {
           run ??= t;
-          if (t - run >= CONV.SPEECH_START_MS) { started = run; lastLoud = t; return "speech"; }
+          if (t - run >= CONV.SPEECH_START_MS) { started = run; lastLoud = t; extend(run, t); return "speech"; }
         }
         return t - t0 >= CONV.IDLE_RESTART_MS ? "idle" : "quiet";
       }
-      if (loud) lastLoud = t;
+      if (loud) { lastLoud = t; extend(t, t); }
       if (t - started >= CONV.TURN_MAX_MS) return "max";
       return t - lastLoud >= endMs ? "end" : "speech";
     },
     heard: () => (started === null ? 0 : lastLoud - started),
     quiet: (t) => (started === null ? null : t - lastLoud),
     floor: () => noise,
-    span: () => (started === null ? null : { from: started, to: lastLoud }),
+    segments: () => segs.map((s) => ({ ...s })),
   };
 }
 
-/** The part of a `clipMs` clip recorded from `recAt` to keep: the speech `span` with `pad` ms around it, as offsets into the clip;
- *  null when nothing was said (the clip is not sent). Speech at the very edges stops at the clip's ends. */
-export function trimWindow(span: { from: number; to: number } | null, recAt: number, clipMs: number, pad: number = CONV.TRIM_PAD_MS): { from: number; to: number } | null {
-  if (!span) return null;
-  const from = Math.max(0, span.from - recAt - pad);
-  const to = Math.min(clipMs, span.to - recAt + pad);
-  return to > from ? { from, to } : null;
+/** The parts of a `clipMs` clip recorded from `recAt` to send: each speech segment with `pad` ms around it, as offsets into the clip,
+ *  overlapping ones merged; empty when nothing was said (then the clip is never sent). Speech at the edges stops at the clip's ends. */
+export function speechWindows(segments: readonly Span[], recAt: number, clipMs: number, pad: number = CONV.TRIM_PAD_MS): Span[] {
+  const out: Span[] = [];
+  for (const s of [...segments].sort((a, b) => a.from - b.from)) {
+    const from = Math.max(0, s.from - recAt - pad);
+    const to = Math.min(clipMs, s.to - recAt + pad);
+    if (to <= from) continue;
+    const last = out.at(-1);
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else out.push({ from, to });
+  }
+  return out;
 }
 
 /** 16-bit mono PCM WAV of `samples` (-1..1) at `rate` Hz: a trimmed clip every listening provider reads. */

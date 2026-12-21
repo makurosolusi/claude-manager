@@ -1,0 +1,1 @@
+Voice conversations now hear speech with a small speech-detection model that runs in your browser: noise and clicks no longer turn into invented words, talking over a reply reacts to your voice and not the speakers, and your turn ends when you stop talking. [Open Voice settings](#/settings/voice) to see which detection is running.
