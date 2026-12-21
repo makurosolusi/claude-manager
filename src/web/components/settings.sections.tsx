@@ -19,6 +19,7 @@ import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingG
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
+import { SpeechProviders } from "@/components/speech.providers.tsx";
 import { VoiceSettings } from "@/components/voice.settings.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
 import { TierEditorHost } from "@/components/tier.editor.host.tsx";
@@ -157,6 +158,7 @@ function Notifications({ config, write }: SectionProps) {
         <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
       </SettingGroup>
       <Whole id="sounds"><SoundsSettings write={write} /></Whole>
+      <Whole id="speech-providers"><SpeechProviders write={write} /></Whole>
       <Whole id="voice"><VoiceSettings write={write} /></Whole>
       <ConfigFold section="notifications" config={config} write={write} />
     </>

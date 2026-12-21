@@ -17,7 +17,7 @@ const render = (view: Parameters<typeof VoiceRows>[0]["view"], disabled = false)
 describe("Manager voice settings", () => {
   test("shows status in plain words, every control and a collapsed Advanced fold", () => {
     const html = render({ settings, status });
-    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Replace", "Remove"]) expect(html).toContain(t);
+    for (const t of ["On", "on this computer", "3 min ago", "none", "Speak updates", "Where", "This computer", "Telegram", "Away after (minutes)", "Test voice", "Speech server", "Model", "Language", "Speech server key", "Key saved", "Open Speech providers"]) expect(html).toContain(t);
     expect(html).toMatch(/<input type="radio"[^>]*value="M1"[^>]*\/>Male 1<\/label>/);
     expect(html).toContain('aria-label="Preview Female 2"');
     expect(html).toContain("Ready. Right now it would speak on this computer.");
@@ -27,12 +27,14 @@ describe("Manager voice settings", () => {
     expect(html).not.toContain("claude-manager");
   });
 
-  test("without a key the card asks for it with a masked field and shows no command", () => {
+  test("without a key the card links to Speech providers, which holds the key, and shows no command", () => {
     const html = render({ settings, status: { ...status, token: false } });
     expect(html).toContain("Paused: add the speech server key.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test voice/);
     expect(html).toContain("On, but it needs the speech server key");
-    expect(html).toMatch(/<input[^>]*type="password"/);
+    expect(html).toContain('href="#/settings/notifications?focus=speech-server"');
+    expect(html).toContain("Add the key in Speech providers");
+    expect(html).not.toMatch(/type="password"/);
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("terminal");
   });
