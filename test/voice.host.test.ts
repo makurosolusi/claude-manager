@@ -275,6 +275,39 @@ describe("failures", () => {
     expect(h.notices[0]).toContain("not answering");
     expect(JSON.stringify(h.notices)).not.toContain("tts-secret");
   });
+  test("a speech server 5xx falls back to OpenRouter without a same-server retry, with one plain notice", async () => {
+    const calls: { url: string; auth: string | null }[] = [];
+    let primary = 500;
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url, auth: new Headers(init.headers).get("authorization") });
+      if (url.endsWith("/audio/speech/models")) return Response.json({ data: [{ id: "microsoft/mai-voice-2.1-flash", voices: [{ id: "Gadis", language: "id-ID" }] }] });
+      return url.startsWith("http://127.0.0.1:9/") && primary !== 200 ? new Response("x", { status: primary }) : new Response(new Uint8Array([1, 2, 3]));
+    }) as unknown as typeof fetch;
+    const rows: { id: string; ok: boolean; chars?: number }[] = [];
+    const h = rig({ fetch: f, speech: { order: () => ["server", "openrouter"], key: async (id) => (id === "openrouter" ? "or-key" : null), base: { openrouter: "http://127.0.0.1:8/or" }, usage: (r) => void rows.push(r) } });
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.played).toHaveLength(2);
+    expect(calls.filter((c) => c.url === "http://127.0.0.1:9/v1/audio/speech")).toHaveLength(2); // one per sentence, no retry
+    expect(calls.filter((c) => c.url === "http://127.0.0.1:8/or/audio/speech").map((c) => c.auth)).toEqual(["Bearer or-key", "Bearer or-key"]);
+    expect(h.notices).toEqual(["Manager voice: Speech server is not answering; OpenRouter speaks meanwhile."]);
+    expect(rows.filter((r) => r.ok).map((r) => [r.id, r.chars])).toEqual([["openrouter", 11], ["openrouter", 10]]);
+    primary = 200;
+    h.clock.t += 10 * MIN; // past the server's 5-minute cooldown
+    h.host.offerItem(ask("b"));
+    await h.host.flush();
+    expect(h.withdrawn).toBe(1);
+    h.host.dispose();
+  });
+  test("no server token but an OpenRouter key: updates are still spoken", async () => {
+    const f = (async (url: string) => (url.endsWith("/models") ? Response.json({ data: [{ id: "m", voices: ["id-ID-A"] }] }) : new Response(new Uint8Array([1])))) as unknown as typeof fetch;
+    const h = rig({ fetch: f, speech: { order: () => ["server", "openrouter"], key: async () => "or-key", base: { openrouter: "http://127.0.0.1:8/or" } } });
+    h.token = null;
+    h.host.offerItem(ask("a"));
+    await h.host.flush();
+    expect(h.played).toHaveLength(2);
+    h.host.dispose();
+  });
 });
 
 describe("cards", () => {
