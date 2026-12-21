@@ -22,7 +22,7 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   expect(settingItems("Spoken updates")[0]).toMatchObject({ label: "Spoken updates", hint: "Settings › Voice", href: "#/settings/voice?focus=voice" });
   expect(settingItems("manager voice")[0]?.href).toBe("#/settings/voice?focus=voice"); // the old name still finds it
   const server = settingItems("custom server address").find((i) => i.id === "set:speech-providers:voice-server");
-  expect(server).toMatchObject({ label: "Custom server address", hint: "Settings › Voice › Speech providers", href: "#/settings/voice?focus=voice-server" });
+  expect(server).toMatchObject({ label: "Custom server address", hint: "Settings › Voice › Providers", href: "#/settings/voice?focus=voice-server" });
   expect(settingItems("speech server address").some((i) => i.href === "#/settings/voice?focus=voice-server")).toBe(true); // the old name still finds it
   for (const [q, spot] of [["whisper", "speech-"], ["tts price", "speech-"], ["voice female", "speech-speak"], ["custom server", "speech-server"]] as const) {
     expect({ q, href: settingItems(q)[0]?.href }).toEqual({ q, href: expect.stringContaining(`focus=${spot}`) });
@@ -36,7 +36,8 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   for (const q of ["test everything", "try the mic"]) expect(settingItems(q)[0]?.hint).toBe("Settings › Voice › Voice status");
   expect(settingItems("Voice status")[0]?.href).toBe("#/settings/voice?focus=voice-status");
   expect(settingItems("automatic order")[0]?.href).toBe("#/settings/voice?focus=speech-auto");
-  expect(settingItems("Speech providers")[0]).toMatchObject({ label: "Speech providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
+  // The page says "Providers"; the old name still finds it.
+  for (const q of ["Providers", "Speech providers"]) expect(settingItems(q)[0]).toMatchObject({ label: "Providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
   expect(settingItems("groq key")[0]?.href).toBe("#/settings/voice?focus=speech-groq");
   expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
