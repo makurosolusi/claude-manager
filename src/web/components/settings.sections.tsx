@@ -202,6 +202,7 @@ function System({ config, write }: SectionProps) {
   return (
     <>
       <Header id="system" />
+      <SettingGroup><ConfigRows entries={entriesOf("system")} config={config} write={write} /></SettingGroup>
       <Whole id="service"><ServiceCard readOnly={!write} /></Whole>
       <ConfigFold section="system" config={config} write={write} extra={devices || undefined} />
     </>
