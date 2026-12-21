@@ -1,0 +1,1 @@
+**The floating companion wears your manager's face.** It is a little smaller and comes alive with the conversation: it floats and blinks while idle, leans in while listening, tilts its head while thinking and nods with its voice while speaking. On a new chat it no longer covers the "How it works" hint's close button.

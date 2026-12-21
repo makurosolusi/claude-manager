@@ -24,11 +24,11 @@ import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtit
 export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
 const POS_KEY = "cm-companion-pos";
-/** The chat's whole bottom block (workspace.active.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
+/** The chat's whole bottom block (workspace.active.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
 export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
 /** Avatar size: desktop, and below PHONE_BELOW_PX. */
-export const SIZE_PX = 112;
-export const PHONE_SIZE_PX = 72;
+export const SIZE_PX = 84;
+export const PHONE_SIZE_PX = 60;
 const PHONE_BELOW_PX = 640;
 const EDGE_PX = 8;
 const GAP_PX = 12;

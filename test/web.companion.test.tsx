@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CompanionFace, moodOf, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
-import { GLOW, glowEye, nextBlinkMs, ROBOT_CSS } from "../src/web/components/companion.robot.tsx";
-import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
+import { bubbleLine, clampSpot, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
 import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
@@ -89,44 +88,64 @@ describe("states", () => {
   });
 
   test("the face carries its mood for the CSS, and still art under reduced motion", () => {
-    const html = renderToStaticMarkup(<CompanionFace mood="listening" hearing size={112} />);
+    const html = renderToStaticMarkup(<CompanionFace mood="listening" hearing size={SIZE_PX} />);
     expect(html).toContain('data-mood="listening"');
     expect(html).toContain('data-hearing="true"');
-    expect(html).toContain('width="112"');
+    expect(html).toContain('width="84"');
     expect(html).toContain("prefers-reduced-motion:reduce");
-    expect(renderToStaticMarkup(<CompanionFace mood="idle" size={72} />)).not.toContain('data-hearing="true"');
+    expect(renderToStaticMarkup(<CompanionFace mood="idle" size={PHONE_SIZE_PX} />)).not.toContain('data-hearing="true"');
   });
 
-  test("the face is Central's robot: one glowing eye inside the status ring, static under reduced motion", () => {
-    const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={96} />);
-    expect(html).toContain('data-companion="robot"');
-    expect(html.match(/data-companion="eye"/g)?.length).toBe(1);
-    expect(html).toContain('data-companion="eye-glow"');
+  test("a little smaller than before: 84 px on desktop, 60 px on a phone", () => {
+    expect(SIZE_PX).toBe(84);
+    expect(PHONE_SIZE_PX).toBe(60);
+  });
+
+  test("the face is the manager's own bot inside the status ring, no robot bust", () => {
+    const html = renderToStaticMarkup(<CompanionFace mood="speaking" size={SIZE_PX} />);
+    expect(html).toContain('data-bot="manager"');
+    expect(html).toContain('data-avatar="manager"');
+    expect(html).toContain('fill="var(--bot-manager)"'); // the manager's own colour, as across the app
+    expect(html).toContain("data-eyes"); // the blink's target
     expect(html).toContain('class="cmp-ring"');
-    expect(html).not.toContain("<image"); // vector only
-    // Reduced motion stills the blink, breathing glow and scan; the speaking hook bails out before its frame loop.
-    expect(ROBOT_CSS).toMatch(/prefers-reduced-motion:reduce\)\{\.cmr-lid,\.cmr-glow,\.cmr-scan\{animation:none!important/);
+    expect(html).not.toContain('data-companion="robot"');
+    expect(html).not.toContain("cmr-");
   });
 
-  test("speaking: the eye's glow follows the reply's loudness, and blinks come every 2-4 s", () => {
-    const attrs = new Map<string, string>();
-    const el = { setAttribute: (k: string, v: string) => void attrs.set(k, v) };
-    glowEye(el, 0);
-    expect(Number(attrs.get("r"))).toBe(GLOW.r);
-    expect(Number(attrs.get("opacity"))).toBeCloseTo(GLOW.opacity);
-    glowEye(el, 0.5);
-    const mid = Number(attrs.get("r"));
-    expect(mid).toBeGreaterThan(GLOW.r);
-    glowEye(el, 1);
-    expect(Number(attrs.get("r"))).toBe(GLOW.r + GLOW.rGain);
-    expect(Number(attrs.get("r"))).toBeGreaterThan(mid);
-    expect(Number(attrs.get("opacity"))).toBeCloseTo(1);
-    glowEye(el, 9);
-    expect(Number(attrs.get("r"))).toBe(GLOW.r + GLOW.rGain); // clamped
-    glowEye(el, Number.NaN);
-    expect(Number(attrs.get("r"))).toBe(GLOW.r);
-    expect(nextBlinkMs(0)).toBe(2000);
-    expect(nextBlinkMs(0.999)).toBeLessThan(4000);
+  test("each mood has its motion: idle floats, breathes and blinks; listening leans; thinking tilts and spins faster; paused dims and stops", () => {
+    expect(FACE_CSS).toContain(".cmp-bob{transform-origin:60px 96px;animation:cmp-bob");
+    expect(FACE_CSS).toContain("[data-mood=idle] .cmp-aura{animation:cmp-breathe");
+    expect(FACE_CSS).toContain("[data-mood=idle] .cmp-face [data-eyes]{animation:cmp-blink");
+    expect(FACE_CSS).toMatch(/\[data-mood=listening\] \.cmp-head\{transform:[^}]*rotate\(-5deg\)/);
+    expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-head{animation:cmp-ponder");
+    expect(FACE_CSS).toContain("[data-mood=thinking] .cmp-ring{animation-duration:1.6s}");
+    expect(FACE_CSS).toContain("[data-mood=paused] .cmp-bob,[data-mood=paused] .cmp-ring{animation:none}");
+    expect(FACE_CSS).toContain("[data-mood=paused] .cmp-face{opacity:.45");
+    // Speaking's nod is set from script, so no CSS animation may fight it.
+    expect(FACE_CSS).not.toContain("[data-mood=speaking]");
+  });
+
+  test("reduced motion: every animation and transition stops", () => {
+    expect(FACE_CSS).toContain("@media (prefers-reduced-motion:reduce){.cmp-bob,.cmp-head,.cmp-aura,.cmp-ring,.cmp-face [data-eyes]{animation:none!important;transition:none!important}}");
+  });
+
+  test("speaking: the head nods and the glow pulses with the reply's loudness", () => {
+    const head = { style: { transform: "", opacity: "" } }, aura = { style: { transform: "", opacity: "" } };
+    nodHead(head, aura, 0);
+    expect(head.style.transform).toBe("translateY(0.00px) rotate(0.00deg)");
+    expect(Number(aura.style.opacity)).toBeCloseTo(NOD.glow);
+    nodHead(head, aura, 0.5);
+    expect(head.style.transform).toBe(`translateY(${(-NOD.lift / 2).toFixed(2)}px) rotate(${(NOD.tilt / 2).toFixed(2)}deg)`);
+    const mid = Number(aura.style.opacity);
+    expect(mid).toBeGreaterThan(NOD.glow);
+    nodHead(head, aura, 1);
+    expect(head.style.transform).toBe(`translateY(${(-NOD.lift).toFixed(2)}px) rotate(${NOD.tilt.toFixed(2)}deg)`);
+    expect(Number(aura.style.opacity)).toBeCloseTo(1);
+    nodHead(head, aura, 9);
+    expect(head.style.transform).toBe(`translateY(${(-NOD.lift).toFixed(2)}px) rotate(${NOD.tilt.toFixed(2)}deg)`); // clamped
+    nodHead(head, aura, Number.NaN);
+    expect(head.style.transform).toBe("translateY(0.00px) rotate(0.00deg)");
+    expect(NOD.lift).toBeLessThanOrEqual(4); // subtle, not cartoonish
   });
 
   test("the avatar's label says what the conversation does", () => {
