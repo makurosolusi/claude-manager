@@ -3,14 +3,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { readAsks } from "../src/feedback/feedback.links.ts";
 import { projectKey } from "../src/feedback/feedback.project.ts";
+import { saveState } from "../src/host/host.state.ts";
+import { serveHost } from "../src/host/host.socket.ts";
 import { READER_TOKEN_NAME } from "../src/feedback/feedback.types.ts";
 import { readVaultValue } from "../src/feedback/feedback.vault.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import type { SshOpts, SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { nodesApiDeps } from "../src/server/nodes.api.ts";
-import { call, h, LAN, LAN_SESSION, PORT, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
+import { call, h, HANDLERS, ID, LAN, LAN_SESSION, PORT, req as baseReq, TOKEN as DASH_TOKEN } from "./managers.api.fixture.ts";
 import { FAKE_READER, setupFeedbackEnv, startFakeServer, type Fake } from "./feedback.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -51,6 +54,7 @@ describe("who may use /api/feedback", () => {
     ["GET", "/api/feedback"], ["PUT", "/api/feedback/token", { token: TOKEN }], ["DELETE", "/api/feedback/token"],
     ["POST", "/api/feedback/test", { which: "url" }], ["POST", "/api/feedback/send", {}],
     ["GET", "/api/feedback/inbox"], ["POST", "/api/feedback/inbox", { id: 1, action: "take" }], ["POST", "/api/feedback/remotes/url", {}],
+    ["GET", "/api/feedback/inbox/item?id=1"], ["POST", "/api/feedback/ask", { id: 1 }],
   ];
 
   test("an agent gets 409 on every route, and nothing is stored or sent", async () => {
@@ -195,5 +199,122 @@ describe("the owner's routes", () => {
   test("Send now answers with the queue", async () => {
     const s = await call(req("POST", "/api/feedback/send", {}));
     expect(s.body).toMatchObject({ sent: 0, queue: { waiting: 0 } });
+  });
+});
+
+// Ask the manager, the item route and the enriched inbox. The report server is a local one that also answers the detail route (the shared fake does not).
+describe("ask the manager about a report", () => {
+  const sent: Record<string, unknown>[] = [];
+  const captured: Record<string, unknown>[] = [];
+  let hostDown = false;
+  let srv: ReturnType<typeof Bun.serve>;
+  let host: { stop(): void };
+  const row = (id: number, project: string) => ({ id, kind: "bug", title: `crash ${id}`, status: "new", project, machine: "m", cmVersion: "3.28", count: 2, labels: [], claimedBy: null, createdAt: 1, updatedAt: 2 });
+  const reports: Record<number, ReturnType<typeof row>> = {};
+
+  beforeEach(async () => {
+    sent.length = captured.length = 0;
+    hostDown = false;
+    srv = Bun.serve({
+      port: 0, hostname: "127.0.0.1",
+      fetch: (r) => {
+        const u = new URL(r.url);
+        const m = /^\/v1\/inbox\/(\d+)$/.exec(u.pathname);
+        if (m && reports[Number(m[1])]) return Response.json({ ...reports[Number(m[1])], body: "it crashes\u001b[31m when I open the cart", note: null, occurrences: [{ body: "again", cmVersion: "3.28", createdAt: 5 }], comments: [] });
+        if (u.pathname === "/v1/inbox") return Response.json({ items: Object.values(reports), nextBefore: null });
+        return Response.json({ error: "not found" }, { status: 404 });
+      },
+    });
+    writeFileSync(configPath(), JSON.stringify({ feedbackUrl: `http://127.0.0.1:${srv.port}` }));
+    await call(req("PUT", "/api/feedback/token", { token: FAKE_READER }));
+    host = serveHost({
+      log: () => {},
+      handlers: {
+        ...HANDLERS,
+        send: (a) => { if (hostDown) throw new Error("boom"); sent.push(a as never); return { accepted: true as const }; },
+        "tasks.capture": (a) => { captured.push(a as never); return {} as never; },
+        "tasks.byMessage": (a) => { if (hostDown) throw new Error("host busy"); return { items: (a.uuids as string[]).slice(0, 1).map((uuid) => ({ uuid, taskId: 12, status: "done", commits: ["abc1234"] })) }; },
+      },
+    });
+  });
+  afterEach(() => { host.stop(); srv.stop(true); for (const k of Object.keys(reports)) delete reports[Number(k)]; });
+
+  /** A known project folder, with a manager of its own unless `withManager` is false; returns its key. */
+  function project(name: string, withManager = true): string {
+    const key = seedProject(name);
+    saveState({ version: 1, pins: {}, managers: withManager ? [{ id: ID, cwd: join(home.home, name), pinned: false, status: "waiting", createdAt: "2026-12-01T00:00:00Z", name: "Shop lead" } as never] : [] });
+    return key;
+  }
+
+  test("Ask sends the report to the project's manager as the owner's request and records the link", async () => {
+    reports[7] = row(7, project("shop"));
+    const r = await call(req("POST", "/api/feedback/ask", { id: 7 }));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ managerId: ID, managerName: "Shop lead" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ managerId: ID, owner: true, uuid: r.body.uuid });
+    expect(String(sent[0]!.text)).toContain("Feedback #7");
+    expect(String(sent[0]!.text)).toContain("claude-manager feedback show 7");
+    expect(String(sent[0]!.text).length).toBeLessThanOrEqual(1900);
+    expect(captured[0]).toMatchObject({ managerId: ID, uuid: r.body.uuid });
+    expect(readAsks()[7]).toMatchObject({ managerId: ID, uuid: r.body.uuid });
+    expect(JSON.stringify(r.body)).not.toContain(FAKE_READER);
+  });
+
+  test("with no manager in the folder it answers 409 no-manager with the folder name, and sends nothing", async () => {
+    reports[8] = row(8, project("empty", false));
+    const r = await call(req("POST", "/api/feedback/ask", { id: 8 }));
+    expect([r.status, r.body.code, r.body.folder]).toEqual([409, "no-manager", "empty"]);
+    expect(sent).toEqual([]);
+    expect(readAsks()).toEqual({});
+  });
+
+  test("a bad id is 400; an agent is refused with 409 and nothing is sent", async () => {
+    expect((await call(req("POST", "/api/feedback/ask", { id: "x" }))).status).toBe(400);
+    expect((await call(req("POST", "/api/feedback/ask", {}))).status).toBe(400);
+    reports[7] = row(7, project("shop"));
+    expect((await call(agent("POST", "/api/feedback/ask", { id: 7 }))).status).toBe(409);
+    expect(sent).toEqual([]);
+    expect(readAsks()).toEqual({});
+  });
+
+  test("a send the host refuses is an error and is not recorded", async () => {
+    reports[7] = row(7, project("shop"));
+    hostDown = true;
+    expect((await call(req("POST", "/api/feedback/ask", { id: 7 }))).status).toBeGreaterThanOrEqual(400);
+    expect(readAsks()).toEqual({});
+  });
+
+  test("the item route answers the detail (text cleaned) and refuses a bad or unknown id and an agent", async () => {
+    reports[7] = row(7, project("shop"));
+    const r = await call(req("GET", "/api/feedback/inbox/item?id=7"));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ id: 7, body: "it crashes when I open the cart", occurrences: [{ body: "again", cmVersion: "3.28", createdAt: 5 }], comments: [] });
+    expect((await call(req("GET", "/api/feedback/inbox/item?id=abc"))).status).toBe(400);
+    expect((await call(req("GET", "/api/feedback/inbox/item?id=99"))).status).toBeGreaterThanOrEqual(400);
+    expect((await call(agent("GET", "/api/feedback/inbox/item?id=7"))).status).toBe(409);
+    expect(JSON.stringify(r.body)).not.toContain(FAKE_READER);
+  });
+
+  test("the inbox items carry the place, the ask and its task and commits; unasked items have asked null", async () => {
+    const key = project("shop");
+    reports[7] = row(7, key);
+    reports[8] = row(8, key);
+    expect((await call(req("POST", "/api/feedback/ask", { id: 7 }))).status).toBe(200);
+    const r = await call(req("GET", "/api/feedback/inbox"));
+    const items = r.body.items as { id: number }[];
+    const place = { folder: "shop", managerId: ID, managerName: "Shop lead" };
+    expect(items.find((i) => i.id === 7)).toMatchObject({ place, asked: { managerId: ID, at: expect.any(Number), task: { id: 12, status: "done", commits: ["abc1234"] } } });
+    expect(items.find((i) => i.id === 8)).toMatchObject({ place, asked: null });
+    expect(JSON.stringify(r.body)).not.toContain(home.home); // the folder name only, never a path
+  });
+
+  test("with the host down the list still answers, with task null", async () => {
+    reports[7] = row(7, project("shop"));
+    await call(req("POST", "/api/feedback/ask", { id: 7 }));
+    hostDown = true;
+    const r = await call(req("GET", "/api/feedback/inbox"));
+    expect(r.status).toBe(200);
+    expect((r.body.items as { asked: unknown }[])[0]!.asked).toMatchObject({ managerId: ID, task: null });
   });
 });

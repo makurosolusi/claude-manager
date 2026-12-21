@@ -4,6 +4,7 @@ import { ownerOnly } from "../policy/policy.owner.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
+import { actedBy } from "./devices.store.ts";
 import { run, type Route } from "./feedback.api.run.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { ownerPlace } from "./telegram.api.ts";
@@ -17,7 +18,9 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   DELETE /api/feedback/token           -> { removed }
 //   POST   /api/feedback/test            { which: url|reader, url?, token? } -> TestResult (url = live /health)
 //   POST   /api/feedback/send            -> SendNowResult
-//   GET    /api/feedback/inbox?status=   -> { items } of this computer's projects;  POST /api/feedback/inbox { id, action: take|release|resolve, note? }
+//   GET    /api/feedback/inbox?status=   -> { items: InboxRow[] } of this computer's projects (place, asked, task);  POST /api/feedback/inbox { id, action: take|release|resolve, note? }
+//   GET    /api/feedback/inbox/item?id=N -> InboxDetail (body, occurrences, comments)
+//   POST   /api/feedback/ask { id }      -> { managerId, managerName, uuid }, or 409 { code: "no-manager", folder }
 //   POST   /api/feedback/remotes/url     -> { results }: every remote gets this computer's feedbackUrl (this computer only, not a tunnel)
 
 export const FEEDBACK_PATH = "/api/feedback";
@@ -25,9 +28,11 @@ export const FEEDBACK_PATH = "/api/feedback";
 export const FEEDBACK_IDLE_S = 90;
 const FORBIDDEN = 403;
 const INBOX_PATH = `${FEEDBACK_PATH}/inbox`;
+const ITEM_PATH = `${INBOX_PATH}/item`;
 const ROUTES: Record<string, Route[]> = {
   [`${FEEDBACK_PATH}/token`]: ["PUT token", "DELETE token"], [`${FEEDBACK_PATH}/test`]: ["POST test"], [`${FEEDBACK_PATH}/send`]: ["POST send"],
   [`${FEEDBACK_PATH}/remotes/url`]: ["POST url"], [INBOX_PATH]: ["GET inbox", "POST inbox"],
+  [ITEM_PATH]: ["GET item"], [`${FEEDBACK_PATH}/ask`]: ["POST ask"],
 };
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -51,13 +56,13 @@ export const feedbackModule: ApiModule = {
   isWrite: (method, p) => method !== "GET" && routeOf(method, p) !== undefined,
   async read(_db, url, req, session, port) {
     const path = trim(url.pathname);
-    if (path !== FEEDBACK_PATH && path !== INBOX_PATH) return fail(STATUS.notFound, `unknown endpoint ${path}`);
+    if (path !== FEEDBACK_PATH && path !== INBOX_PATH && path !== ITEM_PATH) return fail(STATUS.notFound, `unknown endpoint ${path}`);
     const denied = checkRead(req, session);
     if (denied) return denied;
     if (callerOfRequest(req!)?.agent) return fail(STATUS.conflict, AGENT);
     if (port === undefined || !ownerPlace(req!, port)) return localOnly();
     try {
-      return path === INBOX_PATH ? await run("GET inbox", url, {}) : Response.json(await feedbackView(), noStore);
+      return path === INBOX_PATH ? await run("GET inbox", url, {}) : path === ITEM_PATH ? await run("GET item", url, {}) : Response.json(await feedbackView(), noStore);
     } catch (err) {
       return errorResponse(err, `GET ${path}`);
     }
@@ -73,7 +78,7 @@ export const feedbackModule: ApiModule = {
       // The remotes are this computer's: a dashboard reached through a tunnel would reach its own remotes, not these.
       if (route === "POST url" && !isLocal(req, new URL(req.url), port)) return localOnly();
       if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
-      return await run(route!, new URL(req.url), body);
+      return await run(route!, new URL(req.url), body, actedBy(req));
     } catch (err) {
       return failure(err, `${req.method} ${trim(pathname)}`, isObject(body) ? body.token : undefined);
     }
