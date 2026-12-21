@@ -39,6 +39,8 @@ export interface ConvDeps {
 type AudioSessionNav = Navigator & { audioSession?: { type: string } };
 /** Safari's audio session (not in every browser; not verified on iOS). */
 const setAudioSession = (type: string) => { const a = (navigator as AudioSessionNav).audioSession; if (a) a.type = type; };
+/** The note when spoken replies could not be turned on; the conversation goes on in text. */
+export const repliesOffNote = (err: unknown) => `Spoken replies could not be turned on: ${(err as Error)?.message ?? String(err)}`;
 const warn = (what: string) => (err: unknown) => console.warn(`conversation: ${what}: ${(err as Error)?.message ?? String(err)}`);
 
 interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
@@ -333,6 +335,15 @@ export function createConversation(d: ConvDeps) {
       // A key is saved but the host still can't speak (e.g. an unusable speech server address): its own reason.
       if (replies && !replies.ready) return end(hostWhy(replies.why), VOICE_SERVER_HREF);
       wasOn = replies?.web[d.managerId]?.on === true; // unknown counts as off, so the end turns replies back off
+      // The host no longer turns replies on for a dictated message (T-815), so the conversation does, before the first turn (T-825).
+      if (!wasOn) {
+        const turnedOn = await putReplies(d.managerId, true).then(() => true, (err: unknown) => { d.onNote(repliesOffNote(err), null); return false; });
+        if (g !== gen || state !== "starting") {
+          // Ended while the switch was on its way: the end's "off" may have landed first, so send it again.
+          if (turnedOn) putReplies(d.managerId, false).catch(warn(`voice replies of ${d.managerId} could not be turned off`));
+          return;
+        }
+      }
       claimClips(onClip);
       timer = setInterval(tick, CONV.TICK_MS);
       void listen(true);

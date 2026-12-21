@@ -231,7 +231,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         return state();
       }
       if (!id) throw new Error("voice.replies: a managerId is needed for a dashboard conversation");
-      if (a.on && !fresh(id)) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
+      // The owner's own dashboard click (chip, conversation start) needs no recent message; only a manager is held to the window (T-825).
+      if (a.on && a.by !== "owner" && !fresh(id)) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
       if (a.on || modeIn(scope, id)) set(id, a.on, a.by === "owner" ? "owner" : "manager");
       return state();
     },
