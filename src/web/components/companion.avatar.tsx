@@ -1,10 +1,6 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/cn.ts";
+import { useEffect, useRef } from "react";
 import type { ConvState } from "@/lib/conversation.vad.ts";
 import { micLevel, mouthLevel, smoothMouth } from "@/lib/companion.mouth.ts";
-import { SELECTED_FILL } from "@/lib/selected.style.ts";
-import type { SubtitleLine } from "@/lib/subtitle.store.ts";
-import { splitWords, wordAt } from "@/lib/subtitle.timing.ts";
 import { AgentAvatar } from "./agent.avatar.tsx";
 
 // The companion's face (T-857, T-868): the manager's own bot (AgentAvatar, the purple face the app shows for a manager) inside a status ring drawn
@@ -125,34 +121,5 @@ export function CompanionFace({ mood, hearing = false, size }: { mood: Mood; hea
         <AgentAvatar role="manager" manager size={BOT.size} decorative className="cmp-face" />
       </g></g></g>
     </svg>
-  );
-}
-
-/** The word heard now, read from the player's clock each frame; -1 when none (the clip ended). */
-function useWordIndex(cur: SubtitleLine | null): number {
-  const [i, setI] = useState(-1);
-  useEffect(() => {
-    const clock = cur?.clock;
-    if (!cur || !clock) { setI(-1); return; }
-    let raf = 0;
-    const step = () => { setI(wordAt(cur.times, clock())); raf = requestAnimationFrame(step); };
-    step();
-    return () => cancelAnimationFrame(raf);
-  }, [cur]);
-  return i;
-}
-
-/** The speech bubble: the sentence being read with its spoken word lit (the subtitle store's line), or the owner's live words. */
-export function SpeechBubble({ cur, live }: { cur: SubtitleLine | null; live: string }) {
-  const word = useWordIndex(cur);
-  if (!cur && !live) return null;
-  return (
-    <div role="region" aria-label="Companion speech" className="relative max-w-72 rounded-2xl border border-tone-info-border bg-card/95 px-3 py-2 text-sm leading-snug text-foreground shadow-lg backdrop-blur-sm">
-      {cur
-        ? <span aria-live="off" className="line-clamp-4">{splitWords(cur.text).map((w, i) => (
-            <Fragment key={i}><span data-lit={i === word || undefined} className={cn("rounded-sm px-px motion-safe:transition-colors motion-safe:duration-150", i === word && SELECTED_FILL)}>{w}</span>{" "}</Fragment>
-          ))}</span>
-        : <span className="line-clamp-3 italic text-muted-foreground">{live}</span>}
-    </div>
   );
 }

@@ -24,9 +24,11 @@ export function useSubtitlesPref(): boolean {
   return on;
 }
 
-/** The word heard now, read from the player's clock each frame; -1 when none (the clip ended). */
-function useWordIndex(cur: SubtitleLine | null): number {
-  const [i, setI] = useState(-1);
+const wordNow = (cur: SubtitleLine | null): number => (cur?.clock ? wordAt(cur.times, cur.clock()) : -1);
+
+/** The word heard now, read from the player's clock each frame; -1 when none (the clip ended). Shared with the companion's bubble. */
+export function useWordIndex(cur: SubtitleLine | null): number {
+  const [i, setI] = useState(() => wordNow(cur));
   useEffect(() => {
     const clock = cur?.clock;
     if (!cur || !clock) { setI(-1); return; }
@@ -36,6 +38,19 @@ function useWordIndex(cur: SubtitleLine | null): number {
     return () => cancelAnimationFrame(raf);
   }, [cur]);
   return i;
+}
+
+/** A sentence's words, one span each, the word heard now (`lit`) highlighted. Shared with the companion's bubble. */
+export function LitWords({ text, lit }: { text: string; lit: number }) {
+  return splitWords(text).map((w, i) => (
+    <Fragment key={i}><span data-lit={i === lit || undefined} className={cn("rounded-sm px-px motion-safe:transition-colors motion-safe:duration-150", i === lit && SELECTED_FILL)}>{w}</span>{" "}</Fragment>
+  ));
+}
+
+/** Keeps the lit word's line in view in a box two lines tall (the bar and the companion's bubble). */
+export function keepLitInView(box: HTMLElement | null, lit: number): void {
+  const el = box?.children[lit] as HTMLElement | undefined;
+  if (box && el) box.scrollTop = Math.max(0, el.offsetTop - el.offsetHeight);
 }
 
 /** The time the owner last scrolled the chat by hand (wheel, finger, keys). */
@@ -68,10 +83,7 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
     findSpoken(box.current, cur.text)?.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
   }, [cur?.id, shown]); // eslint-disable-line react-hooks/exhaustive-deps -- once per sentence
 
-  useEffect(() => { // a long sentence: keep the lit word's line in the two lines shown
-    const lit = lines.current?.children[word] as HTMLElement | undefined;
-    if (lines.current && lit) lines.current.scrollTop = Math.max(0, lit.offsetTop - lit.offsetHeight);
-  }, [word]);
+  useEffect(() => keepLitInView(lines.current, word), [word]); // a long sentence: keep the lit word's line in the two lines shown
 
   if (!shown) return null;
   const show = () => {
@@ -87,9 +99,7 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
         className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
         {prev && <span className="truncate text-xs text-muted-foreground opacity-80">{prev}</span>}
         <span ref={lines} aria-live="off" className="relative max-h-[2.8em] overflow-hidden text-base leading-[1.4] text-foreground sm:text-lg">
-          {splitWords(cur.text).map((w, i) => (
-            <Fragment key={i}><span data-lit={i === word || undefined} className={cn("rounded-sm px-px motion-safe:transition-colors motion-safe:duration-150", i === word && SELECTED_FILL)}>{w}</span>{" "}</Fragment>
-          ))}
+          <LitWords text={cur.text} lit={word} />
         </span>
       </button>
       <button type="button" aria-label="Hide subtitles" title="Hide subtitles for this conversation" onClick={hideSubtitles}

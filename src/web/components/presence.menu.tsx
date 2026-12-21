@@ -3,7 +3,9 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { botIcon, botName } from "@/lib/bot.persona.ts";
+import { CENTRAL_NAME, centralHref, centralOf } from "@/lib/central.ts";
 import { listWorkers } from "@/lib/workers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { withWorkers, workingTree, type MenuProject } from "@/lib/presence.menu.ts";
@@ -75,10 +77,27 @@ function LiveList({ managers, onNavigate }: { managers: readonly ManagerRow[]; o
   return <WorkingList tree={workingTree(managers, workers, roots, now)} onNavigate={onNavigate} />;
 }
 
-/** Body of the pill's popover: reads workers and projects only while the popover is open. */
+/** Central first in the menu (T-879): while the companion is minimized a click brings it back; otherwise it opens Central's chat. */
+export function CentralItem({ central, minimized, onNavigate }: { central: ManagerRow | null; minimized: boolean; onNavigate?: () => void }) {
+  if (!central && !minimized) return null;
+  const row = `${LINK} flex min-h-9 w-full items-center gap-2 px-4 text-left text-sm hover:bg-surface-hover max-sm:min-h-11`;
+  const name = <><AgentAvatar role="manager" manager size={20} decorative className="rounded-full" /><span className="font-medium">{CENTRAL_NAME}</span></>;
+  return (
+    <div className="border-b py-1">
+      {minimized || !central
+        ? <button type="button" title="Show the companion again" onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={row}>
+            {name}<span className="ml-auto text-xs text-muted-foreground">Show companion</span>
+          </button>
+        : <a href={centralHref(central.id)} onClick={onNavigate} className={row}>{name}</a>}
+    </div>
+  );
+}
+
+/** Body of the pill's popover: Central first, then what runs where (read only while the popover is open). */
 export function WorkingMenu({ managers }: { managers: readonly ManagerRow[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const minimized = useCompanionMode() === "min";
   useEffect(() => {
     const pop = ref.current?.closest<HTMLElement>("[popover]");
     if (!pop) return;
@@ -89,6 +108,7 @@ export function WorkingMenu({ managers }: { managers: readonly ManagerRow[] }) {
   const close = () => ref.current?.closest<HTMLElement>("[popover]")?.hidePopover?.();
   return (
     <div ref={ref} className="w-80 max-w-full">
+      <CentralItem central={centralOf(managers) ?? null} minimized={minimized} onNavigate={close} />
       {open && <LiveList managers={managers} onNavigate={close} />}
       <a href="#/managers" onClick={close} className={`${LINK} block border-t px-4 py-2 text-xs text-muted-foreground hover:text-foreground max-sm:py-3`}>All managers</a>
     </div>
