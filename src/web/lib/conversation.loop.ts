@@ -6,6 +6,8 @@ import { getReplies, putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, createVad, endWords, rmsOf, type ConvState, type Vad } from "@/lib/conversation.vad.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { playClip } from "@/lib/conversation.play.ts";
+import { liveFromSettings } from "@/lib/live.options.ts";
+import { finalWords, type Live } from "@/lib/live.transcript.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -20,6 +22,8 @@ export interface ConvDeps {
   working: () => boolean;
   onState: (s: ConvState) => void;
   onNote: (note: string | null, href: string | null) => void;
+  /** The words heard so far this turn, live ("" = none or turn over); absent = no live preview. */
+  onLive?: (text: string) => void;
 }
 
 type AudioSessionNav = Navigator & { audioSession?: { type: string } };
@@ -51,6 +55,8 @@ export function createConversation(d: ConvDeps) {
   let turn = 0; // one per mic open or close: a late mic grant for an old turn is dropped
   let ctx: AudioContext | null = null;
   let mic: Mic | null = null;
+  let preview: Live | null = null; // the browser's live preview of this listening turn
+  let liveWords = ""; // its words when the mic closed
   let timer: ReturnType<typeof setInterval> | null = null;
   let wait: ReturnType<typeof setTimeout> | null = null;
   let stopPlay: (() => void) | null = null;
@@ -78,6 +84,9 @@ export function createConversation(d: ConvDeps) {
   /** Releases the mic; with `keep`, resolves to what was recorded. */
   function closeMic(keep: boolean): Promise<Clip | null> {
     turn++;
+    liveWords = preview?.stop() ?? "";
+    preview = null;
+    if (!keep) d.onLive?.("");
     const m = mic;
     mic = null;
     if (!m) return Promise.resolve(null);
@@ -114,28 +123,33 @@ export function createConversation(d: ConvDeps) {
     mic = record({ stream, source: src, analyser, buf: new Float32Array(analyser.fftSize) });
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
     stream.getAudioTracks().forEach((t) => { t.onended = () => { if (my === turn) end(MIC_SAY.failed); }; });
+    const l = d.onLive ? await liveFromSettings() : null;
+    if (l && my === turn) { preview = l; l.start((t) => d.onLive?.(t)); } // the mic may have closed meanwhile: then nothing starts
   }
 
   async function finishTurn(): Promise<void> {
     const g = gen;
     go("sending");
     const clip = await closeMic(true);
+    const words = liveWords; // what the browser heard while the clip was recorded (a preview; the server's text wins)
     if (stale(g)) return;
-    if (!clip || clip.heard < CONV.MIN_SPEECH_MS) return listen();
+    if (!clip || clip.heard < CONV.MIN_SPEECH_MS) { d.onLive?.(""); return listen(); }
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
     if (stale(g)) return;
     const out = await sendAudio(clip.blob, clip.ms / 1000, token);
     if (stale(g)) return;
     if ("error" in out) {
       if (out.code === "no-key") return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
-      if (out.code === "silence") return listen();
-      if (++errors >= 2) return end(CONV_SAY.errors);
-      d.onNote(out.error, null);
-      return listen();
-    }
-    errors = 0;
-    const text = out.text.trim();
-    if (!text) return listen();
+      if (out.code === "silence") { d.onLive?.(""); return listen(); }
+      if (!words.trim()) {
+        if (++errors >= 2) return end(CONV_SAY.errors);
+        d.onNote(out.error, null);
+        return listen();
+      }
+    } else errors = 0;
+    const text = finalWords(out, words) ?? "";
+    if (!text) { d.onLive?.(""); return listen(); }
+    d.onLive?.("");
     if (endWords(text)) return end(CONV_SAY.words);
     const ok = await Promise.resolve(d.send(text)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
     if (stale(g)) return;

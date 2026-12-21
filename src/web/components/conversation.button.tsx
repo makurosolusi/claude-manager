@@ -6,8 +6,11 @@ import { CONV_SAY, labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 
 /** The conversation of one chat: state, the last note (and the settings link it needs), start and stop. Ends on Esc, a hidden tab or leaving. */
-export function useConversation({ managerId, send, working }: { managerId: string; send: ConvDeps["send"]; working: boolean }) {
+export function useConversation({ managerId, send, working, onLive }: { managerId: string; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
   const [state, setState] = useState<ConvState>("off");
+  const [hearing, setHearing] = useState(false); // live words are flowing (or were, for the turn being written down)
+  const liveRef = useRef(onLive);
+  liveRef.current = onLive;
   const [note, setNote] = useState<{ text: string; href: string | null } | null>(null);
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -15,7 +18,8 @@ export function useConversation({ managerId, send, working }: { managerId: strin
   workRef.current = working;
   const conv = useRef<ReturnType<typeof createConversation> | null>(null);
   useEffect(() => {
-    const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current, onState: setState, onNote: (text, href) => setNote(text ? { text, href } : null) });
+    const c = createConversation({ managerId, send: (t) => sendRef.current(t), working: () => workRef.current, onState: setState, onNote: (text, href) => setNote(text ? { text, href } : null),
+      onLive: liveRef.current ? (t) => { setHearing(t !== ""); liveRef.current?.(t); } : undefined });
     conv.current = c;
     return () => { c.stop(); conv.current = null; };
   }, [managerId]);
@@ -38,6 +42,7 @@ export function useConversation({ managerId, send, working }: { managerId: strin
   }, [running]);
   return {
     state,
+    hearing,
     note: note?.text ?? null,
     noteHref: note?.href ?? null,
     start: () => conv.current?.start(),
@@ -46,6 +51,9 @@ export function useConversation({ managerId, send, working }: { managerId: strin
   };
 }
 
+/** The chip's words: with live words showing, "Listening…" while they flow and "Finishing…" while the server writes the turn down. */
+export const liveLabel = (s: ConvState, hearing: boolean): string => (hearing && s === "hearing" ? "Listening…" : hearing && s === "sending" ? "Finishing…" : labelOf(s));
+
 /** Composer icon button: 32 px on desktop with a visible focus ring, 44 px on phones. */
 export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:min-w-11";
 /** A note over the composer: no `relative` wrapper, so it sits above the whole composer (WorkspaceComposer's positioned root), clear of its chips. */
@@ -53,10 +61,10 @@ export const VOICE_NOTE = "absolute right-2 bottom-full mb-2 flex w-72 max-w-[ca
 export const CONVERSATION_TIP = "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)";
 
 /** The conversation mic: one click and the owner and the manager take turns speaking until it is clicked again. */
-export function ConversationButton({ managerId, working, send }: { managerId: string; working: boolean; send: ConvDeps["send"] }) {
-  const conv = useConversation({ managerId, send, working });
+export function ConversationButton({ managerId, working, send, onLive }: { managerId: string; working: boolean; send: ConvDeps["send"]; onLive?: ConvDeps["onLive"] }) {
+  const conv = useConversation({ managerId, send, working, onLive });
   const on = conv.state !== "off";
-  const label = labelOf(conv.state);
+  const label = liveLabel(conv.state, conv.hearing);
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   const name = on ? "End conversation" : "Conversation";
   return (

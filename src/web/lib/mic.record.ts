@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
+import { liveFromSettings } from "@/lib/live.options.ts";
+import { finalWords } from "@/lib/live.transcript.ts";
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
@@ -32,6 +34,13 @@ export function appendTranscript(cur: string, text: string): string {
   if (!t) return cur;
   if (!cur.trim()) return t;
   return /\s$/.test(cur) ? `${cur}${t}` : `${cur} ${t}`;
+}
+
+/** What the box does with a change while live words are in it: the typed text without them, and whether they stay (the owner edited elsewhere: they become his text). */
+export function typedOf(value: string, typed: string, live: string): { text: string; keepLive: boolean } {
+  const tail = appendTranscript(typed, live).slice(typed.length);
+  if (live.trim() && tail && value.endsWith(tail)) return { text: value.slice(0, value.length - tail.length), keepLive: true };
+  return { text: value, keepLive: false };
 }
 
 /** Elapsed time as m:ss. */
@@ -101,7 +110,7 @@ export const stopDue = (started: number, now: number, maxMs: number = MIC_MAX_MS
 /** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc).
  * `maxMs` stops and sends by itself sooner (Settings › Voice › Try it); `onHeard` also gets who heard it, how fast and the clip;
  * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen?id=&model=). */
-export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string }) {
+export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string; onLive?: (text: string) => void }) {
   const [state, setState] = useState<MicState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -109,6 +118,8 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url }: { onText: (
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; keep: boolean; timers: ReturnType<typeof setInterval>[] } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
+  const liveCb = useRef(onLive);
+  liveCb.current = onLive;
   const heard = useRef(onHeard);
   heard.current = onHeard;
   const to = useRef(url ?? TRANSCRIBE_PATH);
@@ -145,6 +156,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url }: { onText: (
       setCode("no-key");
       return;
     }
+    const live = liveCb.current ? await liveFromSettings() : null;
     if (gone.current) return;
     let stream: MediaStream;
     try {
@@ -165,6 +177,8 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url }: { onText: (
       release();
       rec.current = null;
       const ms = Date.now() - started;
+      const words = live?.stop() ?? "";
+      if (!cur.keep || ms < MIC_MIN_MS) liveCb.current?.("");
       if (!cur.keep) { setState("idle"); return; }
       if (ms < MIC_MIN_MS) { setState("idle"); setMessage(MIC_SAY.short); return; }
       setState("sending");
@@ -173,12 +187,16 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url }: { onText: (
         const clip = new Blob(chunks, { type: r.mimeType || mime });
         const out = await sendAudio(clip, ms / 1000, token, fetch, to.current);
         setState("idle");
-        if ("text" in out) { cb.current(out.text); heard.current?.({ text: out.text, via: out.via, ms: out.ms, model: out.model, usd: out.usd, clip }); }
+        liveCb.current?.(""); // the server's text (or, failing that, the live words) takes the live words' place
+        const final = finalWords(out, words);
+        if ("text" in out) { cb.current(final ?? out.text); heard.current?.({ text: out.text, via: out.via, ms: out.ms, model: out.model, usd: out.usd, clip }); }
+        else if (final) cb.current(final);
         setMessage("error" in out ? out.error : out.notice);
         setCode("error" in out ? out.code ?? null : null);
       })();
     };
     r.start();
+    live?.start((t) => liveCb.current?.(t));
     rec.current = cur;
     setElapsed(0);
     setState("recording");

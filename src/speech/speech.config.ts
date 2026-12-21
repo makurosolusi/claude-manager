@@ -41,6 +41,8 @@ const named = (v: unknown): string | null => (typeof v === "string" && v.trim() 
 export const speechAuto = (c: Config): boolean => (typeof c.speech?.auto === "boolean" ? c.speech.auto : SPEECH_AUTO_DEFAULT);
 /** speech.customOpen: Custom needs no key (no Authorization header). */
 export const customOpen = (c: Config): boolean => c.speech?.customOpen === true;
+/** speech.livePreview: show spoken words in the chat box while recording; anything but an explicit false is on. */
+export const livePreview = (c: Config): boolean => c.speech?.livePreview !== false;
 
 /** The owner's choice for `role`: first provider (null = Automatic), models and voices per provider (absent = automatic). */
 export function choiceOf(c: Config, role: SpeechRole): SpeechChoice {
@@ -130,4 +132,5 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
     summary: `${SPEECH_PROVIDERS[id].name}'s speaking voice (auto = one in the spoken language)`, get: (c) => choiceOf(c, "speak").voices[id] ?? AUTO,
   })),
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
+  { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; the final text still comes from your listening provider)", applies: "now", get: livePreview },
 ];

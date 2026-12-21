@@ -6,7 +6,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { MicButton } from "@/components/mic.button.tsx";
 import { ConversationButton } from "@/components/conversation.button.tsx";
-import { appendTranscript } from "@/lib/mic.record.ts";
+import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -138,6 +138,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
   const [dictated, setDictated] = useState(false);
+  /** Words the browser hears while the owner speaks: shown after the typed text, dimmed; the server's text takes their place. */
+  const [live, setLive] = useState("");
   useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
   const draft = useChatDraft(draftKey, text, attach);
   const [dismissed, setDismissed] = useState(false);
@@ -162,7 +164,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
-  }, [text]);
+  }, [text, live]);
   useEffect(() => onDraft?.(text), [text]);
   useEffect(() => {
     if (!fill) return;
@@ -266,7 +268,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
           id={COMPOSER_ID}
           ref={ref}
           rows={1}
-          value={text}
+          value={live ? appendTranscript(text, live) : text}
           role="combobox"
           aria-label={placeholder}
           aria-autocomplete="list"
@@ -275,10 +277,10 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
           aria-activedescendant={menu && count > 0 ? optionId(Math.min(active, count - 1)) : undefined}
           placeholder={placeholder}
           enterKeyHint="enter"
-          onChange={(e) => { setText(e.target.value); setDismissed(false); setActive(0); }}
+          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); setDismissed(false); setActive(0); }}
           onKeyDown={onKey}
           onPaste={onPaste}
-          className="max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm"
+          className={`max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2">
           <input ref={file} type="file" multiple hidden onChange={(e) => { void attach.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
@@ -300,8 +302,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
             </Tooltip>
           )}
           <div className="ml-auto flex items-center gap-1">
-            {managerId && !blockedReason && <ConversationButton managerId={managerId} working={working} send={(t) => onSend(t, [], false, true)} />}
-            <MicButton onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+            {managerId && !blockedReason && <ConversationButton managerId={managerId} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive} />}
+            <MicButton onLive={setLive} onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
             {working && canSend && onSendNow && (
               <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
                 <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
