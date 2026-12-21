@@ -47,6 +47,18 @@
 | `managerApprovals` | `true` | A manager may answer its own workers' permission prompts, with a reason; each answer is logged and you can still answer first. Never lifts a Block. Owner only (the dashboard, or `config set` in your own terminal). See [managers.md](managers.md). |
 | `managerApprovalGraceMin` | `2` | Minutes (1 to 10) a worker's prompt waits for its manager while you sleep, with `managerApprovals` on, before it is denied. Owner only. |
 | `soundVolume` | `0.7` | Volume of every sound, 0 to 1. |
+| `voice.enabled` | `true` | Manager voice: a short spoken update when a manager is done or needs you. It works once the speech token is stored (see [Manager voice](#manager-voice)). |
+| `voice.where` | `auto` | Where it speaks: `auto`, `computer` (this computer) or `telegram` (a voice note). |
+| `voice.awayMin` | `5` | Minutes (1 to 120) you must be away from this computer and the dashboard before it speaks. |
+| `voice.maxPerHour` | `6` | Most spoken updates per hour (1 to 30). |
+| `voice.baseUrl` | `https://nguomong.malikkurosaki.com/v1` | Speech server (OpenAI-style `/audio/speech`). Owner only. |
+| `voice.model` | `supertonic-3` | Speech model. Owner only. |
+| `voice.voice` | `F1` | Voice name; Settings › Notifications lists what the server offers. |
+| `voice.lang` | none | Spoken language. None follows `ownerLanguage`. |
+
+## Manager voice
+
+Settings › Notifications › Manager voice shows whether it is on, where it would speak now, when it last spoke and the last problem, and has the switch, Where, the away minutes, the voice, a Test voice button and an Advanced fold (server, model, language). The speech token is kept in the secret vault: run `claude-manager secret set tts-token` in a terminal. While you use this computer or the dashboard, updates stay text; the open dashboard tab tells the host you are here (at most once a minute, only while the tab is visible and you move or type). If the host is not running or too old, the group says Manager voice starts after the next update.
 
 ## Finding Claude Code
 

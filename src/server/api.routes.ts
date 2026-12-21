@@ -40,6 +40,7 @@ import { teamSpendModule } from "./team.spend.api.ts";
 import { telegramModule } from "./telegram.api.ts";
 import { telegramHistoryModule } from "./telegram.history.api.ts";
 import { telegramRemotesModule } from "./telegram.remotes.api.ts";
+import { voiceModule } from "./voice.api.ts";
 import { feedbackModule } from "./feedback.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
@@ -156,6 +157,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   telegramModule, // /api/telegram and /api/telegram/{token,pair,pair/confirm,unpair,test,afk,settings} (exact paths)
   telegramHistoryModule, // /api/telegram/messages (exact path) and /api/telegram/media/:file (own prefix, no overlap)
   telegramRemotesModule, // /api/telegram/remotes/{link,unlink} (exact paths)
+  voiceModule, // /api/voice and /api/voice/{settings,test,seen} (exact paths)
   feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },

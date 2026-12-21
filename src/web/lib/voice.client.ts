@@ -1,0 +1,94 @@
+import { useEffect, useState } from "react";
+import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+
+// Client of /api/voice (src/server/voice.api.ts) and the plain words of Settings › Notifications › Manager voice.
+// The shapes are the host's `voice.status` / `voice.test` answers (docs/plans/manager-voice-t696.md); they are defined here, not imported, so the page works against an older host.
+
+export const VOICE_API = "/api/voice";
+const ANY = "*";
+const FORBIDDEN = 403;
+export const VOICE_TOKEN_CLI = "claude-manager secret set tts-token";
+export const VOICE_WAITING_TEXT = "Manager voice starts after the next update";
+/** Where the voice would speak right now: nowhere (text only), this computer, or a Telegram voice note. */
+export type VoiceRoute = "text" | "computer" | "browser" | "telegram";
+export type VoiceWhere = "auto" | "computer" | "browser" | "telegram";
+/** What the page tells the host about this tab: visible, sound can play here, and whether the owner just clicked or typed (a heartbeat is false). */
+export interface SeenBody { visible: boolean; audio: boolean; input: boolean }
+
+export interface VoiceStatus {
+  enabled: boolean;
+  /** A speech token is stored (never the token itself). */
+  token: boolean;
+  route: VoiceRoute;
+  lastSpokenAt: number | string | null;
+  lastError: string | null;
+  spokenThisHour?: number;
+  voices?: string[];
+}
+export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; baseUrl: string; model: string; voice: string; lang: string | null }
+export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; hostDown?: true }
+export type VoiceKey = keyof VoiceSettings;
+
+const pageToken = async () => (getSession() ?? (await loadSession())).token;
+
+/** GET /api/voice with the page token. */
+export async function getVoice(signal?: AbortSignal): Promise<VoiceView> {
+  const once = async () => {
+    const token = await pageToken();
+    return fetch(VOICE_API, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
+  };
+  let res = await once();
+  if (res.status === FORBIDDEN) {
+    await loadSession(); // the dashboard restarted with a new token
+    res = await once();
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: unknown };
+    throw new Error(`GET ${VOICE_API} failed (${res.status}): ${typeof err.error === "string" ? err.error : res.statusText}`);
+  }
+  return (await res.json()) as VoiceView;
+}
+
+/** The voice view, re-read whenever `tick` changes. */
+export function useVoice(tick: number): { data: VoiceView | undefined; error: Error | undefined } {
+  const [state, setState] = useState<{ data: VoiceView | undefined; error: Error | undefined }>({ data: undefined, error: undefined });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getVoice(ctrl.signal).then(
+      (data) => setState({ data, error: undefined }),
+      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)) })); },
+    );
+    return () => ctrl.abort();
+  }, [tick]);
+  return state;
+}
+
+export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings[K]) =>
+  sendJson<{ settings: VoiceSettings }>("PUT", `${VOICE_API}/settings`, { key, value }, ANY);
+export const testVoice = (where?: Exclude<VoiceWhere, "auto">) => sendJson<{ ok: boolean; ms?: number }>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
+export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
+
+const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you are here, so updates stay text)", computer: "on this computer", browser: "in your browser", telegram: "as a Telegram voice note" };
+export const WHERE_LABELS: Record<VoiceWhere, string> = { auto: "Auto", computer: "This computer", browser: "This browser", telegram: "Telegram" };
+
+/** "3 min ago", "just now"; "never" when it has not spoken. `at` is epoch ms or an ISO date. */
+export function agoText(at: number | string | null | undefined, now: number): string {
+  const t = typeof at === "string" ? Date.parse(at) : at;
+  if (t === null || t === undefined || !Number.isFinite(t)) return "never";
+  const min = Math.floor(Math.max(0, now - t) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `${h} h ago` : `${Math.floor(h / 24)} d ago`;
+}
+
+/** The status lines in plain words: on or off, where it speaks now, last spoken, last problem. */
+export function statusLines(s: VoiceStatus, now: number): { label: string; value: string; bad?: boolean }[] {
+  const on = s.enabled && s.token;
+  return [
+    { label: "Status", value: !s.enabled ? "Off" : s.token ? "On" : "On, but it needs a speech token" },
+    { label: "Speaks now", value: on ? ROUTE_WORDS[s.route] : "nowhere" },
+    { label: "Last spoke", value: agoText(s.lastSpokenAt, now) },
+    { label: "Last problem", value: s.lastError ?? "none", bad: s.lastError !== null },
+  ];
+}

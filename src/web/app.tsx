@@ -23,6 +23,9 @@ import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
+import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
+import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
+import { Toast } from "@/components/toaster.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
 import { Z } from "@/lib/layers.ts";
@@ -43,6 +46,8 @@ export function App() {
   const sidebar = useSidebar();
   const [menu, setMenu] = useState(false);
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
+  useVoiceSeen();
+  const voice = useVoiceClips();
   const closeMenu = useCallback(() => setMenu(false), []);
   const openPalette = useCallback(() => dispatchPalette({ type: "open" }), []);
   // The Workspace has no top bar on phones; its rail's Menu button asks the shell for the drawer.
@@ -94,6 +99,7 @@ export function App() {
       <WhatsnewToast dataVersion={dataVersion} />
       <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
+      {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );
 }
