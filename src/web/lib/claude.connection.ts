@@ -15,7 +15,6 @@ export const APPLIES_NEW = "Applies to new chats and restarts. Chats already run
 export const HELP = {
   mode: "Auto uses the first healthy connection from the top. Manual prefers the one you pick; if it fails, claude-manager still switches to the next healthy one and tells you.",
   state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. Exhausted (usage limit or 429) is rechecked at its reset time and clears at once when a real call works (Test, Recheck, Switch now or a chat turn); your own message always tries it. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
-  fingerprint: "The last 4 characters and a short hash of the token, so you can tell tokens apart. The token itself is never shown.",
 } as const;
 /** Days before an expiry date from which the card warns (the server notifies from the same point). */
 export const EXPIRY_WARN_DAYS = 3;

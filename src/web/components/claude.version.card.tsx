@@ -18,6 +18,7 @@ import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { canUpdateClaude } from "@/components/manager.session.health.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { settingsHref } from "@/lib/settings.routes.ts";
+import { ClaudeLocation } from "@/components/claude.location.tsx";
 
 // Settings › Claude › "Claude Code version": the binary every chat runs (the host's one resolver), its version against the
 // tested-versions table, when it was checked (Re-check), every other install with the one that wins, and the owner's
@@ -100,17 +101,19 @@ type BodyProps = {
   auto?: AutoUpdateInfo | null; onTurnOn?: () => void;
   /** "Update now" (this computer only); `updateNote` is the last result. */
   onUpdateNow?: () => void; updating?: boolean; updateNote?: string | null;
-  /** Extra controls folded into Details (the remotes update). */
+  /** The install location control, folded under "Where it is installed" (open when Claude Code is not found). */
+  location?: ReactNode;
+  /** Extra controls after the details (the remotes update). */
   children?: ReactNode;
 };
 
-export const VERSION_TITLE = "Claude Code updates";
+export const VERSION_TITLE = "Claude Code";
 /** Says which app this card is about, so it is not mixed up with claude-manager's own updates under Settings › System. */
 export const VERSION_NOTE = "For Claude Code, the assistant every chat runs. claude-manager's own updates are in";
 const DETAILS_LABEL = "Where it is installed";
 
-/** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; more than one install folds under "Where it is installed" (hidden otherwise: the location card names the one). */
-export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote, children }: BodyProps) {
+/** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; the install location (and every install, when there are several) folds under "Where it is installed". */
+export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote, location, children }: BodyProps) {
   if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
   const s = view.status;
   const verdict = verdictText(s);
@@ -133,12 +136,13 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
       </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      {s.installs.length >= 2 && (
-        <details className="min-w-0 text-xs">
+      {(s.installs.length >= 2 || location) && (
+        <details open={!s.path || undefined} className="min-w-0 text-xs">
           <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{DETAILS_LABEL}</summary>
           <div className="mt-2 flex flex-col gap-3">
-            {s.path && <p className="break-words">Chats run <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
+            {s.installs.length >= 2 && s.path && <p className="break-words">Chats run <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
             <Installs s={s} />
+            {location}
           </div>
         </details>
       )}
@@ -187,7 +191,7 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
       <CardContent className="flex flex-col gap-3 text-sm">
         {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
         {view && (
-          <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote}>
+          <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} location={<ClaudeLocation readOnly={readOnly} />}>
             {local && remotes !== false && <Remotes />}
           </VersionBody>
         )}

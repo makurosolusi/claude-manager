@@ -1,9 +1,9 @@
 import { ClaudeVersionCard } from "@/components/claude.version.card.tsx";
+import type { ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import type { ClaudeProject } from "../../server/claude.types.ts";
 import { ClaudeTabs, LayerChips, ProjectPicker } from "@/components/claude.tabs.tsx";
 import { ConnectionCard } from "@/components/claude.connection.tsx";
-import { ClaudeLocationCard } from "@/components/claude.location.tsx";
 import { CommandsTab } from "@/components/claude.commands.tsx";
 import { HooksTab } from "@/components/claude.hooks.tsx";
 import { McpTab } from "@/components/claude.mcp.tsx";
@@ -33,7 +33,7 @@ export function ClaudeTabBody({ tab, project, readOnly, q = "" }: { tab: ClaudeT
 }
 
 /** `#/claude?tab=&project=&q=`: Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP and hooks. Only the open tab fetches. */
-export function ClaudePage({ params }: { params: URLSearchParams }) {
+export function ClaudePage({ params, statusLine }: { params: URLSearchParams; statusLine?: ReactNode }) {
   const tab = parseTab(params.get("tab"));
   const project = parseProject(params.get("project"));
   const q = parseQuery(params.get("q"));
@@ -48,8 +48,8 @@ export function ClaudePage({ params }: { params: URLSearchParams }) {
         <LayerChips project={known} />
       </div>
       <ClaudeTabs tab={tab} project={project} q={q} />
-      {tab === "settings" && !q && <ClaudeLocationCard readOnly={readOnly} />}
       {tab === "settings" && !q && <ClaudeVersionCard readOnly={readOnly} />}
+      {tab === "settings" && !q && statusLine}
       {tab === "settings" && !q && <ConnectionCard readOnly={readOnly} />}
       <ClaudeTabBody tab={tab} project={project} readOnly={readOnly} q={q} />
     </div>
