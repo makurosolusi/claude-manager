@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { CircleCheck, CircleX, KeyRound, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
-import { SettingGroup } from "@/components/settings.generic.tsx";
 import { OrderEditor, OrderMode, type OnOrder } from "@/components/speech.order.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -8,9 +7,9 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import {
-  healthWords, monthWords, putSpeechAuto, putSpeechKey, putSpeechOrder, removeSpeechKey, resetListenCheck, ROLE_WORDS, speechError, useSpeech,
-  type ProviderView, type SpeechView,
+  healthWords, monthWords, putSpeechKey, removeSpeechKey, ROLE_WORDS, speechError, type ProviderView, type SpeechView,
 } from "@/lib/speech.client.ts";
+import { HERO_KEY, heroHoldsKey } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice › Speech providers: the order control, then one card per provider with its health, this month's use and
 // its key. The key field is uncontrolled and emptied after a save, so a key never sits in the DOM; a saved key is never shown.
@@ -78,7 +77,10 @@ export function KeyField({ p, disabled, spot, onChanged }: { p: ProviderView; di
 }
 
 /** One provider: name, what it does, its health badge and line, this month's use and its key. */
-export function ProviderCard({ p, now, disabled, checking = false, onChanged }: { p: ProviderView; now: number; disabled: boolean; checking?: boolean; onChanged: (note: string | null) => void }) {
+export function ProviderCard({ p, now, disabled, checking = false, keyAbove = false, onChanged }: {
+  p: ProviderView; now: number; disabled: boolean; checking?: boolean; onChanged: (note: string | null) => void;
+  /** The voice status hero holds this key's field, so the card only points there (one field on the page). */ keyAbove?: boolean;
+}) {
   const w = healthWords(p, now, checking);
   const Icon = TONE_ICON[w.tone];
   const month = p.health ? monthWords(p.health.month, p.free) : "";
@@ -96,7 +98,8 @@ export function ProviderCard({ p, now, disabled, checking = false, onChanged }: 
       <p className="text-xs text-muted-foreground">{HINT[p.id]}</p>
       {w.line && <p className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{w.line}</p>}
       {month && <p className="break-words text-xs text-muted-foreground">This month {month}</p>}
-      <KeyField p={p} disabled={disabled} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onChanged} />
+      {keyAbove ? <p className="text-sm text-muted-foreground">Paste its key in the voice status at the top of this page.</p>
+        : <KeyField p={p} disabled={disabled} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onChanged} />}
     </div>
   );
 }
@@ -112,25 +115,8 @@ export function SpeechProviderRows({ view, disabled, onAuto, onOrder, onChanged,
       <OrderMode view={view} disabled={disabled} onAuto={onAuto} onOrder={onOrder} />
       {!view.auto && <OrderEditor view={view} disabled={disabled} onOrder={onOrder} />}
       {note && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{note}</p>}
-      {view.providers.map((p) => <ProviderCard key={p.id} p={p} now={now} disabled={disabled} checking={checking} onChanged={onChanged} />)}
+      {view.providers.map((p) => <ProviderCard key={p.id} p={p} now={now} disabled={disabled} checking={checking} onChanged={onChanged}
+        keyAbove={p.id === HERO_KEY && heroHoldsKey(view)} />)}
     </>
-  );
-}
-
-/** The "Speech providers" group with its own data; read-only when the dashboard cannot write. VoicePage replaces it (T-770 Group B). */
-export function SpeechProviders({ write }: { write: boolean }) {
-  const [tick, setTick] = useState(0);
-  const { data, error } = useSpeech(tick);
-  const [local, setLocal] = useState<SpeechView | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const view = local ?? data;
-  const apply = (p: Promise<SpeechView>) => p.then((v) => { setLocal(v); setNote(null); }, (e: unknown) => setNote(speechError(e)));
-  const onChanged = (text: string | null) => { resetListenCheck(); setNote(text); setLocal(null); setTick((t) => t + 1); };
-  return (
-    <SettingGroup title="Speech providers">
-      {view ? <SpeechProviderRows view={view} disabled={!write} note={note} onAuto={(a) => void apply(putSpeechAuto(a))} onOrder={(r, ids) => void apply(putSpeechOrder(r, ids))} onChanged={onChanged} />
-        : error ? <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load Speech providers. {error.message}</p>
-        : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
-    </SettingGroup>
   );
 }

@@ -7,7 +7,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useMic } from "@/lib/mic.record.ts";
 import type { SpeechView } from "@/lib/speech.client.ts";
-import { factsOf, heardLine, heroLine, NOT_HEARD, secondsLeft, type CheckLine } from "@/lib/voice.abilities.ts";
+import { factsOf, heardLine, HERO_KEY, heroHoldsKey, heroLine, NOT_HEARD, secondsLeft, type CheckLine } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice › the status hero: one sentence, three live facts, "Test everything", "Try the mic" (3 seconds,
 // then the transcript, who heard it and how fast) and the results checklist. The page owns the data and the checks.
@@ -56,7 +56,9 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
 }) {
   const hero = heroLine(view);
   const mic = useTryMic(view);
-  const groq = view?.providers.find((p) => p.id === "groq");
+  const groq = view?.providers.find((p) => p.id === HERO_KEY);
+  /** Test everything, Try the mic and the facts appear once a key is saved; before that the key field is the one action. */
+  const keyed = !!view?.providers.some((p) => p.keySaved);
   const all = mic.line ? [...lines, mic.line] : lines;
   return (
     <section aria-labelledby="voice-status-line" data-spot="voice-status" className="flex flex-col overflow-hidden rounded-lg border bg-card">
@@ -67,17 +69,19 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
             : <span aria-hidden className={cn("mt-2 size-2.5 shrink-0 rounded-full", TONE_CLASSES[hero.tone].dot)} />}
           <span className="min-w-0 break-words">{hero.text}</span>
         </p>
-        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-          <Button type="button" className={ACTION} data-spot="voice-test" disabled={disabled || !view || checking} onClick={onTest}>
-            {checking ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Play aria-hidden />}{checking ? "Checking…" : "Test everything"}
-          </Button>
-          <Button type="button" variant="outline" className={ACTION} data-spot="voice-try-mic" aria-live="polite"
-            disabled={disabled || !view?.listenReady || mic.busy} onClick={mic.start}>
-            <Mic aria-hidden />{mic.label}
-          </Button>
-        </div>
+        {(!view || keyed) && (
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+            <Button type="button" className={ACTION} data-spot="voice-test" disabled={disabled || !view || checking} onClick={onTest}>
+              {checking ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Play aria-hidden />}{checking ? "Checking…" : "Test everything"}
+            </Button>
+            <Button type="button" variant="outline" className={ACTION} data-spot="voice-try-mic" aria-live="polite"
+              disabled={disabled || !view?.listenReady || mic.busy} onClick={mic.start}>
+              <Mic aria-hidden />{mic.label}
+            </Button>
+          </div>
+        )}
       </div>
-      {view ? (
+      {view && !keyed ? null : view ? (
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 pb-4 text-sm min-[360px]:grid-cols-[auto_minmax(0,1fr)]">
           {factsOf(view, now).map((f) => (
             <div key={f.label} className="contents">
@@ -91,7 +95,12 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
           {[0, 1, 2].map((i) => <div key={i} className="h-4 w-2/3 rounded bg-muted motion-safe:animate-pulse" />)}
         </div>
       )}
-      {hero.state === "none" && groq && <div className="border-t px-4 py-3"><KeyField p={groq} disabled={disabled} onChanged={onChanged} /></div>}
+      {view && heroHoldsKey(view) && groq && (
+        <div className="flex flex-col gap-2 border-t px-4 py-3">
+          <p className="text-sm font-medium text-foreground">{groq.name} key <span className="font-normal text-muted-foreground">· free voice to text</span></p>
+          <KeyField p={groq} disabled={disabled} onChanged={onChanged} />
+        </div>
+      )}
       {disabled && <p className="border-t px-4 py-3 text-xs text-muted-foreground">{READ_ONLY_NOTE}</p>}
       <CheckList lines={all} />
     </section>

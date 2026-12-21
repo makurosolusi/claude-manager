@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Switch } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -64,10 +64,20 @@ export function OrderMode({ view, disabled, onAuto, onOrder }: { view: SpeechVie
   );
 }
 
-/** My order: per role the providers in use (with ↑ ↓) and then the ones switched off. */
+/** My order: per role the providers in use (with ↑ ↓) and then the ones switched off. Below sm the name has its own line
+ * and the controls sit under it. An arrow at the end of the list is aria-disabled, not disabled, so it keeps focus; after a
+ * move the same arrow of the moved row gets focus back once the new order arrives. */
 export function OrderEditor({ view, disabled, onOrder }: { view: SpeechView; disabled: boolean; onOrder: OnOrder }) {
+  const box = useRef<HTMLDivElement>(null);
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    const label = refocus.current;
+    if (!label) return;
+    refocus.current = null;
+    [...(box.current?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("aria-label") === label)?.focus();
+  }, [view]);
   return (
-    <div className="grid grid-cols-1 gap-4 px-4 py-3 sm:grid-cols-2">
+    <div ref={box} className="grid grid-cols-1 gap-4 px-4 py-3 sm:grid-cols-2">
       {ROLES.map((role) => {
         const on = orderOf(view, role);
         const off = view.providers.filter((p) => p.can.includes(role) && !on.includes(p.id)).map((p) => p.id);
@@ -80,20 +90,29 @@ export function OrderEditor({ view, disabled, onOrder }: { view: SpeechView; dis
               {[...on, ...off].map((id) => {
                 const place = on.indexOf(id);
                 const used = place >= 0;
-                const move = (dir: -1 | 1, label: string) => (
-                  <Button type="button" variant="ghost" size="sm" className="size-11 shrink-0 p-0 sm:size-8" aria-label={`Move ${name(id)} ${label} for ${ROLE_ING[role]}`}
-                    disabled={disabled || !used || (dir < 0 ? place === 0 : place === on.length - 1)} onClick={() => onOrder(role, moved(on, id, dir))}>
-                    {dir < 0 ? <ArrowUp aria-hidden className="size-4" /> : <ArrowDown aria-hidden className="size-4" />}
-                  </Button>
-                );
+                const move = (dir: -1 | 1, word: string) => {
+                  const label = `Move ${name(id)} ${word} for ${ROLE_ING[role]}`;
+                  const edge = dir < 0 ? place === 0 : place === on.length - 1;
+                  return (
+                    <Button type="button" variant="ghost" size="sm" className="size-11 shrink-0 p-0 sm:size-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-30 aria-disabled:hover:bg-transparent"
+                      aria-label={label} aria-disabled={edge || undefined} disabled={disabled}
+                      onClick={() => { if (edge) return; refocus.current = label; onOrder(role, moved(on, id, dir)); }}>
+                      {dir < 0 ? <ArrowUp aria-hidden className="size-4" /> : <ArrowDown aria-hidden className="size-4" />}
+                    </Button>
+                  );
+                };
                 return (
-                  <li key={id} className="flex min-h-11 items-center gap-1 pl-3 pr-1">
-                    <span className={cn("w-5 shrink-0 text-xs tabular-nums", used ? "text-muted-foreground" : "text-transparent")} aria-hidden>{used ? place + 1 : "·"}</span>
-                    <span className={cn("min-w-0 flex-1 truncate text-sm", used ? "text-foreground" : "text-muted-foreground")}>{name(id)}</span>
-                    {used && move(-1, "up")}
-                    {used && move(1, "down")}
-                    <Switch on={used} label={`Use ${name(id)} for ${ROLE_ING[role]}`} busy={disabled || (used && only)} title={used && only ? keepOne(role) : undefined}
-                      onToggle={() => onOrder(role, used ? on.filter((x) => x !== id) : [...on, id])} />
+                  <li key={id} className="flex flex-wrap items-center gap-x-1 py-1 pl-3 pr-1 sm:min-h-11 sm:flex-nowrap sm:py-0">
+                    <span className="flex min-w-0 basis-full items-center gap-1 py-1 sm:flex-1 sm:basis-auto sm:py-0">
+                      <span className={cn("w-5 shrink-0 text-xs tabular-nums", used ? "text-muted-foreground" : "text-transparent")} aria-hidden>{used ? place + 1 : "·"}</span>
+                      <span className={cn("min-w-0 flex-1 break-words text-sm sm:truncate", used ? "text-foreground" : "text-muted-foreground")}>{name(id)}</span>
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-1">
+                      {used && move(-1, "up")}
+                      {used && move(1, "down")}
+                      <Switch on={used} label={`Use ${name(id)} for ${ROLE_ING[role]}`} busy={disabled || (used && only)} title={used && only ? keepOne(role) : undefined}
+                        onToggle={() => onOrder(role, used ? on.filter((x) => x !== id) : [...on, id])} />
+                    </span>
                   </li>
                 );
               })}

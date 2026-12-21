@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import {
-  abilitiesOf, AUTO_CHECK_GAP_MS, AUTO_CHECK_KEY, checkLines, claimAutoCheck, factsOf, heardLine, heroLine, LISTEN_KEY_SPOT, NOT_HEARD, runChecks,
+  abilitiesOf, AUTO_CHECK_GAP_MS, AUTO_CHECK_KEY, checkLines, claimAutoCheck, factsOf, heardLine, heroHoldsKey, heroLine, keyFixes, LISTEN_KEY_SPOT, NOT_HEARD, runChecks,
   secondsLeft, SPEAK_KEY_SPOT, TELEGRAM_HREF, type AbilityContext, type CheckDeps, type CheckLine,
 } from "../src/web/lib/voice.abilities.ts";
 import type { VoiceView } from "../src/web/lib/voice.client.ts";
@@ -63,18 +63,38 @@ describe("abilitiesOf", () => {
     expect(a.updates!.badge).toBeNull(); // the switch stands in for a badge
     for (const x of Object.values(a)) expect(x.fix).toBeUndefined();
   });
-  test("no listening key: mic, conversation and Telegram ask for the free key", () => {
-    const a = byId(view([server(KEY)], false, true));
+  test("no listening key: mic, conversation and Telegram say so; the free key is offered once, under the list", () => {
+    const v = view([server(KEY)], false, true);
+    const a = byId(v);
     for (const id of ["mic", "conversation", "telegram"]) {
       expect(a[id]!.badge!.text).toBe("Needs a voice-to-text key");
-      expect(a[id]!.fix).toEqual({ label: "Add a free key", spot: LISTEN_KEY_SPOT });
+      expect(a[id]!.fix).toBeUndefined();
     }
+    expect(keyFixes(v)?.fixes).toEqual([{ label: "Add a free key", spot: LISTEN_KEY_SPOT }]);
   });
-  test("no speaking key: conversation, replies and updates ask for a key that speaks", () => {
-    const a = byId(view([groq(KEY)], true, false));
-    expect(a.conversation!.badge!.text).toBe("Needs a key that speaks");
-    expect(a.replies!.badge!.text).toBe("Needs a key that speaks");
-    for (const id of ["conversation", "replies", "updates"]) expect(a[id]!.fix).toEqual({ label: "Add a key", spot: SPEAK_KEY_SPOT });
+  test("no speaking key: conversation, replies and updates say so (updates too, with no service line); one shared fix", () => {
+    const v = view([groq(KEY)], true, false);
+    const a = byId(v, VOICE, { ...CTX, updatesLine: "Paused: the background service isn't running" });
+    for (const id of ["conversation", "replies", "updates"]) {
+      expect(a[id]!.badge!.text).toBe("Needs a key that speaks");
+      expect(a[id]!.fix).toBeUndefined();
+    }
+    expect(a.updates!.note).toBeUndefined();
+    expect(keyFixes(v)?.fixes).toEqual([{ label: "Add a key that speaks", spot: SPEAK_KEY_SPOT }]);
+  });
+  test("no key at all: badges only, no buttons; the line points at the hero's key field. All ready: nothing to add", () => {
+    const empty = view([server(), groq(), openrouter()], false, false);
+    expect(heroHoldsKey(empty)).toBe(true);
+    for (const x of abilitiesOf(empty, VOICE, CTX)) expect(x.fix).toBeUndefined();
+    expect(keyFixes(empty)).toEqual({ text: "Paste the free Groq key above to start; each row says what it still needs.", fixes: [] });
+    expect(keyFixes(ALL)).toBeNull();
+    expect(heroHoldsKey(ALL)).toBe(false);
+  });
+  test("Telegram on by default but no bot paired: says it isn't set up and links to Settings › Notifications › Telegram", () => {
+    const a = byId(view([server(), groq(), openrouter()], false, false), VOICE, { ...CTX, telegramSetUp: false });
+    expect(a.telegram!.badge).toEqual({ tone: "neutral", text: "Telegram isn't set up" });
+    expect(a.telegram!.fix).toEqual({ label: "Set up Telegram", href: TELEGRAM_HREF });
+    expect(byId(ALL, VOICE, { ...CTX, telegramSetUp: true }).telegram!.badge!.text).toBe("Ready");
   });
   test("Telegram off, no replies, no recorder, Spoken updates still loading", () => {
     const a = byId(ALL, null, { telegramOn: false, repliesOn: null, canRecord: false });
@@ -117,6 +137,11 @@ describe("runChecks", () => {
     await runChecks(ALL, false, quiet);
     await runChecks(view([groq(KEY)], true, false), true, quiet);
     expect(spoke).toBe(false);
+  });
+  test("the last line is the next step: no key saved asks for one; a key that only speaks gives no mic hint", async () => {
+    const none: CheckDeps = { check: async () => ({ results: [] }), speak: async () => ({ ok: true }), reload: async () => ALL };
+    expect((await runChecks(view([server(), groq()], false, false), false, none)).lines.map((l) => l.text)).toEqual(["No keys yet: paste a free Groq key above."]);
+    expect((await runChecks(view([server(KEY), groq()], false, true), false, none)).lines).toEqual([]);
   });
 });
 
