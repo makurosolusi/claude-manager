@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { claimClips, ClipPlayer, onVoiceEvent, resetVoiceBrowser, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { clipEnded, clipStarted, getSubtitle, hideSubtitles, noteClipText, resetSubtitles, setSubtitlesOn, SUBTITLES_KEY, subtitlesOn } from "../src/web/lib/subtitle.store.ts";
+import { probes, spokenIndex } from "../src/web/lib/subtitle.scroll.ts";
+import { COMMA_PAUSE, estimateDuration, FALLBACK_CHARS_PER_SEC, splitWords, STOP_PAUSE, WORD_GAP, wordAt, wordTimes } from "../src/web/lib/subtitle.timing.ts";
+import { ENTRIES } from "../src/web/lib/settings.registry.ts";
+
+const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+const g = globalThis as Record<string, unknown>;
+const saved = { localStorage: g.localStorage, window: g.window };
+beforeEach(() => { g.localStorage = memoryStorage(); g.window = { dispatchEvent: () => true }; resetSubtitles(); resetVoiceBrowser(); });
+afterEach(() => { resetSubtitles(); resetVoiceBrowser(); g.localStorage = saved.localStorage; g.window = saved.window; });
+
+const clip = (id: string, text: string, turn = "t1", managerId = "m1") => noteClipText({ id, text, turn, managerId });
+
+describe("word timing estimate", () => {
+  test("the clip's length is shared by word length plus a gap, with longer pauses after a comma and a sentence end", () => {
+    const t = wordTimes("Hi there, friend. Ok", 10);
+    const units = [2 + WORD_GAP, 6 + WORD_GAP + COMMA_PAUSE, 7 + WORD_GAP + STOP_PAUSE, 2 + WORD_GAP];
+    const per = 10 / units.reduce((a, b) => a + b, 0);
+    expect(t.map((w) => w.word)).toEqual(["Hi", "there,", "friend.", "Ok"]);
+    expect(t[0]!.start).toBe(0);
+    expect(t[0]!.end).toBeCloseTo(2 * per);
+    expect(t[1]!.start).toBeCloseTo(units[0]! * per);
+    expect(t[2]!.start).toBeCloseTo((units[0]! + units[1]!) * per);
+    expect(t[3]!.start + units[3]! * per).toBeCloseTo(10); // the last word's pause ends with the clip
+    expect(t[1]!.end - t[1]!.start).toBeCloseTo(t[2]!.end - t[2]!.start - per); // speaking time follows the characters only
+  });
+
+  test("nothing to time: no words, or a clip without length", () => {
+    expect(wordTimes("   ", 3)).toEqual([]);
+    expect(wordTimes("Hello", 0)).toEqual([]);
+    expect(wordTimes("Hello", NaN)).toEqual([]);
+    expect(splitWords(" a  b\nc ")).toEqual(["a", "b", "c"]);
+    expect(estimateDuration("x".repeat(FALLBACK_CHARS_PER_SEC * 2))).toBe(2);
+  });
+
+  test("the lit word moves with the clock and stays on a word through the pause after it", () => {
+    const t = wordTimes("One, two three.", 6);
+    expect(wordAt(t, -0.1)).toBe(-1);
+    expect(wordAt(t, 0)).toBe(0);
+    expect(wordAt(t, t[0]!.end + 0.01)).toBe(0); // the comma's pause
+    expect(wordAt(t, t[1]!.start)).toBe(1);
+    expect(wordAt(t, t[2]!.start + 0.01)).toBe(2);
+    expect(wordAt(t, 99)).toBe(2);
+    expect(wordAt([], 1)).toBe(-1);
+    const seen = [0, 1, 2, 3, 4, 5, 6].map((s) => wordAt(t, s));
+    expect(seen).toEqual([...seen].sort((a, b) => a - b)); // never moves back
+  });
+});
+
+describe("subtitle state", () => {
+  test("a clip that starts shows its own text, timed on its length and lit by its clock", () => {
+    clip("c0", "Build is green now.");
+    let now = 0;
+    clipStarted("c0", 4, () => now);
+    const s = getSubtitle();
+    expect(s.cur?.text).toBe("Build is green now.");
+    expect(s.prev).toBeNull();
+    expect(wordAt(s.cur!.times, s.cur!.clock!())).toBe(0);
+    now = 3.9;
+    expect(wordAt(s.cur!.times, s.cur!.clock!())).toBe(3);
+    clipEnded("c0");
+    expect(getSubtitle().cur?.clock).toBeNull(); // the sentence stays a moment, no word lit
+    expect(getSubtitle().cur?.text).toBe("Build is green now.");
+  });
+
+  test("an unknown clip length falls back to the text's estimate", () => {
+    clip("c0", "Short one.");
+    clipStarted("c0", NaN, () => 0);
+    expect(getSubtitle().cur!.times.at(-1)!.end).toBeLessThan(estimateDuration("Short one."));
+    expect(getSubtitle().cur!.times.length).toBe(2);
+  });
+
+  test("the sentence before stays faded above while the same turn goes on", () => {
+    clip("c0", "First sentence.");
+    clip("c1", "Second sentence.");
+    clipStarted("c0", 2, () => 0);
+    clipEnded("c0");
+    clipStarted("c1", 2, () => 0);
+    expect(getSubtitle().cur?.text).toBe("Second sentence.");
+    expect(getSubtitle().prev).toBe("First sentence.");
+  });
+
+  test("a newer turn that cuts the older one replaces both lines", () => {
+    clip("a0", "Old reply.", "t1");
+    clip("b0", "New reply.", "t2");
+    clipStarted("a0", 2, () => 0);
+    clipStarted("b0", 2, () => 0);
+    expect(getSubtitle().cur).toMatchObject({ id: "b0", turn: "t2", text: "New reply." });
+    expect(getSubtitle().prev).toBeNull();
+    clipEnded("a0"); // the older clip's late end does not touch the new line
+    expect(getSubtitle().cur?.clock).not.toBeNull();
+  });
+
+  test("a clip with no text (a preview, an end frame) shows nothing", () => {
+    noteClipText({ id: "e", text: "", end: true, turn: "t1" });
+    clipStarted("e", 1, () => 0);
+    clipStarted("preview", 1, () => 0);
+    expect(getSubtitle().cur).toBeNull();
+  });
+
+  test("✕ hides the bar until the conversation ends or another starts", () => {
+    hideSubtitles();
+    expect(getSubtitle().hidden).toBe(true);
+    claimClips(() => false); // a conversation starts
+    expect(getSubtitle().hidden).toBe(false);
+    hideSubtitles();
+    claimClips(null); // it ends
+    expect(getSubtitle().hidden).toBe(false);
+  });
+
+  test("the Subtitles setting is on by default, kept per browser, and findable in Settings › Voice", () => {
+    expect(subtitlesOn()).toBe(true);
+    setSubtitlesOn(false);
+    expect((g.localStorage as Storage).getItem(SUBTITLES_KEY)).toBe("off");
+    expect(subtitlesOn()).toBe(false);
+    expect(subtitlesOn({ getItem: () => { throw new Error("blocked"); } })).toBe(true);
+    const e = ENTRIES.find((x) => x.id === "voice-subtitles")!;
+    expect(e).toMatchObject({ section: "voice", store: "browser", scope: "browser" });
+    expect(e.keywords).toContain("caption");
+  });
+});
+
+describe("live frames feed the subtitles", () => {
+  test("a live frame's text is shown when the shared player plays its clip, and ended after", async () => {
+    let ended: (() => void) | null = null;
+    const audio: AudioLike = { src: "", onended: null, onerror: null, currentTime: 1, duration: 2, play: async () => { ended = () => audio.onended?.(new Event("ended")); } };
+    const player = new ClipPlayer({ audio, fetchClip: async () => new Blob(["x"]), makeUrl: () => "blob:x", revoke: () => undefined });
+    const ev: VoiceEvent = { type: "voice", id: "c0", text: "Tests pass.", at: 1, turn: "t1", seq: 0, managerId: "m1" };
+    onVoiceEvent(ev, { visible: true, enqueue: (c) => player.enqueue(c), toast: () => undefined });
+    await new Promise((r) => setTimeout(r, 5));
+    const s = getSubtitle();
+    expect(s.cur?.text).toBe("Tests pass.");
+    expect(wordAt(s.cur!.times, s.cur!.clock!())).toBe(1); // 1 s into a 2 s clip: the second word
+    ended!();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(getSubtitle().cur?.clock).toBeNull();
+  });
+});
+
+describe("finding the message being read", () => {
+  test("the last text holding the clip's first or last words", () => {
+    const texts = ["Hello there.", "The **build** is green now, and the tests pass. Next I deploy it to staging.", "Unrelated."];
+    expect(spokenIndex(texts, "The build is green now, and the tests pass.")).toBe(1);
+    expect(spokenIndex(texts, "Okay. Next I deploy it to staging.")).toBe(1); // a spoken lead before the words: the end still matches
+    expect(spokenIndex(texts, "Nothing like it here at all")).toBe(-1);
+    expect(spokenIndex(texts, "")).toBe(-1);
+    expect(probes("A b")).toEqual(["a b"]);
+  });
+});

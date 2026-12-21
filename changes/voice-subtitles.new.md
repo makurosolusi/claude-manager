@@ -1,0 +1,1 @@
+While a reply is read out, a subtitle bar above the message box shows the sentence with the word being spoken lit, and the chat follows the message being read; click it to jump to the message, ✕ hides it, and you can turn it off in [Settings › Voice](#/settings/voice?focus=voice-subtitles).

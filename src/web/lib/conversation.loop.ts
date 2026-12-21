@@ -209,7 +209,7 @@ export function createConversation(d: ConvDeps) {
     if (stale(g) || !ctx) return;
     if (!audio || queue.stale(next.id)) { playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     ahead ??= load();
-    stopPlay = playClip(ctx, audio, () => { stopPlay = null; playing = false; void playNext(); });
+    stopPlay = playClip(ctx, audio, () => { stopPlay = null; playing = false; void playNext(); }, next.id);
   }
 
   /** Nothing ready to play: a missing chunk is waited for a moment, else the reply is over for now. */

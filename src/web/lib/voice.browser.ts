@@ -4,6 +4,7 @@ import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
 import { ClipQueue, type QueuedClip } from "./voice.queue.ts";
+import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
 
 // Manager voice in this browser: the per-browser switch, the audio unlock and the clip player. The host announces a spoken update with a live
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
@@ -50,11 +51,12 @@ export function resetVoiceBrowser(): void { unlocked = false; blocked = false; c
 /** Sets (or with null drops) the conversation's claim; tells the host at once, so spoken replies are routed to this tab. */
 export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
   claim = fn;
+  showSubtitlesAgain(); // a conversation started or ended: a bar hidden with its ✕ comes back
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }
 
 /** The minimal slice of an Audio element the player needs. */
-export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void> }
+export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void>; currentTime?: number; duration?: number }
 export interface PlayerDeps { audio: AudioLike; fetchClip: (id: string) => Promise<Blob | null>; makeUrl?: (b: Blob) => string; revoke?: (u: string) => void; onBlocked?: () => void }
 
 /** Plays clips one at a time in turn order (`ClipQueue`), fetching the next while one plays; a clip that is gone (404) or refused is skipped. */
@@ -88,7 +90,7 @@ export class ClipPlayer {
         const blob = await cur.blob;
         if (this.q.stale(cur.id)) continue; // fetched ahead, but a newer turn came since
         this.ahead ??= this.load(); // fetched while this one plays
-        if (blob) await this.playOne(blob);
+        if (blob) await this.playOne(blob, cur.id);
       }
     } finally {
       this.busy = false;
@@ -96,7 +98,7 @@ export class ClipPlayer {
     const wait = this.q.retryIn(Date.now()); // a missing chunk: the clips after it play once the wait is over
     if (wait !== null) this.retry = setTimeout(() => void this.drain(), wait);
   }
-  private async playOne(blob: Blob): Promise<void> {
+  private async playOne(blob: Blob, id: string): Promise<void> {
     const url = (this.d.makeUrl ?? URL.createObjectURL)(blob);
     const a = this.d.audio;
     try {
@@ -104,13 +106,14 @@ export class ClipPlayer {
         a.onended = () => resolve();
         a.onerror = () => resolve();
         a.src = url;
-        a.play().catch(reject);
+        a.play().then(() => clipStarted(id, a.duration ?? NaN, () => a.currentTime ?? 0), reject);
       });
       blocked = false;
     } catch {
       blocked = true; // NotAllowedError: the browser wants a click first
       this.d.onBlocked?.();
     } finally {
+      clipEnded(id);
       (this.d.revoke ?? URL.revokeObjectURL)(url);
     }
   }
@@ -145,6 +148,7 @@ function firstOfTurn(turn: string | undefined): boolean {
  *  visible or unlocked. An `end` frame has no sound and no toast: it only closes its turn in the player. */
 export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: { id: string; text: string }) => void }): void {
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;
+  noteClipText(ev); // the subtitle bar shows it once the clip plays, here or in a conversation
   if (claim?.(ev)) return;
   const sound = browserVoiceOn() && (d.visible || unlocked);
   if (ev.end) { if (sound) d.enqueue(ev); return; }

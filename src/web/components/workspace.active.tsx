@@ -17,6 +17,7 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { VoiceRepliesChip } from "@/components/voice.replies.chip.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
@@ -210,6 +211,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} team={{ workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges }} />}
           {readOnly && <ApprovalReadOnlyHint />}
+          <SubtitleBar box={scroll.ref} managerId={id} />
           <WorkspaceComposer
             managerId={id}
             draftKey={chatDraftKey(id)}
