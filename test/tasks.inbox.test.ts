@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, skipsInbox } from "../src/tasks/tasks.inbox.ts";
-import { getTask, listHistory, listTasks, upsertTask } from "../src/tasks/tasks.store.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
+import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { INBOX_KEEP_MS, REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
 
@@ -193,6 +193,19 @@ describe("nudge and prune", () => {
       expect(tries).toBe(before + 1);
       t += wait;
     }
+  });
+
+  test("tasksByMessage returns the filed task with its run commits; open, unknown and bad input are handled", () => {
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    cap(d, "u2", "rename the export button to Download", NOW);
+    const { task } = fileTask(d, [1], "Add dark mode to settings");
+    const evidence = { label: "r", status: null, need: "none" as const, commits: ["abc123", "def456"], files: [] };
+    upsertRun(d, { managerId: MID, runKey: "tu1", taskId: task!.id, agentId: null, name: "coder", role: "coder", model: null, wstatus: "done", link: "explicit", rid: null, startedAt: NOW, evidence });
+    expect(tasksByMessage(d, ["u1", "u2", "nope"])).toEqual([{ uuid: "u1", taskId: task!.id, status: "todo", commits: ["abc123", "def456"] }]);
+    expect(tasksByMessage(d, [])).toEqual([]);
+    expect(() => tasksByMessage(d, Array.from({ length: 201 }, (_, i) => `u${i}`))).toThrow("at most 200");
+    expect(() => tasksByMessage(d, [1])).toThrow("uuids must be");
   });
 
   test("prune removes inbox rows older than INBOX_KEEP_MS, logging an unfiled one", () => {
