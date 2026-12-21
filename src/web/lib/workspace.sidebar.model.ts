@@ -3,6 +3,7 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { callNameOf } from "./manager.callname.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
 import { isUnread } from "./workspace.sidebar.ops.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
@@ -107,7 +108,7 @@ function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: read
   const lines = [...chats.map((m): ChatLine => ({
     id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt, created: m.createdAt,
     unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
-    ...(m.callName && m.animal ? { call: m.callName, animal: m.animal } : {}),
+    ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}),
   })), ...terms.map(terminalLine)].sort(chatSorter(i.doc.chatOrder[r.id]));
   const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);

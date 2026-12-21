@@ -80,6 +80,16 @@ export function AgentChip({ value, cwd, confirm, onPick }: AgentProps) {
   );
 }
 
+/** A chat whose agent cannot change (Central): the agent's name, no menu, and `reason` on hover and for screen readers. */
+export function FixedAgentChip({ label, reason }: { label: string; reason: string }) {
+  return (
+    <span role="note" aria-label={`Agent: ${label}. ${reason}`} title={reason} className={cn(CHIP, "cursor-default hover:bg-transparent hover:text-muted-foreground")}>
+      <Bot aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate max-sm:sr-only">{label}</span>
+    </span>
+  );
+}
+
 /** Which model answers, from the next message on. */
 export function ModelChip({ model, busy, onPick }: { model: string | undefined; busy: boolean; onPick: (model: string | null) => void }) {
   const shown = modelShort(model);
