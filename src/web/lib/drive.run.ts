@@ -120,6 +120,8 @@ export function createDriver(d: DriveDeps): Driver {
   /** Runs the op; returns what was done and whether it went on the undo stack. */
   async function exec(a: DriveArgs, label: string): Promise<{ done: string; undoable: boolean; error?: DriveError; detail?: string }> {
     const route = routeOf(d.hash());
+    // The manager's label is the whole phrase ("opened Settings > Voice"); without one, the verb and what was touched.
+    const say = (fallback: string) => a.label || fallback;
     switch (a.op) {
       case "look": return { done: "looked", undoable: false };
       case "go": {
@@ -128,28 +130,30 @@ export function createDriver(d: DriveDeps): Driver {
         if (!o) throw new Stop("bad-args", "path must be a dashboard route like /settings/voice");
         const prev = d.hash();
         d.navigate(`#${o.path}`);
-        push(label, () => d.navigate(prev));
+        const done = say(`opened ${label}`);
+        push(done, () => d.navigate(prev));
         await d.settle();
         if (a.target) await d.point(await target(a.target));
-        return { done: `opened ${label}`, undoable: true };
+        return { done, undoable: true };
       }
       case "point": {
         await d.point(await target(a.target));
-        return { done: `pointed at ${label}`, undoable: false };
+        return { done: say(`pointed at ${label}`), undoable: false };
       }
       case "scroll": {
         if (!a.dir || !DRIVE_SCROLL.includes(a.dir)) throw new Stop("bad-args", `dir must be ${DRIVE_SCROLL.join(", ")}`);
         const y = d.scrollY();
         const step = d.viewportH() * SCROLL_PAGE;
         d.scrollTo({ up: Math.max(0, y - step), down: y + step, top: 0, bottom: d.pageH() }[a.dir]);
-        push(label, () => d.scrollTo(y));
-        return { done: `scrolled ${a.dir}`, undoable: true };
+        const done = say(`scrolled ${a.dir}`);
+        push(done, () => d.scrollTo(y));
+        return { done, undoable: true };
       }
       case "open": {
         const el = await target(a.target);
         await d.point(el);
-        const undoable = await open(el, label);
-        return { done: `opened ${label}`, undoable };
+        const done = say(`opened ${label}`);
+        return { done, undoable: await open(el, done) };
       }
       case "click":
       case "set": {
@@ -158,24 +162,26 @@ export function createDriver(d: DriveDeps): Driver {
         await d.point(el);
         if (why) return { done: "", undoable: false, error: "refused", detail: `needs the owner's click: ${why}` };
         check();
-        if (a.op === "set") return { done: `set ${label}`, undoable: set(el, a.value, label) };
+        const done = say(`${a.op === "set" ? "set" : "clicked"} ${label}`);
+        if (a.op === "set") return { done, undoable: set(el, a.value, done) };
         const role = roleOf(el);
-        if (role === "tab") return { done: `clicked ${label}`, undoable: selectTab(el, label) };
+        if (role === "tab") return { done, undoable: selectTab(el, done) };
         el.click();
-        if (role === "switch" && el.getAttribute("type") !== "radio") { push(label, () => el.click()); return { done: `clicked ${label}`, undoable: true }; }
-        return { done: `clicked ${label}`, undoable: false };
+        if (role === "switch" && el.getAttribute("type") !== "radio") { push(done, () => el.click()); return { done, undoable: true }; }
+        return { done, undoable: false };
       }
       case "back": {
         const prev = d.hash();
         d.back();
-        push(label, () => d.navigate(prev));
-        return { done: "went back", undoable: true };
+        const done = say("went back");
+        push(done, () => d.navigate(prev));
+        return { done, undoable: true };
       }
       case "undo": {
         const last = stack.pop();
         if (!last) throw new Stop("not-found", "nothing to undo");
         last.undo();
-        return { done: `undid ${last.label}`, undoable: false };
+        return { done: `undid: ${last.label}`, undoable: false };
       }
     }
   }

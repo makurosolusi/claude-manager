@@ -44,13 +44,22 @@ beforeEach(() => {
 test("go navigates, points at its target, returns a snapshot; undo goes back to the previous address", async () => {
   body.add(el("DIV", { "data-spot": "voice-test" }, "Test everything"));
   const d = make();
-  const r = await d.run({ op: "go", path: "/settings/voice", target: "voice-test", label: "Settings > Voice" }, "Ari");
-  expect(r).toMatchObject({ ok: true, done: "opened Settings > Voice", undoable: true });
+  const r = await d.run({ op: "go", path: "/settings/voice", target: "voice-test", label: "opened Settings > Voice" }, "Ari");
+  expect(r).toMatchObject({ ok: true, done: "opened Settings > Voice", undoable: true }); // the label verbatim, no "opened opened"
   expect(hash).toBe("#/settings/voice");
   expect(r.snapshot?.route).toBe("/settings/voice");
   expect(pointed).toHaveLength(1);
-  expect(await d.run({ op: "undo" })).toMatchObject({ ok: true, done: "undid Settings > Voice" });
+  expect(await d.run({ op: "undo" })).toMatchObject({ ok: true, done: "undid: opened Settings > Voice" });
   expect(hash).toBe("#/overview");
+});
+
+test("without a label, done is the verb and what was touched", async () => {
+  body.add(el("BUTTON", {}, "Test everything"));
+  const d = make();
+  expect(await d.run({ op: "go", path: "/settings/voice" })).toMatchObject({ ok: true, done: "opened /settings/voice" });
+  expect(await d.run({ op: "click", target: "button:Test everything" })).toMatchObject({ ok: true, done: "clicked button:Test everything" });
+  expect(await d.run({ op: "scroll", dir: "down" })).toMatchObject({ ok: true, done: "scrolled down" });
+  expect(await d.run({ op: "undo" })).toMatchObject({ ok: true, done: "undid: scrolled down" });
 });
 
 test("bad args: an unknown op, an external path, a missing target, a bad scroll direction", async () => {

@@ -21,6 +21,8 @@ const GLIDE_MS = 300;
 /** Wait after a change so the page renders before the snapshot. */
 const SETTLE_MS = 150;
 const SETTINGS_HREF = "#/settings/general?focus=manager-drive";
+/** Where the action toast's bottom edge sits: clear of the chat composer and its Send button at the bottom of the page. */
+const NOTE_LIFT = "bottom-24";
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const prefOn = () => { try { return localStorage.getItem(PREF_KEY) !== PREF_OFF; } catch { return true; } }; // no storage: the default
@@ -112,8 +114,9 @@ export function DriveLayer() {
   return (
     <>
       {cursor && <DriveCursor {...cursor} />}
-      {note && (
-        <Toast key={note.key} tone={note.tone} autoDismissMs={ACTION_TOAST_MS} onClose={close}>
+      {/* Bottom-right above the composer (full width on phones), not the shared top-right stack: that one covered page header buttons (Voice's Test). */}
+      {note && <div className={`pointer-events-none fixed inset-x-0 ${NOTE_LIFT} h-0 ${Z.toast}`}>
+        <Toast key={note.key} tone={note.tone} autoDismissMs={ACTION_TOAST_MS} onClose={close} placement="panel">
           <p>{note.text}</p>
           {note.stopped
             ? <p className="mt-1"><a className="underline" href={SETTINGS_HREF}>Turn it back on in Settings › General</a></p>
@@ -122,7 +125,7 @@ export function DriveLayer() {
                 <Button size="xs" variant="outline" onClick={stop}>Stop</Button>
               </div>}
         </Toast>
-      )}
+      </div>}
       {offer && <ShowOfferToast key={offer.id} offer={offer} onClose={() => setOffer(null)} />}
     </>
   );
