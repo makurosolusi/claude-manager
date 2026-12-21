@@ -1,0 +1,1 @@
+**Manager voice settings stay on after you turn them on.** "Also speak while I'm at the screen", "Send voice notes on Telegram" and the other voice settings were saved but read back as their defaults.
