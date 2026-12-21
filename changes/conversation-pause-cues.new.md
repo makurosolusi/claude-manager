@@ -1,0 +1,1 @@
+In conversation mode say "manager jeda" to pause listening and "manager lanjut" (or click Resume) to go on; the sounds are now short robot bleeps, and you can pick robot, soft or off for each in [Open Settings › Voice](#/settings/voice?focus=voice-cues).

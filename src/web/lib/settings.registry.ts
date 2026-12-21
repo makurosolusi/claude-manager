@@ -113,6 +113,11 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "speech-voice", label: "Voice (female, male)", keywords: ["voice", "female", "male", "sample", "preview", "tts"] },
       { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
     ] },
+  { id: "voice-cues", section: "voice", label: "Sound cues", help: "The short sounds of conversation mode (your turn, sent, paused, listening again): robot bleeps, soft tones or off, for all or one by one.", keywords: ["cue", "beep", "bleep", "ting", "tone", "robot", "soft", "sound", "conversation", "pause", "resume"], store: "config", scope: "machine", gate: "local",
+    covers: ["speech.cues.set", "speech.cues.turn", "speech.cues.sent", "speech.cues.pause", "speech.cues.resume"], group: "Speech providers",
+    spots: [
+      { id: "voice-cues-set", label: "Sound cue set (robot, soft, off)", keywords: ["robot", "soft", "off", "beep", "tone", "set"] },
+    ] },
 
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
   cfg("managers", "drive", "Keep going", "A manager that stops with open tasks and nothing running is nudged to continue (at most every 20 minutes).", ["drive", "idle", "tasks", "nudge", "wake", "keep managers going"]),
