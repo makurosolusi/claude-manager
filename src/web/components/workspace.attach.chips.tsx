@@ -13,14 +13,16 @@ function Chip({ a, n, onRemove }: { a: Attachment; n: number; onRemove: (key: st
   const label = shown ?? `image ${n}`;
   const Icon = a.status === "error" ? CircleAlert : a.image ? ImageIcon : FileIcon;
   const preview = a.preview && a.status !== "error" ? a.preview : null;
+  const noPreview = a.image && a.status === "done" && !preview; // restored without its picture: say so rather than show a bare icon
   return (
     <li className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background p-1 pl-1.5 text-xs" data-status={a.status}>
       {preview
         ? <button type="button" aria-label={`Open ${label}`} onClick={() => setOpen(true)} className="size-20 shrink-0 overflow-hidden rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"><img src={preview} alt="" draggable={false} className="size-full object-cover" /></button>
         : <Icon aria-hidden className={a.status === "error" ? "size-4 shrink-0 text-destructive" : "size-4 shrink-0 text-muted-foreground"} />}
-      {(shown || a.status === "uploading" || a.status === "error") && (
+      {(shown || noPreview || a.status === "uploading" || a.status === "error") && (
         <span className="flex min-w-0 flex-col">
           {shown && <span className="max-w-40 truncate font-medium">{shown}</span>}
+          {noPreview && <span className="max-w-40 truncate text-muted-foreground">{shown ? "Preview not available" : `Image ${n} (preview not available)`}</span>}
           {a.status === "uploading" && <span role="progressbar" aria-label={`Uploading ${label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.progress} className="mt-0.5 h-1 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${a.progress}%` }} /></span>}
           {a.status === "error" && <span role="alert" className="max-w-40 truncate text-destructive">{a.error}</span>}
         </span>

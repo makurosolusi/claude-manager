@@ -14,6 +14,7 @@ import { existingActions, failureActions, startFirstChat, type StartFailure } fr
 import { ManagerExistsDialog } from "@/components/manager.exists.dialog.tsx";
 import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
+import type { DraftImage } from "@/lib/chat.draft.ts";
 import { heroOf, pendingReason, placeholderFor, sendLabelFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
 import { useHeroData } from "@/lib/workspace.hero.use.ts";
 
@@ -65,7 +66,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
 
   /** Resolves true once the chat started (the box's saved draft goes then). */
-  const start = async (text: string, images: { id: string; name?: string }[], key: AgentKey | null = agent, confirmNew = false): Promise<boolean> => {
+  const start = async (text: string, images: DraftImage[], key: AgentKey | null = agent, confirmNew = false): Promise<boolean> => {
     if (!key) return false;
     setStarting(true);
     setFailed(null);

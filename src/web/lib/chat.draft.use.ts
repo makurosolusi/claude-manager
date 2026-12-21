@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { useAttachments } from "./workspace.attach.ts";
+import { stagedImage, type useAttachments } from "./workspace.attach.ts";
 import { DraftSaver } from "./chat.draft.saver.ts";
 import { DRAFT_SAVE_DELAY_MS, loadDraft, pruneDrafts } from "./chat.draft.ts";
 
@@ -16,7 +16,7 @@ export function initialDraftText(key: string | undefined): string {
  * back on mount, and forgets the draft once a send succeeded. Without a `key` it does nothing.
  */
 export function useChatDraft(key: string | undefined, text: string, attach: Pick<ReturnType<typeof useAttachments>, "items" | "restore">) {
-  const images = attach.items.filter((a) => a.image && a.status === "done" && a.id).map((a) => ({ id: a.id!, name: a.name }));
+  const images = attach.items.filter((a) => a.image && a.status === "done" && a.id).map(stagedImage);
   const saver = useRef<DraftSaver | null>(null);
   if (!saver.current && key) saver.current = new DraftSaver(key);
   const s = saver.current;

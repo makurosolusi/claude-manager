@@ -50,11 +50,11 @@ test("a draft is capped at DRAFT_MAX_CHARS", () => {
   expect(loadDraft("chat:a", NOW, s)?.text.length).toBe(DRAFT_MAX_CHARS);
 });
 
-test("images are dropped after the host's staging window, the text is kept", () => {
+test("after the host's staging window the text is kept and the images come back marked expired", () => {
   const s = memory();
   saveDraft("chat:a", "text", img, NOW, s);
   const later = NOW + DRAFT_IMAGE_TTL_MS + 1;
-  expect(loadDraft("chat:a", later, s)).toEqual({ text: "text", images: [], at: NOW });
+  expect(loadDraft("chat:a", later, s)).toEqual({ text: "text", images: [{ ...img[0]!, expired: true }], at: NOW });
 });
 
 test("drafts older than 30 days (and unreadable ones) are pruned; fresh and foreign keys stay", () => {

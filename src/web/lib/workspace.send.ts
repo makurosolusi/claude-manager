@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { NotConfirmedError, sendUntilLanded, whyOf } from "./managers.client.ts";
+import type { DraftImage } from "./chat.draft.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
 
 /** A sent image as the composer had it: its staged id and its name, enough to put it back. */
-export type SentImage = { id: string; name?: string };
+export type SentImage = DraftImage;
 
 /** Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus attachments; a failed send hands its images to `onFailed` (back into the composer). */
 export function useWorkspaceSend(id: string, onFailed?: (images: SentImage[]) => void) {
