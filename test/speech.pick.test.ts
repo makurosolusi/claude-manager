@@ -68,3 +68,19 @@ test("voiceFor: a preferred voice the model has, else one tagged with the langua
   expect(voiceFor(mai, "id", "nope")!.lang).toBe("id");
   expect(voiceFor(speak.find((m) => m.id === "elevenlabs/eleven-flash-v2.5")!, "id")).toBeNull();
 });
+
+test("T-836: the automatic voice is the same speaker whichever language a reply is detected in", () => {
+  // Before: Indonesian replies spoke as id-ID-Grant (male) and English-detected ones as en-AU-Isla (female).
+  const persona = (id: string) => id.split(":")[0]!.split("-").pop();
+  for (const model of ["microsoft/mai-voice-2.1-flash", "microsoft/mai-voice-2.1"]) {
+    const id = pickFor(cfg({}), "openrouter", "speak", "id", speak.filter((m) => m.id === model))!.voice!;
+    const en = pickFor(cfg({}), "openrouter", "speak", "en", speak.filter((m) => m.id === model))!.voice!;
+    expect(id).toMatch(/^id-ID-/);
+    expect(en).toMatch(/^en-/);
+    expect(persona(en)).toBe(persona(id)!);
+  }
+  expect(recommend(speak, "speak", "en", ["openrouter"])!.voice!.split(":")[0]).toBe("en-US-Grant");
+  // A model whose speakers don't repeat across languages keeps its first tagged voice.
+  const single: SpeechModel = { ...custom, provider: "openrouter", languages: ["en"], voices: [{ id: "en-US-B", label: "B", gender: null, lang: "en" }, { id: "en-US-A", label: "A", gender: null, lang: "en" }] };
+  expect(voiceFor(single, "en")!.id).toBe("en-US-B");
+});
