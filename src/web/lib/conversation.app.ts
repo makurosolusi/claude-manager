@@ -15,8 +15,10 @@ import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 export interface ChatLink { send: ConvDeps["send"]; working: () => boolean; onLive?: (text: string) => void }
 
 export interface AppConversation {
-  /** The manager a start talks to (the open chat's, or the one bound last); null before any. */
+  /** The open chat's manager (or the one bound last); null before any. */
   boundId: string | null;
+  /** Central, when this host has one: the companion talks to it from any page. */
+  centralId: string | null;
   /** The manager of the conversation running now, or of the last one (its note); null before any. */
   activeId: string | null;
   state: ConvState;
@@ -31,7 +33,7 @@ export interface AppConversation {
   popOut: boolean;
 }
 
-const INITIAL: AppConversation = { boundId: null, activeId: null, state: "off", hearing: false, live: "", note: null, pause: null, popOut: false };
+const INITIAL: AppConversation = { boundId: null, centralId: null, activeId: null, state: "off", hearing: false, live: "", note: null, pause: null, popOut: false };
 let snap: AppConversation = INITIAL;
 let conv: ReturnType<typeof createConversation> | null = null;
 const links = new Map<string, ChatLink>();
@@ -43,12 +45,17 @@ export const getAppConversation = (): AppConversation => snap;
 export const useAppConversation = (): AppConversation => useSyncExternalStore(subscribe, getAppConversation, getAppConversation);
 export const isRunning = (s: Pick<AppConversation, "state"> = snap): boolean => s.state !== "off";
 
-/** The manager a start would talk to now. */
-export const targetOf = (s: AppConversation = snap): string | null => (isRunning(s) ? s.activeId : s.boundId);
+/** The manager the companion's start talks to now: the running one, else Central when there is one, else the open chat's. */
+export const targetOf = (s: AppConversation = snap): string | null => (isRunning(s) ? s.activeId : s.centralId ?? s.boundId);
 
-/** Names the manager the next start talks to (the open chat, later the Central manager); a running conversation keeps its own. */
+/** Names the open chat's manager; a running conversation keeps its own. */
 export function bindConversation(managerId: string | null): void {
   if (snap.boundId !== managerId) set({ boundId: managerId });
+}
+
+/** Names Central (centralOf(managers)), or null when the host has none; it comes before the open chat for the companion. */
+export function bindCentral(managerId: string | null): void {
+  if (snap.centralId !== managerId) set({ centralId: managerId });
 }
 
 /** An open chat lends its send, `working` and live box while mounted, and becomes the bound manager; the returned function takes it back. */
@@ -107,7 +114,7 @@ function listen(id: string): void {
 }
 
 /** Starts the conversation with `managerId` (default: the bound manager); must run inside the click. One with another manager ends first. */
-export function startConversation(managerId: string | null = snap.boundId): void {
+export function startConversation(managerId: string | null = targetOf()): void {
   if (!managerId) return;
   if (conv && isRunning()) {
     if (snap.activeId === managerId) return;
@@ -133,7 +140,9 @@ export function startConversation(managerId: string | null = snap.boundId): void
 export const stopConversation = (): void => conv?.stop(CONV_SAY.stopped);
 /** Sends the turn now instead of waiting out the pause. */
 export const sendNowConversation = (): void => conv?.sendNow();
-/** Listens again after "manager jeda". */
+/** Stops sending without ending the talk, like saying "manager jeda". */
+export const pauseConversation = (): void => conv?.pause();
+/** Listens again after a pause. */
 export const resumeConversation = (): void => conv?.resume();
 export const dismissConversationNote = (): void => { if (snap.note) set({ note: null }); };
 /** The companion's pop-out window opened or closed. */

@@ -4,7 +4,8 @@ import { CompanionFace, MOOD_SAY, moodOf, SpeechBubble } from "@/components/comp
 import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
-import { COMPANION_ATTR, dismissConversationNote, isRunning, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
+import { centralOf } from "@/lib/central.ts";
+import { bindCentral, COMPANION_ATTR, dismissConversationNote, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { liveLabel } from "@/components/conversation.button.tsx";
 import { hashHref, type Route } from "@/lib/hash.route.ts";
@@ -150,7 +151,9 @@ function Panel({ conv, chatHref, pip, onClose }: { conv: AppConversation; chatHr
         {on ? "End conversation (Esc)" : "Start conversation"}
       </button>
       {!target && <p className="px-2.5 py-1 text-xs text-muted-foreground">Open a chat first: the companion talks with its manager.</p>}
-      {conv.state === "paused" && <button type="button" role="menuitem" onClick={resumeConversation} className={ITEM}>Resume listening</button>}
+      {conv.state === "paused"
+        ? <button type="button" role="menuitem" onClick={resumeConversation} className={ITEM}>Resume listening</button>
+        : on && <button type="button" role="menuitem" onClick={pauseConversation} title="Stop sending for now; nothing you say is sent until you resume" className={ITEM}>Pause</button>}
       {conv.pause !== null && <button type="button" role="menuitem" onClick={sendNowConversation} className={ITEM}>Send now</button>}
       {chatHref && <a role="menuitem" href={chatHref} onClick={onClose} className={ITEM}>Open chat</a>}
       {pip.supported && <button type="button" role="menuitem" onClick={() => { onClose(); void (pip.win ? pip.close() : pip.open()); }} className={ITEM}>{pip.win ? "Back into the page" : "Pop out (stays on top)"}</button>}
@@ -183,7 +186,9 @@ export function CompanionLayer({ route }: { route: Route }) {
 }
 
 function Companion({ route }: { route: Route }) {
-  useManagerRows(); // keeps the managers list fresh: `working` off the chat page comes from it
+  const rows = useManagerRows(); // kept fresh: `working` off the chat page comes from it
+  const central = (rows && centralOf(rows)?.id) ?? null;
+  useEffect(() => bindCentral(central), [central]); // Central, when there is one, is who the companion talks to
   const conv = useAppConversation();
   const sub = useSubtitle();
   const subsOn = useSubtitlesPref();

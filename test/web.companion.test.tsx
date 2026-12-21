@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, moodOf, SpeechBubble } from "../src/web/components/companion.avatar.tsx";
 import { bubbleLine, clampSpot, companionOn, CompanionSetting, DEFAULT_SPOT, dodgeComposer, readSpot, setCompanionOn, statusOf } from "../src/web/components/companion.layer.tsx";
-import { MOUTH_GATE, MOUTH_RANGE, mouthLevel, mouthOpen, mouthTap, resetMouth, rms, smoothMouth } from "../src/web/lib/companion.mouth.ts";
+import { MIC_FULL, MIC_GATE, micLevel, MOUTH_GATE, MOUTH_RANGE, mouthLevel, mouthOpen, mouthTap, resetMouth, ringOf, rms, smoothMouth } from "../src/web/lib/companion.mouth.ts";
+import { levelOf } from "../src/web/lib/conversation.mic.ts";
 import { copyStyles, pipSupported } from "../src/web/lib/companion.pip.ts";
 import { ENTRIES } from "../src/web/lib/settings.registry.ts";
 import type { SubtitleState } from "../src/web/lib/subtitle.store.ts";
@@ -51,6 +52,21 @@ describe("mouth", () => {
     expect(mouthLevel()).toBe(mouthOpen(0.3));
     level = 0;
     expect(mouthLevel()).toBe(0);
+  });
+
+  test("the listening ring follows the conversation mic's level reader", () => {
+    expect(micLevel()).toBe(0); // no mic open
+    expect(ringOf(MIC_GATE)).toBe(0);
+    expect(ringOf(MIC_FULL)).toBe(1);
+    expect(ringOf(9)).toBe(1);
+    let level = 0.05;
+    const analyser = { fftSize: 1024, getFloatTimeDomainData: (b: Float32Array) => b.fill(level) } as unknown as AnalyserNode;
+    const ctx = { createMediaStreamSource: () => ({ connect: () => undefined }), createAnalyser: () => analyser } as unknown as AudioContext;
+    levelOf(ctx, {} as MediaStream); // the conversation mic opens
+    expect(micLevel()).toBeCloseTo(ringOf(0.05));
+    expect(micLevel()).toBeGreaterThan(0);
+    level = 0;
+    expect(micLevel()).toBe(0);
   });
 
   test("no analyser to be had: the clip goes straight to the speakers", () => {

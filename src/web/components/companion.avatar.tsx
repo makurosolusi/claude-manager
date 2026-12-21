@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn.ts";
 import type { ConvState } from "@/lib/conversation.vad.ts";
-import { mouthLevel, smoothMouth } from "@/lib/companion.mouth.ts";
+import { micLevel, mouthLevel, smoothMouth } from "@/lib/companion.mouth.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import type { SubtitleLine } from "@/lib/subtitle.store.ts";
 import { splitWords, wordAt } from "@/lib/subtitle.timing.ts";
 
 // The companion's face (T-857): original SVG art, a stylised anime-cyberpunk head with a neon visor, drawn in the app's tone colours so it
-// follows the light and dark themes. Its mood follows the conversation: idle breathes and blinks, listening pulses its ring, thinking
+// follows the light and dark themes. Its mood follows the conversation: idle breathes and blinks, listening swells its ring with the mic level, thinking
 // scans the visor, speaking moves the mouth with the reply's loudness (companion.mouth.ts). prefers-reduced-motion stills it all.
 
 export type Mood = "idle" | "listening" | "thinking" | "speaking" | "paused";
@@ -33,15 +33,15 @@ const CSS = `
 .cmp-breathe{transform-origin:60px 100px;animation:cmp-breathe 4.8s ease-in-out infinite}
 .cmp-blink{transform-origin:60px 52px;animation:cmp-blink 5.2s infinite}
 .cmp-ring{transform-origin:60px 60px;animation:cmp-spin 18s linear infinite}
-[data-mood=listening] .cmp-ring{animation:cmp-pulse 1.1s ease-in-out infinite}
-[data-mood=listening][data-hearing] .cmp-ring{animation-duration:.45s}
+.cmp-swell{transform-origin:60px 60px}
+[data-mood=listening] .cmp-ring{animation-duration:6s}
+[data-mood=listening][data-hearing] .cmp-ring{animation-duration:2.5s}
 [data-mood=thinking] .cmp-scan{animation:cmp-scan 1.3s ease-in-out infinite alternate}
 [data-mood=thinking] .cmp-ring{animation-duration:3s}
 .cmp-scan{transform-origin:60px 52px}
 @keyframes cmp-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6px)}}
 @keyframes cmp-blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 @keyframes cmp-spin{to{transform:rotate(360deg)}}
-@keyframes cmp-pulse{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.06);opacity:1}}
 @keyframes cmp-scan{from{transform:translateX(-7px)}to{transform:translateX(7px)}}
 @media (prefers-reduced-motion:reduce){.cmp-breathe,.cmp-blink,.cmp-ring,.cmp-scan{animation:none!important}}
 `;
@@ -64,9 +64,27 @@ function useMouth(speaking: boolean) {
   return mouth;
 }
 
+/** How much the ring swells at the loudest mic level. */
+const RING_SWELL = 0.12;
+
+/** While listening the ring swells with the owner's mic level, read each frame (still under reduced motion). */
+function useRing(listening: boolean) {
+  const ring = useRef<SVGGElement>(null);
+  useEffect(() => {
+    const el = ring.current;
+    if (!el || !listening || reduced()) return;
+    let v = 0, raf = 0;
+    const step = () => { v = smoothMouth(v, micLevel()); el.style.transform = `scale(${1 + v * RING_SWELL})`; el.style.opacity = String(0.6 + v * 0.4); raf = requestAnimationFrame(step); };
+    step();
+    return () => { cancelAnimationFrame(raf); el.style.transform = ""; el.style.opacity = ""; };
+  }, [listening]);
+  return ring;
+}
+
 /** The head itself, `size` px square. `hearing`: the owner's words are flowing (the ring quickens). */
 export function CompanionFace({ mood, hearing = false, size }: { mood: Mood; hearing?: boolean; size: number }) {
   const mouth = useMouth(mood === "speaking");
+  const ring = useRing(mood === "listening");
   const lit = mood !== "idle";
   return (
     <svg viewBox="0 0 120 120" width={size} height={size} aria-hidden data-mood={mood} data-hearing={hearing || undefined} className="overflow-visible drop-shadow-[0_0_10px_var(--tone-info)]">
@@ -79,8 +97,10 @@ export function CompanionFace({ mood, hearing = false, size }: { mood: Mood; hea
         <radialGradient id="cmp-glow"><stop offset="0" stopColor={NEON} stopOpacity=".35" /><stop offset="1" stopColor={NEON} stopOpacity="0" /></radialGradient>
       </defs>
       <circle cx="60" cy="60" r="58" fill="url(#cmp-glow)" />
-      {/* Status ring: dashed, slowly turning; pulses while listening, quickens while thinking. */}
-      <circle className="cmp-ring" cx="60" cy="60" r="55" fill="none" stroke={NEON} strokeWidth={lit ? 2.4 : 1.4} strokeDasharray="10 6 2 6" opacity={lit ? 0.95 : 0.5} />
+      {/* Status ring: dashed, slowly turning; swells with the mic level while listening, quickens while thinking. */}
+      <g ref={ring} className="cmp-swell">
+        <circle className="cmp-ring" cx="60" cy="60" r="55" fill="none" stroke={NEON} strokeWidth={lit ? 2.4 : 1.4} strokeDasharray="10 6 2 6" opacity={lit ? 0.95 : 0.5} />
+      </g>
       <g className="cmp-breathe">
         {/* Neck and collar */}
         <path d="M46 92 L46 104 Q60 112 74 104 L74 92 Z" fill="var(--muted)" stroke="var(--border)" />
