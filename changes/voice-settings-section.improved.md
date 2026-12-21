@@ -1,0 +1,1 @@
+Voice has its own Settings page: speech providers and Manager voice moved there from Notifications, and spoken updates and replies now play only in your browser or on this computer, never as Telegram voice notes (Telegram gets text). [Open Voice settings](#/settings/voice)

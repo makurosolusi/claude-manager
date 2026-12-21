@@ -8,7 +8,7 @@ import {
   type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView,
 } from "@/lib/speech.client.ts";
 
-// Settings › Notifications › Speech providers: per provider its status, what it does (Listens / Speaks) in which place, and its
+// Settings › Voice › Speech providers: per provider its status, what it does (Listens / Speaks) in which place, and its
 // key. The key field is uncontrolled and emptied after a save, so a key never sits in the DOM; a saved key is never shown.
 
 const TAP = "max-sm:min-h-11";
@@ -99,7 +99,7 @@ export function SpeechProviderRows({ view, disabled, note, onOrder, onChanged }:
   );
 }
 
-/** The "Speech providers" group of Settings › Notifications; read-only when the dashboard cannot write. */
+/** The "Speech providers" group of Settings › Voice; read-only when the dashboard cannot write. */
 export function SpeechProviders({ write }: { write: boolean }) {
   const [tick, setTick] = useState(0);
   const { data, error } = useSpeech(tick);

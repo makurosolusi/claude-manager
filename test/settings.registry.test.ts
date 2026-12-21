@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTINGS } from "../src/control/config.settings.ts";
-import { ENTRIES, entryShown, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
+import { ENTRIES, entryShown, focusSection, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
 
 describe("settings registry", () => {
   test("every server setting has a home exactly once, and every home names a real setting", () => {
@@ -23,8 +23,13 @@ describe("settings registry", () => {
     for (const s of SECTIONS) expect(ENTRIES.some((e) => e.section === s.id)).toBe(true);
   });
 
+  test("an old Notifications link to a voice or speech spot lands on Voice, ⌘K row or not", () => {
+    for (const id of ["voice", "voice-server", "voice-test", "voice-key", "voice-browser", "voice-enabled", "voice-telegram", "speech-providers", "speech-groq", "speech-server"]) expect({ id, at: focusSection(id) }).toEqual({ id, at: "voice" });
+    expect([focusSection("sounds"), focusSection("telegram"), focusSection("nope"), focusSection(null)]).toEqual(["notifications", "notifications", undefined, undefined]);
+  });
+
   test("section ids are the contract", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "managers", "protection", "budget", "claude-code", "market", "feedback", "system"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "voice", "managers", "protection", "budget", "claude-code", "market", "feedback", "system"]);
     expect(isSettingsSection("budget")).toBe(true);
     expect(isSettingsSection("nope")).toBe(false);
     expect(isSettingsSection(null)).toBe(false);
@@ -33,6 +38,9 @@ describe("settings registry", () => {
   test("cleanup layout: rows live in the planned sections and rare ones sit in the Advanced fold", () => {
     const at = (id: string) => ENTRIES.find((e) => e.id === id)!;
     expect(["telegram", "sounds", "notifyCommand", "nodes.escalateAfterMin"].map((i) => at(i).section)).toEqual(Array(4).fill("notifications"));
+    expect(["speech-providers", "voice"].map((i) => at(i).section)).toEqual(["voice", "voice"]);
+    expect(at("voice").covers).not.toContain("voice.telegram");
+    expect(JSON.stringify(at("voice"))).not.toContain("Telegram");
     expect(["dashboardHost", "dashboardPort", "allowedHosts", "allowedOrigins", "terminalInput", "service"].map((i) => at(i).section)).toEqual(Array(6).fill("system"));
     expect(at("autoUpdate")).toMatchObject({ section: "system", configKey: "autoUpdate" });
     expect(at("autoUpdate").advanced).toBeUndefined();

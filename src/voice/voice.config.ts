@@ -2,9 +2,10 @@ import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
 
-// Manager voice settings (config.json `voice`): a spoken summary of owner notices, on this Mac or as a Telegram voice note.
+// Manager voice settings (config.json `voice`): a spoken summary of owner notices, in a dashboard tab or on this Mac, never on Telegram.
+// A `voice.telegram` or `where: "telegram"` saved by an older version is ignored (that `where` reads as auto).
 
-export const VOICE_WHERE = ["auto", "computer", "browser", "telegram"] as const;
+export const VOICE_WHERE = ["auto", "computer", "browser"] as const;
 export type VoiceWhere = (typeof VOICE_WHERE)[number];
 
 export interface VoiceSettings {
@@ -14,10 +15,8 @@ export interface VoiceSettings {
   awayMin: number;
   /** Spoken updates per hour at most. */
   maxPerHour: number;
-  /** Also speak while the owner is at this Mac or the dashboard (never as a Telegram voice note then). */
+  /** Also speak while the owner is at this Mac or the dashboard. */
   whenPresent: boolean;
-  /** Send voice notes on Telegram when no tab or this Mac can play; off unless the owner turns it on. */
-  telegram: boolean;
   baseUrl: string;
   model: string;
   voice: string;
@@ -43,7 +42,6 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   awayMin: 5,
   maxPerHour: 6,
   whenPresent: false,
-  telegram: false,
   baseUrl: "https://nguomong.malikkurosaki.com/v1",
   model: "auto",
   voice: "F1",
@@ -80,7 +78,6 @@ export function voiceSettings(c: Config): VoiceSettings {
     awayMin: inRange(raw.awayMin, VOICE_RANGES.awayMin) ? raw.awayMin : D.awayMin,
     maxPerHour: inRange(raw.maxPerHour, VOICE_RANGES.maxPerHour) ? raw.maxPerHour : D.maxPerHour,
     whenPresent: typeof raw.whenPresent === "boolean" ? raw.whenPresent : D.whenPresent,
-    telegram: typeof raw.telegram === "boolean" ? raw.telegram : D.telegram,
     baseUrl: !base ? D.baseUrl : unusable ? "" : base, // an unusable address is not shown or kept: it may carry a login
     model: text(raw.model, D.model),
     voice: text(raw.voice, D.voice),
@@ -93,12 +90,11 @@ const OWNER = "the dashboard's Manager voice settings";
 
 /** Settings table rows for `config list|get|set`. The URL, model and on/off are owner-only: the URL receives the token. */
 export const VOICE_SETTINGS: readonly Setting[] = [
-  { key: "voice.enabled", type: "bool", default: VOICE_DEFAULTS.enabled, summary: "Speak short updates for your notices (needs the speech server key, added in Settings › Notifications › Manager voice)", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).enabled },
-  { key: "voice.where", type: "text", values: VOICE_WHERE, default: VOICE_DEFAULTS.where, summary: "Where updates are spoken when you are away: auto, computer (this Mac), browser (a dashboard tab with sound on) or telegram (voice note)", applies: "now", get: (c) => voiceSettings(c).where },
+  { key: "voice.enabled", type: "bool", default: VOICE_DEFAULTS.enabled, summary: "Speak short updates for your notices (needs the speech server key, added in Settings › Voice › Manager voice)", applies: "now", ownerOnly: OWNER, get: (c) => voiceSettings(c).enabled },
+  { key: "voice.where", type: "text", values: VOICE_WHERE, default: VOICE_DEFAULTS.where, summary: "Where updates are spoken when you are away: auto, computer (this Mac) or browser (a dashboard tab with sound on)", applies: "now", get: (c) => voiceSettings(c).where },
   { key: "voice.awayMin", type: "int", range: VOICE_RANGES.awayMin, default: VOICE_DEFAULTS.awayMin, summary: "Minutes without input before you count as away", applies: "now", get: (c) => voiceSettings(c).awayMin },
   { key: "voice.maxPerHour", type: "int", range: VOICE_RANGES.maxPerHour, default: VOICE_DEFAULTS.maxPerHour, summary: "Most spoken updates per hour", applies: "now", get: (c) => voiceSettings(c).maxPerHour },
-  { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac, never as a Telegram voice note)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
-  { key: "voice.telegram", type: "bool", default: VOICE_DEFAULTS.telegram, summary: "Send voice notes on Telegram when you are away and no browser tab or this computer can play it (off unless you turn it on)", applies: "now", get: (c) => voiceSettings(c).telegram },
+  { key: "voice.whenPresent", type: "bool", default: VOICE_DEFAULTS.whenPresent, summary: "Speak updates even when you are using this computer or the dashboard (in a dashboard tab or on this Mac)", applies: "now", get: (c) => voiceSettings(c).whenPresent },
   { key: "voice.baseUrl", type: "text", default: VOICE_DEFAULTS.baseUrl, summary: "Speech server (OpenAI-style /audio/speech; the token is sent there)", applies: "now", ownerOnly: OWNER, check: async (v) => {
     const why = addressRefusal(normalizeBase(v));
     if (why) throw new Error(`The speech server address can't be used: ${why}`);

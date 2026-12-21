@@ -1,13 +1,9 @@
 import type { OutItem } from "./telegram.types.ts";
 
-/** What the manager voice uses of the Telegram host. */
+/** What the manager voice uses of the Telegram host: only whether the owner is there (it sends no audio to Telegram). */
 export interface VoiceHost {
-  /** Sends an mp3 voice note (masked caption) to the owner; rejects when not paired. */
-  sendVoice(audio: Blob, caption: string): Promise<number>;
   /** When the owner last wrote to the bot (epoch ms); null if not since this host started. */
   ownerActiveAt(): number | null;
-  /** A voice note can go out now: the loops run and an owner is paired. */
-  voiceSendable(): boolean;
 }
 
 /** A voice item tap: hands each outgoing item (text masked) to the voice engine; its failure never stops the push. */

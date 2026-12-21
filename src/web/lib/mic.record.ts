@@ -50,7 +50,7 @@ export function micError(err: unknown): string {
 
 /** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Speech providers. */
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › Speech providers/.test(msg));
-export const SPEECH_SETTINGS_HREF = "#/settings/notifications?focus=speech-groq";
+export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-groq";
 
 export type MicResult = { text: string; notice: string | null } | { error: string; notice: string | null; code?: string };
 

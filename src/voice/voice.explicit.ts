@@ -21,9 +21,10 @@ export const REPLY_MAX_CHARS = 450;
 export const SAMPLES_GAP_MS = 30_000;
 export const SAMPLES_MAX = 10;
 const HOUR_MS = 3_600_000;
-export const NO_KEY_WHY = "add the speech key in Settings › Notifications › Manager voice";
+export const NO_KEY_WHY = "add the speech key in Settings › Voice › Manager voice";
 const NOWHERE_WHY = "no open dashboard tab or this computer can play sound right now";
-const NO_TELEGRAM_WHY = "Telegram is not ready to send a voice note";
+/** Speech never goes to Telegram: a conversation there stays text. */
+export const NO_TELEGRAM_WHY = "spoken replies play only in a dashboard tab or on this computer; Telegram gets text";
 const CAP_WHY = "the hourly limit for spoken replies is reached";
 
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
@@ -40,7 +41,7 @@ export function genderOfMatch(match: string | undefined): VoiceInfo["gender"] {
 }
 
 /** Where a test can be sent: a named place, or `here` = make a clip and hand its id back for the asking tab to play. */
-export type VoiceTestWhere = "computer" | "browser" | "telegram" | "here";
+export type VoiceTestWhere = "computer" | "browser" | "here";
 export interface VoiceTestResult { ok: boolean; ms: number; error?: string; kind?: string; id?: string }
 type Where = Exclude<VoiceRoute, "text">;
 export interface DeliverOptions {
@@ -48,8 +49,6 @@ export interface DeliverOptions {
   onClip?: (id: string) => void;
   /** false keeps the delivery out of the notices' hourly cap (`maxPerHour`). Default true. */
   count?: boolean;
-  /** Telegram caption (default: the spoken text). */
-  caption?: string;
   /** The manager the clip answers; sent with the browser clip so its conversation tab can claim it. */
   managerId?: string;
 }
@@ -68,7 +67,6 @@ export interface ExplicitCore {
   tabReady: () => boolean;
   canPlay: () => boolean;
   probe: () => Promise<Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">>;
-  sendable: () => boolean;
   quiet: () => boolean;
   /** Notices spoken in the last hour (the `maxPerHour` setting). */
   perHour: () => number;
@@ -111,7 +109,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
 
   /** The place a request in `scope` plays at, or why there is none. */
   async function placeOf(scope: VoiceScope): Promise<{ where: Where } | { why: string }> {
-    if (scope === "telegram") return c.sendable() ? { where: "telegram" } : { why: NO_TELEGRAM_WHY };
+    if (scope === "telegram") return { why: NO_TELEGRAM_WHY };
     if (c.tabReady()) return { where: "browser" };
     return c.canPlay() && (await c.probe()).locked !== true ? { where: "computer" } : { why: NOWHERE_WHY };
   }
@@ -160,9 +158,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     await c.serial(async () => {
       for (const v of list) {
         const cfg = await c.ttsCfg(r.s, r.token, lang, v.id);
-        // On Telegram the caption names the voice: "2 - F2, female".
-        const caption = `${v.n} - ${v.id}${v.gender ? `, ${v.gender}` : ""}`;
-        if (!(await c.guarded(r.where, cfg, sampleSpeech(v.n, v.gender, lang), { count: false, caption }))) break;
+        if (!(await c.guarded(r.where, cfg, sampleSpeech(v.n, v.gender, lang), { count: false }))) break;
         played.push(v);
       }
     });
@@ -177,16 +173,15 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if (t0 - lastTest < c.testGapMs) return { ok: false, ms: 0, error: "A test just ran. Wait a few seconds." };
     /** A refused test is recorded as the last problem, so Settings shows it. */
     const refuse = (error: string) => (c.refuse(error), { ok: false, ms: 0, error });
-    const named = a.where === "computer" || a.where === "browser" || a.where === "telegram" || a.where === "here";
+    const named = a.where === "computer" || a.where === "browser" || a.where === "here";
     if (s.addressProblem) return refuse(ADDRESS_PROBLEM_TEXT);
     if (c.perHour() >= s.maxPerHour) return refuse("The hourly voice limit is reached");
     if (c.quiet() && !named) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;
     const token = await c.token();
     const want = named ? (a.where as VoiceTestWhere) : s.where;
-    const where = want === "auto" ? (c.tabReady() ? "browser" : c.canPlay() || !s.telegram ? "computer" : "telegram") : want;
+    const where = want === "auto" ? (c.tabReady() ? "browser" : "computer") : want;
     if (token === null) return refuse("No speech key is stored yet");
-    if (where === "telegram" && !c.sendable()) return refuse("Telegram is not ready to send a voice note");
     if (where === "computer" && !c.canPlay()) return refuse("This computer cannot play sound right now");
     if (where === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = c.langOf(s);

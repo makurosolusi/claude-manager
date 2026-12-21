@@ -18,11 +18,14 @@ test("every setting on this dashboard is found by its own label, linked to its s
   expect(ids("Paired devices")).not.toContain("set:devices"); // phone pairing is on hold
 });
 
-test("the voice entry reads Settings › Notifications and its spots are rows of their own", () => {
-  expect(settingItems("Manager voice")[0]).toMatchObject({ label: "Manager voice", hint: "Settings › Notifications", href: "#/settings/notifications?focus=voice" });
+test("the voice entry reads Settings › Voice and its spots are rows of their own", () => {
+  expect(settingItems("Manager voice")[0]).toMatchObject({ label: "Manager voice", hint: "Settings › Voice", href: "#/settings/voice?focus=voice" });
   const server = settingItems("speech server address").find((i) => i.id === "set:voice:voice-server");
-  expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Notifications › Manager voice", href: "#/settings/notifications?focus=voice-server" });
-  for (const q of ["Test voice", "Send voice notes on Telegram", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
+  expect(server).toMatchObject({ label: "Speech server address / model / language", hint: "Settings › Voice › Manager voice", href: "#/settings/voice?focus=voice-server" });
+  for (const q of ["Test voice", "Also speak while I'm at the screen"]) expect(settingItems(q)[0]?.label).toBe(q);
+  expect(settingItems("Speech providers")[0]).toMatchObject({ label: "Speech providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
+  expect(settingItems("groq key")[0]?.href).toBe("#/settings/voice?focus=speech-groq");
+  expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
 
 test("typos find their targets: spech, speach, telgram", () => {
@@ -75,14 +78,14 @@ test("editDistance and wordHit: one edit for 4 to 6 letters, two for longer, non
 
 test("every voice spot in the registry has a data-spot on the voice card, and focusSection finds it", () => {
   const html = renderToStaticMarkup(createElement(VoiceRows, {
-    view: { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, telegram: false, baseUrl: "https://tts.example/v1", model: "m", voice: "F1", lang: null }, status: null } as never,
+    view: { settings: { enabled: true, where: "auto", awayMin: 5, maxPerHour: 6, whenPresent: false, baseUrl: "https://tts.example/v1", model: "m", voice: "F1", lang: null }, status: null } as never,
     now: 0, disabled: false, browser: { on: false, blocked: false, set: () => {} }, onSet: () => {}, onTest: () => {},
   }));
   const spots = ENTRIES.find((e) => e.id === "voice")?.spots ?? [];
-  expect(spots.map((s) => s.id)).toEqual(["voice-server", "voice-test", "voice-telegram", "voice-present"]);
+  expect(spots.map((s) => s.id)).toEqual(["voice-server", "voice-test", "voice-present"]);
   for (const s of spots) {
     expect(html).toContain(`data-spot="${s.id}"`);
-    expect(focusSection(s.id)).toBe("notifications");
+    expect(focusSection(s.id)).toBe("voice");
   }
   expect(html).not.toContain('data-spot="voice-key"'); // the one voice-key spot is the Speech providers server row
   expect(settingItems("Speech server key").filter((i) => i.label === "Speech server key")).toHaveLength(1);

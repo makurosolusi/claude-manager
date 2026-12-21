@@ -15,7 +15,8 @@ import type { OutItem, TgApi } from "../src/telegram/telegram.types.ts";
 import { startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
-// The voice hooks of the Telegram host (T-696 step B), against the fake Bot API; sendVoice is recorded because the fake lacks it.
+// The voice hooks of the Telegram host (T-696 step B), against the fake Bot API. The host only taps items and reports
+// when the owner wrote; it sends no voice notes.
 
 const OWNER: PairedOwner = { userId: 42, chatId: 42, name: "Owner", username: null, pairedAt: 1 }; // test-only
 const SECRET = "hunter2-very-secret"; // test-only
@@ -26,7 +27,6 @@ useTempHome();
 let fake: FakeTelegram;
 let host: TelegramHost;
 let tapped: OutItem[];
-let voiceCalls: { method: string; form: FormData }[];
 
 function start(o: { paired?: boolean; voice?: (i: OutItem) => void } = {}) {
   const paired = o.paired ?? true;
@@ -43,10 +43,7 @@ function start(o: { paired?: boolean; voice?: (i: OutItem) => void } = {}) {
       poller: createPoller({ store, ...w.poller }, { log: w.log }),
     };
   };
-  const apiFor = (t: string): TgApi => {
-    const real = createTgApi(t, fake.url);
-    return { call: async <T>(m: string, p: Record<string, unknown> | FormData, ms?: number, s?: AbortSignal) => (m === "sendVoice" ? (voiceCalls.push({ method: m, form: p as FormData }), { message_id: 77 } as T) : real.call<T>(m, p, ms, s)) };
-  };
+  const apiFor = (t: string): TgApi => createTgApi(t, fake.url);
   host = startTelegram({
     reg: { list: () => [MAIN], send: async () => undefined }, handlers: () => ({}), watching: () => false, log: () => undefined, osNotify: () => undefined,
     settings: () => TELEGRAM_DEFAULTS, services, apiFor, secrets: async () => [SECRET], dashboardKey: "k", now: () => NOW, voice: o.voice ?? ((i) => void tapped.push(i)),
@@ -56,7 +53,6 @@ function start(o: { paired?: boolean; voice?: (i: OutItem) => void } = {}) {
 beforeEach(() => {
   fake = startFakeTelegram({ msPerSecond: 20 });
   tapped = [];
-  voiceCalls = [];
 });
 afterEach(async () => {
   await host.dispose();
@@ -87,21 +83,10 @@ describe("the voice hooks of the Telegram host", () => {
     await until(() => fake.callsTo("sendMessage").some((c) => c.params.text === "hello"), "the message still sent");
   });
 
-  test("sendVoice goes to the owner with a masked caption; voiceSendable is true once the loops run", async () => {
+  test("the host offers no way to send a voice note", () => {
     start();
-    expect(host.voiceSendable()).toBe(false);
-    await host.ready;
-    expect(host.voiceSendable()).toBe(true);
-    expect(await host.sendVoice(new Blob([new Uint8Array([1])], { type: "audio/mpeg" }), `hi ${SECRET}`)).toBe(77);
-    const form = voiceCalls[0]!.form;
-    expect([form.get("chat_id"), form.get("caption"), (form.get("voice") as File).name]).toEqual([String(OWNER.chatId), "hi ***", "voice.mp3"]);
-  });
-
-  test("unpaired: not sendable and sendVoice rejects", async () => {
-    start({ paired: false });
-    await host.ready;
-    expect(host.voiceSendable()).toBe(false);
-    await expect(host.sendVoice(new Blob([]), "x")).rejects.toThrow(/no paired owner/);
+    expect(host).not.toHaveProperty("sendVoice");
+    expect(host).not.toHaveProperty("voiceSendable");
   });
 
   test("ownerActiveAt is null until the owner writes, then the time of the message", async () => {
@@ -128,7 +113,7 @@ describe("the host wiring of the voice (T-696 step C)", () => {
         startVoiceFor({
           list: () => [MAIN], sleeping: () => false, claudeBin: "claude", notice: () => undefined, withdraw: () => undefined, toBrowser: () => undefined, log: () => undefined,
           start: (d) => ((deps = d), {} as VoiceHost),
-          telegram: () => ({ sendable: () => host.voiceSendable(), sendVoice: (a, c) => host.sendVoice(a, c), ownerActiveAt: () => host.ownerActiveAt() }),
+          telegram: () => host,
         });
         return deps!;
       },
@@ -144,13 +129,14 @@ describe("the host wiring of the voice (T-696 step C)", () => {
     expect(w.offered.map((i) => i.text)).toEqual(["late"]);
   });
 
-  test("the engine's Telegram side sends a voice note through the real host", async () => {
+  test("the engine reads only the owner's presence from the real host", async () => {
     const w = wire();
     await host.ready;
     const d = w.bind();
-    expect(d.telegram.sendable()).toBe(true);
+    expect(Object.keys(d.telegram)).toEqual(["ownerActiveAt"]);
     expect(d.telegram.ownerActiveAt()).toBeNull();
-    await d.telegram.sendVoice(new Blob([new Uint8Array([1])], { type: "audio/mpeg" }), "spoken");
-    expect(voiceCalls[0]!.form.get("caption")).toBe("spoken");
+    fake.pushText({ id: OWNER.userId, first_name: "Owner" }, "hello");
+    await until(() => d.telegram.ownerActiveAt() !== null, "the owner's message");
+    expect(d.telegram.ownerActiveAt()).toBe(NOW);
   });
 });

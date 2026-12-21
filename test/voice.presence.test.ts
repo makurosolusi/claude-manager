@@ -4,24 +4,18 @@ import { parseHidIdle, parseLocked, parseMediaAwake, probePresence, route, type 
 const NOW = 10_000_000;
 const MIN = 60_000;
 const away: PresenceFacts = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false, webSeenAt: null, telegramAt: null, browserAt: null };
-const env: RouteEnv = { now: NOW, quiet: false, telegram: true, canPlay: true };
-const S = { where: "auto", awayMin: 5, whenPresent: false, telegram: true } as const;
+const env: RouteEnv = { now: NOW, quiet: false, canPlay: true };
+const S = { where: "auto", awayMin: 5, whenPresent: false } as const;
 const P = { ...S, whenPresent: true } as const;
 
 describe("route", () => {
   test("an idle, unlocked Mac with a player plays here", () => {
     expect(route(away, S, env)).toBe("computer");
   });
-  test("a locked Mac goes to Telegram; without Telegram it stays text", () => {
-    expect(route({ ...away, locked: true }, S, env)).toBe("telegram");
-    expect(route({ ...away, locked: true }, S, { ...env, telegram: false })).toBe("text");
-  });
-  test("with voice.telegram off, auto goes tab, Mac, then text and never Telegram", () => {
-    const off = { ...S, telegram: false };
-    expect(route({ ...away, browserAt: NOW - MIN, locked: true }, off, env)).toBe("browser");
-    expect(route(away, off, env)).toBe("computer");
-    expect(route({ ...away, locked: true }, off, env)).toBe("text");
-    expect(route(away, { ...off, where: "telegram" }, env)).toBe("text");
+  test("auto goes tab, Mac, then text; never Telegram", () => {
+    expect(route({ ...away, browserAt: NOW - MIN, locked: true }, S, env)).toBe("browser");
+    expect(route(away, S, env)).toBe("computer");
+    expect(route({ ...away, locked: true }, S, env)).toBe("text");
   });
   test("quiet hours or sleep mean text", () => {
     expect(route(away, S, { ...env, quiet: true })).toBe("text");
@@ -33,7 +27,7 @@ describe("route", () => {
     expect(route({ ...away, telegramAt: NOW - MIN }, S, env)).toBe("text");
     expect(route({ ...away, telegramAt: NOW - 3 * MIN }, S, env)).toBe("computer");
   });
-  test("whenPresent speaks at the screen: a ready tab first, else this Mac, else text, never Telegram", () => {
+  test("whenPresent speaks at the screen: a ready tab first, else this Mac, else text", () => {
     const here = { ...away, hidIdleMs: MIN, webSeenAt: NOW - MIN };
     expect(route(here, S, env)).toBe("text");
     expect(route({ ...here, browserAt: NOW - MIN }, P, env)).toBe("browser");
@@ -41,13 +35,12 @@ describe("route", () => {
     expect(route({ ...here, mediaAwake: true }, P, env)).toBe("computer");
     expect(route(here, P, { ...env, canPlay: false })).toBe("text");
     expect(route({ ...here, locked: true }, P, env)).toBe("text");
-    expect(route(here, { ...P, where: "telegram" }, env)).toBe("text");
   });
-  test("whenPresent still obeys quiet hours and a recent Telegram message, and away still reaches Telegram", () => {
+  test("whenPresent still obeys quiet hours and a recent Telegram message", () => {
     const here = { ...away, hidIdleMs: MIN, browserAt: NOW - MIN };
     expect(route(here, P, { ...env, quiet: true })).toBe("text");
     expect(route({ ...here, telegramAt: NOW - MIN }, P, env)).toBe("text");
-    expect(route({ ...away, locked: true }, P, env)).toBe("telegram");
+    expect(route({ ...away, locked: true }, P, env)).toBe("text");
   });
   test("awayMin moves the threshold", () => {
     expect(route({ ...away, hidIdleMs: 4 * MIN }, { ...S, awayMin: 2 }, env)).toBe("computer");
@@ -56,11 +49,10 @@ describe("route", () => {
     expect(route({ ...away, mediaAwake: true }, S, env)).toBe("text");
   });
   test("where limits the choice", () => {
-    expect(route(away, { ...S, where: "telegram" }, env)).toBe("telegram");
     expect(route(away, { ...S, where: "computer" }, env)).toBe("computer");
     expect(route({ ...away, locked: true }, { ...S, where: "computer" }, env)).toBe("text");
   });
-  test("a tab that reported in within two minutes plays the update, ahead of this Mac and Telegram", () => {
+  test("a tab that reported in within two minutes plays the update, ahead of this Mac", () => {
     expect(route({ ...away, browserAt: NOW - MIN }, S, env)).toBe("browser");
     expect(route({ ...away, browserAt: NOW - MIN, locked: true }, S, env)).toBe("browser");
     expect(route({ ...away, browserAt: NOW - 3 * MIN }, S, env)).toBe("computer");
@@ -72,16 +64,15 @@ describe("route", () => {
     expect(route(tab, S, { ...env, quiet: true })).toBe("text");
     expect(route({ ...tab, mediaAwake: true }, S, env)).toBe("text");
   });
-  test("where=browser plays only in a ready tab, else text; computer and telegram ignore tabs", () => {
+  test("where=browser plays only in a ready tab, else text; computer ignores tabs", () => {
     expect(route({ ...away, browserAt: NOW - MIN }, { ...S, where: "browser" }, env)).toBe("browser");
     expect(route(away, { ...S, where: "browser" }, env)).toBe("text");
     expect(route({ ...away, browserAt: NOW - MIN }, { ...S, where: "computer" }, env)).toBe("computer");
-    expect(route({ ...away, browserAt: NOW - MIN }, { ...S, where: "telegram" }, env)).toBe("telegram");
   });
   test("no player, or an unknown idle time, never plays here", () => {
-    expect(route(away, S, { ...env, canPlay: false })).toBe("telegram");
-    expect(route({ ...away, hidIdleMs: null }, S, env)).toBe("telegram");
-    expect(route({ ...away, locked: null }, S, env)).toBe("telegram");
+    expect(route(away, S, { ...env, canPlay: false })).toBe("text");
+    expect(route({ ...away, hidIdleMs: null }, S, env)).toBe("text");
+    expect(route({ ...away, locked: null }, S, env)).toBe("text");
   });
 });
 

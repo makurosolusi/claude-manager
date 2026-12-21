@@ -52,6 +52,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
   "/settings": { page: "settings", what: "Settings, General: theme, privacy, prompt storage, empty sessions, version and updates", command: "config list" },
   "/settings/notifications": { page: "settings-notifications", what: "Settings, Notifications: Telegram, sounds, quiet hours, notification command", command: "config list" },
+  "/settings/voice": { page: "settings-voice", what: "Settings, Voice: speech providers and their keys, manager voice, spoken replies", command: "config list" },
   "/settings/managers": { page: "settings-managers", what: "Settings, Managers: autopilot, limits, timeouts, crash resume, brain", command: "config list" },
   "/settings/protection": { page: "protection", what: "Settings, Protection: permission presets (Auto, Manual, Plan, ...), protection on or off, cells set by hand, sleep mode", command: "protect", params: ["view=advanced", "sleep=report"] },
   "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },

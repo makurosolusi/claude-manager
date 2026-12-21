@@ -118,10 +118,11 @@ describe("PUT /api/voice/settings", () => {
 describe("POST /api/voice/test and /seen", () => {
   test("test passes where to the host with a long timeout", async () => {
     reply = () => ({ ok: true, ms: 900 });
-    const r = await send("POST", "/api/voice/test", { where: "telegram" });
+    const r = await send("POST", "/api/voice/test", { where: "computer" });
     expect(r.body).toEqual({ ok: true, ms: 900 });
-    expect(calls).toEqual([{ verb: "voice.test", args: { where: "telegram" }, opts: { timeoutMs: 40_000 } }]);
+    expect(calls).toEqual([{ verb: "voice.test", args: { where: "computer" }, opts: { timeoutMs: 40_000 } }]);
     expect((await send("POST", "/api/voice/test", { where: "auto" })).status).toBe(400);
+    expect((await send("POST", "/api/voice/test", { where: "telegram" })).status).toBe(400); // no voice notes on Telegram
   });
 
   test("test where=here and a preview pass through and answer the clip id; an agent may not preview", async () => {

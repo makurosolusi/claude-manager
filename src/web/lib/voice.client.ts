@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 
-// Client of /api/voice (src/server/voice.api.ts) and the plain words of Settings › Notifications › Manager voice.
+// Client of /api/voice (src/server/voice.api.ts) and the plain words of Settings › Voice › Manager voice.
 // The shapes are the host's `voice.status` / `voice.test` answers (docs/plans/manager-voice-t696.md); they are defined here, not imported, so the page works against an older host.
 
 export const VOICE_API = "/api/voice";
@@ -18,9 +18,9 @@ const KIND_WORDS: Record<string, string> = {
 };
 /** A speech failure in plain words: by its kind when known, else the engine's own text. */
 export const problemWords = (kind: string | null | undefined, text: string): string => (kind ? KIND_WORDS[kind] : undefined) ?? text;
-/** Where the voice would speak right now: nowhere (text only), this computer, or a Telegram voice note. */
-export type VoiceRoute = "text" | "computer" | "browser" | "telegram";
-export type VoiceWhere = "auto" | "computer" | "browser" | "telegram";
+/** Where the voice would speak right now: nowhere (text only), this computer, or a browser tab. Never on Telegram. */
+export type VoiceRoute = "text" | "computer" | "browser";
+export type VoiceWhere = "auto" | "computer" | "browser";
 /** What the page tells the host about this tab: visible, sound can play here, and whether the owner just clicked or typed (a heartbeat is false). */
 export interface SeenBody { visible: boolean; audio: boolean; input: boolean }
 
@@ -42,7 +42,7 @@ export interface VoiceStatus {
   models?: string[];
   model?: string;
 }
-export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; telegram: boolean; baseUrl: string; model: string; voice: string; lang: string | null; /** Plain words when the saved speech server address can't be used. */ addressProblem?: string | null }
+export interface VoiceSettings { enabled: boolean; where: VoiceWhere; awayMin: number; maxPerHour: number; whenPresent: boolean; baseUrl: string; model: string; voice: string; lang: string | null; /** Plain words when the saved speech server address can't be used. */ addressProblem?: string | null }
 export interface VoiceView { settings: VoiceSettings; status: VoiceStatus | null; /** A speech server key is in the secret vault (never the key itself). */ keySaved?: boolean; hostDown?: true; hostOld?: true }
 export type VoiceKey = keyof VoiceSettings;
 
@@ -90,12 +90,10 @@ export const putVoiceKey = (token: string) => sendJson<{ saved: boolean }>("PUT"
 export const removeVoiceKey = () => sendJson<{ removed: boolean }>("DELETE", `${VOICE_API}/key`, undefined, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
 
-const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you are here, so updates stay text)", computer: "on this computer", browser: "in your browser", telegram: "as a Telegram voice note" };
+const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you are here, so updates stay text)", computer: "on this computer", browser: "in your browser" };
 /** With "also speak while I'm at the screen" on, text only means no open tab can play sound and this Mac has no player. */
 const PRESENT_TEXT_WORDS = "nowhere right now (no dashboard tab with sound on and no player on this computer, so updates stay text)";
-/** Added to the "nowhere" line while Telegram voice notes are off, so the owner sees why Telegram is not used. */
-const NO_TELEGRAM_NOTE = " (Telegram voice notes are off)";
-export const WHERE_LABELS: Record<VoiceWhere, string> = { auto: "Auto", computer: "This computer", browser: "This browser", telegram: "Telegram" };
+export const WHERE_LABELS: Record<VoiceWhere, string> = { auto: "Auto", computer: "This computer", browser: "This browser" };
 
 /** `voice.model` value for "pick it for me". */
 export const AUTO_MODEL = "auto";
@@ -133,12 +131,12 @@ export function agoText(at: number | string | null | undefined, now: number): st
 }
 
 /** The status lines in plain words: on or off, where it speaks now, last spoken, last problem. */
-export function statusLines(s: VoiceStatus, now: number, whenPresent = false, telegram = false): { label: string; value: string; bad?: boolean }[] {
+export function statusLines(s: VoiceStatus, now: number, whenPresent = false): { label: string; value: string; bad?: boolean }[] {
   const on = s.enabled && s.token;
-  const words = whenPresent ? { ...ROUTE_WORDS, text: PRESENT_TEXT_WORDS, telegram: "as a Telegram voice note (only while you are away)" } : ROUTE_WORDS;
+  const words = whenPresent ? { ...ROUTE_WORDS, text: PRESENT_TEXT_WORDS } : ROUTE_WORDS;
   return [
     { label: "Status", value: !s.enabled ? "Off" : s.token ? "On" : "On, but it needs the speech server key" },
-    { label: "Speaks now", value: on ? (s.route === "text" && !telegram ? `${words.text}${NO_TELEGRAM_NOTE}` : words[s.route]) : "nowhere" },
+    { label: "Speaks now", value: on ? (words[s.route] ?? words.text) : "nowhere" },
     { label: "Last spoke", value: agoText(s.lastSpokenAt, now) },
     { label: "Last problem", value: s.lastError === null ? "none" : problemWords(s.lastErrorKind, s.lastError), bad: s.lastError !== null },
   ];

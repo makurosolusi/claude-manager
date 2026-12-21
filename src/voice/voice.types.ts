@@ -13,11 +13,10 @@ export interface VoiceItem {
   source?: string;
 }
 
-export type VoiceRoute = "text" | "computer" | "browser" | "telegram";
+export type VoiceRoute = "text" | "computer" | "browser";
 
+/** What the voice reads of Telegram: only whether the owner is there (spoken updates never go to Telegram). */
 export interface VoiceTelegram {
-  sendable(): boolean;
-  sendVoice(audio: Blob, caption: string): Promise<unknown>;
   /** Epoch ms of the owner's last Telegram message, or null. */
   ownerActiveAt(): number | null;
 }
@@ -52,13 +51,13 @@ export interface VoiceStatus {
 }
 export type VoiceLang = "id" | "en";
 
-/** A conversation voice replies can be on for: a manager's dashboard chat, or the Telegram chat. */
+/** Where the owner talks to a manager: its dashboard chat (voice replies can be on there), or the Telegram chat (always text). */
 export type VoiceScope = "web" | "telegram";
 /** `at`: when it was turned on or the owner last wrote in that conversation (the idle switch-off counts from it). */
 export interface ReplyMode { on: boolean; at: number; by: "owner" | "manager" }
 /** `ready`: a speech key is stored and the address is usable; `why` says what is missing otherwise. */
-export interface RepliesState { web: Record<string, ReplyMode>; telegram: ReplyMode | null; ready: boolean; why: string | null }
-export interface SpeakResult { spoken: boolean; where: "browser" | "computer" | "telegram" | null; why?: string }
+export interface RepliesState { web: Record<string, ReplyMode>; ready: boolean; why: string | null }
+export interface SpeakResult { spoken: boolean; where: "browser" | "computer" | null; why?: string }
 export interface VoiceInfo { id: string; gender: "female" | "male" | null; description?: string }
 export interface VoiceSample extends VoiceInfo { n: number }
 export interface SamplesResult { samples: VoiceSample[]; where: SpeakResult["where"]; why?: string }

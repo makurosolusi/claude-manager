@@ -21,7 +21,7 @@ import { historyVerbs, openHistory, type TelegramHistory } from "./telegram.hist
 import { AFK_NOTE, AFK_PHOTO_HINT, createInbound, type InboundDeps, type TelegramInbound } from "./telegram.inbound.ts";
 import { nodeLinkVerbs, type NodeLinkContext } from "./telegram.nodes.link.ts";
 import { createNotifier, type MessageNotice } from "./telegram.notify.ts";
-import { createOutbox, sendVoice } from "./telegram.outbox.ts";
+import { createOutbox } from "./telegram.outbox.ts";
 import { createPairing, type PairingNotify } from "./telegram.pairing.ts";
 import { createPhotos } from "./telegram.photo.ts";
 import { createProfile } from "./telegram.profile.ts";
@@ -109,7 +109,6 @@ export interface TelegramHostDeps {
   changeNoticeMs?: number; milestonePollMs?: number;
   voice?: (item: OutItem) => void; // every item pushed to the owner, text masked, for the manager voice (best effort)
   voiceWords?: InboundDeps["voiceWords"]; // the owner's own words, for voice replies (telegram.inbound.ts)
-  voiceNote?: InboundDeps["voiceNote"]; // his own voice note turns voice replies on for Telegram (telegram.inbound.ts)
   /** test-only: fake ssh and remotes for the remote link verbs. */
   nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
@@ -153,7 +152,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", sendVoice: off, ownerActiveAt: () => null, voiceSendable: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", ownerActiveAt: () => null, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -253,7 +252,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
-    listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }), voiceNote: d.voiceNote,
+    listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }),
   });
 
   async function stopLoops(): Promise<void> {
@@ -332,7 +331,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         d.log(`telegram: the notice of waiting message ${m.id} was not sent: ${msg(err)}`);
       }
     },
-    sendVoice: (audio, caption) => sendVoice({ api: () => api, chatId: () => owner()?.chatId ?? null, redact }, audio, caption), ownerActiveAt: () => ownerAt, voiceSendable: channel.sendable,
+    ownerActiveAt: () => ownerAt,
     ready,
     async dispose() {
       clearInterval(timer);

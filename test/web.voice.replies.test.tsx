@@ -22,7 +22,7 @@ describe("voice replies chip", () => {
   test("on without the speech key: a warning link to the key field", () => {
     const html = render({ ...on, ready: false, why: "add the speech key in Settings" });
     expect(html).toContain(`href="${VOICE_KEY_HREF}"`);
-    expect(VOICE_KEY_HREF).toBe("#/settings/notifications?focus=voice-key");
+    expect(VOICE_KEY_HREF).toBe("#/settings/voice?focus=voice-key");
     expect(html).toContain("text-tone-warning-fg");
     expect(html).not.toContain("<button");
   });
@@ -39,7 +39,7 @@ describe("voice replies chip", () => {
 
 describe("voice replies state", () => {
   test("viewOf reads this manager's switch and the key state from the host", () => {
-    const s: RepliesState = { web: { m1: { on: true, at: 1, by: "owner" }, m2: { on: false, at: 1, by: "owner" } }, telegram: null, ready: false, why: "no key" };
+    const s: RepliesState = { web: { m1: { on: true, at: 1, by: "owner" }, m2: { on: false, at: 1, by: "owner" } }, ready: false, why: "no key" };
     expect(viewOf(s, "m1")).toEqual({ on: true, ready: false, why: "no key", idle: false });
     expect(viewOf(s, "m2").on).toBe(false);
     expect(viewOf(s, "m3").on).toBe(false);
