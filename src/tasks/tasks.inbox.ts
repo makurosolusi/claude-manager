@@ -23,7 +23,9 @@ const FRAGMENT_RE = /^(it|this|that|them|those|these|also|and|but|then|so|do (it
 const COLS = `id, manager_id AS managerId, project, cwd, channel, msg_uuid AS msgUuid, text, at, state, task_id AS taskId,
   nudged_at AS nudgedAt, filed_at AS filedAt, filed_by AS filedBy`;
 
-const conflict = (msg: string) => new CliError(msg, 1, "conflict");
+const conflict = (msg: string, code?: string) => new CliError(msg, 1, "conflict", code);
+/** `CliError.code` of the 409 for a merge into a task that is no longer open, so a caller can tell it from a duplicate. */
+export const TARGET_CLOSED = "target-closed";
 
 /** A 409 that carries the open task the request seems to repeat. */
 export class DuplicateRequest extends CliError {
@@ -132,7 +134,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     const into = typeof a.into === "number" ? getTask(d.db, a.into) : null;
     if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
     if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
-    if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`);
+    if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
     d.db.transaction(() => {
       addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
       close("merged", into.id);

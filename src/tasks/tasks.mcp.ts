@@ -1,3 +1,4 @@
+import { TARGET_CLOSED } from "./tasks.inbox.ts";
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
@@ -27,6 +28,9 @@ const rowLine = (r: InboxItem, now: number): string =>
 function failure(err: unknown): ToolResult {
   if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was filed.`);
   const existing = TASK_REF.exec(err.message)?.[1];
+  if (err.status === 409 && err.code === TARGET_CLOSED && existing) {
+    return toolError(`T-${existing} is closed, so nothing can be merged into it. File it as a new task: action "task" with a title (add force: true if it looks like the closed one). Nothing was filed.`);
+  }
   if (err.status === 409 && existing) {
     return toolError(`Already on the board as T-${existing}: ${err.message}. Retry with action "merge" and into: ${existing} if it is the same request, or force: true if it is a different one. Nothing was filed.`);
   }

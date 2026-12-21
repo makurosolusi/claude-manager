@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HostCallError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
+import { TARGET_CLOSED } from "../src/tasks/tasks.inbox.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
 
 type Handler = (req: HostCall) => unknown;
@@ -37,6 +38,16 @@ describe("request_file", () => {
     expect(r.error).toBe(true);
     expect(r.text).toContain("Already on the board as T-12");
     expect(r.text).toContain('action "merge" and into: 12');
+  });
+
+  test("a 409 for a closed merge target says to file a new task, not to retry the merge", async () => {
+    const { run } = setup(() => { throw new HostCallError("T-793 is done; file a new task instead", 409, TARGET_CLOSED); });
+    const r = await run("request_file", { ids: [3], action: "merge", into: 793 });
+    expect(r.error).toBe(true);
+    expect(r.text).toContain("T-793 is closed, so nothing can be merged into it");
+    expect(r.text).toContain('action "task"');
+    expect(r.text).not.toContain("Already on the board");
+    expect(r.text).not.toContain('Retry with action "merge"');
   });
 
   test("other host errors and a down host are tool errors saying nothing was filed", async () => {
