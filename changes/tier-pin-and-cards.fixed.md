@@ -1,0 +1,1 @@
+A model you pick for a tier now stays, even when it is a version that used to be the default; only "Always the newest" makes the tier follow new models again. The tier cards in [Open Models](#/settings/models) also fit on narrow screens: the Edit button is never cut off.

@@ -20,16 +20,16 @@ export const DEFAULT_TIER_MODELS: Record<Tier, string> = {
   basic: "claude-haiku-5-5",
 };
 
-/** Every id the app ever shipped as a tier default: stored, it reads as auto, not as a pick (T-927 manager decision Q1).
- *  When DEFAULT_TIER_MODELS changes, add the old id here. */
+/** Every id the app ever shipped as a tier default: an older version saved it by itself, so stored without a pin it reads as
+ *  auto (T-927 Q1). The owner's own pick of the same id is listed in `tiersPinned` and stays. When DEFAULT_TIER_MODELS changes, add the old id here. */
 export const PAST_DEFAULT_TIER_MODELS: Record<Tier, readonly string[]> = {
   think: ["claude-opus-5-5"],
   work: ["claude-sonnet-5-5"],
   basic: ["claude-haiku-5-5"],
 };
 
-/** True when a stored tier value means "follow the newest": the `latest` sentinel or a past built-in default. */
-export const isAutoTierValue = (tier: Tier, model: string): boolean =>
-  model.trim() === LATEST_MODEL || PAST_DEFAULT_TIER_MODELS[tier].includes(model.trim());
+/** True when a stored tier value means "follow the newest": the `latest` sentinel, or a past built-in default the owner did not pin. */
+export const isAutoTierValue = (tier: Tier, model: string, pinned = false): boolean =>
+  model.trim() === LATEST_MODEL || (!pinned && PAST_DEFAULT_TIER_MODELS[tier].includes(model.trim()));
 
 export const isTier = (value: string): value is Tier => (TIERS as string[]).includes(value);
