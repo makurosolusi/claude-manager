@@ -293,6 +293,18 @@ test("a lost connection drops the question and a once; the owner's own browser i
   expect(askOf(id)).toBeNull();
 });
 
+test("a watcher that was stopped stays stopped: a late list neither connects again nor clears the question another dashboard shows", async () => {
+  const id = await live();
+  watch.stop();
+  const ask = { id: `${id}-p9`, origin: SITE, wants: ["camera" as const], at: 1, computer: "studio" };
+  updateSession(id, (s) => void (s.ask = ask));
+  chrome = [];
+  watch.sync(readSessions());
+  await Bun.sleep(20);
+  expect(askOf(id)).toEqual(ask);
+  expect(chrome).toEqual([]);
+});
+
 test("the launch flag loads the script under this install's own random name", () => {
   const [flag, file] = askScriptArgs();
   expect(flag).toBe("--init-script");

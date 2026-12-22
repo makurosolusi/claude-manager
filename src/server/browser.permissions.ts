@@ -62,6 +62,7 @@ const opening = (s: StoredSession) => s.lastAction === "open" && !!s.acting;
 export function createPermissionWatch(h: PermissionHooks) {
   const watches = new Map<string, Watch>();
   let lastAsk = 0;
+  let stopped = false;
   const live = (id: string, w: Watch) => watches.get(id) === w;
 
   /** Writes the first waiting question (or none) to the session; an agent's session also needs the owner then. */
@@ -236,6 +237,9 @@ export function createPermissionWatch(h: PermissionHooks) {
   return {
     /** The open sessions now: starts on new ones once they are open, ends with closed ones. */
     sync(sessions: readonly StoredSession[]) {
+      // The broker may still list once after its end (a socket that closes, a hand-back timer): starting again here would
+      // clear the question a running watcher shows, and nobody would end this one.
+      if (stopped) return;
       const ids = new Set(sessions.map((s) => s.id));
       for (const id of [...watches.keys()]) if (!ids.has(id)) stop(id);
       for (const s of sessions) {
@@ -286,7 +290,11 @@ export function createPermissionWatch(h: PermissionHooks) {
       }
       return unsure ? { id: unsure, sure: false } : null;
     },
-    stop: () => [...watches.keys()].forEach(stop),
+    /** Ends for good: a later `sync` does nothing. */
+    stop() {
+      stopped = true;
+      for (const id of [...watches.keys()]) stop(id);
+    },
   };
 }
 
