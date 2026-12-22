@@ -14,8 +14,8 @@ export const CHECK_PATH = `${SPEECH_API}/check`;
 /** The silent check on opening the page runs at most this often per tab. */
 export const AUTO_CHECK_GAP_MS = 10 * 60_000;
 export const AUTO_CHECK_KEY = "cm.voice.checkedAt";
-/** Where a fix for a missing listening key lands: the Groq card (free), its key field opens. */
-export const LISTEN_KEY_SPOT = "speech-groq";
+/** Where a fix for a missing listening key lands: the OpenAI card, its key field opens. */
+export const LISTEN_KEY_SPOT = "speech-openai";
 /** Where a fix for a missing speaking key lands: the OpenRouter card (listens and speaks). */
 export const SPEAK_KEY_SPOT = "speech-openrouter";
 export const TELEGRAM_HREF = "#/settings/notifications?focus=telegram";
@@ -27,8 +27,8 @@ const HERO: Readonly<Record<Exclude<HeroState, "covering">, string>> = {
   loading: "Checking voice…",
   ready: "Voice is ready. You can talk and your managers can talk back.",
   listen: "You can talk to your managers. Add a key that speaks so they can talk back.",
-  speak: "Your managers can talk to you. Add a free Groq key so you can talk to them.",
-  none: "Voice needs a key first. A free Groq key takes a minute: paste it below.",
+  speak: "Your managers can talk to you. Add an OpenAI or OpenRouter key so you can talk to them.",
+  none: "Voice needs a key first. One OpenRouter key listens and speaks: paste it below.",
 };
 const BAD_WORDS: Readonly<Partial<Record<ProviderView["status"], string>>> = { limit: "at its limit", down: "not answering", refused: "refusing its key" };
 
@@ -44,6 +44,7 @@ function covering(view: SpeechView, role: SpeechRole): { first: ProviderView; ot
 export function heroLine(view: SpeechView | undefined): { state: HeroState; text: string; tone: ToneKey } {
   if (!view) return { state: "loading", text: HERO.loading, tone: "info" };
   const { listenReady: l, speakReady: s } = view;
+  if (view.notice) return { state: !l && !s ? "none" : l ? "listen" : "speak", text: view.notice, tone: "warning" };
   if (!l && !s) return { state: "none", text: HERO.none, tone: "warning" };
   const c = covering(view, "listen") ?? covering(view, "speak");
   if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.name} is covering.`, tone: "warning" };
@@ -92,13 +93,13 @@ export interface AbilityContext {
 const READY = { tone: "success", text: "Ready" } as const;
 const NEEDS_LISTEN = { tone: "warning", text: "Needs a voice-to-text key" } as const;
 const NEEDS_SPEAK = { tone: "warning", text: "Needs a key that speaks" } as const;
-const ADD_FREE: AbilityFix = { label: "Add a free key", spot: LISTEN_KEY_SPOT };
+const ADD_LISTEN: AbilityFix = { label: "Add a key that listens", spot: LISTEN_KEY_SPOT };
 const ADD_SPEAK: AbilityFix = { label: "Add a key that speaks", spot: SPEAK_KEY_SPOT };
 const SET_UP_TELEGRAM: AbilityFix = { label: "Set up Telegram", href: TELEGRAM_HREF };
 
-/** The provider whose key field the hero holds while no key works: Groq, free. */
-export const HERO_KEY: SpeechProviderId = "groq";
-/** No key works yet: the hero holds the free Groq key field, the page's one call to action. */
+/** The provider whose key field the hero holds while no key works: OpenRouter, one key for listening and speaking. */
+export const HERO_KEY: SpeechProviderId = "openrouter";
+/** No key works yet: the hero holds that key field, the page's one call to action. */
 export const heroHoldsKey = (view: SpeechView): boolean => !view.listenReady && !view.speakReady;
 
 /** What voice can do, each with its state. A row's own fix is only a jump to another page (Telegram); the key fixes the
@@ -127,8 +128,8 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
 /** The line and the shared key fixes under "What voice can do", each fix once. No key works yet: only a line pointing at
  * the hero's key field. Everything ready: null. */
 export function keyFixes(view: SpeechView): { text: string; fixes: AbilityFix[] } | null {
-  if (heroHoldsKey(view)) return { text: "Paste the free Groq key above to start; each row says what it still needs.", fixes: [] };
-  if (!view.listenReady) return { text: "Hearing you needs a voice-to-text key; Groq's is free.", fixes: [ADD_FREE] };
+  if (heroHoldsKey(view)) return { text: "Paste the OpenRouter key above to start; each row says what it still needs.", fixes: [] };
+  if (!view.listenReady) return { text: "Hearing you needs a voice-to-text key, such as OpenAI or OpenRouter.", fixes: [ADD_LISTEN] };
   if (!view.speakReady) return { text: "Talking back needs a key that speaks, such as OpenRouter.", fixes: [ADD_SPEAK] };
   return null;
 }
@@ -165,7 +166,7 @@ const playHere = async (): Promise<VoiceTestResult> => {
 };
 export const CHECK_DEPS: CheckDeps = { check: checkSpeech, speak: playHere, reload: () => getSpeech() };
 
-const NO_KEYS = "No keys yet: paste a free Groq key above.";
+const NO_KEYS = "No keys yet: paste an OpenRouter key above.";
 /** Test everything: the key checks, then (speaking ready and the host running) a spoken test sentence, then the next step
  * (no key saved: add one; hearing works: try the mic).
  * `onLines` gets the list as it grows. Returns the lines and the view read after the test (null when not re-read). */

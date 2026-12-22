@@ -23,7 +23,7 @@ const noop = () => {};
 /** A failed try in the plan's words: silence reads friendlier, everything else is the server's own sentence. */
 export const tryError = (error: string, code?: string | null): string => (code === "silence" ? SILENCE : error);
 
-/** "Groq · Whisper Large v3 Turbo · 0.6 s · $0.0001" under a transcript. */
+/** "OpenRouter · Whisper Large v3 Turbo · 0.6 s · $0.0001" under a transcript. */
 export function heardLine(h: TryHeard, name: (id: SpeechProviderId) => string, models: readonly SpeechModel[]): string {
   const m = models.find((x) => x.provider === h.id && x.id === h.model);
   return [name(h.id), m?.name ?? h.model, fmtMs(h.ms), costWords(h.usd, { freeTier: !!m?.price?.freeTier })].filter(Boolean).join(" · ");

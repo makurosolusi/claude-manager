@@ -8,7 +8,7 @@ useTempHome();
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 21);
-const row = (daysAgo: number, o: Partial<UsageRow> = {}): UsageRow => ({ at: new Date(NOW - daysAgo * DAY).toISOString(), id: "groq", role: "listen", ok: true, seconds: 10, usd: 0.001, ...o });
+const row = (daysAgo: number, o: Partial<UsageRow> = {}): UsageRow => ({ at: new Date(NOW - daysAgo * DAY).toISOString(), id: "openai", role: "listen", ok: true, seconds: 10, usd: 0.001, ...o });
 
 describe("ledger", () => {
   test("appends rows to a 0600 file under appDir/speech and reads them since a time", async () => {
@@ -52,13 +52,13 @@ describe("summary", () => {
       row(0, { id: "openrouter", role: "speak", chars: 120, seconds: undefined, usd: null, fallback: true }),
     ]);
     expect(s.providers).toEqual([
-      { id: "groq", name: "Groq", listen: { n: 2, seconds: 15 }, speak: { n: 0, chars: 0 }, usd: 0.003, unpriced: 0, fallbacks: 0 },
+      { id: "openai", name: "OpenAI", listen: { n: 2, seconds: 15 }, speak: { n: 0, chars: 0 }, usd: 0.003, unpriced: 0, fallbacks: 0 },
       { id: "openrouter", name: "OpenRouter", listen: { n: 0, seconds: 0 }, speak: { n: 1, chars: 120 }, usd: 0, unpriced: 1, fallbacks: 1 },
     ]);
     expect(s.totalUsd).toBe(0.003);
   });
   test("lastRow picks the newest of a provider and role", () => {
     const rows = [row(2), row(1, { ok: false }), row(0, { role: "speak" })];
-    expect(lastRow(rows, "groq", "listen")).toBe(rows[1]!);
+    expect(lastRow(rows, "openai", "listen")).toBe(rows[1]!);
   });
 });

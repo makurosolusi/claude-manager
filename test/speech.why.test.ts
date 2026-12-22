@@ -22,11 +22,6 @@ describe("pickWhy", () => {
     expect(pickWhy([mai, dear], { id: "openrouter", model: "dear", voice: "x" }, "id", ["openrouter"])).toEqual(["speaks Indonesian"]);
   });
 
-  test("a provider with a free tier says so instead of a price rank", () => {
-    const free = model({ id: "orpheus", provider: "groq", voices: [v("troy", "Troy", "en")] });
-    expect(pickWhy([free, mai], { id: "groq", model: "orpheus", voice: "troy" }, "en", ["groq", "openrouter"])).toEqual(["speaks English", "free tier, no charge until its limit"]);
-  });
-
   test("the owner's own server", () => {
     const own = model({ id: "own", provider: "server", price: null, voices: [v("a", "A", null)] });
     expect(pickWhy([own], { id: "server", model: "own", voice: "a" }, "id", ["server"])).toEqual(["your own speech server"]);

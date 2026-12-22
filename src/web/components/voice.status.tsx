@@ -41,7 +41,7 @@ export function CheckList({ lines }: { lines: readonly CheckLine[] }) {
 }
 
 const FACT_ROLE: Readonly<Record<string, SpeechRole>> = { "Hears with": "listen", "Speaks with": "speak" };
-/** The hero facts, with the model of the last call after the provider's name ("Groq · whisper-large-v3-turbo · 0.4 s · …"). */
+/** The hero facts, with the model of the last call after the provider's name ("OpenRouter · whisper-large-v3-turbo · 0.4 s · …"). */
 export function factsWithModel(view: SpeechView, now: number): { label: string; value: string }[] {
   return factsOf(view, now).map((f) => {
     const role = FACT_ROLE[f.label];
@@ -70,7 +70,7 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
 }) {
   const hero = heroLine(view);
   const mic = useTryMic(view);
-  const groq = view?.providers.find((p) => p.id === HERO_KEY);
+  const first = view?.providers.find((p) => p.id === HERO_KEY);
   /** Test everything, Try the mic and the facts appear once a key is saved; before that the key field is the one action. */
   const keyed = !!view?.providers.some((p) => p.keySaved);
   const all = mic.line ? [...lines, mic.line] : lines;
@@ -109,12 +109,12 @@ export function VoiceStatus({ view, disabled, checking, lines, now, onTest, onCh
           {[0, 1, 2].map((i) => <div key={i} className="h-4 w-2/3 rounded bg-muted motion-safe:animate-pulse" />)}
         </div>
       )}
-      {view && heroHoldsKey(view) && groq && (
+      {view && heroHoldsKey(view) && first && (
         // No key means no Test everything / Try the mic buttons: ⌘K for either lands on this key field instead.
         <div className="flex flex-col gap-2 border-t px-4 py-3" data-spot="voice-test">
           <div data-spot="voice-try-mic" className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-foreground">{groq.name} key <span className="font-normal text-muted-foreground">· free voice to text</span></p>
-            <KeyField p={groq} disabled={disabled} onChanged={onChanged} />
+            <p className="text-sm font-medium text-foreground">{first.name} key <span className="font-normal text-muted-foreground">· listens and speaks</span></p>
+            <KeyField p={first} disabled={disabled} onChanged={onChanged} />
           </div>
         </div>
       )}

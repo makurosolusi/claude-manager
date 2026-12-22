@@ -19,13 +19,13 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can
 const VIEW: SpeechView = {
   providers: [
     p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, keySaved: true, status: "ready", free: true }),
-    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, keyUrl: "https://console.groq.com/keys", free: true }),
+    p({ id: "openai", name: "OpenAI", can: ["listen"], listen: 0, keyUrl: "https://platform.openai.com/api-keys", free: true }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys" }),
   ],
   listenReady: false,
   speakReady: true,
   auto: true,
-  saved: { listen: ["groq", "openrouter"], speak: ["server", "openrouter"] },
+  saved: { listen: ["openai", "openrouter"], speak: ["server", "openrouter"] },
   last: { listen: null, speak: null },
   monthUsd: 0,
   custom: { baseUrl: "https://tts.example/v1", addressProblem: null, open: false },
@@ -39,15 +39,15 @@ const mine = (view = VIEW): SpeechView => ({ ...view, auto: false });
 describe("provider cards", () => {
   test("each card shows its name, what it does, a badge, and the free key links where a key is missing", () => {
     const html = render();
-    for (const t of ["Speech server", "Groq", "OpenRouter", "Listens", "Speaks", "Needs a key", "Key saved", "Get a free key", "Get a key"]) expect(html).toContain(t);
-    expect(html).toContain('href="https://console.groq.com/keys"');
+    for (const t of ["Speech server", "OpenAI", "OpenRouter", "Listens", "Speaks", "Needs a key", "Key saved", "Get a free key", "Get a key"]) expect(html).toContain(t);
+    expect(html).toContain('href="https://platform.openai.com/api-keys"');
     expect(html).toContain('href="https://openrouter.ai/keys"');
     expect(html).not.toContain("secret set");
     expect(html).not.toContain("claude-manager");
   });
 
   test("a saved, working key hides the field behind Replace; a missing or refused key keeps it open", () => {
-    expect(render().match(/type="password"/g)).toHaveLength(2); // Groq and OpenRouter have no key; the server's is saved
+    expect(render().match(/type="password"/g)).toHaveLength(2); // OpenAI and OpenRouter have no key; the server's is saved
     expect(render()).toContain('aria-label="Replace the Speech server key"');
     const refused = { ...VIEW, providers: VIEW.providers.map((x) => (x.id === "server" ? { ...x, status: "refused" as const } : x)) };
     const html = render(refused);
@@ -58,10 +58,10 @@ describe("provider cards", () => {
   });
 
   test("every provider state reads its badge, tone and line from the table", () => {
-    const groq = VIEW.providers[1]!;
-    const saved = { ...groq, keySaved: true, status: "ready" as const };
+    const openai = VIEW.providers[1]!;
+    const saved = { ...openai, keySaved: true, status: "ready" as const };
     const h = (over: Partial<ProviderHealthView>) => ({ ...saved, health: { ...UNUSED, ...over } });
-    expect(healthWords(groq, NOW)).toEqual({ tone: "neutral", badge: "Needs a key", line: null });
+    expect(healthWords(openai, NOW)).toEqual({ tone: "neutral", badge: "Needs a key", line: null });
     expect(healthWords(saved, NOW)).toEqual({ tone: "neutral", badge: "Key saved", line: "Not used yet. Test everything checks it." });
     expect(healthWords(saved, NOW, true)).toEqual({ tone: "info", badge: "Checking…", line: null });
     expect(healthWords(h({ lastOkAt: ago(2), p50Ms: 400, calls7d: 50, okRate7d: 0.98 }), NOW))
@@ -87,12 +87,12 @@ describe("provider cards", () => {
 
   test("the plan's hints; the Custom card has Address and No key needed; the order folds last under Fallback order", () => {
     const html = render();
-    for (const t of ["Many listening and speaking models, paid per use.", "Fast voice to text with a free tier. Its speaking models are English and Arabic only.",
+    for (const t of ["Many listening and speaking models, paid per use.", "Listening and speaking models straight from OpenAI, paid per use.",
       "Any OpenAI-compatible server: your own, or a service you pay for."]) expect(html).toContain(t);
     const server = html.indexOf('data-spot="speech-server"');
     const address = html.indexOf('data-spot="voice-server"');
     expect(address).toBeGreaterThan(server);
-    expect(address).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
+    expect(address).toBeLessThan(html.indexOf('data-spot="speech-openai"'));
     expect(html).toContain('placeholder="https://your-server/v1"');
     expect(html).toContain('value="https://tts.example/v1"');
     expect(html).toContain('role="switch" aria-checked="false" aria-label="No key needed"');
@@ -108,9 +108,9 @@ describe("provider cards", () => {
     const server = html.indexOf('data-spot="speech-server"');
     expect(server).toBeGreaterThan(-1);
     expect(html.indexOf('data-spot="voice-key"')).toBeGreaterThan(server);
-    expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-groq"'));
+    expect(html.indexOf('data-spot="voice-key"')).toBeLessThan(html.indexOf('data-spot="speech-openai"'));
     const spots = ENTRIES.find((e) => e.id === "speech-providers")?.spots ?? [];
-    expect(spots.map((s) => s.id)).toEqual(["speech-auto", "speech-groq", "speech-openrouter", "speech-server", "voice-server"]);
+    expect(spots.map((s) => s.id)).toEqual(["speech-auto", "speech-openai", "speech-openrouter", "speech-server", "voice-server"]);
     for (const s of spots) {
       expect(html).toContain(`data-spot="${s.id}"`);
       expect(focusSection(s.id)).toBe("voice");
@@ -126,11 +126,11 @@ describe("provider cards", () => {
 
 describe("card order and badge place", () => {
   const html = (v: SpeechView) => renderToStaticMarkup(createElement(SpeechProviderRows, { view: v, disabled: false, onAuto: () => {}, onOrder: () => {}, onChanged: () => {}, now: NOW }));
-  const names = (v: SpeechView) => [...html(v).matchAll(/data-spot="speech-(groq|server|openrouter)"/g)].map((m) => m[1]);
-  test("free-to-start Groq comes first and a keyless own server last; a keyed server stays first", () => {
+  const names = (v: SpeechView) => [...html(v).matchAll(/data-spot="speech-(openai|server|openrouter)"/g)].map((m) => m[1]);
+  test("free-to-start OpenAI comes first and a keyless own server last; a keyed server stays first", () => {
     const keyless = { ...VIEW, providers: [{ ...VIEW.providers[0]!, keySaved: false, status: "needs-key" as const }, VIEW.providers[1]!, VIEW.providers[2]!] };
-    expect(names(keyless)).toEqual(["groq", "openrouter", "server"]);
-    expect(names(VIEW)).toEqual(["server", "groq", "openrouter"]);
+    expect(names(keyless)).toEqual(["openai", "openrouter", "server"]);
+    expect(names(VIEW)).toEqual(["server", "openai", "openrouter"]);
   });
   test("every card puts its status badge in the same block as the name", () => {
     expect(html(VIEW).match(/flex flex-col gap-1\.5 sm:flex-row sm:items-start sm:justify-between/g)?.length).toBe(3);
@@ -145,17 +145,17 @@ describe("Automatic | My order", () => {
     expect(html).toContain("Automatic: the best working one goes first; if it fails, the next one takes over.");
     expect(orderLine(VIEW)).toEqual({ listen: "No provider with a key yet", speak: "Speech server" });
     const keyed = { ...VIEW, providers: VIEW.providers.map((x) => ({ ...x, keySaved: true, status: "ready" as const })) };
-    expect(orderLine(keyed)).toEqual({ listen: "Groq → OpenRouter", speak: "Speech server → OpenRouter" });
-    expect(html).not.toContain("Move Groq up");
+    expect(orderLine(keyed)).toEqual({ listen: "OpenAI → OpenRouter", speak: "Speech server → OpenRouter" });
+    expect(html).not.toContain("Move OpenAI up");
   });
 
   test("a saved order that differs is said to be kept; switching seeds only roles with nothing saved", () => {
     expect(savedDiffers(VIEW)).toBe(false);
-    const differs = { ...VIEW, saved: { listen: ["openrouter", "groq"] as const, speak: ["server"] as const } } as unknown as SpeechView;
+    const differs = { ...VIEW, saved: { listen: ["openrouter", "openai"] as const, speak: ["server"] as const } } as unknown as SpeechView;
     expect(savedDiffers(differs)).toBe(true);
     expect(render(differs)).toContain("Your earlier order is kept; choose My order to use it.");
     expect(seedOrder(VIEW)).toEqual([]);
-    expect(seedOrder({ ...VIEW, saved: { listen: [], speak: ["server"] } })).toEqual([["listen", ["groq", "openrouter"]]]);
+    expect(seedOrder({ ...VIEW, saved: { listen: [], speak: ["server"] } })).toEqual([["listen", ["openai", "openrouter"]]]);
   });
 
   test("My order shows its copy and the editor; the editor moves up and down and keeps one per role", () => {
@@ -163,18 +163,18 @@ describe("Automatic | My order", () => {
     expect(html).toContain("Your order. The next one still takes over when one fails.");
     expect(html).toContain('aria-label="Move OpenRouter up for listening"');
     // An arrow at the end is aria-disabled (it keeps focus after a move), not natively disabled.
-    for (const label of ["Move Groq up for listening", "Move OpenRouter down for speaking"]) {
+    for (const label of ["Move OpenAI up for listening", "Move OpenRouter down for speaking"]) {
       expect(html).toMatch(new RegExp(`<button(?=[^>]*aria-disabled="true")(?![^>]* disabled="")[^>]*aria-label="${label}"`));
     }
     expect(html).toMatch(/<button(?![^>]*disabled="")(?=[^>]*class="[^"]*size-11)[^>]*aria-label="Move OpenRouter up for listening"/);
-    expect(moved(["groq", "openrouter"], "openrouter", -1)).toEqual(["openrouter", "groq"]);
-    expect(moved(["groq", "openrouter"], "groq", 1)).toEqual(["openrouter", "groq"]);
-    expect(moved(["groq", "openrouter"], "groq", -1)).toEqual(["groq", "openrouter"]);
+    expect(moved(["openai", "openrouter"], "openrouter", -1)).toEqual(["openrouter", "openai"]);
+    expect(moved(["openai", "openrouter"], "openai", 1)).toEqual(["openrouter", "openai"]);
+    expect(moved(["openai", "openrouter"], "openai", -1)).toEqual(["openai", "openrouter"]);
     expect(html).not.toContain("Keep at least one provider");
     const only = mine({ ...VIEW, providers: VIEW.providers.map((x) => (x.id === "openrouter" ? { ...x, listen: null } : x)) });
     const one = renderToStaticMarkup(createElement(OrderEditor, { view: only, disabled: false, onOrder: noop }));
-    expect(orderOf(only, "listen")).toEqual(["groq"]);
-    expect(one).toMatch(/role="switch" aria-checked="true" aria-label="Use Groq for listening" disabled="" title="Keep at least one provider that listens"/);
+    expect(orderOf(only, "listen")).toEqual(["openai"]);
+    expect(one).toMatch(/role="switch" aria-checked="true" aria-label="Use OpenAI for listening" disabled="" title="Keep at least one provider that listens"/);
     expect(one).toContain('<p class="text-xs text-muted-foreground">Keep at least one provider that listens</p>');
     expect(one).toMatch(/role="switch" aria-checked="false" aria-label="Use OpenRouter for listening"(?! disabled)/);
   });

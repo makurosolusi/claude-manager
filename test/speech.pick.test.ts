@@ -1,32 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
-import { fromGroq, fromOpenRouter } from "../src/speech/speech.models.ts";
+import { fromOpenRouter, listOf } from "../src/speech/speech.models.ts";
+import { fromOpenAi } from "../src/speech/speech.openai.ts";
 import { pickFor, priceUsd, recommend, voiceFor } from "../src/speech/speech.pick.ts";
 import type { SpeechModel } from "../src/speech/speech.types.ts";
 
 const fixture = (name: string): Promise<unknown> => Bun.file(`${import.meta.dir}/fixtures/speech/${name}.json`).json();
-const [orSpeech, orPricedSpeech, orStt, orPricedStt, groq] = await Promise.all(["or.speech", "or.priced.speech", "or.stt", "or.priced.stt", "groq.models"].map(fixture));
-const speak = [...fromOpenRouter("speak", orSpeech, orPricedSpeech), ...fromGroq("speak", groq)];
-const listen = [...fromOpenRouter("listen", orStt, orPricedStt), ...fromGroq("listen", groq)];
+const [orSpeech, orPricedSpeech, orStt, orPricedStt, openaiList] = await Promise.all(["or.speech", "or.priced.speech", "or.stt", "or.priced.stt", "openai.models"].map(fixture));
+const openai = fromOpenAi(listOf(openaiList).map((m) => ({ id: m.id as string, uses: null }))).filter((m): m is SpeechModel => m.role !== null);
+const speak = [...fromOpenRouter("speak", orSpeech, orPricedSpeech), ...openai.filter((m) => m.role === "speak")];
+const listen = [...fromOpenRouter("listen", orStt, orPricedStt), ...openai.filter((m) => m.role === "listen")];
 const custom: SpeechModel = { id: "supertonic", provider: "server", role: "speak", name: "supertonic", languages: null, voices: [{ id: "F1", label: "Female 1", gender: "female", lang: null }], price: null, source: "live" };
 const cfg = (speech: unknown, voice: unknown = undefined) => ({ speech, voice }) as unknown as Config;
 
 describe("recommend", () => {
-  test("speaking Indonesian: Groq Orpheus is never picked; the cheapest with an Indonesian voice wins", () => {
-    expect(recommend(speak, "speak", "id", ["groq"])).toBeNull();
-    const r = recommend(speak, "speak", "id", ["groq", "openrouter"])!;
+  test("speaking Indonesian: the cheapest with an Indonesian voice wins; an OpenAI key beside it changes nothing", () => {
+    const r = recommend(speak, "speak", "id", ["openai", "openrouter"])!;
     expect(r).toMatchObject({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash" });
     expect(r.voice).toMatch(/^id-ID-/);
   });
   test("T-915 lock: curated voice data leaves the automatic picks as they were", () => {
     // Gemini and ElevenLabs now fit Indonesian, but MAI Flash stays the pick ($15 per 1M characters, the cheapest).
-    expect(recommend(speak, "speak", "id", ["groq", "openrouter"])).toEqual({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash", voice: "id-ID-Grant:MAI-Voice-2.1-Flash" });
-    // English: Groq's free tier first, else MAI Flash (Kokoro's curated English tag is not applied; see voiceOf).
-    expect(recommend(speak, "speak", "en", ["groq", "openrouter"])).toEqual({ id: "groq", model: "canopylabs/orpheus-v1-english", voice: "autumn" });
+    expect(recommend(speak, "speak", "id", ["openrouter"])).toEqual({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash", voice: "id-ID-Grant:MAI-Voice-2.1-Flash" });
+    // English: MAI Flash (Kokoro's curated English tag is not applied; see voiceOf).
     expect(recommend(speak, "speak", "en", ["openrouter"])).toEqual({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash", voice: "en-US-Grant:MAI-Voice-2.1-Flash" });
   });
-  test("speaking English with Groq only: Orpheus", () => {
-    expect(recommend(speak, "speak", "en", ["groq"])).toMatchObject({ id: "groq", model: "canopylabs/orpheus-v1-english" });
+  test("OpenAI: the preferred model its list has, not the cheapest; the next one when it is gone; none listed = none", () => {
+    expect(recommend(listen, "listen", "id", ["openai"])).toEqual({ id: "openai", model: "gpt-transcribe" }); // gpt-4o-mini-transcribe is cheaper, but shuts down
+    expect(recommend(speak, "speak", "id", ["openai"])).toEqual({ id: "openai", model: "tts-1", voice: "alloy" });
+    expect(recommend(speak.filter((m) => m.id !== "tts-1"), "speak", "id", ["openai"])!.model).toBe("gpt-4o-mini-tts");
+    expect(recommend([], "speak", "id", ["openai"])).toBeNull();
   });
   test(":free ids are never picked", () => {
     const free: SpeechModel = { ...speak.find((m) => m.id === "microsoft/mai-voice-2.1-flash")!, id: "microsoft/mai-voice-2.1-flash:free", price: { usd: 0, unit: "mchar", freeTier: true } };
@@ -36,11 +39,7 @@ describe("recommend", () => {
     expect(recommend([...speak, custom], "speak", "id", ["openrouter", "server"])).toEqual({ id: "server", model: "supertonic", voice: "F1" });
   });
   test("listening: the cheapest per hour wins (token-priced and unpriced sort last)", () => {
-    expect(recommend(listen, "listen", "id", ["groq"])).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
     expect(recommend(listen, "listen", "id", ["openrouter"])).toEqual({ id: "openrouter", model: "openai/whisper-large-v3-turbo" });
-  });
-  test("a free tier (Groq) comes before a cheaper paid provider, as the automatic order runs it", () => {
-    expect(recommend(listen, "listen", "id", ["groq", "openrouter"])).toEqual({ id: "groq", model: "whisper-large-v3-turbo" });
   });
 });
 
@@ -50,14 +49,13 @@ describe("pickFor", () => {
     expect(pickFor(c, "openrouter", "speak", "id", speak)).toMatchObject({ model: "microsoft/mai-voice-2.1", voice: "id-ID-Grant:MAI-Voice-2.1", price: { usd: 22, unit: "mchar" }, format: "mp3" });
   });
   test("with the list down an explicit choice is trusted as is; otherwise the catalog's listening model", () => {
-    expect(pickFor(cfg({ models: { listen: { groq: "whisper-large-v3" } } }), "groq", "listen", "id", null)).toMatchObject({ model: "whisper-large-v3", price: null });
-    expect(pickFor(cfg(undefined), "groq", "listen", "id", null)).toMatchObject({ model: "whisper-large-v3-turbo" });
+    expect(pickFor(cfg({ models: { listen: { openai: "whisper-1" } } }), "openai", "listen", "id", null)).toMatchObject({ model: "whisper-1", price: null });
+    expect(pickFor(cfg(undefined), "openai", "listen", "id", null)).toMatchObject({ model: "gpt-transcribe" });
     expect(pickFor(cfg(undefined), "openrouter", "speak", "id", null)).toBeNull();
   });
-  test("automatic: recommend within the provider; Groq has no Indonesian voice; Custom listening needs a model", () => {
+  test("automatic: recommend within the provider; Custom listening needs a model", () => {
     expect(pickFor(cfg(undefined), "openrouter", "speak", "id", speak)!.model).toBe("microsoft/mai-voice-2.1-flash");
-    expect(pickFor(cfg(undefined), "groq", "speak", "id", speak)).toBeNull();
-    expect(pickFor(cfg(undefined), "groq", "speak", "en", speak)).toMatchObject({ model: "canopylabs/orpheus-v1-english", format: "wav", maxChars: 200 });
+    expect(pickFor(cfg(undefined), "openai", "speak", "id", speak)).toMatchObject({ model: "tts-1", voice: "alloy", format: "mp3" });
     expect(pickFor(cfg(undefined), "server", "listen", "id", null)).toBeNull();
   });
 });

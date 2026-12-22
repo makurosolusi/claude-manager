@@ -7,7 +7,7 @@ import type { Live } from "@/lib/live.transcript.ts";
 export const LIVE_FALLBACK = {
   /** The browser has this long to hear a word before the server takes over. */
   graceMs: 2_500,
-  /** A preview of the audio so far is asked for this often (Groq's free tier allows ~20 requests a minute; the final text needs one). */
+  /** A preview of the audio so far is asked for this often (20 requests a minute at most; the final text needs one). */
   everyMs: 3_000,
   /** Previews per clip at most (each one is a small listening cost and a request from the provider's budget). */
   max: 12,

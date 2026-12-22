@@ -13,7 +13,7 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const SESSION = "s".repeat(64); // test-only dashboard token
 const PORT = 5757;
-const GROQ_KEY = "g".repeat(24); // test-only
+const OPENAI_KEY = "g".repeat(24); // test-only
 const BAD_KEY = "b".repeat(24); // test-only
 
 let db: Database;
@@ -37,7 +37,7 @@ beforeAll(() => {
       if (path === "/models") return Response.json({ data: [] });
       if (path === "/audio/transcriptions") {
         if (transcribeStatus !== 200) return new Response("busy", { status: transcribeStatus, headers: { "retry-after": "120" } });
-        return req.formData().then((f) => { seenLang.push(f.get("language")); return Response.json({ text: "halo dunia", duration: 3 }); });
+        return req.formData().then((f) => { seenLang.push(f.get("language") ?? f.get("languages[]")); return Response.json({ text: "halo dunia", duration: 3 }); });
       }
       return new Response("not found", { status: 404 });
     },
@@ -61,7 +61,7 @@ beforeEach(() => {
     rows: async () => rows,
     usage: async (r) => void rows.push(r),
     health: new SpeechHealth(),
-    base: { groq: base, openrouter: base },
+    base: { openai: base, openrouter: base },
   });
 });
 afterEach(() => db.close());
@@ -91,7 +91,7 @@ const audio = (headers: Record<string, string> = {}) => ({ headers: { "content-t
 
 describe("who may call /api/speech", () => {
   test("an agent gets 409 before the body is read, on every write route and the view", async () => {
-    for (const [method, path] of [["POST", "/api/speech/transcribe"], ["PUT", "/api/speech/key/groq"], ["PUT", "/api/speech/order"]] as const) {
+    for (const [method, path] of [["POST", "/api/speech/transcribe"], ["PUT", "/api/speech/key/openai"], ["PUT", "/api/speech/order"]] as const) {
       const w = watched();
       const r = await send(method, path, w.body, { agent: true, ...audio() });
       expect(r.status).toBe(409);
@@ -116,14 +116,14 @@ describe("who may call /api/speech", () => {
 
 describe("keys", () => {
   test("a key is stored, checked with the provider, and never echoed by any answer", async () => {
-    const r = await json("PUT", "/api/speech/key/groq", { token: ` ${GROQ_KEY} ` });
+    const r = await json("PUT", "/api/speech/key/openai", { token: ` ${OPENAI_KEY} ` });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ saved: true, works: true });
-    expect(vault.get("speech-key-groq")).toBe(GROQ_KEY);
-    expect(seenAuth).toEqual([`Bearer ${GROQ_KEY}`]);
+    expect(vault.get("speech-key-openai")).toBe(OPENAI_KEY);
+    expect(seenAuth).toEqual([`Bearer ${OPENAI_KEY}`]);
     const v = await view();
-    expect(v.body.providers.find((p: any) => p.id === "groq")).toMatchObject({ keySaved: true, status: "ready", keyUrl: "https://console.groq.com/keys" });
-    expect(JSON.stringify([r.body, v.body])).not.toContain(GROQ_KEY);
+    expect(v.body.providers.find((p: any) => p.id === "openai")).toMatchObject({ keySaved: true, status: "ready", keyUrl: "https://platform.openai.com/api-keys" });
+    expect(JSON.stringify([r.body, v.body])).not.toContain(OPENAI_KEY);
   });
 
   test("a refused key says so without the key; a bad shape is refused without echo; delete removes it", async () => {
@@ -134,31 +134,103 @@ describe("keys", () => {
     const v = await view(); // the refused key reads Refused, and nothing speaks or listens with it
     expect(v.body.providers.find((p: any) => p.id === "openrouter")).toMatchObject({ keySaved: true, status: "refused" });
     expect(v.body).toMatchObject({ listenReady: false, speakReady: false });
-    const bad = await json("PUT", "/api/speech/key/groq", { token: "has space in it 1234" });
+    const bad = await json("PUT", "/api/speech/key/openai", { token: "has space in it 1234" });
     expect(bad.status).toBe(400);
     expect(JSON.stringify(bad.body)).not.toContain("has space");
     expect((await json("PUT", "/api/speech/key/openrouter", { token: "has space in it 1234" })).body.error).toStartWith("That does not look like an OpenRouter key");
-    expect((await json("PUT", "/api/speech/key/nope", { token: GROQ_KEY })).status).toBe(404);
+    expect((await json("PUT", "/api/speech/key/nope", { token: OPENAI_KEY })).status).toBe(404);
     expect((await send("DELETE", "/api/speech/key/openrouter")).body).toEqual({ removed: true });
     expect(vault.has("speech-key-openrouter")).toBe(false);
   });
 
   test("the server provider keeps the tts-token key and is not checked", async () => {
-    expect((await json("PUT", "/api/speech/key/server", { token: GROQ_KEY })).body).toEqual({ saved: true, works: null });
-    expect(vault.get("tts-token")).toBe(GROQ_KEY);
+    expect((await json("PUT", "/api/speech/key/server", { token: OPENAI_KEY })).body).toEqual({ saved: true, works: null });
+    expect(vault.get("tts-token")).toBe(OPENAI_KEY);
+  });
+});
+
+describe("addresses and the connection test", () => {
+  const LOCAL = () => `http://127.0.0.1:${fake.port}`;
+  /** The module with no injected address: only what is saved counts, as in the app. */
+  const asSaved = () => {
+    mod = makeSpeechModule({
+      vault: { read: async (n) => vault.get(n) ?? null, put: async (n, v) => void vault.set(n, v), remove: async (n) => vault.delete(n) },
+      config: async () => cfg, rows: async () => rows, usage: async (r) => void rows.push(r), health: new SpeechHealth(),
+      write: async (key, value) => { cfg = key === "speech.baseUrls.openai" ? ({ speech: { baseUrls: { openai: value } } } as Config) : cfg; },
+    });
+  };
+  const address = (v: { body: any }) => v.body.providers.find((p: any) => p.id === "openai").address;
+
+  test("saving an address sends nothing; the next test sends the key there, and null goes back to the default", async () => {
+    asSaved();
+    vault.set("speech-key-openai", OPENAI_KEY);
+    const saved = await json("PUT", "/api/speech/address/openai", { baseUrl: `${LOCAL()}/` });
+    expect(address(saved)).toEqual({ baseUrl: LOCAL(), defaultUrl: "https://api.openai.com/v1", problem: null });
+    expect(seenAuth).toEqual([]);
+    expect((await json("POST", "/api/speech/test/openai", {})).body).toMatchObject({ ok: true, counts: { listen: 0, unknown: 0 } });
+    expect(seenAuth).toEqual([`Bearer ${OPENAI_KEY}`]);
+    expect(address(await json("PUT", "/api/speech/address/openai", { baseUrl: null })).baseUrl).toBe("https://api.openai.com/v1");
+  });
+
+  test("the key never goes to an address that is typed but not saved", async () => {
+    asSaved();
+    vault.set("speech-key-openai", OPENAI_KEY);
+    const r = await json("POST", "/api/speech/test/openai", { baseUrl: LOCAL() });
+    expect(r).toMatchObject({ status: 409, body: { error: "Save the address first: your key is only sent to an address you saved." } });
+    expect(seenAuth).toEqual([]);
+  });
+
+  test("an address that can't be used is refused and not saved", async () => {
+    asSaved();
+    for (const baseUrl of ["http://example.com/v1", "https://u:p@example.com", "nope", 7, undefined]) expect((await json("PUT", "/api/speech/address/openai", { baseUrl })).status).toBe(400);
+    expect(cfg.speech).toBeUndefined();
+    expect((await json("PUT", "/api/speech/address/groq", { baseUrl: LOCAL() })).status).toBe(404);
+  });
+
+  test("a refused key marks the provider; an agent gets 409 and nothing is asked", async () => {
+    vault.set("speech-key-openai", BAD_KEY);
+    for (const [method, path] of [["POST", "/api/speech/test/openai"], ["PUT", "/api/speech/address/openai"]] as const) expect((await json(method, path, {}, { agent: true })).status).toBe(409);
+    expect(seenAuth).toEqual([]);
+    const r = await json("POST", "/api/speech/test/openai", {});
+    expect(r.body).toMatchObject({ ok: false, reason: "OpenAI refused the key. Paste a new one." });
+    expect(JSON.stringify(r.body)).not.toContain(BAD_KEY);
+    expect((await view()).body.providers.find((p: any) => p.id === "openai").status).toBe("refused");
+  });
+});
+
+describe("an install that used Groq", () => {
+  const GONE = "Groq is no longer supported. Add an OpenAI or OpenRouter key.";
+  test("its key is never sent or moved, the notice shows, and only removing the key is offered", async () => {
+    vault.set("speech-key-groq", OPENAI_KEY);
+    expect((await view()).body).toMatchObject({ notice: GONE, retired: { id: "groq", name: "Groq" }, listenReady: false });
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).body).toMatchObject({ code: "no-key", error: GONE });
+    await json("POST", "/api/speech/check", {});
+    await json("POST", "/api/speech/test/openai", {});
+    expect(seenAuth).toEqual([]);
+    expect([...vault.keys()]).toEqual(["speech-key-groq"]);
+    expect((await json("PUT", "/api/speech/key/groq", { token: OPENAI_KEY })).status).toBe(404);
+    expect((await send("DELETE", "/api/speech/key/groq")).body).toEqual({ removed: true });
+    expect((await view()).body).toMatchObject({ notice: null, retired: null });
+  });
+
+  test("with an OpenRouter key voice goes on working, with no notice", async () => {
+    cfg = { speech: { auto: false, listen: ["groq", "openrouter"], primary: { listen: "groq" } } } as unknown as Config;
+    vault.set("speech-key-openrouter", OPENAI_KEY);
+    expect((await view()).body.notice).toBeNull();
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).body).toMatchObject({ text: "halo dunia", via: "openrouter" });
   });
 });
 
 describe("order", () => {
   test("writes speech.listen and answers the new view", async () => {
-    const r = await json("PUT", "/api/speech/order", { role: "listen", ids: ["openrouter", "groq"] });
+    const r = await json("PUT", "/api/speech/order", { role: "listen", ids: ["openrouter", "openai"] });
     expect(r.status).toBe(200);
-    expect(cfg.speech?.listen).toEqual(["openrouter", "groq"]);
+    expect(cfg.speech?.listen).toEqual(["openrouter", "openai"]);
     expect(r.body.providers.find((p: any) => p.id === "openrouter").listen).toBe(0);
   });
 
   test("ordering by hand turns Automatic off; PUT /auto turns it back on and answers the view", async () => {
-    expect((await view()).body).toMatchObject({ auto: true, saved: { speak: ["server", "openrouter"] }, monthUsd: 0, last: { listen: null, speak: null } });
+    expect((await view()).body).toMatchObject({ auto: true, saved: { speak: ["server", "openrouter", "openai"] }, monthUsd: 0, last: { listen: null, speak: null } });
     await json("PUT", "/api/speech/order", { role: "speak", ids: ["openrouter"] });
     expect(cfg.speech).toMatchObject({ speak: ["openrouter"], auto: false });
     const r = await json("PUT", "/api/speech/auto", { auto: true });
@@ -170,7 +242,7 @@ describe("order", () => {
   });
 
   test("refuses a wrong role, an unknown or duplicate id and an empty list (every provider can now do both roles)", async () => {
-    for (const body of [{ role: "sing", ids: ["groq"] }, { role: "listen", ids: ["x"] }, { role: "listen", ids: ["groq", "groq"] }, { role: "listen", ids: [] }]) {
+    for (const body of [{ role: "sing", ids: ["openai"] }, { role: "listen", ids: ["x"] }, { role: "listen", ids: ["openai", "openai"] }, { role: "listen", ids: [] }]) {
       expect((await json("PUT", "/api/speech/order", body)).status).toBe(400);
     }
     expect(cfg.speech).toBeUndefined();
@@ -180,24 +252,24 @@ describe("order", () => {
 describe("POST /api/speech/check", () => {
   const runCheck = (o?: SendOpts) => json("POST", "/api/speech/check", {}, o); // the write guard wants a JSON body
   test("checks each provider with a key, never echoes one, writes no usage, and marks a refused key", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     vault.set("speech-key-openrouter", BAD_KEY);
-    vault.set("tts-token", GROQ_KEY);
+    vault.set("tts-token", OPENAI_KEY);
     cfg = { voice: { baseUrl: `http://127.0.0.1:${fake.port}` } } as Config;
     const r = await runCheck();
     expect(r.status).toBe(200);
     const by = Object.fromEntries(r.body.results.map((x: any) => [x.id, x]));
-    expect(by.groq).toMatchObject({ works: true, ms: expect.any(Number) });
+    expect(by.openai).toMatchObject({ works: true, ms: expect.any(Number) });
     expect(by.server).toMatchObject({ works: true, ms: expect.any(Number) }); // reachable at /models
     expect(by.openrouter).toMatchObject({ works: false, ms: null, why: expect.stringContaining("refused") });
-    expect(JSON.stringify(r.body)).not.toContain(GROQ_KEY);
+    expect(JSON.stringify(r.body)).not.toContain(OPENAI_KEY);
     expect(JSON.stringify(r.body)).not.toContain(BAD_KEY);
     expect(rows).toEqual([]);
     expect((await view()).body.providers.find((p: any) => p.id === "openrouter").status).toBe("refused");
   });
 
   test("no keys: no results; two calls at once share one run", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     const [a, b] = await Promise.all([runCheck(), runCheck()]);
     expect(a.body).toEqual(b.body);
     expect(seenAuth).toHaveLength(1);
@@ -206,13 +278,13 @@ describe("POST /api/speech/check", () => {
   });
 
   test("a speech server that does not answer: works null with a plain reason", async () => {
-    vault.set("tts-token", GROQ_KEY);
+    vault.set("tts-token", OPENAI_KEY);
     cfg = { voice: { baseUrl: "http://127.0.0.1:1" } } as Config; // nothing listens on port 1
     expect((await runCheck()).body.results).toEqual([{ id: "server", works: null, ms: null, why: "Custom is not answering." }]);
   });
 
   test("an agent gets 409 and another machine 403, before any provider is asked", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     const w = watched();
     expect((await send("POST", "/api/speech/check", w.body, { agent: true })).status).toBe(409);
     expect(w.read()).toBe(false);
@@ -231,29 +303,29 @@ describe("POST /api/speech/transcribe", () => {
   });
 
   test("with a key the transcript comes back and a usage row without the text is written", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     const r = await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio({ "x-audio-seconds": "3" }));
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ text: "halo dunia", via: "groq", seconds: 3 });
+    expect(r.body).toMatchObject({ text: "halo dunia", via: "openai", seconds: 3 });
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain("halo");
   });
 
   test("no owner language set: no language goes to the provider, so it detects the spoken one", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).status).toBe(200);
     expect(seenLang).toEqual([null]);
   });
 
   test("owner language Indonesian: the provider is asked for id", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     cfg = { ownerLanguage: "Indonesian" } as Config;
     expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).status).toBe(200);
     expect(seenLang).toEqual(["id"]);
   });
 
   test("a provider at its limit gives code rate", async () => {
-    vault.set("speech-key-groq", GROQ_KEY);
+    vault.set("speech-key-openai", OPENAI_KEY);
     transcribeStatus = 429;
     const r = await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio());
     expect(r.status).toBe(422);
@@ -273,9 +345,9 @@ describe("POST /api/speech/transcribe", () => {
 
 test("GET /api/usage/speech sums the ledger per provider", async () => {
   const at = new Date().toISOString();
-  const usage = makeSpeechUsageModule(async () => [{ at, id: "groq", role: "listen", ok: true, seconds: 12, usd: 0.0002 }]);
+  const usage = makeSpeechUsageModule(async () => [{ at, id: "openai", role: "listen", ok: true, seconds: 12, usd: 0.0002 }]);
   const res = (await usage.read(db, new URL("http://127.0.0.1/api/usage/speech?since=7d")))!;
   const body = (await res.json()) as any;
-  expect(body.providers).toEqual([expect.objectContaining({ id: "groq", listen: { n: 1, seconds: 12 } })]);
+  expect(body.providers).toEqual([expect.objectContaining({ id: "openai", listen: { n: 1, seconds: 12 } })]);
   expect(usage.isWrite("POST", "/api/usage/speech")).toBe(false);
 });

@@ -35,5 +35,5 @@ test("the sample sentence follows the language, English otherwise", () => {
 
 test("a try url carries the provider and model escaped; a clip over 2 MB never leaves the page", async () => {
   expect(tryListenUrl("openrouter", "openai/whisper-1")).toBe("/api/speech/try/listen?id=openrouter&model=openai%2Fwhisper-1");
-  expect(await tryListen(new Blob([new Uint8Array(TRY_CLIP_MAX_BYTES + 1)]), "audio/webm", "groq", "whisper-large-v3")).toEqual({ error: TRY_SAY.big, code: "too-long" });
+  expect(await tryListen(new Blob([new Uint8Array(TRY_CLIP_MAX_BYTES + 1)]), "audio/webm", "openai", "whisper-large-v3")).toEqual({ error: TRY_SAY.big, code: "too-long" });
 });

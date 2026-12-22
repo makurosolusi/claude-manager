@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { fromCustom, fromGroq, fromOpenRouter, LIST_CAPS, openRouterPrice, voiceOf } from "../src/speech/speech.models.ts";
+import { customAll, fromCustom, fromOpenRouter, LIST_CAPS, listOf, openRouterPrice, saidUses, voiceOf } from "../src/speech/speech.models.ts";
+import { fromOpenAi } from "../src/speech/speech.openai.ts";
+import { useCounts } from "../src/speech/speech.probe.ts";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
 
 const fixture = (name: string): Promise<unknown> => Bun.file(`${import.meta.dir}/fixtures/speech/${name}.json`).json();
-const [orSpeech, orPricedSpeech, orStt, orPricedStt, groq, custom] = await Promise.all(
-  ["or.speech", "or.priced.speech", "or.stt", "or.priced.stt", "groq.models", "custom.models"].map(fixture),
+const [orSpeech, orPricedSpeech, orStt, orPricedStt, openai, custom] = await Promise.all(
+  ["or.speech", "or.priced.speech", "or.stt", "or.priced.stt", "openai.models", "custom.models"].map(fixture),
 );
 
 describe("fromOpenRouter (real fixtures)", () => {
@@ -64,20 +66,40 @@ describe("fromOpenRouter (real fixtures)", () => {
   });
 });
 
-describe("fromGroq", () => {
-  test("turbo is $0.04 per hour, billed at least 10 s; Orpheus speaks English in wav, 200 characters at a time", () => {
-    expect(fromGroq("listen", groq).map((m) => [m.id, m.price])).toEqual([
-      ["whisper-large-v3-turbo", { usd: 0.04, unit: "audio-hour", minSeconds: 10, freeTier: true }],
-      ["whisper-large-v3", { usd: 0.111, unit: "audio-hour", minSeconds: 10, freeTier: true }],
-    ]);
-    const orpheus = fromGroq("speak", groq).find((m) => m.id === "canopylabs/orpheus-v1-english")!;
-    expect(orpheus).toMatchObject({ format: "wav", maxChars: 200, languages: ["en"], price: { usd: 22, unit: "mchar" } });
-    expect(orpheus.voices.map((v) => [v.id, v.gender, v.lang])).toContainEqual(["troy", "male", "en"]);
+describe("fromOpenAi", () => {
+  const all = fromOpenAi(listOf(openai).map((m) => ({ id: m.id as string, uses: saidUses(m) })));
+  const uses = (id: string) => all.find((m) => m.id === id)?.uses;
+  test("the table says what each model does: several uses, dated snapshots, and unknown for an id it doesn't know", () => {
+    expect(uses("gpt-transcribe")).toEqual(["listen", "live"]);
+    expect(uses("gpt-4o-mini-tts-2025-12-15")).toEqual(["speak"]);
+    expect(uses("gpt-realtime-whisper")).toEqual(["live"]);
+    expect([uses("gpt-realtime-2.1-mini"), uses("gpt-live-1.2")]).toEqual([["realtime"], ["realtime"]]);
+    expect([uses("gpt-audio-1.5"), uses("gpt-realtime-translate")]).toEqual([["other"], ["other"]]);
+    expect(uses("one-of-a-kind-voice-9")).toEqual([]);
+    expect(useCounts(all)).toEqual({ listen: 3, speak: 3, live: 3, realtime: 3, other: 2, unknown: 1 });
   });
-  test("chat models are not listed; with no list the built-in table is used", () => {
-    expect(fromGroq("speak", groq).map((m) => m.id)).toEqual(["canopylabs/orpheus-v1-english", "canopylabs/orpheus-arabic-saudi"]);
-    expect(fromGroq("listen", null).every((m) => m.source === "builtin")).toBe(true);
+  test("text, image and embedding models are not voice models", () => {
+    for (const id of ["gpt-5.2", "text-embedding-3-large", "gpt-image-1"]) expect(uses(id)).toBeUndefined();
   });
+  test("prices and voices come from the table; speaking covers Indonesian", () => {
+    expect(all.find((m) => m.id === "gpt-transcribe")).toMatchObject({ provider: "openai", role: "listen", price: { usd: 0.27, unit: "audio-hour" } });
+    const tts = all.find((m) => m.id === "tts-1")!;
+    expect(tts).toMatchObject({ role: "speak", price: { usd: 15, unit: "mchar" }, format: "mp3" });
+    expect(tts.languages).toContain("id");
+    expect(tts.voices.map((v) => v.id)).toContain("nova");
+  });
+  test("what the list itself says wins over the table", () => {
+    const said = (m: Record<string, unknown>) => fromOpenAi([{ id: m.id as string, uses: saidUses(m) }]);
+    expect(said({ id: "house-voice", architecture: { output_modalities: ["speech"] } })[0]).toMatchObject({ role: "speak", uses: ["speak"] });
+    expect(said({ id: "one-of-a-kind-voice-9", output_modalities: ["text"] })).toEqual([]);
+  });
+});
+
+test("Custom is never guessed: a model the server says nothing about is unknown, whatever its name", () => {
+  expect(useCounts(customAll(custom, null))).toEqual({ listen: 0, speak: 0, live: 0, realtime: 0, other: 0, unknown: 3 });
+  const said = { data: [{ id: "whisper-small", output_modalities: ["transcription"] }, { id: "llm", output_modalities: ["text"] }, { id: "tts-x" }] };
+  expect(customAll(said, { data: [{ id: "kokoro" }] }).map((m) => [m.id, m.uses])).toEqual([["kokoro", ["speak"]], ["whisper-small", ["listen"]], ["tts-x", []]]);
+  expect(fromCustom("listen", custom, null, null)[0]).toMatchObject({ id: "whisper-small", uses: [] }); // still offered for listening, marked as not confirmed
 });
 
 describe("fromCustom", () => {

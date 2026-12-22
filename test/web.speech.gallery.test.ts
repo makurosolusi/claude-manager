@@ -18,10 +18,10 @@ const GEMINI = m({ id: "google/gemini-2.5-flash-tts", provider: "openrouter", na
   v("Puck", { name: "Puck", gender: "male", style: "Upbeat", from: "curated" }),
   v("Zephyr", { name: "Zephyr", gender: "female", style: "Bright", from: "curated" }),
 ] });
-const ORPHEUS = m({ id: "canopylabs/orpheus-v1-english", provider: "groq", name: "Orpheus English", languages: ["en"], price: { usd: 22, unit: "mchar", freeTier: true },
+const ORPHEUS = m({ id: "canopylabs/orpheus-v1-english", provider: "openai", name: "Orpheus English", languages: ["en"], price: { usd: 22, unit: "mchar", freeTier: true },
   voices: [v("autumn", { gender: "female", lang: "en" }), v("troy", { gender: "male", lang: "en" })] });
 const UNKNOWN = m({ id: "some/tts", provider: "openrouter", name: "Some TTS", price: { usd: 1, unit: "mchar" }, voices: [v("alloy")] });
-const LISTEN = m({ id: "whisper", provider: "groq", name: "Whisper", role: "listen" });
+const LISTEN = m({ id: "whisper", provider: "openai", name: "Whisper", role: "listen" });
 const A: ModelsAnswer = {
   role: "speak", lang: "id", models: [ORPHEUS, GEMINI, UNKNOWN, MAI, LISTEN], providers: [],
   recommended: { id: "openrouter", model: MAI.id, voice: "id-ID-Harper:MAI-Voice-2.1-Flash" }, using: { id: "openrouter", model: GEMINI.id, voice: "Kore" }, then: [],
@@ -48,7 +48,7 @@ describe("galleryOf", () => {
 
   test("gender, provider, price and search filter; an active search or gender filter opens every group", () => {
     expect(names(f({ gender: "male" }))).toEqual([["Gemini 2.5 Flash TTS", ["Puck"]], ["MAI Voice 2.1 Flash", ["Ardi"]]]);
-    expect(names(f({ lang: "", provider: "groq" }))).toEqual([["Orpheus English", ["autumn", "troy"]]]);
+    expect(names(f({ lang: "", provider: "openai" }))).toEqual([["Orpheus English", ["autumn", "troy"]]]);
     expect(names(f({ lang: "", price: "free" }))).toEqual([["Orpheus English", ["autumn", "troy"]]]);
     expect(names(f({ q: "bright" }))).toEqual([["Gemini 2.5 Flash TTS", ["Zephyr"]]]);
     expect(names(f({ q: "indonesian", gender: "male" }))).toEqual([["Gemini 2.5 Flash TTS", ["Puck"]], ["MAI Voice 2.1 Flash", ["Ardi"]]]);
@@ -58,7 +58,7 @@ describe("galleryOf", () => {
   });
 
   test("any language shows voices of unknown language too; a provider without a key marks its cards unusable", () => {
-    const { groups, count } = galleryOf(A, f({ lang: "" }), (id) => id === "groq");
+    const { groups, count } = galleryOf(A, f({ lang: "" }), (id) => id === "openai");
     expect(count).toBe(8); // 3 Gemini, 2 MAI (Harper once), 2 Orpheus, 1 unknown
     expect(groups.find((g) => g.model.id === UNKNOWN.id)!.cards[0]).toMatchObject({ langs: null, usable: false });
     expect(groups.find((g) => g.model.id === ORPHEUS.id)!.usable).toBe(true);
@@ -105,11 +105,11 @@ describe("previewVoice", () => {
 
   test("a server cache hit, a 422 with its code, and no network", async () => {
     fakeDashboard(() => new Response(new Uint8Array([1]), { headers: { "x-speech-cached": "1", "x-speech-usd": "0" } }));
-    expect(await previewVoice({ id: "groq", model: "m", voice: "v" })).toMatchObject({ cached: true, usd: 0, ms: null });
-    fakeDashboard(() => Response.json({ error: "Groq has no key.", code: "needs-key" }, { status: 422 }));
-    expect(await previewVoice({ id: "groq", model: "m", voice: "v" })).toEqual({ error: "Groq has no key.", code: "needs-key" });
+    expect(await previewVoice({ id: "openai", model: "m", voice: "v" })).toMatchObject({ cached: true, usd: 0, ms: null });
+    fakeDashboard(() => Response.json({ error: "OpenAI has no key.", code: "needs-key" }, { status: 422 }));
+    expect(await previewVoice({ id: "openai", model: "m", voice: "v" })).toEqual({ error: "OpenAI has no key.", code: "needs-key" });
     globalThis.fetch = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
-    expect(await previewVoice({ id: "groq", model: "m", voice: "v" })).toEqual({ error: "The try did not reach the dashboard. Try again." });
+    expect(await previewVoice({ id: "openai", model: "m", voice: "v" })).toEqual({ error: "The try did not reach the dashboard. Try again." });
   });
 });
 
@@ -160,7 +160,7 @@ describe("createPreviewPlayer", () => {
     let release: (() => void) | null = null;
     const p = createPreviewPlayer({
       fetchVoice: async (b) => {
-        if (b.voice === "bad") return { error: "Groq has no key.", code: "needs-key" };
+        if (b.voice === "bad") return { error: "OpenAI has no key.", code: "needs-key" };
         if (b.voice === "slow") await new Promise<void>((r) => { release = r; });
         return { url: `blob:${b.voice}`, cached: true, ms: 1, usd: 0 };
       },
@@ -168,7 +168,7 @@ describe("createPreviewPlayer", () => {
     }, () => {});
     p.play(card("bad"));
     await tick();
-    expect(p.state()).toMatchObject({ playingKey: null, loadingKey: null, error: { key: "bad", message: "Groq has no key." } });
+    expect(p.state()).toMatchObject({ playingKey: null, loadingKey: null, error: { key: "bad", message: "OpenAI has no key." } });
     p.play(card("slow"));
     p.play(card("fast"));
     await tick();

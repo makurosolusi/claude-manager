@@ -1,7 +1,9 @@
 import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
+import { savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { keyPrint, SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
+import { speakConfig } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
 import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
@@ -20,7 +22,7 @@ export interface SpeakDeps {
   order: () => readonly SpeechProviderId[];
   /** The saved key of a provider other than `server` (whose key is the TtsConfig token), null when none. */
   key: (id: SpeechProviderId) => Promise<string | null>;
-  /** API base per provider instead of the catalog's (tests: a local fake server). */
+  /** API base per provider; absent = the address the owner saved, read per call (speech.address.ts). */
   base?: Partial<Record<SpeechProviderId, string>>;
   health?: SpeechHealth;
   now?: () => number;
@@ -92,7 +94,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
   const health = d.health ?? new SpeechHealth(now);
   const voices = new Map<string, { pick: Pick | null; at: number }>();
   let note: string | null = null;
-  const baseOf = (id: SpeechProviderId) => (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
+  const baseOf = (id: SpeechProviderId) => (d.base?.[id] ?? savedBase(id)).replace(/\/+$/, "");
   const order = () => d.order().filter((id) => canDo(id, "speak"));
 
   /** OpenRouter's voice for `lang`, cached a day ("none" too); a failed list throws, so it counts as that provider failing. */
@@ -139,6 +141,11 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         let price: ModelPrice | null = null;
         try {
           if (id !== "server") {
+            const baseUrl = baseOf(id);
+            if (!baseUrl) {
+              d.log?.(`speech: ${id} has no usable address; skipped`);
+              continue;
+            }
             const pick = d.pick ? await d.pick(id, server.lang, key) : await voiceFor(id, key, server.lang, o);
             if (!pick) {
               noVoice = id;
@@ -150,7 +157,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
               continue;
             }
             price = pick.price ?? null;
-            cfg = { baseUrl: baseOf(id), model: pick.model, voice: pick.voice, lang: server.lang, token: key, ...(pick.format ? { format: pick.format } : {}) };
+            cfg = speakConfig(id, { baseUrl, model: pick.model, voice: pick.voice, lang: server.lang, token: key, ...(pick.format ? { format: pick.format } : {}) });
           }
           const started = now();
           const audio = await synthesize(cfg, input, o);

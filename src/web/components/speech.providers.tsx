@@ -19,7 +19,7 @@ import { HERO_KEY, heroHoldsKey } from "@/lib/voice.abilities.ts";
 const TAP = "max-sm:min-h-11";
 export const HINT: Readonly<Record<ProviderView["id"], string>> = {
   openrouter: "Many listening and speaking models, paid per use.",
-  groq: "Fast voice to text with a free tier. Its speaking models are English and Arabic only.",
+  openai: "Listening and speaking models straight from OpenAI, paid per use.",
   server: "Any OpenAI-compatible server: your own, or a service you pay for.",
 };
 /** Custom's address and "No key needed" writes; each resolves once the page has the new view. */

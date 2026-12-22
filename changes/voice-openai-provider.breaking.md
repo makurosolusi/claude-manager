@@ -1,0 +1,1 @@
+**OpenAI replaces Groq for voice.** Add an OpenAI or OpenRouter key to keep talking to your managers; with an OpenRouter key nothing changes. Your old Groq key is never sent to anyone else. [Open Voice](#/settings/voice?focus=speech-providers)

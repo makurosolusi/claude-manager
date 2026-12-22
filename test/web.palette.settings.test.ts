@@ -38,7 +38,7 @@ test("the voice entry reads Settings › Voice and its spots are rows of their o
   expect(settingItems("automatic order")[0]?.href).toBe("#/settings/voice?focus=speech-auto");
   // The page says "Providers"; the old name still finds it.
   for (const q of ["Providers", "Speech providers"]) expect(settingItems(q)[0]).toMatchObject({ label: "Providers", hint: "Settings › Voice", href: "#/settings/voice?focus=speech-providers" });
-  expect(settingItems("groq key")[0]?.href).toBe("#/settings/voice?focus=speech-groq");
+  expect(settingItems("openai key")[0]?.href).toBe("#/settings/voice?focus=speech-openai");
   expect(settingItems("Send voice notes on Telegram").some((i) => i.label === "Send voice notes on Telegram")).toBe(false);
 });
 

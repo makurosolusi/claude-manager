@@ -7,7 +7,7 @@ import type { SpeechUsage } from "../src/speech/speech.types.ts";
 
 // test-only fixture
 const row = (o: Partial<SpeechUsage["providers"][number]> = {}): SpeechUsage["providers"][number] => ({
-  id: "groq", name: "Groq", listen: { n: 0, seconds: 0 }, speak: { n: 0, chars: 0 }, usd: 0, unpriced: 0, fallbacks: 0, ...o,
+  id: "openai", name: "OpenAI", listen: { n: 0, seconds: 0 }, speak: { n: 0, chars: 0 }, usd: 0, unpriced: 0, fallbacks: 0, ...o,
 });
 
 test("the Speech panel is hidden when nothing was used", () => {

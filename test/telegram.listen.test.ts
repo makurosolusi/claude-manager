@@ -29,7 +29,7 @@ function serve(bytes: number, calls: string[]): string {
   return `http://127.0.0.1:${server.port}`;
 }
 
-function hearing(answer: Awaited<ReturnType<Transcribe>> = { text: "halo dunia", via: "groq", seconds: 4, ms: 10, notice: null }) {
+function hearing(answer: Awaited<ReturnType<Transcribe>> = { text: "halo dunia", via: "openai", seconds: 4, ms: 10, notice: null }) {
   const got: { size: number; mime: string; seconds?: number }[] = [];
   const transcribe: Transcribe = async (audio, mime, hint) => (got.push({ size: audio.length, mime, seconds: hint.seconds }), answer);
   return { got, transcribe };
@@ -86,7 +86,7 @@ describe("listenVoice", () => {
     const api = createTgApi(TOKEN, serve(4, []));
     const run = (answer: Awaited<ReturnType<Transcribe>>) => listenVoice(voiceMsg(), { api: () => api, transcribe: hearing(answer).transcribe, log: () => undefined });
     expect(await run({ why: "add a key", notice: "add a key" })).toEqual({ why: "add a key" });
-    expect(await run({ why: "busy", notice: "Groq is down" })).toEqual({ why: "busy\nGroq is down" });
+    expect(await run({ why: "busy", notice: "OpenAI is down" })).toEqual({ why: "busy\nOpenAI is down" });
   });
 });
 

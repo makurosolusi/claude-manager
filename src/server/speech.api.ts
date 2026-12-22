@@ -4,13 +4,15 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
-import { canDo, isProviderId, NO_KEY, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { customOpen, speechSettings } from "../speech/speech.config.ts";
+import { addressKey, baseUrlRefusal } from "../speech/speech.address.ts";
+import { canDo, isProviderId, NO_KEY, providerBase, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
+import { probeProvider } from "../speech/speech.probe.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
-import type { SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
+import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
 import { listenModelOf } from "../telegram/telegram.listen.ts";
@@ -25,6 +27,10 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   GET    /api/speech                 -> SpeechView
 //   PUT    /api/speech/key/:id         { token } -> { saved, works: boolean | null, why? }   (the key into the vault; never echoed)
 //   DELETE /api/speech/key/:id         -> { removed }
+//          id "groq" (a retired provider): only DELETE works, the key is never read for a call
+//   PUT    /api/speech/address/:id     { baseUrl: string | null } -> SpeechView   (null = back to the default; the key goes only to a saved address)
+//   POST   /api/speech/test/:id        { baseUrl? } -> ProviderTest   (the saved address and key; a baseUrl that isn't the saved one is
+//          refused, so a key never leaves for an address the owner has not saved. Lists only: costs nothing. One run per provider at a time.)
 //   PUT    /api/speech/order           { role, ids } -> SpeechView        (speech.listen or speech.speak, and speech.auto=false)
 //   PUT    /api/speech/auto            { auto } -> SpeechView                              (speech.auto: automatic order or My order)
 //   POST   /api/speech/check           -> { results: CheckResult[] }   (each provider with a key, in parallel, KEY_CHECK_MS each;
@@ -44,7 +50,9 @@ const SERVER_CHECK_PATH = "/models";
 /** One provider's answer to POST /api/speech/check: works null = could not tell (unreachable, or no check). Never the key. */
 export interface CheckResult { id: SpeechProviderId; works: boolean | null; ms: number | null; why?: string }
 const TRANSCRIBE_PATH = "/api/speech/transcribe";
-const KEY = /^\/api\/speech\/key\/([a-z]{1,20})$/;
+/** The routes about one provider: /api/speech/{key,address,test}/:id. */
+const PER_PROVIDER = /^\/api\/speech\/(key|address|test)\/([a-z]{1,20})$/;
+const PROVIDER_METHODS: Readonly<Record<string, readonly string[]>> = { key: ["PUT", "DELETE"], address: ["PUT"], test: ["POST"] };
 /** How long the key check after a save may take. */
 export const KEY_CHECK_MS = 5_000;
 const UNPROCESSABLE = 422;
@@ -64,7 +72,7 @@ export interface SpeechApiDeps {
   rows: () => Promise<UsageRow[]>;
   usage: (row: UsageRow) => Promise<void>;
   health: SpeechHealth;
-  /** API base per provider instead of the catalog's (tests: a local fake server). */
+  /** API base per provider instead of the saved address (tests: a local fake server). */
   base?: Partial<Record<SpeechProviderId, string>>;
   fetch?: typeof fetch;
 }
@@ -76,7 +84,7 @@ const vault: SpeechVault = {
 };
 const writeSetting = async (key: string, value: unknown, db: Database) => {
   const { changeSetting } = await import("../control/config.change.ts"); // lazy, same import cycle as voice.api.ts
-  await changeSetting(key, { value }, { db, caller: OWNER_PAGE, dryRun: false });
+  await changeSetting(key, value === null ? null : { value }, { db, caller: OWNER_PAGE, dryRun: false }); // null = back to the default
 };
 export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSetting, rows: () => readUsage(0), usage: (row) => appendUsage(row), health: new SpeechHealth() };
 
@@ -89,21 +97,27 @@ export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderI
   return new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
 }
 
+/** Whether the retired provider's key is still saved; its value is not used. */
+const hasRetiredKey = async (d: SpeechApiDeps): Promise<boolean> => (await d.vault.read(RETIRED_PROVIDER.keyName).catch(() => null)) !== null;
+
 /** GET /api/speech's answer: the view, with a key the save check found refused reading Refused. */
 export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
-  const [c, saved, rows] = await Promise.all([d.config(), speechKeys(d, SPEECH_PROVIDER_IDS), d.rows()]);
+  const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, SPEECH_PROVIDER_IDS), d.rows(), hasRetiredKey(d)]);
   const print = (id: SpeechProviderId) => (saved.get(id) ? keyPrint(saved.get(id)!) : null);
-  const v = speechView(c, print, rows);
+  const v = speechView(c, print, rows, Date.now(), retired);
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
   const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
   return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
 }
 
-type Route = "PUT key" | "DELETE key" | "PUT order" | "PUT auto" | "POST check" | "POST transcribe";
+type ProviderRoute = "PUT key" | "DELETE key" | "PUT address" | "POST test";
+type Route = ProviderRoute | "PUT order" | "PUT auto" | "POST check" | "POST transcribe";
+const PROVIDER_ROUTES: ReadonlySet<Route | undefined> = new Set<Route>(["PUT key", "DELETE key", "PUT address", "POST test"]);
 function routeOf(method: string, path: string): Route | undefined {
   const p = trim(path);
-  if (KEY.test(p)) return method === "PUT" ? "PUT key" : method === "DELETE" ? "DELETE key" : undefined;
+  const what = PER_PROVIDER.exec(p)?.[1];
+  if (what) return PROVIDER_METHODS[what]!.includes(method) ? (`${method} ${what}` as ProviderRoute) : undefined;
   if (p === ORDER_PATH && method === "PUT") return "PUT order";
   if (p === AUTO_PATH && method === "PUT") return "PUT auto";
   if (p === CHECK_PATH && method === "POST") return "POST check";
@@ -139,6 +153,32 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const checked = await check(id, key, await d.config());
     if (checked.works === false) d.health.fail(id, "auth", { keyPrint: keyPrint(key) }); // the row reads Refused and the key is not tried
     return Response.json({ saved: true, ...checked });
+  }
+
+  /** Saves the owner's address for `id`, or goes back to the default (null). Nothing is sent anywhere. */
+  async function putAddress(id: SpeechProviderId, db: Database, body: Record<string, unknown>): Promise<Response> {
+    const { baseUrl } = body;
+    if (baseUrl !== null && typeof baseUrl !== "string") return fail(STATUS.badRequest, "baseUrl: send the address, or null for the default");
+    const why = baseUrl === null ? null : baseUrlRefusal(baseUrl);
+    if (why) return fail(STATUS.badRequest, why);
+    await d.write(addressKey(id), typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : null, db);
+    d.health.ok(id); // what the old address answered says nothing about the new one
+    return view();
+  }
+
+  const testing = new Map<string, Promise<ProviderTest>>();
+  /** Tests `id` as saved. An address typed but not saved gets no request, so no key goes there. */
+  async function testProvider(id: SpeechProviderId, body: Record<string, unknown>): Promise<Response> {
+    const c = await d.config();
+    const base = providerBase(id, c);
+    if (body.baseUrl !== undefined && (typeof body.baseUrl !== "string" || body.baseUrl.trim().replace(/\/+$/, "") !== base)) {
+      return fail(STATUS.conflict, "Save the address first: your key is only sent to an address you saved.");
+    }
+    const key = async (x: SpeechProviderId) => (await d.vault.read(SPEECH_PROVIDERS[x].keyName).catch(() => null)) || null;
+    const at = `${id}|${base}`;
+    const run = testing.get(at) ?? probeProvider(id, { config: c, key, base: d.base, fetch: d.fetch }, (print) => d.health.fail(id, "auth", { keyPrint: print })).finally(() => testing.delete(at));
+    testing.set(at, run);
+    return Response.json(await run);
   }
 
   async function putOrder(db: Database, body: Record<string, unknown>): Promise<Response> {
@@ -188,11 +228,12 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const keyed = order.filter((id) => saved.get(id));
     const code: HeardCode = !keyed.length ? "no-key" : r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type"
       : keyed.every((id) => d.health.view(id, keyPrint(saved.get(id)!)).status === "limit") ? "rate" : "failed";
-    return Response.json({ error: r.why, notice: r.notice, code }, { status: UNPROCESSABLE });
+    const error = code === "no-key" && (namesRetired(c) || (await hasRetiredKey(d))) ? RETIRED_NOTICE : r.why;
+    return Response.json({ error, notice: r.notice && error, code }, { status: UNPROCESSABLE });
   }
 
   return {
-    matches: (p) => [SPEECH_PATH, ORDER_PATH, AUTO_PATH, CHECK_PATH, TRANSCRIBE_PATH].includes(trim(p)) || KEY.test(trim(p)),
+    matches: (p) => [SPEECH_PATH, ORDER_PATH, AUTO_PATH, CHECK_PATH, TRANSCRIBE_PATH].includes(trim(p)) || PER_PROVIDER.test(trim(p)),
     isWrite: (method, p) => routeOf(method, p) !== undefined,
     async read(_db, url, req, session, port) {
       if (trim(url.pathname) !== SPEECH_PATH) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
@@ -221,14 +262,16 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
           return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined);
         }
         if (route === "POST check") return Response.json({ results: await checkOnce() });
-        const id = KEY.exec(trim(pathname))?.[1];
-        if (route === "PUT key" || route === "DELETE key") {
-          if (!isProviderId(id)) return fail(STATUS.notFound, `unknown speech provider: use one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
-          if (route === "DELETE key") return Response.json({ removed: await d.vault.remove(SPEECH_PROVIDERS[id].keyName) });
-        }
+        const id = PER_PROVIDER.exec(trim(pathname))?.[2];
+        if (route === "DELETE key" && id === RETIRED_PROVIDER.id) return Response.json({ removed: await d.vault.remove(RETIRED_PROVIDER.keyName) });
+        if (PROVIDER_ROUTES.has(route) && !isProviderId(id)) return fail(STATUS.notFound, `unknown speech provider: use one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+        const who = id as SpeechProviderId; // checked above for the routes that use it
+        if (route === "DELETE key") return Response.json({ removed: await d.vault.remove(SPEECH_PROVIDERS[who].keyName) });
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
-        if (route === "PUT key") return await putKey(id as SpeechProviderId, body);
+        if (route === "PUT key") return await putKey(who, body);
+        if (route === "PUT address") return await putAddress(who, db, body);
+        if (route === "POST test") return await testProvider(who, body);
         if (route === "PUT auto") return await putAuto(db, body);
         return await putOrder(db, body);
       } catch (err) {

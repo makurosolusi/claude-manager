@@ -14,10 +14,11 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can
 const view = (keys: boolean): SpeechView => ({
   providers: [
     p({ id: "server", name: "Speech server", can: ["speak"], speak: 0, ...(keys ? { keySaved: true, status: "ready" } : {}) }),
-    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, free: true, keyUrl: "https://console.groq.com/keys", ...(keys ? { keySaved: true, status: "ready" } : {}) }),
+    p({ id: "openai", name: "OpenAI", can: ["listen"], listen: 0, keyUrl: "https://platform.openai.com/api-keys", ...(keys ? { keySaved: true, status: "ready" } : {}) }),
+    p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1, keyUrl: "https://openrouter.ai/keys" }),
   ],
   listenReady: keys, speakReady: keys, auto: true, saved: { listen: [], speak: [] },
-  last: { listen: keys ? { id: "groq", at: new Date(NOW - 120_000).toISOString(), fallback: false, ms: 400 } : null, speak: null }, monthUsd: 0,
+  last: { listen: keys ? { id: "openai", at: new Date(NOW - 120_000).toISOString(), fallback: false, ms: 400 } : null, speak: null }, monthUsd: 0,
 });
 const noop = () => {};
 const g = globalThis as unknown as { window?: { isSecureContext?: boolean; location?: { hostname?: string; port?: string } } };
@@ -51,7 +52,7 @@ describe("Voice page", () => {
   test("the hero names the model of the last call after the provider", () => {
     const v = view(true);
     const html = hero({ ...v, last: { listen: { ...v.last.listen!, model: "whisper-large-v3-turbo" }, speak: null } });
-    expect(html).toContain("Groq · whisper-large-v3-turbo · 0.4 s · 2 min ago");
+    expect(html).toContain("OpenAI · whisper-large-v3-turbo · 0.4 s · 2 min ago");
   });
 
   test("the hero: sentence, facts, both buttons with their spots and 44 px phone taps", () => {
@@ -59,17 +60,17 @@ describe("Voice page", () => {
     expect(html).toContain('data-spot="voice-status"');
     expect(html).toContain("Voice is ready. You can talk and your managers can talk back.");
     expect(html).toContain("Hears with");
-    expect(html).toContain("Groq · 0.4 s · 2 min ago");
+    expect(html).toContain("OpenAI · 0.4 s · 2 min ago");
     expect(html).toContain("Test everything");
     expect(html).toContain("Try the mic");
     for (const spot of ['data-spot="voice-test"', 'data-spot="voice-try-mic"']) expect(classOf(html, spot)).toContain("max-sm:min-h-11");
   });
 
-  test("no key: the Groq key field sits in the hero; checking and read-only change the buttons", () => {
+  test("no key: the OpenRouter key field sits in the hero; checking and read-only change the buttons", () => {
     const none = hero(view(false));
     expect(none).toContain("Voice needs a key first.");
     expect(none).toContain("Paste the key");
-    expect(none).toContain("Get a free key");
+    expect(none).toContain('href="https://openrouter.ai/keys"');
     for (const t of ["Test everything", "Try the mic", "Hears with"]) expect(none).not.toContain(t); // the key field is the one action
     expect(hero(view(true), false, true)).toContain("Checking…");
     const ro = hero(view(true), true);
@@ -78,10 +79,10 @@ describe("Voice page", () => {
   });
 
   test("the checklist marks each line with an icon and words, not colour alone", () => {
-    const html = renderToStaticMarkup(<CheckList lines={[{ tone: "ok", text: "Groq: key works · 0.2 s" }, { tone: "bad", text: "Groq: key refused. Paste a new one." }]} />);
+    const html = renderToStaticMarkup(<CheckList lines={[{ tone: "ok", text: "OpenAI: key works · 0.2 s" }, { tone: "bad", text: "OpenAI: key refused. Paste a new one." }]} />);
     expect(html).toContain("Passed: ");
     expect(html).toContain("Problem: ");
-    expect(html).toContain("Groq: key refused. Paste a new one.");
+    expect(html).toContain("OpenAI: key refused. Paste a new one.");
     expect(renderToStaticMarkup(<CheckList lines={[]} />)).toBe("");
   });
 
@@ -91,7 +92,7 @@ describe("Voice page", () => {
     for (const t of ["What voice can do", "Mic in chat", "Conversation mode", "Spoken replies", "Spoken updates", "Telegram voice notes", "Needs a voice-to-text key", "Needs a key that speaks", "Telegram is off"]) expect(html).toContain(t);
     expect(html).toContain('href="#/settings/notifications?focus=telegram"');
     expect(html).toContain('role="switch" aria-checked="true" aria-label="Spoken updates"');
-    expect(html).toContain("Paste the free Groq key above to start");
+    expect(html).toContain("Paste the OpenRouter key above to start");
     expect(html).not.toContain("Add a");
     expect(html).toMatch(/<a href="#\/settings\/notifications\?focus=telegram" class="[^"]*max-sm:min-h-11/);
   });

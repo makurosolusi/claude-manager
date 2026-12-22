@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ModelPrice, ModelsAnswer, SpeechModel, SpeechProviderId, SpeechRole, SpeechView, TryHeard } from "../../speech/speech.types.ts";
+import type { ModelPrice, ModelsAnswer, ProviderModelsAnswer, SpeechModel, SpeechProviderId, SpeechRole, SpeechView, TryHeard, UseFilter } from "../../speech/speech.types.ts";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { sendAudio } from "@/lib/mic.record.ts";
@@ -7,7 +7,7 @@ import { sendAudio } from "@/lib/mic.record.ts";
 // Client of the speech model routes (src/server/speech.models.api.ts) and the plain words of Settings › Voice › Listening and
 // Speaking: prices, languages, costs and the Try it sentence.
 
-export type { ModelPrice, ModelsAnswer, SpeechModel, TryHeard };
+export type { ModelPrice, ModelsAnswer, ProviderModelsAnswer, SpeechModel, TryHeard, UseFilter };
 export const MODELS_API = "/api/speech/models";
 const CHOICE_API = "/api/speech/choice";
 const CUSTOM_API = "/api/speech/custom";
@@ -42,13 +42,17 @@ const errorOf = async (res: Response): Promise<{ error: string; code?: string }>
   return typeof b?.code === "string" ? { error, code: b.code } : { error };
 };
 
-/** GET /api/speech/models for `role`; `refresh` asks the providers again (at most once a minute each). */
-export async function getModels(role: SpeechRole, refresh = false, signal?: AbortSignal): Promise<ModelsAnswer> {
-  const url = `${MODELS_API}?role=${role}${refresh ? "&refresh=1" : ""}`;
+async function readModels<T>(query: string, refresh: boolean, signal?: AbortSignal): Promise<T> {
+  const url = `${MODELS_API}?${query}${refresh ? "&refresh=1" : ""}`;
   const res = await withToken((token) => fetch(url, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} }));
   if (!res.ok) throw new Error(`GET ${MODELS_API} failed (${res.status}): ${(await errorOf(res)).error}`);
-  return (await res.json()) as ModelsAnswer;
+  return (await res.json()) as T;
 }
+/** GET /api/speech/models for `role`; `refresh` asks the providers again (at most once a minute each). */
+export const getModels = (role: SpeechRole, refresh = false, signal?: AbortSignal): Promise<ModelsAnswer> => readModels(`role=${role}`, refresh, signal);
+/** Exactly one provider's models of one use. */
+export const getProviderModels = (provider: SpeechProviderId, use: UseFilter, refresh = false, signal?: AbortSignal): Promise<ProviderModelsAnswer> =>
+  readModels(`provider=${provider}&use=${use}`, refresh, signal);
 
 /** The models of `role`, re-read whenever `tick` changes (`refresh` then asks the providers again). */
 export function useModels(role: SpeechRole, tick: number, refresh = false): { data: ModelsAnswer | undefined; error: Error | undefined; loading: boolean } {
@@ -170,7 +174,7 @@ export function suggestModel(models: readonly SpeechModel[], fit: (m: SpeechMode
   return rankModels(models.filter((m) => fit(m) && priceClass(m) === 0), fit)[0] ?? null;
 }
 
-/** "a" or "an" before a word, by its first letter: "an OpenRouter key", "a Groq key". */
+/** "a" or "an" before a word, by its first letter: "an OpenRouter key", "a Custom key". */
 export const article = (word: string): string => (/^[aeiou]/i.test(word) ? "an" : "a");
 
 /** What one call cost: "$0.0001", "≈ $0.0010" when computed here, "free tier", or "cost not reported". */

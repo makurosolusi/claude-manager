@@ -14,7 +14,7 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name">): Pro
   ({ can: ["listen", "speak"], listen: null, speak: null, keySaved: false, keyUrl: null, status: "needs-key", until: null, health: H, free: false, ...over });
 const AUTO_CHOICE = { listen: { primary: null, models: {}, voices: {} }, speak: { primary: null, models: {}, voices: {} } };
 const VIEW: SpeechView = {
-  providers: [p({ id: "openrouter", name: "OpenRouter", keySaved: true, status: "ready" }), p({ id: "groq", name: "Groq", keySaved: true, status: "ready", free: true }), p({ id: "server", name: "Custom" })],
+  providers: [p({ id: "openrouter", name: "OpenRouter", keySaved: true, status: "ready" }), p({ id: "openai", name: "OpenAI", keySaved: true, status: "ready", free: true }), p({ id: "server", name: "Custom" })],
   listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0, choice: AUTO_CHOICE,
 };
 const v = (id: string, over: Partial<SpeechVoice> = {}): SpeechVoice => ({ id, label: id, gender: null, lang: null, ...over });
@@ -23,11 +23,11 @@ const m = (over: Partial<SpeechModel> & Pick<SpeechModel, "id" | "provider" | "n
 const MAI = m({ id: "microsoft/mai-voice-2.1-flash", provider: "openrouter", name: "MAI Voice 2.1 Flash", languages: ["id", "en"], price: { usd: 15, unit: "mchar" }, voices: [
   v("id-ID-Harper:MAI", { name: "Harper", gender: "female", lang: "id", style: "Bright" }), v("id-ID-Ardi:MAI", { name: "Ardi", gender: "male", lang: "id" }),
 ] });
-const ORPHEUS = m({ id: "canopylabs/orpheus-v1-english", provider: "groq", name: "Orpheus English", languages: ["en"], price: { usd: 22, unit: "mchar" },
+const ORPHEUS = m({ id: "canopylabs/orpheus-v1-english", provider: "openai", name: "Orpheus English", languages: ["en"], price: { usd: 22, unit: "mchar" },
   voices: [v("autumn", { name: "Autumn", gender: "female", lang: "en" })] });
 const A: ModelsAnswer = {
   role: "speak", lang: "id", models: [MAI, ORPHEUS], providers: [], recommended: { id: "openrouter", model: MAI.id, voice: "id-ID-Harper:MAI" },
-  using: { id: "openrouter", model: MAI.id, voice: "id-ID-Harper:MAI" }, then: ["groq"], why: ["speaks Indonesian", "cheapest with your keys"],
+  using: { id: "openrouter", model: MAI.id, voice: "id-ID-Harper:MAI" }, then: ["openai"], why: ["speaks Indonesian", "cheapest with your keys"],
 };
 const noop = async () => {};
 const render = (over: { view?: SpeechView; a?: ModelsAnswer; write?: boolean } = {}) => renderToStaticMarkup(
@@ -47,7 +47,7 @@ describe("SpeakSection", () => {
     expect(html).toContain("Speaking · text to speech");
     expect(html).toContain("This month $0.01");
     for (const t of ["Your voice", ">Harper<", "Female · Indonesian · Bright", "MAI Voice 2.1 Flash via OpenRouter · ≈ $0.81 per hour of speech",
-      "Picked for you:", ">Speaks Indonesian<", ">Cheapest with your keys<", "If it fails: Groq."]) expect(html).toContain(t);
+      "Picked for you:", ">Speaks Indonesian<", ">Cheapest with your keys<", "If it fails: OpenAI."]) expect(html).toContain(t);
     const hero = html.slice(html.indexOf('data-spot="speech-voice"'), html.indexOf('data-spot="speech-model-speak"'));
     expect(hero).toMatch(/In use<\/span>.*Recommended<\/span>/s); // in use, and also the recommended one
     expect(hero).not.toContain("Recommended voice");
@@ -75,7 +75,7 @@ describe("SpeakSection", () => {
     expect(html).not.toContain("Picked for you:");
     expect(handPicked(view)).toEqual(["openrouter"]);
     expect(autoBodies(view)).toEqual([{ role: "speak", id: "openrouter", model: "auto", voice: "auto", primary: null }]);
-    expect(autoBodies({ ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "groq", models: {}, voices: {} } } })).toEqual([{ role: "speak", primary: null }]);
+    expect(autoBodies({ ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "openai", models: {}, voices: {} } } })).toEqual([{ role: "speak", primary: null }]);
   });
 
   test("in use but not the recommended one: In use only; a chosen model that can't speak says why and shows the recommended voice with its reasons", () => {
@@ -99,9 +99,9 @@ describe("SpeakSection", () => {
 
   test("Use sends the voice; a voice of another provider moves that provider first", () => {
     expect(useBody(card("Ardi"), VIEW, A)).toEqual({ role: "speak", id: "openrouter", model: MAI.id, voice: "id-ID-Ardi:MAI" });
-    expect(useBody(card("Autumn"), VIEW, A)).toEqual({ role: "speak", id: "groq", model: ORPHEUS.id, voice: "autumn", primary: "groq" });
-    const groqFirst = { ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "groq" as const, models: {}, voices: {} } } };
-    expect(useBody(card("Harper"), groqFirst, A).primary).toBe("openrouter");
+    expect(useBody(card("Autumn"), VIEW, A)).toEqual({ role: "speak", id: "openai", model: ORPHEUS.id, voice: "autumn", primary: "openai" });
+    const openaiFirst = { ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "openai" as const, models: {}, voices: {} } } };
+    expect(useBody(card("Harper"), openaiFirst, A).primary).toBe("openrouter");
   });
 
   test("no key: the hero suggests a voice and points to the key; loading and a failed read", () => {
