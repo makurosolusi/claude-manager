@@ -90,9 +90,9 @@ export function speakLang(c: Config): string {
   return /^[a-z]{2,3}$/.test(tag) ? tag : pickLang(managersSettings(c).settings.ownerLanguage, "");
 }
 
-/** Whether `id` may stay in `role`'s list: Custom listens only with a chosen model; Groq speaks only when chosen, in its languages. */
+/** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one); Groq speaks only when chosen, in its languages. */
 function allowed(id: SpeechProviderId, role: SpeechRole, choice: SpeechChoice, lang: () => string): boolean {
-  if (role === "listen" && id === "server") return choice.models.server !== undefined;
+  if (role === "listen" && id === "server") return choice.primary === id || choice.models.server !== undefined;
   const langs = SPEECH_PROVIDERS[id].speakLangs;
   if (role === "speak" && langs) return (choice.primary === id || choice.models[id] !== undefined) && langs.includes(lang());
   return true;

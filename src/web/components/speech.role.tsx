@@ -212,8 +212,17 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
   const groups: Group[] = (primary ? providers.filter((p) => p.id === primary) : [...providers].sort((x, y) => failed(x.id) - failed(y.id) || rank(x.id) - rank(y.id)))
     .map((p) => ({ p, usable: usableOf(view, p), list: a?.providers.find((l) => l.id === p.id), models: a?.models.filter((m) => m.provider === p.id && m.role === role) ?? [] }));
   const pickRef = a ? (focus ?? (a.using ? keyOf(a.using.id, a.using.model) : a.recommended ? keyOf(a.recommended.id, a.recommended.model) : null)) : null;
-  const target = a?.models.find((m) => keyOf(m.provider, m.id) === pickRef) ?? null;
+  const listed = a?.models.find((m) => keyOf(m.provider, m.id) === pickRef) ?? null;
+  // A Custom model typed by hand is in use though the server lists none: Try still sends its name to the server.
+  const target = listed ?? (a?.using && pickRef === keyOf(a.using.id, a.using.model)
+    ? { id: a.using.model, provider: a.using.id, role, name: a.using.model, languages: null, voices: [], price: null, source: "live" as const } satisfies SpeechModel : null);
   const words = a && usingWords(a, role, name, (id) => view.providers.some((p) => p.id === id && p.free));
+  const serverList = a?.providers.find((l) => l.id === "server");
+  const serverListens = a?.models.some((m) => m.provider === "server" && m.role === "listen") ?? false;
+  // Custom chosen for listening with no model yet: say so instead of showing another provider's model as if it were chosen.
+  // The rebuilt page must keep this rule: a provider shown as chosen is the one in use, or the page says why it is not.
+  const customWaiting = role === "listen" && primary === "server" && a && !view.choice?.listen.models.server
+    && a.using?.id !== "server" && !a.then.includes("server") && serverList?.state === "ok" && !serverListens;
   const month = monthLine(view, role);
   const usableId = (id: SpeechProviderId) => providers.some((p) => p.id === id && usableOf(view, p));
   const tryable = a ? a.models.filter((m) => usableId(m.provider)) : [];
@@ -237,6 +246,11 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
             {words ? <><span className="break-words font-medium text-foreground">{words.using}</span>{words.then && <span className="break-words text-muted-foreground">{words.then}</span>}</>
               : <span className="text-muted-foreground">{models.error ? `Couldn't get the models: ${models.error.message}.` : "Getting the models…"}</span>}
           </div>
+          {customWaiting && (
+            <p className="break-words text-sm text-tone-warning-fg">
+              Custom has no listening model yet: type its model name under Custom below to use it{a.using ? ` (${name(a.using.id)} listens until then)` : ""}.
+            </p>
+          )}
           {!primary && a && !a.using && top && (
             <p className="flex flex-wrap items-center gap-2 break-words text-sm">
               <ToneBadge tone="success">Suggested</ToneBadge>

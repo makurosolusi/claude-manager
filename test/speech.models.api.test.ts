@@ -40,6 +40,7 @@ beforeAll(() => {
       const path = new URL(req.url).pathname;
       if ((req.headers.get("authorization") ?? "").endsWith(BAD_KEY)) return new Response("no", { status: 401 });
       if (path === "/audio/speech/models") return Response.json(OR_SPEECH);
+      if (path === "/tts/models") return Response.json({ data: [{ id: "supertonic-3" }] }); // a TTS-only server: no listening models
       if (path === "/models") return Response.json(new URL(req.url).search.includes("output_modalities=speech") ? OR_PRICED_SPEECH : GROQ_MODELS);
       if (path === "/audio/transcriptions") {
         const f = await req.formData();
@@ -157,6 +158,27 @@ describe("GET /api/speech/models", () => {
     expect(r.body.using).toBeNull();
     expect(r.body.recommended).toMatchObject({ id: "openrouter", voice: expect.stringMatching(/^id-ID-/) });
     expect(r.body.why).toContain("speaks Indonesian");
+  });
+
+  test("choosing Custom first for listening uses its listed listening model (not OpenRouter)", async () => {
+    vault.set("speech-key-openrouter", OR_KEY);
+    cfg = {
+      ownerLanguage: "English", speech: { primary: { listen: "server" }, customOpen: true }, voice: { baseUrl: `http://127.0.0.1:${fake.port}` },
+    } as unknown as Config;
+    const r = await models("listen");
+    expect(r.body.using).toEqual({ id: "server", model: "whisper-large-v3-turbo" });
+    expect(r.body.recommended).toMatchObject({ id: "server", model: "whisper-large-v3-turbo" });
+  });
+
+  test("choosing Custom first for listening with no listening models keeps OpenRouter in use", async () => {
+    vault.set("speech-key-openrouter", OR_KEY);
+    cfg = {
+      ownerLanguage: "English", speech: { primary: { listen: "server" }, customOpen: true }, voice: { baseUrl: `http://127.0.0.1:${fake.port}/tts` },
+    } as unknown as Config;
+    const r = await models("listen");
+    expect(r.body.providers.find((p: any) => p.id === "server").state).toBe("ok");
+    expect(r.body.models.filter((m: any) => m.provider === "server" && m.role === "listen")).toEqual([]);
+    expect(r.body.using?.id).toBe("openrouter");
   });
 
   test("speaking with Automatic: the voice in use and its reasons", async () => {
