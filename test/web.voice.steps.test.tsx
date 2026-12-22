@@ -123,13 +123,24 @@ describe("step 2 Try", () => {
     expect(use("speak", viewWith({ speak: "openrouter" }))).not.toContain(RETIRING_NOTE);
   });
 
-  test("Realtime says Coming later with no button; Live says what is listed and leads to the Live words row", () => {
+  test("Realtime is a trial with OpenAI, asks for a key without one, and says who has none", () => {
     const real = tryView(pick({ use: "realtime" }), { ...answer("openai", "listen"), use: "realtime", models: [], pick: null });
-    expect(real).toContain("Coming later.");
-    expect(real).not.toContain("<button");
+    expect(real).toContain("This is only a trial of the voice.");
+    expect(real).toContain("Check 20 sentences</button>");
+    expect(real).not.toContain("coming later");
+    expect(real).not.toContain("Use this</button>");
+    const noKey = tryView(pick({ use: "realtime" }), undefined, patched("openai", { keySaved: false, status: "needs-key" }));
+    expect(noKey).toContain("Add an OpenAI key in step 1 to try its realtime voice.");
+    expect(noKey.match(/<button/g)).toHaveLength(1);
+    expect(noKey).toContain("Add key</button>");
+    const router = tryView(pick({ use: "realtime", provider: "openrouter" }), undefined);
+    expect(router).toContain("OpenRouter has no realtime voice.");
+    expect(router).not.toContain("<button");
+  });
+
+  test("Live says what is listed and leads to the Live words row", () => {
     const live: ProviderModelsAnswer = { ...answer("openai", "listen"), use: "live", models: [{ ...OPENAI_STT, id: "gpt-live-transcribe", name: "gpt-live-transcribe", role: null }], pick: null };
     const html = tryView(pick({ use: "live" }), live);
-    expect(html).not.toContain("Coming later.");
     expect(html).toContain("OpenAI lists 1 of these: gpt-live-transcribe.");
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain("Open Live words</button>");

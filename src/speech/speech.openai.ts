@@ -91,6 +91,49 @@ export const openAiLiveModel = (models: readonly ListedModel[]): (ListedModel & 
 export const liveLanguage = (model: string, lang: string): { languages?: string[]; language?: string } =>
   !lang ? {} : model.startsWith("gpt-live-transcribe") ? { languages: [lang] } : { language: lang };
 
+/** The realtime model that reads sentences aloud (speech.reader.ts). */
+export const REALTIME_MODEL = "gpt-realtime-2.1-mini";
+/** USD per 1M tokens of REALTIME_MODEL. */
+const REALTIME_USD = { textIn: 0.6, textCached: 0.06, audioIn: 10, audioCached: 0.3, textOut: 2.4, audioOut: 20 } as const;
+/** Audio the model speaks is counted at one token per 50 ms (/guides/voice-latency-cost). */
+const AUDIO_TOKENS_PER_S = 20;
+/** The voices Realtime offers, OpenAI's recommended ones first. */
+export const REALTIME_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"] as const;
+export type RealtimeVoice = (typeof REALTIME_VOICES)[number];
+export const isRealtimeVoice = (v: unknown): v is RealtimeVoice => (REALTIME_VOICES as readonly unknown[]).includes(v);
+/** The voice Realtime reads with: the owner's OpenAI voice when Realtime has it. */
+export const realtimeVoice = (saved: string | undefined): RealtimeVoice => (isRealtimeVoice(saved) ? saved : REALTIME_VOICES[0]);
+
+/** `response.usage` of a response.done, as far as the price needs it. */
+export interface RealtimeUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  input_token_details?: { audio_tokens?: number; cached_tokens?: number; cached_tokens_details?: { audio_tokens?: number } };
+  output_token_details?: { audio_tokens?: number };
+}
+/** What a realtime response cost; null when the usage can't be counted. A missing detail counts at the dearer price (output as audio, input as not cached). */
+export function realtimeUsd(u: RealtimeUsage | null | undefined): number | null {
+  const n = (v: unknown, none = 0): number => (typeof v === "number" ? v : none);
+  const [input, output] = [n(u?.input_tokens, Number.NaN), n(u?.output_tokens, Number.NaN)];
+  if (!(input >= 0 && output >= 0)) return null;
+  const audioIn = n(u?.input_token_details?.audio_tokens);
+  const audioCached = n(u?.input_token_details?.cached_tokens_details?.audio_tokens);
+  const textCached = n(u?.input_token_details?.cached_tokens) - audioCached;
+  const audioOut = n(u?.output_token_details?.audio_tokens, output);
+  const p = REALTIME_USD;
+  return ((input - audioIn - textCached) * p.textIn + textCached * p.textCached + (audioIn - audioCached) * p.audioIn + audioCached * p.audioCached
+    + (output - audioOut) * p.textOut + audioOut * p.audioOut) / 1_000_000;
+}
+
+/** Text tokens around a sentence: what the reader is told. */
+const READ_PROMPT_TOKENS = 80;
+const CHARS_PER_TEXT_TOKEN = 3;
+/** The average speaking rate, in characters per second of speech. */
+const CHARS_PER_S = 15;
+/** About what reading `chars` characters costs; `audioSeconds` when the audio is known. */
+export const estimateReadUsd = (chars: number, audioSeconds = chars / CHARS_PER_S): number =>
+  (audioSeconds * AUDIO_TOKENS_PER_S * REALTIME_USD.audioOut + (READ_PROMPT_TOKENS + chars / CHARS_PER_TEXT_TOKEN) * REALTIME_USD.textIn) / 1_000_000;
+
 /** The language and answer-format fields of a transcription: OpenAI's newer models take only `json`, and gpt-transcribe `languages[]` instead of `language`. */
 export function listenFields(provider: SpeechProviderId, model: string, lang: string): [name: string, value: string][] {
   const newer = provider === "openai" && !model.startsWith("whisper");

@@ -29,7 +29,7 @@ export interface UsageRow {
   /** ISO time. */
   at: string;
   id: SpeechProviderId;
-  /** "live": audio of a live session (speech.live.meter.ts), written while it runs; in the month's spend, never in health or ranking. */
+  /** "live": audio of a live session (speech.live.meter.ts), written while it runs, or a sentence read by the realtime voice (speech.reader.ts, `chars`); in the month's spend, never in health or ranking. */
   role: SpeechRole | "live";
   ok: boolean;
   cls?: SpeechFail;

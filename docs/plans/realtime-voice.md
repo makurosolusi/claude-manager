@@ -143,4 +143,11 @@ Run: `claude-manager test --changed`, then `bunx tsc --noEmit`.
 - Manager: option A (checked reader). `gpt-live` is out: it can speak on its own.
 - Manager: agents can't use the owner's key, so the gate of step 2 runs in the dashboard, by the owner's click: Settings › Voice › step 2 Try gets the use "Realtime" (type a sentence, hear it, see whether it was read word for word) and "Check 20 sentences" with its price first. No script reads the key.
 - Manager: only group A and that trial are built first. B, C and D wait for the owner's trial: the gain over today's chain is small in version 1 (a voice that lasts after 2027-01-06, "I heard you", an open mic while waiting; the pause at the end of a turn stays 3 s).
+- Corrections while building group A, from the API reference (2026-12-22):
+  - `response.cancel` without a `response_id` reaches only the default conversation. Our responses are outside it, so a cancel always names one.
+  - `Reader.read` returns the audio with its transcript, `same`, the fault, time and cost instead of throwing on different words; the caller of group B must check `same`. `made()` waits for group B. One sentence at a time, so the overshoot of the cap is one sentence.
+  - Usage rows of the mouth carry `chars`, not `seconds`: seconds count what the ears sent.
+  - The word check also counts a minus before a number, `%` and currency signs as words.
+  - The trial's match uses the model's own transcript. The independent transcription of task 2 is not built; the owner's ear on single sentences is the only check of the sound itself.
+  - The mini's model page doesn't say which reasoning efforts it takes; `minimal` is in the API reference only. A real key shows it.
 - Open, for the owner: does a spoken "push" or "release" still count as an order, or does it then need a click?
