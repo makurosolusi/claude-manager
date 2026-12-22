@@ -7,6 +7,22 @@ export interface PickerOption { value: string; label: string; hint?: ReactNode; 
 
 /** Space between the trigger and the panel, in px. */
 const PANEL_GAP_PX = 4;
+/** Space kept between the panel and the window's edge, in px. */
+const EDGE_PX = 8;
+type Side = "up" | "down";
+/**
+ * Where a panel of `need` px opens for a trigger at `box` in the visible window `view` (without a phone's keyboard): under it, or
+ * above when it doesn't fit under it and there is more room above. Never taller than the room: its list then scrolls. `side` keeps
+ * the side it opened on.
+ */
+export function placePanel(box: { top: number; bottom: number }, view: { top: number; bottom: number }, need: number, side?: Side): { side: Side; top: number; maxHeight: number } {
+  const under = box.bottom + PANEL_GAP_PX;
+  const below = view.bottom - EDGE_PX - under;
+  const end = Math.min(box.top - PANEL_GAP_PX, view.bottom - EDGE_PX); // the trigger itself may be behind the keyboard
+  const above = end - view.top - EDGE_PX;
+  const to = side ?? (need > below && above > below ? "up" : "down");
+  return to === "down" ? { side: to, top: under, maxHeight: below } : { side: to, top: end - Math.min(need, above), maxHeight: above };
+}
 const FOCUS = "outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** Options matching `q` (every word somewhere in `search`), in their given order. */
@@ -35,14 +51,30 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
   const optId = (i: number) => `${list}-${i}`;
 
   useEffect(() => { if (open) document.getElementById(optId(at))?.scrollIntoView?.({ block: "nearest" }); }, [at, open]);
-  // The panel sits in the top layer (popover="manual"), so a sheet or card cannot clip it: placed under the trigger, its width.
-  useLayoutEffect(() => {
+  // The panel sits in the top layer (popover="manual"), so a sheet or card cannot clip it: placed at the trigger, its width.
+  const side = useRef<Side | undefined>(undefined);
+  const place = () => {
     const el = panel.current;
     const box = wrap.current?.getBoundingClientRect();
-    if (!open || !el || !box || typeof el.showPopover !== "function") return;
+    if (!el || !box) return;
+    el.style.maxHeight = "";
+    const v = window.visualViewport;
+    const at = placePanel(box, v ? { top: v.offsetTop, bottom: v.offsetTop + v.height } : { top: 0, bottom: innerHeight }, el.offsetHeight, side.current);
+    side.current = at.side;
+    Object.assign(el.style, { left: `${box.left}px`, top: `${at.top}px`, width: `${box.width}px`, maxHeight: `${at.maxHeight}px` });
+  };
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !el || typeof el.showPopover !== "function") return;
     el.showPopover();
-    Object.assign(el.style, { left: `${box.left}px`, top: `${box.bottom + PANEL_GAP_PX}px`, width: `${box.width}px` });
+    side.current = undefined;
+    place();
+    el.querySelector("input")?.focus({ preventScroll: true }); // autoFocus came while the panel was still hidden
+    const resized = () => { side.current = undefined; place(); }; // a phone's keyboard came up or went away
+    window.visualViewport?.addEventListener("resize", resized);
+    return () => window.visualViewport?.removeEventListener("resize", resized);
   }, [open]);
+  useLayoutEffect(() => { if (open && side.current) place(); }, [shown.length]); // a shorter list stays at its trigger
   const close = (refocus = true) => { setOpen(false); setQ(""); if (refocus) trigger.current?.focus(); };
   const pick = (o: PickerOption | undefined) => { if (!o) return; onChange(o.value); close(); };
   const onKey = (e: KeyboardEvent) => {
@@ -62,15 +94,15 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
         <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
       {open && (
-        <div ref={panel} popover="manual" className={`absolute inset-x-0 top-full mt-1 overflow-hidden rounded-md border bg-popover p-0 text-popover-foreground shadow-lg open:fixed ${Z.overlay} open:inset-auto open:m-0`}>
-          <div className="flex items-center gap-2 border-b px-3">
+        <div ref={panel} popover="manual" className={`absolute inset-x-0 top-full mt-1 overflow-hidden rounded-md border bg-popover p-0 text-popover-foreground shadow-lg open:fixed open:flex open:flex-col ${Z.overlay} open:inset-auto open:m-0`}>
+          <div className="flex shrink-0 items-center gap-2 border-b px-3">
             <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <input autoFocus role="combobox" aria-label={`Find ${label.toLowerCase()}`} aria-expanded aria-controls={list} aria-autocomplete="list"
               aria-activedescendant={shown.length ? optId(at) : undefined} value={q} placeholder={`Find ${label.toLowerCase()}…`}
               onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
               className="h-11 min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:h-10 sm:text-sm" />
           </div>
-          <ul id={list} role="listbox" aria-label={label} className="max-h-72 overflow-y-auto p-1">
+          <ul id={list} role="listbox" aria-label={label} className="max-h-72 min-h-0 overflow-y-auto p-1">
             {shown.map((o, i) => {
               const head = o.group && o.group !== lastGroup ? o.group : null;
               lastGroup = o.group;

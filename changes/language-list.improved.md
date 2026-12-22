@@ -1,0 +1,1 @@
+**Pick a language from a list.** The voice's language and the language managers write to you in are now chosen by name from a list you can search, so a typing mistake can't happen, and the voice really reads in the language you pick. [Open Language](#/settings/voice?focus=voice-lang)

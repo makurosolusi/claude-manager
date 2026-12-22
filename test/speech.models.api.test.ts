@@ -30,7 +30,7 @@ let rows: UsageRow[];
 let writes: [string, unknown][];
 let clock: number;
 let health: SpeechHealth;
-let seen: { path: string; model?: unknown; voice?: unknown }[];
+let seen: { path: string; model?: unknown; voice?: unknown; lang?: unknown }[];
 /** The bodies of the speaking calls. */
 let spoken: object[];
 let mod: ReturnType<typeof makeSpeechModelsModule>;
@@ -47,7 +47,8 @@ beforeAll(() => {
       if (path === "/models") return Response.json(new URL(req.url).search.includes("output_modalities=speech") ? OR_PRICED_SPEECH : OPENAI_MODELS);
       if (path === "/audio/transcriptions") {
         const f = await req.formData();
-        seen.push({ path, model: f.get("model") });
+        const lang = f.get("language") ?? f.get("languages[]");
+        seen.push({ path, model: f.get("model"), ...(lang ? { lang } : {}) });
         return Response.json({ text: "halo dunia", duration: 3 });
       }
       if (path === "/audio/speech") {
@@ -270,10 +271,20 @@ describe("POST /api/speech/try/listen", () => {
     const body = (await res.json()) as any;
     expect(body).toMatchObject({ text: "halo dunia", id: "openai", model: "gpt-transcribe", seconds: 3 });
     expect(body.usd).toBeCloseTo((3 / 3600) * 0.27, 10);
-    expect(seen).toEqual([{ path: "/audio/transcriptions", model: "gpt-transcribe" }]);
+    expect(seen).toEqual([{ path: "/audio/transcriptions", model: "gpt-transcribe", lang: "en" }]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "openai", role: "listen", ok: true, try: true, model: "gpt-transcribe" });
     expect(JSON.stringify(rows)).not.toContain("halo");
+  });
+
+  test("a language other than Indonesian and English is left to the provider, as in listening itself", async () => {
+    vault.set("speech-key-openai", OPENAI_KEY);
+    for (const [ownerLanguage, lang] of [["ja", null], ["id", "id"]] as const) {
+      cfg = { ownerLanguage, voice: { lang: "ja" } } as unknown as Config;
+      clock += 5_000;
+      expect((await send("POST", LISTEN, new Uint8Array([1, 2, 3]), audio)).status).toBe(200);
+      expect(seen.at(-1)!.lang ?? null).toBe(lang);
+    }
   });
 
   test("one try at a time per role: a second within the gap gets 429, after the gap it runs", async () => {

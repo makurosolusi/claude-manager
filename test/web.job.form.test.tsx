@@ -5,7 +5,7 @@ import { JobsEmpty } from "../src/web/components/job.empty.tsx";
 import { runWait } from "../src/web/components/job.toast.tsx";
 import { stepValue } from "../src/web/components/job.form.limits.tsx";
 import { WhenSection } from "../src/web/components/job.form.when.tsx";
-import { filterOptions } from "../src/web/components/job.picker.tsx";
+import { filterOptions, placePanel } from "../src/web/components/job.picker.tsx";
 import { projectOptions } from "../src/web/components/job.form.what.tsx";
 import type { Job } from "../src/jobs/job.types.ts";
 import { blockedReason, closeRelay, editBody, EMPTY_FORM, EXAMPLE_JOBS, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
@@ -137,6 +137,20 @@ test("pickers: projects your jobs use come first, search matches every word", ()
   expect(opts.map((o) => o.group)).toEqual(["Recent", "Recent", "Recent", "Recent", "Recent", "All projects"]);
   expect(filterOptions(opts, "w/ C").map((o) => o.label)).toEqual(["c"]);
   expect(filterOptions(opts, "")).toHaveLength(6);
+});
+
+test("a picker's list opens under its field when it fits, above only when that has more room, and never past the window", () => {
+  const view = { top: 0, bottom: 1000 };
+  const at = (top: number) => ({ top, bottom: top + 44 });
+  expect(placePanel(at(200), view, 330)).toEqual({ side: "down", top: 248, maxHeight: 744 }); // as before: 4 px under the field
+  expect(placePanel(at(746), view, 330)).toEqual({ side: "up", top: 412, maxHeight: 734 }); // ends 4 px above the field
+  expect(placePanel(at(300), { top: 0, bottom: 600 }, 330)).toEqual({ side: "up", top: 8, maxHeight: 288 }); // fits on neither side: the roomier one, scrolling inside
+  expect(placePanel(at(200), { top: 0, bottom: 500 }, 330)).toMatchObject({ side: "down", maxHeight: 244 });
+  // A phone with its keyboard open over the field: the search field, at the panel's top, is still on the visible part.
+  const phone = placePanel(at(600), { top: 0, bottom: 450 }, 330);
+  expect(phone).toEqual({ side: "up", top: 112, maxHeight: 434 });
+  // Filtering makes the list shorter: it stays above, at its field.
+  expect(placePanel(at(746), view, 90, "up")).toMatchObject({ side: "up", top: 652 });
 });
 
 test("When shows the summary and next runs, or the cron error inline", () => {

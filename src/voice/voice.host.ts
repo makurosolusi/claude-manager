@@ -16,6 +16,7 @@ import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { createTimings } from "./voice.timing.ts";
 import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
 import { audioType, listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import { listenLang } from "../telegram/telegram.lang.ts";
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
@@ -150,9 +151,17 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return server;
   }
   const modelOf = (s: VoiceSettings, models: readonly string[]) => (s.model === AUTO_MODEL ? pickModel(models, DEFAULT_MODEL) : s.model);
-  const ttsCfg = async (s: VoiceSettings, token: string, lang: VoiceLang, voice = s.voice): Promise<TtsConfig> =>
+  const ttsCfg = async (s: VoiceSettings, token: string, lang: string, voice = s.voice): Promise<TtsConfig> =>
     ({ baseUrl: s.baseUrl, model: s.model === AUTO_MODEL ? modelOf(s, token ? (await offer(s, token)).models : []) : s.model, voice, lang, token });
-  const langOf = (s: VoiceSettings): VoiceLang => (s.lang ? (/^(en|english|inggris)/i.test(s.lang) ? "en" : "id") : d.lang());
+  /** Indonesian or English when voice.lang names one of them, else null. */
+  function named(s: VoiceSettings): VoiceLang | null {
+    const tag = s.lang?.replaceAll("_", "-") ?? "";
+    return /^inggris\b/i.test(tag) ? "en" : listenLang(tag) || null;
+  }
+  /** The language of our own sentences, which exist in two: voice.lang when it is one of them, else the owner's (English when that is another one). */
+  const langOf = (s: VoiceSettings): VoiceLang => named(s) ?? d.lang();
+  /** The code sent with text a manager wrote while voice.lang is set: "ja" for "ja" or "ja-JP". */
+  const textLang = (s: VoiceSettings): string => named(s) ?? (/^([a-z]{2,3})(?:[-_]|$)/i.exec(s.lang ?? "")?.[1]?.toLowerCase() || d.lang());
 
   const ttsOptions = (): TtsOptions => ({ fetch: d.fetch, signal: abort.signal });
   /** The server token; "" when it has none but a fallback provider has a key; null when nothing can speak. */
@@ -304,7 +313,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return p;
   };
   const explicit = createExplicit({
-    settings: d.settings, token: speakToken, langOf, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
+    settings: d.settings, token: speakToken, langOf, textLang, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
     secrets: d.secrets ?? readableVaultValues,

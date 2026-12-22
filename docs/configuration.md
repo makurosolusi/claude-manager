@@ -55,7 +55,7 @@
 | `voice.baseUrl` | `https://nguomong.malikkurosaki.com/v1` | Speech server (OpenAI-style `/audio/speech`). Owner only. |
 | `voice.model` | `auto` | Speech model. `auto` asks the server for its models (`/models`) and picks the speech one, else `supertonic-3`. Owner only. |
 | `voice.voice` | `F1` | Voice name; Settings › Voice lists what the server offers (F1 to F5 read as Female 1 to 5, M1 to M5 as Male 1 to 5). |
-| `voice.lang` | none | Spoken language. None follows `ownerLanguage`. |
+| `voice.lang` | none | Language the voice reads your managers' words in, as a code such as `ja` (Settings › Voice › Language is a list to search). None follows `ownerLanguage`. Spoken updates, the test and other fixed sentences exist in Indonesian and English only: with another language here they use `ownerLanguage` when it is one of the two, else English. |
 
 ## Manager voice
 

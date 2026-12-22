@@ -68,8 +68,11 @@ export interface ExplicitCore {
   settings: () => VoiceSettings;
   /** The server token; "" when only another provider has a key (speech.speak); null when nothing can speak. */
   token: () => Promise<string | null>;
+  /** The language of our own sentences (test, preview, samples, bridge). */
   langOf: (s: VoiceSettings) => VoiceLang;
-  ttsCfg: (s: VoiceSettings, token: string, lang: VoiceLang, voice?: string) => Promise<TtsConfig>;
+  /** The code of text a manager wrote, while voice.lang is set. */
+  textLang: (s: VoiceSettings) => string;
+  ttsCfg: (s: VoiceSettings, token: string, lang: string, voice?: string) => Promise<TtsConfig>;
   /** One delivery with the engine's failure rules; true when it was spoken. */
   guarded: (where: Where, cfg: TtsConfig, text: string, o?: DeliverOptions) => Promise<boolean>;
   /** Runs `fn` after what the engine is speaking now. */
@@ -151,7 +154,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     hits.push(c.now());
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const masked = createRedactor(() => secrets)(text);
-    const lang = r.s.lang ? c.langOf(r.s) : plainLang(masked);
+    const lang = r.s.lang ? c.textLang(r.s) : plainLang(masked);
     const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no("nothing in the text can be read out");
     const cfg = await c.ttsCfg(r.s, r.token, lang);

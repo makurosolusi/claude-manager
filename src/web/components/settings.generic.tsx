@@ -2,7 +2,8 @@ import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { AddDevicesFirst, BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
+import { LanguagePicker } from "@/components/language.picker.tsx";
+import { AddDevicesFirst,BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -106,8 +107,11 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     request(parsed);
   };
 
+  const language = entry.control === "language" && !row.hidden;
   let control: ReactNode;
-  if (row.type === "bool") {
+  if (language) {
+    control = <LanguagePicker label={entry.label} none="Follow my messages" saved={typeof row.value === "string" ? row.value : null} disabled={off} onPick={(code) => void save({ value: code })} />;
+  } else if (row.type === "bool") {
     control = (
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-0">
         <input type="checkbox" role="switch" checked={row.value === true} disabled={off} aria-label={entry.label} className={cn(CHECK_BOX, "accent-primary")}
@@ -154,10 +158,10 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     </>
   );
   return (
-    <SettingBlock entry={entry} note={note}>
+    <SettingBlock entry={entry} note={note} stack={language}>
       <ConfirmDialog open={confirming !== null} title="Make the dashboard reachable from other devices?" body={confirming?.text} confirmLabel="Allow" busy={busy}
         onCancel={() => { setConfirming(null); setDraft(draftOf(row)); }} onConfirm={() => { const c = confirming; setConfirming(null); if (c) void save(c.change); }} />
-      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+      <div className={cn("flex flex-wrap items-center gap-2", !language && "sm:justify-end")}>
         {control}
         {BIND_KEYS.includes(row.key) && !locked && <BindApply onDone={onSaved} />}
         {row.key === "dashboardHost" && !locked && typeof row.value === "string" && !isLoopbackAddress(row.value) && <AddDevicesFirst />}

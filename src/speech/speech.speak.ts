@@ -16,7 +16,7 @@ import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speec
 export const VOICE_CACHE_MS = 24 * 3_600_000;
 /** Language names a model list may use instead of a code. */
 const LANG_WORD: Readonly<Record<string, string>> = { id: "indonesian", en: "english" };
-const LANG_NAME: Readonly<Record<string, string>> = { id: "Indonesian", en: "English" };
+const LANG_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
 
 export interface SpeakDeps {
   /** speech.speak, in order (speechSettings(c).speak). */
@@ -197,8 +197,9 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }
-      note = noVoice ? `${nameOf(noVoice)} has no ${LANG_NAME[server.lang] ?? server.lang} voice, so it can't speak instead.` : null;
-      throw last ?? new TtsError(noVoice ? "server" : "auth", noVoice ? "no provider could speak" : "every speaking key was refused");
+      const lacks = noVoice && `${nameOf(noVoice)} has no ${server.lang ? LANG_NAMES.of(server.lang) : "matching"} voice`;
+      note = lacks && `${lacks}, so it can't speak instead.`;
+      throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
     },
     async hasFallback() {
       for (const id of order()) if (id !== "server" && (await d.key(id))) return true;

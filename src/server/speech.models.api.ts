@@ -187,7 +187,8 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const { m } = await listed(t.c, t.id, "listen", t.model);
     let row: UsageRow | null = null;
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
-      order: [t.id], key: () => t.key, lang: langOf(t.c, "listen"), health: new SpeechHealth(d.now), base: { [t.id]: t.base }, fetch: d.fetch, now: d.now,
+      order: [t.id], key: () => t.key, lang: listenLang(managersSettings(t.c).settings.ownerLanguage), // as listening itself: any other language is left to the provider
+ health: new SpeechHealth(d.now), base: { [t.id]: t.base }, fetch: d.fetch, now: d.now,
       model: async () => ({ model: t.model, price: m?.price ?? null }),
       usage: async (u) => {
         row = { ...u, try: true };
