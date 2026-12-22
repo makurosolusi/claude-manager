@@ -3,28 +3,30 @@ import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
-import { canDo, isProviderId, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { ADDRESS_SETTINGS } from "./speech.address.ts";
+import { canDo, isProviderId, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { cachedStats, type RoleStats, rankOrder } from "./speech.rank.ts";
 import type { SpeechChoice, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
 // Speech provider order (config.json `speech`). `auto` (absent = true) picks the order from the usage ledger
 // (speech.rank.ts); otherwise the owner's two saved lists ("My order") are used: the order is the priority, and an id
 // missing from a list means that role is off for it. The owner's first choice per role (`primary`) goes before either.
-// Custom only listens with a chosen model, and Groq only speaks when chosen and the language is one it speaks, so with no
-// new keys the lists are what they were. Read fresh on every load; nothing is written back.
+// Custom only listens with a chosen model. OpenRouter comes before OpenAI, so an install with an OpenRouter key keeps what it
+// uses. A provider that is gone (RETIRED_PROVIDER) is dropped from every list and choice. Read fresh on every load; nothing is
+// written back.
 
 export type SpeechOrder = Record<SpeechRole, SpeechProviderId[]>;
 export interface SpeechSettings extends SpeechOrder {
   auto: boolean;
 }
 
-export const SPEECH_DEFAULTS: Readonly<SpeechOrder> = { listen: ["groq", "openrouter"], speak: ["server", "openrouter"] };
+export const SPEECH_DEFAULTS: Readonly<SpeechOrder> = { listen: ["openrouter", "openai"], speak: ["server", "openrouter", "openai"] };
 export const SPEECH_AUTO_DEFAULT = true;
 /** A model or voice setting with this value lets the provider's list decide. */
 export const AUTO = "auto";
 /** Providers that can pick a model per role (Custom speaking keeps voice.model). */
-const MODEL_KEYS: Readonly<Record<SpeechRole, readonly SpeechProviderId[]>> = { listen: ["groq", "openrouter", "server"], speak: ["groq", "openrouter"] };
-const VOICE_KEYS: readonly SpeechProviderId[] = ["groq", "openrouter"];
+const MODEL_KEYS: Readonly<Record<SpeechRole, readonly SpeechProviderId[]>> = { listen: ["openai", "openrouter", "server"], speak: ["openai", "openrouter"] };
+const VOICE_KEYS: readonly SpeechProviderId[] = ["openai", "openrouter"];
 const VALUE_MAX = 128;
 
 /** The ids of `raw` that can do `role`, first occurrence only; an empty or broken list reads as the default. */
@@ -90,19 +92,25 @@ export function speakLang(c: Config): string {
   return /^[a-z]{2,3}$/.test(tag) ? tag : pickLang(managersSettings(c).settings.ownerLanguage, "");
 }
 
-/** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one); Groq speaks only when chosen, in its languages. */
-function allowed(id: SpeechProviderId, role: SpeechRole, choice: SpeechChoice, lang: () => string): boolean {
-  if (role === "listen" && id === "server") return choice.primary === id || choice.models.server !== undefined;
-  const langs = SPEECH_PROVIDERS[id].speakLangs;
-  if (role === "speak" && langs) return (choice.primary === id || choice.models[id] !== undefined) && langs.includes(lang());
-  return true;
-}
+/** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one). */
+const allowed = (id: SpeechProviderId, role: SpeechRole, choice: SpeechChoice): boolean =>
+  role !== "listen" || id !== "server" || choice.primary === id || choice.models.server !== undefined;
 
 /** `list` with the first choice in front and the providers that may not do the role removed. */
-function effective(c: Config, role: SpeechRole, list: readonly SpeechProviderId[], lang: () => string): SpeechProviderId[] {
+function effective(c: Config, role: SpeechRole, list: readonly SpeechProviderId[]): SpeechProviderId[] {
   const choice = choiceOf(c, role);
   const ids = choice.primary ? [choice.primary, ...list.filter((id) => id !== choice.primary)] : [...list];
-  return ids.filter((id) => allowed(id, role, choice, lang));
+  return ids.filter((id) => allowed(id, role, choice));
+}
+
+/** What an install that used the retired provider is told while nothing else can listen or speak. */
+export const RETIRED_NOTICE = `${RETIRED_PROVIDER.name} is no longer supported. Add an OpenAI or OpenRouter key.`;
+/** True when a saved list or choice still names the retired provider. */
+export function namesRetired(c: Config): boolean {
+  const s = c.speech ?? {};
+  const roles: SpeechRole[] = ["listen", "speak"];
+  return roles.some((r) => (Array.isArray(s[r]) && s[r].includes(RETIRED_PROVIDER.id)) || rec(s.primary)[r] === RETIRED_PROVIDER.id || RETIRED_PROVIDER.id in rec(rec(s.models)[r]))
+    || RETIRED_PROVIDER.id in rec(s.voices);
 }
 
 /** The owner's saved lists ("My order"), whether or not they are in use. */
@@ -110,17 +118,15 @@ export const savedOrder = (c: Config): SpeechOrder => ({ listen: orderOf(c.speec
 
 /**
  * The lists in effect: the automatic order when speech.auto is on (from `stats`, default the per-process ledger cache), else
- * the saved one; the first choice goes first either way. `lang` is the spoken language (default `speakLang(c)`).
+ * the saved one; the first choice goes first either way.
  */
-export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: SpeechRole) => RoleStats | undefined, lang?: string): SpeechSettings {
-  let spoken: string | undefined = lang;
-  const langOf = () => (spoken ??= speakLang(c));
+export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: SpeechRole) => RoleStats | undefined): SpeechSettings {
   if (!speechAuto(c)) {
     const saved = savedOrder(c);
-    return { listen: effective(c, "listen", saved.listen, langOf), speak: effective(c, "speak", saved.speak, langOf), auto: false };
+    return { listen: effective(c, "listen", saved.listen), speak: effective(c, "speak", saved.speak), auto: false };
   }
   const of = stats ?? cachedStats();
-  const ranked = (role: SpeechRole) => effective(c, role, rankOrder(role, (id) => of(id, role)), langOf);
+  const ranked = (role: SpeechRole) => effective(c, role, rankOrder(role, (id) => of(id, role)));
   return { listen: ranked("listen"), speak: ranked("speak"), auto: true };
 }
 
@@ -134,8 +140,8 @@ const modelRow = (role: SpeechRole, id: SpeechProviderId): Setting => ({
 /** Settings table rows for `config list|get|set`. Owner-only: the order decides where the owner's audio and keys go. */
 export const SPEECH_SETTINGS: readonly Setting[] = [
   { key: "speech.auto", type: "bool", default: SPEECH_AUTO_DEFAULT, summary: "Pick the provider order automatically (working, free and fast first); off = use speech.listen and speech.speak as saved", applies: "now", ownerOnly: OWNER, get: speechAuto },
-  { key: "speech.listen", type: "list", values: SPEECH_PROVIDER_IDS, default: SPEECH_DEFAULTS.listen, summary: "Your order for turning voice into text, first tried first (groq, openrouter); used when speech.auto is off", applies: "now", ownerOnly: OWNER, get: (c) => savedOrder(c).listen },
-  { key: "speech.speak", type: "list", values: SPEECH_PROVIDER_IDS, default: SPEECH_DEFAULTS.speak, summary: "Your order for speaking updates, first tried first (server, openrouter); used when speech.auto is off", applies: "now", ownerOnly: OWNER, get: (c) => savedOrder(c).speak },
+  { key: "speech.listen", type: "list", values: SPEECH_PROVIDER_IDS, default: SPEECH_DEFAULTS.listen, summary: "Your order for turning voice into text, first tried first (openrouter, openai); used when speech.auto is off", applies: "now", ownerOnly: OWNER, get: (c) => savedOrder(c).listen },
+  { key: "speech.speak", type: "list", values: SPEECH_PROVIDER_IDS, default: SPEECH_DEFAULTS.speak, summary: "Your order for speaking updates, first tried first (server, openrouter, openai); used when speech.auto is off", applies: "now", ownerOnly: OWNER, get: (c) => savedOrder(c).speak },
   ...(["listen", "speak"] as const).map((role): Setting => ({
     key: `speech.primary.${role}`, type: "text", values: SPEECH_PROVIDER_IDS, nullable: true, default: null, applies: "now", ownerOnly: OWNER,
     summary: `First provider for ${role === "listen" ? "listening" : "speaking"} (none = Automatic); the rest of the list takes over when it fails`,
@@ -147,6 +153,7 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
     key: `speech.voices.${id}`, type: "text", default: AUTO, applies: "now", ownerOnly: OWNER,
     summary: `${SPEECH_PROVIDERS[id].name}'s speaking voice (auto = one in the spoken language)`, get: (c) => choiceOf(c, "speak").voices[id] ?? AUTO,
   })),
+  ...ADDRESS_SETTINGS,
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
   { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; where that is missing or fails, a short preview from your listening provider every few seconds while you speak; the final text still comes from your listening provider)", applies: "now", get: livePreview },
   { key: "speech.bargeIn", type: "bool", default: true, summary: "Interrupt by talking: in conversation mode the mic stays open while a reply is spoken, and talking over it stops the reply and listens to you", applies: "now", get: bargeIn },

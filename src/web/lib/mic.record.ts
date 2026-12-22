@@ -67,7 +67,7 @@ export const micUnavailable = (w?: SecureEnv): string => secureHint("mic", w) ??
 
 /** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Settings › Voice (or its old name, Speech providers). */
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › (?:Voice|Speech providers)/.test(msg));
-export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-groq";
+export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-openai";
 
 /** Who heard it (`via`; a try answers `id`), how long that took, and for a try the model and cost, when the server says so. */
 type Facts = { via?: SpeechProviderId; ms?: number; model?: string; usd?: number | null };

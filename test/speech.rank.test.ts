@@ -12,37 +12,36 @@ const NOW = Date.UTC(2026, 11, 21, 12);
 const DAY = 86_400_000;
 const st = (o: Partial<RoleStats> = {}): RoleStats => ({ calls: 0, ok: 0, p50Ms: null, lastOkAt: null, lastFail: null, ...o });
 const by = (m: Partial<Record<SpeechProviderId, RoleStats>>) => (id: SpeechProviderId) => m[id];
-const row = (o: Partial<UsageRow>, agoMs = 1000): UsageRow => ({ at: new Date(NOW - agoMs).toISOString(), id: "groq", role: "listen", ok: true, usd: null, ...o });
+const row = (o: Partial<UsageRow>, agoMs = 1000): UsageRow => ({ at: new Date(NOW - agoMs).toISOString(), id: "openai", role: "listen", ok: true, usd: null, ...o });
 
 describe("rankOrder", () => {
-  // Every provider can now do both roles; speechSettings (speech.config.ts) drops Custom listening and Groq speaking unless chosen.
-  test("no history: free or own server first, then the default order; every provider that can do the role", () => {
-    expect(rankOrder("listen", by({}))).toEqual(["groq", "server", "openrouter"]);
-    expect(rankOrder("speak", by({}))).toEqual(["server", "groq", "openrouter"]);
+  // Every provider can now do both roles; speechSettings (speech.config.ts) drops Custom listening unless chosen.
+  test("no history: the own server first, then the default order (OpenRouter before OpenAI); every provider that can do the role", () => {
+    expect(rankOrder("listen", by({}))).toEqual(["server", "openrouter", "openai"]);
+    expect(rankOrder("speak", by({}))).toEqual(["server", "openrouter", "openai"]);
   });
 
-  test("free before paid even when the paid one is faster", () => {
-    expect(rankOrder("listen", by({ groq: st({ calls: 5, ok: 5, p50Ms: 2400 }), openrouter: st({ calls: 5, ok: 5, p50Ms: 300 }) }))).toEqual(["groq", "server", "openrouter"]);
+  test("two paid providers: the faster one first", () => {
+    expect(rankOrder("listen", by({ openrouter: st({ calls: 5, ok: 5, p50Ms: 2400 }), openai: st({ calls: 5, ok: 5, p50Ms: 300 }) }))).toEqual(["server", "openai", "openrouter"]);
   });
 
   test("unreliable goes last, but only from 3 calls on", () => {
     const failing = (calls: number) => st({ calls, ok: 0 });
-    expect(rankOrder("speak", by({ server: failing(2) }))).toEqual(["server", "groq", "openrouter"]);
-    expect(rankOrder("speak", by({ server: failing(3) }))).toEqual(["groq", "openrouter", "server"]);
-    expect(rankOrder("speak", by({ server: st({ calls: 5, ok: 4 }) }))).toEqual(["server", "groq", "openrouter"]); // 80% is still reliable
+    expect(rankOrder("speak", by({ server: failing(2) }))).toEqual(["server", "openrouter", "openai"]);
+    expect(rankOrder("speak", by({ server: failing(3) }))).toEqual(["openrouter", "openai", "server"]);
+    expect(rankOrder("speak", by({ server: st({ calls: 5, ok: 4 }) }))).toEqual(["server", "openrouter", "openai"]); // 80% is still reliable
   });
 
   test("a faster paid provider does not beat a free one", () => {
-    expect(rankOrder("speak", by({ server: st({ calls: 4, ok: 4, p50Ms: 1600 }), openrouter: st({ calls: 4, ok: 4, p50Ms: 200 }) }))).toEqual(["server", "groq", "openrouter"]);
+    expect(rankOrder("speak", by({ server: st({ calls: 4, ok: 4, p50Ms: 1600 }), openrouter: st({ calls: 4, ok: 4, p50Ms: 200 }) }))).toEqual(["server", "openrouter", "openai"]);
   });
 
   test("Settings tries are left out of the record", () => {
-    expect(statsOf([row({ try: true }), row({ try: true, ok: false, cls: "auth" }), row({})], "groq", "listen", NOW)).toMatchObject({ calls: 1, ok: 1 });
+    expect(statsOf([row({ try: true }), row({ try: true, ok: false, cls: "auth" }), row({})], "openai", "listen", NOW)).toMatchObject({ calls: 1, ok: 1 });
   });
 
   test("keys: latency decides within a tier in 500 ms buckets; unknown latency ties; then the default place", () => {
-    // Today each role has one paid and one free/own provider, so the latency and default steps are checked on the keys.
-    expect(rankKey("openrouter", "listen", st({ calls: 4, ok: 1, p50Ms: 1100 }))).toEqual([1, 1, 2, 1]);
+    expect(rankKey("openai", "listen", st({ calls: 4, ok: 1, p50Ms: 1100 }))).toEqual([1, 1, 2, 1]);
     expect(byRank([0, 1, 3, 0], [0, 1, 1, 1])).toBeGreaterThan(0); // slower bucket goes after
     expect(byRank([0, 1, 2, 1], [0, 1, 2, 0])).toBeGreaterThan(0); // same bucket (1000 and 1499 ms): the default place
     expect(byRank([0, 1, null, 0], [0, 1, 1, 1])).toBeLessThan(0); // unknown latency ties: the default place
@@ -59,7 +58,7 @@ describe("statsOf", () => {
       row({ ok: false, cls: "rate" }, 500),
       row({ role: "speak", id: "openrouter", ms: 50 }),
     ];
-    expect(statsOf(rows, "groq", "listen", NOW)).toEqual({ calls: 5, ok: 4, p50Ms: 600, lastOkAt: rows[4]!.at, lastFail: { at: rows[5]!.at, cls: "rate" } });
+    expect(statsOf(rows, "openai", "listen", NOW)).toEqual({ calls: 5, ok: 4, p50Ms: 600, lastOkAt: rows[4]!.at, lastFail: { at: rows[5]!.at, cls: "rate" } });
     expect(statsOf(rows, "openrouter", null, NOW)).toMatchObject({ calls: 1, ok: 1, p50Ms: 50 });
     expect(statsOf(rows, "server", "speak", NOW)).toEqual(st());
   });
@@ -68,13 +67,13 @@ describe("statsOf", () => {
 describe("cache", () => {
   test("loads the ledger once and is fed by appendUsage", async () => {
     const now = Date.now();
-    await appendUsage({ at: new Date(now - 1000).toISOString(), id: "groq", role: "listen", ok: true, usd: null, ms: 700 });
+    await appendUsage({ at: new Date(now - 1000).toISOString(), id: "openai", role: "listen", ok: true, usd: null, ms: 700 });
     resetStatsCache();
-    expect(cachedStats(now)("groq", "listen")).toBeUndefined(); // the first load is fire-and-forget
+    expect(cachedStats(now)("openai", "listen")).toBeUndefined(); // the first load is fire-and-forget
     await Bun.sleep(20);
-    expect(cachedStats(now)("groq", "listen")).toMatchObject({ calls: 1, p50Ms: 700 });
-    noteUsage({ at: new Date(now).toISOString(), id: "groq", role: "listen", ok: false, cls: "server", usd: null }, now);
-    expect(cachedStats(now)("groq", "listen")).toMatchObject({ calls: 2, ok: 1 });
+    expect(cachedStats(now)("openai", "listen")).toMatchObject({ calls: 1, p50Ms: 700 });
+    noteUsage({ at: new Date(now).toISOString(), id: "openai", role: "listen", ok: false, cls: "server", usd: null }, now);
+    expect(cachedStats(now)("openai", "listen")).toMatchObject({ calls: 2, ok: 1 });
   });
 
   test("rows of another ledger file (a test path) are not noted", async () => {

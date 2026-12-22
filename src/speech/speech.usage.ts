@@ -97,5 +97,5 @@ export function summariseUsage(rows: readonly UsageRow[]): SpeechUsage {
       fallbacks: ok.filter((r) => r.fallback).length,
     });
   }
-  return { providers, totalUsd: providers.reduce((s, p) => s + p.usd, 0) };
+  return { providers, totalUsd: rows.reduce((s, r) => s + (r.ok ? (r.usd ?? 0) : 0), 0) }; // every row, also those of a retired provider
 }

@@ -1,7 +1,12 @@
 // Speech providers (listening and speaking): shared shapes of the core, the server routes, the dashboard and Telegram.
 
 export type SpeechRole = "listen" | "speak";
-export type SpeechProviderId = "server" | "groq" | "openrouter";
+export type SpeechProviderId = "openai" | "openrouter" | "server";
+/** What a voice model does: speech to text, text to speech, live transcription, speech-to-speech conversation, or any other voice work. */
+export type VoiceUse = "listen" | "speak" | "live" | "realtime" | "other";
+/** `unknown`: neither the provider nor the built-in table says what the model does. */
+export type UseFilter = VoiceUse | "unknown";
+export type UseCounts = Record<UseFilter, number>;
 /** Why a provider call failed: picks the cooldown (speech.health.ts). */
 export type SpeechFail = "auth" | "billing" | "rate" | "server" | "network" | "timeout" | "input";
 
@@ -79,6 +84,30 @@ export interface SpeechModel {
   format?: "mp3" | "wav";
   /** Most characters one speaking call takes. */
   maxChars?: number;
+  /** What the provider (or the built-in table) says it does; absent or empty = unknown. */
+  uses?: VoiceUse[];
+}
+/** A model of any use; `role` is null when no listening or speaking call takes it (live, realtime, other, unknown). */
+export type ListedModel = Omit<SpeechModel, "role"> & { role: SpeechRole | null };
+/** GET /api/speech/models?provider=&use=: exactly that provider's models of that use. */
+export interface ProviderModelsAnswer {
+  provider: SpeechProviderId;
+  use: UseFilter;
+  lang: string;
+  models: ListedModel[];
+  list: ProviderList;
+  /** The model (and voice) this provider would run for listen or speak now; null for the other uses or when it can't. */
+  pick: SpeechPickRef | null;
+  /** The owner's chosen provider for listen or speak (SpeechChoice.primary); null = Automatic, or another use. */
+  primary: SpeechProviderId | null;
+}
+/** POST /api/speech/test/:id. */
+export interface ProviderTest {
+  ok: boolean;
+  /** Why not, in plain words. */
+  reason?: string;
+  counts: UseCounts;
+  ms: number;
 }
 export interface ProviderList {
   id: SpeechProviderId;
@@ -133,6 +162,17 @@ export interface ProviderView {
   health: ProviderHealthView;
   /** Has a free tier (catalog `free`). */
   free: boolean;
+  /** Always set by speechView; optional only so older dashboard fixtures still type-check. */
+  address?: ProviderAddress;
+}
+/** Where a provider is called. */
+export interface ProviderAddress {
+  /** The address in use; "" when the saved one can't be used. */
+  baseUrl: string;
+  /** What a reset goes back to. */
+  defaultUrl: string;
+  /** Why the saved address can't be used; null = fine. */
+  problem: string | null;
 }
 /** A provider's record from the usage ledger (both roles): the last STATS_DAYS days, and this calendar month. */
 export interface ProviderHealthView {
@@ -164,7 +204,11 @@ export interface SpeechView {
   last: Record<SpeechRole, LastUse | null>;
   /** Cost of this calendar month, all providers. */
   monthUsd: number;
-  // The three below are always set by speechView; optional only so older dashboard fixtures still type-check.
+  // The five below are always set by GET /api/speech; optional only so older dashboard fixtures still type-check.
+  /** One plain line while an install that used a retired provider has no other key to listen or speak with. */
+  notice?: string | null;
+  /** The saved key of a retired provider: never used, removed with DELETE /api/speech/key/:id. */
+  retired?: { id: string; name: string } | null;
   choice?: Record<SpeechRole, SpeechChoice>;
   /** The Custom provider: its address (voice.baseUrl), why it can't be used, and whether it needs no key (speech.customOpen). */
   custom?: { baseUrl: string; addressProblem: string | null; open: boolean };

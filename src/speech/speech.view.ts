@@ -1,7 +1,8 @@
 import type { Config } from "../config/config.store.ts";
-import { SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { providerAddress } from "./speech.address.ts";
+import { isProviderId, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
-import { choiceOf, customOpen, savedOrder, speechSettings } from "./speech.config.ts";
+import { choiceOf, customOpen, namesRetired, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
 import { statsOf } from "./speech.rank.ts";
 import { lastRow, summariseUsage } from "./speech.usage.ts";
 import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
@@ -32,7 +33,7 @@ const monthRows = (rows: readonly UsageRow[], now: number): UsageRow[] => {
 };
 
 function lastUse(rows: readonly UsageRow[], role: SpeechRole): LastUse | null {
-  const r = rows.findLast((x) => x.role === role && x.ok && !x.try);
+  const r = rows.findLast((x) => x.role === role && x.ok && !x.try && isProviderId(x.id)); // older rows may name a retired provider
   return r ? { id: r.id, at: r.at, fallback: r.fallback === true, ms: r.ms ?? null, model: r.model ?? null } : null;
 }
 
@@ -45,8 +46,8 @@ function byRole(rows: readonly UsageRow[]): NonNullable<SpeechView["monthByRole"
   };
 }
 
-/** The Settings view. `keyPrint` is the fingerprint of the provider's saved key, null when none (never the key itself). */
-export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now()): SpeechView {
+/** The Settings view. `keyPrint` is the fingerprint of the provider's saved key, null when none (never the key itself); `retiredKey`: the retired provider still has a saved key. */
+export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string | null, rows: readonly UsageRow[], now = Date.now(), retiredKey = false): SpeechView {
   // The automatic order comes from the rows given here, so the view matches what the ledger says.
   const order = speechSettings(c, (id, role) => {
     const s = statsOf(rows, id, role, now);
@@ -65,11 +66,14 @@ export function speechView(c: Config, keyPrint: (id: SpeechProviderId) => string
       lastOkAt: s.lastOkAt, lastFail: s.lastFail, p50Ms: s.p50Ms, calls7d: s.calls, okRate7d: s.calls ? s.ok / s.calls : null,
       month: { usd: m?.usd ?? 0, listenSec: m?.listen.seconds ?? 0, speakChars: m?.speak.chars ?? 0, unpriced: m?.unpriced ?? 0 },
     };
-    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, print, id === "server" && open, rows, now), health, free: p.free === true };
+    return { id, name: p.name, can: [...p.can], listen: place("listen"), speak: place("speak"), keySaved: print !== null, keyUrl: p.keyUrl, ...statusOf(id, print, id === "server" && open, rows, now), health, free: p.free === true, address: providerAddress(id, c) };
   });
   const voice = voiceSettings(c);
   const ready = (role: SpeechRole) => providers.some((v) => v[role] !== null && v.keySaved && v.status !== "refused");
+  const usable = (role: SpeechRole) => providers.some((v) => v[role] !== null && (v.keySaved || (v.id === "server" && open)));
+  const stuck = (retiredKey || namesRetired(c)) && !(usable("listen") && usable("speak"));
   return {
+    notice: stuck ? RETIRED_NOTICE : null, retired: retiredKey ? { id: RETIRED_PROVIDER.id, name: RETIRED_PROVIDER.name } : null,
     providers, listenReady: ready("listen"), speakReady: ready("speak"),
     auto: order.auto, saved: savedOrder(c), last: { listen: lastUse(rows, "listen"), speak: lastUse(rows, "speak") }, monthUsd: month.totalUsd,
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },

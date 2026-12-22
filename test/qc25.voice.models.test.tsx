@@ -15,12 +15,12 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can
 /** A fresh install: no key anywhere, Automatic for both roles. */
 const EMPTY: SpeechView = {
   providers: [
-    p({ id: "groq", name: "Groq", can: ["listen", "speak"], free: true }),
+    p({ id: "openai", name: "OpenAI", can: ["listen", "speak"], free: true }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"] }),
     p({ id: "server", name: "Custom", can: ["listen", "speak"] }),
   ],
   listenReady: false, speakReady: false, auto: true,
-  saved: { listen: ["groq", "openrouter", "server"], speak: ["openrouter", "groq", "server"] },
+  saved: { listen: ["openai", "openrouter", "server"], speak: ["openrouter", "openai", "server"] },
   last: { listen: null, speak: null }, monthUsd: 0,
   custom: { baseUrl: "https://example.invalid/v1", addressProblem: null, open: false },
 };
@@ -31,7 +31,7 @@ const model = (i: number): SpeechModel => ({
 /** What /api/speech/models answers with no key: OpenRouter's public list (48 speaking models, as seen live). */
 const ANSWER: ModelsAnswer = {
   role: "speak", lang: "en", models: Array.from({ length: 48 }, (_, i) => model(i)),
-  providers: [{ id: "openrouter", state: "ok", fetchedAt: new Date().toISOString() }, { id: "groq", state: "needs-key", fetchedAt: null }, { id: "server", state: "needs-key", fetchedAt: null }],
+  providers: [{ id: "openrouter", state: "ok", fetchedAt: new Date().toISOString() }, { id: "openai", state: "needs-key", fetchedAt: null }, { id: "server", state: "needs-key", fetchedAt: null }],
   recommended: null, using: null, then: [],
 };
 /** Settings › Voice › Speaking as the page draws it (voice first, speech.speak.tsx). */
@@ -54,7 +54,7 @@ test("no-key hint reads 'an OpenRouter key', not 'a OpenRouter key'", () => {
 });
 
 test("Automatic does not lay out every model of every provider (48 OpenRouter rows made the page ~8,800 px at 1440)", () => {
-  // Seen: fresh install, Automatic: Listening lists 2 Groq + 38 OpenRouter rows and Speaking 1 + 48, all expanded.
+  // Seen: fresh install, Automatic: Listening lists 2 + 38 rows and Speaking 1 + 48, all expanded.
   const groups = (render().match(/aria-label="TTS \d+ voices"/g) ?? []).length;
   expect(groups).toBe(SHOW_GROUPS);
   expect(render()).toContain(`Show ${48 - SHOW_GROUPS} more models`);
@@ -74,7 +74,7 @@ test("models rank by an hourly estimate: language first, cheapest known, then to
   expect(checkPrice({ usd: 0.36, unit: "audio-hour" })).toBe(false);
   expect(suggestModel(MIXED, fit)?.id).toBe("cheap");
   expect(article("OpenRouter")).toBe("an");
-  expect(article("Groq")).toBe("a");
+  expect(article("Custom")).toBe("a");
 });
 
 test("with no key, Automatic still suggests one voice on top, ranked before a token price", () => {

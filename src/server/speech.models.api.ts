@@ -5,12 +5,14 @@ import { canDo, isProviderId, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDER
 import { AUTO, speakLang, speechSettings } from "../speech/speech.config.ts";
 import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
-import { type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
-import { pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
+import { listModels, type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
+import { speakConfig } from "../speech/speech.openai.ts";
+import { choiceOf, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
 import { previewGet, previewKey, previewPut } from "../speech/speech.preview.ts";
+import { usesOf } from "../speech/speech.probe.ts";
 import { pickWhy } from "../speech/speech.why.ts";
 import { sampleText } from "../speech/speech.voices.known.ts";
-import type { ModelsAnswer, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, TryHeard, UsageRow } from "../speech/speech.types.ts";
+import type { ModelsAnswer, ProviderModelsAnswer, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, TryHeard, UsageRow, UseFilter } from "../speech/speech.types.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
 import { audioType, synthesize, TtsError } from "../voice/voice.tts.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -24,7 +26,9 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 // computer or the owner's own ssh tunnel; an agent gets 409 and another machine 403 before any body is read. Keys are never
 // in an answer or a log. Tries cost real money: one per role at a time, TRY_GAP_MS apart, rows marked `try` (counted in the
 // month's spend, never in health or ranking).
-//   GET  /api/speech/models?role=listen|speak[&refresh=1]  -> ModelsAnswer
+//   GET  /api/speech/models?role=listen|speak[&refresh=1]  -> ModelsAnswer   (every provider)
+//   GET  /api/speech/models?provider=<id>&use=listen|speak|live|realtime|other|unknown[&refresh=1]  -> ProviderModelsAnswer
+//        exactly that provider's models; `primary` is the owner's chosen provider for the role (SpeechChoice.primary)
 //   PUT  /api/speech/choice  { role, primary?: id|null, id?, model?, voice? } -> SpeechView
 //        model and voice apply to `id` (default: primary); "auto" lets the list decide. Custom speaking writes voice.model/voice.voice.
 //   PUT  /api/speech/custom  { open } -> SpeechView               (speech.customOpen; the address stays PUT /api/voice/settings)
@@ -77,6 +81,9 @@ function routeOf(method: string, path: string): Route | undefined {
   return undefined;
 }
 
+const USES: readonly UseFilter[] = ["listen", "speak", "live", "realtime", "other", "unknown"];
+const isUse = (v: unknown): v is UseFilter => (USES as readonly unknown[]).includes(v);
+
 /** The language a role is judged in: what the owner speaks for listening, the spoken language for speaking. */
 const langOf = (c: Config, role: SpeechRole) => (role === "listen" ? listenLang(managersSettings(c).settings.ownerLanguage) || speakLang(c) : speakLang(c));
 /** A list good enough to pick from; null (unreadable or empty) sends `pickFor` to the catalog. */
@@ -108,6 +115,20 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     // The reasons for the voice the hero shows: the one in use, else (nothing can speak as chosen) the recommended one.
     const why = role === "speak" ? pickWhy(all, using ?? recommended, lang, ready) : [];
     return { role, lang, models: all, providers: got.map((g) => g.list), recommended, using, then, ...(why.length ? { why } : {}) };
+  }
+
+  /** Provider `id`'s models of `use` and nothing else, whichever provider is chosen or cheapest. */
+  async function modelsFor(id: SpeechProviderId, use: UseFilter, refresh: boolean): Promise<ProviderModelsAnswer> {
+    const c = await d.config();
+    const keys = await speechKeys(d, [id], c);
+    if (isRole(use)) {
+      const got = await listOf(c, id, use, keys, refresh);
+      const lang = langOf(c, use);
+      const p = keys.get(id) ? pickFor(c, id, use, lang, usable(got)) : null;
+      return { provider: id, use, lang, models: got.models, list: got.list, pick: p && { id, model: p.model, ...(p.voice ? { voice: p.voice } : {}) }, primary: choiceOf(c, use).primary };
+    }
+    const all = await listModels(id, "all", { config: c, key: (x) => keys.get(x) ?? null, base: d.base, fetch: d.fetch }, { refresh });
+    return { provider: id, use, lang: speakLang(c), models: all.models.filter((m) => usesOf(m).includes(use)), list: all.list, pick: null, primary: null };
   }
 
   /** The listed model `model` of provider `id`, undefined when the list has none by that id or can't be read. */
@@ -153,7 +174,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     if (typeof model !== "string" || !MODEL_RE.test(model)) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
     const c = await d.config();
     const key = (await speechKeys(d, [rawId], c)).get(rawId);
-    if (!key) return tryFail(`Add a ${nameOf(rawId)} key in Providers to try its models.`, "no-key");
+    if (!key) return tryFail(`${nameOf(rawId)} has no key yet. Add one in Providers to try its models.`, "no-key");
     const base = (d.base?.[rawId] ?? providerBase(rawId, c)).replace(/\/+$/, "");
     if (!base) return tryFail(`${nameOf(rawId)} has no usable address; set it in Providers.`, "no-address");
     return { c, id: rawId, model, key, base };
@@ -198,7 +219,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const started = d.now();
     const row = (ok: Partial<UsageRow>) => d.usage({ at: new Date(d.now()).toISOString(), id: t.id, role: "speak", chars: text.length, usd: null, ms: d.now() - started, model: t.model, try: true, ok: true, ...ok });
     try {
-      const audio = await synthesize({ baseUrl: t.base, model: t.model, voice, lang: langOf(t.c, "speak"), token: t.key, ...(m?.format ? { format: m.format } : {}) }, text, { fetch: d.fetch });
+      const audio = await synthesize(speakConfig(t.id, { baseUrl: t.base, model: t.model, voice, lang: langOf(t.c, "speak"), token: t.key, ...(m?.format ? { format: m.format } : {}) }), text, { fetch: d.fetch });
       const usd = priceUsd(m?.price ?? null, { chars: text.length });
       const ms = d.now() - started;
       await row({ usd });
@@ -266,9 +287,15 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       if (callerOfRequest(req!)?.agent) return fail(STATUS.conflict, AGENT_REFUSED);
       if (port === undefined || !ownerPlace(req!, port)) return localOnly();
       const role = url.searchParams.get("role");
-      if (!isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
+      const provider = url.searchParams.get("provider");
+      const use = url.searchParams.get("use");
+      const byProvider = provider !== null || use !== null;
+      if (byProvider && !isProviderId(provider)) return fail(STATUS.badRequest, `provider: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+      if (byProvider && !isUse(use)) return fail(STATUS.badRequest, `use: send one of ${USES.join(", ")}`);
+      if (!byProvider && !isRole(role)) return fail(STATUS.badRequest, "role: expected listen or speak");
+      const refresh = url.searchParams.get("refresh") === "1";
       try {
-        return Response.json(await models(role, url.searchParams.get("refresh") === "1"), { headers: { "Cache-Control": "no-store" } });
+        return Response.json(isProviderId(provider) && isUse(use) ? await modelsFor(provider, use, refresh) : await models(role as SpeechRole, refresh), { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
         return errorResponse(err, `GET ${MODELS_PATH}`);
       }

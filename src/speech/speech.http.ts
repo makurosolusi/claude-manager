@@ -21,7 +21,8 @@ export const authHeader = (key: string): Record<string, string> => (sendsKey(key
 const MESSAGE_MAX = 200;
 
 export class SpeechCallError extends Error {
-  constructor(readonly cls: SpeechFail, message: string, readonly retryAfterS: number | null = null) {
+  /** `status`: the HTTP status, null when nothing answered. */
+  constructor(readonly cls: SpeechFail, message: string, readonly retryAfterS: number | null = null, readonly status: number | null = null) {
     super(message.slice(0, MESSAGE_MAX));
     this.name = "SpeechCallError";
   }
@@ -104,5 +105,5 @@ export async function speechCall(url: string, init: RequestInit, key: string, o:
   if (!cls) return res;
   await res.body?.cancel().catch(() => undefined); // the error body is not read: it may echo the request
   const retry = cls === "rate" ? retryAfterSeconds(res.headers.get("retry-after"), (o.now ?? Date.now)()) : null;
-  throw new SpeechCallError(cls, res.status >= 300 && res.status < 400 ? `redirected (${res.status})` : `answered ${res.status}`, retry);
+  throw new SpeechCallError(cls, res.status >= 300 && res.status < 400 ? `redirected (${res.status})` : `answered ${res.status}`, retry, res.status);
 }

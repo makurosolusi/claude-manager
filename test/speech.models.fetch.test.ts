@@ -7,7 +7,7 @@ const fixture = (name: string): Promise<unknown> => Bun.file(`${import.meta.dir}
 const FIX: Record<string, unknown> = {
   "/or/audio/speech/models": await fixture("or.speech"),
   "/or/models?output_modalities=speech": await fixture("or.priced.speech"),
-  "/groq/models": await fixture("groq.models"),
+  "/openai/models": await fixture("openai.models"),
   "/custom/models": await fixture("custom.models"),
 };
 const KEY = "gsk-secret-models-1";
@@ -33,7 +33,7 @@ let logs: string[];
 const deps = (key: string | null = KEY, speech: unknown = undefined): ModelsDeps => ({
   config: { speech, voice: { baseUrl: at("/custom") } } as unknown as Config,
   key: () => key,
-  base: { openrouter: at("/or"), groq: at("/groq"), server: at("/custom") },
+  base: { openrouter: at("/or"), openai: at("/openai"), server: at("/custom") },
   now: () => t,
   log: (l) => void logs.push(l),
 });
@@ -55,55 +55,55 @@ describe("providerModels", () => {
   });
 
   test("kept 24 h: a second read does not ask again, a day later it does", async () => {
-    await providerModels("groq", "listen", deps());
-    await providerModels("groq", "listen", deps());
+    await providerModels("openai", "listen", deps());
+    await providerModels("openai", "listen", deps());
     expect(seen).toHaveLength(1);
     expect(seen[0]!.auth).toBe(`Bearer ${KEY}`);
     t += MODELS_FRESH_MS + 1;
-    expect((await providerModels("groq", "listen", deps())).list.state).toBe("ok");
+    expect((await providerModels("openai", "listen", deps())).list.state).toBe("ok");
     expect(seen).toHaveLength(2);
   });
 
   test("refresh refetches at most once a minute", async () => {
-    await providerModels("groq", "listen", deps());
-    await providerModels("groq", "listen", deps(), { refresh: true });
+    await providerModels("openai", "listen", deps());
+    await providerModels("openai", "listen", deps(), { refresh: true });
     expect(seen).toHaveLength(1);
     t += 61_000;
-    await providerModels("groq", "listen", deps(), { refresh: true });
+    await providerModels("openai", "listen", deps(), { refresh: true });
     expect(seen).toHaveLength(2);
   });
 
   test("a failure serves the last good list as stale for up to 7 days, then failed; the key is in no answer or log", async () => {
-    await providerModels("groq", "listen", deps());
+    await providerModels("openai", "listen", deps());
     mode = "down";
     t += MODELS_FRESH_MS + 1;
-    const stale = await providerModels("groq", "listen", deps());
+    const stale = await providerModels("openai", "listen", deps());
     expect(stale.list).toMatchObject({ state: "stale", why: "answered 503" });
-    expect(stale.models.map((m) => m.id)).toContain("whisper-large-v3-turbo");
+    expect(stale.models.map((m) => m.id)).toContain("gpt-transcribe");
     t += MODELS_STALE_MS;
-    const failed = await providerModels("groq", "listen", deps());
+    const failed = await providerModels("openai", "listen", deps());
     expect(failed).toMatchObject({ models: [], list: { state: "failed" } });
     expect(JSON.stringify([stale, failed, logs])).not.toContain(KEY);
   });
 
   test("a redirect fails; a list over 4 MB fails", async () => {
     mode = "redirect";
-    expect((await providerModels("groq", "listen", deps())).list).toMatchObject({ state: "failed", why: "redirected (302)" });
+    expect((await providerModels("openai", "listen", deps())).list).toMatchObject({ state: "failed", why: "redirected (302)" });
     mode = "huge";
-    expect((await providerModels("groq", "speak", deps())).list.state).toBe("failed");
+    expect((await providerModels("openai", "speak", deps())).list.state).toBe("failed");
   });
 
   test("at most 12 lists are kept: the oldest is dropped", async () => {
-    for (let i = 0; i <= MODELS_CACHE_MAX; i++) await providerModels("groq", "listen", deps(`key-${i}`));
+    for (let i = 0; i <= MODELS_CACHE_MAX; i++) await providerModels("openai", "listen", deps(`key-${i}`));
     seen.length = 0;
-    await providerModels("groq", "listen", deps(`key-${MODELS_CACHE_MAX}`));
+    await providerModels("openai", "listen", deps(`key-${MODELS_CACHE_MAX}`));
     expect(seen).toHaveLength(0);
-    await providerModels("groq", "listen", deps("key-0"));
+    await providerModels("openai", "listen", deps("key-0"));
     expect(seen).toHaveLength(1);
   });
 
-  test("no key: Groq shows its built-in table; Custom needs a key unless customOpen, then sends no header", async () => {
-    expect((await providerModels("groq", "speak", deps(null))).list.state).toBe("needs-key");
+  test("no key: OpenAI lists nothing and is not asked; Custom needs a key unless customOpen, then sends no header", async () => {
+    expect((await providerModels("openai", "speak", deps(null))).list.state).toBe("needs-key");
     expect(seen).toHaveLength(0);
     expect((await providerModels("server", "listen", deps(null))).list.state).toBe("needs-key");
     const open = await providerModels("server" as SpeechProviderId, "listen", deps(null, { customOpen: true }));

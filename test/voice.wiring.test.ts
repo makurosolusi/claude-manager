@@ -39,9 +39,9 @@ function rig(over: Partial<StartVoiceFor> = {}) {
 describe("startVoiceFor", () => {
   test("the speakers get a model and voice pick (T-779); an explicit choice is trusted when the list can't be read", async () => {
     expect(typeof rig().r.deps?.speech?.pick).toBe("function");
-    const c = { speech: { models: { speak: { groq: "canopylabs/orpheus-v1-english" } }, voices: { groq: "troy" } } } as unknown as Config;
+    const c = { speech: { models: { speak: { openai: "tts-1" } }, voices: { openai: "nova" } } } as unknown as Config;
     const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
-    expect(await speakPickOf(c, "groq", "en", "k".repeat(24), undefined, { fetch: down, base: { groq: "http://127.0.0.1:9" } })).toEqual({ model: "canopylabs/orpheus-v1-english", voice: "troy", price: null });
+    expect(await speakPickOf(c, "openai", "en", "k".repeat(24), undefined, { fetch: down, base: { openai: "http://127.0.0.1:9" } })).toEqual({ model: "tts-1", voice: "nova", price: null });
     expect(await speakPickOf({} as Config, "openrouter", "id", "k".repeat(24), undefined, { fetch: down, base: { openrouter: "http://127.0.0.1:9" } })).toBeNull();
   });
 
