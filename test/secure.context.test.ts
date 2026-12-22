@@ -6,7 +6,7 @@ const saved = { window: g.window };
 afterEach(() => { g.window = saved.window; });
 
 const LAN: SecureEnv = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
-const WORKING = "Open the dashboard at http://127.0.0.1:5757 or a <name>.localhost address instead.";
+const WORKING = "On the computer that runs claude-manager open http://127.0.0.1:5757; from another computer add it as a remote in claude-manager there (#/remotes), which opens a <name>.localhost or 127.0.0.1 address, or use https.";
 
 describe("secure context helper", () => {
   test("the browser's secure-context flag decides; unknown counts as secure", () => {
@@ -31,7 +31,7 @@ describe("secure context helper", () => {
     expect(mic).not.toContain("Allow it in the address bar");
     expect(secureHint("screen", LAN)).toContain("Screen capture");
     expect(secureHint("screen", LAN)).toContain(WORKING);
-    expect(secureHint("notifications", LAN)).toContain("notifications");
+    expect(secureHint("notifications", LAN)).toContain("System notifications need a secure address");
     expect(secureHint("notifications", LAN)).toContain(WORKING);
   });
 

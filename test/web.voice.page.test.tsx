@@ -42,9 +42,9 @@ describe("Voice page", () => {
   test("on plain http the mic area says why and which address works, once, never the LAN address", () => {
     g.window = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
     const html = renderToStaticMarkup(<VoicePage write config={{ view: undefined }} Anchor={Anchor} />);
-    expect(html).toContain("The microphone only works on a secure address");
-    expect(html.match(/Open the dashboard at http:\/\/127\.0\.0\.1:5757/g)).toHaveLength(1);
-    expect(html).toContain("or a &lt;name&gt;.localhost address instead.");
+    expect(html).toContain("The microphone needs a secure address");
+    expect(html.match(/open http:\/\/127\.0\.0\.1:5757/g)).toHaveLength(1);
+    expect(html).toContain("add it as a remote in claude-manager there (#/remotes)");
     expect(html).not.toContain("192.168.1.20");
   });
 

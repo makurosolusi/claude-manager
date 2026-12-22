@@ -177,3 +177,32 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   expect(sent[0]).toContain("a message from another device arrived");
   expect(sent[0]).toContain("open task");
 }, 15_000);
+
+test("an owner's stop holds Drive past every message turn after it, until his next words", async () => {
+  const s = await manager();
+  await s.reg.send(s.id, "HOLD work", "u-9", "owner");
+  await s.reg.interrupt(s.id, { by: "owner" });
+  await s.turnEnd("u-9");
+  await s.message("first");
+  await s.message("second");
+  let sent = 0;
+  const tick = () => new DriveWake({
+    registry: { list: () => [{ ...one(s.reg, s.id), status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" }], waitingOn: () => null, status: (id: string) => s.reg.status(id), send: async () => void sent++ } as never,
+    resumer: { wake: async () => true }, log: () => undefined, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
+    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never,
+  }).tick();
+  await tick();
+  expect(sent).toBe(0);
+  await s.reg.stop(s.id); // suspended and woken again by a message: the live ring starts empty
+  await s.message("third");
+  await tick();
+  expect(sent).toBe(0);
+  await s.reg.send(s.id, "go on", "u-10", "owner");
+  await s.turnEnd("u-10");
+  await tick();
+  expect(sent).toBe(1);
+  await s.reg.stop(s.id); // the owner stops an idle manager, then a message wakes it
+  await s.message("fourth");
+  await tick();
+  expect(sent).toBe(1);
+}, 15_000);

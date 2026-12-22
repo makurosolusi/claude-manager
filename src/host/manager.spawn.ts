@@ -106,6 +106,12 @@ export function applyEvent(
     if (live.interruptBy) e.cut = live.interruptBy; // the turn's interrupted marker names who did it (turn.error.classify.ts)
   }
   let moved = false;
+  // Drive reads the owner's stop from the record: the ring holds a copy made before `cut` was set. A message turn leaves it as it was.
+  const stopped = e.type === "turn_end" && e.cut?.by === "owner";
+  if (e.type === "turn_end" && (stopped || !live.message) && stopped !== !!rec.ownerStopHeld) {
+    rec.ownerStopHeld = stopped || undefined;
+    moved = true;
+  }
   if (e.type === "meta" && e.claudeVersion) rec.claudeVersion = e.claudeVersion;
   if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
     // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.

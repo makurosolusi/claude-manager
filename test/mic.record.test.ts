@@ -50,7 +50,7 @@ test("on plain http a refused mic names the secure address instead of saying it 
   for (const name of ["NotAllowedError", "SecurityError"]) {
     const got = micError({ name }, env);
     expect(got).toBe(line);
-    expect(got).toContain("Open the dashboard at http://127.0.0.1:5757 or a <name>.localhost address instead.");
+    expect(got).toContain("On the computer that runs claude-manager open http://127.0.0.1:5757;");
     expect(got).not.toContain("Allow it in the address bar");
     expect(got).not.toContain("192.168.1.20");
   }

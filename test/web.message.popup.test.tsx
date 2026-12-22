@@ -225,7 +225,7 @@ describe("the system notification", () => {
       g.window = env;
       const fresh = await import(`../src/web/lib/peer.system.ts?secure=${Date.now()}`);
       expect(fresh.INSECURE_LINE).toBe(secureHint("notifications", env)!);
-      expect(fresh.INSECURE_LINE).toContain("Open the dashboard at http://127.0.0.1:5859 or a <name>.localhost address instead.");
+      expect(fresh.INSECURE_LINE).toContain("On the computer that runs claude-manager open http://127.0.0.1:5859;");
       expect(fresh.INSECURE_LINE).not.toContain("192.168.1.20");
       expect(fresh.INSECURE_LINE).not.toContain("over https");
     } finally {

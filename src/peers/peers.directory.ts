@@ -44,13 +44,13 @@ export const stateManagers = (): LocalManager[] => localManagers(loadState().man
 
 /**
  * This device's directory for `forRemote` (hidden projects left out, and any project `shown` refuses: the asking contact's perms)
- * or for itself (everything).
+ * or for itself (everything). `own`: the asker is one of the owner's devices.
  */
-export function buildDirectory(me: Identity, managers: readonly LocalManager[], forRemote: boolean, shown: (project: string) => boolean = () => true): DirData {
+export function buildDirectory(me: Identity, managers: readonly LocalManager[], forRemote: boolean, shown: (project: string) => boolean = () => true, own = false): DirData {
   const by = new Map<string, DirManager[]>();
   for (const m of managers) {
-    // Central is never in a remote directory (T-954): a friend must not be able to name it and get a message turn.
-    if (forRemote && m.central) continue;
+    // A friend never sees Central (T-954): he must not be able to name it and get a message turn.
+    if (forRemote && !own && m.central) continue;
     if (forRemote && (me.hiddenProjects.includes(m.project) || !shown(m.project))) continue;
     const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
     by.set(m.project, [...(by.get(m.project) ?? []), row]);

@@ -13,10 +13,10 @@ export interface SecureEnv {
   location?: { hostname?: string; port?: string };
 }
 
-const WHAT: Readonly<Record<SecureWhat, string>> = {
-  mic: "The microphone",
-  screen: "Screen capture",
-  notifications: "System notifications",
+const NEEDS: Readonly<Record<SecureWhat, string>> = {
+  mic: "The microphone needs",
+  screen: "Screen capture needs",
+  notifications: "System notifications need",
 };
 
 const current = (): SecureEnv | undefined =>
@@ -25,10 +25,10 @@ const current = (): SecureEnv | undefined =>
 /** True unless the browser reports this page as not a secure context. */
 export const isSecureContext = (w: SecureEnv | undefined = current()): boolean => w?.isSecureContext !== false;
 
-/** One plain line with the cause and an address that works, or null when this page is already a secure context. */
+/** One plain line with the cause and a way in that works from either computer, or null when this page is already a secure context. */
 export function secureHint(what: SecureWhat, w: SecureEnv | undefined = current()): string | null {
   if (isSecureContext(w)) return null;
   const loc = w?.location ?? (globalThis as SecureEnv).location;
   const port = loc?.port || String(DEFAULT_DASHBOARD_PORT);
-  return `${WHAT[what]} only works on a secure address (https, or an address on this computer), not this plain http address. Open the dashboard at http://127.0.0.1:${port} or a <name>.localhost address instead.`;
+  return `${NEEDS[what]} a secure address, and this plain http address is not one. On the computer that runs claude-manager open http://127.0.0.1:${port}; from another computer add it as a remote in claude-manager there (#/remotes), which opens a <name>.localhost or 127.0.0.1 address, or use https.`;
 }
