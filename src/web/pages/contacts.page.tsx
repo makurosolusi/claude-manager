@@ -74,9 +74,10 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
   }, [join, phone]);
   useEffect(() => {
     if (!add) return;
-    if (phone) setNote(`To add a device, open this page on your computer. ${PHONE_MANAGE_HINT}`);
-    history.replaceState(history.state, "", withParams(route, { add: undefined })); // a reload or Back must not reopen it
-  }, [add, phone]);
+    setPanel("choose"); // also when the page is already mounted
+    // Fires hashchange, so the next `?add=1` counts as a new arrival; replaces the entry, so reload and Back do not reopen it.
+    location.replace(withParams(route, { add: undefined }));
+  }, [add]);
 
   const run = async (what: string, fn: () => Promise<unknown>): Promise<boolean> => {
     try {
@@ -117,7 +118,9 @@ export function ContactsPage({ dataVersion }: { dataVersion: number }) {
       <PageHeader icon={NAV_ICON.contacts} title="Contacts" description={DESCRIPTION} actions={actions} />
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {note && <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{note}</p>}
-      {panel === "choose" && !phone && <AddDeviceChoices onPick={setPanel} onClose={() => setPanel(null)} />}
+      {panel === "choose" && (phone
+        ? <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">To add a device, open this page on your computer. {PHONE_MANAGE_HINT}</p>
+        : <AddDeviceChoices onPick={setPanel} onClose={() => setPanel(null)} />)}
       {(panel === "mine" || panel === "friend") && (
         <InvitePanel key={panel} mine={panel === "mine"} onClose={() => setPanel(null)} onMade={(m) => { setLinks((l) => new Map(l).set(m.expiresAt, m.link)); void load(); }} />
       )}
