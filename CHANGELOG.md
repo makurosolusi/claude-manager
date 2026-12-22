@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.30.1] - 2026-12-22
+
+### Changed
+- **Connecting another computer is easier to find.** Devices now has Connect a device, Inbox always shows Contacts, and search finds it too. [Open Contacts](#/contacts)
+
+### Fixed
+- **Every message from a friend waits for your yes.** Forward now lets through only the message you picked; the friend's next one in the same conversation waits again, and your managers can't read it until you decide. [Open Messages](#/messages)
+- **A friend's message gets your attention.** A notice shows on every open dashboard page, a tab on another computer rings, and this computer shows a notification when no tab is on screen.
+- **Messages only say what you point at when you mean it.** Select text or Alt-click something and a "Pointing at" chip shows at the message box, where you can remove it; an ordinary click or a resting mouse no longer goes along.
+
 ## [3.30.0] - 2026-12-22
 
 ### Added
