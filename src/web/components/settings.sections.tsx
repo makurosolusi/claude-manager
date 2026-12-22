@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import type { MarketsResponse } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { DevicesBody } from "@/components/devices.dialog.tsx";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
 import { Err } from "@/components/market.browse.tsx";
 import { MarketsTab } from "@/components/market.markets.tab.tsx";
@@ -12,7 +11,7 @@ import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
-import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, ON_COMPUTER, OnComputerNote, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
 import { MessagesSettings } from "@/components/settings.messages.tsx";
@@ -30,7 +29,7 @@ import type { PageProps } from "@/lib/page.props.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
-import { ENTRIES, entryShown, PHONE_UI_ENABLED, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
+import { ENTRIES, entryShown, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 import { BudgetPage } from "@/pages/budget.page.tsx";
 import { StatusLineCard } from "@/components/claude.statusline.tsx";
 import { parseProject } from "@/lib/claude.params.ts";
@@ -69,10 +68,15 @@ function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pi
       ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">Couldn't load settings. {error.message}<Button size="xs" variant="outline" onClick={reload}>Retry</Button></p>
       : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   }
-  return shown.map((e) => {
-    const row = view.settings.find((r) => r.key === e.configKey);
-    return row && <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} write={write} onSaved={reload} />;
-  });
+  const rows = shown.flatMap((e) => { const row = view.settings.find((r) => r.key === e.configKey); return row ? [{ e, row }] : []; });
+  const locked = rows.filter(({ row }) => row.lock === ON_COMPUTER);
+  const lockNoted = locked.length > 1;
+  return (
+    <>
+      {lockNoted && <OnComputerNote labels={locked.map(({ e }) => e.label)} all={locked.length === rows.length} />}
+      {rows.map(({ e, row }) => <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} write={write} onSaved={reload} lockNoted={lockNoted} />)}
+    </>
+  );
 }
 
 /** The entries that apply right now: node escalation needs a remote, Terminal input needs phone pairing. */
@@ -81,12 +85,12 @@ function useShown(entries: SettingEntry[], view: ConfigView | undefined): Settin
   return entries.filter((e) => entryShown(e, remotes, view?.settings.find((r) => r.key === e.configKey)?.value));
 }
 
-/** A section's collapsed Advanced fold: its rare config rows, plus `extra` rows; nothing when none apply. */
-function ConfigFold({ section, config, write, extra }: { section: SectionId; extra?: ReactNode } & Pick<SectionProps, "config" | "write">) {
+/** A section's collapsed Advanced fold: its rare config rows; nothing when none apply. */
+function ConfigFold({ section, config, write }: { section: SectionId } & Pick<SectionProps, "config" | "write">) {
   const entries = entriesOf(section, undefined, true);
   const shown = useShown(entries, config.view);
-  if (!config.view || (!shown.length && !extra)) return null;
-  return <AdvancedFold><ConfigRows entries={entries} config={config} write={write} />{extra}</AdvancedFold>;
+  if (!config.view || !shown.length) return null;
+  return <AdvancedFold><ConfigRows entries={entries} config={config} write={write} /></AdvancedFold>;
 }
 
 function General({ config, write }: SectionProps) {
@@ -166,14 +170,13 @@ function Market({ config, write }: SectionProps) {
 }
 
 function System({ config, write }: SectionProps) {
-  const loopback = typeof location !== "undefined" && isLoopbackHost(location.hostname);
-  const devices = PHONE_UI_ENABLED && <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>;
   return (
     <>
       <Header id="system" />
       <SettingGroup><ConfigRows entries={entriesOf("system")} config={config} write={write} /></SettingGroup>
       <Whole id="service"><ServiceCard readOnly={!write} /></Whole>
-      <ConfigFold section="system" config={config} write={write} extra={devices || undefined} />
+      <SettingGroup><SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} /></div></SettingBlock></SettingGroup>
+      <ConfigFold section="system" config={config} write={write} />
     </>
   );
 }

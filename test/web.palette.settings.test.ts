@@ -15,7 +15,7 @@ test("every setting on this dashboard is found by its own label, linked to its s
     expect(row).toMatchObject({ group: "Settings", label: e.label, href: `#/settings/${e.section}?focus=${encodeURIComponent(e.id)}` });
     expect(row?.hint).toMatch(/^Settings › /);
   }
-  expect(ids("Paired devices")).not.toContain("set:devices"); // phone pairing is on hold
+  for (const q of ["Other devices", "Paired devices", "add a device"]) expect(ids(q)).toContain("set:devices");
 });
 
 test("the voice entry reads Settings › Voice and its spots are rows of their own", () => {

@@ -121,11 +121,10 @@ describe("nav, about and page", () => {
     // Budget is left out: BudgetPage opens the managers socket from `location` while rendering, which a server render lacks.
     for (const s of SECTIONS.filter((x) => x.id !== "budget")) expect(renderToStaticMarkup(<SettingsPage {...ctx} section={s.id} />)).toContain(`href="#/settings/${s.id}" aria-current="page"`);
   });
-  test("System renders the service on top and hides the phone pairing block while it is on hold", () => {
+  test("System renders the service on top, then Other devices", () => {
     const html = renderToStaticMarkup(<SettingsPage {...ctx} section="system" />);
     expect(html).toContain('id="setting-service"');
-    expect(html).not.toContain('id="setting-devices"');
-    expect(html).not.toContain("Pair a phone");
+    expect(html.indexOf('id="setting-devices"')).toBeGreaterThan(html.indexOf('id="setting-service"'));
     expect(html).not.toContain("<details"); // no config loaded yet: no empty Advanced fold
   });
   test("Notifications has Telegram then Sounds; Language and Privacy & data groups sit in General", () => {

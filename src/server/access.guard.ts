@@ -1,6 +1,8 @@
 import { networkInterfaces } from "node:os";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { GATE_HEADER, PAIR_API, PAIR_PAGE, REMOVED_PARAM, type DeviceAddress, type GateReason } from "./gate.contracts.ts";
+import { hostPage } from "./gate.pages.ts";
 import { isTunnelRequest, LOCAL_HOSTS } from "./write.guard.ts";
 
 // Phone access (PLAN/10 §10): Host/Origin allowlists for the bind address, and the per-request device gate.
@@ -9,8 +11,6 @@ import { isTunnelRequest, LOCAL_HOSTS } from "./write.guard.ts";
 export interface Access { bind: string; port: number; hosts: string[]; origins: string[]; proxyHosts: string[] }
 
 /** Paths a non-loopback request may reach without a paired device (the pair page and its POST). */
-export const PAIR_PAGE = "/pair";
-export const PAIR_API = "/api/devices/pair";
 const UNPAIRED_OK = [PAIR_PAGE, PAIR_API];
 /** Peer addresses that are this computer (TCP peer of a request). */
 export const LOOPBACK_IPS = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
@@ -38,6 +38,25 @@ export function boundUrls(bind: string, port: number): string[] {
   const addrs = bindAddresses(bind);
   const lan = addrs.filter((a) => !isLoopbackBind(a)).map((a) => `http://${hostForm(a)}:${port}`);
   return isLoopbackBind(bind) || WILDCARD_BINDS.includes(bind) ? [`http://127.0.0.1:${port}`, ...lan] : lan;
+}
+
+const TAILSCALE = /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|^fd7a:115c:a1e0:/i;
+const PRIVATE_NET = /^(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.|^f[cd][0-9a-f]{2}:/i;
+/** Addresses a device gives itself without a network; another device can't open them. */
+const LINK_LOCAL = /^169\.254\.|^fe[89ab][0-9a-f]:/i;
+
+/** What to call an address of this computer: "Tailscale", "Home or office network", else the address itself. */
+export const addressLabel = (a: string): string => (TAILSCALE.test(a) ? "Tailscale" : PRIVATE_NET.test(a) ? "Home or office network" : a);
+
+/** The addresses another device can open, Tailscale first, then the owner's own proxy names (https); empty = the dashboard answers on this computer only. */
+export function deviceAddresses(access: Access, addresses = bindAddresses(access.bind)): DeviceAddress[] {
+  const rank = (a: string) => (TAILSCALE.test(a) ? 0 : PRIVATE_NET.test(a) ? 1 : 2);
+  const own = addresses.filter((a) => !isLoopbackBind(a) && !LINK_LOCAL.test(a)).sort((a, b) => rank(a) - rank(b));
+  const names = access.proxyHosts.filter((h) => !access.proxyHosts.some((bare) => h === `${bare}:${access.port}`));
+  return [
+    ...own.map((a) => ({ label: addressLabel(a), url: `http://${hostForm(a)}:${access.port}`, ready: access.hosts.includes(`${hostForm(a)}:${access.port}`) })),
+    ...names.map((h) => ({ label: "Your own name (https)", url: `https://${h}`, ready: true })),
+  ];
 }
 
 /**
@@ -86,14 +105,26 @@ export const actorOf = (req: Request): string | undefined => ACTORS.get(req)?.by
 /** The sender of a request built in this process; undefined = it came over HTTP, so it counts as the owner's page. */
 export const callerOfRequest = (req: Request): Caller | undefined => ACTORS.get(req);
 
-const fail = (status: number, error: string) => Response.json({ error }, { status });
+const fail = (status: number, error: string, gate: GateReason) => Response.json({ error }, { status, headers: { [GATE_HEADER]: gate } });
+const pathOf = (req: Request) => new URL(req.url).pathname.replace(/\/+$/, "") || "/";
+/** A person opening a page, not a call of a script. */
+const wantsPage = (req: Request) => !pathOf(req).startsWith("/api") && (req.headers.get("accept") ?? "").includes("text/html");
+const refuseHost = (req: Request) => (wantsPage(req) ? hostPage(hostOf(req)) : fail(HTTP.forbidden, "forbidden host", "host"));
 
 /**
- * The gate in front of every fetch-handled request. A loopback bind lets every request without proxy headers through. Otherwise
- * (a non-loopback bind, or a proxied request on a loopback bind): unknown Host → 403; loopback requests and the pair page/POST
- * pass; else a paired device is required (401 on /api, redirect to /pair for HTML).
+ * checkAccess for the app's own page ("/"). It also refuses a Host the API refuses on a loopback bind (dashboard.api.ts guard()),
+ * so nobody gets a page whose every call then fails.
  */
-export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean): Response | undefined {
+export function checkPage(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean, wasPaired: (req: Request) => boolean): Response | undefined {
+  return checkAccess(req, ip, access, hasDevice, wasPaired) ?? (access.hosts.includes(hostOf(req)) || isTunnelRequest(req, ip) ? undefined : refuseHost(req));
+}
+
+/**
+ * The gate in front of every request but the bundled script and style files. A loopback bind lets every request without proxy headers
+ * through. Otherwise (a non-loopback bind, or a proxied request on a loopback bind): unknown Host → 403; loopback requests and the
+ * pair page/POST pass; else a paired device is required (401 on /api, redirect to /pair for HTML; `wasPaired` = it was removed).
+ */
+export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean, wasPaired: (req: Request) => boolean = () => false): Response | undefined {
   // Proxy headers, or a Host that is one of allowedHosts: a proxy that sends no headers (nginx without proxy_set_header) is still a proxy.
   const proxied = PROXY_HEADERS.some((h) => req.headers.has(h)) || access.proxyHosts.includes(hostOf(req));
   const loopbackBind = isLoopbackBind(access.bind);
@@ -103,11 +134,11 @@ export function checkAccess(req: Request, ip: string, access: Access, hasDevice:
   const loopback = loopbackBind ? !proxied : isLoopbackRequest(req, ip, access.port) || isTunnelRequest(req, ip);
   INFO.set(req, { ip, loopback });
   if (loopbackBind && !proxied) return undefined;
-  if (!loopback && !access.hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
-  const path = new URL(req.url).pathname.replace(/\/+$/, "") || "/";
-  if (loopback || UNPAIRED_OK.includes(path) || hasDevice(req)) return undefined;
-  if (!path.startsWith("/api") && (req.headers.get("accept") ?? "").includes("text/html")) {
-    return new Response(null, { status: HTTP.found, headers: { location: PAIR_PAGE } });
+  if (!loopback && !access.hosts.includes(hostOf(req))) return refuseHost(req);
+  if (loopback || UNPAIRED_OK.includes(pathOf(req)) || hasDevice(req)) return undefined;
+  if (wantsPage(req)) {
+    const location = wasPaired(req) ? `${PAIR_PAGE}?${REMOVED_PARAM}=1` : PAIR_PAGE;
+    return new Response(null, { status: HTTP.found, headers: { location, "cache-control": "no-store" } });
   }
-  return fail(HTTP.unauthorized, "pair this device first");
+  return fail(HTTP.unauthorized, "pair this device first", "pair");
 }

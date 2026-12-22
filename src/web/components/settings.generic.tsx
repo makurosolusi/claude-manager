@@ -2,17 +2,19 @@ import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
+import { AddDevicesFirst, BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
 import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type RowLock, type SettingChange } from "@/lib/settings.client.ts";
-import { exposureWarning } from "@/lib/settings.exposure.ts";
+import { exposureWarning, isLoopbackAddress } from "@/lib/settings.exposure.ts";
 import { valueLabel, visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
 
 export const READ_ONLY_NOTE = "This dashboard was started read-only.";
+/** The lock of a row that only a page on the computer itself may change. */
+export const ON_COMPUTER: RowLock = "this-computer";
 /** What the page says for each reason a row is locked (the server picks the reason: config.api.ts). */
 export const LOCK_NOTES: Record<RowLock, string> = {
   path: "Holds a path or program on the computer running claude-manager; change it there.",
@@ -60,10 +62,17 @@ interface Props {
   write: boolean;
   /** Refetch GET /api/config (after a save, and on a 412). */
   onSaved: () => void;
+  /** The card already says once that its rows are changed on the computer itself (OnComputerNote). */
+  lockNoted?: boolean;
+}
+
+/** Said once above the rows only the computer itself may change, when there are several: a locked field is no fault. */
+export function OnComputerNote({ labels, all }: { labels: readonly string[]; all: boolean }) {
+  return <p className="px-4 py-3 text-xs text-muted-foreground">{all ? "These settings are" : `${labels.join(", ")} are`} changed on the computer that runs claude-manager, not from this device.</p>;
 }
 
 /** A plain config.json key: switch, choice, number, text or list, with Reset and "Applies after …". Saves through PUT /api/config. */
-export function GenericSettingRow({ entry, row, etag, write, onSaved }: Props) {
+export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted }: Props) {
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SaveFailure | null>(null);
@@ -135,7 +144,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved }: Props) {
     <>
       {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
       {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
-      {(row.lock || !write) && <span className="text-xs text-fg-subtle">{row.lock ? LOCK_NOTES[row.lock] : READ_ONLY_NOTE}</span>}
+      {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle">{row.lock ? LOCK_NOTES[row.lock] : READ_ONLY_NOTE}</span>}
       {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
       {failure && (
         <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
@@ -151,6 +160,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved }: Props) {
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         {control}
         {BIND_KEYS.includes(row.key) && !locked && <BindApply onDone={onSaved} />}
+        {row.key === "dashboardHost" && !locked && typeof row.value === "string" && !isLoopbackAddress(row.value) && <AddDevicesFirst />}
         {canReset && (
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save({ reset: true })} title={`Reset to ${draftOf({ type: row.type, value: row.default }) || "none"}`}>
             <RotateCcw aria-hidden />Reset

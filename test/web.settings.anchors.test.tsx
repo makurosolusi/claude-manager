@@ -27,7 +27,7 @@ describe("every settings entry has an anchor", () => {
     test(s.id, () => {
       const html = renderToStaticMarkup(<SettingsSection id={s.id} ctx={ctx} config={config} write />);
       for (const e of ENTRIES.filter((x) => x.section === s.id)) {
-        // hidden by design: phone pairing is on hold (Paired devices, Terminal input unless saved "paired"); see entryOnDashboard
+        // hidden by design: typing from paired devices is on hold (Terminal input unless saved "paired"); see entryOnDashboard
         if (!entryOnDashboard(e)) continue;
         if (AFTER_FETCH[e.id]) continue;
         expect(anchored(html, e.id) ? e.id : `${e.id}: no anchor`).toBe(e.id);

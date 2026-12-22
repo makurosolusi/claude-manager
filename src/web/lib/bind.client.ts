@@ -1,4 +1,5 @@
 import { sendJson } from "./api.write.ts";
+import { DEVICES_HREF } from "./devices.add.ts";
 
 // The old page's half of "Apply now": ask the dashboard to restart on the saved address, then open the new address the
 // moment it answers. The new page confirms by itself (bind.confirm.ts); no confirm in 30 s and the old address returns.
@@ -13,7 +14,7 @@ export interface RebindAnswer { urls: string[]; confirmWithinMs: number }
 
 export const applyBind = () => sendJson<RebindAnswer>("POST", REBIND_PATH, {}, ANY);
 
-/** The URL to show first (and as the QR code): a LAN address when there is one, since a phone can't use 127.0.0.1. */
+/** The URL to show first: a LAN address when there is one, since a phone can't use 127.0.0.1. */
 export const shareUrl = (urls: string[]): string | undefined => urls.find((u) => !u.startsWith("http://127.")) ?? urls[0];
 
 const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
@@ -39,6 +40,13 @@ export const REAL_OPEN: OpenDeps = {
   now: Date.now,
   open: (url) => window.location.assign(url),
 };
+
+/** Opens the new address on Settings › System, at Other devices: adding one is the next step. The same address with another hash would not load again, so that one reloads. */
+export function openInSettings(url: string): void {
+  if (new URL(url).origin !== window.location.origin) return window.location.assign(`${url}/${DEVICES_HREF}`);
+  window.location.hash = DEVICES_HREF;
+  window.location.reload();
+}
 
 /** Checks every URL once a second until one answers, then opens it. False when none did within `withinMs` (the old address is back by then). */
 export async function openWhenUp(urls: string[], withinMs: number, d: OpenDeps = REAL_OPEN): Promise<boolean> {

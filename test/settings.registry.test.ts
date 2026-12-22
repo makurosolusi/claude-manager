@@ -48,7 +48,7 @@ describe("settings registry", () => {
     expect(at("copy-select").section).toBe("general");
     expect(at("managerApprovals").section).toBe("protection");
     expect(ENTRIES.filter((e) => e.advanced).map((e) => e.id).sort()).toEqual(
-      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "devices", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
+      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
     expect(at("hostMaxManagers").help).toContain("Auto for this machine");
     expect(at("ownerLanguage").label).toBe("Managers write to me in");
   });
@@ -98,16 +98,13 @@ describe("settings registry", () => {
     expect(ids("autopilot", [{ key: "autopilot", summary: "", value: false }])).toContain("autopilot");
   });
 
-  test("phone pairing is on hold: the flag is off and search no longer finds Paired devices", () => {
-    expect(PHONE_UI_ENABLED).toBe(false);
-    expect(ENTRIES.some((e) => e.id === "devices")).toBe(true); // kept, so turning the flag on needs no other change
-    expect(searchSettings("phone").map((e) => e.id)).not.toContain("devices");
-    expect(searchSettings("paired devices").map((e) => e.id)).not.toContain("devices");
+  test("Other devices is in plain view under System, found by its old name and by what it is for", () => {
+    expect(ENTRIES.find((e) => e.id === "devices")).toMatchObject({ label: "Other devices", section: "system" });
+    for (const q of ["phone", "pair", "paired devices", "add a device", "tailscale"]) expect(searchSettings(q).map((e) => e.id)).toEqual(["devices"]);
   });
 
-  test("while pairing is on hold, searching pair or phone finds nothing and Terminal input does not offer paired", () => {
-    expect(searchSettings("pair")).toEqual([]);
-    expect(searchSettings("phone")).toEqual([]);
+  test("typing from paired devices stays on hold: the flag is off and Terminal input does not offer paired", () => {
+    expect(PHONE_UI_ENABLED).toBe(false);
     expect(visibleValues("terminalInput", ["loopback", "paired"], "loopback")).toEqual(["loopback"]);
     expect(visibleValues("terminalInput", ["loopback", "paired"], "paired")).toEqual(["loopback", "paired"]); // the saved value stays visible
     expect(visibleValues("other", ["a", "paired"], "a")).toEqual(["a", "paired"]);
