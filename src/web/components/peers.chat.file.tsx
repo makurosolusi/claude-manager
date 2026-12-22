@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { shown } from "@/lib/inbox.thread.view.ts";
 import { PEERS_PATH } from "@/lib/peers.client.ts";
 
 // Files in a conversation with another device (server: peers.files.ts checks every byte again). The owner attaches one small
@@ -65,7 +66,7 @@ function PeerImage({ file, head }: { file: PeerFileView; head: string }) {
     }, (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [file.sha256, file.type]);
-  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={file.name} className="max-h-60 max-w-full rounded-md border object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
+  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={shown(file.name)} className="max-h-60 max-w-full rounded-md border object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
   return <p className="text-xs text-muted-foreground">{head}{error ? ` · ${error}` : ""}</p>;
 }
 
@@ -87,10 +88,11 @@ function PeerText({ file, head }: { file: PeerFileView; head: string }) {
 
 /** One file under a message. */
 export function PeerFileBlock({ file }: { file: PeerFileView }) {
-  const head = `${file.name} · ${sizeText(file.size)}`;
+  // The sender chose the name: hidden characters in it must not disguise what the file is.
+  const head = `${shown(file.name)} · ${sizeText(file.size)}`;
   if (file.type === "image/png" || file.type === "image/jpeg") return <PeerImage file={file} head={head} />;
   return <PeerText file={file} head={head} />;
 }
 
 /** "plan.md · text/markdown · 3 KiB": what the owner sees of a file before letting a message through. */
-export const fileLine = (f: Pick<PeerFileView, "name" | "type" | "size">): string => `${f.name} · ${f.type} · ${sizeText(f.size)}`;
+export const fileLine = (f: Pick<PeerFileView, "name" | "type" | "size">): string => `${shown(f.name)} · ${f.type} · ${sizeText(f.size)}`;
