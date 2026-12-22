@@ -7,8 +7,8 @@ import { apiJson } from "./workspace.files.ts";
 
 /** "direct": shown to the owner and answered by the reply desk, hidden from managers until the owner says so. */
 export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited" | "direct";
-/** How the automatic reply to a friend's message went ("running" also while it is queued). */
-export type DeskState = "running" | "replied" | "quiet" | "failed" | "off";
+/** How the automatic reply to a friend's message went ("running" also while it is queued). "manager-running" / "manager": the manager itself is answering, or has answered. */
+export type DeskState = "running" | "replied" | "quiet" | "failed" | "off" | "manager-running" | "manager";
 /** What a message needs from the owner. `answer`: a friend answered our manager's question, and one tap (forward) hands it over. */
 export interface MessageReview { id: string; state: ReviewState; ask: string | null; expiresAt: number; answer?: true }
 export interface ReviewItem {
@@ -19,13 +19,14 @@ export interface ReviewItem {
   /** The message's text and file as stored here (null when its body is gone). */ text?: string | null; file?: ReviewFile | null;
 }
 /** `devicesOff`: device ids whose managers may not talk with ours (the server's settingsView). */
-export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; devicesOff?: string[] }
+export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; devicesOff?: string[]; /** Messages from other devices go straight to the manager; absent on an older server. */ direct?: boolean }
 /** One change to the settings: the global ones, or talk for one device or one manager (peers.review.command.ts changeSettings). */
-export type SettingsPatch = Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays">> & { device?: string; manager?: string };
+export type SettingsPatch = Partial<Pick<MessageSettings, "talk" | "stopAll" | "expiryDays" | "direct">> & { device?: string; manager?: string };
 export interface AuditEntry { seq: number; at: number; actor: string; action: string; device: string | null; thread: string | null; msg: string | null; detail: string | null }
 /** The file a waiting message carries: name (the sender chose it), type and size as checked here. */
 export interface ReviewFile { name: string; type: string; size: number; sha256: string }
-export type ReviewAction = "forward" | "redirect" | "reject" | "reject-block";
+/** "message": the manager gets it as a message only and starts no work; "forward": yes, do it. */
+export type ReviewAction = "message" | "forward" | "redirect" | "reject" | "reject-block";
 
 /** The days a message may wait, as the server checks them (peers.review.command.ts MAX_EXPIRY_DAYS). */
 export const EXPIRY_DAYS_MIN = 1;

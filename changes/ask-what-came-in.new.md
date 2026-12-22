@@ -1,0 +1,1 @@
+**Ask your manager what came in.** Say "any messages?" or "read what Peacock wrote" and it reads you every message sent to it from other devices, also ones you never passed on. Reading decides nothing.

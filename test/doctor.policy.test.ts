@@ -26,6 +26,13 @@ function hookGroup(command: string) {
   return { matcher: HOOK_MATCHER, hooks: [{ type: "command", ...wrapHook(command, ["hook", "pre-tool-use"]), timeout: 5 }] };
 }
 
+function lockGroup(command: string) {
+  return { hooks: [{ type: "command", ...wrapHook(command, ["hook", "message-lock"]), timeout: 5 }] };
+}
+
+/** A healthy PreToolUse list: the main policy group plus the always-on message-lock group. */
+const locked = (g: unknown) => [g, lockGroup(liveBinPath())];
+
 /** A snapshot as compileSnapshot stamps it; `more` overrides fields. */
 const snapshotOf = (config: Config, matrix: unknown, more: Record<string, unknown> = {}) => ({
   version: 3, protect: "ask",compiledBy: pkg.version, configSha: sha256(JSON.stringify(config.policy ?? null)), matrix, testCommands: [],
@@ -46,7 +53,7 @@ async function setup(extra: Record<string, unknown> = {}) {
     compiledPath: join(ctx.app, "policy.compiled.json"),
     appliedAt: "",
   };
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] }, ...extra });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(group) }, ...extra });
   const config = await loadConfig();
   const matrix = matrixOf(effectivePolicy(config));
   write(rec.compiledPath, snapshotOf(config, matrix));
@@ -92,7 +99,7 @@ test("hook edited (args changed) fails", async () => {
   const s = await setup();
   const edited = hookGroup(s.bin);
   edited.matcher = "*";
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [edited] } });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(edited) } });
   const c = (await run(s)).find((x) => x.label.includes("edited"));
   expect(c?.ok).toBe(false);
 });
@@ -102,7 +109,7 @@ test("hook binary path gone fails", async () => {
   const gone = join(ctx.home, "moved", "claude-manager");
   const group = hookGroup(gone);
   s.rec.hook = { group };
-  write(settingsOf(), { hooks: { PreToolUse: [group] } });
+  write(settingsOf(), { hooks: { PreToolUse: locked(group) } });
   const c = (await run(s)).find((x) => x.label.includes("no longer exists"));
   expect(c?.ok).toBe(false);
 });
@@ -129,7 +136,7 @@ test("a hook on the live binary is ok; one on any other binary (a dist build) wa
   chmodSync(dist, 0o755);
   const group = hookGroup(dist);
   s.rec.hook = { group };
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(group) } });
   expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining('Fix: run "claude-manager install"') });
 });
 
@@ -137,7 +144,7 @@ test("a hook still in the 2.2.0 form warns with the install fix", async () => {
   const s = await setup();
   const group = { ...hookGroup(s.bin), hooks: [{ type: "command", command: s.bin, args: ["hook", "pre-tool-use"], timeout: 5 }] };
   s.rec.hook = { group };
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(group) } });
   expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining("without its environment guard") });
 });
 
@@ -205,7 +212,7 @@ test("a source-run hook fails (workers can edit the checkout); with the dev opt-
   write(script, "");
   const group = { ...hookGroup(s.bin), hooks: [{ type: "command", command: s.bin, args: ["--config=/dev/null", "--no-env-file", script, "hook", "pre-tool-use"], timeout: 5 }] };
   s.rec.hook = { group };
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(group) } });
   const strict = (await withoutDevOptIn(() => run(s))).find((x) => x.label.includes("source checkout"));
   expect(strict).toEqual({ ok: false, label: expect.stringContaining('Re-apply it from the installed binary. Fix: run "claude-manager install"') });
   expect((await run(s)).find((x) => x.label.includes("source checkout"))?.ok).toBe("warn");
@@ -215,7 +222,7 @@ test("an applied hook with an older matcher (no Read) fails as out of date", asy
   const s = await setup();
   const old = { ...hookGroup(s.bin), matcher: "Edit|Write|NotebookEdit|Bash|WebFetch|WebSearch|Agent|SendMessage|TaskStop|mcp__.*" };
   s.rec.hook = { group: old };
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [old] } });
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(old) } });
   expect((await run(s)).find((x) => x.label.includes("matcher"))).toEqual({ ok: false, label: expect.stringContaining("out of date") });
 });
 
@@ -223,7 +230,7 @@ test("project scope: settings.local.json not gitignored warns, ignored is ok, ou
   const s = await setup();
   const repo = join(ctx.home, "repo");
   const local = join(repo, ".claude", "settings.local.json");
-  write(local, { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [s.rec.hook!.group] } });
+  write(local, { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: locked(s.rec.hook!.group) } });
   s.rec.settingsPath = local;
   const gitCheck = async () => (await run(s)).find((x) => x.label.includes("gitignore"));
   expect(await gitCheck()).toEqual({ ok: true, label: expect.stringContaining("skipped the gitignore check") });
@@ -313,7 +320,7 @@ describe("sleep mode checks", () => {
     const s = await setup();
     const stray = (rec: PolicyRecord, config: Config = s.config) => checkSleep(config, { rec });
     const hit = (cs: { ok: unknown; label: string }[]) => cs.find((c) => c.label.includes("denyInsteadOfPrompting"));
-    const hooks = { PreToolUse: [s.rec.hook!.group] };
+    const hooks = { PreToolUse: locked(s.rec.hook!.group) };
     const permissions = { ask: ["Bash(git push *)"], denyInsteadOfPrompting: true };
     // OK: key absent
     expect(hit(await stray(s.rec))).toBeUndefined();

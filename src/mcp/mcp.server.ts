@@ -15,6 +15,8 @@ export interface McpTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Always in the model's tool list, never behind tool search: a message turn (peers.direct.ts) has no tool search to load it with. */
+  alwaysLoad?: true;
   handler(args: Record<string, unknown>): Promise<ToolResult>;
 }
 
@@ -42,7 +44,7 @@ export async function handleMessage(tools: McpTool[], msg: unknown): Promise<obj
     case "ping":
       return reply(id, {});
     case "tools/list":
-      return reply(id, { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+      return reply(id, { tools: tools.map(({ name, description, inputSchema, alwaysLoad }) => ({ name, description, inputSchema, ...(alwaysLoad ? { _meta: { "anthropic/alwaysLoad": true } } : {}) })) });
     case "tools/call": {
       const tool = tools.find((t) => t.name === params.name);
       if (!tool) return rpcError(id, RPC.params, `unknown tool "${String(params.name)}"`);

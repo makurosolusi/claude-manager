@@ -7,6 +7,8 @@ import { createInvite, joinLink } from "../peers/peers.invite.ts";
 import type { Contact } from "../peers/peers.contacts.ts";
 import { effectivePerms, type Perms } from "../peers/peers.perms.ts";
 import { acceptDevice, allowDevice, blockDevice, cancelInvite, unblockDevice, unlinkDevice } from "../peers/peers.link.ts";
+import { messageSettings } from "../peers/peers.review.ts";
+import { isDirect } from "../peers/peers.settings.ts";
 import { ctxDir, registerDevice, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { fail } from "./policy.api.ts";
 
@@ -35,12 +37,13 @@ const MAIN_FIELD: Record<string, string> = { join: "link", name: "name", post: "
 
 /** The grants a perms body names; null when a field has the wrong type or none is given. */
 function grantsOf(body: Record<string, unknown>): Perms | null {
-  const { directory, call, projects, deny } = body;
+  const { directory, call, projects, deny, direct } = body;
+  if (direct !== undefined && typeof direct !== "boolean") return null;
   const names = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((p) => typeof p === "string"));
   if ((directory !== undefined && typeof directory !== "boolean") || (call !== undefined && typeof call !== "boolean")) return null;
   if (!names(projects) || !names(deny)) return null;
   const grant: Perms = {
-    ...(directory !== undefined && { directory }), ...(call !== undefined && { call }),
+    ...(directory !== undefined && { directory }), ...(call !== undefined && { call }), ...(direct !== undefined && { direct }),
     ...(projects !== undefined && { projects: (projects as string[]).slice(0, MAX_HIDDEN) }), ...(deny !== undefined && { deny: (deny as string[]).slice(0, MAX_HIDDEN) }),
   };
   return Object.keys(grant).length ? grant : null;
@@ -58,9 +61,9 @@ export async function applyPeers(ctx: PeersCtx, db: Database, verb: string, body
   if (verb === "cancel") return cancelInvite(db, text), Response.json({ cancelled: text });
   if (verb === "perms") {
     const grant = grantsOf(body);
-    if (!grant) return fail(BAD_REQUEST, "give directory (true/false), call (true/false), projects and/or deny (lists of names)");
+    if (!grant) return fail(BAD_REQUEST, "give directory, call or direct (true/false), projects and/or deny (lists of names)");
     const c = allowDevice(db, text, grant);
-    return Response.json({ contact: { ...summary(c), perms: effectivePerms(c) } });
+    return Response.json({ contact: { ...summary(c), perms: { ...effectivePerms(c), direct: isDirect(messageSettings(db), c) } } });
   }
   if (verb === "hide") {
     const list = Array.isArray(body.projects) ? body.projects.filter((p): p is string => typeof p === "string").slice(0, MAX_HIDDEN) : null;

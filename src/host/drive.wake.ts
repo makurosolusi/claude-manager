@@ -94,7 +94,7 @@ export class DriveWake {
     const next: DriveState = { day, count, noProgress: dec.noProgress, sigAtWake: taskSig(dec.tasks), nextAt: now + nextGapMs(dec.noProgress) };
     this.d.log(`manager ${m.id}: drive woke it (${dec.tasks.length} open)`);
     try {
-      await this.d.registry.send(m.id, driveWakeText(dec.tasks), crypto.randomUUID(), "app");
+      await this.d.registry.send(m.id, driveWakeText(dec.tasks, !!m.afterMessage), crypto.randomUUID(), "app");
     } catch (err) {
       // A failed send still uses a slot of the day and waits the base gap again, so a broken manager is retried slowly, not every minute.
       this.states.set(m.id, { ...s, day, count, nextAt: now + DRIVE_GAP_MIN * MIN_MS });
@@ -106,11 +106,11 @@ export class DriveWake {
     await this.record("driven", projectRootOf(m.cwd), `woke manager ${m.id} with ${dec.tasks.length} open task${dec.tasks.length === 1 ? "" : "s"}`);
   }
 
-  /** True when the owner cut the last turn: the exit record of a suspended manager, else the live ring's last turn end. */
+  /** True when the owner cut the last turn: the exit record of a suspended manager, else the live ring's last turn end. A message turn (afterMessage) replaced the last turn end, so the cut before it still counts. */
   private ownerCut(m: ManagerRecord): boolean {
     if (m.status === "suspended") return m.exit?.reason === "owner" || m.exit?.cut?.by === "owner";
     const ends = this.d.registry.status(m.id).events.filter((e) => e.type === "turn_end");
-    const last = ends.at(-1);
+    const last = m.afterMessage ? ends.at(-2) : ends.at(-1);
     return last?.type === "turn_end" && last.cut?.by === "owner";
   }
 }

@@ -9,7 +9,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy, sleepOff, sleepOn } from "../src/policy/policy.apply.ts";
 import { DENY_INSTEAD_KEY, desiredSettings } from "../src/policy/policy.compile.ts";
-import { claudeVersionAtLeast, HOOK_MATCHER, hookCommand, SLEEP_HOOK_ARGS, sleepHooks } from "../src/policy/policy.hook.ts";
+import { claudeVersionAtLeast, HOOK_MATCHER, hookCommand, messageLockHook, SLEEP_HOOK_ARGS, sleepHooks } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import {
   clearSleep, finalizeExpiredSleep, setProtect, setSleep, setTestCommands,
@@ -141,10 +141,10 @@ describe("pure transforms", () => {
 describe("compile", () => {
   test("with protection off, a scope all sleep adds only the hooks that continue and report: no deny key, no question guard", async () => {
     const base = setProtect(await loadConfig(), "off");
-    expect(desiredSettings(base.policy!).extraHooks).toEqual([]);
+    expect(desiredSettings(base.policy!).extraHooks).toEqual([messageLockHook()]);
     const on = desiredSettings(setSleep(base, { projectDir: "/work/repo", scope: "all" }, new Date()).policy!);
     expect(on.keys).toEqual({});
-    expect(on.extraHooks!.map((x) => x.event)).toEqual(["Stop", "SessionStart", "UserPromptSubmit"]);
+    expect(on.extraHooks!.map((x) => x.event)).toEqual(["PreToolUse", "Stop", "SessionStart", "UserPromptSubmit"]);
   });
 
   test("desiredSettings adds the key and 4 sleep groups only while asleep with scope all; main group identical", async () => {
@@ -153,13 +153,13 @@ describe("compile", () => {
     const asleep = setSleep(base, { projectDir: "/work/repo", scope: "all" }, new Date()).policy!;
     const off = desiredSettings(awake), on = desiredSettings(asleep);
     expect(desiredSettings(setSleep(base, { projectDir: "/work/repo" }, new Date()).policy!)).toEqual(off); // managers: nothing
-    expect(off.extraHooks!.map((x) => x.event)).toEqual(["UserPromptSubmit"]); // owner orders
+    expect(off.extraHooks!.map((x) => x.event)).toEqual(["PreToolUse", "UserPromptSubmit"]); // the lock group, then owner orders
     expect(off.entries).toEqual([]);
     expect(off.keys).toEqual({});
     expect(on.keys).toEqual({ [DENY_INSTEAD_KEY]: true });
     expect(JSON.stringify(on.hook)).toBe(JSON.stringify(off.hook));
     expect(on.extraHooks!.map((x) => [x.event, x.group.matcher])).toEqual([
-      ["UserPromptSubmit", undefined], ["PreToolUse", "^AskUserQuestion$"], ["Stop", undefined], ["SessionStart", undefined], ["UserPromptSubmit", undefined],
+      ["PreToolUse", undefined], ["UserPromptSubmit", undefined], ["PreToolUse", "^AskUserQuestion$"], ["Stop", undefined], ["SessionStart", undefined], ["UserPromptSubmit", undefined],
     ]);
     expect(on.extraHooks!.every((x) => !("matcher" in x.group) || x.event === "PreToolUse")).toBe(true);
   });
@@ -228,10 +228,11 @@ describe("sleepOn / sleepOff", () => {
 
     const settings = json(settingsFile());
     expect(settings.permissions.denyInsteadOfPrompting).toBe(true);
-    expect(settings.hooks.PreToolUse).toHaveLength(2);
+    expect(settings.hooks.PreToolUse).toHaveLength(3);
     expect(settings.hooks.PreToolUse[0]).toEqual(mainBefore);
     expect(settings.hooks.PreToolUse[0].matcher).toBe(HOOK_MATCHER);
-    expect(settings.hooks.PreToolUse[1].matcher).toBe("^AskUserQuestion$");
+    expect(settings.hooks.PreToolUse[1].matcher).toBeUndefined(); // the message-lock group
+    expect(settings.hooks.PreToolUse[2].matcher).toBe("^AskUserQuestion$");
     for (const event of ["Stop", "SessionStart", "UserPromptSubmit"]) {
       // install also adds a brain lifecycle group under Stop and SessionStart (different args), so pick the sleep one.
       const sleep = settings.hooks[event].filter((g: any) => g.hooks[0].args.slice(-2).join(" ") === "hook sleep");
@@ -241,7 +242,7 @@ describe("sleepOn / sleepOff", () => {
     const adds = preview.changes.filter((c) => c.op === "add").map((c) => c.list);
     expect(adds.sort()).toEqual(["hooks.PreToolUse", "hooks.SessionStart", "hooks.Stop", "hooks.UserPromptSubmit"]);
     expect(preview.changes).toContainEqual({ path: settingsFile(), op: "set", list: DENY_INSTEAD_KEY, value: true });
-    expect((await loadManifest()).policy!.extraHooks).toHaveLength(5);
+    expect((await loadManifest()).policy!.extraHooks).toHaveLength(6);
     expect(result.config.policy!.sleep!.projectDir).toBe(dir);
   });
 
@@ -260,14 +261,15 @@ describe("sleepOn / sleepOff", () => {
     const dir = repo();
     const before = await enforced();
     const mainBefore = json(settingsFile()).hooks.PreToolUse[0];
+    const lockBefore = json(settingsFile()).hooks.PreToolUse[1];
     await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
     expect(read(settingsFile())).not.toBe(before);
     const off = await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
-    expect(json(settingsFile()).hooks.PreToolUse).toEqual([mainBefore]);
+    expect(json(settingsFile()).hooks.PreToolUse).toEqual([mainBefore, lockBefore]);
     expect(off.config.policy!.sleep).toBeUndefined();
     expect(off.config.policy!.lastSleep!.how).toBe("off");
-    expect((await loadManifest()).policy!.extraHooks).toHaveLength(1); // owner orders
+    expect((await loadManifest()).policy!.extraHooks).toHaveLength(2); // the lock group and owner orders
   });
 
   test("a user's own denyInsteadOfPrompting and Stop hook survive on → off", async () => {
@@ -287,10 +289,10 @@ describe("sleepOn / sleepOff", () => {
     await enforced();
     await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
     const full = json(settingsFile());
-    const [main, ask] = full.hooks.PreToolUse;
+    const [main, , ask] = full.hooks.PreToolUse;
     writeFileSync(settingsFile(), JSON.stringify({ ...full, hooks: { ...full.hooks, PreToolUse: [ask] } }));
     await applyPolicy((c) => c);
-    expect(json(settingsFile()).hooks.PreToolUse).toEqual([ask, main]);
+    expect(json(settingsFile()).hooks.PreToolUse).toEqual([ask, main, messageLockHook().group]);
   });
 
   test("uninstall while asleep leaves settings.json byte-identical to before install", async () => {

@@ -4,7 +4,7 @@ import { useManagerRows } from "./managers.list.store.ts";
 import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
 import { tabState, tabStatus } from "./tab.status.ts";
 import { useInbox } from "./use.managers.ts";
-import { useWaitingMessages } from "./use.nav.live.ts";
+import { useUnreadMessages, useWaitingMessages }from "./use.nav.live.ts";
 
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -26,12 +26,13 @@ export function useTabStatus(): void {
   const inbox = useInbox();
   const rows = useManagerRows();
   const messages = useWaitingMessages();
+  const unread = useUnreadMessages();
   const next = useMemo(() => {
     const list = rows ?? [];
-    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now(), messages));
-  }, [inbox, rows, messages]);
+    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now(), messages, unread));
+  }, [inbox, rows, messages, unread]);
   // Keyed on primitives: a poll that changes nothing must not restart the animation.
-  const status = useMemo(() => next, [next.mode, next.count, next.severity]); // eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
+  const status = useMemo(() => next, [next.mode, next.count, next.severity, next.unread]);// eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
   const reduced = useReducedMotion();
   const [logoReady, setLogoReady] = useState(false);
   const env = useRef<TabEnv | null>(null);

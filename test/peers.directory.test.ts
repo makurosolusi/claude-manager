@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { entryLine } from "../src/peers/peers.chat.actions.ts";
-import { findEntries, parseDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
+import { buildDirectory, findEntries, parseDirectory, resolveEntry, type Entry } from "../src/peers/peers.directory.ts";
 import { formatCallAddress } from "../src/peers/peers.handle.ts";
+import type { Identity } from "../src/peers/peers.types.ts";
+import type { LocalManager } from "../src/peers/peers.chat.types.ts";
 
 const entry = (deviceId: string, deviceName: string, project: string, call: string | undefined, local: boolean): Entry => ({
   deviceId, deviceName, local, project, label: project, handle: `${deviceId}/${project}-${call ?? "x"}`, status: "idle", address: `${deviceName}:${project}`,
   ...(call ? { call, callAddress: formatCallAddress(call, project, deviceName) } : {}),
 });
 const ME = "AAAA";
+const me: Identity = { deviceId: ME, name: "air-malik", user: "u", hiddenProjects: [] } as unknown as Identity;
 const here = entry(ME, "air-malik", "nguirim", "kambing", true);
 const sibling = entry(ME, "air-malik", "other", "kambing", true); // not allowed by the host (unique per device) but a stale directory could do it
 const remote = entry("BBBB", "office", "nguirim", "kambing", false);
@@ -73,4 +76,15 @@ test("a listed manager shows its call address as short as the viewer's device al
   expect(entryLine(here, "air-malik")).toStartWith("kambing@nguirim  ");
   expect(entryLine(remote, "air-malik")).toStartWith("kambing@nguirim.office  ");
   expect(entryLine(entry(ME, "air-malik", "p", undefined, true), "air-malik")).toStartWith("air-malik:p  ");
+});
+
+test("Central is never in a remote directory, only in the local one (T-954)", () => {
+  const managers: LocalManager[] = [
+    { id: "c", label: "shop", project: "shop", call: "singa", status: "waiting", central: true },
+    { id: "m", label: "web", project: "web", call: "kambing", status: "waiting" },
+  ];
+  const local = buildDirectory(me, managers, false);
+  expect(local.projects.flatMap((p) => p.managers).map((m) => m.handle)).toEqual([`${ME}/shop`, `${ME}/web`]);
+  const remote = buildDirectory(me, managers, true);
+  expect(remote.projects.flatMap((p) => p.managers).map((m) => m.handle)).toEqual([`${ME}/web`]);
 });

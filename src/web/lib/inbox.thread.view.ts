@@ -8,11 +8,15 @@ import { whyFailed } from "./workspace.files.ts";
 
 export const MESSAGE_ONLY = "Message only";
 export const MESSAGE_ONLY_HINT = "They can only talk. Nothing runs on your computer unless you say Yes.";
+export const DIRECT_HINT = "On: the manager reads and answers their messages itself, but starts no work. Off: their messages wait for you.";
+export const SEND_HINT = "It can answer, but it starts no work.";
+export const sentLine = (manager: string): string => `Sent to ${manager} as a message.`;
+export const readingLine = (manager: string): string => `${manager} is reading it…`;
 export const PAUSED_LINE = "Automatic replies paused after 20 messages. Write something to continue.";
 export const PHONE_DECIDE_HINT = "Reviewing messages works on your computer. This phone can only look.";
 export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
-export const failedLine = (manager: string): string => `${manager} couldn't reply. Write back yourself, or give it to ${manager}.`;
-export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or give it to ${manager}.`;
+export const failedLine = (manager: string): string => `${manager} couldn't reply. Write back yourself, or send it to ${manager}.`;
+export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or send it to ${manager}.`;
 
 /** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
 export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined" | "failed"; retry?: number; needsNewer?: boolean; reason?: string }
@@ -78,7 +82,7 @@ export function outcomeText(review: MessageReview, manager: string): string | nu
 
 export type Act = (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
 export interface Decision { action: ReviewAction; id: string; to?: string; manager: string }
-const VERB: Record<ReviewAction, string> = { forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
+const VERB: Record<ReviewAction, string> = { message: "send it", forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
 
 /** Runs one decision (the server tells the friend about a No). Returns what the owner should read: null when all went as the card will show it. */
 export async function decide(act: Act, d: Decision): Promise<string | null> {
@@ -91,6 +95,7 @@ export async function decide(act: Act, d: Decision): Promise<string | null> {
     if (/was already|decided meanwhile/.test(why)) return "This was already decided.";
     return couldnt(VERB[d.action], why);
   }
+  if (d.action === "message" && !delivered) return `${d.manager} isn't running here, so it has not read the message yet.`;
   if ((d.action === "forward" || d.action === "redirect") && !delivered) return `${d.manager} isn't running here, so nothing has started yet.`;
   return null;
 }

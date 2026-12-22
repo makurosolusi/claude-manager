@@ -16,14 +16,15 @@ import { maskDeep, maskPaths } from "./privacy.state.ts";
 // The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
 // the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
 //   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired")
-//   POST  /api/peers/{forward,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
-//   GET | PATCH /api/peers/message-settings   { talk, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
+//   POST  /api/peers/{forward,message,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
+//         forward: yes, the manager does it; message: the manager only reads and answers it, nothing is decided
+//   GET | PATCH /api/peers/message-settings   { talk, direct, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
 //   GET   /api/peers/audit?before=<seq>      { entries }   (ids and reason codes, never message text)
 //   GET   /api/peers/search?q=<text>         { hits }      (at most 50, newest first; the text is other devices' words)
 
-const REVIEW_ROUTE = /^\/api\/peers\/(review|audit|search|message-settings|forward|redirect|reject|reject-block)$/;
-/** The review verbs the owner may run; the first four are POST routes, the last is PATCH. */
-export const REVIEW_WRITE_VERBS = ["forward", "redirect", "reject", "reject-block", "message-settings"] as const;
+const REVIEW_ROUTE = /^\/api\/peers\/(review|audit|search|message-settings|forward|message|redirect|reject|reject-block)$/;
+/** The review verbs the owner may run: POST routes, but the last is PATCH. */
+export const REVIEW_WRITE_VERBS = ["forward", "message", "redirect", "reject", "reject-block", "message-settings"] as const;
 const BAD_REQUEST = 400;
 
 export const reviewVerbOf = (pathname: string): string | undefined => REVIEW_ROUTE.exec(trim(pathname))?.[1];
@@ -101,21 +102,22 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
 
   /**
    * Friends' messages that answer a question of ours: still "direct", and newer than our last message that is not the reply desk's,
-   * when a manager here wrote that one. Keys are "<device>:<msg>".
+   * when a manager here wrote that one and did not get the answer itself. Keys are "<device>:<msg>".
    */
   function answers(threadId: string): Set<string> {
     const asked = newestMsg(db, threadId, "AND from_device = ? AND json_extract(body, '$.data.auto') IS NOT 1", me.deviceId);
     const from = asked?.msg.from.handle;
     if (!asked || !from || isHuman(from) || from.endsWith("/terminal")) return new Set();
     const rows = db.query(`SELECT r.from_device, r.msg_id FROM review r JOIN messages m ON m.from_device = r.from_device AND m.id = r.msg_id
-      WHERE r.thread_id = ? AND r.state = 'direct' AND m.rowid > ?`).all(threadId, asked.rowid) as { from_device: string; msg_id: string }[];
+      WHERE r.thread_id = ? AND r.state = 'direct' AND COALESCE(r.desk, '') NOT IN ('manager', 'manager-running') AND m.rowid > ?`).all(threadId, asked.rowid) as { from_device: string; msg_id: string }[];
     return new Set(rows.filter((r) => contacts.get(r.from_device)?.blocked === false).map((r) => key(r.from_device, r.msg_id)));
   }
 
-  /** "running" while a reply is queued or being written, else how it went for that message. */
+  /** "running" while an answer is queued or being written, by the manager ("manager" once it is done) or the reply desk; else how it went for that message. */
   function deskOf(r: ReviewRow | null): DeskState | null {
     if (!r) return null;
-    const queued = db.query("SELECT 1 FROM work WHERE kind = 'desk' AND done = 0 AND from_device = ? AND msg_id = ?").get(r.fromDevice, r.msgId);
+    if (r.desk === "manager-running") return "running";
+    const queued = db.query("SELECT 1 FROM work WHERE kind IN ('desk', 'talk', 'reply') AND done = 0 AND from_device = ? AND msg_id = ?").get(r.fromDevice, r.msgId);
     return queued ? "running" : r.desk;
   }
 

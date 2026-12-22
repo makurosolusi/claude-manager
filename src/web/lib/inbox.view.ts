@@ -26,6 +26,7 @@ const notAnswered = (c: Conversation): boolean => (c.desk === "failed" || c.desk
 export function rowText(c: Conversation): string {
   if (c.ask) return `Asks: ${c.ask}`;
   if (c.desk === "running") return "Replying…";
+  if (c.desk === "manager-running") return "Reading…";
   if (c.paused) return "Paused";
   if (notAnswered(c)) return "Not answered";
   return c.last ? `${c.last.who.name}: ${c.last.text || "sent a file"}` : c.detail;

@@ -5,7 +5,7 @@ import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { addMissingColumns } from "../src/peers/peers.db.ts";
 import { pruneChat } from "../src/peers/peers.prune.ts";
 import {
-  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, raiseAsk, redirect, reject, rejectAndBlock, rejectWaitingOf,
+  DAY_MS, DEFAULT_SETTINGS, decideArrival, DIRECT_TURNS_PER_HOUR, enqueue, expireWaiting, forward, getReview, holdForOwner, listReview, messageSettings, nextState, raiseAsk, redirect, reject, rejectAndBlock, rejectWaitingOf,
   saveMessageSettings,
 } from "../src/peers/peers.review.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -38,6 +38,25 @@ describe("pure decisions", () => {
     expect(decideArrival({ overLimit: false, threadRejected: false })).toMatchObject({ state: "direct", by: "system" });
     expect(decideArrival({ overLimit: false, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
     expect(decideArrival({ overLimit: true, threadRejected: true })).toMatchObject({ state: "limited", by: "system" });
+    expect(decideArrival({ overLimit: false, threadRejected: false, directOver: true })).toMatchObject({ state: "waiting", by: "system", reason: "direct-limit" });
+  });
+
+  test("over the direct-turn cap the message waits for the owner, and the owner can still pass it on", async () => {
+    const db = await store();
+    const over = await arrive(db, "m-over", { directOver: true });
+    expect(over).toBe("waiting");
+    expect(getReview(db, FRIEND, "m-over")?.state).toBe("waiting");
+    expect(forward(db, FRIEND, "m-over")).toMatchObject({ state: "forwarded" });
+    expect(DIRECT_TURNS_PER_HOUR).toBe(10);
+  });
+
+  test("holdForOwner moves a direct message to waiting with a new expiry and an audit row", async () => {
+    const db = await store();
+    await arrive(db, "m-hold");
+    const held = holdForOwner(db, FRIEND, "m-hold", T0 + 1000);
+    expect(held).toMatchObject({ state: "waiting", decidedBy: null });
+    expect(listAudit(db).some((a) => a.action === "hold" && a.msg === "m-hold")).toBe(true);
+    expect(holdForOwner(db, FRIEND, "m-hold")).toBeNull(); // already decided by the system: no second move
   });
   test("a waiting item can move; the owner may decide on a direct one, which never expires; a decided one stays", () => {
     expect((["forward", "redirect", "reject", "expire"] as const).map((a) => nextState("direct", a))).toEqual(["forwarded", "redirected", "rejected", null]);
@@ -61,12 +80,12 @@ describe("migration", () => {
 describe("settings", () => {
   test("a missing row means the defaults; saving changes only what is given; a damaged row falls back", async () => {
     const db = await store();
-    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [], direct: true });
     expect(DEFAULT_SETTINGS.managersOff).toEqual([]);
-    expect(saveMessageSettings(db, { stopAll: true })).toEqual({ talk: true, stopAll: true, expiryDays: 7, managersOff: [] });
+    expect(saveMessageSettings(db, { stopAll: true })).toEqual({ talk: true, stopAll: true, expiryDays: 7, managersOff: [], direct: true });
     expect(messageSettings(db).stopAll).toBe(true);
     db.query("UPDATE meta SET value = '{bad' WHERE key = 'messages:settings'").run();
-    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [], direct: true });
   });
 });
 

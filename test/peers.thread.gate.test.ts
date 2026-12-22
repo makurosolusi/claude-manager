@@ -44,11 +44,11 @@ describe("a manager's read of a thread", () => {
     const out = await s.read();
     expect(out).not.toContain("secret plan");
     expect(out).toContain(heldLine(1));
-    expect(heldLine(1)).toBe("(1 message waiting for owner review)");
+    expect(heldLine(1)).toBe("(1 message was not passed on; ask the owner if you should read it.)");
     expect(readThread(s.dev.db, s.thread, s.me, false).find((x) => x.id === m.id)?.read).toBe(false);
   });
 
-  test("forwarded is visible; rejected stays hidden and is not counted as waiting", async () => {
+  test("forwarded is visible; rejected and waiting stay hidden and are counted as not passed on", async () => {
     const s = await setup();
     const a = s.send(FRIEND, "let me in");
     const b = s.send(FRIEND, "turn me away");
@@ -59,9 +59,9 @@ describe("a manager's read of a thread", () => {
     expect(out).toContain("let me in");
     expect(out).not.toContain("turn me away");
     expect(out).not.toContain("still waiting");
-    expect(out).toContain(heldLine(1)); // c only: the rejected b is decided, not waiting
+    expect(out).toContain(heldLine(2));
     reject(s.dev.db, FRIEND, c.id);
-    expect(await s.read()).not.toContain("waiting for owner review");
+    expect(await s.read()).toContain(heldLine(2)); // a no is no secret: the manager still knows there are two
   });
 
   test("a second message after a Forward is hidden until the owner decides on it too", async () => {
@@ -76,14 +76,14 @@ describe("a manager's read of a thread", () => {
     expect(await s.read()).toContain("second words");
   });
 
-  test("a message a rule forwarded before the update is hidden, even one marked read, and is not counted as waiting", async () => {
+  test("a message a rule forwarded before the update is hidden behind the count, even one marked read", async () => {
     const s = await setup();
     const m = s.send(FRIEND, "ruled words");
     s.dev.db.query("UPDATE review SET state = 'forwarded', decided_at = 1, decided_by = 'rule' WHERE msg_id = ?").run(m.id);
     readThread(s.dev.db, s.thread, s.me); // the owner's own view marks it read, so the mark is no proof that a manager saw it
     const out = await s.read();
     expect(out).not.toContain("ruled words");
-    expect(out).not.toContain("waiting for owner review");
+    expect(out).toContain(heldLine(1));
   });
 
   test("redirected is visible to the manager it was sent to, not to others or an unknown reader", async () => {
@@ -95,13 +95,13 @@ describe("a manager's read of a thread", () => {
     expect(await s.read(undefined)).not.toContain("for api");
   });
 
-  test("a friend's message to a manager that is switched off stays hidden, and does not count as waiting", async () => {
+  test("a friend's message to a manager that is switched off stays hidden behind the count", async () => {
     const s = await setup();
     saveMessageSettings(s.dev.db, { managersOff: [s.web, s.api] });
     s.send(FRIEND, "nobody queued me");
     const out = await s.read();
     expect(out).not.toContain("nobody queued me");
-    expect(out).not.toContain("waiting for owner review");
+    expect(out).toContain(heldLine(1));
   });
 
   test("this device's and the owner's other devices' messages are always visible", async () => {
@@ -111,7 +111,7 @@ describe("a manager's read of a thread", () => {
     const out = await s.read();
     expect(out).toContain("from my laptop");
     expect(out).toContain("from here");
-    expect(out).not.toContain("waiting for owner review");
+    expect(out).not.toContain("not passed on");
   });
 
   test("a friend's message from before review existed is hidden from managers, not from the owner", async () => {
@@ -122,7 +122,7 @@ describe("a manager's read of a thread", () => {
     s.dev.db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES (?, ?)").run(s.thread, 0);
     recordMessage(s.dev.db, { id, thread: s.thread, from: FRIEND, body: JSON.stringify(old), at: Date.now() - 60_000 });
     expect(await s.read()).not.toContain("old words");
-    expect(await s.read()).not.toContain("waiting for owner review"); // it has no review row, so nobody could ever decide on it
+    expect(await s.read()).toContain(heldLine(1));
     expect(readThread(s.dev.db, s.thread, s.me).map((m) => m.text)).toEqual(["old words"]);
   });
 });

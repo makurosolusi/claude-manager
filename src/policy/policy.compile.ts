@@ -5,7 +5,7 @@ import type { PolicyDesired } from "../install/settings.lists.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
-import { hookGroup, promptHook, sleepHooks } from "./policy.hook.ts";
+import { hookGroup, messageLockHook, promptHook, sleepHooks } from "./policy.hook.ts";
 import { DEFAULT_TEST_COMMANDS } from "./policy.presets.ts";
 import { requirePolicy } from "./policy.service.ts";
 import type { PolicyConfig, PolicySnapshot } from "./policy.types.ts";
@@ -21,7 +21,7 @@ export const DENY_INSTEAD_KEY = "permissions.denyInsteadOfPrompting";
 export function desiredSettings(policy: PolicyConfig, execPath?: string, devHook?: boolean): PolicyDesired {
   const guard = policy.protect !== "off";
   const asleep = !!policy.sleep && (policy.sleep.scope ?? "all") === "all";
-  const extraHooks = [...(guard ? [promptHook(execPath, devHook)] : []), ...(asleep ? sleepHooks(execPath, devHook, guard) : [])];
+  const extraHooks = [messageLockHook(execPath, devHook), ...(guard ? [promptHook(execPath, devHook)] : []), ...(asleep ? sleepHooks(execPath, devHook, guard) : [])];
   return { entries: [], hook: hookGroup(execPath, devHook), keys: { ...presetKeys(policy), ...(asleep && guard ? { [DENY_INSTEAD_KEY]: true } : {}) }, extraHooks };
 }
 

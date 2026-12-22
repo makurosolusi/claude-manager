@@ -75,6 +75,29 @@ const namesOf = (e: Entry): string[] => [
   ...e.deviceName.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= DEVICE_PART_MIN && !DEVICE_STOP.has(p.toLowerCase())),
 ];
 
+/** True when the owner wrote anything to manager `managerId` in the last 30 minutes. */
+export function ownerSpoke(managerId: string, now = Date.now()): boolean {
+  const path = pathOf(managerId);
+  return !!path && read(path).some((s) => now - s.at < OWNER_WORDS_MS);
+}
+
+/** English and Indonesian words that say the owner wants his messages read (T-954): a plain "hi" must not unlock them. */
+const READ_WORDS = ["pesan", "baca", "inbox", "kotak masuk", "message", "read"];
+
+/** True when the owner's recent words to `managerId` ask to read messages (the words) or name one of `names` (a person or manager). */
+export function ownerAskedToRead(managerId: string, names: readonly string[], now = Date.now()): boolean {
+  const path = pathOf(managerId);
+  if (!path) return false;
+  const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
+  if (!said.length) return false;
+  const named = names.map((n) => n.trim()).filter((n) => n.length > 1);
+  return said.some((t) => {
+    const lower = t.toLowerCase();
+    if (READ_WORDS.some((w) => lower.includes(w))) return true;
+    return named.some((n) => wholeWords(n).test(t));
+  });
+}
+
 /** True when words the owner gave manager `managerId` in the last 30 minutes name `target`. */
 export function ownerNamed(managerId: string, target: Entry, now = Date.now()): boolean {
   const path = pathOf(managerId);

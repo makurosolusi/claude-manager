@@ -1,3 +1,4 @@
+import type { MessageOutcome, MessageTurn } from "../host/manager.message.ts";
 import type { PeerInject } from "../nodes/nodes.wake.ts";
 import type { PeersCtx } from "./peers.relay.ts";
 
@@ -49,7 +50,7 @@ export interface ChatMsg {
 export const isAuto = (m: Pick<ChatMsg, "data">): boolean => (m.data as { auto?: unknown } | null | undefined)?.auto === true;
 
 /** A manager running on this device, as the directory needs it. */
-export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string }
+export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string; /** T-854: the owner's Central agent, never in a remote directory and never a friend's message turn. */ central?: true }
 
 /** What the host adds: which managers exist, and how to put text in front of one (a turn, a note, or held). */
 export interface ChatCtx extends PeersCtx {
@@ -57,4 +58,11 @@ export interface ChatCtx extends PeersCtx {
   inject?: PeerInject;
   /** True while a manager is paused by its budget: the reply desk then writes nothing for it. */
   paused?: (id: string) => boolean;
+  /** Gives a manager another device's message as a turn in which it can only answer (host/manager.message.ts). Unset: the reply desk answers. */
+  message?: (id: string, m: MessageTurn, started: () => void) => Promise<MessageOutcome>;
+  /** True while such a turn runs. */
+  messaging?: (id: string) => boolean;
 }
+
+/** The manager wrote this in a message turn (`data.talk`): it wakes no other manager on this device, since another device's words led to it. */
+export const isTalk = (m: Pick<ChatMsg, "data">): boolean => (m.data as { talk?: unknown } | null | undefined)?.talk === true;

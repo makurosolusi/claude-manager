@@ -26,6 +26,7 @@ export interface PeerContact {
   deviceId: string; tag: string; name: string; trust: "mine" | "contact"; blocked: boolean; lastSeen: number | null; online: boolean; projects: PeerProject[];
   /** "pending": a friend who joined and waits for the owner's Accept. */ state: "active" | "pending";
   perms: PeerPerms;
+  /** Their messages go straight to the manager (the effective value); absent on an older server. */ direct?: boolean;
   /** The own device that introduced this one, if any. */ via: string | null;
   /** When the owner's mute ends (ms); absent or null: not muted. */ mutedUntil?: number | null;
 }
@@ -87,7 +88,7 @@ export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 export const acceptDevice = (device: string) => post<unknown>("accept", { device });
 export const cancelInvite = (invite: string) => post<{ cancelled: string }>("cancel", { invite });
 /** One permission change; only the fields given are sent (the server keeps the rest). */
-export type PermsPatch = Partial<{ directory: boolean; call: boolean; projects: string[]; deny: string[] }>;
+export type PermsPatch = Partial<{ directory: boolean; call: boolean; projects: string[]; deny: string[]; direct: boolean }>;
 export const permsBody = (device: string, patch: PermsPatch) => ({ device, ...patch });
 /** True when the device may reach `project`: in its allow-list (null = every project) and not denied. */
 export const sharesProject = (p: PeerPerms, project: string): boolean =>

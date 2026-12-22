@@ -1,0 +1,179 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CrashResumer, markHostRestarts } from "../src/host/crash.resume.ts";
+import { DriveWake } from "../src/host/drive.wake.ts";
+import type { HostState } from "../src/host/host.types.ts";
+import { ManagerRegistry } from "../src/host/manager.registry.ts";
+import { MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Message turns (#294): the host's side, against a stand-in child that logs what it was told and in which order.
+
+afterEach(async () => { await Promise.all(regs.splice(0).map((r) => r.stopAll())); });
+const home = useTempHome();
+const THREAD = "ABCDEFGHJKMNPQRS";
+const MSGS = [{ device: "0123456789ABCDEF", id: THREAD }];
+const DENY = `flags ${MESSAGE_DENY.length}`, OFF = 'flags {"permissions":null}';
+
+async function manager(o: Parameters<typeof setup>[0] = {}, env: Record<string, string> = {}) {
+  const s = setup({ bin: join(import.meta.dir, "fixtures", "fake-claude-turns.ts"), ...o });
+  const log = join(home.home, `${crypto.randomUUID()}.log`);
+  writeFileSync(log, "");
+  Object.assign(s.env, { FAKE_LOG: log, CLAUDE_MANAGER_TEST_PID: String(process.pid), ...env });
+  const m = await s.reg.start({ cwd: projectIn(home.home) });
+  const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+  const seen = (text: string) => s.until(() => (lines().some((l) => l.includes(text)) ? true : undefined), text);
+  const message = (text: string, started?: () => void) => s.reg.messageTurn(m.id, { text, thread: THREAD, msgs: MSGS }, started);
+  const lock = () => readMessageLock(m.id);
+  return { ...s, id: m.id, lines, seen, message, lock };
+}
+
+describe("a message turn", () => {
+  test("both layers stand before the text, and both are off before the next turn", async () => {
+    const s = await manager();
+    let atStart: unknown;
+    expect(await s.message("hello", () => { atStart = s.lock(); })).toBe("answered");
+    expect(atStart).toMatchObject({ thread: THREAD, msgs: MSGS });
+    expect(s.lock()).toBeNull();
+    await s.reg.send(s.id, "now work", "u-1", "owner");
+    await s.turnEnd("u-1");
+    expect(s.lines()).toEqual([DENY, "user hello", OFF, "user now work"]);
+  }, 15_000);
+
+  test("a suspended manager is resumed for it; a busy one says busy and gets nothing", async () => {
+    const s = await manager();
+    await s.reg.stop(s.id);
+    expect(await s.message("while away")).toBe("answered");
+    await s.reg.send(s.id, "HOLD on", "u-2", "owner");
+    await s.seen("user HOLD on");
+    expect(await s.message("too early")).toBe("busy");
+    expect(s.lock()).toBeNull();
+    expect(s.lines().join()).not.toContain("too early");
+  }, 15_000);
+
+  test("the owner's words end it, come next with every tool, and are never joined with it", async () => {
+    const s = await manager();
+    const run = s.message("HOLD friend");
+    await s.seen("user HOLD friend");
+    await s.reg.send(s.id, "stop that, do this", "u-3", "owner");
+    expect(await run).toBe("cut");
+    expect(s.lock()).toBeNull();
+    await s.turnEnd("u-3");
+    expect(s.lines()).toEqual([DENY, "user HOLD friend", "interrupt", OFF, "user stop that, do this"]);
+  }, 15_000);
+
+  test("an app turn waits for it instead", async () => {
+    const s = await manager();
+    const run = s.message("ASK Bash friend");
+    await s.reg.send(s.id, "app note", "u-4");
+    expect(await run).toBe("answered");
+    await s.turnEnd("u-4");
+    expect(s.lines()).toEqual([DENY, "user ASK Bash friend", "perm Bash deny", OFF, "user [claude-manager] app note"]);
+  }, 15_000);
+
+  test("a pending note stays pending: it rides with the next real turn", async () => {
+    const s = await manager();
+    s.reg.recordExit(s.id, { exit: null, note: "a note for later" });
+    expect(await s.message("hello")).toBe("answered");
+    expect(s.lines().join()).not.toContain("a note for later");
+    expect(one(s.reg, s.id).note).toBe("a note for later");
+  }, 15_000);
+
+  test("the host answers permission questions itself: its three tools yes, all others no, and the owner is not asked", async () => {
+    const s = await manager();
+    await s.message("ASK mcp__cm__peer_send ASK Write ASK mcp__cm__brain_note ASK AskUserQuestion");
+    expect(s.lines().filter((l) => l.startsWith("perm"))).toEqual(["perm mcp__cm__peer_send allow", "perm Write deny", "perm mcp__cm__brain_note deny", "perm AskUserQuestion deny"]);
+    expect(s.approvals.pending()).toEqual([]);
+    expect(s.events.some((e) => e.type === "approval")).toBe(false);
+  }, 15_000);
+
+  test("a Claude Code that takes no deny rules gets no message turn, and works on", async () => {
+    const s = await manager({}, { FAKE_NO_FLAGS: "1" });
+    expect(await s.message("hello")).toBe("unable");
+    expect(s.lock()).toBeNull();
+    expect(s.lines().join()).not.toContain("hello");
+    await s.reg.send(s.id, "work", "u-5", "owner");
+    await s.turnEnd("u-5");
+  }, 15_000);
+
+  test("a terminal manager can't take one", async () => {
+    const s = await manager();
+    await s.reg.stop(s.id);
+    await s.reg.setMode(s.id, "terminal", "owner");
+    expect(await s.message("hello")).toBe("unable");
+  }, 15_000);
+});
+
+describe("no lock is left behind", () => {
+  test("a crash in it: failed, no lock, no note, no resume; the next owner turn has all tools", async () => {
+    const s = await manager();
+    const resumer = new CrashResumer({ registry: s.reg, settings: { crashMaxResumes: 3, crashWindowMin: 10 } as never, pushHealth: () => undefined, notify: () => undefined, log: () => undefined });
+    s.reg.pin(s.id, true);
+    expect(await s.message("CRASH")).toBe("failed");
+    await s.until(() => (one(s.reg, s.id).status === "suspended" ? true : undefined), "suspended");
+    expect(s.lock()).toBeNull();
+    expect(one(s.reg, s.id)).toMatchObject({ restarts: [] });
+    expect(one(s.reg, s.id).note).toBeUndefined();
+    expect(one(s.reg, s.id).resumeAt).toBeUndefined();
+    await s.reg.send(s.id, "work", "u-6", "owner");
+    await s.turnEnd("u-6");
+    expect(s.lines().at(-1)).toBe("user work");
+    resumer.dispose();
+  }, 15_000);
+
+  test("a host that starts and finds no such turn removes it, and does not call it work that was cut", async () => {
+    const s = await manager();
+    const saved = { version: 1, managers: [{ ...one(s.reg, s.id), status: "working", pid: null }], pins: {} } as unknown as HostState;
+    await s.reg.stopAll();
+    writeMessageLock(s.id, { turn: "t", thread: THREAD, at: 1, msgs: MSGS });
+    const next = setup({ state: saved }).reg as ManagerRegistry;
+    expect(s.lock()).toBeNull();
+    markHostRestarts(next);
+    expect(one(next, s.id).note).toBeUndefined();
+  }, 15_000);
+
+  test.skipIf(process.platform === "win32")("a host restart hands the running turn over: still locked there, and the lock goes when it ends", async () => {
+    const s = await manager();
+    void s.message("HOLD friend");
+    await s.seen("user HOLD friend");
+    const saved = { version: 1, managers: [{ ...one(s.reg, s.id) }], pins: {} } as unknown as HostState;
+    expect((await s.reg.handoffAll()).handedOff).toEqual([s.id]);
+    const next = setup({ state: saved });
+    await next.reg.reattachAll();
+    expect(next.reg.inMessageTurn(s.id)).toBe(true);
+    expect(s.lock()).toMatchObject({ thread: THREAD });
+    await next.reg.send(s.id, "work", "u-8", "owner");
+    await next.turnEnd("u-8");
+    expect(s.lock()).toBeNull();
+    expect(s.lines()).toEqual([DENY, "user HOLD friend", "interrupt", OFF, "user work"]);
+  }, 15_000);
+
+  test("a left-over file goes before any other turn, even an unreadable one", async () => {
+    const s = await manager();
+    const dir = join(home.app, "host", "message-turn");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${s.id}.json`), "{broken");
+    expect(s.lock()).toBe("broken");
+    await s.reg.send(s.id, "work", "u-7", "owner");
+    expect(existsSync(join(dir, `${s.id}.json`))).toBe(false);
+  }, 15_000);
+});
+
+test("Drive goes on after a message turn with the same open tasks, and its text says the message is no order", async () => {
+  const s = await manager();
+  const sent: string[] = [];
+  await s.message("hello");
+  const m = one(s.reg, s.id);
+  expect(m.afterMessage).toBe(true);
+  const rested = { ...m, status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" };
+  const drive = (rec: typeof m) => new DriveWake({
+    registry: { list: () => [rec], waitingOn: () => null, status: () => ({ events: [] }), send: async (_: string, t: string) => void sent.push(t) } as never, resumer: { wake: async () => true }, log: () => undefined,
+    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
+  });
+  await drive(rested).tick();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain("a message from another device arrived");
+  expect(sent[0]).toContain("open task");
+}, 15_000);

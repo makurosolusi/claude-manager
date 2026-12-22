@@ -76,9 +76,15 @@ async function readThreads(): Promise<PeerThread[]> {
 }
 
 /** How many conversations need the owner, for the badges: the same rule as the list, without Telegram, which never does. */
-export async function loadNeeds(): Promise<number> {
+export const loadNeeds = async (): Promise<number> => (await loadCounts()).needs;
+
+/** The badge's count, and how many messages are unread (opening a conversation reads it). */
+export async function loadCounts(): Promise<{ needs: number; unread: number }> {
   const [threads, review] = await Promise.all([readThreads(), fetchReview("waiting")]);
-  return needsCount(buildConversations({ threads, waiting: review.items.filter((w) => w.state === "waiting"), telegram: null }));
+  return {
+    needs: needsCount(buildConversations({ threads, waiting: review.items.filter((w) => w.state === "waiting"), telegram: null })),
+    unread: threads.reduce((n, t) => n + (t.unread ?? 0), 0),
+  };
 }
 
 export interface InboxLoad { conversations: Conversation[]; waiting: number; /** Every part was refused (a remote or unpaired browser). */ refused: boolean; /** What could not be read, worded for the page. */ failed: string[] }

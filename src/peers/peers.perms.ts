@@ -9,9 +9,9 @@ import type { Contact } from "./peers.contacts.ts";
  * What the owner granted a contact; a field left out takes the trust level's default. `projects` limits directory and calls;
  * `deny` lists projects refused even when `projects` allows all. `talk` lets this device's managers talk to ours,
  * `ratePerHour` replaces the default arrival limit. `autoForward` (handles or "*") once let its messages past review: a stored one is
- * kept and ignored.
+ * kept and ignored. `direct`: this device's messages go to the manager itself or not; unset takes the general setting (peers.settings.ts).
  */
-export interface Perms { directory?: boolean; call?: boolean; projects?: string[]; deny?: string[]; talk?: boolean; autoForward?: string[]; ratePerHour?: number }
+export interface Perms { directory?: boolean; call?: boolean; projects?: string[]; deny?: string[]; talk?: boolean; direct?: boolean; autoForward?: string[]; ratePerHour?: number }
 /** Perms after defaults: `projects` null means every (not hidden) project; `deny` lists the projects kept from this device. */
 export interface Effective { directory: boolean; call: boolean; projects: string[] | null; deny: string[] }
 export type Reach = "dir" | "call";
@@ -57,7 +57,7 @@ const isNames = (v: unknown): boolean => Array.isArray(v) && v.every((x) => type
 function wellTyped(o: Record<string, unknown>): boolean {
   const ok = (k: string, test: (v: unknown) => boolean) => o[k] === undefined || test(o[k]);
   const bool = (v: unknown) => typeof v === "boolean";
-  return ok("directory", bool) && ok("call", bool) && ok("projects", isNames) && ok("deny", isNames);
+  return ok("directory", bool) && ok("call", bool) && ok("direct", bool) && ok("projects", isNames) && ok("deny", isNames);
 }
 
 /** Perms read from the stored JSON: none stored is null (the defaults apply); anything malformed grants nothing. */

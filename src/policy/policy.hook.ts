@@ -68,7 +68,19 @@ export function hookGroup(execPath?: string, devHook?: boolean, platform: string
 }
 
 export const SLEEP_HOOK_ARGS: readonly string[] = ["hook", "sleep"];
+export const MESSAGE_LOCK_HOOK_ARGS: readonly string[] = ["hook", "message-lock"];
 export const SLEEP_ASK_MATCHER = "^AskUserQuestion$";
+
+/**
+ * The match-all PreToolUse group for the message-turn lock (T-954): no matcher, so it sees every tool, also Workflow,
+ * Skill, ToolSearch, EnterWorktree and tools the future adds. It only checks the lock and prints nothing without one, so
+ * a normal tool call costs one short process. The main group's matcher is unchanged: the other policy checks see the
+ * same tools as before.
+ */
+export function messageLockHook(execPath?: string, devHook?: boolean): ExtraHook {
+  const { command, args } = hookCommand(execPath, devHook, MESSAGE_LOCK_HOOK_ARGS);
+  return { event: "PreToolUse", group: { hooks: [{ type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS }] } };
+}
 
 /** Records owner orders (hook.prompt.ts); installed only while protection is on. Async: it never blocks the prompt. */
 export function promptHook(execPath?: string, devHook?: boolean): ExtraHook {
