@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Hand, LocateFixed, Maximize, Minimize, Scaling } from "lucide-react";
 import { AddressBar } from "@/components/browser.addressbar.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { DeviceNote, PermissionPrompt } from "@/components/browser.permission.tsx";
 import { BrowserSessionMenu } from "@/components/browser.session.menu.tsx";
 import { BrowserSteps } from "@/components/browser.steps.tsx";
 import { PinnedStep } from "@/components/browser.pin.tsx";
@@ -92,11 +93,13 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
         {canMax && <IconButton label={max ? "Restore panel size" : "Maximize panel"} pressed={max} onClick={onMax}>{max ? <Minimize aria-hidden className="size-4" /> : <Maximize aria-hidden className="size-4" />}</IconButton>}
       </div>
       {viewed.needsYou && <p role="status" className="flex-none border-b bg-tone-warning-bg px-3 py-1 text-xs font-medium text-tone-warning-fg">Needs you: {viewed.needsYou.reason}</p>}
+      <DeviceNote note={viewed.deviceNote} />
       {driving
         ? <div className="flex flex-none flex-col gap-1 border-b bg-card p-1.5 text-card-foreground"><TabStrip feed={feed} id={id} enabled /><AddressBar feed={feed} id={id} fallbackUrl={viewed.url} enabled inputRef={address} /></div>
         : <WatchUrl url={viewed.url} />}
       <div ref={stage} className="relative min-h-0 flex-1 bg-background">
         <BrowserCanvas feed={feed} id={id} connected={connected} input={driving && !pin} variant="stage" resize={fit} fullscreenRef={stage} className="bg-muted" label={`Live view of ${viewed.url || "the page"}`} placeholder="Waiting for a picture…" onShortcut={onShortcut} onBlank={setBlank} />
+        <PermissionPrompt session={viewed} />
         {pin && <PinnedStep row={pin} onLive={() => setPin(null)} />}
       </div>
       <div className="flex h-2/5 min-h-24 flex-none flex-col border-t"><BrowserSteps rows={steps.rows} loading={steps.loading} error={steps.error} onPin={setPin} pinned={pin?.n ?? null} /></div>

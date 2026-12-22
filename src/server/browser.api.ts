@@ -11,12 +11,13 @@ import { processCommandOf, processStartOf } from "../system/proc.info.ts";
 import { seenView } from "./browser.seen.hub.ts";
 import type { AttachedAgent, SessionRec, StartedBy } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { callerOfRequest } from "./access.guard.ts";
+import { callerOfRequest, hostOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
 import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { RECORD_RE, recordRoute } from "./browser.record.api.ts";
 import { GATE_RE, gateRoute, handsView } from "./browser.gate.ts";
+import { PERMISSION_RE, permissionRoute, SITE_PERMISSIONS_RE, sitePermissionsRead, sitePermissionsRoute } from "./browser.permissions.api.ts";
 import { POINT_RE, pointRoute } from "./browser.point.ts";
 import { hostErrorResponse } from "./managers.service.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
@@ -36,6 +37,7 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   POST   /api/browser/sessions/:id/record -> { path, bytes, seconds, summary } (owner only; { seconds? }: a screen recording saved in the shots folder, browser.record.api.ts)
 //   POST   /api/browser/sessions/:id/point -> { pointed } (owner only; { x, y }: the element under that page point, told to the agent next, browser.point.ts)
 //   POST   /api/browser/sessions/:id/gate -> { gate } (owner only; { allow }: Yes or No to an action the agent's command held, browser.gate.ts)
+//   POST   /api/browser/sessions/:id/permission, GET and POST /api/browser/profiles/:name/permissions (owner only: what sites may use; browser.permissions.api.ts)
 //   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
 //                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
@@ -96,7 +98,7 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p) || PERMISSION_RE.test(p) || SITE_PERMISSIONS_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
@@ -105,6 +107,11 @@ function read(url: URL, req?: Request, session?: WriteSession): Response | Promi
   if (isDownloadsRead(path)) {
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return checkRead(req, session) ?? readDownloads(path, url);
+  }
+  const permissionsOf = SITE_PERMISSIONS_RE.exec(path)?.[1];
+  if (permissionsOf !== undefined) {
+    if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
+    return sitePermissionsRead(decodeURIComponent(permissionsOf));
   }
   if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView), cap: sessionCap(browserApiDeps.deps().totalMem()) });
   if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
@@ -156,6 +163,10 @@ export const browserModule: ApiModule = {
       if (pointAt !== undefined) return await pointRoute(decodeURIComponent(pointAt), checked.body, browserApiDeps.deps());
       const gated = GATE_RE.exec(path)?.[1];
       if (gated !== undefined) return gateRoute(decodeURIComponent(gated), checked.body, browserApiDeps.deps().now());
+      const asked = PERMISSION_RE.exec(path)?.[1];
+      if (asked !== undefined) return await permissionRoute(decodeURIComponent(asked), checked.body, hostOf(req), caller ?? OWNER_PAGE);
+      const sites = SITE_PERMISSIONS_RE.exec(path)?.[1];
+      if (sites !== undefined) return await sitePermissionsRoute(decodeURIComponent(sites), checked.body, hostOf(req),caller ?? OWNER_PAGE);
       const recording = RECORD_RE.exec(path)?.[1];
       if (recording !== undefined) return await recordRoute(decodeURIComponent(recording), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps());
       const nav = NAVIGATE_RE.exec(path)?.[1];

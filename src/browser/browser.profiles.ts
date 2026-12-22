@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clonesDir, profileDir, profilesDir, profilesFile } from "./browser.paths.ts";
+import { forgetProfilePermissions } from "./browser.permissions.ts";
 
 /** Public record of one named profile; holds no secrets. */
 export interface ProfileInfo {
@@ -212,6 +213,7 @@ export const removeProfile = async (name: string): Promise<void> => {
     rmSync(dir, { recursive: true, force: true });
     delete s.profiles[name];
     writeStore(s);
+    forgetProfilePermissions(name);
   });
 };
 

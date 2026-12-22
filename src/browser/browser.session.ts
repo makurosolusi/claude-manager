@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { askScriptArgs } from "./browser.ask.script.ts";
 import { auditBrowser, driverOf, hostPath } from "./browser.audit.ts";
 import { captureThumb } from "./browser.history.ts";
 import { closeSession, keepRelease } from "./browser.close.ts";
@@ -120,7 +121,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   let title: string | undefined;
   try {
     ensureLaunchConfig();
-    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(ensureDownloadsDir(sid))];
+    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
     title = openedTitle(opened.out);

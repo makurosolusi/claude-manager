@@ -1,0 +1,1 @@
+**Sites in the Browser page can ask for the camera, microphone, location, notifications and clipboard.** You get a question with Allow, Allow once and Block that says which computer's camera it is; only you can answer, never an agent. Your answers are kept per profile under Site permissions, and when macOS itself refuses, the page says where to allow it. [Open Browser](#/browser)
