@@ -78,7 +78,7 @@ export function TgEmpty({ page, rows, q, error, onRetry, onClear }: EmptyProps) 
   return <EmptyState title="No messages yet" icon={Send} line="Send /status to your bot." />;
 }
 
-/** The whole conversation (the page, the expanded widget and the Inbox pane): header, search, list or its state, and the composer pinned below. */
+/** The whole conversation (the Inbox pane and the expanded widget): header, search, list or its state, and the composer pinned below. */
 export function TelegramView({ onBack }: { onBack?: () => void }) {
   const now = useNow();
   const [searching, setSearching] = useState(false);
@@ -101,15 +101,6 @@ export function TelegramView({ onBack }: { onBack?: () => void }) {
       {page && h.error && <p role="alert" className="border-b bg-tone-danger-bg px-3 py-1.5 text-center text-xs text-tone-danger-fg">{couldnt("refresh the conversation", h.error)}</p>}
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
       <TelegramComposer disabledReason={composerOff(page)} onSent={() => void h.poll()} />
-    </div>
-  );
-}
-
-/** `#/telegram`: the owner↔bot conversation, full height under the top bar. */
-export function TelegramPage() {
-  return (
-    <div className="-mx-4 -my-6 flex h-[calc(100dvh-3rem)] min-h-80 min-w-0 flex-col sm:-mx-6">
-      <TelegramView />
     </div>
   );
 }

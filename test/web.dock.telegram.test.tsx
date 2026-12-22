@@ -27,8 +27,7 @@ describe("the Telegram widget", () => {
     expect(out).toContain(">Video</p>");
     expect(out).not.toContain("<video");
     expect(out).toContain("line-clamp-2");
-    expect(out).toContain('href="#/telegram"');
-    expect(out).toMatch(/href="#\/telegram"[^>]*>See all</);
+    expect(out).toMatch(/href="#\/inbox\?c=telegram"[^>]*>See all</);
     expect(out).toContain("max-sm:min-h-touch");
   });
 

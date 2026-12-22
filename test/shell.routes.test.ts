@@ -28,8 +28,10 @@ const ROUTES: [string, string | undefined][] = [
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/work", "/managers"],
   ["/managers/brain/proj", "/notes"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
   ["/machine", "/machine"], ["/remotes", "/machine"], ["/nodes", "/machine"],
-  ["/inbox", "/inbox"], ["/messages", "/inbox"], ["/contacts", "/inbox"], ["/telegram", "/inbox"], ["/nope", undefined],
+  ["/inbox", "/inbox"], ["/nope", undefined],
 ];
+/** Pages the Inbox took in: they redirect there at once, so they have no nav item of their own. */
+const OLD_INBOX = ["/messages", "/contacts", "/telegram", "/feedback"];
 
 test("every route highlights exactly its nav item; Settings lights up on each of its sections", () => {
   for (const [path, want] of ROUTES) expect([path, activeNav(path)]).toEqual([path, want]);
@@ -44,11 +46,12 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   expect([page(""), page("#/"), page("#/analytics"), page("#/memory/proj"), page("#/memory/_global"), page("#/managers/brain/proj"), page("#/roles")])
     .toEqual(["SettingsRedirect", "SettingsRedirect", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
   expect([page("#/nodes"), page("#/remotes")]).toEqual(["RemotesPage", "RemotesPage"]);
+  for (const path of OLD_INBOX) expect([path, page(`#${path}`)]).toEqual([path, "SettingsRedirect"]);
 });
 
 test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Browser"], ["Inbox", "All", "Messages", "Contacts", "Telegram", "Feedback"]]],
+    ["Work", [["Workspace"], ["Browser"], ["Inbox"]]],
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
@@ -69,7 +72,7 @@ test("navPlace picks the most specific home; stripFor is undefined on record pag
   expect(stripFor("/nodes")?.tab?.label).toBe("Remotes");
   expect(stripFor("/market")?.item.label).toBe("Team");
   expect(stripFor("/market")?.tab).toBeUndefined();
-  for (const p of ["/agents/coder", "/memory/proj", "/managers/m-1", "/managers/brain/proj", "/jobs/j3", "/sessions/abc", "/divisions/x", "/logs", "/workspace", "/nope"]) expect([p, stripFor(p)]).toEqual([p, undefined]);
+  for (const p of ["/agents/coder", "/memory/proj", "/managers/m-1", "/managers/brain/proj", "/jobs/j3", "/sessions/abc", "/divisions/x", "/logs", "/workspace", "/inbox", "/nope"]) expect([p, stripFor(p)]).toEqual([p, undefined]);
 });
 
 test("hide-empty: unknown shows, empty hides, the current page and its item stay, and an item hides when all its tabs do", () => {
@@ -78,26 +81,9 @@ test("hide-empty: unknown shows, empty hides, the current page and its item stay
   expect(labels("Devices", {}, "/machine")).toEqual(["Machine", "Remotes"]); // unknown
   expect(labels("Devices", { remotes: false }, "/machine")).toEqual(["Machine"]);
   expect(labels("Devices", { remotes: false }, "/remotes")).toEqual(["Machine", "Remotes"]); // current page stays
-  expect(labels("Schedule",{ remotes: false, peers: false, telegram: false }, "/")).toEqual(["Reminders", "Jobs"]); // never hidden
-  const empty: NavPresence = { peers: false, telegram: false };
-  expect(itemShown(item("Inbox"), empty, "/")).toBe(true);
-  expect(itemShown(item("Inbox"), { peers: false }, "/")).toBe(true); // Telegram unknown
-  expect(itemShown(item("Inbox"), empty, "/contacts")).toBe(true);
-  // All hides only when peers and Telegram are both known empty; Messages follows peers alone, Telegram its own fact, Contacts always shows.
-  expect(labels("Inbox", {}, "/")).toEqual(["All", "Messages", "Contacts", "Telegram"]);
-  expect(labels("Inbox", empty, "/")).toEqual(["Contacts"]); // no peers: the Inbox item lands on the first shown tab
-  expect(labels("Inbox", { peers: false, telegram: true }, "/")).toEqual(["All", "Contacts", "Telegram"]);
-  expect(labels("Inbox", { peers: true, telegram: false }, "/")).toEqual(["All", "Messages", "Contacts"]);
-  // showWhen: Feedback hides on unknown and false, shows on true; the current page keeps it.
-  expect(labels("Inbox", { peers: true }, "/")).not.toContain("Feedback");
-  expect(labels("Inbox", { peers: true, feedback: false }, "/")).not.toContain("Feedback");
-  expect(labels("Inbox", { peers: true, feedback: true }, "/")).toEqual(["All", "Messages", "Contacts", "Telegram", "Feedback"]);
-  expect(labels("Inbox", { peers: false, telegram: false, feedback: true }, "/")).toEqual(["Contacts", "Feedback"]);
-  expect(labels("Inbox", { feedback: false }, "/feedback")).toContain("Feedback");
-  expect(navPlace("/feedback")?.tab?.label).toBe("Feedback");
-  expect(itemShown(item("Inbox"), { peers: false, telegram: false, feedback: true }, "/")).toBe(true);
-  expect(itemShown(item("Devices"), { remotes: false }, "/")).toBe(true);
-  expect(itemShown(item("Activity"), empty, "/")).toBe(true);
+  expect(labels("Schedule",{ remotes: false }, "/")).toEqual(["Reminders", "Jobs"]); // never hidden
+  const empty: NavPresence = { remotes: false, feedback: false };
+  for (const label of ["Inbox", "Devices", "Activity"]) expect([label, itemShown(item(label), empty, "/")]).toEqual([label, true]);
 });
 
 test("Bot faces is not in the sidebar but its route, title and palette entry still work", () => {

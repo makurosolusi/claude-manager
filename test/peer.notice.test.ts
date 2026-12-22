@@ -183,6 +183,30 @@ describe("the dashboard tab", () => {
     expect(html).toContain("&lt;img src=x&gt;");
     expect(html).toContain("Open message");
   });
+
+  test("Open message goes to that very conversation, whatever kind of message it is", () => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const at = { hash: "" };
+    Object.defineProperty(globalThis, "location", { configurable: true, value: at });
+    /** The notice's button, found in the element tree the hook-free component returns. */
+    const button = (node: unknown): { onClick: () => void } | null => {
+      if (Array.isArray(node)) return node.map(button).find(Boolean) ?? null;
+      const props = (node as { props?: { children?: unknown; onClick?: () => void } } | null)?.props;
+      if (!props) return null;
+      return props.onClick && props.children === "Open message" ? { onClick: props.onClick } : button(props.children);
+    };
+    try {
+      for (const kind of ["request", "answer", "unanswered", "handled", undefined] as const) {
+        let closed = 0;
+        at.hash = "";
+        button(PeerNoticeToast({ notice: { ids: ["a"], latest: { ...EVENT, threadId: "T 1", kind } }, onClose: () => void closed++ }))!.onClick();
+        expect([kind, at.hash, closed]).toEqual([kind, "#/inbox?c=t%3AT+1", 1]);
+      }
+    } finally {
+      if (before) Object.defineProperty(globalThis, "location", before);
+      else Reflect.deleteProperty(globalThis, "location");
+    }
+  });
 });
 
 describe("the dashboard server", () => {

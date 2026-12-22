@@ -49,6 +49,16 @@ const IN_FILTER: Record<InboxFilter, (c: Conversation) => boolean> = {
 };
 export const filterRows = (list: readonly Conversation[], filter: InboxFilter): Conversation[] => list.filter(IN_FILTER[filter]);
 
+/** How much of a found message the list shows; the whole message is in the conversation. */
+export const SNIPPET_MAX = 200;
+/** The part of `text` around the first match of `q`, cut to SNIPPET_MAX characters, the match near its start. */
+export function snippet(text: string, q: string): string {
+  if (text.length <= SNIPPET_MAX) return text;
+  const at = Math.max(0, text.toLowerCase().indexOf(q.trim().toLowerCase()));
+  const start = Math.max(0, Math.min(at - SNIPPET_MAX / 4, text.length - SNIPPET_MAX));
+  return `${start > 0 ? "…" : ""}${text.slice(start, start + SNIPPET_MAX)}${start + SNIPPET_MAX < text.length ? "…" : ""}`;
+}
+
 /** Rows whose names, places or title contain `query`; message text is searched by the server (/api/peers/search). */
 export function searchRows(list: readonly Conversation[], query: string): Conversation[] {
   const q = query.trim().toLowerCase();

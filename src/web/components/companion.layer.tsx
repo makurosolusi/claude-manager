@@ -131,6 +131,27 @@ export function dodgeField(s: Spot, size: number, vw: number, vh: number, field:
   return clampSpot({ ...s, right: vw - field.x + GAP_PX }, size, vw, vh);
 }
 
+/** How finely the free places are tried. */
+const FREE_STEP_PX = 24;
+/**
+ * The nearest place inside `area` that covers none of `controls`; when there is none, one that covers only controls marked `row`
+ * (a full-width list row stays easy to hit beside the avatar). Unchanged when clear, or when nothing better exists.
+ */
+export function dodgeControls(s: Spot, size: number, vw: number, vh: number, area: Box | null, controls: readonly (Box & { row?: boolean })[]): Spot {
+  const free = (at: Spot, boxes: readonly Box[]) => boxes.every((b) => clearOf(at, size, vw, vh, b));
+  if (!area || free(s, controls)) return s;
+  const near: { at: Spot; far: number }[] = [];
+  for (let x = area.x + EDGE_PX; x + size + EDGE_PX <= area.x + area.w; x += FREE_STEP_PX) {
+    for (let y = area.y + EDGE_PX; y + size + EDGE_PX <= area.y + area.h; y += FREE_STEP_PX) {
+      const at = { right: vw - x - size, bottom: vh - y - size };
+      near.push({ at, far: Math.hypot(at.right - s.right, at.bottom - s.bottom) });
+    }
+  }
+  near.sort((a, b) => a.far - b.far);
+  const small = controls.filter((c) => !c.row);
+  return near.find((n) => free(n.at, controls))?.at ?? (free(s, small) ? s : near.find((n) => free(n.at, small))?.at ?? s);
+}
+
 /** Right edge of the main content column: #main's, cut at the left edge of an open right-side panel. A panel starting in the column's left half fills it (a full-page view), so it does not count. */
 export function columnRight(main: Box | null, panels: readonly Box[]): number | null {
   if (!main) return null;
@@ -163,6 +184,16 @@ const focusedBox = (): Box | null => {
   const el = document.activeElement;
   return el instanceof HTMLElement && el.matches(FIELD) && !el.closest(`[${COMPANION_ATTR}]`) ? rectBox(el) : null;
 };
+/** A page full of controls marks its root with this: the avatar then keeps off every one of them. */
+export const CLEAR_ATTR = "data-companion-clear";
+/** Marks what may be covered in such a page only when no other place is left: a full-width row, a message. With "never" it is kept clear like a button. */
+export const ROW_ATTR = "data-companion-row";
+/** The marked page in front (inside the open dialog, when there is one) and its controls. */
+function clearArea(): { area: Box | null; controls: (Box & { row: boolean })[] } {
+  const root = companionHost(document).querySelector(`[${CLEAR_ATTR}]`);
+  const controls = [...(root?.querySelectorAll(`a, button, summary, [${ROW_ATTR}], ${FIELD}`) ?? [])].filter((el) => !el.closest(`[${COMPANION_ATTR}]`));
+  return { area: rectBox(root), controls: controls.flatMap((el) => { const b = rectBox(el); return b ? [{ ...b, row: el.getAttribute(ROW_ATTR) === "" }] : []; }) };
+}
 const mainColumnRight = () => columnRight(boxOf(MAIN_ID), SIDE_PANEL_IDS.flatMap((id) => boxOf(id) ?? []));
 
 /** The remembered place (else the first place beside the side panel), kept on screen and off the composer and the focused field; `begin` starts a drag, `moved` says the last press was one. */
@@ -176,7 +207,8 @@ function useSpot(size: number) {
   useEffect(() => {
     const check = () => {
       if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
-      const d = dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stackBox()), size, innerWidth, innerHeight, focusedBox());
+      const { area, controls } = clearArea();
+      const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stackBox()), size, innerWidth, innerHeight, focusedBox()), size, innerWidth, innerHeight, area, controls);
       setDodged((old) => (d === base ? null : old && sameSpot(old, d) ? old : d));
     };
     check();

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
-import { actionText, AUDIT_PAGE, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, fetchAudit, loadReview, managerChoices, saveSettings, type AuditEntry, type MessageSettings, type SettingsPatch } from "@/lib/messages.client.ts";
+import { actionText, AUDIT_PAGE, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, fetchAudit, loadMessageSettings, managerChoices, saveSettings, type AuditEntry, type MessageSettings, type SettingsPatch } from "@/lib/messages.client.ts";
 import { setPerms, type PeerContact } from "@/lib/peers.client.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { ENTRIES, sectionOf } from "@/lib/settings.registry.ts";
@@ -107,16 +107,6 @@ function WaitDays({ settings, manageHint, busy, onSave }: BarProps) {
   );
 }
 
-/** Stop all and the days a message waits, in one card (the Messages page). On a phone they show but are off. */
-export function SettingsBar(props: BarProps) {
-  return (
-    <section aria-label="Message settings" className="flex flex-col gap-3 rounded-lg border p-3 text-sm" title={props.manageHint}>
-      <StopAll {...props} />
-      <WaitDays {...props} />
-    </section>
-  );
-}
-
 /** Each accepted friend with its automatic-reply switch (stored as `perms.call`). */
 export function AutoReplies({ friends, manageHint, busy, onReply }: { friends: PeerContact[]; manageHint?: string; busy: boolean; onReply: (device: string, on: boolean) => void }) {
   if (!friends.length) return <p className="text-sm text-muted-foreground">No friends linked yet.</p>;
@@ -169,7 +159,7 @@ export function MessagesSettingsView({ data, manageHint, busy, dataVersion, onSa
   );
 }
 
-/** The Settings section: loads the same data as the Messages page and saves each change at once. */
+/** The Settings section: saves each change at once. */
 export function MessagesSettings({ write, dataVersion }: { write: boolean; dataVersion: number }) {
   const [data, setData] = useState<MessagesData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +174,7 @@ export function MessagesSettings({ write, dataVersion }: { write: boolean; dataV
   }, []);
   const load = useCallback(async () => {
     try {
-      const r = await loadReview();
+      const r = await loadMessageSettings();
       const active = r.overview.contacts.filter((c) => !c.blocked && c.state === "active");
       setData({ settings: r.settings, managers: managerChoices(r.overview), devices: active.map((c) => ({ deviceId: c.deviceId, name: c.name })), friends: active.filter((c) => c.trust !== "mine") });
       setError(null);

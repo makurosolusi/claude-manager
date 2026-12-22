@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { PenSquare, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, KeyRound, MessageCircle, PenSquare, UserCheck, Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { InboxFeedback } from "@/components/inbox.feedback.tsx";
-import { InboxChips, InboxList, listHref } from "@/components/inbox.list.tsx";
+import { ConversationFace, InboxChips, InboxList, listHref, rowLine } from "@/components/inbox.list.tsx";
 import { InboxNew } from "@/components/inbox.new.tsx";
 import { InboxPeople } from "@/components/inbox.people.tsx";
 import { InboxThread } from "@/components/inbox.thread.tsx";
+import { INVITE_STEPS } from "@/components/peers.invite.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -13,10 +14,12 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { useNewCount } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { loadConversations, type InboxLoad } from "@/lib/inbox.conversations.ts";
-import { FILTERS, needsCount, needsYou, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
+import { FILTERS, needsCount, needsYou, rowName, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
 import { isTyping } from "@/lib/memory.model.ts";
 import { fetchPeers, type PeersOverview } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { publishNeeds } from "@/lib/use.nav.live.ts";
+import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { TelegramView } from "@/pages/telegram.page.tsx";
 
 export const INBOX_POLL_MS = 5_000;
@@ -25,6 +28,7 @@ export interface InboxAddress {
   c: string | null;
   show: InboxFilter;
   people: boolean;
+  /** The code of a join link; "" opens the empty form. */
   join?: string;
   add: boolean;
   /** New message is open; `to` is a handle chosen elsewhere. */
@@ -44,9 +48,10 @@ export function inboxAddress(params: URLSearchParams): InboxAddress {
 }
 
 export const composeHref = (show: InboxFilter, to = "1"): string => hashHref("/inbox", { show: show === "all" ? undefined : show, new: to });
-export const PEOPLE_HREF = "#/inbox?people=1";
+/** People over whatever is open: closing it leads back there. */
+export const peopleHref = (show: InboxFilter, c?: string): string => hashHref("/inbox", { show: show === "all" ? undefined : show, c, people: "1" });
 export const INVITE_HREF = "#/inbox?people=1&add=1";
-export const CODE_HREF = "#/inbox?people=1&add=1&join=";
+export const CODE_HREF = "#/inbox?people=1&join=";
 
 export type InboxKey = "down" | "up" | "new" | "search" | "back";
 const KEYS: Record<string, InboxKey> = { j: "down", k: "up", n: "new", "/": "search", Escape: "back" };
@@ -62,51 +67,82 @@ export const nextRow = (at: number, step: 1 | -1, length: number): number =>
 
 function moveRow(root: HTMLElement | null, step: 1 | -1) {
   const rows = [...(root?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])];
-  rows[nextRow(rows.indexOf(document.activeElement as HTMLElement), step, rows.length)]?.focus();
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  // From nothing focused, start at the open conversation.
+  rows[nextRow(at < 0 ? rows.findIndex((r) => r.ariaCurrent === "true") : at, step, rows.length)]?.focus();
 }
+
+/** An open menu or dialog takes the keys: Esc closes it, not the conversation behind it. */
+const OVERLAY = "dialog:modal, [popover='']:popover-open, [popover=auto]:popover-open";
 
 /** True when there is no friend and no Telegram yet: the page then explains how to start. */
 export const isFirstRun = (data: InboxLoad, peers: PeersOverview | null): boolean =>
   peers !== null && !peers.contacts.some((c) => c.trust !== "mine") && !data.conversations.some((c) => c.group === "friend" || c.group === "telegram");
 
+/** Conversations named beside "2 need you". */
+const NEED_SHOWN = 3;
+const STEP_ICON = [Copy, KeyRound, UserCheck, MessageCircle] as const;
+
 /** The pane with nothing chosen. */
 export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: PeersOverview | null; show: InboxFilter }) {
-  const need = needsCount(data.conversations);
-  if (need > 0) {
-    const first = sortRows(data.conversations).find(needsYou)!;
-    return <EmptyState title={need === 1 ? "1 needs you" : `${need} need you`} size="compact" action={{ label: "Open the first", href: listHref(show, first.id) }} />;
+  const need = sortRows(data.conversations).filter(needsYou);
+  if (need.length > 0) {
+    return (
+      <section aria-label="Needs you" className="flex flex-col gap-3">
+        <h2 className="text-center text-base font-semibold">{need.length === 1 ? "1 needs you" : `${need.length} need you`}</h2>
+        <ul className="flex flex-col gap-2">
+          {need.slice(0, NEED_SHOWN).map((c) => (
+            <li key={c.id}>
+              <a href={listHref(show, c.id)} className="focus-ring flex min-h-14 min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 hover:bg-accent/50">
+                <ConversationFace c={c} />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium">{rowName(c)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{rowLine(c)}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        {need.length > NEED_SHOWN && <a href={listHref("needs")} className="focus-ring self-center rounded-md px-2 py-1 text-sm text-muted-foreground underline max-md:min-h-11">See all {need.length}</a>}
+      </section>
+    );
   }
   if (isFirstRun(data, peers)) {
-    return <EmptyState title="Talk with a friend's computer" size="compact" line="Send them a code. Once they join, you can message each other."
-      action={{ label: "Invite a friend", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />;
+    return (
+      <div className="flex flex-col gap-2">
+        <EmptyState title="Talk with a friend's computer" size="compact" icon={Users} line="Send them a code. Once they join, you can message each other."
+          action={{ label: "Invite a friend", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />
+        <ol aria-label="How it works" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {INVITE_STEPS.map((step, i) => {
+            const Icon = STEP_ICON[i]!;
+            return (
+              <li key={step} data-companion-row="" className="flex flex-col items-center gap-1.5 rounded-lg border bg-card px-2 py-3 text-center text-xs text-muted-foreground">
+                <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-tone-info-bg text-tone-info-fg"><Icon className="size-4" /></span>
+                <span><span className="font-semibold text-foreground">{i + 1}</span> {step}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
   }
-  return <EmptyState title="Nothing needs you" size="compact" action={{ label: "New message", href: composeHref(show) }} />;
-}
-
-/** The page fills what is left of the window below wherever it starts. */
-function useFillHeight() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(48);
-  useLayoutEffect(() => {
-    const measure = () => { if (ref.current) setTop(Math.round(ref.current.getBoundingClientRect().top + scrollY)); };
-    measure();
-    addEventListener("resize", measure);
-    return () => removeEventListener("resize", measure);
-  });
-  return { ref, height: `calc(100dvh - ${top}px)` };
+  return <EmptyState title="Nothing needs you" size="compact" icon={Check} line="Choose a conversation, or write to someone." action={{ label: "New message", href: composeHref(show) }} />;
 }
 
 const PANE = "flex min-h-0 min-w-0 flex-col";
 
-/** `#/inbox`: the list of conversations beside the open one; on a phone one at a time. */
+/** `#/inbox`: the list of conversations beside the open one; on a phone one at a time. Its panes scroll, the page does not (app.tsx). */
 export function InboxPage({ dataVersion, params }: { dataVersion: number; params: URLSearchParams }) {
   const [data, setData] = useState<InboxLoad | null>(null);
   const [peers, setPeers] = useState<PeersOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const at = inboxAddress(params);
-  const feedbackNew = useNewCount(dataVersion);
+  const newReports = useNewCount(dataVersion);
+  // Reports only have a place here on a computer with a reader token.
+  const feedbackNew = useNavPresenceValue().feedback ? newReports ?? 0 : undefined;
+  const root = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const { ref, height } = useFillHeight();
+  const peopleRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -120,6 +156,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
   useEffect(() => startVisiblePoll(load, INBOX_POLL_MS), [load]);
+  useEffect(() => { if (data) publishNeeds(needsCount(data.conversations)); }, [data]);
   // Only the first-run text needs the contacts; New message and People read their own.
   useEffect(() => {
     fetchPeers().then(setPeers, (e: unknown) => console.warn(`inbox: contacts not loaded: ${e instanceof Error ? e.message : String(e)}`));
@@ -127,59 +164,61 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
 
   const go = (hash: string) => { location.hash = hash; };
   const home = listHref(at.show);
+  const under = listHref(at.show, at.c ?? undefined);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const hit = inboxKey(e, isTyping(e.target));
-      if (!hit || e.defaultPrevented) return;
-      if (hit === "down" || hit === "up") moveRow(ref.current, hit === "down" ? 1 : -1);
+      if (!hit || e.defaultPrevented || document.querySelector(OVERLAY)) return;
+      if (hit === "down" || hit === "up") moveRow(root.current, hit === "down" ? 1 : -1);
       else if (hit === "new") go(composeHref(at.show));
       else if (hit === "search") searchRef.current?.focus();
-      else if (at.c || at.compose || at.people) go(home);
+      else if (at.c || at.compose) go(home);
       else return;
       e.preventDefault();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [at.show, at.c, at.compose, at.people, home, ref]);
+  }, [at.show, at.c, at.compose, home]);
+  // The panel is removed, not closed, so its focus is handed back to the button that opens it.
+  const wasPeople = useRef(at.people);
+  useEffect(() => {
+    if (wasPeople.current && !at.people && document.activeElement === document.body) peopleRef.current?.focus();
+    wasPeople.current = at.people;
+  }, [at.people]);
 
-  if (data?.refused) return <RemoteOnly what="Inbox" />;
+  if (data?.refused) return <div className="p-4"><RemoteOnly what="Inbox" /></div>;
   const items = data?.conversations ?? [];
-  const feedback = at.show === "feedback" && !at.people && !at.compose;
+  const feedback = at.show === "feedback" && !at.compose;
   // On a phone the pane takes the screen once something is open, and on a first run with an empty list.
-  const paneOpen = !!at.c || at.people || at.compose || (!!data && items.length === 0 && !feedback);
-  const listClass = cn(PANE, "border-r max-md:border-r-0", paneOpen && "max-md:hidden");
+  const paneOpen = !!at.c || at.compose || (!!data && items.length === 0 && !feedback);
+  const listClass = cn(PANE, "border-r pt-2 max-md:border-r-0", paneOpen && "max-md:hidden");
   const paneClass = cn(PANE, !paneOpen && "max-md:hidden");
   const openConversation = (id: string) => { go(listHref(at.show, id)); void load(); };
   const thread = at.c && /^[tw]:/.test(at.c) ? at.c.slice(2) : null;
 
-  const pane = at.people ? (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <InboxPeople join={at.join} add={at.add} onClose={() => go(home)}
-        onWrite={({ threadId, handle }) => (threadId ? openConversation(`t:${threadId}`) : go(composeHref(at.show, handle)))} />
-    </div>
-  ) : at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onOpen={openConversation} onClose={() => go(home)} />
+  const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onOpen={openConversation} onClose={() => go(home)} />
     : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
     : thread ? <InboxThread key={thread} id={thread} onBack={() => go(home)} onChanged={() => void load()} />
-    : data ? <div className="m-auto w-full max-w-md p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div> : null;
+    : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div></div> : null;
 
   return (
-    <div ref={ref} style={{ height }} className="-mx-4 -my-6 flex min-h-96 min-w-0 flex-col sm:-mx-6">
-      <header className={cn("flex items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
+    <div ref={root} data-companion-clear="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className={cn("flex shrink-0 items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Inbox</h1>
-        <Button type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-pressed={at.people} onClick={() => go(at.people ? home : PEOPLE_HREF)}><Users aria-hidden />People</Button>
+        <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />People</Button>
         <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label="New message" title="New message (N)" onClick={() => go(composeHref(at.show))}>
           <PenSquare aria-hidden /><span className="max-sm:sr-only">New message</span>
         </Button>
       </header>
       {[...(error ? [error] : []), ...(data?.failed.map((f) => couldnt(`read ${f}`, "it did not answer")) ?? [])].map((m) => (
-        <div key={m} role="alert" className="flex flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{m}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>Try again</Button></div>
+        <div key={m} role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{m}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>Try again</Button></div>
       ))}
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 md:grid-cols-[minmax(17rem,23rem)_minmax(0,1fr)]">
         {feedback ? (
-          <InboxFeedback current={at.c} chips={<InboxChips items={items} show={at.show} feedbackNew={feedbackNew} />} listClass={cn(listClass, "pt-2")} paneClass={paneClass} />
+          <InboxFeedback current={at.c} chips={<InboxChips items={items} show={at.show} feedbackNew={feedbackNew} />} listClass={listClass} paneClass={paneClass} />
         ) : (
           <>
-            <div className={cn(listClass, "pt-2")}>
+            <div className={listClass}>
               {!data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">Loading the inbox…</p>
                 : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} />}
             </div>
@@ -187,6 +226,10 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
           </>
         )}
       </div>
+      {at.people && (
+        <InboxPeople join={at.join} add={at.add} onUsed={() => location.replace(peopleHref(at.show, at.c ?? undefined))} onClose={() => go(under)}
+          onWrite={({ threadId, handle }) => (threadId ? openConversation(`t:${threadId}`) : go(composeHref(at.show, handle)))} />
+      )}
     </div>
   );
 }

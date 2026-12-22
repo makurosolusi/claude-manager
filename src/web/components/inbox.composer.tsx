@@ -64,7 +64,7 @@ export function ThreadComposer({ id, to, topic, onCancelTopic, send }: {
   const label = topic ? `First message of a new topic to ${to}` : `Write to ${to}`;
   return (
     <div className="border-t bg-background py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 max-sm:px-2")}>
+      <div data-composer-stack="" className={cn(CHAT_COLUMN, "flex flex-col gap-1 max-sm:px-2")}>
         {topic && <p className="flex items-center justify-between text-xs text-muted-foreground">New topic<Button type="button" size="sm" variant="ghost" className="max-sm:min-h-11" onClick={onCancelTopic}>Cancel</Button></p>}
         {file && !topic && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><span className="min-w-0 truncate">{file.name}</span>

@@ -1,15 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AddDeviceMenu } from "../src/web/components/peers.add.menu.tsx";
+import { PeopleList } from "../src/web/components/inbox.people.tsx";
 import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
-import { unreadTotal } from "../src/web/components/peers.conversations.tsx";
+import { InviteQr } from "../src/web/components/peers.invite.tsx";
 import { PendingInvites, QR_GONE_HINT } from "../src/web/components/peers.invite.list.tsx";
-import { DevicesView } from "../src/web/components/peers.sections.tsx";
-import { ContactsPage } from "../src/web/pages/contacts.page.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { parseHash, withParams } from "../src/web/lib/hash.route.ts";
 import {
-  clock, groupContacts, joinFromHash, joinHref, linkingLabel, PHONE_MANAGE_HINT, projectPatch, setPerms, sharesProject, splitInvites, toggleProject,
+  clock, groupContacts, linkingLabel, mainManager, PHONE_MANAGE_HINT, projectPatch, setPerms, sharesProject, splitInvites, toggleProject,
   type PeerContact, type PeerInvite, type PeersOverview,
 } from "../src/web/lib/peers.client.ts";
 
@@ -27,6 +24,9 @@ const overview = (over: Partial<PeersOverview> = {}): PeersOverview => ({
   me: { deviceId: "7K3Q".padEnd(16, "0"), tag: "7K3Q", name: "air-malik", hidden: [], projects: [{ project: "cm-feedback", managers: [] }, { project: "office-app", managers: [] }] },
   contacts: [], invites: [], linking: [], ...over,
 });
+const manager = (call: string, status = "waiting") => ({ handle: `D/${call}`, address: call, label: call, name: null, call, animal: call, status, task: null });
+const people = (over: Partial<PeersOverview>, manageHint?: string) => renderToStaticMarkup(
+  <PeopleList data={overview(over)} threads={[]} now={NOW} manageHint={manageHint} links={new Map()} onWrite={noop} onDetails={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onConnect={noop} />);
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; resetSession(); });
@@ -39,52 +39,42 @@ describe("contacts sections", () => {
     expect(g.requests.map((c) => c.name)).toEqual(["rina-pc"]);
   });
 
-  test("the page lists this device first, then own devices, friends, requests and friend invites", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [budi, rina, office], invites: [invite({})] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
-    const order = ["My devices (2)", "air-malik", "This device", "office", "Mine · Online · via air-malik", "Friends (1)", "budi-mbp", "Friend · Seen 5m ago · Chat · 1 shared project",
-      "Requests (1)", "rina-pc", "wants to link", "Accept", "Decline", "Pending invites (1)", "Friend · ends"];
+  test("the panel lists requests first, then friends, own devices, friend invites and this computer", () => {
+    const html = people({ contacts: [budi, rina, office], invites: [invite({})] });
+    const order = ["Requests", "rina-pc", "Wants to link", "Accept", "Decline", "Friends", "budi-mbp", "Seen 5m ago · They can only talk", "My devices", "office", "Online · Your device: may message your managers",
+      "Pending invites (1)", "Friend · ends", "This computer", "air-malik"];
     const at = order.map((s) => html.indexOf(s));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(html).not.toContain("No devices yet");
   });
 
-  test("nothing linked: the empty state says what linking does and offers Add device", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview()} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
-    expect(html).toContain("No devices yet");
-    expect(html).toContain("Link another computer running claude-manager and your managers can message each other. No SSH needed.");
-    expect(html).toMatch(/<button[^>]*>Add device</);
+  test("nothing linked: it says what linking does and offers the three ways", () => {
+    const html = people({});
+    expect(html).toContain("Send them a code. Once they join, you can message each other.");
+    for (const s of ["Invite a friend", "I have a code", "Another computer of mine"]) expect(html).toContain(s);
   });
 
   test("another device's text is escaped, never HTML", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [contact({ name: "<img src=x onerror=alert(1)>" })] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
-    expect(html).not.toContain("<img");
+    const html = people({ contacts: [contact({ name: "<img src=x onerror=alert(1)>", projects: [{ project: "<b>p</b>", managers: [manager("<script>")] }] })] });
+    for (const raw of ["<img", "<b>p", "<script>"]) expect(html).not.toContain(raw);
     expect(html).toContain("&lt;img");
   });
-});
 
-describe("?add=1", () => {
-  test("opens the three choices without the header menu being clicked", () => {
-    const before = Object.getOwnPropertyDescriptor(globalThis, "location");
-    const page = (hash: string) => {
-      Object.defineProperty(globalThis, "location", { configurable: true, value: { hash, hostname: "localhost" } });
-      return renderToStaticMarkup(<ContactsPage dataVersion={0} />);
-    };
-    try {
-      const open = page("#/contacts?add=1");
-      const section = open.slice(open.indexOf('<section aria-label="Add device"'));
-      for (const s of ["My device", "Friend", "Join", "Close"]) expect(section).toContain(s);
-      expect(page("#/contacts")).not.toContain('<section aria-label="Add device"');
-    } finally {
-      if (before) Object.defineProperty(globalThis, "location", before);
-      else Reflect.deleteProperty(globalThis, "location");
-    }
+  test("a person has one row: the face of their main manager, and their managers under the name", () => {
+    const html = people({ contacts: [contact({ name: "nabila", projects: [{ project: "shop", managers: [manager("rusa", "exited"), manager("gajah")] }] })] });
+    expect(html).toContain('data-animal="gajah"');
+    expect(html).not.toContain('data-animal="rusa"');
+    expect(html.match(/<li /g)).toHaveLength(2); // nabila and this computer
+    expect(html).toContain('aria-label="Managers of nabila"');
+    expect(html).toContain("Rusa</span> in shop");
   });
 
-  test("the parameter is dropped from the address once used, keeping the others", () => {
-    expect(withParams(parseHash("#/contacts?range=7d&add=1"), { add: undefined })).toBe("#/contacts?range=7d");
+  test("the main manager is Central, else one that has not ended, else the first", () => {
+    const of = (...m: ReturnType<typeof manager>[]) => mainManager([{ project: "p", managers: m }])?.label ?? null;
+    expect(of(manager("a", "working"), manager("central", "exited"))).toBe("central");
+    expect(of(manager("a", "exited"), manager("b"))).toBe("b");
+    expect(of(manager("a", "exited"))).toBe("a");
+    expect(of()).toBeNull();
   });
 });
 
@@ -109,11 +99,12 @@ describe("invites", () => {
     expect(renderToStaticMarkup(<PendingInvites invites={[i]} links={new Map()} onCancel={noop} />)).toContain(QR_GONE_HINT);
   });
 
-  test("the join link round-trips the code", () => {
-    const code = "cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS";
-    expect(joinHref(code)).toStartWith("#/contacts?join=");
-    expect(joinFromHash(joinHref(code))).toBe(code);
-    expect(joinFromHash("#/contacts")).toBe("");
+  test("the code is given alone: a link to this dashboard would open nothing on another computer", () => {
+    const html = renderToStaticMarkup(<InviteQr link="cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS" />);
+    expect(html).toContain('value="cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS"');
+    expect(html).toContain("Copy code");
+    expect(html).not.toContain("#/");
+    expect(html).not.toContain("join link");
   });
 });
 
@@ -130,12 +121,10 @@ describe("linking label", () => {
   });
 
   test("the row sits under my devices", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview({ linking: [{ node: "noc-1", at: NOW, reason: "timed out", retryAt: NOW }] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
-    expect(html).toContain("noc-1");
+    const html = people({ linking: [{ node: "noc-1", at: NOW, reason: "timed out", retryAt: NOW }] });
+    expect(html.indexOf("My devices")).toBeLessThan(html.indexOf("noc-1"));
     expect(html).toContain("Linking… timed out");
-    expect(html).toContain("My devices (2)"); // this device + the linking row: the count matches the rows shown
-    expect(html).not.toContain("No devices yet");
+    expect(html).not.toContain("Talk with a friend");
   });
 });
 
@@ -183,12 +172,9 @@ describe("paired phone", () => {
   const disabledWithHint = (html: string, label: string) =>
     expect(html).toMatch(new RegExp(`title="${PHONE_MANAGE_HINT}"[^>]*><button[^>]*disabled=""[^>]*>${label}`));
 
-  test("Add device, Accept, Decline and Cancel are off with the hint", () => {
-    disabledWithHint(renderToStaticMarkup(<AddDeviceMenu onPick={noop} manageHint={PHONE_MANAGE_HINT} />), "Add device");
-    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [rina], invites: [invite({})] })} now={NOW} manageHint={PHONE_MANAGE_HINT} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
-    for (const l of ["Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
-    expect(html).not.toContain(">Add device<");
+  test("the ways to connect, Accept, Decline and Cancel are off with the hint", () => {
+    const html = people({ contacts: [rina], invites: [invite({})] }, PHONE_MANAGE_HINT);
+    for (const l of ["Invite a friend", "I have a code", "Another computer of mine", "Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
   });
 
   test("the detail panel's toggles, Block and Unlink are off; Chat stays on", () => {
@@ -199,14 +185,8 @@ describe("paired phone", () => {
   });
 
   test("on a computer the same buttons are on", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [rina] })} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
+    const html = people({ contacts: [rina] });
     expect(html).not.toContain(PHONE_MANAGE_HINT);
     expect(html).not.toMatch(/disabled=""[^>]*>Accept/);
-  });
-});
-
-describe("conversations tab", () => {
-  test("the unread count adds every thread", () => {
-    expect(unreadTotal([{ id: "a", title: "", members: 2, paused: false, unread: 2 }, { id: "b", title: "", members: 2, paused: false, unread: 1 }])).toBe(3);
   });
 });

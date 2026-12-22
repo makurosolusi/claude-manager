@@ -3,16 +3,13 @@ import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { clock, joinHref, JoinRefused, joinUrl, joinWithLink, makeInvite, type PeerContact } from "@/lib/peers.client.ts";
+import { clock, JoinRefused, joinWithLink, type PeerContact } from "@/lib/peers.client.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** An invite code as a QR code (black on white: phone cameras read it reliably), the code, and the Contacts link that fills it in. */
+/** An invite code as a QR code (black on white: phone cameras read it reliably) and the code itself. No link: this dashboard's address opens on this computer only. */
 export function InviteQr({ link }: { link: string }) {
   const qr = useMemo(() => qrPath(link), [link]);
-  const href = joinHref(link);
-  const fullHref = joinUrl(link, location);
-  const copy = (text: string) => void navigator.clipboard?.writeText(text);
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
       <svg role="img" aria-label="Invite code as a QR code" viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-40 shrink-0 rounded-md border bg-white">
@@ -20,49 +17,10 @@ export function InviteQr({ link }: { link: string }) {
       </svg>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Input readOnly aria-label="Invite code" value={link} onFocus={(e) => e.currentTarget.select()} className="font-mono" />
-        <Input readOnly aria-label="Join link" value={href} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => copy(link)}>Copy code</Button>
-          <Button variant="outline" size="sm" onClick={() => copy(fullHref)}>Copy join link</Button>
-        </div>
-        <p className="text-xs text-muted-foreground">On the other device, open Inbox › People (or Contacts) and enter the code, or add the join link to its dashboard address.</p>
+        <Button variant="outline" size="sm" className="min-h-11 self-start" onClick={() => void navigator.clipboard?.writeText(link)}>Copy code</Button>
+        <p className="text-xs text-muted-foreground">On the other computer, open Inbox › People (or Contacts) and enter the code.</p>
       </div>
     </div>
-  );
-}
-
-/** Makes an invite code for a friend or for another device of the owner's (valid 24 h, works once), then shows it as a QR code. */
-export function InvitePanel({ mine, onClose, onMade }: { mine: boolean; onClose: () => void; onMade: (made: { link: string; expiresAt: number }) => void }) {
-  const [made, setMade] = useState<{ link: string; expiresAt: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const title = mine ? "Add one of my devices" : "Invite a friend";
-  async function make() {
-    setBusy(true);
-    setError(null);
-    try {
-      const m = await makeInvite(mine);
-      setMade(m);
-      onMade(m);
-    } catch (e) {
-      setError(couldnt("make an invite", msg(e)));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-lg border p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{title}</h2>
-        <Button variant="ghost" size="xs" onClick={onClose}>Close</Button>
-      </div>
-      <p className="text-sm text-muted-foreground">{mine
-        ? "The device joins as yours: it may see and call everything here. Devices you add under Remotes link by themselves."
-        : "A friend may only chat until you accept them and choose what they may see. The code works once and ends in 24 hours."}</p>
-      {made ? <><InviteQr link={made.link} /><p className="text-xs text-muted-foreground">Ends at {clock(made.expiresAt)}.</p></>
-        : <div><Button size="sm" onClick={() => void make()} disabled={busy}>{busy ? "Making…" : "Make a code"}</Button></div>}
-      {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-    </section>
   );
 }
 
@@ -115,7 +73,7 @@ export function InviteSteps({ made, contacts, copied, now, onCopy, onRenew, onAc
         </div>
       )}
       {!expired && !joined && (
-        // Any copy button in here counts as sending the code (InviteQr has its own two).
+        // Any copy button in here counts as sending the code (InviteQr has its own).
         <div className="flex min-w-0 flex-col gap-3" onClick={(e) => { if ((e.target as Element).closest("button")) onCopy(); }}>
           <InviteQr link={made.link} />
           <p className="text-xs text-muted-foreground">Works once. Ends at {clock(made.expiresAt)}, 24 hours after it was made.</p>
@@ -141,7 +99,7 @@ export function InviteSteps({ made, contacts, copied, now, onCopy, onRenew, onAc
   );
 }
 
-/** Joins the device that made a code; `initial` comes from a `#/contacts?join=` link. */
+/** Joins the device that made a code; `initial` comes from a `?join=` link. */
 export function JoinPanel({ onJoined, onClose, initial = "" }: { onJoined: (name: string) => void; onClose: () => void; initial?: string }) {
   const [link, setLink] = useState(initial);
   const [mine, setMine] = useState(false);

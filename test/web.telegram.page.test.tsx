@@ -5,7 +5,7 @@ import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verb
 import { TelegramBubble, TgMedia } from "../src/web/components/telegram.bubble.tsx";
 import { TelegramChat } from "../src/web/components/telegram.chat.tsx";
 import { TelegramComposer } from "../src/web/components/telegram.composer.tsx";
-import { NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { inboxPartHref } from "../src/web/lib/shell.routes.ts";
 import { LIST_MAX, type ChatMsg } from "../src/web/lib/telegram.history.client.ts";
 import { composerOff, TELEGRAM_SETTINGS_HREF, TgEmpty, tgStatus } from "../src/web/pages/telegram.page.tsx";
 
@@ -24,12 +24,8 @@ const noop = () => {};
 const empty = (p: TgHistoryPage | null, over: { rows?: number; q?: string; error?: string | null } = {}) =>
   html(createElement(TgEmpty, { page: p, rows: over.rows ?? 0, q: over.q ?? "", error: over.error ?? null, onRetry: noop, onClear: noop }));
 
-describe("Telegram page: nav", () => {
-  test("is a tab of Inbox right after All, Messages and Contacts, hidden only when no owner is linked", () => {
-    const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
-    expect(inbox.tabs!.map((t) => t.path)).toEqual(["/inbox", "/messages", "/contacts", "/telegram", "/feedback"]);
-    expect(inbox.tabs![3]).toMatchObject({ hideWhenEmpty: "telegram" });
-  });
+test("Telegram is a conversation of the Inbox", () => {
+  expect(inboxPartHref("/telegram")).toBe("#/inbox?c=telegram");
 });
 
 describe("Telegram bubbles", () => {

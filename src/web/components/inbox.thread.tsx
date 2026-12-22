@@ -7,7 +7,6 @@ import { ThreadComposer } from "@/components/inbox.composer.tsx";
 import { InboxRequest } from "@/components/inbox.request.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { MuteControl } from "@/components/messages.mute.tsx";
-import { tickText, THREAD_PAGE, type DeliveryView } from "@/components/peers.chat.tsx";
 import { PeerFileBlock, postWithFile, type PeerFileView } from "@/components/peers.chat.file.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -17,7 +16,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, failedLine, findManager, MESSAGE_ONLY, MESSAGE_ONLY_HINT, NO_LINE, oneAtATime, PAUSED_LINE, shown, type ThreadManager,
+  decide, failedLine, findManager, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, shown, THREAD_PAGE, tickText, type DeliveryView, type ThreadManager,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
 import {
@@ -80,7 +79,7 @@ export function threadParts(data: ThreadData, meta: ThreadMeta) {
   const person = people[0] ?? null;
   const name = shown(people.map((p) => p.name).join(" + ") || data.thread.title || "Conversation");
   const device = person ? shown(person.device) : null;
-  const place = !theirs || !device ? null : contact?.trust === "mine" ? device : `${device}'s computer`;
+  const place = !theirs || !device ? null : contact?.trust === "mine" || /computer/i.test(device) ? device : `${device}'s computer`;
   const title = !place ? name : person!.name === person!.device ? place : `${name} · ${place}`;
   return { manager, theirs, contact, friend, name, title, animal: person?.animal ?? null };
 }
@@ -124,7 +123,8 @@ export function ThreadBody(p: ThreadBodyProps) {
   const rows = useMemo(() => data.messages.map((m) => ({ ...m, at: new Date(m.at).toISOString() })), [data.messages]);
   const lastMine = data.messages.reduce((n, m, i) => (m.mine ? i : n), -1);
   const unanswered = data.messages.slice(lastMine + 1);
-  const failed = unanswered.findLast((m) => !m.mine && m.desk === "failed");
+  // The newest message no automatic reply came for; once decided, its own line says how it ended.
+  const open = unanswered.findLast((m) => !m.mine && (m.desk === "failed" || m.desk === "off") && (!m.review || m.review.state === "direct"));
   // The reply desk's own messages don't end the manager's work on a Yes.
   const sinceManager = data.messages.slice(data.messages.reduce((n, m, i) => (m.mine && !m.auto ? i : n), -1) + 1);
   const replying = data.messages.some((m) => m.desk === "running") || meta.thread?.desk === "running";
@@ -162,11 +162,11 @@ export function ThreadBody(p: ThreadBodyProps) {
       <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 text-xs max-sm:px-2")}>
         {replying && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{who} is replying…</p>}
         {friend && data.thread.paused && <p role="status" className="py-1 text-tone-warning-fg">{PAUSED_LINE}</p>}
-        {failed && (
+        {open && (
           <div className="flex flex-wrap items-center gap-2 py-1">
-            <p role="status" className="min-w-0 flex-1 text-tone-danger-fg">{failedLine(who)}</p>
-            {manager && failed.review?.state === "direct" && (
-              <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={p.phone || p.busy !== null} onClick={() => p.onDecide(failed, "forward")}>Give to {who}</Button>
+            <p role="status" className={cn("min-w-0 flex-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who) : offLine(who)}</p>
+            {manager && open.review?.state === "direct" && !open.review.answer && (
+              <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={p.phone || p.busy !== null} onClick={() => p.onDecide(open, "forward")}>Give to {who}</Button>
             )}
           </div>
         )}
@@ -195,7 +195,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
   const replies = contact?.perms.call === true;
   return (
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
-      {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Back to the list" onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
+      {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Back to the list" onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
       {animalOf(animal) ? <ManagerAvatar animal={animal} call={name} size={36} />
         : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
       <div className="min-w-0 flex-1">
@@ -283,7 +283,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   if (!data || !meta) {
     return (
       <section aria-label="Conversation" className="flex h-full min-h-0 flex-col items-start gap-2 p-3 text-sm">
-        {onBack && <Button type="button" variant="ghost" className="min-h-11" onClick={onBack}><ArrowLeft aria-hidden />Back</Button>}
+        {onBack && <Button type="button" variant="ghost" className="min-h-11 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />Back</Button>}
         {error ? <p role="alert" className="text-tone-danger-fg">{error}</p> : <p role="status" className="text-muted-foreground">Loading…</p>}
       </section>
     );
@@ -294,10 +294,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const review = m.review!;
     setBusy(review.id);
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
-    const note = await decide(
-      { act: actOn, tellNo: () => postWithFile(data.thread.id, NO_LINE) },
-      { action, id: review.id, to, sayNo: review.state === "waiting" && !data.orphan, manager: target?.name ?? "That manager" },
-    );
+    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager" });
     setNotes((n) => ({ ...n, [review.id]: note ?? "" }));
     await refresh();
     setBusy(null);

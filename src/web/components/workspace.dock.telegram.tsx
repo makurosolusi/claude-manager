@@ -6,8 +6,8 @@ import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { inboxPartHref } from "@/lib/shell.routes.ts";
 import { chatRows, fetchPage, widgetMeta } from "@/lib/telegram.history.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { TELEGRAM_SETTINGS_HREF, TelegramView } from "@/pages/telegram.page.tsx";
@@ -19,7 +19,7 @@ export const TELEGRAM_WIDGET_POLL_MS = 30_000;
 export const TELEGRAM_WIDGET_SHOWN = 3;
 const NO_MORE = () => {};
 
-/** The last messages as small bubbles, then See all (the Telegram page), like the other widgets; Set up when not linked. */
+/** The last messages as small bubbles, then See all (the Inbox's Telegram conversation), like the other widgets; Set up when not linked. */
 export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPage | null; error: string | null; onRetry: () => void }) {
   if (!page && error) return <EmptyState size="compact" title="Couldn't load Telegram" line={couldnt("load the conversation", error)} action={{ label: "Try again", onClick: onRetry }} />;
   if (!page) return <div role="status" aria-busy className="flex flex-col gap-1.5"><span className="sr-only">Loading Telegram</span><SkeletonBar className="h-6 w-2/3 rounded-xl" /><SkeletonBar className="h-6 w-1/2 self-end rounded-xl" /></div>;
@@ -33,7 +33,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
           {rows.map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
         </ul>
       ) : <p className="text-xs text-muted-foreground">No messages yet. Send /status to your bot.</p>}
-      <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: hashHref("/telegram"), label: "See all" }} />
+      <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: inboxPartHref("/telegram"), label: "See all" }} />
     </div>
   );
 }

@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { InboxList } from "../src/web/components/inbox.list.tsx";
-import { buildConversations, conversationHref, loadConversations } from "../src/web/lib/inbox.conversations.ts";
+import { parseHash } from "../src/web/lib/hash.route.ts";
+import { buildConversations, conversationHref, loadConversations, loadNeeds } from "../src/web/lib/inbox.conversations.ts";
+import { needsYou, rowText } from "../src/web/lib/inbox.view.ts";
 import type { ReviewItem } from "../src/web/lib/messages.client.ts";
 import type { PeerThread } from "../src/web/lib/peers.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -59,13 +61,14 @@ describe("InboxList", () => {
   }));
 
   test("rows link to ?c=, mark the open one, and carry unread, waiting, muted and paused marks under Needs you", () => {
-    expect(html).toContain(`href="${conversationHref("t:T1")}" data-inbox-row="true" aria-current="true"`);
+    expect(html).toContain(`href="${conversationHref("t:T1")}" data-inbox-row="true" data-companion-row="" aria-current="true"`);
     expect(html).toContain(`href="${conversationHref("t:T2")}"`);
     expect(html).toContain('aria-label="2 unread"');
     expect(html).toContain("Needs your yes");
     expect(html).toContain('aria-label="Muted"');
     expect(html).toContain("Paused");
-    expect(html).toContain("font-semibold");
+    expect(html).toMatch(/font-bold">Thread T1</); // unread
+    expect(html).not.toMatch(/font-bold">Thread T2</);
     expect(html).toContain("Needs you</h2>");
   });
 
@@ -87,12 +90,24 @@ describe("page and nav", () => {
     expect(html).toContain("Loading the inbox");
   });
 
-  test("the Inbox item never hides: Contacts is how a first device gets linked", () => {
+  test("the Inbox item never hides: with no friends and no Telegram it is how a first device gets linked", () => {
     const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
-    expect(itemShown(inbox, { peers: false, telegram: false }, "/")).toBe(true);
-    expect(itemShown(inbox, {}, "/")).toBe(true);
-    expect(itemShown(inbox, { peers: false }, "/")).toBe(true);
-    expect(itemShown(inbox, { telegram: false }, "/")).toBe(true);
+    expect(inbox.tabs).toBeUndefined(); // one page, no strip
+    for (const p of [{}, { remotes: false }, { feedback: false }, { remotes: false, feedback: false }]) expect(itemShown(inbox, p, "/")).toBe(true);
+  });
+
+  test("the old addresses replace themselves with the part of the Inbox they became, keeping join, add and the range", () => {
+    const to = (hash: string) => {
+      const el = renderPage(parseHash(hash), { dataVersion: 0 } as Parameters<typeof renderPage>[1]) as { type: { name: string }; props: { to: string } };
+      return [el.type.name, el.props.to]; // SettingsRedirect uses location.replace, so Back never lands on the old address again
+    };
+    expect(to("#/messages")).toEqual(["SettingsRedirect", "#/inbox?show=needs"]);
+    expect(to("#/contacts")).toEqual(["SettingsRedirect", "#/inbox?people=1"]);
+    expect(to("#/telegram")).toEqual(["SettingsRedirect", "#/inbox?c=telegram"]);
+    expect(to("#/feedback")).toEqual(["SettingsRedirect", "#/inbox?show=feedback"]);
+    const joined = parseHash(to("#/contacts?join=cm-link%3AA-B&range=7d")[1]!).params;
+    expect(Object.fromEntries(joined)).toEqual({ join: "cm-link:A-B", range: "7d", people: "1" });
+    expect(parseHash(to("#/contacts?add=1")[1]!).params.get("add")).toBe("1");
   });
 });
 
@@ -110,5 +125,26 @@ describe("loadConversations", () => {
     expect(r.failed).toEqual(["Telegram"]);
     expect(r.waiting).toBe(1);
     expect(r.conversations.map((c) => c.id)).toEqual(["t:T1"]);
+  });
+
+  test("a message without an automatic reply needs the owner only while it is undecided; the badge counts by the same rule", async () => {
+    const theirs = { text: "hi", who: { name: "Rusa", animal: null, device: "d", project: null }, mine: false, auto: false };
+    const threads = [
+      thread("OFF", { desk: "off", last: theirs }), thread("FAILED", { desk: "failed", last: theirs }), thread("GIVEN", { desk: "failed", last: theirs }),
+      thread("CALM", { desk: "replied", last: theirs }), thread("ASKS", { waiting: 1 }),
+    ];
+    answer((u) => u.includes("/api/telegram/") ? Response.json(tg())
+      : u.includes("state=direct") ? Response.json({ items: [waiting("OFF", NOW, { state: "direct" }), waiting("FAILED", NOW, { state: "direct" })], settings: {} })
+      : u.includes("/review") ? Response.json({ items: [waiting("ASKS", NOW)], settings: {} })
+      : Response.json({ threads }));
+    const { conversations } = await loadConversations();
+    expect(conversations.filter(needsYou).map((c) => c.id).sort()).toEqual(["t:ASKS", "t:FAILED", "t:OFF"]);
+    expect(await loadNeeds()).toBe(3);
+  });
+
+  test("Telegram's row shows its last message as plain words, or what kind of file it was", () => {
+    const row = (over: Partial<TgHistoryItem>) => rowText(buildConversations({ threads: [], waiting: [], telegram: tg({ messages: [{ ...tgItem(new Date(NOW).toISOString()), ...over }] }) })[0]!);
+    expect(row({ text: "**Done.** See `log`" })).toBe("Bot: Done. See log");
+    expect(row({ text: "", from: "owner", media: { type: "photo", file: null } as TgHistoryItem["media"] })).toBe("You: Photo");
   });
 });

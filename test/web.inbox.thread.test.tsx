@@ -9,7 +9,7 @@ import {
 } from "../src/web/components/inbox.thread.tsx";
 import { fileLine } from "../src/web/components/peers.chat.file.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
-import { decide, findManager, NO_LINE, oneAtATime, outcomeText, revealHidden, type DecideDeps } from "../src/web/lib/inbox.thread.view.ts";
+import { decide, findManager, oneAtATime, outcomeText, revealHidden, type Act } from "../src/web/lib/inbox.thread.view.ts";
 import type { MessageReview, ReviewItem } from "../src/web/lib/messages.client.ts";
 
 // test-only fixtures: invented people and devices
@@ -108,28 +108,23 @@ describe("request card", () => {
 });
 
 describe("deciding", () => {
-  const deps = (over: Partial<DecideDeps> = {}) => {
+  const refuse = (message: string): Act => async () => { throw new ApiWriteError("POST", "/api/peers/forward", 409, message, "conflict"); };
+  test("Yes and No are one call each: the server tells the friend about a No, so the page doesn't say it again", async () => {
     const calls: string[] = [];
-    const d: DecideDeps = { act: async (a, id, to) => { calls.push(`${a} ${id} ${to ?? ""}`.trim()); return { delivered: true }; }, tellNo: async () => { calls.push("tell"); }, ...over };
-    return { d, calls };
-  };
-  const refuse = (message: string) => async () => { throw new ApiWriteError("POST", "/api/peers/forward", 409, message, "conflict"); };
-  test("Yes passes the message on; No also tells the friend, but only for a request", async () => {
-    const a = deps();
-    expect(await decide(a.d, { action: "forward", id: "THEM:1", manager: "Baru" })).toBeNull();
-    expect(await decide(a.d, { action: "reject", id: "THEM:1", sayNo: true, manager: "Baru" })).toBeNull();
-    expect(await decide(a.d, { action: "reject", id: "THEM:2", manager: "Baru" })).toBeNull();
-    expect(a.calls).toEqual(["forward THEM:1", "reject THEM:1", "tell", "reject THEM:2"]);
-    expect(NO_LINE).toBe("The owner said no to this request.");
+    const act: Act = async (a, id, to) => { calls.push(`${a} ${id} ${to ?? ""}`.trim()); return { delivered: true }; };
+    expect(await decide(act, { action: "forward", id: "THEM:1", manager: "Baru" })).toBeNull();
+    expect(await decide(act, { action: "reject", id: "THEM:1", manager: "Baru" })).toBeNull();
+    expect(calls).toEqual(["forward THEM:1", "reject THEM:1"]);
+    const thread = await Bun.file(new URL("../src/web/components/inbox.thread.tsx", import.meta.url)).text();
+    expect(thread).not.toContain("said no");
   });
   test("decided, expired, not running and failures are said in plain words", async () => {
     const d = { action: "forward" as const, id: "THEM:1", manager: "Baru" };
-    expect(await decide(deps({ act: refuse("ABCD/1 was already forwarded") }).d, d)).toBe("This was already decided.");
-    expect(await decide(deps({ act: refuse("ABCD/1 was decided meanwhile") }).d, d)).toBe("This was already decided.");
-    expect(await decide(deps({ act: refuse("ABCD/1 was already expired") }).d, d)).toContain("already expired");
-    expect(await decide(deps({ act: async () => ({ delivered: false }) }).d, d)).toContain("Baru isn't running here");
-    expect(await decide(deps({ act: refuse("the relay is away") }).d, d)).toContain("say yes");
-    expect(await decide(deps({ tellNo: refuse("offline") }).d, { ...d, action: "reject", sayNo: true })).toContain("tell them you said no");
+    expect(await decide(refuse("ABCD/1 was already forwarded"), d)).toBe("This was already decided.");
+    expect(await decide(refuse("ABCD/1 was decided meanwhile"), d)).toBe("This was already decided.");
+    expect(await decide(refuse("ABCD/1 was already expired"), d)).toContain("already expired");
+    expect(await decide(async () => ({ delivered: false }), d)).toContain("Baru isn't running here");
+    expect(await decide(refuse("the relay is away"), d)).toContain("say yes");
   });
   test("a second click while the first runs does nothing", async () => {
     const once = oneAtATime();
@@ -153,6 +148,7 @@ describe("conversation", () => {
     expect(out).toContain("Message only");
     expect(out).toContain("Nothing runs on your computer unless you say Yes.");
     for (const text of ['aria-label="Back to the list"', "Mute Rusa", "New topic", "Turn automatic replies off", "Block"]) expect(out).toContain(text);
+    expect(out).toMatch(/<button[^>]*class="[^"]*md:hidden[^"]*"[^>]*aria-label="Back to the list"/); // the list is beside it on a wide screen
   });
   test("automatic reply tag, delivery ticks with labels, and the request under its message", () => {
     const out = body([
@@ -172,6 +168,13 @@ describe("conversation", () => {
     expect(failed).toContain("Baru couldn&#x27;t reply. Write back yourself, or give it to Baru.");
     expect(failed).toContain("Give to Baru");
     expect(body([msg({ desk: "failed" }), msg({ id: "2", mine: true })])).not.toContain("couldn&#x27;t reply");
+    expect(body([msg({ desk: "failed", review: review({ state: "forwarded" }) })])).not.toContain("couldn&#x27;t reply");
+  });
+  test("with automatic replies off, an open message says so and can be given to the manager in one tap", () => {
+    const out = body([msg({ desk: "off", review: review({ state: "direct" }) })]);
+    expect(out).toContain("Automatic replies are off here. Write back yourself, or give it to Baru.");
+    expect(out).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Give to Baru<\/button><\/div><\/div>$/);
+    expect(body([msg({ desk: "off", review: review({ state: "rejected" }) })])).not.toContain("Automatic replies are off");
   });
   test("working after Yes comes from the manager's status, the desk's reply notwithstanding", () => {
     const messages = [msg({ review: review({ state: "forwarded" }) }), msg({ id: "2", mine: true, auto: true })];
