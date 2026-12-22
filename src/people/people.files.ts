@@ -25,7 +25,7 @@ export type FreeBytes = (dir: string) => number | null;
  */
 export interface FileRow {
   id: string; device: string | null; mine: number; wire: string; name: string; size: number; sha256: string; key: string | null; chunks: number;
-  have: Uint8Array; sent: Uint8Array; thumb: string | null; picture: string | null; state: FileState | "uploading"; at: number; report: number;
+  have: Uint8Array; sent: Uint8Array; thumb: string | null; picture: string | null; state: FileState | "uploading"; at: number; report: number; resends: number;
 }
 
 export const refuse = (code: PeopleErrorCode, message: string, reason: ErrorReason = "invalid"): CliError => new CliError(message, 1, reason, code);
@@ -185,8 +185,24 @@ function change(db: Database, id: string, fn: (r: FileRow) => void): FileRow | n
 
 /** The relay took this chunk. */
 export const chunkSent = (db: Database, id: string, index: number): void => void change(db, id, (r) => { if (index >= 0 && index < r.chunks) set(r.sent, index); });
-/** Nothing was confirmed for long: every unconfirmed chunk is sent again. */
-export const resendUnconfirmed = (db: Database, id: string): void => void change(db, id, (r) => { r.sent = Uint8Array.from(r.have); });
+/** Unconfirmed chunks go out again this often without any progress; then the file has failed. */
+export const RESENDS_MAX = 5;
+/**
+ * Nothing was confirmed for long: every unconfirmed chunk is sent again. False after RESENDS_MAX times: then its message is `failed`
+ * ("Not sent. Try again"), which stops the chunks. A report of the other side, or trying again, starts it anew.
+ */
+export function resendUnconfirmed(db: Database, id: string): boolean {
+  return db.transaction(() => {
+    const r = fileRow(db, id);
+    if (r === null) return false;
+    if (r.resends < RESENDS_MAX) return restartChunks(db, id, r.resends + 1), true;
+    const m = db.query("UPDATE messages SET state = 'failed' WHERE device = ? AND mine = 1 AND file = ? AND gone = 0 RETURNING id").get(r.device, id) as { id: string } | null;
+    if (m) db.query("DELETE FROM out WHERE device = ? AND id = ? AND kind = 'msg'").run(r.device, m.id);
+    return false;
+  }).immediate();
+}
+/** Forgets which chunks are on their way; the confirmed ones stay. */
+export const restartChunks = (db: Database, id: string, resends = 0): void => void db.query("UPDATE files SET sent = have, resends = ? WHERE id = ? AND state = 'moving'").run(resends, id);
 
 /**
  * Applies the receiver's report; one that is not newer than the last changes nothing. A chunk they had and lost is sent again. The relay
@@ -199,6 +215,9 @@ export function noteHave(db: Database, device: string, wire: string, at: number,
   return change(db, row.id, (r) => {
     if (r.state !== "moving" || at <= r.report) return;
     r.report = at;
+    const before = movedOf(r);
+    // they know the file and want it: a message that had failed because of it goes on
+    const revived = db.query("UPDATE messages SET state = 'delivered' WHERE device = ? AND mine = 1 AND file = ? AND state = 'failed' AND gone = 0").run(device, r.id).changes > 0;
     for (const i of indexes(r)) {
       const have = !missing.some(([a, b]) => i >= a && i <= b);
       if (!have && has(r.have, i)) set(r.sent, i, false);
@@ -206,6 +225,7 @@ export function noteHave(db: Database, device: string, wire: string, at: number,
     }
     const top = indexes(r).findLast((i) => has(r.have, i)) ?? -1;
     for (let i = 0; i < top; i++) if (!has(r.have, i)) set(r.sent, i, false);
+    if (revived || movedOf(r) > before) db.query("UPDATE files SET resends = 0 WHERE id = ?").run(r.id);
     if (missing.length === 0) Object.assign(r, { state: "done", key: null });
   });
 }

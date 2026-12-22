@@ -5,7 +5,7 @@ import { newFileId } from "../src/people/people.crypto.ts";
 import { offerKeys, openPeopleDb } from "../src/people/people.db.ts";
 import { filesDir, movingFiles, nextChunk, noteHave, openFile, stageFile } from "../src/people/people.files.ts";
 import { applyDelete, deleteChat, deleteMessage, prunePeople } from "../src/people/people.prune.ts";
-import { noteSent, outAccepted, outDropped, outQueue, queueReceipts, resealUndelivered, sentSince } from "../src/people/people.out.ts";
+import { noteSent, outAccepted, outDropped, outQueue, queueReceipts, resealUndelivered, sentWithin } from "../src/people/people.out.ts";
 import {
   addOutgoing, applyReceipts, chatDevices, chatList, chatPage, markRead, noteName, patchChat, saveSettings, sentView, storeIncoming,
 } from "../src/people/people.store.ts";
@@ -201,9 +201,9 @@ describe("sending and receipts", () => {
   });
 
   test("the allowance counts one kind in one span", () => {
-    for (const at of [T - HOUR, T - 1, T]) noteSent(a.db, "chunk", at);
-    noteSent(a.db, "other", T);
-    expect([sentSince(a.db, "chunk", T - HOUR), sentSince(a.db, "chunk", T - DAY), sentSince(a.db, "other", T - DAY)]).toEqual([2, 3, 1]);
+    for (const at of [T - HOUR, T - 1, T]) noteSent(a.db, ["chunk"], at);
+    noteSent(a.db, ["other"], T);
+    expect([sentWithin(a.db, "chunk", HOUR, T), sentWithin(a.db, "chunk", DAY, T), sentWithin(a.db, "other", DAY, T)]).toEqual([2, 3, 1]);
   });
 });
 

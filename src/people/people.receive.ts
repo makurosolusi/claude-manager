@@ -15,10 +15,17 @@ import { FRAME } from "./people.types.ts";
 /** The receiver tells the sender what is missing after this many new chunks, or when no more came for REPORT_IDLE_MS. */
 const REPORT_EVERY = 20;
 export const REPORT_IDLE_MS = 10_000;
+/** Longer than a lost message is sealed again (three times, an hour apart), shorter than the sender goes on offering (five hours, less when the first chunks waited for us). */
+export const UNKNOWN_MS = 3.5 * 3_600_000;
+const CANCEL_AGAIN_MS = 3_600_000 - 60_000;
+const DEAD_MAX = 200;
 
 /** Chunks taken since the last report, per file here. Lost in a restart: `resumeReceiving` then reports every file. */
 export type Unreported = Map<string, { device: string; wire: string; count: number; at: number }>;
-export interface ReceiveCtx { db: Database; me: Identity; dir: string; unreported: Unreported; now: number; free?: FreeBytes }
+/** `unknown`: when a chunk of a file without a message first came. `dead`: when its sender was last told to stop. Both by device and wire id. */
+export interface ReceiveMemory { unreported: Unreported; unknown: Map<string, number>; dead: Map<string, number> }
+export const newReceiveMemory = (): ReceiveMemory => ({ unreported: new Map(), unknown: new Map(), dead: new Map() });
+export interface ReceiveCtx extends ReceiveMemory { db: Database; me: Identity; dir: string; now: number; free?: FreeBytes }
 /** message: a new one is there. changed: the page shows something else. quiet: nothing to show (a chunk, a repeat). */
 export type Taken = "message" | "changed" | "quiet";
 
@@ -32,7 +39,7 @@ function report(r: ReceiveCtx, device: string, f: FileRow): void {
 /** Queues the reports that are due. True while some file still waits for its next one. */
 export function queueReports(r: ReceiveCtx): boolean {
   for (const [id, u] of r.unreported) {
-    if (u.count < REPORT_EVERY && r.now - u.at < REPORT_IDLE_MS) continue;
+    if (u.count < REPORT_EVERY && r.now >= u.at && r.now - u.at < REPORT_IDLE_MS) continue;
     const f = fileOnWire(r.db, u.device, false, u.wire);
     if (f) report(r, u.device, f);
     else r.unreported.delete(id);
@@ -40,25 +47,55 @@ export function queueReports(r: ReceiveCtx): boolean {
   return r.unreported.size > 0;
 }
 
-/** After a start, and when a file waited for disk space: checks what is on the disk and tells the sender. True when a file changed. */
-export function resumeReceiving(r: ReceiveCtx, device: string): boolean {
+/**
+ * After a start (`started`), and while a file waits for disk space: checks what is on the disk. The sender hears of a file that changed
+ * by this, and once after a start of every one, as chunks taken before it may not have been reported. True when a file changed.
+ */
+export function resumeReceiving(r: ReceiveCtx, device: string, started: boolean): boolean {
   const before = r.db.query("SELECT wire FROM files WHERE device = ? AND mine = 0 AND state IN ('moving', 'nospace')").all(device) as { wire: string }[];
-  if (!before.length) return false;
-  resumeFiles(r.db, device, r.dir, r.free);
-  for (const { wire } of before) report(r, device, fileOnWire(r.db, device, false, wire)!);
-  return true;
+  const look = (wire: string) => fileOnWire(r.db, device, false, wire)!;
+  const mark = (f: FileRow) => `${f.state} ${Buffer.from(f.have).toString("hex")}`;
+  const was = before.map(({ wire }) => mark(look(wire)));
+  if (before.length) resumeFiles(r.db, device, r.dir, r.free);
+  let changed = false;
+  before.forEach(({ wire }, i) => {
+    const f = look(wire), differs = mark(f) !== was[i];
+    changed ||= differs;
+    if (differs || started) report(r, device, f);
+  });
+  return changed;
+}
+
+/** Tells the sender of a dead file to stop, at most once an hour per file: its last `cancel` got lost. */
+function answerDead(r: ReceiveCtx, device: string, wire: string): void {
+  const key = `${device} ${wire}`, last = r.dead.get(key);
+  if (last !== undefined && last <= r.now && r.now - last < CANCEL_AGAIN_MS) return;
+  if (last === undefined && r.dead.size >= DEAD_MAX) return;
+  r.dead.set(key, r.now);
+  queueControl(r.db, device, { t: "cancel", id: wire });
+}
+
+/**
+ * A chunk of a file nobody here knows. Its message may still be on its way: a lost one is sealed again for hours (people.out.ts), and the
+ * sender offers the chunks again. After UNKNOWN_MS it won't come any more (deleted here, or never understood).
+ */
+function takeUnknown(r: ReceiveCtx, device: string, wire: string): void {
+  const key = `${device} ${wire}`, first = r.unknown.get(key);
+  if (first !== undefined && r.now - first >= UNKNOWN_MS) return answerDead(r, device, wire);
+  if (first === undefined && r.unknown.size < DEAD_MAX) r.unknown.set(key, r.now); // the header is not proven: made-up ids must not fill the memory
 }
 export const waitsForSpace = (db: Database, device: string): boolean => db.query("SELECT 1 FROM files WHERE device = ? AND mine = 0 AND state = 'nospace'").get(device) !== null;
 
 async function takeChunk(r: ReceiveCtx, c: Contact, env: Envelope, file: string): Promise<Taken> {
   const f = fileOnWire(r.db, c.deviceId, false, file);
-  if (!f) return "quiet"; // its message did not arrive yet (the sender offers the chunk again), or was deleted (it was told)
+  if (!f) return takeUnknown(r, c.deviceId, file), "quiet";
   const count = (row: FileRow) => {
     r.unreported.set(row.id, { device: c.deviceId, wire: row.wire, count: (r.unreported.get(row.id)?.count ?? 0) + 1, at: r.now });
     return "quiet" as const;
   };
   if (f.state === "done") return count(f); // our "complete" got lost
-  if (f.state !== "moving" || f.key === null) return "quiet";
+  if (f.state === "nospace") return "quiet"; // told when there is room
+  if (f.state !== "moving" || f.key === null) return answerDead(r, c.deviceId, file), "quiet";
   const chunk = await openChunk(r.me, c, env, f.key);
   const now = receiveChunk(r.db, c.deviceId, file, chunk.index, chunk.bytes, r.dir, r.free);
   if (!now || now.state === "moving") return now ? count(now) : "quiet";

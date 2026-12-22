@@ -32,7 +32,16 @@ export function contentToSeal(db: Database, device: string, id: string): Content
   return { t: "msg", at: m.at, n: m.n, text: m.text, ...(m.re ? { re: m.re } : {}), ...(file ? { file } : {}) };
 }
 
-export const outSealed = (db: Database, seq: number, env: Envelope): void => void db.query("UPDATE out SET envelope = ?, seals = seals + 1 WHERE seq = ?").run(JSON.stringify(env), seq);
+/**
+ * Keeps the sealed envelope. `weak`: sealed without a one-time key, so the signed prekey alone opens it until that is deleted; the message
+ * remembers it for good, since that copy may be out there. Secrets (stage 2) must not go that way.
+ */
+export function outSealed(db: Database, seq: number, env: Envelope, weak: boolean): void {
+  db.transaction(() => {
+    db.query("UPDATE out SET envelope = ?, seals = seals + 1 WHERE seq = ?").run(JSON.stringify(env), seq);
+    if (weak) db.query("UPDATE messages SET weak = 1 WHERE mine = 1 AND (device, id) = (SELECT device, id FROM out WHERE seq = ?)").run(seq);
+  }).immediate();
+}
 export const outRetryAt = (db: Database, seq: number, at: number): void => void db.query("UPDATE out SET tries = tries + 1, next_at = ? WHERE seq = ?").run(at, seq);
 
 /** The relay took it. A message stays in the queue table until it is delivered, in case it has to be sealed again. */
@@ -54,7 +63,8 @@ export function outDropped(db: Database, seq: number): void {
 
 /** Call while the contact is online: messages the relay took an hour ago without a receipt are sealed again with other keys, at most 3 times. Returns how many. */
 export const resealUndelivered = (db: Database, device: string, now: number): number =>
-  db.query("UPDATE out SET sent_at = NULL, envelope = NULL WHERE device = ? AND kind = 'msg' AND sent_at <= ? AND seals < ?").run(device, now - RESEAL_AFTER_MS, SEALS_MAX).changes;
+  db.query("UPDATE out SET sent_at = NULL, envelope = NULL WHERE device = ? AND kind = 'msg' AND (sent_at <= ? OR sent_at > ?) AND seals < ?")
+    .run(device, now - RESEAL_AFTER_MS, now + RESEAL_AFTER_MS, SEALS_MAX).changes; // one from far ahead was noted by a wrong clock
 
 /** Queues one control frame with every receipt that is owed; false when there is none. */
 export function queueReceipts(db: Database, device: string): boolean {
@@ -68,6 +78,13 @@ export function queueReceipts(db: Database, device: string): boolean {
   }).immediate();
 }
 
-/** Envelopes sent to the relay, for the hourly and daily allowance. */
-export const noteSent = (db: Database, kind: "chunk" | "other", now: number): void => void db.query("INSERT INTO sent (at, kind) VALUES (?, ?)").run(now, kind);
-export const sentSince = (db: Database, kind: "chunk" | "other", since: number): number => count(db, "SELECT COUNT(*) AS n FROM sent WHERE kind = ? AND at > ?", kind, since);
+export type SentKind = "chunk" | "other";
+/** Notes envelopes given to the relay, for the hourly and daily allowance. Returns what `unnoteSent` takes back. */
+export const noteSent = (db: Database, kinds: readonly SentKind[], now: number): number[] =>
+  db.transaction(() => kinds.map((k) => Number(db.query("INSERT INTO sent (at, kind) VALUES (?, ?)").run(now, k).lastInsertRowid))).immediate();
+/** They never reached the relay. */
+export const unnoteSent = (db: Database, rows: readonly number[]): void =>
+  db.transaction(() => rows.forEach((r) => db.query("DELETE FROM sent WHERE rowid = ?").run(r))).immediate();
+/** How many went out in the last `span` ms. A time ahead of now came from a wrong clock and does not count. */
+export const sentWithin = (db: Database, kind: SentKind, span: number, now: number): number =>
+  count(db, "SELECT COUNT(*) AS n FROM sent WHERE kind = ? AND at > ? AND at <= ?", kind, now - span, now);

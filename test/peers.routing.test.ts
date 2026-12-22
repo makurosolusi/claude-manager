@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { recordMessage } from "../src/peers/peers.db.ts";
-import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.types.ts";
+import { REMOTE_TURNS_PER_HOUR, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
 import { saveContact } from "../src/peers/peers.contacts.ts";
 import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
-import { forward, getReview, redirect, REVIEW_RATE_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { DIRECT_TURNS_PER_HOUR, forward, getReview, redirect, REVIEW_RATE_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { deliverReviewed, getThread, newId, onReviewArrival, routeMessage, type ReviewArrival } from "../src/peers/peers.thread.ts";
 import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -112,16 +112,43 @@ describe("friend's message", () => {
     expect(await s.tick()).toEqual([]);
   });
 
-  test("limited: over the hourly rate is turned away, and the rate is the contact's own when set", async () => {
+  /**
+   * The states of `n` messages from `device` in one thread (a new thread per message would hit the new-thread limit first). "direct, off"
+   * is kept for the owner like "waiting": no manager gets it and no reply is written.
+   */
+  const statesOf = (s: Awaited<ReturnType<typeof setup>>, device: string, n: number): string[] => {
+    const thread = newId();
+    return Array.from({ length: n }, () => {
+      const r = getReview(s.dev.db, device, s.send(device, { thread }).id)!;
+      return r.state === "direct" && r.desk ? `direct, ${r.desk}` : r.state;
+    });
+  };
+  const times = (n: number, state: string): string[] => Array<string>(n).fill(state);
+
+  test("the hourly limits: past the direct turns a message is kept for the owner, past the review rate it is turned away", async () => {
     const s = await setup();
-    const thread = newId(); // one thread: a new thread per message would hit the new-thread limit first
-    for (let i = 0; i < REVIEW_RATE_PER_HOUR; i++) expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("direct");
-    expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("limited");
-    const slow = "8ABCDEFGH0000000";
-    saveContact(s.dev.db, { deviceId: slow, name: "slow", signPub: "s", boxPub: "b", trust: "contact", perms: { ratePerHour: 1 } });
-    const t2 = newId();
-    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("direct");
-    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("limited");
+    expect(statesOf(s, FRIEND, REVIEW_RATE_PER_HOUR + 2)).toEqual([
+      ...times(DIRECT_TURNS_PER_HOUR, "direct"), ...times(REMOTE_TURNS_PER_HOUR - DIRECT_TURNS_PER_HOUR, "waiting"),
+      ...times(REVIEW_RATE_PER_HOUR - REMOTE_TURNS_PER_HOUR, "direct, off"), ...times(2, "limited")]);
+    expect(await s.tick()).toEqual([]);
+  });
+
+  test("with message turns off the direct limit does not count", async () => {
+    const s = await setup();
+    saveMessageSettings(s.dev.db, { direct: false });
+    expect(statesOf(s, FRIEND, REVIEW_RATE_PER_HOUR + 1)).toEqual([...times(REMOTE_TURNS_PER_HOUR, "direct"), ...times(REVIEW_RATE_PER_HOUR - REMOTE_TURNS_PER_HOUR, "direct, off"), "limited"]);
+    expect(await s.tick()).toEqual([]);
+  });
+
+  test("a contact's own rate replaces the review rate, not the direct turns, and counts for that contact alone", async () => {
+    const s = await setup();
+    const [slow, mid] = ["8ABCDEFGH0000000", "8ABCDEFGH0000001"];
+    const rate = (deviceId: string, ratePerHour: number) => saveContact(s.dev.db, { deviceId, name: "own rate", signPub: "s", boxPub: "b", trust: "contact", perms: { ratePerHour } });
+    rate(slow, 1);
+    rate(mid, DIRECT_TURNS_PER_HOUR + 2);
+    expect(statesOf(s, slow, 2)).toEqual(["direct", "limited"]);
+    expect(statesOf(s, mid, DIRECT_TURNS_PER_HOUR + 3)).toEqual([...times(DIRECT_TURNS_PER_HOUR, "direct"), "waiting", "waiting", "limited"]);
+    expect(statesOf(s, FRIEND, 1)).toEqual(["direct"]);
     expect(await s.tick()).toEqual([]);
   });
 
