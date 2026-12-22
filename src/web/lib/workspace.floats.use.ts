@@ -7,6 +7,7 @@ import { JOBS_PATH } from "./jobs.client.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { listNotes } from "./notes.client.ts";
 import { useNow } from "./now.ts";
+import { usePeopleChat } from "./people.use.ts";
 import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
 import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
 
@@ -41,7 +42,7 @@ export function useOpenFloat(): FloatName | null {
   return open;
 }
 
-/** Open state of a Reminders or Jobs panel: the trigger, Alt+Shift+`letter` and the phone menu toggle it; closing gives focus back to the trigger. */
+/** Open state of a Chat, Reminders or Jobs panel: the trigger, Alt+Shift+`letter` and the phone menu toggle it; closing gives focus back to the trigger. */
 export function useFloatOpen(name: FloatName, letter: string, triggerId: string) {
   const [open, setOpen] = useState(false);
   const toggle = useCallback(() => setOpen((o) => !o), []);
@@ -52,7 +53,7 @@ export function useFloatOpen(name: FloatName, letter: string, triggerId: string)
     return () => document.removeEventListener("keydown", key);
   }, [letter, toggle]);
   useFloatPeers(name, open, setOpen);
-  return { open, toggle, close };
+  return { open, setOpen, toggle, close };
 }
 
 /** "Last looked at" for a panel: moves to now when the panel opens and again when it closes; a page load with the panel closed leaves it alone. */
@@ -85,6 +86,8 @@ export function useJobsWithRuns(tick: number) {
 export type JobsData = ReturnType<typeof useJobsWithRuns>;
 
 export interface FloatBadges {
+  /** Unread messages of people. */
+  chat: number;
   /** Notes changed since the owner last opened Notes. */
   notes: number;
   /** Open reminders whose time has come. */
@@ -118,9 +121,10 @@ export function useFloatBadges(version: number): { badges: FloatBadges; jobs: Jo
   const notes = useNotesRead(tick);
   const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick).data;
   const jobs = useJobsWithRuns(tick);
+  const chat = usePeopleChat().unread;
   const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen);
   return {
-    badges: { notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due: reminders?.due ?? 0, open: reminders?.counts.open ?? 0, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
+    badges: { chat, notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due: reminders?.due ?? 0, open: reminders?.counts.open ?? 0, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
     jobs, tick,
   };
 }

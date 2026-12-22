@@ -77,7 +77,7 @@ describe("needs you, sorting, filters, search, counts", () => {
   });
 
   test("filters", () => {
-    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Needs you", "Friends", "Managers", "Telegram", "Feedback"]);
+    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Needs you", "Chat", "Friends", "Managers", "Telegram", "Feedback"]);
     expect(ids(filterRows(list, "all"))).toEqual(ids(list));
     expect(ids(filterRows(list, "needs"))).toEqual(["t:asks", "t:failed", "t:paused"]);
     expect(ids(filterRows(list, "friends"))).toEqual(["t:new", "t:asks", "t:failed"]);

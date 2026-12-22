@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { animalOf } from "@/components/manager.avatar.tsx";
-import { conversationHref } from "./inbox.conversations.ts";
+import { conversationHref, personHref } from "./inbox.conversations.ts";
 import { addKeys, frameKey, readKeys, type PeerMessage } from "./peer.notice.ts";
 import { isSecureContext, secureHint } from "./secure.context.ts";
 
@@ -123,8 +123,17 @@ const browserDeps: SystemDeps = {
  * Shows the message as a system notification, once per message in this browser and only while no tab is in front. One tag per
  * conversation, so a second message replaces the first. Silent: the dashboard or the host already makes the sound.
  */
-export async function notifySystem(m: PeerMessage, text: () => Promise<SystemText>, d: SystemDeps = browserDeps): Promise<boolean> {
-  const key = frameKey(m);
+export const notifySystem = (m: PeerMessage, text: () => Promise<SystemText>, d: SystemDeps = browserDeps): Promise<boolean> =>
+  notifyOnce({ key: frameKey(m), about: `message ${m.id}`, tag: `cm-message-${m.threadId}`, href: conversationHref(`t:${m.threadId}`) }, text, d);
+
+/** All the notification of a private chat says: it can stand on a locked screen or in a shared one, so no name and no text. */
+export const CHAT_NOTICE = "New chat message";
+/** The same for a chat between people; `at` is the newest message's time. */
+export const notifyChat = (device: string, at: number, d: SystemDeps = browserDeps): Promise<boolean> =>
+  notifyOnce({ key: `p:${device}:${at}`, about: "a chat", tag: "cm-people-chat", href: personHref(device) }, async () => ({ title: CHAT_NOTICE, body: "", animal: null }), d);
+
+interface Once { key: string; /** For the log; never content. */ about: string; tag: string; href: string }
+async function notifyOnce({ key, about, tag, href }: Once, text: () => Promise<SystemText>, d: SystemDeps): Promise<boolean> {
   if (d.front()) {
     addKeys(FRONT_KEY, [key], d.storage);
     return false;
@@ -135,10 +144,10 @@ export async function notifySystem(m: PeerMessage, text: () => Promise<SystemTex
   if (d.front() || readKeys(FRONT_KEY, d.storage).includes(key) || readKeys(NOTIFIED_KEY, d.storage).includes(key)) return false;
   addKeys(NOTIFIED_KEY, [key], d.storage);
   try {
-    d.show(title, { body, icon: d.icon(animal), tag: `cm-message-${m.threadId}`, silent: true }, () => d.go(conversationHref(`t:${m.threadId}`)));
+    d.show(title, { body, icon: d.icon(animal), tag, silent: true }, () => d.go(href));
     return true;
   } catch (err) {
-    console.warn(`messages: the system notification for message ${m.id} did not show: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`messages: the system notification for ${about} did not show: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }

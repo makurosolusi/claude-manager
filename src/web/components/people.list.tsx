@@ -56,7 +56,7 @@ function Row({ chat, current, now, onOpen }: { chat: ChatSummary; current: boole
   const { last, unread } = chat;
   return (
     <li>
-      <button type="button" onClick={onOpen} aria-current={current ? "true" : undefined} data-people-row={chat.device}
+      <button type="button" onClick={onOpen} aria-current={current ? "true" : undefined} data-people-row={chat.device} data-inbox-row=""
         className="focus-ring-inset flex min-h-16 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/60 aria-[current=true]:bg-accent">
         <PeopleFace chat={chat} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">

@@ -153,7 +153,7 @@ test("sending: shown at once with a clock, in order, then the server's message; 
   expect(waiting[0]!.quote).toMatchObject({ id: "m1", mine: false, text: "text 1" });
   await settle();
   expect(texts(store)).toEqual(["text 1", "one", "two"]);
-  expect(srv.bodies[0]).toEqual({ text: "one", re: { id: "m1", mine: false } });
+  expect(srv.bodies[0]).toEqual({ text: "one", re: { id: "m1", mine: false }, key: expect.any(String) } as never);
   expect(store.snapshot().threads.get("d1")!.messages.every((m) => !m.local)).toBe(true);
 
   srv.sendFails = true;
@@ -165,6 +165,11 @@ test("sending: shown at once with a clock, in order, then the server's message; 
   await store.retry("d1", failed);
   await settle();
   expect(texts(store)).toEqual(["text 1", "one", "two", "three"]);
+  // The same key again, so the server knows a message it already took; every message has its own.
+  const keys = srv.bodies.map((b) => (b as { key?: string }).key!);
+  expect(keys[3]).toBe(keys[2]!);
+  expect(new Set(keys).size).toBe(3);
+  expect(keys.every((k) => /^[0-9a-f]{32}$/.test(k))).toBe(true);
   await store.retry("d1", msg(9, { mine: true, state: "failed" }));
   expect(srv.bodies.at(-1)).toEqual({ retry: "m9" });
 });
@@ -179,7 +184,7 @@ test("several files go one after another, each with its caption; a retry does no
   expect(store.snapshot().threads.get("d1")!.messages.map((m) => m.file?.name)).toEqual(["a.jpg", "b.pdf"]);
   await settle();
   expect(srv.uploads).toEqual(["a.jpg", "b.pdf"]);
-  expect(srv.bodies).toEqual([{ text: "look", file: "f-a.jpg", thumb: "AAA" }, { text: "", file: "f-b.pdf" }]);
+  expect(srv.bodies).toMatchObject([{ text: "look", file: "f-a.jpg", thumb: "AAA" }, { text: "", file: "f-b.pdf" }]);
   srv.sendFails = true;
   store.send("d1", [{ text: "", file: file("c.zip") }]);
   await settle();

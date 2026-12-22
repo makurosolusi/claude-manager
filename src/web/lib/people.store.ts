@@ -1,5 +1,5 @@
 import {
-  PAGE_DEFAULT, PAGE_MAX, type ChatPatch, type ChatSummary, type FileView, type MessageView, type PeopleSettings, type SendBody,
+  PAGE_DEFAULT, PAGE_MAX, type ChatPatch, type ChatSummary, type FileView, type MessageView, type PeopleSettings,
 } from "../../people/people.types.ts";
 import { troubleOf, type PeopleApi, type Trouble } from "./people.client.ts";
 import type { ShownMessage } from "./people.text.ts";
@@ -39,7 +39,9 @@ export interface PeopleState {
 
 export interface OutFile { file: File; thumb: string | null; picture: boolean; /** Preview on this page; freed once sent. */ url: string | null }
 export interface Outgoing { text: string; re?: Pick<MessageView, "id" | "mine" | "text" | "file"> | null; file?: OutFile }
-interface Pending { out: Outgoing; view: ShownMessage; uploaded: string | null }
+interface Pending { out: Outgoing; view: ShownMessage; uploaded: string | null; /** Goes with every try, so the server knows a message it already took. */ key: string }
+/** 32 hex digits; `crypto.randomUUID` is missing on a phone that opens the page over plain http. */
+export const sendKey = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const EMPTY: ThreadState = { chat: null, messages: [], firstUnread: null, loaded: false, more: false, older: false, trouble: null };
 
@@ -91,6 +93,8 @@ export class PeopleStore {
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn();
   }
+  /** Its conversation is on this page. */
+  isOpen = (device: string): boolean => this.open.has(device);
   private thread(device: string): ThreadState { return this.state.threads.get(device) ?? EMPTY; }
   private setThread(device: string, patch: Partial<ThreadState>): void {
     this.set({ threads: new Map(this.state.threads).set(device, { ...this.thread(device), ...patch }) });
@@ -237,7 +241,7 @@ export class PeopleStore {
         file: f ? { id: "", name: f.file.name, size: f.file.size, state: "staged", moved: 0, picture: f.picture, program: false, thumb: f.thumb, pause: null } : null,
         local: { key, progress: f ? 0 : null, error: null, url: f?.url ?? null },
       };
-      const item: Pending = { out, view, uploaded: null };
+      const item: Pending = { out, view, uploaded: null, key: sendKey() };
       this.setPending(device, [...(this.pending.get(device) ?? []), item]);
       this.enqueue(device, item);
     }
@@ -260,7 +264,7 @@ export class PeopleStore {
     const { text, re, file } = item.out;
     try {
       if (file) item.uploaded ??= (await this.api.upload(file.file, file.file.name, (progress) => this.patchPending(device, key, { progress }))).file.id;
-      const body: SendBody = { text, ...(re ? { re: { id: re.id, mine: re.mine } } : {}), ...(item.uploaded ? { file: item.uploaded } : {}), ...(file?.thumb ? { thumb: file.thumb } : {}) };
+      const body = { text, key: item.key, ...(re ? { re: { id: re.id, mine: re.mine } } : {}), ...(item.uploaded ? { file: item.uploaded } : {}), ...(file?.thumb ? { thumb: file.thumb } : {}) };
       const { message } = await this.write(() => this.api.send(device, body));
       this.drop(device, key, message);
       void this.changed();
@@ -277,6 +281,12 @@ export class PeopleStore {
     if (url) URL.revokeObjectURL(url);
   }
 
+  /** A short answer from a notice: waits for the dashboard and throws when it did not go, so the notice can say so. Answering also reads the chat. */
+  async reply(device: string, text: string, key: string): Promise<void> {
+    const body = { text, key };
+    const { message } = await this.write(() => this.api.send(device, body));
+    void this.read(device, message.seq);
+  }
   /** "Not sent. Try again": one that never reached the dashboard, or one the dashboard could not send. */
   async retry(device: string, m: ShownMessage): Promise<void> {
     const item = m.local && this.pending.get(device)?.find((p) => p.view.local!.key === m.local!.key);

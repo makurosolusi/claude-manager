@@ -5,10 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
 import { PanelsMenu, panelsLabel, panelsMark, panelsTotal } from "../src/web/components/workspace.floats.tsx";
-import { badgeText, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords } from "../src/web/lib/workspace.floats.ts";
+import { badgeText, chatMark, chatWords, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords } from "../src/web/lib/workspace.floats.ts";
 import type { FloatBadges } from "../src/web/lib/workspace.floats.use.ts";
 
-const badges = (over: Partial<FloatBadges> = {}): FloatBadges => ({ notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false }, ...over });
+const badges = (over: Partial<FloatBadges> = {}): FloatBadges => ({ chat: 0, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false }, ...over });
 const frame = () => renderToStaticMarkup(createElement(WorkspaceFrame, {
   rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, minimize: () => {},
   panel: { node: null, open: true, toggle: () => {} }, children: createElement("main", null, "chat"),
@@ -20,10 +20,11 @@ describe("header order and grouping", () => {
     const groups = [...html.matchAll(/data-header-group="(\w+)"/g)].map((m) => m[1]);
     expect(groups).toEqual(["status", "tools", "sleep", "layout"]);
   });
-  test("tools hold Notes, Reminders, Jobs in that order; layout holds collapse, side panel, more", () => {
+  test("tools hold Chat, Notes, Reminders, Jobs in that order; layout holds collapse, side panel, more", () => {
     const html = frame();
     const at = (s: string) => html.indexOf(s);
-    expect(at('id="notes-float-toggle"')).toBeGreaterThan(at('data-header-group="tools"'));
+    expect(at('id="chat-float-toggle"')).toBeGreaterThan(at('data-header-group="tools"'));
+    expect(at('id="chat-float-toggle"')).toBeLessThan(at('id="notes-float-toggle"'));
     expect(at('id="notes-float-toggle"')).toBeLessThan(at('id="reminders-float-toggle"'));
     expect(at('id="reminders-float-toggle"')).toBeLessThan(at('id="jobs-float-toggle"'));
     expect(at('id="jobs-float-toggle"')).toBeLessThan(at('data-header-group="sleep"'));
@@ -42,7 +43,7 @@ describe("header order and grouping", () => {
   test("the open side panel's trigger is pressed; the keyboard shortcuts stay", () => {
     const html = frame();
     expect(html).toMatch(/aria-label="Hide files"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Hide files"/);
-    for (const k of ["N", "R", "J"]) expect(html).toContain(`aria-keyshortcuts="Alt+Shift+${k}"`);
+    for (const k of ["C", "N", "R", "J"]) expect(html).toContain(`aria-keyshortcuts="Alt+Shift+${k}"`);
   });
 });
 
@@ -93,6 +94,10 @@ describe("desktop triggers", () => {
 
 describe("words", () => {
   test("each trigger states its totals", () => {
+    expect(chatWords(3)).toBe("Chat: 3 unread");
+    expect(chatWords(0)).toBe("Chat: nothing new");
+    expect(chatMark(12)).toEqual({ text: "9+", tone: "neutral" });
+    expect(chatMark(0)).toBeNull();
     expect(remindersWords({ open: 3, due: 1 })).toBe("Reminders: 3 open, 1 due");
     expect(remindersWords({ open: 0, due: 0 })).toBe("Reminders: none open");
     expect(notesWords(2)).toBe("Notes: 2 new or changed");
@@ -104,9 +109,9 @@ describe("words", () => {
 
 describe("phone Panels menu", () => {
   test("its badge is the sum, amber when a reminder is due", () => {
-    const b = badges({ notes: 2, open: 3, due: 1, jobs: { running: 1, failed: false } });
-    expect(panelsTotal(b)).toBe(6);
-    expect(panelsMark(b)).toEqual({ text: "6", tone: "warning" });
+    const b = badges({ chat: 2, notes: 2, open: 3, due: 1, jobs: { running: 1, failed: false } });
+    expect(panelsTotal(b)).toBe(8);
+    expect(panelsMark(b)).toEqual({ text: "8", tone: "warning" });
     expect(panelsMark(badges())).toBeNull();
     expect(panelsMark(badges({ jobs: { running: 0, failed: true } }))).toEqual({ text: "!", tone: "danger" });
   });
@@ -116,5 +121,12 @@ describe("phone Panels menu", () => {
     expect(html).toContain(`aria-label="${panelsLabel(b)}"`);
     expect(html).toContain(">5<");
     expect(html).toContain("sm:hidden");
+    expect(renderToStaticMarkup(<PanelsMenu badges={badges({ chat: 3 })} />)).toMatch(/role="menuitem" aria-label="Chat: 3 unread"/);
+  });
+  test("other pages have no Panels menu, so the top bar keeps the Chat button at every width", async () => {
+    const { ChatFloat } = await import("../src/web/components/people.float.tsx");
+    const cls = (html: string) => html.match(/<button[^>]*id="chat-float-toggle"[^>]*>/)![0];
+    expect(cls(renderToStaticMarkup(<ChatFloat />))).toContain("max-sm:hidden");
+    expect(cls(renderToStaticMarkup(<ChatFloat always />))).not.toContain("max-sm:hidden");
   });
 });

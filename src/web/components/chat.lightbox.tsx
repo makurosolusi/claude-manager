@@ -100,10 +100,11 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const view = (
     <div {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={`Image viewer: ${image.label}`}>
       <div className="flex flex-wrap items-center gap-1 p-2">
-        <p className="min-w-0 flex-1 truncate px-2 text-sm" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && ` · ${index + 1} of ${images.length}`}</p>
+        {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row. */}
+        <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-full" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && ` · ${index + 1} of ${images.length}`}</p>
         {actions?.(image, index)}
         <button type="button" className={BTN} aria-label="Zoom out" onClick={() => zoomTo(zoom / ZOOM.step)} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
-        <span className="w-12 text-center text-xs tabular-nums" aria-label="Zoom level">{Math.round(zoom * 100)}%</span>
+        <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label="Zoom level">{Math.round(zoom * 100)}%</span>
         <button type="button" className={BTN} aria-label="Zoom in" onClick={() => zoomTo(zoom * ZOOM.step)} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
         <button type="button" className={BTN} aria-label="Fit to screen" onClick={() => zoomTo(1)}><RotateCcw aria-hidden className="size-4" /></button>
         <a className={BTN} href={url} download={image.label} aria-label="Download"><Download aria-hidden className="size-4" /></a>
