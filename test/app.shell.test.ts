@@ -89,6 +89,11 @@ describe("the served app", () => {
     for (let i = 0; i < 2; i++) expect(await load("/")).toMatchObject({ status: 200, html: expect.stringContaining(APP) });
   });
 
+  test("no other website can show the page in a frame, and nothing else is restricted", async () => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/`, { headers: HTML });
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+  });
+
   // Skipped only on a machine without any network, where there is no other address to come from.
   test.skipIf(!outside)("over the network: pair page first, the app once paired, the removed page after Remove", async () => {
     for (const path of ["/", "/managers", "/index.html"]) {
