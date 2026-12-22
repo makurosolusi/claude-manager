@@ -56,6 +56,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/settings/managers": { page: "settings-managers", what: "Settings, Managers: autopilot, limits, timeouts, crash resume, brain", command: "config list" },
   "/settings/protection": { page: "protection", what: "Settings, Protection: permission presets (Auto, Manual, Plan, ...), protection on or off, cells set by hand, sleep mode", command: "protect", params: ["view=advanced", "sleep=report"] },
   "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },
+  "/settings/models": { page: "settings-models", what: "Settings, Models: the model behind each tier (newest or pinned), check for new models", command: "tier" },
   "/settings/claude-code": { page: "claude", what: "Settings, Claude Code: connection, location, status line, settings.json, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
   "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
   "/feedback": { what: "Inbox, Feedback: reports sent from this computer, what still waits and the reader inbox", command: "feedback inbox" },

@@ -50,6 +50,7 @@ const AGENTS: Op[] = [
   { id: "tiers.list", method: "GET", path: "/api/tiers", summary: "Tiers with model, price and 30-day usage" },
   { id: "tiers.set", method: "PUT", path: "/api/tiers/:tier", summary: "Change the model behind a tier (think, work, basic)", etag: bodyEtag("/api/tiers"),
     before: () => "/api/tiers", fields: [text("model", { required: true, hint: "model-id" })] },
+  { id: "tiers.refresh", method: "POST", path: "/api/tiers/refresh", summary: "Fetch the live model lists now (at most once a minute)", body: () => ({}) },
 ];
 
 const MONEY: Op[] = [
