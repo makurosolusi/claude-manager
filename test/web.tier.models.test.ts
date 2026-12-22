@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeModelId as serverNormalize } from "../src/tiers/tiers.catalog.ts";
-import { fmtPrice, newerSuggestion, selectionChanged, normalizeModelId, groupByFamily, isAliasValue, modelVersion, newerInFamily, validateModelId } from "../src/web/lib/tier.models.ts";
+import { catalogLine, LATEST, refreshFailureText, resolveModel, fmtPrice, newerSuggestion, selectionChanged, normalizeModelId, groupByFamily, isAliasValue, modelVersion, newerInFamily, validateModelId } from "../src/web/lib/tier.models.ts";
 
 const ids = (...a: string[]) => a.map((id) => ({ id }));
 
@@ -35,7 +35,35 @@ describe("tier.models", () => {
   });
   test("fmtPrice", () => {
     expect(fmtPrice(4, 20)).toBe("$4 in · $20 out / MTok");
-    expect(fmtPrice(null, 20)).toBe("No price known");
+    expect(fmtPrice(null, 20)).toBe("Price not known yet");
+  });
+  test("latest is a valid tier value and resolves to the newest known id", () => {
+    expect(validateModelId(LATEST)).toBeNull();
+    expect(validateModelId(" latest ")).toBeNull();
+    expect(resolveModel(LATEST, "claude-opus-5-6", "claude-opus-5-5")).toBe("claude-opus-5-6");
+    expect(resolveModel(LATEST, null, "claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(resolveModel("claude-opus-5-4", "claude-opus-5-6", "claude-opus-5-5")).toBe("claude-opus-5-4");
+  });
+  test("groupByFamily lists the newest release first, then by version", () => {
+    const g = groupByFamily([
+      { id: "claude-opus-5-5", created_at: "2026-06-01T00:00:00Z" },
+      { id: "claude-opus-5-6", created_at: "2026-12-01T00:00:00Z" },
+      { id: "claude-opus-4-9", created_at: null },
+      { id: "claude-opus-5-7" },
+    ]);
+    expect(g[0]!.items.map((i) => i.id)).toEqual(["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-7", "claude-opus-4-9"]);
+  });
+  test("catalogLine says when and where the list came from, or what failed", () => {
+    const ago = () => "2h ago";
+    expect(catalogLine(undefined, 0, ago)).toBe("Model list not checked yet.");
+    expect(catalogLine({ state: "live", checked_at: "2026-12-22T00:00:00Z", sources: [{ name: "anthropic", ok: true }, { name: "openrouter", ok: false }] }, 0, ago))
+      .toBe("Checked 2h ago · Anthropic ✓ OpenRouter ✗");
+    expect(catalogLine({ state: "fallback", checked_at: null, sources: [{ name: "anthropic", ok: false }, { name: "openrouter", ok: false }] }, 0, ago))
+      .toBe("Showing the built-in list; couldn't reach Anthropic, OpenRouter.");
+  });
+  test("a 404 from Check now means the route is not there yet", () => {
+    expect(refreshFailureText(404, "not found")).toBe("Checking is not available yet.");
+    expect(refreshFailureText(500, "boom")).toBe("Couldn't check for new models. boom");
   });
   test("normalizeModelId agrees with the server on sample ids", () => {
     for (const id of ["claude-sonnet-5-5", "Claude-Opus-5-5[1m]", "claude-haiku-4-5-20251001", " claude-sonnet-4-5-20250929[1m] ", "fable", "gpt-4"]) {

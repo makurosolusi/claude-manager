@@ -9,15 +9,15 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { TIER_NEW_SESSIONS_NOTE } from "../../roles/model.ids.ts";
-import { normalizeModelId, selectionChanged, validateModelId } from "@/lib/tier.models.ts";
+import { LATEST, normalizeModelId, resolveModel, selectionChanged, validateModelId, type LiveFields, type LiveTier } from "@/lib/tier.models.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
 const FOCUS = "focus-ring";
 
 interface Props {
   open: boolean;
-  tier: TierSummary;
-  models: TierModelOption[];
+  tier: TierSummary & LiveTier;
+  models: (TierModelOption & LiveFields)[];
   items: AgentRow[];
   preselect?: string;
   /** Persist the model; the parent reports failures through `error` (a rejection only ends the busy state). */
@@ -39,20 +39,23 @@ export function TierEditor({ open, tier, models, items, preselect, onSave, onClo
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const current = normalizeModelId(tier.model);
-  const [sel, setSel] = useState((preselect ?? tier.model).trim());
+  const start = (preselect ?? (tier.follows_latest ? LATEST : tier.model)).trim();
+  const [sel, setSel] = useState(start);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) { setSel((preselect ?? tier.model).trim()); setBusy(false); d.showModal(); focusInitial(d); }
+    if (open && !d.open) { setSel(start); setBusy(false); d.showModal(); focusInitial(d); }
     else if (!open && d.open) d.close();
-  }, [open, preselect, tier.model]);
+  }, [open, start]);
 
   const valid = !validateModelId(sel);
-  const changed = selectionChanged(sel, tier.model);
-  const family = modelFamily(sel);
-  const priced = models.find((m) => m.id === normalizeModelId(sel));
+  // Picking the model a tier already follows pins it; picking "latest" on a pinned tier unpins it.
+  const changed = sel === LATEST ? !tier.follows_latest : selectionChanged(sel, tier.model) || (valid && !!tier.follows_latest);
+  const resolved = resolveModel(sel, tier.latest, tier.model);
+  const family = modelFamily(resolved);
+  const priced = models.find((m) => m.id === normalizeModelId(resolved));
   const noPrice = valid && (!priced || priced.input_usd == null || priced.output_usd == null);
   const save = async () => {
     setBusy(true);
@@ -75,7 +78,7 @@ export function TierEditor({ open, tier, models, items, preselect, onSave, onClo
         </div>
       )}
       <div className="mt-3">
-        <ModelPicker models={models} current={current} value={sel} estimate={tier.estimate_30d} onChange={setSel} />
+        <ModelPicker models={models} current={current} value={sel} estimate={tier.estimate_30d} onChange={setSel} family={tier.alias} latest={tier.latest} />
       </div>
       <p className="mt-1 text-xs text-muted-foreground">Same tokens re-priced; a different model may use more or fewer tokens.</p>
       <section aria-label="Affects" className="mt-3">

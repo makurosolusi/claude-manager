@@ -18,16 +18,13 @@ import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { AgentsBulkBar } from "@/components/agents.bulk.bar.tsx";
 import { AgentsCompare } from "@/components/agents.compare.tsx";
-import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
 import { AgentsMoreMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { SleepBannerBar } from "@/components/sleep.banner.tsx";
-import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
@@ -37,19 +34,29 @@ import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
 import { AGENT_TABS, hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
+import { TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import type { Tier } from "@/lib/model.tier.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
 import { PRIVACY_HIDDEN, usePrivacy } from "@/lib/privacy.ts";
 import { parseTableQuery } from "@/lib/table.query.ts";
-import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
 import { RolesPage } from "@/pages/roles.page.tsx";
 
 const NO_MARKET: InstalledResponse = { items: [], etag: "" };
+
+/** One line under the team: the model behind each tier, linking to Settings › Models where they change. */
+export function TierModelsLink({ tiers }: { tiers: TiersResponse | undefined }) {
+  const line = TIER_LIST.map((t) => `${t[0]!.toUpperCase()}${t.slice(1)} ${tiers?.tiers.find((s) => s.tier === t)?.model ?? "…"}`).join(" · ");
+  return (
+    <p className="text-sm text-muted-foreground">
+      {`Tier models: ${line} — `}
+      <a href="#/settings/models" className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0">Settings › Models</a>
+    </p>
+  );
+}
 
 /** Agents page: your team (presets, yours, hired), what is available to hire or add, and usage by role. */
 export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: PageProps) {
@@ -75,8 +82,6 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const live = useLiveBots(useApi<ManagersList>("/api/managers", {}, tick).data?.managers);
   const privacy = usePrivacy(tick);
   const routing = useBudget().view?.smart.routing;
-  const [editing, setEditing] = useState<{ tier: Tier; preselect?: string } | null>(null);
-  const [tierSaved, setTierSaved] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const divisions = useMemo(() => divisionsApi.data?.items ?? [], [divisionsApi.data]);
   const onTeam = useMemo(() => teamNames(divisions), [divisions]);
@@ -131,19 +136,8 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
             </>} />}
       {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />
-      {tierSaved && (
-        <NoticeBar tone="success" onClose={() => setTierSaved(null)}>
-          {tierSaved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span>
-        </NoticeBar>
-      )}
       {!creating && <SleepBannerBar policy={policy} readOnly={write === false} onChanged={reload} />}
       {data && <AgentBanner data={data} />}
-      {editing && tiersApi.data && data && (
-        <TierEditorHost
-          tier={editing.tier} preselect={editing.preselect} data={tiersApi.data} items={data.items} onClose={() => setEditing(null)} onReload={reload}
-          onSaved={(r) => { setEditing(null); setTierSaved(tierSavedText(r)); reload(); }}
-        />
-      )}
       {creating ? (data
         ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={reload} icon={params.get("icon") ?? undefined} />
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)
@@ -155,7 +149,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
           <AgentsBulkBar rows={data?.items.filter((r) => selected.includes(r.name)) ?? []} shown={shown} ops={ops} onSelect={setSelected} />
           <AgentsList tab={tab} params={params} view={view} rows={rows} data={data} ctx={ctx} divisions={divisions} roles={roles} policy={policy} empty={empty} summary={summary}
             card={card} select={selectable ? select : undefined} menu={menu} loading={loading || divisionsApi.loading} stale={stale} error={error ?? divisionsApi.error} onRetry={reload} />
-          {tab === "team" && <AgentsHierarchy items={pool} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={reload} write={write === true} onEdit={(t, preselect) => setEditing({ tier: t, preselect })} />}
+          {tab === "team" && <TierModelsLink tiers={tiersApi.data} />}
         </>}
       {dialogs}
     </div>

@@ -20,7 +20,8 @@ export const SECTIONS = [
   { id: "voice", label: "Voice", description: "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them." },
   { id: "managers", label: "Managers", description: "How managers run and recover." },
   { id: "protection", label: "Protection", description: "What Claude does by itself and what it asks you first." },
-  { id: "budget", label: "Budget", description: "Spend limits, routing and the models behind each tier." },
+  { id: "budget", label: "Budget", description: "Spend limits and routing." },
+  { id: "models", label: "Models", description: "The model behind each tier, kept on the newest unless you pin one." },
   { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
   { id: "market", label: "Market", description: "The markets you trust for agents." },
   { id: "feedback", label: "Feedback", description: "Where bug reports and ideas go, the reports still waiting and an optional inbox." },
@@ -137,7 +138,12 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("protection", "logDetail", "Log detail", "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome).", ["audit", "logs", "record", "command"], ADV),
 
   { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
-  { id: "models", section: "budget", label: "Models", help: "The model behind each tier.", keywords: ["tier", "opus", "sonnet", "haiku", "model"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`), advanced: true },
+
+  { id: "models", section: "models", label: "Tier models", help: "The model behind each tier, kept on the newest unless you pin one.", keywords: ["tier", "opus", "sonnet", "haiku", "model", "newest", "latest", "pin", "think", "work", "basic", "hierarchy"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`),
+    spots: [
+      { id: "models-check", label: "Check for new models", keywords: ["check", "refresh", "new", "update", "catalog", "list"] },
+      { id: "models-hierarchy", label: "Hierarchy", keywords: ["hierarchy", "main agent", "lanes", "owner", "agents", "tier"] },
+    ] },
 
   { id: "statusline", section: "claude-code", label: "Status line", help: "The claude-manager line under Claude Code's prompt: model, project, context, limits and workers. On by default.", keywords: ["statusline", "status bar", "footer", "context", "on", "off", "show", "hide"], store: "claude", scope: "machine", gate: "write" },
   { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },

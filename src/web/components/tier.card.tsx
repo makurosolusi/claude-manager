@@ -9,7 +9,7 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import { TIER_ALIAS } from "@/lib/agents.hierarchy.ts";
 import { TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { modelFamily, tierFamily, type Tier } from "@/lib/model.tier.ts";
-import { fmtPrice } from "@/lib/tier.models.ts";
+import { fmtPrice, type LiveTier } from "@/lib/tier.models.ts";
 
 const MAX_CHIPS = 8;
 const MAX_CHIPS_NARROW = 4;
@@ -18,7 +18,7 @@ const FOCUS = "focus-ring-inset";
 interface Props {
   tier: Tier;
   /** Server summary; undefined while tiers load, then the card falls back to the agents' own data. */
-  summary?: TierSummary;
+  summary?: TierSummary & LiveTier;
   agents: AgentRow[];
   price?: { input: number | null; output: number | null };
   newer: string | null;
@@ -28,8 +28,10 @@ interface Props {
   onEdit: (tier: Tier, preselect?: string) => void;
 }
 
-/** One tier lane: icon, alias, configured model, price, 30-day usage, a newer-model hint and the agents routed through it. */
-export function TierCard({ tier, summary, agents, price, newer, write, editBlocked, onEdit }: Props) {
+/** One tier lane: icon, alias, configured model, price, 30-day usage, "Auto · newest" or (pinned) a newer-model hint, and the agents routed through it. */
+export function TierCard({ tier, summary, agents, price, newer: hinted, write, editBlocked, onEdit }: Props) {
+  const auto = !!summary?.follows_latest;
+  const newer = auto ? null : hinted; // an auto tier moves to the newest by itself
   const Icon = TIER_ICON[tier];
   const alias = TIER_ALIAS[tier];
   const model = summary?.model ?? agents.find((a) => a.model_id)?.model_id ?? null;
@@ -42,6 +44,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
         <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
         <h3 className="text-sm font-semibold capitalize">{tier}</h3>
         <span className="rounded-sm border border-border px-1.5 font-mono text-xs text-muted-foreground">{alias}</span>
+        {auto && <span title="Moves to the newest model of this family by itself" className={cn("rounded-sm border px-1.5 text-xs whitespace-nowrap", TONE_CLASSES.info.badge)}>Auto · newest</span>}
         {write && (
           <Button type="button" size="sm" variant="outline" className={cn("ml-auto min-h-9 max-sm:min-h-11", FOCUS)} disabled={!!editBlocked} title={editBlocked} onClick={() => onEdit(tier)}>
             <UI_ICON.edit aria-hidden />Edit
@@ -59,7 +62,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
         </span>
         {newer && (write ? (
           <button type="button" onClick={() => onEdit(tier, newer)} className={cn("w-fit rounded-sm border px-1.5 font-mono text-xs max-sm:min-h-11", TONE_CLASSES.info.badge, FOCUS)}>
-            Newer: {newer}
+            Use {newer}
           </button>
         ) : (
           <span className={cn("w-fit rounded-sm border px-1.5 font-mono text-xs", TONE_CLASSES.info.badge)}>Newer: {newer}</span>

@@ -29,7 +29,7 @@ describe("settings registry", () => {
   });
 
   test("section ids are the contract", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "voice", "managers", "protection", "budget", "claude-code", "market", "feedback", "system"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "voice", "managers", "protection", "budget", "models", "claude-code", "market", "feedback", "system"]);
     expect(isSettingsSection("budget")).toBe(true);
     expect(isSettingsSection("nope")).toBe(false);
     expect(isSettingsSection(null)).toBe(false);
@@ -48,9 +48,20 @@ describe("settings registry", () => {
     expect(at("copy-select").section).toBe("general");
     expect(at("managerApprovals").section).toBe("protection");
     expect(ENTRIES.filter((e) => e.advanced).map((e) => e.id).sort()).toEqual(
-      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "devices", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "models", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
+      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "devices", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
     expect(at("hostMaxManagers").help).toContain("Auto for this machine");
     expect(at("ownerLanguage").label).toBe("Managers write to me in");
+  });
+
+  test("tier models live in their own Models section, in plain view, and their ⌘K spots land there", () => {
+    const models = ENTRIES.find((e) => e.id === "models")!;
+    expect(models).toMatchObject({ section: "models", covers: ["tiers.think", "tiers.work", "tiers.basic"] });
+    expect(models.advanced).toBeUndefined();
+    expect(models.spots?.map((s) => s.id)).toEqual(["models-check", "models-hierarchy"]);
+    expect(["models", "models-check", "models-hierarchy"].map(focusSection)).toEqual(["models", "models", "models"]);
+    expect(ENTRIES.filter((e) => e.section === "budget").map((e) => e.id)).toEqual(["budget"]);
+    expect(searchSettings("newest model").map((e) => e.id)).toContain("models");
+    expect(searchSettings("hierarchy").map((e) => e.id)).toContain("models");
   });
 
   test("node escalation needs a remote; Terminal input hides while pairing is on hold unless paired is saved", () => {

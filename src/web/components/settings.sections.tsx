@@ -1,14 +1,11 @@
 import { useState, type ReactNode } from "react";
-import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { MarketsResponse } from "../../server/market.types.ts";
-import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { DevicesBody } from "@/components/devices.dialog.tsx";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
 import { Err } from "@/components/market.browse.tsx";
 import { MarketsTab } from "@/components/market.markets.tab.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { PrivacyToggle } from "@/components/privacy.control.tsx";
 import { ServiceCard } from "@/components/service.card.tsx";
@@ -18,22 +15,20 @@ import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
 import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
+import { ModelsSection } from "@/components/settings.models.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { VoicePage } from "@/components/voice.page.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
-import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
-import type { Tier } from "@/lib/model.tier.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { ENTRIES, entryShown, PHONE_UI_ENABLED, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
-import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
 import { BudgetPage } from "@/pages/budget.page.tsx";
 import { StatusLineCard } from "@/components/claude.statusline.tsx";
 import { parseProject } from "@/lib/claude.params.ts";
@@ -119,38 +114,6 @@ function General({ config, write }: SectionProps) {
   );
 }
 
-/** Settings › Budget › Models: the model behind each tier; Edit opens the tier editor. */
-function ModelsPanel({ write }: { write: boolean }) {
-  const [tick, setTick] = useState(0);
-  const [editing, setEditing] = useState<Tier | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-  const tiers = useApi<TiersResponse>("/api/tiers", {}, tick);
-  const agents = useApi<AgentsResponse>(editing ? "/api/agents" : null, {}, tick);
-  const reload = () => setTick((t) => t + 1);
-  return (
-    <AdvancedFold>
-      <div id="setting-models" className="flex scroll-mt-20 flex-col divide-y transition-colors duration-700 data-[flash]:bg-tone-info-bg">
-        {saved && <div className="p-3"><NoticeBar tone="success" onClose={() => setSaved(null)}>{saved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span></NoticeBar></div>}
-        {tiers.error && !tiers.data && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load the models. {tiers.error.message}</p>}
-        {!tiers.data && !tiers.error && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
-        {tiers.data?.tiers.map((t) => (
-          <div key={t.tier} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
-            <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-medium capitalize">{t.tier}</span>
-              <span className="truncate font-mono text-xs text-muted-foreground">{t.model}</span>
-            </span>
-            {write && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(t.tier)} aria-label={`Edit the ${t.tier} model`}>Edit</Button>}
-          </div>
-        ))}
-      </div>
-      {editing && tiers.data && agents.data && (
-        <TierEditorHost tier={editing} data={tiers.data} items={agents.data.items} onClose={() => setEditing(null)} onReload={reload}
-          onSaved={(r) => { setEditing(null); setSaved(tierSavedText(r)); reload(); }} />
-      )}
-    </AdvancedFold>
-  );
-}
-
 function Notifications({ config, write }: SectionProps) {
   return (
     <>
@@ -218,7 +181,8 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "general": return <General {...p} />;
     case "claude-code": return <Whole id="claude"><ClaudePage params={p.ctx.params} statusLine={<Whole id="statusline"><StatusLineCard project={parseProject(p.ctx.params.get("project"))} readOnly={!p.write} /></Whole>} /></Whole>;
     case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} advancedExtra={<div className="flex flex-col divide-y overflow-hidden rounded-lg border"><ConfigRows entries={entriesOf("protection", undefined, true)} config={p.config} write={p.write} /></div>} /></Whole><SettingGroup><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
-    case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
+    case "budget": return <Whole id="budget"><BudgetPage /></Whole>;
+    case "models": return <ModelsSection write={p.write} />;
     case "managers": return <Managers {...p} />;
     case "notifications": return <Notifications {...p} />;
     case "voice": return <><Header id="voice" /><VoicePage write={p.write} config={p.config} Anchor={Whole} /></>;
