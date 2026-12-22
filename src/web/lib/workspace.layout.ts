@@ -59,7 +59,12 @@ export function readCollapsed(): DockCardId[] {
 /** Saves the collapsed cards; blocked storage only loses the memory. */
 export function writeCollapsed(ids: readonly DockCardId[]) {
   try { localStorage.setItem(DOCK_CARDS_KEY, ids.join(",")); } catch { /* storage blocked: not remembered */ }
+  notifyDockPrefs();
 }
+
+/** Fired on `window` when the Overview's hidden or collapsed widgets change, so the rest of the page can follow (the chat's team strip). */
+export const DOCK_PREFS_EVENT = "cm-dock-prefs";
+export const notifyDockPrefs = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(DOCK_PREFS_EVENT)); };
 
 /** What shows: a docked dock follows the remembered choice, the drawer (chat too narrow) follows this view's own choice. */
 export const dockVisible = (fits: boolean, pref: boolean, drawer: boolean) => (fits ? pref : drawer);

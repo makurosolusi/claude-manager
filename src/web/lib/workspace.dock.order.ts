@@ -1,4 +1,4 @@
-import { DOCK_CARD_IDS, DOCK_OPT_IN, type DockCardId } from "@/lib/workspace.layout.ts";
+import { DOCK_CARD_IDS, DOCK_OPT_IN, notifyDockPrefs, type DockCardId } from "@/lib/workspace.layout.ts";
 
 /** localStorage key of the Activity panel's card order (comma-separated card ids). */
 export const DOCK_ORDER_KEY = "cm-workspace-dock-order";
@@ -71,4 +71,5 @@ export function writeHidden(hidden: readonly DockCardId[]): void {
     if (on.length === 0) localStorage.removeItem(DOCK_OPTIN_KEY);
     else localStorage.setItem(DOCK_OPTIN_KEY, on.join(","));
   } catch { /* storage blocked: the choice holds for this page view */ }
+  notifyDockPrefs();
 }
