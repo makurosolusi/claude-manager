@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SHOW_MORE_WIDGET } from "../src/web/components/show.more.tsx";
 import { RemindersView, remindersMeta } from "../src/web/components/workspace.dock.reminders.tsx";
-import { QUICK_EXAMPLES } from "../src/web/lib/reminder.form.model.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
@@ -13,7 +12,7 @@ const rem = (id: string, due: string, over: Partial<Reminder> = {}): Reminder =>
   id, text: `Reminder ${id}`, due, scope: "global", author: "owner", status: "open", createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-18T10:00:00.000Z", ...over,
 });
 const view = (due: Reminder[], upcoming: Reminder[]) =>
-  renderToStaticMarkup(createElement(RemindersView, { due, upcoming, now: NOW, busy: false, onDone: () => {}, onSnooze: () => {}, onExample: () => {} }));
+  renderToStaticMarkup(createElement(RemindersView, { due, upcoming, now: NOW, busy: false, onDone: () => {}, onSnooze: () => {} }));
 /** Visible text only. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
@@ -28,11 +27,14 @@ describe("the Reminders widget", () => {
     expect(remindersMeta(2, 0)).toBe("2 due");
     expect(remindersMeta(0, 0)).toBe("");
   });
-  test("no reminders teaches with example chips", () => {
-    const out = text(view([], []));
-    expect(out).toContain("Nothing to remember right now");
-    expect(out).toContain(QUICK_EXAMPLES[0]!);
+  test("no reminders says so, points to the manager and links the Reminders page", () => {
+    const html = view([], []);
+    const out = text(html).replace(/ ([.,])/g, "$1");
+    expect(out).toContain("No reminders");
+    expect(out).toContain("Ask your manager to remind you, or add one on the Reminders page.");
+    expect(html).toMatch(/href="#\/reminders"[^>]*>Reminders page</);
     expect(out).not.toContain("See all");
+    expect(out).not.toContain("Nothing to remember");
   });
   test("due ones come first, capped at the widget's 5, with Show more and See all", () => {
     const due = [rem("r1", "2026-12-19T09:00:00.000Z", { text: "Call the bank" })];
