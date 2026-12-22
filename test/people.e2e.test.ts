@@ -140,6 +140,13 @@ test("two people write to each other through their dashboards", async () => {
   await Bun.sleep(3_000); // several of the inbox's 1 s pauses: anything on its way would be here
   expect((await at.open()).messages.map((m) => m.id)).toEqual(old.messages.map((m) => m.id));
 
+  // the host forgot beta's keys, but not when its last hello came: an older one must stay refused
+  const hello = await until("alpha's host forgets the keys", async () => {
+    const h = alpha.chat.query("SELECT peer_at, caps FROM hello WHERE device = ?").get(beta.id) as { peer_at: number | null; caps: string | null };
+    return h.caps === null && h;
+  });
+  expect(hello.peer_at).toBeGreaterThan(0);
+
   // the managers' side of both never saw any of it
   expect([managerRows(alpha), managerRows(beta)]).toEqual([0, 0]);
 }, 120_000);

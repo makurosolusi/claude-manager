@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { HostDownError } from "../src/host/host.client.ts";
 import { deleteContact, setBlocked } from "../src/peers/peers.contacts.ts";
-import { peopleDir } from "../src/people/people.db.ts";
+import { forgetKeys, peopleDir } from "../src/people/people.db.ts";
+import { filesDir } from "../src/people/people.files.ts";
 import { outQueue } from "../src/people/people.out.ts";
 import { TEXT_MAX_CHARS } from "../src/people/people.types.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
@@ -214,6 +216,18 @@ describe("what the page asks for", () => {
   });
 });
 
+test("an own message deleted here or for both is really gone: its row holds no text, its file no bytes, nothing of it is sent", async () => {
+  for (const both of [0, 1]) {
+    const { file } = (await upload("a.png")).body;
+    const { id } = (await send(NABILA, { text: "to be gone", file: file.id })).body.message;
+    expect((await ask("DELETE", `/${NABILA}/messages/${id}?mine=1&both=${both}`)).body).toEqual({ ok: true, both: both === 1 });
+    expect(people((db) => db.query("SELECT text, file, gone FROM messages WHERE id = ?").get(id))).toEqual({ text: "", file: null, gone: 1 });
+    expect(refused(await ask("GET", `/files/${file.id}`))).toEqual([404, "no-file"]);
+    expect(existsSync(join(filesDir(), file.id))).toBe(false);
+    expect(people((db) => outQueue(db, NABILA)).filter((o) => o.kind === "msg")).toEqual([]);
+  }
+});
+
 describe("a device that is blocked or not linked any more", () => {
   test("blocked: nothing goes out, the rest stays", async () => {
     peers((db) => setBlocked(db, NABILA, true));
@@ -236,6 +250,19 @@ describe("a device that is blocked or not linked any more", () => {
     expect(people((db) => outQueue(db, NABILA))).toEqual([]);
     expect((await ask("DELETE", `/${NABILA}`)).status).toBe(200);
     expect(refused(await ask("GET", `/${NABILA}`))).toEqual([404, "no-chat"]);
+  });
+
+  test("deleting old messages of an unlinked device, and the host forgetting its keys, keep the time of their last hello", async () => {
+    caps(NABILA, ["text"]);
+    arrive(NABILA, "m1", "old");
+    const theirHello = () => people((db) => db.query("SELECT peer_at, caps FROM hello WHERE device = ?").get(NABILA));
+    const before = theirHello();
+    peers((db) => deleteContact(db, NABILA));
+    expect((await ask("DELETE", `/${NABILA}/messages/m1?mine=0`)).status).toBe(200);
+    expect((await ask("DELETE", `/${NABILA}`)).status).toBe(200);
+    expect(theirHello()).toEqual(before);
+    people((db) => forgetKeys(db, NABILA, Date.now()));
+    expect(theirHello()).toEqual({ peer_at: 1, caps: null });
   });
 
   test("a contact the owner has not accepted yet cannot be written to", async () => {
