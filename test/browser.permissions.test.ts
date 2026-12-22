@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { askBinding, askScriptArgs } from "../src/browser/browser.ask.script.ts";
-import { forgetProfilePermissions, rememberPermission, sitePermissions } from "../src/browser/browser.permissions.ts";
+import { isProtectionFile } from "../src/policy/policy.three.ts";
+import { forgetProfilePermissions, permissionsFile, rememberPermission, sitePermissions } from "../src/browser/browser.permissions.ts";
 import { askText, deviceProblem, originOf, whoseText } from "../src/browser/browser.permissions.text.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "../src/browser/browser.registry.ts";
 import { execVerb } from "../src/browser/browser.session.ts";
@@ -226,6 +227,13 @@ test("the audit says what the owner did: forgetting is neither allow nor deny", 
   for (const setting of ["allow", "block", null]) await write("/api/browser/profiles/work/permissions", { origin: SITE, name: "camera", setting });
   const rows = readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { rule: string; decision: string });
   expect(rows.filter((r) => r.rule === "browser:permission").map((r) => r.decision)).toEqual(["allow", "deny", "ask"]);
+});
+
+test("the file is guarded from agents, and the owner's route still saves it", async () => {
+  await live();
+  expect(isProtectionFile(permissionsFile(), undefined)).toBe(true);
+  expect((await write("/api/browser/profiles/work/permissions", { origin: SITE, name: "camera", setting: "allow" })).status).toBe(200);
+  expect(JSON.parse(readFileSync(permissionsFile(), "utf8"))).toEqual({ work: { [SITE]: { camera: "allow" } } });
 });
 
 test("bad and late answers are refused", async () => {
