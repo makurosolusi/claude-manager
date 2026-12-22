@@ -11,7 +11,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
-import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
+import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, messageLockHook, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
   setCell, setOverrides, setProtect, setTestCommands,
 } from "../src/policy/policy.service.ts";
@@ -141,7 +141,10 @@ describe("applyPolicy", () => {
     expect(json(compiledPolicyPath())).toEqual(preview.snapshot!);
     const settings = json(userSettings());
     expect(settings.permissions).toBeUndefined();
-    expect(settings.hooks.PreToolUse).toEqual([preview.hook]);
+    const lock = messageLockHook().group;
+    expect(settings.hooks.PreToolUse).toEqual([preview.hook, lock]);
+    // The owner's preview lists both groups, each once.
+    expect(preview.changes.filter((c) => c.list === "hooks.PreToolUse").map((c) => c.value)).toEqual([preview.hook, lock]);
     expect(preview.hook!.matcher).toBe(HOOK_MATCHER);
     expect(preview.changes.every((c) => c.path === userSettings() && c.op === "add")).toBe(true);
     const manifest = await loadManifest();
@@ -166,13 +169,14 @@ describe("applyPolicy", () => {
     await applyPolicy(balanced);
     const settings = json(userSettings());
     const old = { ...settings.hooks.PreToolUse[0], matcher: "Edit|Write|Bash|mcp__.*" };
-    writeFileSync(userSettings(), JSON.stringify({ ...settings, hooks: { PreToolUse: [old] } }));
+    const lock = messageLockHook().group;
+    writeFileSync(userSettings(), JSON.stringify({ ...settings, hooks: { PreToolUse: [old, lock] } }));
     const manifest = await loadManifest();
     // as recorded by an older version, from a source run: different matcher and args
     manifest.policy!.hook = { group: { ...old, hooks: [{ ...old.hooks[0], args: ["/old/src/cli.ts", "hook", "pre-tool-use"] }] } };
     await saveManifest(manifest);
     await applyPolicy(balanced);
-    expect(json(userSettings()).hooks.PreToolUse).toEqual([{ ...old, matcher: HOOK_MATCHER }]);
+    expect(json(userSettings()).hooks.PreToolUse).toEqual([lock, { ...old, matcher: HOOK_MATCHER }]); // the replaced group is re-appended
   });
 
   test("stale etag (settings or config edited after preview) is StaleConfigError", async () => {
@@ -202,15 +206,18 @@ describe("applyPolicy", () => {
   test("re-apply over a hand-edited hook group replaces it instead of appending", async () => {
     await installUser();
     await applyPolicy(balanced);
+    const applied = json(userSettings()).hooks.PreToolUse;
+    expect(applied[1]).toEqual(messageLockHook().group);
     const edited = json(userSettings());
     edited.hooks.PreToolUse[0].hooks[0].timeout = 30;
     writeFileSync(userSettings(), JSON.stringify(edited));
     await applyPolicy(balanced);
+    // The edited main group is gone, the fresh one is there once, and message-lock is not doubled.
     const groups = json(userSettings()).hooks.PreToolUse;
-    expect(groups).toHaveLength(1);
-    expect(groups[0].hooks[0].timeout).toBe(5);
+    expect(groups).toHaveLength(2);
+    expect(groups).toEqual(expect.arrayContaining(applied));
     const again = await applyPolicy(balanced);
-    expect(json(userSettings()).hooks.PreToolUse).toHaveLength(1);
+    expect(json(userSettings()).hooks.PreToolUse).toEqual(groups);
     expect(again.plan.changes.map((c) => c.op)).not.toContain("add");
   });
 
