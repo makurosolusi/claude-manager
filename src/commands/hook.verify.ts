@@ -11,6 +11,7 @@ import { REPORT_CAP_CHARS, ridOf } from "../verify/verify.types.ts";
 import { buildRecord, closeBoard, resolveReviews, trackOutcomes } from "./hook.verify.record.ts";
 import { lintVoice, voiceNudge } from "../voice/voice.lint.ts";
 import { lastOwnerText } from "../voice/voice.owner.ts";
+import { configuredLanguage, listenLang } from "../telegram/telegram.lang.ts";
 import { noteCmds } from "../pack/pack.cmds.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
@@ -113,7 +114,11 @@ function nudgeVoice(key: string, input: Input): void {
   const reply = str(input.last_assistant_message);
   if (!reply) return;
   let found = lintVoice(reply);
-  if (!found.fires) found = lintVoice(reply, lastOwnerText(str(input.transcript_path))); // the transcript is read only when the cheap check passed
+  if (!found.fires) {
+    const configured = listenLang(configuredLanguage((line) => process.stderr.write(`claude-manager hook verify-stop: ${line}\n`)));
+    // the transcript is read only when the cheap check passed and no language is configured
+    found = lintVoice(reply, configured ? "" : lastOwnerText(str(input.transcript_path)), configured);
+  }
   if (found.fires) appendAlert(key, { kind: "voice", text: voiceNudge(found) });
 }
 
