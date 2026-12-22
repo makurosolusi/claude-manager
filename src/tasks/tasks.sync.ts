@@ -6,9 +6,9 @@ import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { linkLaunch } from "./tasks.link.ts";
-import { step, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
+import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
-import { OPEN_STATUSES, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
+import { OPEN_STATUSES, STUCK_WHY, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
 // The run side of the task ticker (plan §1, §7, §18): folds each manager's workerList and verify records into task runs and
 // status moves, resolves lost runs and removed managers, and completes Review tasks whose guard passes. Every status change
@@ -41,9 +41,10 @@ export interface SyncCtx {
 
 /** A Review task is checked for completion at most this often. */
 export const REVIEW_CHECK_MS = 60_000;
+/** A Review task whose guard still fails this long after it last changed gets why = "Not closed: <reason>", so it does not sit silently. */
+export const REVIEW_STUCK_MS = 2 * 60 * 60_000;
 const MIN_MS = 60_000;
 const LIVE = new Set(["running", "stopping", "paused"]);
-const VERIFIED_HOW = new Set(["diff", "check", "review"]);
 
 export const evidenceOf = (r: ReportRecord): RunEvidence => ({
   label: r.label, status: r.status, need: r.need, ...(r.resolved ? { resolved: r.resolved } : {}), commits: r.commits, files: r.files,
@@ -81,16 +82,20 @@ async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRu
       // The squash fallback only for a run with no commits of its own: a branch's own commits must be in the base (merged).
       if (!e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.endedAt);
     }
-    out.push({ runKey: r.runKey, role: r.role, live: r.endedAt === null, evidence: e, merged, cleanInBase });
+    out.push({ runKey: r.runKey, role: r.role, live: r.endedAt === null, evidence: e, merged, cleanInBase, failed: r.outcome === "failed" });
   }
   return out;
 }
 
-/** Applies `ev` to task `taskId` (compare-and-set); on done, fixes the runs' outcomes and writes a brain item back. True when it moved. */
-export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string): Promise<boolean> {
+/**
+ * Applies `ev` to task `taskId` (compare-and-set); on done, fixes the runs' outcomes and writes a brain item back. True when it moved.
+ * `seen` gets the guard's view of the runs (the Review check flags a task that stays stuck).
+ */
+export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string, seen?: (runs: GuardRun[]) => void): Promise<boolean> {
   const t = getTask(s.db, taskId);
   if (!t) return false;
   const runs = await guardRuns(s, t, ev.kind === "complete" || ev.kind === "completed");
+  seen?.(runs);
   const r = step(t, ev, { runs });
   const at = s.now();
   if (!r || !applyStep(s.db, t, r, by, at)) return false;
@@ -242,6 +247,16 @@ export async function syncReview(s: SyncCtx): Promise<void> {
       if (rec) s.db.run("UPDATE task_runs SET evidence = ?, commits = ? WHERE manager_id = ? AND run_key = ?",
         [JSON.stringify(evidenceOf(rec)), JSON.stringify(rec.commits), run.managerId, run.runKey]);
     }
-    await fire(s, t.id, { kind: "complete" }, "host");
+    let runs: GuardRun[] = [];
+    if (!(await fire(s, t.id, { kind: "complete" }, "host", (r) => (runs = r)))) flagStuck(s, t, runs, now);
   }
+}
+
+/** A Review task that did not close REVIEW_STUCK_MS after it last changed says why on its card ("Not closed: merge not detected"). */
+function flagStuck(s: SyncCtx, t: Task, runs: GuardRun[], now: number): void {
+  if (now - t.updatedAt < REVIEW_STUCK_MS || !runs.length) return;
+  const g = completeGuard(runs);
+  if (g.ok) return;
+  const why = `${STUCK_WHY}: ${g.reason}`;
+  if (why !== t.why) applyStep(s.db, t, { status: t.status, why, history: [{ kind: "held", why: g.reason }] }, "host", now);
 }

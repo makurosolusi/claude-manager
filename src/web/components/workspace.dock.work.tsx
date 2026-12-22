@@ -14,6 +14,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { ago } from "@/lib/reminders.view.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
+import { STUCK_WHY } from "../../tasks/tasks.types.ts";
 
 /** How many rows a tab lists first; "Show more" adds SHOW_MORE_WIDGET at a time, "See all work" opens the board. */
 export const TAB_TOP = SHOW_MORE_WIDGET;
@@ -27,7 +28,9 @@ const who = (owner?: string) => (owner ? owner[0]!.toUpperCase() + owner.slice(1
 function needOf(s: Step): NeedRow {
   if (s.state === "blocked") return { step: s, tone: "danger", reason: s.why ? `Stuck: ${s.why}` : "Stuck. Open to see why." };
   const name = who(s.owner);
-  return { step: s, tone: "warning", reason: name ? `${name} finished. Check it.` : "Finished. Check it." };
+  // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …): say so instead of "Check it".
+  const stuck = s.why?.startsWith(`${STUCK_WHY}:`) ? s.why : null;
+  return { step: s, tone: "warning", reason: `${name ? `${name} finished` : "Finished"}. ${stuck ? `${stuck}.` : "Check it."}` };
 }
 
 /** The Work widget's content: what needs the owner (review, then blocked, then questions), what is in progress, what waits next, and what is done. */

@@ -107,6 +107,17 @@ describe("completeGuard", () => {
     expect(completeGuard([run({ evidence: ev({ commits: [] }), cleanInBase: true })]).ok).toBe(true);
     expect(completeGuard([run({ merged: false, cleanInBase: true })]).ok).toBe(true);
   });
+  test("the manager's own `verify ok` (manager-ok) counts as verified; owner-notified does not (T-920)", () => {
+    const by = (how: "manager-ok" | "owner-notified") => run({ evidence: ev({ need: "verify", resolved: { how, at: "x", ref: "y" } }) });
+    expect(completeGuard([by("manager-ok")])).toEqual({ ok: true, unverified: false });
+    expect(completeGuard([by("owner-notified")])).toMatchObject({ ok: false, reason: "unverified" });
+    expect(completeGuard([by("manager-ok"), run({ runKey: "k2", merged: false })])).toMatchObject({ ok: false, reason: "merge not detected" });
+  });
+  test("a failed run without a record is skipped only when another run has a record (T-920)", () => {
+    expect(completeGuard([run({ runKey: "f", evidence: null, merged: false, failed: true }), run()])).toEqual({ ok: true, unverified: false });
+    expect(completeGuard([run({ evidence: null, merged: false, failed: true })])).toMatchObject({ ok: false, reason: "no evidence" });
+    expect(completeGuard([run({ runKey: "s", evidence: null, merged: false }), run()])).toMatchObject({ ok: false, reason: "no evidence" });
+  });
 });
 
 describe("E5 complete and E7 completed", () => {
