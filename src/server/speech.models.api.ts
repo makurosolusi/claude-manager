@@ -104,8 +104,10 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       else using = { id, model: p.model, ...(p.voice ? { voice: p.voice } : {}) };
     }
     const all = got.flatMap((g) => g.models);
-    const why = role === "speak" ? pickWhy(all, using, lang, ready) : [];
-    return { role, lang, models: all, providers: got.map((g) => g.list), recommended: recommend(all, role, lang, ready), using, then, ...(why.length ? { why } : {}) };
+    const recommended = recommend(all, role, lang, ready);
+    // The reasons for the voice the hero shows: the one in use, else (nothing can speak as chosen) the recommended one.
+    const why = role === "speak" ? pickWhy(all, using ?? recommended, lang, ready) : [];
+    return { role, lang, models: all, providers: got.map((g) => g.list), recommended, using, then, ...(why.length ? { why } : {}) };
   }
 
   /** The listed model `model` of provider `id`, undefined when the list has none by that id or can't be read. */

@@ -19,6 +19,13 @@ test("Kokoro: af_heart is English and female, bm_george British English and male
   expect(knownVoice("hexgrad/kokoro-82m", "bm_george")).toMatchObject({ gender: "male", lang: "en" });
 });
 
+test("MAI-Voice-2.1: Grant is male and Harper female in every locale; other speakers and models stay unknown", () => {
+  expect(voiceOf("id-ID-Grant:MAI-Voice-2.1-Flash", null, null, "microsoft/mai-voice-2.1-flash")).toMatchObject({ name: "Grant", gender: "male", lang: "id", from: "curated" });
+  expect(voiceOf("cs-CZ-Harper:MAI-Voice-2.1", null, null, "microsoft/mai-voice-2.1")).toMatchObject({ name: "Harper", gender: "female", lang: "cs" });
+  expect(knownVoice("microsoft/mai-voice-2.1-flash", "en-US-Nobody:MAI-Voice-2.1-Flash")).toEqual({});
+  expect(knownVoice("microsoft/mai-voice-2-flash", "en-US-Grant:MAI-Voice-2-Flash")).toEqual({});
+});
+
 test("unknown voices and models stay unknown", () => {
   expect(knownVoice(GEMINI, "Nobody")).toEqual({});
   expect(knownVoice("deepgram/aura-2", "aura-2-thalia-en")).toEqual({});

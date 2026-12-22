@@ -45,13 +45,15 @@ describe("VoiceGallery", () => {
     }
     expect(html).toContain("2 voices in 1 model"); // Orpheus speaks only English
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain("OpenRouter · $15 per 1M characters · 2 voices");
+    expect(html).toContain("OpenRouter · ≈ $0.81 per hour of speech · 2 voices");
+    expect(html).not.toContain("MAI Voice 2.1 Flash · OpenRouter"); // the header says the model and provider once, not each card
+    expect(html.match(/per hour of speech/g)).toHaveLength(2); // the price chip and the header, not every card
+    expect(html).toContain("grid-cols-[repeat(auto-fill,minmax(min(100%,13.75rem),1fr))]");
     expect(html).toContain("In use");
     expect(html).toContain("Recommended");
     expect(html).toContain('aria-label="Play a sample of Harper"');
     expect(html).toContain('aria-label="Use Ardi"');
     expect(html).toContain('aria-label="Harper is in use"');
-    expect(html).toContain("≈ $0.81 per hour of speech");
     expect(html).toContain("Female");
     expect(html).toContain("Bright");
     expect(html).not.toContain("<audio"); // nothing plays on its own
@@ -82,16 +84,21 @@ describe("VoiceGallery", () => {
     expect(html).toContain('aria-label="No key yet"');
     expect(html).toContain("Needs a key");
     // The Orpheus group starts closed (neither in use nor recommended): its header lists the voices.
-    expect(html).toContain("Groq · $22 per 1M characters · 1 voice · Autumn");
+    expect(html).toContain("Groq · ≈ $1.19 per hour of speech · 1 voice · Autumn");
     const open = render({ answer: { ...A, lang: "", using: { id: "groq", model: ORPHEUS.id, voice: "autumn" } } });
     expect(open).toContain("Add a Groq key to hear it.");
     expect(off(open, "Play a sample of Autumn")).toBe(true);
     expect(open).not.toContain('aria-label="Use Autumn"');
   });
 
-  test("language chips: the filter's language first, then up to three, then +n", () => {
-    const many = m({ id: "g", provider: "openrouter", name: "G", languages: ["en", "ja", "ko", "id", "fr"], voices: [v("Kore", { name: "Kore", gender: "female" })] });
+  test("language chips: only the filter's language, then +n languages with the full list in its title", () => {
+    const many = m({ id: "g", provider: "openrouter", name: "G", languages: ["cs", "da", "en", "id", "fr"], voices: [v("Kore", { name: "Kore", gender: null })] });
+    const chips = (h: string) => [...h.matchAll(/<li class="[^"]*rounded-full[^"]*"[^>]*>([^<]+)<\/li>/g)].map((x) => x[1]);
     const html = render({ answer: { ...A, models: [many], using: { id: "openrouter", model: "g", voice: "Kore" } } });
-    expect([...html.matchAll(/<li class="[^"]*rounded-full[^"]*"[^>]*>([^<]+)<\/li>/g)].map((x) => x[1])).toEqual(["Indonesian", "English", "Japanese", "+2"]);
+    expect(chips(html)).toEqual(["Indonesian", "+4 languages"]);
+    expect(html).toContain('title="Czech, Danish, English, Indonesian, French"');
+    expect(html).not.toContain("Gender not listed"); // no gender chip when it is unknown
+    const any = render({ answer: { ...A, lang: "", models: [many], using: { id: "openrouter", model: "g", voice: "Kore" } } });
+    expect(chips(any)).toEqual(["5 languages"]);
   });
 });

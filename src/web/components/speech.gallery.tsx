@@ -10,7 +10,7 @@ import {
   CHEAP_HOUR_USD, COMPARE_MAX, countWords, galleryOf, peekWords, SHOW_GROUPS, startFilters, usableIn,
   type GalleryFilters, type GenderFilter, type PriceFilter, type VoiceCard, type VoiceGroup,
 } from "@/lib/speech.gallery.ts";
-import { langName, priceWords, type ModelsAnswer } from "@/lib/speech.models.client.ts";
+import { estimateWords, langName, priceWords, type ModelsAnswer } from "@/lib/speech.models.client.ts";
 import type { Preview } from "@/lib/speech.preview.play.ts";
 
 // Settings › Voice › Speaking › Voice gallery: a toolbar (search, gender, language, provider, price), a count line, and the
@@ -76,12 +76,12 @@ function GroupView({ g, open, onToggle, provider, props, lang }: {
             {!g.usable && <ToneBadge tone="neutral" icon={Lock}>Needs a key</ToneBadge>}
           </span>
           <span className="break-words text-xs text-muted-foreground">
-            {[provider, priceWords(g.model.price), `${n} voice${n === 1 ? "" : "s"}`, !open ? peekWords(g.cards) : null].filter(Boolean).join(" · ")}
+            {[provider, estimateWords(g.model.price, "speak") || priceWords(g.model.price),`${n} voice${n === 1 ? "" : "s"}`, !open ? peekWords(g.cards) : null].filter(Boolean).join(" · ")}
           </span>
         </span>
       </button>
       {open && (
-        <ul id={body} className="grid grid-cols-1 gap-2 px-4 pb-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul id={body} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.75rem),1fr))] gap-2 px-4 pb-3">
           {g.cards.map((c) => (
             <VoiceCardView key={c.key} card={c} provider={provider} preview={props.preview} write={props.write} lang={lang}
               compared={props.compare.some((x) => x.key === c.key)} compareFull={props.compare.length >= COMPARE_MAX} onUse={props.onUse} onCompare={props.onCompare} />

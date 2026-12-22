@@ -1,4 +1,4 @@
-import { Check, LoaderCircle, Lock, Mars, Play, Sparkles, Square, Venus, Wand2 } from "lucide-react";
+import { Check, LoaderCircle, Lock, Mars, Play, Sparkles, Square, TriangleAlert, Venus, Wand2 } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
@@ -8,8 +8,9 @@ import { galleryOf, startFilters, usableIn, type VoiceCard } from "@/lib/speech.
 import { article, estimateWords, langName, priceWords, suggestModel, type ModelsAnswer, type SpeechModel } from "@/lib/speech.models.client.ts";
 import type { Preview } from "@/lib/speech.preview.play.ts";
 
-// Settings › Voice › Speaking › Current voice: who speaks to you now, big and playable, why it was picked (the server's
-// reasons) or that you chose it (with Let it pick), and what takes over when it fails. With no key: the suggested voice.
+// Settings › Voice › Speaking › Current voice: your voice now, big and playable, why it was picked (the server's reasons)
+// or that you chose it (with Let it pick), and what takes over when it fails. When your choice can't speak: why, and the
+// recommended voice with its reasons. With no key: the suggested voice.
 
 const GENDER = { female: { word: "Female", icon: Venus }, male: { word: "Male", icon: Mars } } as const;
 
@@ -36,6 +37,31 @@ export function heroPick(a: ModelsAnswer, view: SpeechView): HeroPick | null {
   const card = cards.find((c) => c.id === hint.provider && c.model === hint.id) ?? null;
   return { kind: "suggested", card, model: hint, id: hint.provider, voice: card?.voice ?? null };
 }
+
+/**
+ * Why the owner's choice is silent (nothing is in use although a provider or model was chosen by hand): "Your choice, Voxtral
+ * Mini TTS via OpenRouter, can't speak: it has no Indonesian voice." Null when something is in use, nothing was chosen, or
+ * the chosen provider has no key (the hero's key line says that).
+ */
+export function silentChoice(a: ModelsAnswer, view: SpeechView): string | null {
+  const c = view.choice?.speak;
+  if (a.using || !c) return null;
+  const id = c.primary ?? (Object.keys(c.models) as SpeechProviderId[]).find((x) => x !== "server");
+  const p = id ? view.providers.find((x) => x.id === id) : undefined;
+  if (!id || !p || !usableIn(view, id)) return null;
+  const model = c.models[id];
+  const m = model ? a.models.find((x) => x.provider === id && x.id === model) : undefined;
+  const lang = a.lang ? langName(a.lang) : "your language";
+  const speaks = !!m && (m.voices.some((v) => v.lang === a.lang) || !!m.languages?.includes(a.lang));
+  const why = p.status === "refused" ? `${p.name} refused its key`
+    : m && !speaks ? `it has no ${lang} voice`
+    : model && !m ? `${p.name} doesn't list that model now`
+    : "it isn't answering now";
+  return `Your choice, ${m ? `${m.name} via ${p.name}` : model ? `${model} via ${p.name}` : p.name}, can't speak: ${why}.`;
+}
+
+/** "Speaks Indonesian": a server reason as a chip label. */
+const chipWords = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
 
 /** "Female · Indonesian · Bright": who the voice is, in the spoken language first. */
 export function whoWords(c: VoiceCard, lang: string): string {
@@ -65,6 +91,10 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
   const via = [pick.model ? `${pick.model.name} via ${name(pick.id)}` : name(pick.id), price].filter(Boolean).join(" · ");
   const then = a.then.length ? `If it fails: ${a.then.map(name).join(" → ")}.` : "Nothing takes over if it fails.";
   const action = playing ? "Stop" : loading ? "Stop loading" : "Play";
+  const using = pick.kind === "using";
+  const alsoRecommended = using && !!a.recommended && a.recommended.id === pick.id && a.recommended.model === pick.model?.id && a.recommended.voice === pick.voice;
+  const silent = silentChoice(a, view);
+  const why = a.why && a.why.length > 0 && !(using && byHand) && pick.kind !== "suggested" ? a.why : null;
   return (
     <div className="flex flex-col gap-3 bg-gradient-to-br from-tone-info-bg/60 via-card to-card px-4 py-4" data-spot="speech-voice">
       <div className="flex min-w-0 items-center gap-4">
@@ -75,12 +105,12 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
         </Button>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {pick.kind === "using" ? "Speaking with" : pick.kind === "recommended" ? "Recommended voice" : "Suggested voice"}
+            {using ? "Your voice" : pick.kind === "recommended" ? "Recommended voice" : "Suggested voice"}
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate text-xl font-semibold text-foreground">{voiceName}</span>
-            {pick.kind === "using" && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
-            {pick.kind !== "using" && <ToneBadge tone="success" icon={Sparkles}>{pick.kind === "recommended" ? "Recommended" : "Suggested"}</ToneBadge>}
+            {using && <ToneBadge tone="info" icon={Check}>In use</ToneBadge>}
+            {(!using || alsoRecommended) && <ToneBadge tone="success" icon={Sparkles}>{pick.kind === "suggested" ? "Suggested" : "Recommended"}</ToneBadge>}
           </span>
           {c && whoWords(c, a.lang) && (
             <span className="flex min-w-0 items-center gap-1 break-words text-sm text-muted-foreground">{Gender && <Gender aria-hidden className="size-3.5 shrink-0" />}{whoWords(c, a.lang)}</span>
@@ -88,18 +118,19 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
           <span className="break-words text-xs tabular-nums text-muted-foreground">{via}</span>
         </div>
       </div>
-      {pick.kind === "using" && (byHand ? (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-medium text-foreground">Your choice.</span>
+      {(silent || (using && byHand)) && (
+        <p className={cn("flex flex-wrap items-center gap-2 text-sm", silent && "text-tone-warning-fg")}>
+          {silent ? <><TriangleAlert aria-hidden className="size-4 shrink-0" /><span className="break-words">{silent}</span></> : <span className="font-medium text-foreground">Your choice.</span>}
           <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={!write || busy} onClick={onAuto}><Wand2 aria-hidden />Let it pick for me</Button>
         </p>
-      ) : a.why && a.why.length > 0 ? (
+      )}
+      {why ? (
         <p className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="font-medium text-foreground">Picked for you:</span>
-          {a.why.map((w) => <span key={w} className="inline-flex min-h-6 items-center rounded-full border border-tone-info-border bg-tone-info-bg px-2.5 text-xs text-tone-info-fg">{w}</span>)}
+          <span className="font-medium text-foreground">{using ? "Picked for you:" : "Why this one:"}</span>
+          {why.map((w) => <span key={w} className="inline-flex min-h-6 items-center rounded-full border border-tone-info-border bg-tone-info-bg px-2.5 text-xs text-tone-info-fg">{chipWords(w)}</span>)}
         </p>
-      ) : <p className="text-sm text-muted-foreground">Picked for you automatically.</p>)}
-      {pick.kind === "using" && <p className={cn("break-words text-xs", a.then.length ? "text-muted-foreground" : "text-tone-warning-fg")}>{then}</p>}
+      ) : using && !byHand && <p className="text-sm text-muted-foreground">Picked for you automatically.</p>}
+      {using && <p className={cn("break-words text-xs", a.then.length ? "text-muted-foreground" : "text-tone-warning-fg")}>{then}</p>}
       {!usable && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Lock aria-hidden className="size-3.5" />Add {article(name(pick.id))} {name(pick.id)} key in Providers to use it.
