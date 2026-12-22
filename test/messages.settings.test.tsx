@@ -4,8 +4,11 @@ import { MuteControl, muteLine } from "../src/web/components/messages.mute.tsx";
 import { PeerSwitches, SWITCHES_EXPLAIN, TalkSwitch } from "../src/web/components/messages.switches.tsx";
 import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { DirectSettings } from "../src/web/components/settings.messages.tsx";
+import { DIRECT_ON_LINE, DIRECT_OFF_LINE, mayText } from "../src/web/components/inbox.people.tsx";
+import { searchSettings } from "../src/web/lib/settings.registry.ts";
 import { saveSettings } from "../src/web/lib/messages.client.ts";
-import { muteTarget, type PeerContact } from "../src/web/lib/peers.client.ts";
+import { muteTarget, setPerms, type PeerContact } from "../src/web/lib/peers.client.ts";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0);
 const HOUR = 3_600_000;
@@ -98,5 +101,42 @@ describe("mute control", () => {
     await muteTarget({ thread: "T1" }, "off").catch(() => {});
     await muteTarget({ device: "AAAA" }, "8h").catch(() => {});
     expect(calls).toEqual([["/api/peers/mute", { thread: "T1", for: "off" }], ["/api/peers/mute", { device: "AAAA", for: "8h" }]]);
+  });
+});
+
+describe("messages straight to the manager", () => {
+  const person: PeerContact = { deviceId: "AAAA", tag: "AAAA", name: "budi", trust: "contact", blocked: false, lastSeen: null, online: false, projects: [], state: "active",
+    perms: { directory: true, call: true, projects: null }, via: null };
+  const view = (direct: boolean | undefined, others: { deviceId: string; name: string; direct?: boolean }[] = []) =>
+    renderToStaticMarkup(<DirectSettings settings={{ ...SETTINGS, direct }} devices={others} busy={false} onSave={noop} onDirect={noop} />);
+
+  test("the global switch, then a row only for a device that differs", () => {
+    const out = view(true, [{ deviceId: "A", name: "budi", direct: false }, { deviceId: "B", name: "sari-pc", direct: true }, { deviceId: "C", name: "old" }]);
+    expect(out.match(/role="switch"/g)).toHaveLength(2);
+    expect(out).toContain("budi: goes straight to the manager");
+    expect(out).not.toContain("sari-pc");
+  });
+  test("no switch when the server does not say", () => expect(view(undefined)).not.toContain('role="switch"'));
+  test("Cmd+K finds it", () => expect(searchSettings("straight manager").map((e) => e.id)).toContain("messages-direct"));
+  test("People says it in plain words", () => {
+    expect(mayText({ ...person, direct: true })).toBe(DIRECT_ON_LINE);
+    expect(mayText({ ...person, direct: false })).toBe(DIRECT_OFF_LINE);
+    expect(mayText(person)).toBe("They can only talk");
+  });
+  test("a person's details have the switch only when the server says", () => {
+    const panel = (c: PeerContact) => renderToStaticMarkup(<ContactDetail contact={c} myProjects={[]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
+    expect(panel({ ...person, direct: false })).toContain("Their messages wait for you");
+    expect(panel({ ...person, direct: false })).toContain('aria-checked="false"');
+    expect(panel(person)).not.toContain('role="switch"');
+  });
+  test("the switches send direct to the server", async () => {
+    const calls: [string, unknown][] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" || init?.method === "PATCH") calls.push([String(url), JSON.parse(String(init.body))]);
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    await saveSettings({ direct: false }).catch(() => {});
+    await setPerms("AAAA", { direct: true }).catch(() => {});
+    expect(calls).toEqual([["/api/peers/message-settings", { direct: false }], ["/api/peers/perms", { device: "AAAA", direct: true }]]);
   });
 });

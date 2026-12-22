@@ -17,6 +17,7 @@ import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
 import { MessagesSettings } from "@/components/settings.messages.tsx";
 import { ModelsSection } from "@/components/settings.models.tsx";
+import { MessageNotifySettings } from "@/components/settings.notify.messages.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { VoicePage } from "@/components/voice.page.tsx";
@@ -123,6 +124,7 @@ function Notifications({ config, write }: SectionProps) {
         <SettingBlock entry={entry("telegram")} stack><TelegramWizard write={write} /></SettingBlock>
       </SettingGroup>
       <Whole id="sounds"><SoundsSettings write={write} /></Whole>
+      <MessageNotifySettings />
       <ConfigFold section="notifications" config={config} write={write} />
     </>
   );

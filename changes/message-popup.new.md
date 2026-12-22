@@ -1,0 +1,1 @@
+A message from another device now pops up as a card you can answer from any page, with a browser notification while the tab is behind and an unread count in the tab; [Open notification settings](#/settings/notifications).

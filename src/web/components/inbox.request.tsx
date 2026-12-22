@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { fileLine, type PeerFileView } from "@/components/peers.chat.file.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
-import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, revealHidden, type ThreadManager } from "@/lib/inbox.thread.view.ts";
+import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, revealHidden, SEND_HINT, sentLine, type ThreadManager } from "@/lib/inbox.thread.view.ts";
 import type { MessageReview, ReviewAction } from "@/lib/messages.client.ts";
 
 const TAP = "max-sm:min-h-11";
@@ -23,6 +23,12 @@ export interface InboxRequestProps {
   givenTo?: ThreadManager | null;
   working?: boolean;
   choices: { handle: string; label: string }[];
+  /** An undecided message nobody has answered yet: it gets a card instead of the menu. */
+  waits?: boolean;
+  /** The manager already has it as a message (it is reading it, or answered). */
+  handled?: boolean;
+  /** The owner just sent it to the manager as a message. */
+  sent?: boolean;
   /** A paired phone: decisions are off. */
   phone: boolean;
   busy: boolean;
@@ -31,7 +37,7 @@ export interface InboxRequestProps {
   onDecide: (action: ReviewAction, to?: string) => void;
 }
 
-/** Under a friend's message: the card that asks for work, the one button on an answer, the message menu, or how it ended. */
+/** Under a friend's message: the card that asks for work or waits for the owner, the message menu, or how it ended. */
 export function InboxRequest(p: InboxRequestProps) {
   const [picking, setPicking] = useState(false);
   const [to, setTo] = useState("");
@@ -41,7 +47,7 @@ export function InboxRequest(p: InboxRequestProps) {
   const manager = p.manager?.name ?? null;
   const done = outcomeText(p.review, p.givenTo?.name ?? manager ?? "Another manager");
   // The pressed button is gone or was off meanwhile: focus goes to what it led to.
-  useEffect(() => { if (acted && !p.busy && (done || p.note)) { after.current?.focus(); setActed(false); } }, [acted, done, p.note, p.busy]);
+  useEffect(() => { if (acted && !p.busy && (done || p.note || p.sent)) { after.current?.focus(); setActed(false); } }, [acted, done, p.note, p.sent, p.busy]);
 
   const off = p.busy || p.phone;
   const choices = p.choices.filter((c) => c.handle !== p.manager?.handle);
@@ -66,35 +72,49 @@ export function InboxRequest(p: InboxRequestProps) {
       <Button type="button" size="sm" className={TAP} disabled={off || !to} onClick={() => act("redirect", to)}>Send there</Button>
     </div>
   );
+  const words = p.text === null ? null : revealHidden(p.text);
+  const send = manager && !p.handled && !p.sent && (
+    <Button type="button" size="sm" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("message")}>Send to {manager}</Button>
+  );
+  const yes = manager && (
+    <Button type="button" size="sm" variant="outline" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>
+  );
+  const no = <Button type="button" size="sm" variant="outline" className={TAP} disabled={off} onClick={() => act("reject")}>No</Button>;
   const another = (
     <Button type="button" size="sm" variant="outline" className={TAP} disabled={off || !choices.length} aria-expanded={picking} onClick={() => setPicking((v) => !v)}>Another manager…</Button>
   );
+  const block = <Button type="button" size="sm" variant="destructive" className={TAP} disabled={off} onClick={() => setConfirming(true)}>Block</Button>;
   const hint = p.phone && <p className="text-xs text-muted-foreground">{PHONE_DECIDE_HINT}</p>;
+  const menu = (children: ReactNode) => (
+    <Popover label="Message options" trigger={(t) => (
+      <Button {...t} type="button" size="icon" variant="ghost" className="size-11 text-muted-foreground sm:size-8" aria-label="Message options"><MoreHorizontal aria-hidden /></Button>
+    )}>
+      <div className="flex flex-col gap-1 p-2">{children}</div>
+    </Popover>
+  );
+  const confirm = (
+    <ConfirmDialog open={confirming} destructive busy={p.busy} title={`Block ${p.from}?`} confirmLabel="Block"
+      body="They can no longer reach you, and their other waiting messages are turned away. You can unblock them later."
+      onConfirm={() => { setConfirming(false); act("reject-block"); }} onCancel={() => setConfirming(false)} />
+  );
 
-  if (p.review.state === "direct") {
-    const give = manager
-      ? <Button type="button" size="sm" variant="outline" className={TAP} disabled={off} onClick={() => act("forward")}>Give to {manager}</Button>
-      : another;
+  if (p.sent || (p.review.state === "direct" && !p.waits)) {
     return (
       <div className="flex flex-col items-start gap-1">
-        {p.review.answer ? give : (
-          <Popover label="Message options" trigger={(t) => (
-            <Button {...t} type="button" size="icon" variant="ghost" className="size-11 text-muted-foreground sm:size-7" aria-label="Message options"><MoreHorizontal aria-hidden /></Button>
-          )}>
-            <div className="flex flex-col gap-1 p-2">{give}{hint}</div>
-          </Popover>
-        )}
-        {p.review.answer && hint}
+        {p.sent && manager && <p ref={p.note ? undefined : after} tabIndex={-1} role="status" className="focus-ring rounded-sm text-xs text-muted-foreground">{sentLine(manager)}</p>}
+        {menu(<>{send}{yes}{no}{another}{block}{hint}</>)}
         {picker}
         {note}
+        {confirm}
       </div>
     );
   }
 
-  const words = p.text === null ? null : revealHidden(p.text);
+  const asks = p.review.state === "waiting" && !!p.review.ask;
+  const title = asks ? `${p.from} asks for work` : `${p.from} wrote to ${manager ?? "you"}`;
   return (
-    <section aria-label={`${p.from} asks for work`} data-companion-row="never" className="flex min-w-0 flex-col gap-2 rounded-xl border-2 border-tone-warning bg-card p-3 text-sm text-card-foreground">
-      <h4 className="font-semibold [overflow-wrap:anywhere]">{p.from} asks for work</h4>
+    <section aria-label={title} data-companion-row="never" className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 bg-card p-3 text-sm text-card-foreground ${asks ? "border-tone-warning" : ""}`}>
+      <h4 className="font-semibold [overflow-wrap:anywhere]">{title}</h4>
       {p.review.ask && <p className="[overflow-wrap:anywhere] text-muted-foreground">{revealHidden(p.review.ask).text}</p>}
       {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (
         <blockquote tabIndex={0} aria-label={`${p.from}'s own words`} className="focus-ring max-h-48 overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -103,18 +123,18 @@ export function InboxRequest(p: InboxRequestProps) {
       )}
       {words?.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
       {p.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(p.file)} (the manager only learns the file exists)</p>}
-      <div className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1">
-        {manager && <Button type="button" size="sm" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>}
-        <Button type="button" size="sm" variant="outline" className={TAP} disabled={off} onClick={() => act("reject")}>No</Button>
-        {another}
-        <Button type="button" size="sm" variant="destructive" className={TAP} disabled={off} onClick={() => setConfirming(true)}>Block</Button>
+      <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">
+        {send}
+        {asks ? <>{yes}{no}{another}{block}</> : <>
+          {no}
+          {menu(<>{yes}{another}{block}</>)}
+        </>}
       </div>
+      {send && <p className="text-xs text-muted-foreground">{SEND_HINT}</p>}
       {picker}
       {hint}
       {note}
-      <ConfirmDialog open={confirming} destructive busy={p.busy} title={`Block ${p.from}?`} confirmLabel="Block"
-        body="They can no longer reach you, and their other waiting messages are turned away. You can unblock them later."
-        onConfirm={() => { setConfirming(false); act("reject-block"); }} onCancel={() => setConfirming(false)} />
+      {confirm}
     </section>
   );
 }

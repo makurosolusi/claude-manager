@@ -14,7 +14,7 @@ export type Ctx = Pick<CanvasRenderingContext2D, "clearRect" | "drawImage" | "be
 /** Whether the count fits the badge at 16px; a bigger one is left out. */
 export const countLegible = (count: number): boolean => count >= 1 && count <= MAX_LEGIBLE_COUNT;
 
-/** Draws the logo, then the frame of the status (a bobbing logo with a spinning ring while working) and the badge dot with the count for "needs". `frame` is ignored for steady modes. */
+/** Draws the logo, then the frame of the status (a bobbing logo with a spinning ring while working) and the badge dot with the count for "needs" and "unread". `frame` is ignored for steady modes. */
 export function drawIcon(ctx: Ctx, logo: CanvasImageSource | null, status: TabStatus, frame: number): void {
   const S = ICON_SIZE;
   ctx.clearRect(0, 0, S, S);
@@ -31,9 +31,9 @@ export function drawIcon(ctx: Ctx, logo: CanvasImageSource | null, status: TabSt
     ctx.beginPath(); ctx.arc(0, 0, S / 2 - 2, 0, Math.PI * 0.6); ctx.stroke();
     ctx.restore();
   }
-  if (status.mode !== "needs") return;
+  if (status.mode !== "needs" && status.mode !== "unread") return;
   const r = S * 0.3;
-  ctx.fillStyle = COLORS[status.severity ?? "amber"];
+  ctx.fillStyle = status.mode === "unread" ? COLORS.ring : COLORS[status.severity ?? "amber"];
   ctx.beginPath(); ctx.arc(S - r, r, r, 0, Math.PI * 2); ctx.fill();
   if (!countLegible(status.count)) return;
   ctx.fillStyle = "#ffffff"; ctx.font = `bold ${Math.round(r * 1.5)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
