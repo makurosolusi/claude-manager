@@ -5,7 +5,7 @@ import { withQuery } from "./api.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 
 // The Telegram page's calls and pure helpers (server: telegram.history.api.ts; plan docs/plans/telegram-page-t565.md §4).
-// Message text came from Telegram: render it as text only, never as markdown or HTML.
+// Message text came from Telegram and is untrusted: show it through chat.bubble.tsx (markdown without HTML, images or links), never as HTML.
 
 export const MESSAGES_PATH = "/api/telegram/messages";
 const MEDIA_PATH = "/api/telegram/media/";
@@ -69,14 +69,18 @@ export function dayLabel(iso: string, now: number): string {
 /** "14:05", local time. */
 export const timeLabel = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
-export interface RunRow { msg: ChatMsg; /** Same sender just before, within RUN_GAP_MS: sits closer. */ tight: boolean; /** Last of its run: carries the tail. */ tail: boolean }
-export interface DayGroup { key: string; label: string; rows: RunRow[] }
+export interface RunRow<T = ChatMsg> { msg: T; /** Same sender just before, within RUN_GAP_MS: sits closer. */ tight: boolean; /** Last of its run: carries the tail. */ tail: boolean }
+export interface DayGroup<T = ChatMsg> { key: string; label: string; rows: RunRow<T>[] }
 
-/** Messages (ascending) in day groups, each row marked as a run member and as the run's tail. */
-export function groupRuns(msgs: readonly ChatMsg[], now: number): DayGroup[] {
-  const days: DayGroup[] = [];
-  const joins = (a: ChatMsg | undefined, b: ChatMsg | undefined) =>
-    !!a && !!b && a.from === b.from && dayKey(a.at) === dayKey(b.at) && Math.abs(Date.parse(b.at) - Date.parse(a.at)) <= RUN_GAP_MS;
+/** A notice that may fold with an identical neighbour: the bot's plain text, nothing to open, answer or follow up on. */
+export const noticeKey = (m: ChatMsg): string | null =>
+  m.from === "owner" || m.media || m.replyTo || m.buttons.length > 0 || m.status === "dropped" ? null : `${m.status}\n${m.text}`;
+
+/** Messages (ascending) in day groups, each row marked as a run member and as the run's tail; `senderOf` says who sent one. */
+export function groupRuns<T extends { at: string; from?: string }>(msgs: readonly T[], now: number, senderOf: (m: T) => string | undefined = (m) => m.from): DayGroup<T>[] {
+  const days: DayGroup<T>[] = [];
+  const joins = (a: T | undefined, b: T | undefined) =>
+    !!a && !!b && senderOf(a) === senderOf(b) && dayKey(a.at) === dayKey(b.at) && Math.abs(Date.parse(b.at) - Date.parse(a.at)) <= RUN_GAP_MS;
   msgs.forEach((msg, i) => {
     const key = dayKey(msg.at);
     if (days.at(-1)?.key !== key) days.push({ key, label: dayLabel(msg.at, now), rows: [] });
