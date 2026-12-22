@@ -5,6 +5,7 @@ import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
+import { SentText } from "@/components/pointing.chip.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -30,7 +31,7 @@ const FooterRow = ({ f }: { f: Footer }) => (
 
 /** One saved transcript message (older pages, and sessions outside the host). */
 export function TranscriptItem({ m }: { m: UiMessage }) {
-  if (m.role === "user") return <UserBubble><MessageText text={m.text || "(prompt text not stored)"} /></UserBubble>;
+  if (m.role === "user") return <UserBubble><SentText text={m.text || "(prompt text not stored)"}>{(t) => <MessageText text={t} />}</SentText></UserBubble>;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {m.text && <MessageText text={m.text} />}
@@ -86,7 +87,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
           {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
             <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
           ) : m.role === "user" ? (
-            <UserBubble><MessageText text={m.text} /></UserBubble>
+            <UserBubble><SentText text={m.text}>{(t) => <MessageText text={t} />}</SentText></UserBubble>
           ) : (
             <div className="flex min-w-0 flex-col gap-2">
               {m.text && <MessageText text={m.text} />}

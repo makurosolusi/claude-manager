@@ -8,7 +8,8 @@ import { advance, fx, M, speak, useConversationFakes } from "./conversation.harn
 
 useConversationFakes();
 
-const LINE = 'Owner is pointing at: button "Save" on /settings/voice (ref button:Save)';
+const LINE = 'Owner may be pointing at: button "Save" on /settings/voice (ref button:Save)';
+const SAVE = { ref: "button:Save", role: "button", label: "Save", route: "/settings/voice", from: "click" as const };
 const g = globalThis as Record<string, unknown>;
 const posted: Record<string, unknown>[] = [];
 beforeEach(() => {
@@ -34,14 +35,14 @@ test("sendWorkspaceMessage puts the context after the text as a bracketed line; 
 
 test("a spoken turn sent to the host carries what the owner pointed at when he started speaking", async () => {
   const capturedIn: string[] = [];
-  setFocusCapture(() => (capturedIn.push(getAppConversation().state), LINE));
+  setFocusCapture(() => (capturedIn.push(getAppConversation().state), SAVE));
   startConversation(M);
   await advance(0);
-  fx.transcript = "change this one";
+  fx.transcript = "change this button";
   await speak();
   expect(capturedIn).toEqual(["listening"]); // once, as speech began (the state still read listening), not again at the send
   expect(posted).toHaveLength(1);
-  expect(posted[0]).toMatchObject({ text: `change this one\n\n[${LINE}]`, dictated: true });
+  expect(posted[0]).toMatchObject({ text: `change this button\n\n[${LINE}]`, dictated: true });
   stopConversation();
   await advance(0);
   expect(getAppConversation().state).toBe("off");

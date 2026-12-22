@@ -8,6 +8,7 @@ import { MicButton } from "@/components/mic.button.tsx";
 import { ConversationButton } from "@/components/conversation.button.tsx";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
+import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { FeedbackMenu, fbOptionId } from "@/components/workspace.feedback.menu.tsx";
@@ -264,6 +265,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
+        {managerId && <PointingChip onRemoved={focusComposer} />}
         <textarea
           id={COMPOSER_ID}
           ref={ref}
