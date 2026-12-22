@@ -3,7 +3,9 @@ import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
+import { parsePeer } from "../../managers/peer.message.ts";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
+import { PeerLines } from "@/components/chat.peer.tsx";
 import { ToolGroup } from "@/components/chat.tool.group.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
@@ -104,8 +106,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
   const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
   const ctx = { ...crew, notes: notes.byCard, manager: speakerName(crew.speaker) };
-  /** A machine-written user turn: its loose event line, or nothing. */
-  const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : null; };
+  /** A machine-written user turn: a peer's collapsed line, its loose event line, or nothing. */
+  const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : parsePeer(m.text) && <PeerLines text={m.text} workers={view.workerViews} />; };
   const streaming = Object.entries(chat.streaming);
   const replies = repliesOf(chat.messages);
   const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
@@ -113,7 +115,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const lastReply = replies.at(-1);
   const working = new Set(workingNow(view.workerViews).map((w) => w.type));
   const userText = (id: string | null) => chat.messages.find((x) => x.id === id)?.text;
-  const retryText = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? userText(lastReply?.user ?? null) : undefined;
+  const asked = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? userText(lastReply?.user ?? null) : undefined;
+  const retryText = asked && !isInjected(asked) ? asked : undefined; // never send a machine's words again as the owner's
   /** All of a reply's text, for Copy. */
   const replyText = (ids: string[]) => ids.map((id) => chat.messages.find((x) => x.id === id)?.text ?? "").filter(Boolean).join("\n\n");
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
