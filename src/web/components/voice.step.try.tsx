@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { Check, TriangleAlert } from "lucide-react";
 import { SELECT } from "@/components/budget.panel.tsx";
+import { TryRealtime } from "@/components/speech.realtime.try.tsx";
 import { TryListen, TrySpeak } from "@/components/speech.try.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -81,6 +82,10 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
   const trying = (r: SpeechRole) => (r === "listen" ? <TryListen target={model} name={(x) => nameOf(view, x)} disabled={!write} />
     : <TrySpeak target={model} voice={voice} lang={lang.current} name={(x) => nameOf(view, x)} disabled={!write} />);
   const jump = "max-sm:min-h-11 text-foreground";
+  const addKey = <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot(`speech-${provider}`)}>Add key</Button>;
+  const realtime = provider !== "openai" ? <p className="text-sm text-muted-foreground">{who} has no realtime voice. Pick OpenAI to try one.</p>
+    : !usable ? <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add an OpenAI key in step 1 to try its realtime voice.{addKey}</p>
+      : <TryRealtime saved={view.choice?.speak.voices.openai} lang={lang.current} disabled={!write} />;
   const notes = (
     <>
       {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {who}'s models…</p>}
@@ -89,13 +94,11 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
           <Button type="button" variant="outline" size="sm" className={jump} onClick={onRetry}>Try again</Button></p>
       )}
       {!usable && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.
-          <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot(`speech-${provider}`)}>Add key</Button></p>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.{addKey}</p>
       )}
       {usable && list === "no-address" && <p className="text-sm text-muted-foreground">Set {who}'s address in step 1 to list its models.</p>}
       {role && list === "ok" && !models.length && provider !== "server" && <p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
       {!role && a && <p className="text-sm text-muted-foreground">{a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}.` : `${who} lists none of these.`}</p>}
-      {use === "realtime" && <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Coming later.</span> Realtime can't be tried or switched on here yet.</p>}
       {use === "live" && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Live words show while you talk in a chat, so there is no try here. You choose who writes them in step 3.
           <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot("speech-live")}>Open Live words</Button></p>
@@ -115,7 +118,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
           </Field>
           <Field label="What to try" htmlFor={`${id}-use`}>
             <select id={`${id}-use`} className={PICK} value={use} onChange={(e) => change({ use: e.target.value as UseFilter })}>
-              {TRY_USES.map((u) => <option key={u} value={u}>{titleOfUse(u)}{u === "realtime" ? " · coming later" : ""}</option>)}
+              {TRY_USES.map((u) => <option key={u} value={u}>{titleOfUse(u)}</option>)}
             </select>
           </Field>
           {role && models.length > 0 && model && (
@@ -133,7 +136,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
           )}
           {role === "speak" && a && (typing || (model && !model.voices.length)) && <Field label="Voice name" htmlFor={`${id}-voice`}><Input id={`${id}-voice`} value={pick.voice ?? ""} placeholder="The voice your server uses" autoComplete="off" spellCheck={false} className="max-sm:min-h-11" onChange={(e) => change({ voice: e.target.value || null })} /></Field>}
         </div>
-        {!role && notes}
+        {use === "realtime" ? realtime : !role && notes}
         {/* Both spots stay on the page for a link; the open one holds what to know and the try. */}
         {(["listen", "speak"] as const).map((r) => <div key={r} data-spot={SPOT[r]} className={role === r ? "flex flex-col gap-4" : "hidden"}>{role === r && <>{notes}{shown && trying(r)}</>}</div>)}
       </div>

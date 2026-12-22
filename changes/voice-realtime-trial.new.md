@@ -1,0 +1,1 @@
+**Try OpenAI's realtime voice.** Under Try it, choose Realtime: type a sentence, hear it, and see whether it was read word for word, or let it check 20 sentences for you. The price is shown first, and it is only a trial: your manager keeps the voice it has now. [Open Try it](#/settings/voice)

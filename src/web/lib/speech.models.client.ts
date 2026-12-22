@@ -47,7 +47,7 @@ async function withToken(run: (token: string) => Promise<Response>): Promise<Res
   if (res.status !== FORBIDDEN) return res;
   return run((await loadSession()).token ?? "");
 }
-const errorOf = async (res: Response): Promise<{ error: string; code?: string }> => {
+export const errorOf = async (res: Response): Promise<{ error: string; code?: string }> => {
   const b = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
   const error = typeof b?.error === "string" ? b.error : `The try failed (${res.status}).`;
   return typeof b?.code === "string" ? { error, code: b.code } : { error };
@@ -143,10 +143,10 @@ export async function tryListen(blob: Blob, mime: string, id: SpeechProviderId, 
 }
 
 /** POSTs `body` as JSON with the page token; null when the request never reached the dashboard. */
-async function postJson(url: string, body: unknown): Promise<Response | null> {
+export async function postJson(url: string, body: unknown, signal?: AbortSignal): Promise<Response | null> {
   try {
     return await withToken((token) => fetch(url, {
-      method: "POST",
+      method: "POST", signal,
       headers: { "If-Match": ANY, "Content-Type": "application/json", ...(token ? { "X-CM-Token": token } : {}) },
       body: JSON.stringify(body),
     }));

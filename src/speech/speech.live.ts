@@ -35,7 +35,7 @@ export const liveUrl = (base: string): string => `${base.replace(/^http/, "ws")}
 export const capWhy = (capUsd: number): string => `this month's limit for live voice ($${capUsd}) is reached`;
 
 /** OpenAI's error codes in plain words. */
-const ERROR_WHY: Readonly<Record<string, string>> = {
+export const ERROR_WHY: Readonly<Record<string, string>> = {
   invalid_api_key: "OpenAI refused the key",
   insufficient_quota: "the OpenAI account needs credit",
   rate_limit_exceeded: "OpenAI is at its limit right now",
