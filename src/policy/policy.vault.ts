@@ -11,7 +11,8 @@ import { baseName, type Call } from "./policy.shell.ts";
 // a link that already existed, or an address built at run time.
 
 const VAULT_SERVICE = "claude-manager";
-const VAULT_DIR = "secrets";
+/** Folders of the state folder no agent session may open: the secret file store, and people's recorded voices with their text (notes.rec.store.ts). */
+const VAULT_DIRS = ["secrets", "recordings"];
 const STATE_DIR = ".claude-manager";
 /**
  * `security` subcommands that print or delete Keychain items, and `-i`, which runs them from stdin where this check can't
@@ -59,12 +60,15 @@ function globMatches(pattern: string, target: string): boolean {
 /** The state folder's name, or a glob that expands to it (`.claude-m*`; a glob reaches a dot name only from a leading `.`). */
 const isStateName = (s: string | undefined): boolean => !!s?.startsWith(".") && globMatches(s, STATE_DIR);
 
-/** True for a path inside the file store, `~/.claude-manager/secrets/…`, or a glob that can expand to it. */
+/** The name of a VAULT_DIRS folder, or a glob that can expand to one. */
+const isVaultName = (s: string): boolean => VAULT_DIRS.some((dir) => globMatches(s, dir));
+
+/** True for a path inside a VAULT_DIRS folder, `~/.claude-manager/secrets/…`, or a glob that can expand to it. */
 export function isVaultPath(path: string, home = process.env.HOME || homedir()): boolean {
   const parts = segments(path, home);
-  if (parts.some((s, i) => isStateName(s) && parts[i + 1] !== undefined && globMatches(parts[i + 1]!, VAULT_DIR))) return true;
-  const store = [...segments(appDir(), home), VAULT_DIR];
-  return store.every((s, i) => parts[i] === s);
+  if (parts.some((s, i) => isStateName(s) && parts[i + 1] !== undefined && isVaultName(parts[i + 1]!))) return true;
+  const app = segments(appDir(), home);
+  return app.every((s, i) => parts[i] === s) && VAULT_DIRS.includes(parts[app.length] ?? "");
 }
 
 /** True when `word` is the state folder or a folder above it (home, `/`): a walker started there reaches the vault. */
@@ -100,7 +104,7 @@ export function readsVault(call: Call, home = process.env.HOME || homedir()): bo
 
 /**
  * A `cd` (`pushd`, `Set-Location`) into the state folder or a folder under it, then a relative path that starts at
- * `secrets` (`cd ~/.claude-manager && cat secrets/x`), or a walker started there (`grep -r .`). A later `cd` elsewhere ends it.
+ * a VAULT_DIRS folder (`cd ~/.claude-manager && cat secrets/x`), or a walker started there (`grep -r .`). A later `cd` elsewhere ends it.
  */
 export function readsVaultAfterCd(calls: Call[], home = process.env.HOME || homedir()): boolean {
   let inState = false;
@@ -108,7 +112,7 @@ export function readsVaultAfterCd(calls: Call[], home = process.env.HOME || home
     const [head = "", ...args] = call.argv;
     const plain = args.filter((w) => !w.startsWith("-"));
     if (CHDIRS.has(baseName(head))) inState = plain.length > 0 && segments(plain.at(-1)!, home).some(isStateName);
-    else if (inState && (walks(call) || [...plain, ...call.ins, ...call.outs].some((w) => !HOME_RE.test(w) && !w.startsWith("/") && globMatches(segments(w, home)[0] ?? "", VAULT_DIR)))) return true;
+    else if (inState && (walks(call) || [...plain, ...call.ins, ...call.outs].some((w) => !HOME_RE.test(w) && !w.startsWith("/") && isVaultName(segments(w, home)[0] ?? "")))) return true;
   }
   return false;
 }

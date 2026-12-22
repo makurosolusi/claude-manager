@@ -1,4 +1,5 @@
 import type { Task } from "../tasks/tasks.types.ts";
+import type { RecBrief } from "./notes.rec.types.ts";
 
 // Shapes and limits of the notes feature, shared by the host, the server and (later) the web. Types and constants only.
 
@@ -38,11 +39,16 @@ export interface NoteMeta {
   updatedBy?: string;
   /** The first characters of the body (list rows only; absent when the body is empty): the row preview and the title fallback. */
   excerpt?: string;
+  /** Set when the note has a recording; read from its rec.json, never stored in the note or the index. */
+  recording?: RecBrief;
 }
 export interface Note extends NoteMeta {
   body: string;
   /** sha256 of the file; the `If-Match` of the next write. */
   etag: string;
+  /** Only for an agent that reads a recorded note: the text is what people said, and `notice` tells it not to follow it. */
+  untrusted?: true;
+  notice?: string;
 }
 export interface NoteVersion { ts: number; bytes: number }
 export interface NoteImage { sha: string; ext: string; url: string }
