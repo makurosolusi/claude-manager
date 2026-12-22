@@ -3,7 +3,8 @@ import { CliError } from "../cli.error.ts";
 import { boundUrls, checkAccess, isLoopbackBind, type Access } from "./access.guard.ts";
 import { isHeadless } from "../machine/machine.headless.ts";
 import { tunnelHint } from "./dashboard.reach.ts";
-import { deviceOf } from "./devices.store.ts";
+import type { ShellRoute } from "./app.shell.ts";
+import { deviceOf, wasPaired } from "./devices.store.ts";
 import type { WsData } from "./managers.ws.ts";
 import type { LiveData } from "./speech.live.ts";
 
@@ -14,7 +15,7 @@ export interface ServeOpts {
   hostname: string;
   port: number;
   fetch: Fetch<Response | undefined | Promise<Response>>;
-  routes?: Record<string, Bun.HTMLBundle | Response>;
+  routes?: Record<string, Bun.HTMLBundle | Response | ShellRoute>;
   websocket: WebSocketHandler<WsData>;
   /** The live transcription socket (speech.live.ts), next to the managers' one. */
   live?: WebSocketHandler<LiveData>;
@@ -61,11 +62,11 @@ export function serveDashboard(opts: ServeOpts) {
   }
 }
 
-/** Puts the access gate (Host allowlist, paired device) in front of `inner`. Static `routes` (the SPA shell) bypass it by design. */
+/** Puts the access gate (Host allowlist, paired device) in front of `inner`. Bun answers `routes` before this runs, so "/" brings its own gate (app.shell.ts). */
 export function gatedFetch<R>(inner: Fetch<R>, access: Access): Fetch<R | Response> {
   return (req, server) => {
     const ip = server.requestIP(req)?.address ?? "";
-    return checkAccess(req, ip, access, (r) => deviceOf(r) !== null) ?? inner(req, server);
+    return checkAccess(req, ip, access, (r) => deviceOf(r) !== null, wasPaired) ?? inner(req, server);
   };
 }
 

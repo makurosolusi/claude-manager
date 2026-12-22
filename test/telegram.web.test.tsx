@@ -56,9 +56,9 @@ describe("wizard state from the server", () => {
     expect(recoveryText(new ApiWriteError("POST", "/api/telegram/pair", 503, "down"))).toContain("host isn't running");
   });
 
-  test("Settings search finds Telegram, and still finds nothing for pair (phone pairing on hold)", () => {
+  test("Settings search finds Telegram, and pair leads to Other devices only", () => {
     expect(searchSettings("telegram").map((e) => e.id)).toContain("telegram");
-    expect(searchSettings("pair")).toEqual([]);
+    expect(searchSettings("pair").map((e) => e.id)).toEqual(["devices"]);
   });
 });
 

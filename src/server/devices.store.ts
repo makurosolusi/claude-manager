@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { actorOf, requestInfo } from "./access.guard.ts";
+import type { PairRefusal } from "./gate.contracts.ts";
 import { createSessionToken } from "./write.guard.ts";
 
 // `devices.json` (PLAN/10 §10.2): paired devices and live pair codes. The dashboard side owns it (this module, its
@@ -158,7 +159,7 @@ function recordFailure(ip: string, t: number): boolean {
 
 export type PairResult =
   | { ok: true; token: string; device: DeviceView }
-  | { ok: false; status: 403 | 429; error: string; retryAfterS?: number };
+  | { ok: false; status: 403 | 429; code: PairRefusal; error: string; retryAfterS?: number };
 
 /**
  * Trades a live code for a device token (returned once, stored hashed). PAIR_MAX_FAILURES per window per IP →
@@ -169,7 +170,7 @@ export function pair(code: string, name: string, ip: string, ua = "", now = new 
   pruneFailures(t);
   const lockedUntil = failures.get(ip)?.lockedUntil ?? 0;
   if (lockedUntil > t) {
-    return Promise.resolve({ ok: false, status: 429, error: "too many failed pair attempts; try again later", retryAfterS: Math.ceil((lockedUntil - t) / 1000) });
+    return Promise.resolve({ ok: false, status: 429, code: "too-many", error: "too many failed pair attempts; try again later", retryAfterS: Math.ceil((lockedUntil - t) / 1000) });
   }
   return mutate((data) => pairLocked(data, code, name, ip, ua, now));
 }
@@ -182,7 +183,7 @@ function pairLocked(data: DevicesFile, code: string, name: string, ip: string, u
       save({ ...data, codes: [] });
       console.warn(`devices: ${PAIR_GLOBAL_MAX_FAILURES} failed pair attempts within ${PAIR_FAILURE_WINDOW_MS / 1000} s; cancelled every live pair code`);
     }
-    return { ok: false, status: 403, error: "invalid, used or expired pair code" };
+    return { ok: false, status: 403, code: "bad-code", error: "invalid, used or expired pair code" };
   }
   const token = createSessionToken();
   const stamp = now.toISOString();
@@ -199,11 +200,16 @@ function pairLocked(data: DevicesFile, code: string, name: string, ip: string, u
   return { ok: true, token, device: view(device) };
 }
 
+const tokenOf = (req: Request) => new Bun.CookieMap(req.headers.get("cookie") ?? "").get(DEVICE_COOKIE);
+
+/** The request still carries a pairing cookie; without a device behind it (deviceOf), that device was removed. */
+export const wasPaired = (req: Request): boolean => !!tokenOf(req);
+
 /** The paired device behind the request's `cm_device` cookie, or null. Bumps lastSeenAt at most every LAST_SEEN_WRITE_MS. */
 export function deviceOf(req: Request, now = new Date()): DeviceView | null {
   const actor = actorOf(req); // built in this process: its sender takes the device's place in `by` fields
   if (actor) return { id: actor, name: actor, createdAt: now.toISOString(), lastSeenAt: now.toISOString(), ua: "" };
-  const token = new Bun.CookieMap(req.headers.get("cookie") ?? "").get(DEVICE_COOKIE);
+  const token = tokenOf(req);
   if (!token) return null;
   const data = load();
   const hash = sha256(token);

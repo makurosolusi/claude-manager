@@ -1,32 +1,89 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { DeviceView } from "../../server/devices.store.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { PairPhone } from "@/components/devices.pair.tsx";
+import { PairCodeCard } from "@/components/devices.pair.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { OpenAddress } from "@/components/settings.bind.open.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { loadSession, sendJson } from "@/lib/api.write.ts";
+import { newDevice, onAddDevice, type PairCode } from "@/lib/devices.add.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { listDevices, revokeDevice } from "@/lib/managers.client.ts";
 
-/** Paired devices list with revoke and Pair a phone; shown in Settings › Access. */
-export function DevicesBody({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) {
+const PAIR_CODE_PATH = "/api/devices/pair-code";
+/** How often the list is read again while a code waits for its device. */
+const WAIT_POLL_MS = 2000;
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The code on screen, and the devices there were when it was made: any other id is the new device. */
+interface Adding { pair: PairCode; known: readonly string[] }
+
+/** Settings › System › Other devices: the computers and phones that may open this dashboard, Remove, and Add a device (only on this computer or through the owner's tunnel). */
+export function DevicesBody({ canWrite }: { canWrite: boolean }) {
   const [devices, setDevices] = useState<DeviceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<DeviceView | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Opened on the owner's own computer or through his tunnel: the only places the server makes codes for. Unknown until the session answers. */
+  const [owner, setOwner] = useState<boolean>();
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [joined, setJoined] = useState<string | null>(null);
 
-  const load = () => listDevices().then((r) => setDevices(r.devices), (e: unknown) => setError(couldnt("load devices", (e as Error).message)));
-  useEffect(() => void load(), []);
+  const load = async () => {
+    try {
+      const { devices: now } = await listDevices();
+      setDevices(now);
+      setError(null);
+      return now;
+    } catch (e) {
+      setError(couldnt("load the devices", msg(e)));
+      return null;
+    }
+  };
+  useEffect(() => {
+    void load();
+    loadSession().then((s) => setOwner(s.local === true || s.tunnel === true), (e: unknown) => setError(couldnt("load the devices", msg(e))));
+  }, []);
 
-  const revoke = async (d: DeviceView) => {
+  const add = async () => {
+    setBusy(true);
+    setJoined(null);
+    setExpired(false);
+    try {
+      const known = (await listDevices()).devices.map((d) => d.id);
+      setAdding({ pair: await sendJson<PairCode>("POST", PAIR_CODE_PATH, {}, "*"), known });
+      setError(null);
+    } catch (e) {
+      setError(couldnt("add a device", msg(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const asked = useEffectEvent(() => void add());
+  useEffect(() => (owner && canWrite ? onAddDevice(() => asked()) : undefined), [owner, canWrite]);
+
+  const check = useEffectEvent(async (a: Adding) => {
+    const fresh = newDevice(a.known, (await load()) ?? []);
+    if (fresh) { setJoined(fresh.name); setAdding(null); }
+    else if (Date.parse(a.pair.expiresAt) <= Date.now()) setExpired(true);
+  });
+  useEffect(() => {
+    if (!adding || expired || adding.pair.addresses.length === 0) return;
+    const timer = setInterval(() => void check(adding), WAIT_POLL_MS);
+    return () => clearInterval(timer);
+  }, [adding, expired]);
+
+  const remove = async (d: DeviceView) => {
     setBusy(true);
     try {
       await revokeDevice(d.id);
-      setAsking(null);
+      setJoined(null);
       await load();
     } catch (e) {
-      setError(couldnt(`revoke ${d.name}`, (e as Error).message));
-      setAsking(null);
+      setError(couldnt(`remove ${d.name}`, msg(e)));
     } finally {
+      setAsking(null);
       setBusy(false);
     }
   };
@@ -35,7 +92,7 @@ export function DevicesBody({ canWrite, loopback }: { canWrite: boolean; loopbac
     <>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {devices === null && !error && <p role="status" className="text-sm text-muted-foreground">Loading devices…</p>}
-      {devices?.length === 0 && <p className="text-sm text-muted-foreground">No paired devices yet.</p>}
+      {devices?.length === 0 && <p className="text-sm text-muted-foreground">No other devices yet.</p>}
       {devices && devices.length > 0 && (
         <ul className="divide-y rounded-md border">
           {devices.map((d) => (
@@ -44,20 +101,25 @@ export function DevicesBody({ canWrite, loopback }: { canWrite: boolean; loopbac
                 <span className="truncate text-sm font-medium">{d.name}</span>
                 <span className="text-xs text-muted-foreground">Last seen <RelativeTime iso={d.lastSeenAt} /></span>
               </span>
-              {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={`Revoke ${d.name}`} className="min-h-11 sm:min-h-0">Revoke</Button>}
+              {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={`Remove ${d.name}`} className="min-h-11 sm:min-h-0">Remove</Button>}
             </li>
           ))}
         </ul>
       )}
-      {canWrite && <PairPhone loopback={loopback} />}
+      {joined && <p role="status" className="text-sm font-medium text-tone-success-fg">{joined} is connected.</p>}
+      {adding && (adding.pair.addresses.length > 0 ? <PairCodeCard key={adding.pair.code} pair={adding.pair} expired={expired} onCancel={() => setAdding(null)} /> : <OpenAddress />)}
+      {canWrite && owner && (!adding || expired) && (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void add()} className="min-h-11 w-full sm:min-h-0 sm:w-auto sm:self-start">Add a device</Button>
+      )}
+      {canWrite && owner === false && <p className="text-sm text-muted-foreground">New devices are added on the computer that runs claude-manager.</p>}
       <ConfirmDialog
         open={asking !== null}
-        title={`Revoke ${asking?.name ?? "device"}?`}
-        body="This device is signed out right away and has to be paired again."
-        confirmLabel="Revoke"
+        title={`Remove ${asking?.name ?? "device"}?`}
+        body="This device loses access right away. To use it again, add it again."
+        confirmLabel="Remove"
         destructive
         busy={busy}
-        onConfirm={() => asking && void revoke(asking)}
+        onConfirm={() => asking && void remove(asking)}
         onCancel={() => setAsking(null)}
       />
     </>

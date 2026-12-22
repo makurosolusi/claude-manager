@@ -4,8 +4,8 @@ import { TIER_ORDER } from "@/lib/model.tier.ts";
 // Settings hub (PLAN/plan.settings.md, docs/plans/settings-cleanup-t654.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
 
-/** Phone pairing UI (Paired devices, Pair a phone). On hold by owner order on 2026-12-11: phone development is not stable.
- *  The code and the /api/devices routes stay; flip this to bring the menu back. */
+/** Typing into terminals from a paired device (`terminalInput: paired`). On hold by owner order on 2026-12-11: phone development is not stable.
+ *  Adding devices (System › Other devices) came back without it; flip this to offer the rest again. */
 export const PHONE_UI_ENABLED = false;
 
 /** The choices to offer for a config key: the `paired` terminal-input choice is left out while phone pairing is on hold, unless it is the saved value. */
@@ -179,7 +179,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "feedback-queue", section: "feedback", label: "Waiting reports", help: "Reports that are not delivered yet, why, and when they are tried again.", keywords: ["feedback", "queue", "waiting", "retry", "send now"], store: "dashboard", scope: "machine", gate: "local" },
 
   { id: "service", section: "system", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
-  { id: "devices", section: "system", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: PHONE_UI_ENABLED ? ["phone", "pair", "revoke"] : [], store: "devices", scope: "machine", gate: "write", advanced: true },
+  { id: "devices", section: "system", label: "Other devices", help: "Computers and phones that may open this dashboard, over Tailscale or your own network.", keywords: ["phone", "laptop", "add a device", "pair", "paired devices", "tailscale", "remove", "revoke", "qr"], store: "devices", scope: "machine", gate: "write" },
   cfg("system", "autoUpdate", "Update automatically", "Install new releases by itself once they are a day old and nothing is running; you get a notice when it is done.", ["update", "upgrade", "release", "version"]),
   cfg("system", "dashboardHost", "Dashboard address", `Address the dashboard binds; 0.0.0.0 reaches every interface.`, ["host", "bind", "network", "access"], ADV),
   cfg("system", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port", "access"], ADV),
@@ -200,7 +200,7 @@ export const focusSection = (id: string | null): SectionId | undefined =>
   id ? (ENTRIES.find((e) => e.id === id || e.spots?.some((s) => s.id === id))?.section ?? (VOICE_SPOT.test(id) ? "voice" : undefined)) : undefined;
 
 /** Whether an entry is on this dashboard at all, before config is known (searchSettings applies the same rules with values). */
-export const entryOnDashboard = (e: SettingEntry): boolean => !(e.store === "devices" && !PHONE_UI_ENABLED) && entryShown(e, undefined);
+export const entryOnDashboard = (e: SettingEntry): boolean => entryShown(e, undefined);
 
 /** Every config.json key an entry gives a home to. */
 export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
@@ -213,7 +213,6 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
   const value = new Map(rows.map((r) => [r.key, r.value]));
   const autopilot = value.get("autopilot");
   return ENTRIES.filter((e) => {
-    if (e.store === "devices" && !PHONE_UI_ENABLED) return false;
     if (!entryShown(e, remotes, e.configKey ? value.get(e.configKey) : undefined, typeof autopilot === "boolean" ? autopilot : undefined)) return false;
     const keys = keysOf(e);
     const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();

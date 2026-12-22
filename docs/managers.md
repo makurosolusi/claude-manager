@@ -68,9 +68,15 @@ claude-manager managers reply <id> [--json]
 
 ## Phone access
 
-1. Run `claude-manager dashboard --host 0.0.0.0` (or set `dashboardHost`), on a trusted network or VPN.
-2. Run `claude-manager devices pair` and enter the 8-character code on the phone. It is valid 10 minutes and works once.
-3. Revoke with `claude-manager devices revoke <id>` (or `--all`). The device's live sockets close within a second.
+Open the dashboard from another computer or phone, over Tailscale or your own network:
+
+1. On the computer that runs claude-manager open **Settings › System › Other devices** and press **Add a device**. If the dashboard still answers on this computer only, it offers **Open the address** first (it saves `dashboardHost` as `0.0.0.0` and restarts the dashboard).
+2. Scan the QR code with the other device, or open the address there and type the 8-character code. With several addresses, pick the network the other device is on; Tailscale comes first. The code is valid 10 minutes and works once.
+3. The list says when the device is connected. **Remove** takes its access away at once: its live sockets close within a second and its open page says it was removed.
+
+A device that is not paired only ever gets the pairing page, and after pairing it goes on to the page it first opened. An address by a name the dashboard does not know gets a page that says what to do: use the address with numbers, or add the name under **Advanced › Allowed host names**. Over plain http a browser blocks the microphone, camera and system notifications; those need https.
+
+In a terminal: `claude-manager devices pair`, `devices list` and `devices revoke <id>` (or `--all`), and `claude-manager dashboard --host 0.0.0.0` for one run.
 
 Loopback needs no pairing. If you reach the dashboard through a VPN or proxy name, add it to `allowedHosts` and `allowedOrigins`. TLS is not built in, so use your VPN or a reverse proxy.
 

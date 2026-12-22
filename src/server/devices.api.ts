@@ -1,5 +1,7 @@
-import { boundUrls, cookieSecure, LOOPBACK_IPS, PAIR_API, PAIR_PAGE, requestInfo } from "./access.guard.ts";
+import { boundUrls, cookieSecure, deviceAddresses, LOOPBACK_IPS, requestInfo } from "./access.guard.ts";
 import { DEVICE_COOKIE, DEVICE_COOKIE_MAX_AGE_S, listDevices, pair, pairCode, revoke } from "./devices.store.ts";
+import { PAIR_API, PAIR_PAGE, REMOVED_PARAM, type PairRefusal } from "./gate.contracts.ts";
+import { pairPage } from "./gate.pages.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // Device pairing routes (PLAN/10 §10.2). Host guard and the device gate run before these (dashboard.api.ts, access.guard.ts).
@@ -10,7 +12,7 @@ const ID_RE = /^\/api\/devices\/([0-9a-f]{12})$/;
 const HTTP = { ok: 200, created: 201, badRequest: 400, forbidden: 403, notFound: 404 } as const;
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
-const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
+const fail = (status: number, error: string, headers?: HeadersInit, code?: PairRefusal) => Response.json({ error, ...(code ? { code } : {}) }, { status, headers });
 
 export const isDevicesPath = (p: string) => clean(p) === PAIR_PAGE || clean(p) === LIST_API || clean(p).startsWith(`${LIST_API}/`);
 
@@ -30,27 +32,10 @@ export function pairUrl(bind: string, port: number, code: string, proxyHost?: st
   return `${urls.find((u) => !u.startsWith("http://127.")) ?? urls[0]}${PAIR_PAGE}#c=${code}`;
 }
 
-const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pair this device</title><style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--line:#ccc;--accent:#2563eb}
-@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#999;--line:#444}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh}
-form{width:min(360px,100% - 32px);display:grid;gap:12px}label{display:grid;gap:4px;color:var(--muted);font-size:14px}
-input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);min-height:44px;box-sizing:border-box}
-#code{font:600 28px ui-monospace,monospace;letter-spacing:.2em;text-transform:uppercase;text-align:center}
-button{font:inherit;min-height:44px;border:0;border-radius:8px;background:var(--accent);color:#fff}#err{color:#dc2626;min-height:1.2em;margin:0}
-</style></head><body><form id="f"><h1>Pair this device</h1>
-<label>Code from <code>claude-manager devices pair</code><input id="code" autocomplete="one-time-code" maxlength="12" required></label>
-<label>Device name<input id="name" value="iPhone" maxlength="40" required></label><button>Pair</button><p id="err" role="alert"></p></form>
-<script>const q=new URLSearchParams(location.hash.slice(1)),c=document.getElementById("code");c.value=q.get("c")||"";history.replaceState(null,"",location.pathname);
-document.getElementById("f").onsubmit=async(e)=>{e.preventDefault();const err=document.getElementById("err");err.textContent="";
-const r=await fetch("${PAIR_API}",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:c.value,name:document.getElementById("name").value})});
-if(r.ok){location.href="/#/managers";return}err.textContent=(await r.json().catch(()=>({}))).error||"Pairing failed ("+r.status+")"};</script></body></html>`;
-
 /** GET /pair (HTML) and GET /api/devices; undefined for other GETs (404 upstream). */
 export function routeDevicesRead(url: URL): Response | undefined {
   const path = clean(url.pathname);
-  if (path === PAIR_PAGE) return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  if (path === PAIR_PAGE) return pairPage(url.searchParams.has(REMOVED_PARAM));
   if (path === LIST_API) return Response.json({ devices: listDevices() });
   return undefined;
 }
@@ -83,7 +68,7 @@ async function pairRoute(req: Request, body: unknown, session: WriteSession): Pr
   if (typeof code !== "string" || code.trim() === "") return fail(HTTP.badRequest, "code is required");
   if (name !== undefined && typeof name !== "string") return fail(HTTP.badRequest, "name must be a string");
   const r = await pair(code, name ?? "", limitKey(req), req.headers.get("user-agent") ?? "");
-  if (!r.ok) return fail(r.status, r.error, r.retryAfterS ? { "retry-after": String(r.retryAfterS) } : undefined);
+  if (!r.ok) return fail(r.status, r.error, r.retryAfterS ? { "retry-after": String(r.retryAfterS) } : undefined, r.code);
   const secure = session.access ? cookieSecure(req, session.access) : false;
   return Response.json({ device: r.device }, { status: HTTP.created, headers: { "set-cookie": cookie(r.token, secure), "cache-control": "no-store" } });
 }
@@ -95,9 +80,10 @@ export async function routeDevicesWrite(req: Request, pathname: string, session:
   if (!checked.ok) return checked.res;
   if (path === PAIR_API) return pairRoute(req, checked.body, session);
   if (path === PAIR_CODE_API) {
-    if (!requestInfo(req).loopback) return fail(HTTP.forbidden, "pair new devices from the laptop running the dashboard");
+    if (!requestInfo(req).loopback) return fail(HTTP.forbidden, "add new devices on the computer that runs claude-manager");
     const c = await pairCode();
-    return Response.json({ ...c, url: pairUrl(session.access?.bind ?? "127.0.0.1", port, c.code, session.access?.proxyHosts[0]) }, { status: HTTP.created });
+    const url = pairUrl(session.access?.bind ?? "127.0.0.1", port, c.code, session.access?.proxyHosts[0]);
+    return Response.json({ ...c, url, addresses: session.access ? deviceAddresses(session.access) : [] }, { status: HTTP.created, headers: { "cache-control": "no-store" } });
   }
   const id = ID_RE.exec(path)![1]!;
   return (await revoke(id)).length ? Response.json({ revoked: id }, { status: HTTP.ok }) : fail(HTTP.notFound, `device ${id} not found`);

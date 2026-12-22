@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { OutsideSession } from "../src/managers/outside.sessions.ts";
 import type { ManagersList } from "../src/server/managers.types.ts";
-import { PairPhone } from "../src/web/components/devices.pair.tsx";
 import { RowDialogs, RowNoticeBar } from "../src/web/components/managers.dialogs.tsx";
 import { failureOf, FailurePanel } from "../src/web/components/managers.failure.tsx";
 import { OtherSessions } from "../src/web/components/managers.others.tsx";
@@ -301,14 +300,5 @@ describe("cap error", () => {
     const none = renderToStaticMarkup(createElement(FailurePanel, { fail: failureOf(new ManagersApiError("POST", "/api/managers", 409, "manager cap reached (3). Stop or suspend one: none is idle")), busy: false, onSuspend: noop }));
     expect(none).not.toContain("Suspend");
     expect(renderToStaticMarkup(createElement(FailurePanel, { fail: failureOf(new Error("bad cwd")), busy: false, onSuspend: noop }))).not.toContain("<button");
-  });
-});
-
-describe("devices", () => {
-  test("a phone is told to pair from the laptop", () => {
-    const html = renderToStaticMarkup(createElement(PairPhone, { loopback: false }));
-    expect(html).toContain("Pair from the laptop");
-    expect(html).not.toContain("<button");
-    expect(renderToStaticMarkup(createElement(PairPhone, { loopback: true }))).toContain("Pair a phone");
   });
 });

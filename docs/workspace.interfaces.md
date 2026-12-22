@@ -183,7 +183,7 @@ Paths may start with `~` (expanded on the server); anything else must be absolut
 # Phase 4 (terminal, autosave, preview, suggestions)
 
 Source: `PLAN/plan.workspace-phase4.md`. One change from the plan: the preview message kind `load` is `nav` (`src/web/lib/workspace.preview.ts:10`).
-No new dependencies. Shells and previews are **loopback only**: phone pairing is on hold and hidden, so no paired device can reach them.
+No new dependencies. Shells and previews are **loopback only**: a paired device gets 403.
 All routes need `?root=<id from /roots>`. GETs use `checkRead`, writes use `checkWrite` (a read-only dashboard gets 403); a non-loopback caller gets 403.
 
 ## Shell routes (`workspace.shells.api.ts`)

@@ -4,15 +4,16 @@ import { PHONE_UI_ENABLED } from "./settings.registry.ts";
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|::1|\[::1\])$/;
 const WILDCARD_HOSTS = ["0.0.0.0", "::"];
 const ALLOW_KEYS = ["allowedHosts", "allowedOrigins"];
-/** The sentence about pairing, left out while phone pairing is on hold (PHONE_UI_ENABLED). */
-const PAIR_NOTE = PHONE_UI_ENABLED ? " They must pair first." : "";
+const PAIR_NOTE = " Each one must be added first, under Other devices.";
+/** Whether an address reaches this computer only. */
+export const isLoopbackAddress = (host: string): boolean => LOOPBACK_HOST.test(host.trim());
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
 /** What the owner must confirm before this change is saved: it makes the dashboard reachable from other devices; null = nothing to confirm. */
 export function exposureWarning(key: string, change: SettingChange, current: unknown): string | null {
   if (!("value" in change)) return null;
   const to = change.value;
-  if (key === "dashboardHost" && typeof to === "string" && !LOOPBACK_HOST.test(to.trim())) {
+  if (key === "dashboardHost" && typeof to === "string" && !isLoopbackAddress(to)) {
     return WILDCARD_HOSTS.includes(to.trim())
       ? `${to.trim()} listens on every network interface: the dashboard will be reachable from other devices on your network.${PAIR_NOTE}`
       : `The dashboard will listen on ${to.trim()} and will be reachable from other devices on your network.${PAIR_NOTE}`;

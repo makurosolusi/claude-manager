@@ -12,6 +12,7 @@ import type { SyncMeta } from "../server/dashboard.types.ts";
 import { createSessionToken, type WriteSession } from "../server/write.guard.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { allowlists, type Access } from "../server/access.guard.ts";
+import { appShell } from "../server/app.shell.ts";
 import { cancelLogin } from "../claude/claude.auth.login.ts";
 import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
@@ -66,7 +67,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     extendTelegramIdle(path, req, server); // token and pairing calls wait on Telegram past Bun's 10 s cut
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };
-  return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket, live: live.websocket });
+  return serveDashboard({ hostname: session.access.bind, port, routes: appShell(index, session.access), fetch: gatedFetch(inner, session.access), websocket: hub.websocket, live: live.websocket });
 }
 
 export const dashboardCommand: Command = {
