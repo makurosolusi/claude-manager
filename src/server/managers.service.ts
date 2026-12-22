@@ -70,6 +70,7 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
   "budget.page": { href: "#/settings/budget" },
   "connections.page": { href: "#/settings/claude-code" },
   "claude.page": { href: "#/settings/claude-code" },
+  "models.page": { href: "#/settings/models" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */

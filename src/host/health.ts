@@ -111,6 +111,8 @@ export interface ConnectionFacts {
 export const CONNECTION_RESTART_VERB = "connection.restart";
 /** Not a host verb: the dashboard links it to Settings › Claude › Connections. */
 export const CONNECTIONS_PAGE_VERB = "connections.page";
+/** Not a host verb: the model notices link it to Settings › Models. */
+export const MODELS_PAGE_VERB = "models.page";
 /** Moves the host env's token into the list (`connections.importHostEnv`), the owner's one click. */
 export const IMPORT_HOST_ENV_VERB = "connections.importHostEnv";
 

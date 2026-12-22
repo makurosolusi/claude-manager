@@ -243,6 +243,40 @@ describe("outage alerts in the wiring", () => {
     w.dispose();
   });
 
+  test("a new model reaches the app (Open Models), Telegram and the OS notification once, and a moved tier re-applies settings", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const reg = { useConnections: () => undefined, list: () => [], lastTurnUuid: () => null, noteTurn: () => undefined, workerControl: () => ({ workers: { list: () => [] } }) };
+    const notices: [string, string, unknown][] = [];
+    const os: string[] = [];
+    const tg: string[][] = [];
+    const reapplied: number[] = [];
+    let state = {} as Record<string, { checkedAt: number; newTold: string[]; goneTold: string[] }>;
+    const result = { added: [{ id: "claude-opus-5-6", family: "opus" as const, display_name: null, created_at: null, lifecycle: "active", sources: ["claude-code" as const], first_seen: "x" }], latestChanged: ["think" as const], ran: true };
+    const probe = async () => ({ ok: true, message: "", fp: null, latencyMs: 1, errorClass: null });
+    const w = wireConnections(reg as never, {
+      notify: (t) => void os.push(t), telegram: (t, b) => void tg.push([t, b]), log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe,
+      notice: (code, message, action) => void notices.push([code, message, action]),
+      watchStore: { read: () => state, write: (s) => void (state = s) }, reapply: async () => void reapplied.push(1),
+      watch: { refresh: async () => result, latest: () => ({ opus: "claude-opus-5-6" }), tiers: async () => ({ tiers: { think: "claude-opus-5-5", work: "w", basic: "b" }, auto: {} }) },
+    });
+    w.expiryTick();
+    await Bun.sleep(20);
+    const action = { label: "Open Models", verb: "models.page", args: {} };
+    expect(notices.map((n) => n.slice(0, 2))).toEqual([
+      ["model-new:claude-opus-5-6", "Model baru: claude-opus-5-6."],
+      ["model-tier:think:claude-opus-5-6", "Think masih claude-opus-5-5; ada claude-opus-5-6. Ganti di Settings › Models."],
+    ]);
+    expect(notices.every((n) => JSON.stringify(n[2]) === JSON.stringify(action))).toBe(true);
+    expect(os).toContain("Model baru: claude-opus-5-6.");
+    expect(tg.map((t) => t[1])).toEqual(["Model baru: claude-opus-5-6.", "Think masih claude-opus-5-5; ada claude-opus-5-6. Ganti di Settings › Models."]);
+    expect(reapplied).toEqual([1]);
+    w.expiryTick(); // the same result again: told once, but the tier still moved this run
+    await Bun.sleep(20);
+    expect(notices).toHaveLength(2);
+    expect(os.filter((l) => l.startsWith("Model baru"))).toHaveLength(1);
+    w.dispose();
+  });
+
   test("a corrupt caps file never throws from an alert emit and the entry is still marked dead", async () => {
     const path = join(ctx.home, "connection.caps.json");
     writeFileSync(path, "{not json");
