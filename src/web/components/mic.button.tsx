@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { fmtClock, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib/mic.record.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
+import { useRecorder } from "@/lib/rec.browser.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
 
@@ -11,6 +12,8 @@ export function MicButton({ onText, onLive }: { onText: (text: string) => void; 
   const mic = useMic({ onText, onLive });
   const recording = mic.state === "recording";
   const busy = mic.state === "asking" || mic.state === "sending";
+  const { phase } = useRecorder();
+  const noting = phase === "starting" || phase === "recording"; // a note is being recorded; paused, the mic is free
   const talking = useConversationOn(); // a conversation holds the mic
   const holding = recording || mic.state === "asking";
   useEffect(() => (holding ? holdPlainMic() : undefined), [holding]); // the Conversation button waits meanwhile
@@ -24,11 +27,11 @@ export function MicButton({ onText, onLive }: { onText: (text: string) => void; 
   }, [recording]);
 
   const label = recording ? "Stop and write it down" : mic.state === "sending" ? "Writing it down…" : "Talk";
-  const tip = recording ? "Stop and write it down (Esc discards)" : "Talk: your browser will ask to use the microphone";
+  const tip = recording ? "Stop and write it down (Esc discards)" : noting ? "A note is being recorded. Pause that recording to talk here." :"Talk: your browser will ask to use the microphone";
   return (
     <span className="inline-flex">
       <Tooltip side="top" content={tip}>
-        <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || (talking && !recording)} onClick={mic.toggle}
+        <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
           className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
           {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
             : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}
