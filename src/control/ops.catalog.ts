@@ -192,6 +192,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "PUT", path: "/api/speech/custom", reason: "owner only: speech.customOpen decides whether the owner's own speech server gets called without a key; config set refuses it in an agent session" },
   { method: "POST", path: "/api/speech/try/listen", reason: "owner only, dashboard only: Try it sends the owner's own clip to a provider with the owner's key and costs money; an agent has no microphone to speak for the owner" },
   { method: "POST", path: "/api/speech/try/speak", reason: "owner only, dashboard only: Try it speaks a sentence through a provider with the owner's key, costs money and plays in the owner's tab" },
+  { method: "POST", path: "/api/speech/preview", reason: "owner only, dashboard only: a voice sample is made through a provider with the owner's key (costs money once, then replays from disk) and plays in the owner's tab" },
   { method: "POST", path: "/api/speech/transcribe", reason: "owner only, dashboard only: the mic sends the owner's own recorded voice to the listening providers with the owner's keys; an agent has no microphone to speak for the owner" },
   { method: "POST", path: "/api/claude/connections/detect", reason: "dashboard only: the owner's Detect probes a URL (and may send a token to it) from the Connections card; an agent must not point the owner's token anywhere" },
   { method: "POST", path: "/api/feedback/remotes/url", reason: "owner only, dashboard only: sets every remote's feedback server over ssh, and whoever runs that server receives their reports" },

@@ -7,6 +7,9 @@ import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
 import { type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
+import { previewGet, previewKey, previewPut } from "../speech/speech.preview.ts";
+import { pickWhy } from "../speech/speech.why.ts";
+import { sampleText } from "../speech/speech.voices.known.ts";
 import type { ModelsAnswer, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, TryHeard, UsageRow } from "../speech/speech.types.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
 import { audioType, synthesize, TtsError } from "../voice/voice.tts.ts";
@@ -29,12 +32,16 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //        -> TryHeard | 422 { error, code } | 415 before the body is read | 429 "One try at a time."
 //   POST /api/speech/try/speak  { id, model, voice, text ≤ TRY_TEXT_MAX } -> audio, content-type from its bytes,
 //        x-speech-ms and x-speech-usd (absent when the price is unknown) | 400 | 422 { error, code }
+//   POST /api/speech/preview  { id, model, voice } -> a voice sample in the voice's language (fixed sentence), cached on disk:
+//        x-speech-cached 1|0, x-speech-ms, x-speech-usd (0 on a hit). A hit makes no provider call, no usage row, takes no lock;
+//        a miss is one try/speak (same lock and gap, row marked try) | 400 | 422 { error, code } | 429 "One try at a time."
 
 const MODELS_PATH = "/api/speech/models";
 const CHOICE_PATH = "/api/speech/choice";
 const CUSTOM_PATH = "/api/speech/custom";
 const TRY_LISTEN_PATH = "/api/speech/try/listen";
 const TRY_SPEAK_PATH = "/api/speech/try/speak";
+const PREVIEW_PATH = "/api/speech/preview";
 export const TRY_AUDIO_MAX_BYTES = 2 * 1024 * 1024;
 export const TRY_MAX_SECONDS = 60;
 export const TRY_TEXT_MAX = 300;
@@ -59,13 +66,14 @@ export interface SpeechModelsDeps extends SpeechApiDeps {
   now: () => number;
 }
 
-type Route = "PUT choice" | "PUT custom" | "POST try/listen" | "POST try/speak";
+type Route = "PUT choice" | "PUT custom" | "POST try/listen" | "POST try/speak" | "POST preview";
 function routeOf(method: string, path: string): Route | undefined {
   const p = trim(path);
   if (p === CHOICE_PATH && method === "PUT") return "PUT choice";
   if (p === CUSTOM_PATH && method === "PUT") return "PUT custom";
   if (p === TRY_LISTEN_PATH && method === "POST") return "POST try/listen";
   if (p === TRY_SPEAK_PATH && method === "POST") return "POST try/speak";
+  if (p === PREVIEW_PATH && method === "POST") return "POST preview";
   return undefined;
 }
 
@@ -80,7 +88,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
   const listOf = (c: Config, id: SpeechProviderId, role: SpeechRole, keys: Map<SpeechProviderId, string | null>, refresh = false) =>
     providerModels(id, role, { config: c, key: (x) => keys.get(x) ?? null, base: d.base, fetch: d.fetch }, { refresh });
 
-  async function models(role: SpeechRole, refresh: boolean): Promise<ModelsAnswer> {
+  async function models(role: SpeechRole, refresh: boolean): Promise<ModelsAnswer & { why?: string[] }> {
     const c = await d.config();
     const ids = SPEECH_PROVIDER_IDS.filter((id) => canDo(id, role));
     const keys = await speechKeys(d, ids, c);
@@ -96,7 +104,8 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
       else using = { id, model: p.model, ...(p.voice ? { voice: p.voice } : {}) };
     }
     const all = got.flatMap((g) => g.models);
-    return { role, lang, models: all, providers: got.map((g) => g.list), recommended: recommend(all, role, lang, ready), using, then };
+    const why = role === "speak" ? pickWhy(all, using, lang, ready) : [];
+    return { role, lang, models: all, providers: got.map((g) => g.list), recommended: recommend(all, role, lang, ready), using, then, ...(why.length ? { why } : {}) };
   }
 
   /** The listed model `model` of provider `id`, undefined when the list has none by that id or can't be read. */
@@ -177,21 +186,56 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     if (t instanceof Response) return t;
     const { m } = await listed(t.c, t.id, "speak", t.model);
     if (m?.maxChars !== undefined && text.length > m.maxChars) return fail(STATUS.badRequest, `${m.name} speaks at most ${m.maxChars} characters at a time.`);
+    const r = await speakTry(t, m, body.voice, text);
+    if ("res" in r) return r.res;
+    return new Response(r.audio, { headers: { "Content-Type": audioType(r.audio), "Cache-Control": "no-store", "x-speech-ms": String(r.ms), ...(r.usd === null ? {} : { "x-speech-usd": String(r.usd) }) } });
+  }
+
+  /** One paid speaking call with a usage row marked try: the audio, its price and time, or the 422 answer why not. */
+  async function speakTry(t: { c: Config; id: SpeechProviderId; model: string; key: string; base: string }, m: SpeechModel | undefined, voice: string, text: string): Promise<{ audio: Uint8Array<ArrayBuffer>; usd: number | null; ms: number } | { res: Response }> {
     const started = d.now();
     const row = (ok: Partial<UsageRow>) => d.usage({ at: new Date(d.now()).toISOString(), id: t.id, role: "speak", chars: text.length, usd: null, ms: d.now() - started, model: t.model, try: true, ok: true, ...ok });
     try {
-      const audio = await synthesize({ baseUrl: t.base, model: t.model, voice: body.voice, lang: langOf(t.c, "speak"), token: t.key, ...(m?.format ? { format: m.format } : {}) }, text, { fetch: d.fetch });
+      const audio = await synthesize({ baseUrl: t.base, model: t.model, voice, lang: langOf(t.c, "speak"), token: t.key, ...(m?.format ? { format: m.format } : {}) }, text, { fetch: d.fetch });
       const usd = priceUsd(m?.price ?? null, { chars: text.length });
       const ms = d.now() - started;
       await row({ usd });
-      return new Response(audio, { headers: { "Content-Type": audioType(audio), "Cache-Control": "no-store", "x-speech-ms": String(ms), ...(usd === null ? {} : { "x-speech-usd": String(usd) }) } });
+      return { audio, usd, ms };
     } catch (err) {
       if (!(err instanceof TtsError)) throw err;
       const cls = err.code === "format" ? "server" : err.code;
       await row({ ok: false, cls });
-      if (cls === "auth") return tryFail(refused(t.id), "refused");
-      if (cls === "rate" || cls === "billing") return tryFail(`${nameOf(t.id)} is at its limit right now; try again later.`, "rate");
-      return tryFail(`${nameOf(t.id)} could not speak it: ${err.message}`, "failed");
+      if (cls === "auth") return { res: tryFail(refused(t.id), "refused") };
+      if (cls === "rate" || cls === "billing") return { res: tryFail(`${nameOf(t.id)} is at its limit right now; try again later.`, "rate") };
+      return { res: tryFail(`${nameOf(t.id)} could not speak it: ${err.message}`, "failed") };
+    }
+  }
+
+  /** A voice sample: the cached one at no cost and no lock, else one paid try (same lock and gap as try/speak) that is then stored. */
+  async function previewSpeak(body: Record<string, unknown>): Promise<Response> {
+    if (typeof body.voice !== "string" || !VOICE_RE.test(body.voice)) return fail(STATUS.badRequest, "voice: a speaking voice id, up to 128 letters, digits or . _ : / @ + -");
+    if (!isProviderId(body.id) || !canDo(body.id, "speak")) return fail(STATUS.badRequest, `id: send one of ${SPEECH_PROVIDER_IDS.join(", ")}`);
+    if (typeof body.model !== "string" || !MODEL_RE.test(body.model)) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
+    const started = d.now();
+    const c = await d.config();
+    const { m } = await listed(c, body.id, "speak", body.model);
+    const text = sampleText(m?.voices.find((v) => v.id === body.voice)?.lang ?? langOf(c, "speak"));
+    const key = previewKey(body.id, body.model, body.voice, text);
+    const hit = await previewGet(key);
+    const sample = (audio: Uint8Array<ArrayBuffer>, cached: boolean, usd: number | null, ms: number) =>
+      new Response(audio, { headers: { "Content-Type": audioType(audio), "Cache-Control": "no-store", "x-speech-cached": cached ? "1" : "0", "x-speech-ms": String(ms), ...(usd === null ? {} : { "x-speech-usd": String(usd) }) } });
+    if (hit) return sample(hit.bytes, true, 0, d.now() - started);
+    const t = await tryTarget(body.id, body.model, "speak");
+    if (t instanceof Response) return t;
+    const release = take("speak");
+    if (!release) return fail(STATUS.tooMany, BUSY);
+    try {
+      const r = await speakTry(t, m, body.voice, text);
+      if ("res" in r) return r.res;
+      await previewPut(key, r.audio, audioType(r.audio) === "audio/wav" ? "wav" : "mp3").catch((err) => console.warn(`speech preview: not cached: ${err instanceof Error ? err.message : String(err)}`));
+      return sample(r.audio, false, r.usd, r.ms);
+    } finally {
+      release(true);
     }
   }
 
@@ -211,7 +255,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
   }
 
   return {
-    matches: (p) => [MODELS_PATH, CHOICE_PATH, CUSTOM_PATH, TRY_LISTEN_PATH, TRY_SPEAK_PATH].includes(trim(p)),
+    matches: (p) => [MODELS_PATH, CHOICE_PATH, CUSTOM_PATH, TRY_LISTEN_PATH, TRY_SPEAK_PATH, PREVIEW_PATH].includes(trim(p)),
     isWrite: (method, p) => routeOf(method, p) !== undefined,
     async read(_db, url, req, session, port) {
       if (trim(url.pathname) !== MODELS_PATH) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
@@ -250,6 +294,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
         if (route === "POST try/speak") return await trySpeak(body);
+        if (route === "POST preview") return await previewSpeak(body);
         if (route === "PUT custom") return await putCustom(db, body);
         return await putChoice(db, body);
       } catch (err) {
