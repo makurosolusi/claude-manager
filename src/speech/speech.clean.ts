@@ -37,12 +37,14 @@ const dedupe = (segs: string[]) => segs.filter((s, i) => i === 0 || bare(s) !== 
 /**
  * The transcript without noise tags and invented edge words; "" when nothing the owner said is left (no message).
  * `speechMs`: how long the clip's speech lasted (unknown: a lone thanks is kept).
+ * `keepEdges`: for a part of a longer recording, where "Ya." at an edge is an answer: next to other words every word is kept.
  */
-export function cleanTranscript(text: string, opts: { speechMs?: number | null } = {}): string {
+export function cleanTranscript(text: string, opts: { speechMs?: number | null; keepEdges?: boolean } = {}): string {
   const segs = segmentsOf(text.replace(TAGS, "  "));
   let from = 0;
   let to = segs.length;
   const edge = (i: number) => EDGE.test(bare(segs[i]!));
+  if (opts.keepEdges && !segs.every((_, i) => edge(i))) return segs.join(" ");
   while (from < to && (edge(from) || (from + 1 < to && bare(segs[from]!) === bare(segs[from + 1]!)))) from++;
   while (to > from && (edge(to - 1) || (to - 1 > from && bare(segs[to - 1]!) === bare(segs[to - 2]!)))) to--;
   const kept = segs.slice(from, to);

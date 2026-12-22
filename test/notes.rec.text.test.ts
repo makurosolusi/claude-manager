@@ -109,6 +109,14 @@ describe("writing the text", () => {
     expect(segs()[0]!.usd).toBeCloseTo(SEG_USD, 9);
   });
 
+  test("answers at the edge of a segment stay; a segment with only a phantom sentence is silent", async () => {
+    const spoken: Record<string, string> = { s1: "Jadi rilis Jumat? Ya.", s2: "Oke. Lanjut ke anggaran. Terima kasih.", s3: "Terima kasih telah menonton.", s4: "Ya." };
+    answer = (a) => heard(spoken[a]!);
+    expect(await writeText(recorded("s1", "s2", "s3", "s4"), deps())).toEqual({ state: "done" });
+    expect(texts()).toEqual([spoken.s1!, spoken.s2!, null, spoken.s4!]);
+    expect(segs()[2]!.state).toBe("silent");
+  });
+
   test("one failing segment doesn't stop the others, and the next round sends only that one", async () => {
     answer = (a) => (a === "s2" ? refuse(500)() : heard(`Kata ${a}`));
     const rec = recorded("s1", "s2", "s3", "s4");

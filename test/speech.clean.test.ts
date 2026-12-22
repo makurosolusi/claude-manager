@@ -40,6 +40,21 @@ describe("cleanTranscript", () => {
     expect(cleanTranscript("Lanjut. Lanjut.", { speechMs: 3000 })).toBe("Lanjut.");
   });
 
+  test("keepEdges: a part of a meeting keeps the answers around other words", () => {
+    const keep = (text: string, speechMs = 36_000) => cleanTranscript(text, { speechMs, keepEdges: true });
+    for (const t of ["Ya. Kita rilis Jumat. Oke.", "Jadi rilis Jumat? Ya. Ya.", "Terima kasih. Lanjut ke anggaran. Terima kasih.", "um kita mulai. Sampai jumpa."]) expect(keep(t)).toBe(t);
+    expect(keep("[Music] Rilis Jumat? *batuk* Ya.")).toBe("Rilis Jumat? Ya.");
+  });
+
+  test("keepEdges: a part with nothing but phantom sentences or sounds is still empty; a lone answer stays", () => {
+    const keep = (text: string, speechMs = 36_000) => cleanTranscript(text, { speechMs, keepEdges: true });
+    for (const t of ["Terima kasih telah menonton.", "Terima kasih telah menonton. Sampai jumpa.", "Subtitles by the Amara.org community", "Thanks for watching!", "Hmm. um", "[Music]"]) expect(keep(t)).toBe("");
+    expect(keep("Ya.")).toBe("Ya.");
+    expect(keep("Ya. Terima kasih telah menonton.")).toBe("Ya.");
+    expect(keep("Terima kasih.")).toBe("Terima kasih.");
+    expect(keep("Terima kasih.", SHORT)).toBe("");
+  });
+
   test("a short spoken command over a reply survives cleaning, even after a very short clip", () => {
     for (const cmd of ["stop", "Stop.", "tunggu", "Tunggu!", "berhenti", "Berhenti.", "sebentar", "Sebentar."]) {
       expect(cleanTranscript(cmd, { speechMs: 200 })).toBe(cmd);

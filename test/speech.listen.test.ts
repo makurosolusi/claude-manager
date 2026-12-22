@@ -74,6 +74,12 @@ describe("transcribe", () => {
     expect(seen[2]!.fields).toMatchObject({ language: "id", response_format: "verbose_json" });
   });
 
+  test("edge words go by default and stay with keepEdges", async () => {
+    reply.openai = { status: 200, body: { text: "Ya. Rilis Jumat. Oke.", duration: 30 } };
+    expect(heard(await transcribe(AUDIO, "audio/ogg", {}, deps())).text).toBe("Rilis Jumat.");
+    expect(heard(await transcribe(AUDIO, "audio/ogg", {}, deps({ keepEdges: true }))).text).toBe("Ya. Rilis Jumat. Oke.");
+  });
+
   test("with no address given the saved one is used, and one that can't be used gets no call", async () => {
     await Bun.write(configPath(), JSON.stringify({ speech: { baseUrls: { openai: `http://127.0.0.1:${server.port}/openai/` } } }));
     expect(heard(await transcribe(AUDIO, "audio/ogg", {}, deps({ base: undefined, order: ["openai"] }))).via).toBe("openai");
