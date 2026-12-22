@@ -1,12 +1,17 @@
 import type { Database } from "bun:sqlite";
+import { cleanLine } from "../nodes/nodes.text.ts";
 import { searchMessages } from "../peers/peers.chat.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
-import { storedMessage } from "../peers/peers.thread.ts";
+import { isHuman, storedMessage, type Thread } from "../peers/peers.thread.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
-import type { ReviewRow, ReviewState } from "../peers/peers.review.ts";
+import { getReview, type DeskState, type ReviewRow, type ReviewState } from "../peers/peers.review.ts";
 import { settingsView } from "../peers/peers.settings.ts";
-import type { ChatCtx } from "../peers/peers.chat.types.ts";
+import { isAuto, type ChatCtx, type ChatMsg, type LocalManager } from "../peers/peers.chat.types.ts";
+import { allEntries, deviceOfHandle } from "../peers/peers.directory.ts";
+import { labelTail } from "../peers/peers.handle.ts";
+import type { Identity } from "../peers/peers.types.ts";
 import { fail, trim } from "./policy.api.ts";
+import { maskDeep, maskPaths } from "./privacy.state.ts";
 
 // The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
 // the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
@@ -55,7 +60,91 @@ export function reviewRead(db: Database, verb: string, url: URL, me = ""): Respo
   const state = url.searchParams.get("state") ?? "waiting";
   if (!(REVIEW_STATES as readonly string[]).includes(state)) return fail(BAD_REQUEST, `state is one of ${REVIEW_STATES.join(", ")}`);
   const names = new Map(listContacts(db).map((c) => [c.deviceId, c.name]));
-  return Response.json({ untrusted: true, items: reviewList(db, state as ReviewState).map((r) => itemOf(db, r, names)), settings: settingsView(db) });
+  return Response.json({ untrusted: true, items: maskDeep(reviewList(db, state as ReviewState).map((r) => itemOf(db, r, names))), settings: settingsView(db) });
+}
+
+// What the one-page Inbox adds to the thread list and the thread view: who wrote, for people to read (never senderLabel, which is
+// written for models), and what a message needs from the owner. Every name and text here is another device's: plain data, cut.
+
+const PREVIEW_MAX = 140;
+const NAME_MAX = 40;
+const PROJECT_MAX = 60;
+const ASK_MAX = 200;
+
+export interface PeerPerson { name: string; animal: string | null; device: string; project: string | null }
+type MsgRow = { from_device: string; id: string; body: string };
+
+const cut = (s: string, max: number): string => cleanLine(maskPaths(s), max); // masked whole first, so a cut cannot leave half a path
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const key = (device: string, id: string): string => `${device}:${id}`;
+/** The newest chat message of a thread matching `where`, or null. */
+const newestMsg = (db: Database, threadId: string, where = "", ...args: string[]): (MsgRow & { rowid: number; msg: ChatMsg }) | null => {
+  const r = db.query(`SELECT rowid, from_device, id, body FROM messages WHERE thread_id = ? AND json_valid(body) AND json_extract(body, '$.k') = 'msg' ${where} ORDER BY at DESC, rowid DESC LIMIT 1`).get(threadId, ...args) as (MsgRow & { rowid: number }) | null;
+  return r ? { ...r, msg: JSON.parse(r.body) as ChatMsg } : null;
+};
+
+/** Built once per request: the names of everyone this device knows, and the two readers the thread routes use. */
+export function inboxView(db: Database, me: Identity, managers: readonly LocalManager[]) {
+  const contacts = new Map(listContacts(db).map((c) => [c.deviceId, c]));
+  const entries = new Map(allEntries(db, me, managers).map((e) => [e.handle, e]));
+
+  function person(handle: string): PeerPerson {
+    const id = deviceOfHandle(handle);
+    const here = id === me.deviceId;
+    const device = cut(here ? me.name : contacts.get(id)?.name ?? "Unknown device", NAME_MAX);
+    const tail = handle.slice(handle.indexOf("/") + 1);
+    if (isHuman(handle) || tail === "terminal") return { name: here ? "You" : device, animal: null, device, project: null };
+    const e = entries.get(handle);
+    const name = e?.call ? capital(e.call) : e?.name ?? labelTail(tail);
+    return { name: cut(name, NAME_MAX), animal: e?.animal ?? null, device, project: e ? cut(e.project, PROJECT_MAX) : null };
+  }
+
+  /**
+   * Friends' messages that answer a question of ours: still "direct", and newer than our last message that is not the reply desk's,
+   * when a manager here wrote that one. Keys are "<device>:<msg>".
+   */
+  function answers(threadId: string): Set<string> {
+    const asked = newestMsg(db, threadId, "AND from_device = ? AND json_extract(body, '$.data.auto') IS NOT 1", me.deviceId);
+    const from = asked?.msg.from.handle;
+    if (!asked || !from || isHuman(from) || from.endsWith("/terminal")) return new Set();
+    const rows = db.query(`SELECT r.from_device, r.msg_id FROM review r JOIN messages m ON m.from_device = r.from_device AND m.id = r.msg_id
+      WHERE r.thread_id = ? AND r.state = 'direct' AND m.rowid > ?`).all(threadId, asked.rowid) as { from_device: string; msg_id: string }[];
+    return new Set(rows.filter((r) => contacts.get(r.from_device)?.blocked === false).map((r) => key(r.from_device, r.msg_id)));
+  }
+
+  /** "running" while a reply is queued or being written, else how it went for that message. */
+  function deskOf(r: ReviewRow | null): DeskState | null {
+    if (!r) return null;
+    const queued = db.query("SELECT 1 FROM work WHERE kind = 'desk' AND done = 0 AND from_device = ? AND msg_id = ?").get(r.fromDevice, r.msgId);
+    return queued ? "running" : r.desk;
+  }
+
+  return {
+    thread(t: Thread) {
+      const others = t.members.filter((h) => deviceOfHandle(h) !== me.deviceId);
+      // A device that is no contact any more counts as a friend's: never as the owner's own.
+      const kind = !others.length ? "local" : others.some((h) => contacts.get(deviceOfHandle(h))?.trust !== "mine") ? "friend" : "mine";
+      const managersHere = t.members.filter((h) => !isHuman(h) && !h.endsWith("/terminal"));
+      const people = (kind !== "local" ? others : managersHere.length ? managersHere : t.members).map(person);
+      const newest = newestMsg(db, t.id);
+      const last = newest && { text: cut(String(newest.msg.text ?? ""), PREVIEW_MAX), who: person(newest.msg.from.handle), mine: newest.from_device === me.deviceId, auto: isAuto(newest.msg) };
+      const waiting = (db.query("SELECT COUNT(*) AS n FROM review WHERE thread_id = ? AND state = 'waiting' AND expires_at > ?").get(t.id, Date.now()) as { n: number }).n + answers(t.id).size;
+      const latest = db.query("SELECT r.from_device, r.msg_id FROM review r JOIN messages m ON m.from_device = r.from_device AND m.id = r.msg_id WHERE r.thread_id = ? ORDER BY m.at DESC, m.rowid DESC LIMIT 1").get(t.id) as { from_device: string; msg_id: string } | null;
+      return { kind, people, last, waiting, desk: latest ? deskOf(getReview(db, latest.from_device, latest.msg_id)) : null };
+    },
+    /** The extra fields of the messages of one thread. */
+    messages(threadId: string) {
+      const open = answers(threadId);
+      return (m: { device: string; id: string; from: { handle: string }; auto?: boolean }) => {
+        const r = getReview(db, m.device, m.id);
+        const review = r && {
+          id: reviewId(r), state: r.state === "waiting" && r.expiresAt <= Date.now() ? "expired" as const : r.state, ask: r.ask === null ? null : cut(r.ask, ASK_MAX),
+          expiresAt: r.expiresAt, ...(open.has(key(r.fromDevice, r.msgId)) ? { answer: true as const } : {}),
+        };
+        return { who: person(m.from.handle), auto: m.auto === true, review, desk: deskOf(r) };
+      };
+    },
+  };
 }
 
 export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {

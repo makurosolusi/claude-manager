@@ -1,0 +1,56 @@
+import type { Conversation } from "./inbox.conversations.ts";
+
+// How the Inbox list reads and orders its rows: pure, so the page only draws them. Names and texts come from other devices and are
+// handed on as plain strings.
+
+export type InboxFilter = "all" | "needs" | "friends" | "managers" | "telegram" | "feedback";
+/** The tabs in order. Feedback has no conversations here: the page lists its own items under that tab. */
+export const FILTERS: readonly { value: InboxFilter; label: string }[] = [
+  { value: "all", label: "All" }, { value: "needs", label: "Needs you" }, { value: "friends", label: "Friends" },
+  { value: "managers", label: "Managers" }, { value: "telegram", label: "Telegram" }, { value: "feedback", label: "Feedback" },
+];
+
+/** "Rusa · Nabila" for someone on another device, "Baru + Kambing" for managers here; the title when no one is named. */
+export function rowName(c: Conversation): string {
+  if (!c.people.length) return c.title;
+  const names = c.people.map((p) => p.name).join(" + ");
+  if (c.group === "local") return names;
+  const places = [...new Set(c.people.map((p) => p.device))].filter((d) => d !== names);
+  return places.length ? `${names} · ${places.join(", ")}` : names;
+}
+
+/** No automatic reply came (or none was allowed) and nothing was written back. */
+const notAnswered = (c: Conversation): boolean => (c.desk === "failed" || c.desk === "off") && !c.last?.mine;
+
+/** The one line under the name: what it needs from the owner, else what is happening, else who said what last. */
+export function rowText(c: Conversation): string {
+  if (c.ask) return `Asks: ${c.ask}`;
+  if (c.desk === "running") return "Replying…";
+  if (c.paused) return "Paused";
+  if (notAnswered(c)) return "Not answered";
+  return c.last ? `${c.last.who.name}: ${c.last.text || "sent a file"}` : c.detail;
+}
+
+export const needsYou = (c: Conversation): boolean => c.waiting > 0 || c.paused || notAnswered(c);
+/** The badge: conversations that need the owner. */
+export const needsCount = (list: readonly Conversation[]): number => list.filter(needsYou).length;
+
+/** "Needs you" first, then newest (no date last), then by name. */
+export const sortRows = (list: readonly Conversation[]): Conversation[] =>
+  [...list].sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) || rowName(a).localeCompare(rowName(b)));
+
+const IN_FILTER: Record<InboxFilter, (c: Conversation) => boolean> = {
+  all: () => true,
+  needs: needsYou,
+  friends: (c) => c.group === "friend",
+  managers: (c) => c.group === "local" || c.group === "mine",
+  telegram: (c) => c.group === "telegram",
+  feedback: () => false,
+};
+export const filterRows = (list: readonly Conversation[], filter: InboxFilter): Conversation[] => list.filter(IN_FILTER[filter]);
+
+/** Rows whose names, places or title contain `query`; message text is searched by the server (/api/peers/search). */
+export function searchRows(list: readonly Conversation[], query: string): Conversation[] {
+  const q = query.trim().toLowerCase();
+  return list.filter((c) => !q || [rowName(c), c.title].some((s) => s.toLowerCase().includes(q)));
+}
