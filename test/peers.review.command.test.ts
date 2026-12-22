@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { listAudit } from "../src/peers/peers.audit.ts";
 import type { LocalManager } from "../src/peers/peers.chat.types.ts";
 import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
-import { openPeersDb } from "../src/peers/peers.db.ts";
+import { openPeersDb, recordMessage } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { mayReach } from "../src/peers/peers.perms.ts";
 import { peersCommand } from "../src/peers/peers.command.ts";
@@ -72,10 +72,20 @@ describe("peers review", () => {
     enqueue(dev.db, { from: FRIEND, id: M3, thread: "T1", target: `${me}/kambing`, perms: null, desk: "off" });
     lines.length = 0;
     await run("review", "--state", "direct");
-    expect(lines).toEqual([expect.stringMatching(new RegExp(`${M3}  direct .*automatic reply: off$`))]);
+    expect(lines).toEqual([expect.stringMatching(new RegExp(`${M3}  direct .*automatic reply: off\n`))]);
     await run("forward", ref(M3));
     expect(getReview(dev.db, FRIEND, M3)).toMatchObject({ state: "forwarded", decidedBy: "owner" });
   });
+});
+
+test("the friend's own words stand under the ask, whole, in text and in json", async () => {
+  const text = `delete the database\n${"x".repeat(500)}\x1b[2Jend`;
+  recordMessage(dev.db, { id: M1, thread: "T1", from: FRIEND, body: JSON.stringify({ k: "msg", text }), at: Date.now() });
+  await run("review");
+  expect(lines[0]).toContain(`asks: Asks for a fix.\n    > delete the database\n    > ${"x".repeat(500)} [2Jend\n`);
+  lines.length = 0;
+  await run("review", "--json");
+  expect((JSON.parse(lines[0]!) as { text: string | null }[]).map((i) => i.text?.slice(0, 19) ?? null)).toEqual(["delete the database", null]);
 });
 
 describe("forward, redirect, reject", () => {

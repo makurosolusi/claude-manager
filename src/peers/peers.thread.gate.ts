@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { getContact } from "./peers.contacts.ts";
 import { getReview, ownerSentTo } from "./peers.review.ts";
-import { readThread, type ThreadMessage } from "./peers.thread.ts";
+import { friendStarted, readThread, type ThreadMessage } from "./peers.thread.ts";
 
 // What a manager may read in a thread. A friend's message reaches a manager only by the owner's decision on it, and reading is
 // reaching: a manager's read (the peer_read tool, `peers read`) shows such a message only once the owner let it through. What a reply
@@ -27,8 +27,7 @@ export const TITLE_HELD = "(a friend's device chose the title: not shown)";
  * owner's yes covers a message, not the title that came along with it.
  */
 export function managerTitle(db: Database, me: string, threadId: string, title: string, _viewer?: string): string {
-  const first = db.query("SELECT from_device FROM messages WHERE thread_id = ? ORDER BY rowid LIMIT 1").get(threadId) as { from_device: string } | null;
-  return !title || !first || first.from_device === me || getContact(db, first.from_device)?.trust === "mine" ? title : TITLE_HELD;
+  return title && friendStarted(db, me, threadId) ? TITLE_HELD : title;
 }
 
 export const heldLine =(n: number): string => `(${n} message${n === 1 ? "" : "s"} waiting for owner review)`;

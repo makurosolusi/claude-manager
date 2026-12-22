@@ -4,7 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listAudit, writeAudit, type AuditEntry } from "./peers.audit.ts";
 import { canonicalId, showId } from "./peers.crypto.ts";
-import { isThreadId, type ChatCtx } from "./peers.chat.types.ts";
+import { isThreadId, TEXT_MAX, type ChatCtx } from "./peers.chat.types.ts";
 import { findContact, getContact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
@@ -14,7 +14,8 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { expireWaiting, forward, getReview, listReview, nextState, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { setTalk, settingsView, type SettingsView } from "./peers.settings.ts";
-import { deliverReviewed, getThread, isHuman } from "./peers.thread.ts";
+import { deliverReviewed, getThread, isHuman, storedMessage } from "./peers.thread.ts";
+import { postMessage } from "./peers.chat.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
 // The dashboard's /api/peers/{review,forward,redirect,reject,reject-block,message-settings,audit} call the same functions here, so
@@ -70,7 +71,29 @@ export const parseReviewId = (db: Database, id: string, sep = REF_SEP): ReviewRe
   return reviewRef(db, id.slice(0, at), id.slice(at + 1));
 };
 
-export interface ReviewResult { item: ReviewRow; delivered: boolean; relay?: RelayStep }
+/** `told`: the friend was sent the No to its request (only set when a request was turned down). */
+export interface ReviewResult { item: ReviewRow; delivered: boolean; relay?: RelayStep; told?: boolean }
+
+export const SAID_NO = "The owner said no to this request.";
+
+/**
+ * Tells the friend whose request was turned down, as an automatic message of the manager it wrote to: like the desk's replies only when
+ * nobody else is in the conversation, so it wakes no one. The No itself stands also when this can't be sent; the reason is logged.
+ */
+async function tellNo(ctx: ChatCtx, db: Database, r: ReviewRow): Promise<boolean> {
+  const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
+  const t = getThread(db, r.threadId);
+  const c = getContact(db, r.fromDevice);
+  if (!t || !c || c.blocked || c.state !== "active" || !t.members.includes(r.target) || !t.members.every((h) => [me, r.fromDevice].includes(deviceOfHandle(h)))) return false;
+  const m = (ctx.managers?.() ?? stateManagers()).find((x) => managerHandle(me, x.label) === r.target);
+  try {
+    const sent = await postMessage(ctx, db, t.id, { handle: r.target, name: m?.call || m?.name || r.target.slice(r.target.indexOf("/") + 1) }, SAID_NO, undefined, true);
+    return !sent.notes.length;
+  } catch (err) {
+    ctx.log?.(`peers: could not tell ${r.fromDevice} about the owner's no to ${r.msgId}: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
 
 /**
  * A target on this device must be a real manager whose project the sender may reach (not hidden from friends, not denied to it); otherwise
@@ -103,7 +126,7 @@ export async function reviewAct(ctx: ChatCtx, db: Database, verb: ReviewVerb, re
     : rejectAndBlock(db, ref.device, ref.msg, now);
   if (!item) throw new CliError(`${showId(ref.device)}/${ref.msg} was decided meanwhile`, 1, "conflict");
   if (verb === "forward" || verb === "redirect") return { item, delivered: deliverReviewed(db, (await ensureIdentity(ctxDir(ctx))).deviceId, ref.device, ref.msg, now) };
-  if (verb === "reject") return { item, delivered: false };
+  if (verb === "reject") return { item, delivered: false, ...(cur.state === "waiting" ? { told: await tellNo(ctx, db, item) } : {}) };
   const relay = (await blockDevice(ctx, db, ref.device)).relay; // the local block and cut-off are already done; this tells the relay
   return { item, delivered: false, relay };
 }
@@ -197,6 +220,11 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
 const ASK_SHOW = 200;
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
 const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${r.desk ? `  automatic reply: ${r.desk}` : ""}`;
+/** The friend's own words under an item, whole: the ask is a model's line that the friend may have steered, these are what a yes covers. */
+const words = (db: Database, r: ReviewRow): string => {
+  const m = storedMessage(db, r.fromDevice, r.msgId);
+  return m ? `${m.text.split("\n").map((l) => `\n    > ${cleanLine(l, TEXT_MAX)}`).join("")}${m.file ? `\n    (with a file: ${cleanLine(m.file.name, ASK_SHOW)})` : ""}` : "\n    (its text is no longer here)";
+};
 const settingsText = (s: SettingsView): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`
   + `\ndevices whose managers may not talk: ${s.devicesOff.map(showId).join(", ") || "none"}\nmanagers turned off: ${s.managersOff.join(", ") || "none"}`;
 
@@ -212,7 +240,7 @@ export async function runReview(verb: string, args: string[], ctx: ChatCtx = {})
       const state = values.state ?? "waiting";
       if (!(REVIEW_STATES as readonly string[]).includes(state)) throw new CliError(`--state is one of ${REVIEW_STATES.join(", ")}`);
       const items = reviewList(db, state as ReviewState);
-      return out(items.map((i) => ({ id: reviewId(i), ...i })), items.length ? items.map((i) => line(i, now)).join("\n") : "Nothing waits for review."), 0;
+      return out(items.map((i) => ({ id: reviewId(i), ...i, text: storedMessage(db, i.fromDevice, i.msgId)?.text ?? null })), items.length ? items.map((i) => line(i, now) + words(db, i)).join("\n") : "Nothing waits for review."), 0;
     }
     if (verb === "audit") {
       const before = values.before === undefined ? undefined : Number(values.before);

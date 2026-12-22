@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { claudeCmd } from "../claude/claude.bin.ts";
 import { oneshot, OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
-import { cleanLine } from "../nodes/nodes.text.ts";
+import { cleanLine, stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { managerSender, postMessage } from "./peers.chat.ts";
 import { AUTO_TURN_LIMIT, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
@@ -68,7 +68,7 @@ function transcript(db: Database, me: string, friend: string, threadId: string):
     if (out.length === DESK_MESSAGES) break;
     const m = bodyOf(db, r.from_device, r.id);
     if (!m || (r.from_device === me && !m.members.some((h) => deviceOfHandle(h) === friend))) continue;
-    const text = [String(m.text ?? ""), fileOf(m) ? "(sent a file you cannot open)" : ""].filter(Boolean).join("\n");
+    const text = [stripInvisible(String(m.text ?? "")),fileOf(m) ? "(sent a file you cannot open)" : ""].filter(Boolean).join("\n");
     out.push({ from: r.from_device === me ? "us" : "them", text: text.length > DESK_MESSAGE_CHARS ? `${text.slice(0, DESK_MESSAGE_CHARS)}… (cut)` : text });
   }
   return out.reverse();
@@ -129,8 +129,9 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
   const first = jobs[0]!;
   const undecided = (list: readonly Job[]) => list.filter((j) => getReview(db, j.from_device, j.msg_id)?.state === "direct");
   const mine = db.transaction(() => {
-    for (const j of jobs) db.query("UPDATE work SET done = 1 WHERE seq = ?").run(j.seq);
-    const open = undecided(jobs); // one the owner already decided on needs no automatic reply
+    // Another host on this database may have taken a job since it was listed: only what this one closed is its own.
+    const taken = jobs.filter((j) => db.query("UPDATE work SET done = 1 WHERE seq = ? AND done = 0").run(j.seq).changes === 1);
+    const open = undecided(taken); // one the owner already decided on needs no automatic reply
     for (const j of open) setDesk(db, j.from_device, j.msg_id, "running");
     return open;
   }).immediate();

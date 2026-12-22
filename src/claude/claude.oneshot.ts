@@ -3,6 +3,7 @@ import { ownGroup, signalGroup } from "../machine/process.group.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AT_SIGNS } from "../nodes/nodes.text.ts";
 
 const ERROR_CHARS = 300;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -37,7 +38,7 @@ export interface RunOptions {
 export type OneshotRun = (argv: string[], opts: RunOptions) => Promise<RunResult>;
 
 export interface OneshotInput {
-  /** Sent on stdin. */
+  /** Sent on stdin, sealed (`sealPrompt`): outside text in it can attach no file and run no command. */
   prompt: string;
   systemPrompt: string;
   schema: object;
@@ -115,6 +116,27 @@ function jsonFromText(text: string): unknown {
   return undefined;
 }
 
+/** Claude Code's own switch: no `@` mention in a prompt is turned into a file's content. */
+const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
+const AT_ESCAPE = "\\u0040";
+
+/**
+ * The prompt as it is sent. Callers put outside text in it, and `claude -p` acts on some of it even with `--tools ""` (2.1.345): it
+ * attaches the file or folder an `@/path` names and runs a leading `/command`. So no at sign is sent (each goes as its JSON escape,
+ * which `readable` undoes in the answer), and the first line is never a command.
+ */
+export function sealPrompt(prompt: string): string {
+  const text = prompt.replace(AT_SIGNS, AT_ESCAPE);
+  return /^[\s\p{Cf}]*[/!#]/u.test(text) ? `Input:\n${text}` : text;
+}
+
+/** The answer with the at signs a model copied from the prompt turned back. */
+function readable(v: unknown): unknown {
+  if (typeof v === "string") return v.replaceAll(AT_ESCAPE, "@");
+  if (Array.isArray(v)) return v.map(readable);
+  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, readable(x)])) : v;
+}
+
 /** One isolated `claude -p` call that returns the schema-shaped JSON value. Throws `OneshotError`. */
 export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; costUsd: number; model: string }> {
   const src = spawnEnv(inp.env ?? process.env);
@@ -122,13 +144,14 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
   for (const [k, v] of Object.entries(src)) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";
   env[BRAIN_RUN_ENV] = "1";
+  env[NO_ATTACHMENTS_ENV] = "1"; // a second lock: `sealPrompt` alone already leaves nothing to attach
   const dir = mkdtempSync(join(tmpdir(), "cm-oneshot-")); // no project CLAUDE.md, hooks or .mcp.json load from here
   try {
     const bare = Boolean(src.ANTHROPIC_API_KEY); // presence only; the value is never read out
     const argv = [inp.claudeBin, ...oneshotArgs({ model: inp.model, systemPrompt: inp.systemPrompt, schema: inp.schema, budgetUsd: inp.budgetUsd, bare })];
     let res: RunResult;
     try {
-      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: inp.prompt, timeoutMs: inp.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: inp.signal });
+      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: sealPrompt(inp.prompt), timeoutMs: inp.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: inp.signal });
     } catch (err) {
       if (err instanceof OneshotError) throw err;
       throw new OneshotError(`spawn ${inp.claudeBin}: ${(err as Error).message}`.slice(0, ERROR_CHARS));
@@ -146,7 +169,7 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
     }
     const value = envelope.structured_output ?? (typeof envelope.result === "string" ? jsonFromText(envelope.result) : undefined);
     if (value === undefined) throw new OneshotError("no JSON in the model output", costUsd);
-    return { value, costUsd, model: inp.model };
+    return { value: readable(value), costUsd, model: inp.model };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

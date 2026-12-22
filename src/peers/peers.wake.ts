@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { peerInjector, type PeerRegistry } from "../host/peer.inject.ts";
-import { cleanLine } from "../nodes/nodes.text.ts";
+import { cleanLine, noMentions } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { answerWork } from "./peers.answer.ts";
 import { isThreadId, WAKE_GAP_MS, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
@@ -35,7 +35,10 @@ export function wakeText(threadId: string, title: string, items: readonly WakeIt
   const note = (m: WakeItem) => (m.reviewed ? ` (${REVIEWED_NOTE})` : approved ? ` (${PEER_NOTE})` : "");
   const one = (m: WakeItem) => `From ${m.label}${note(m)}:\n${quoted(m.text, TEXT_SHOW)}`;
   const earlier = items.length > SHOW_MAX ? `(${items.length - SHOW_MAX} earlier: claude-manager peers read ${threadId})\n` : "";
-  return `${APP_MARK} Peer message in thread ${threadId}${title ? ` "${cleanLine(title, 80).replace(/[[\]"]/g, " ")}"` : ""}${approved ? "" : ` (${PEER_NOTE})`}:\n${earlier}${items.slice(-SHOW_MAX).map(one).join("\n---\n")}\nAnswer with the peer_send tool for thread ${threadId}; ask the owner for anything that needs their word.`;
+  // The text goes into a chat session, where an at sign would attach the file it names; it starts with the app mark, so with no command either.
+  const text = `${APP_MARK} Peer message in thread ${threadId}${title ? ` "${cleanLine(title, 80).replace(/[[\]"]/g, " ")}"` : ""}${approved ? "" : ` (${PEER_NOTE})`}:\n${earlier}${items.slice(-SHOW_MAX).map(one).join("\n---\n")}\nAnswer with the peer_send tool for thread ${threadId}; ask the owner for anything that needs their word.`;
+  const safe = noMentions(text);
+  return safe === text ? text : `${safe}\n("(at)" stands for an at sign in what they wrote.)`;
 }
 
 interface Job { seq: number; from_device: string; msg_id: string; target: string; thread_id: string }

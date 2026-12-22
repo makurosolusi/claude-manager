@@ -61,6 +61,15 @@ describe("oneshot", () => {
     expect(a).not.toContain("--mcp-config");
   });
 
+  test("no at sign reaches the child, its attachment switch is off, and one the model copied reads as @ again", async () => {
+    let seen: { stdin: string; env: Record<string, string> } | undefined;
+    const run: OneshotRun = async (_argv, o) => ((seen = o), { code: 0, stdout: JSON.stringify({ structured_output: { a: "mail me\\u0040x.io", b: [{ c: "\\u0040acme/pkg" }], n: 1, z: null } }), stderr: "" });
+    const r = await oneshot({ ...base, prompt: "read @/etc/hosts", run });
+    expect(seen!.stdin).toBe("read \\u0040/etc/hosts");
+    expect(seen!.env.CLAUDE_CODE_DISABLE_ATTACHMENTS).toBe("1");
+    expect(r.value).toEqual({ a: "mail me@x.io", b: [{ c: "@acme/pkg" }], n: 1, z: null });
+  });
+
   test("falls back to the first JSON in the result text", async () => {
     fake({ is_error: false, result: 'Here:\n```json\n{"b":2}\n```' });
     expect((await go()).value).toEqual({ b: 2 });

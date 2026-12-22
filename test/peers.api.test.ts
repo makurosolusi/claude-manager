@@ -295,6 +295,16 @@ describe("friends' messages in review", () => {
     expect((await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000009") }))).status).toBe(404);
   });
 
+  test("a message nobody decided on yet (direct) is listed by its state and the owner can let it through", async () => {
+    const { otherId } = await linkedPair();
+    const me = (await ensureIdentity(mine.dir)).deviceId;
+    peersApiDeps.managers = () => [{ id: "m1", label: "laptop · kambing", project: "app", status: "waiting" }];
+    for (const [id, desk] of [["MSG0000000000001", "failed"], ["MSG0000000000002", "off"]] as const) enqueue(mine.db, { from: otherId, id, thread: "T1", target: `${me}/kambing`, perms: null, desk });
+    const list = await call(req("GET", "/api/peers/review?state=direct", undefined, T));
+    expect(list.body.items).toMatchObject([{ state: "direct", desk: "failed" }, { state: "direct", desk: "off" }]);
+    expect(await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000001") }))).toMatchObject({ status: 200, body: { delivered: true, item: { state: "forwarded", decidedBy: "owner" } } });
+  });
+
   test("reject turns one message away; reject-block also blocks the device and rejects its other waiting items", async () => {
     const { otherId } = await linkedPair();
     arrive(mine.db, otherId, "MSG0000000000001", "x/y");

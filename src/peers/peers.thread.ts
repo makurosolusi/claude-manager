@@ -7,6 +7,7 @@ import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
+import { stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
 import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
@@ -19,7 +20,8 @@ export interface Thread { id: string; title: string; autoTurns: number; needsOwn
 interface ThreadRow { id: string; title: string | null; auto_turns: number; needs_owner_at: number | null }
 
 export const newId = (): string => base32(crypto.getRandomValues(new Uint8Array(10)));
-const line = (s: unknown, max: number): string => String(s ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim().slice(0, max);
+/** Text as anyone here sees it, the owner on a card and a manager alike: no control characters, nothing invisible. */
+const line = (s: unknown, max: number): string => stripInvisible(String(s ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ")).trim().slice(0, max);
 export const isHuman = (handle: string): boolean => handle.endsWith(`/${HUMAN_TAIL}`);
 
 export function getThread(db: Database, id: string): Thread | null {
@@ -71,7 +73,7 @@ export function announce(db: Database, me: string, fromDevice: string, msg: Chat
   if (!arrivalListeners.length) return;
   const muted = !!db.query("SELECT 1 FROM contacts WHERE device_id = ?1 AND muted_until > ?3 UNION ALL SELECT 1 FROM threads WHERE id = ?2 AND muted_until > ?3").get(fromDevice, msg.thread, now);
   const arrival: ReviewArrival = { fromDevice, msgId: msg.id, threadId: msg.thread, target, state, from: senderLabel(db, me, fromDevice, msg.from.handle, false),
-    to: target.slice(target.indexOf("/") + 1), text: typeof msg.text === "string" ? msg.text : "", muted, ...(kind ? { kind } : {}) };
+    to: target.slice(target.indexOf("/") + 1), text: typeof msg.text === "string" ? stripInvisible(msg.text) : "", muted, ...(kind ? { kind } : {}) };
   for (const fn of [...arrivalListeners]) fn(arrival);
 }
 
@@ -79,6 +81,22 @@ export function announce(db: Database, me: string, fromDevice: string, msg: Chat
 const insertWork = (db: Database, kind: "wake" | "desk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
   db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT ?6, ?1, ?2, ?3, ?4, ?5
     WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = ?6 AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now, kind).changes === 1;
+
+/** True when a friend's device wrote the thread's first message: it chose the title and who is in it. */
+export function friendStarted(db: Database, me: string, threadId: string): boolean {
+  const first = db.query("SELECT from_device FROM messages WHERE thread_id = ? ORDER BY rowid LIMIT 1").get(threadId) as { from_device: string } | null;
+  return first !== null && first.from_device !== me && getContact(db, first.from_device)?.trust !== "mine";
+}
+
+/**
+ * The members a friend's message may name. Of the owner's side only the one manager here it starts to write to, and this device's
+ * person: others it lists (on this device or another of the owner's) would hear, and be woken by, what that manager answers.
+ */
+function friendsMembers(db: Database, me: string, known: Thread | null, members: readonly string[]): string[] {
+  const own = (h: string) => deviceOfHandle(h) === me || getContact(db, deviceOfHandle(h))?.trust === "mine";
+  const to = known ? undefined : members.find((h) => deviceOfHandle(h) === me && !isHuman(h));
+  return members.filter((h) => !own(h) || h === to || (deviceOfHandle(h) === me && isHuman(h)));
+}
 
 /** True when the newest message from here in the thread is a manager's or the owner's, not the reply desk's: what a friend writes next answers it. */
 function awaitsAnswer(db: Database, me: string, threadId: string): boolean {
@@ -141,7 +159,10 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   if (known && !known.members.includes(from.handle) && !human && !(remote && known.members.some((h) => deviceOfHandle(h) === fromDevice))) return false;
   // Per sender (each local manager too) and, for another device, per device as well so changing handles gains nothing.
   if (!known && !human && (!allow(db, `thread:${from.handle}`, NEW_THREADS_PER_HOUR, now) || (remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)))) return false; // a new thread id is not a fresh 20-turn budget
-  upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : members, now);
+  const contact = remote ? getContact(db, fromDevice) : null;
+  const friend = remote && contact?.trust !== "mine";
+  const named = friend ? friendsMembers(db, me, known, members) : members;
+  upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : named, now);
   const t = getThread(db, msg.thread)!;
   let wake = true;
   if (human) {
@@ -151,12 +172,11 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
     wake = false;
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
-  const contact = remote ? getContact(db, fromDevice) : null;
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
   const locals = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
   const targets = wakeTargets(db, contact, human, locals);
   const auto = isAuto(msg);
-  if (remote && contact?.trust !== "mine") {
+  if (friend) {
     // A friend's message wakes no manager (peers.review.ts): the reply desk answers it (peers.desk.ts), and only the owner's decision on it
     // queues a wake (deliverReviewed). Known here already: no automatic reply in a paused or switched-off conversation, and none to what
     // another desk wrote, or two desks would loop. The desk checks the rest. One review row per message (its key is sender and id), so
@@ -169,7 +189,8 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
       if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
       announce(db, me, fromDevice, msg, target, state, state !== "direct" ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now);
     }
-  } else if (wake && !auto && (!remote || mayReachAny(contact, "call"))) {
+  } else if (wake && !auto && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
+    // In a thread a friend started, a manager answers that friend only: the friend, not the owner, may have put the others in it.
     // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
     for (const h of targets) insertWork(db, "wake", fromDevice, msg.id, h, t.id, now);
   }
