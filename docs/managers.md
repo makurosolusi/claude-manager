@@ -118,6 +118,8 @@ Everything else is off until the turn ends: commands, files, workers, the web, m
 - **Turn it off.** `claude-manager peers messages settings --direct off`, or the same switch in Settings › Messages, or for one device. Then friends get the automatic reply, and your own devices wake a manager with a normal turn, as before.
 - **Pass one on by hand.** `claude-manager peers message <device>/<id>` gives a waiting or undecided message to its manager to read and answer. It decides nothing. `peers forward` is still "Yes, do it".
 
+- **Ask what came in.** Not passing a message on is not hiding it. Ask your manager "ada pesan apa?" or "baca pesan dari Peacock" and it can read everything written to its conversations, also what was never passed on, got a No or expired. It needs a message from you in the last 30 minutes; without one it only learns how many there are. Reading decides nothing: your cards stay, and the sender gets no read tick. In your own terminal, `claude-manager peers read <id> --all` shows the same.
+
 What the locks can't do: the words stay in the manager's chat, so it still knows them in later, normal turns. It is told to start nothing because of them, and that is a rule for the model, not a lock. A manager can also say too much in an answer; keys, tokens and passwords are taken out, other private things are not.
 
 ## Smart routing and budgets

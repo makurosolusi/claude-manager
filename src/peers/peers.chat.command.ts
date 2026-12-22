@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
 import { callText, contactsText, findText, ownerSender, readText, sendText } from "./peers.chat.actions.ts";
 import { terminalSender } from "./peers.chat.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
@@ -17,7 +18,8 @@ export const CHAT_VERBS = new Set(["contacts", "find", "call", "open", "send", "
 export const CHAT_USAGE = `  peers contacts                      Devices -> projects -> managers (this device and linked ones).
   peers find [text] [--no-refresh]    Find managers by device, project, name or task.
   peers call <manager>                Ask the other device's host for its identity card (no model is woken).
-  peers read [id]                     The messages of a thread, or the list of threads.
+  peers read [id] [--all]             The messages of a thread, or the list of threads. --all (owner only) also shows the messages of
+                                      other devices that were not passed on to a manager.
   peers post <id> --text <text>       (owner only) Write as a person: joins the thread and resumes a paused one.
   <manager> is its address (device:project), its name, or part of either. Managers open threads and write with the
   peer_open and peer_send tools; a thread pauses after 20 automatic turns until a person posts.`;
@@ -29,7 +31,7 @@ export const CHAT_USAGE = `  peers contacts                      Devices -> proj
  */
 export const MANAGER_ONLY = new Set(["open", "send"]);
 
-const OPTIONS = { text: { type: "string" }, "no-refresh": { type: "boolean", default: false } } as const;
+const OPTIONS = { text: { type: "string" }, "no-refresh": { type: "boolean", default: false }, all: { type: "boolean", default: false } } as const;
 const need = (v: string | undefined, what: string): string => v ?? (() => { throw new CliError(`peers: expected ${what}\n${CHAT_USAGE}`); })();
 
 /**
@@ -56,7 +58,10 @@ export async function runChat(verb: string, args: string[], ctx: PeersCtx = {}):
     else if (verb === "find") out = await findText(ctx, db, managers, await asker(), positionals.join(" "), !values["no-refresh"]);
     else if (verb === "call") out = await callText(ctx, db, managers, await asker(), need(positionals.join(" ") || undefined, "<manager>"));
     else if (verb === "post") out = await sendText(ctx, db, await ownerSender(ctx), need(positionals[0], "<id>"), need(values.text, "--text"));
-    else out = await readText(ctx, db, positionals[0] ?? "", await cliReader(ctx, managers));
+    else {
+      if (values.all && callerOf().agent) throw new CliError("peers read --all is for the owner's own terminal; a manager reads with its peer_read tool (all: true) once the owner asked for it", 1, "conflict");
+      out = await readText(ctx, db, positionals[0] ?? "", await cliReader(ctx, managers), { all: values.all });
+    }
     console.log(out);
     return 0;
   } catch (err) {
