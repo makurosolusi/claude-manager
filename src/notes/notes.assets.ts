@@ -11,9 +11,10 @@ import { NOTE_IMAGE_MAX_BYTES, type NoteImage } from "./notes.types.ts";
 // as `assets/<sha256>.<ext>`. The browser's bytes are too big for the host socket, so the server stages them (after the same check)
 // under `notes/.staging/<uuid>` and the host moves them into place.
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXTS = ["png", "jpg", "gif", "webp"] as const;
-const stagingDir = () => join(notesRoot(), ".staging");
+/** Also holds the parts of a recording on their way to the host (notes.rec.store.ts); `sweepStaging` clears both. */
+export const stagingDir = () => join(notesRoot(), ".staging");
 
 /** The image type of `bytes`, or a 400 saying why not (empty, too big, not png/jpeg/webp/gif). */
 export function checkImage(bytes: Uint8Array): { ext: (typeof EXTS)[number] } {
