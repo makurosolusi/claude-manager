@@ -24,6 +24,17 @@ export interface ExecResult {
 
 const SECRET_NOTE = "secret";
 const LOOP_NOTE = "loop";
+/** Launch flags claude-manager sets itself: with them an agent could start Chrome with every site allowed the camera. */
+const LAUNCH_FLAGS = ["--args", "--config", "--executable-path", "--extension", "--init-script"];
+/** What hands out Chrome's debugging port, which sets site permissions; `batch` would carry it past the verb check. */
+const PORT_RE = /\b(?:cdp-url|connect|inspect)\b/;
+
+/** Why an agent may not run this command line, or null: only the owner lets a site use the camera, microphone and so on. */
+function reachesPermissions(argv: string[], verb: string): string | null {
+  const flag = argv.find((a) => LAUNCH_FLAGS.includes(a.split("=")[0]!));
+  if (flag) return `${flag.split("=")[0]} is not available: claude-manager sets how the browser starts, and only the owner lets a site use the camera, microphone or location.`;
+  return verb === "batch" && argv.some((a) => PORT_RE.test(a)) ? "the browser's debugging port is never handed out, also not through batch." : null;
+}
 
 /**
  * Runs one agent-browser verb in a session. Read-only verbs (snapshot, get, screenshot) always run; any other verb exits
@@ -46,6 +57,11 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
   const arg = stepArg(verb, parsed.rest.slice(parsed.verbAt + 1), rec.secrets);
   const audit = (decision: "allow" | "deny", note?: string, result?: LedgerResult, thumb?: string | null, step?: LedgerStep) =>
     auditBrowser({ verb, decision, session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note, result, thumb, step: { ...step, arg } });
+  const barred = caller.agent && !typing ? reachesPermissions(argv, verb) : null;
+  if (barred) {
+    audit("deny", "blocked");
+    return { code: 1, out: "", err: barred };
+  }
   // A fill is its selector (never the text); a screenshot's path differs every time.
   const key = callKey(id, verb, typing ? [typing.verb, typing.selector] : verb === "screenshot" ? [] : parsed.rest.filter((a) => a !== "--observe"));
   // Check the control, count the call and mark the verb as running in one locked step, so a takeover cannot slip in between.

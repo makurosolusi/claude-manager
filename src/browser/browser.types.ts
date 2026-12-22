@@ -1,3 +1,5 @@
+import type { PermissionName } from "./browser.permissions.text.ts";
+
 /** Who holds the browser right now. */
 export type Control = "agent" | "owner";
 
@@ -49,6 +51,19 @@ export interface SessionRec {
   gate?: BrowserGate | null;
   /** What the owner last pointed at in the live view, told to the agent on its next command. */
   pointed?: OwnerPoint | null;
+  /** What a site on the page wants to use and the owner has not answered yet; null or absent when nothing. */
+  ask?: BrowserAsk | null;
+  /** Why an allowed site still gets no camera, microphone or location (the computer refuses or waits). */
+  deviceNote?: string | null;
+}
+
+/** A site's question for the owner (src/server/browser.permissions.ts); `computer` is the machine the browser runs on. */
+export interface BrowserAsk {
+  id: string;
+  origin: string;
+  wants: PermissionName[];
+  at: number;
+  computer: string;
 }
 
 /** The box of the element an action targets and a short label ("click Sign in"). */

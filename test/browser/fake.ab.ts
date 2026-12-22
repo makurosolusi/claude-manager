@@ -71,7 +71,7 @@ function parse(argv: string[]): Parsed {
     else if (a === "--headed") p.headed = true;
     else if (a === "--json") p.json = true;
     else if (a === "--observe") p.observe = true;
-    else if (a === "--config" || a === "--download-path") next(++i); // accepted and ignored; it stays in calls.jsonl
+    else if (a === "--config" || a === "--download-path" || a === "--init-script") next(++i); // accepted and ignored; it stays in calls.jsonl
     else p.rest.push(a ?? "");
   }
   return p;

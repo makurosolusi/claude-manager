@@ -37,7 +37,7 @@ export interface UsageRow {
   usd: number | null;
   /** ISO time the provider cools down until, when this failure started a cooldown. */
   until?: string;
-  /** Fingerprint of the key a provider refused (auth failures), so a newly saved key is not shown as refused. */
+  /** Fingerprint of the key and address (`accessPrint`) a refusal or cooldown holds for, so a new key or address is not shown as refused. Older rows: the key's alone, and only on refusals. */
   print?: string;
   /** True when an earlier provider in the list was skipped or failed. */
   fallback?: boolean;

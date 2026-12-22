@@ -145,6 +145,19 @@ describe("speakChain", () => {
     expect(r.chain.notice()).toBe("Custom refused its key; OpenRouter speaks meanwhile.");
   });
 
+  test("a refusal belongs to the address too: the same key is tried at once at a corrected address, and not again at the refused one", async () => {
+    primary = 401;
+    const r = rig();
+    await r.chain.speak(cfg(), "x");
+    seen.length = 0;
+    await r.chain.speak(cfg(), "x"); // same key, same address: skipped
+    expect(paths()).toEqual(["/or/audio/speech"]);
+    seen.length = 0;
+    await r.chain.speak({ ...cfg(), baseUrl: url("/or") }, "x");
+    expect(seen.map((s) => [s.path, s.auth])).toEqual([["/or/audio/speech", "Bearer srv-key"]]);
+    expect(r.chain.notice()).toBeNull();
+  });
+
   test("pick(): its model, voice and wav format are sent; the cost is characters × price; the row carries the model", async () => {
     primary = 500;
     const r = rig({ pick: async () => ({ model: "or/tts", voice: "Ardi", format: "wav", price: { usd: 15, unit: "mchar" } }) });

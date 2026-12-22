@@ -121,6 +121,22 @@ describe("transcribe", () => {
     expect(fresh.via).toBe("openai");
   });
 
+  test.each([401, 503])("a %i at a mistyped address does not hold at the corrected one: the same key is tried at once, with no restart", async (status) => {
+    const save = (path: string) => Bun.write(configPath(), JSON.stringify({ speech: { baseUrls: { openai: `http://127.0.0.1:${server.port}${path}`, openrouter: `http://127.0.0.1:${server.port}/or` } } }));
+    const run = () => transcribe(AUDIO, "audio/ogg", {}, deps({ base: undefined })); // as the background service and Telegram call it
+    reply.openai = { status };
+    await save("/openai");
+    await run();
+    await run();
+    seen.length = 0;
+    expect(await run()).toMatchObject({ via: "openrouter" });
+    expect(seen.map((s) => s.who)).toEqual(["or"]); // held at the old address
+    await save("/or");
+    seen.length = 0;
+    expect(await run()).toMatchObject({ text: SPOKEN, via: "openai" });
+    expect(seen.map((s) => [s.who, s.auth])).toEqual([["or", `Bearer ${KEYS.openai}`]]);
+  });
+
   test("a 400 tries the next provider once, not the whole list", async () => {
     reply.openai = { status: 400 };
     reply.or = { status: 415 };

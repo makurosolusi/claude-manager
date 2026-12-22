@@ -4,10 +4,10 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
-import { addressKey, baseUrlRefusal } from "../speech/speech.address.ts";
+import { accessPrint, addressKey, basesOf, baseUrlRefusal } from "../speech/speech.address.ts";
 import { canDo, isProviderId, NO_KEY, providerBase, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
-import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
+import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
@@ -97,13 +97,18 @@ export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderI
   return new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
 }
 
+/** The address `id` is called at, without a trailing slash. */
+const baseFor = (d: SpeechApiDeps, id: SpeechProviderId, c: Config): string => (d.base?.[id] ?? providerBase(id, c)).replace(/\/+$/, "");
+/** What health and the ledger hold a failure against: the key at its address; null when no key is saved. */
+export const printFor = (d: SpeechApiDeps, id: SpeechProviderId, c: Config, key: string | null | undefined): string | null => (key ? accessPrint(id, key, baseFor(d, id, c)) : null);
+
 /** Whether the retired provider's key is still saved; its value is not used. */
 const hasRetiredKey = async (d: SpeechApiDeps): Promise<boolean> => (await d.vault.read(RETIRED_PROVIDER.keyName).catch(() => null)) !== null;
 
 /** GET /api/speech's answer: the view, with a key the save check found refused reading Refused. */
 export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const [c, saved, rows, retired] = await Promise.all([d.config(), speechKeys(d, SPEECH_PROVIDER_IDS), d.rows(), hasRetiredKey(d)]);
-  const print = (id: SpeechProviderId) => (saved.get(id) ? keyPrint(saved.get(id)!) : null);
+  const print = (id: SpeechProviderId) => printFor(d, id, c, saved.get(id));
   const v = speechView(c, print, rows, Date.now(), retired);
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
@@ -133,7 +138,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   /** Does the provider take the key? null when it has no check (the save check of the owner's own speech server). */
   async function check(id: SpeechProviderId, key: string, c: Config, path = SPEECH_PROVIDERS[id].keyCheckPath, saving = true): Promise<{ works: boolean | null; why?: string }> {
     if (!path) return { works: null };
-    const base = (d.base?.[id] ?? providerBase(id, c)).replace(/\/+$/, "");
+    const base = baseFor(d, id, c);
     if (!base) return { works: null, why: `${SPEECH_PROVIDERS[id].name} has no usable address; fix it under Speech server.` };
     try {
       await speechCall(`${base}${path}`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: KEY_CHECK_MS });
@@ -150,8 +155,9 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const name = SPEECH_PROVIDERS[id].name;
     if (!isTokenShape(key)) return fail(STATUS.badRequest, `That does not look like ${/^[aeiou]/i.test(name) ? "an" : "a"} ${name} key: 16 or more letters, digits or . _ ~ + / = - with no spaces.`);
     await d.vault.put(SPEECH_PROVIDERS[id].keyName, key);
-    const checked = await check(id, key, await d.config());
-    if (checked.works === false) d.health.fail(id, "auth", { keyPrint: keyPrint(key) }); // the row reads Refused and the key is not tried
+    const c = await d.config();
+    const checked = await check(id, key, c);
+    if (checked.works === false) d.health.fail(id, "auth", { keyPrint: printFor(d, id, c, key)! }); // the row reads Refused and the key is not tried
     return Response.json({ saved: true, ...checked });
   }
 
@@ -162,7 +168,6 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const why = baseUrl === null ? null : baseUrlRefusal(baseUrl);
     if (why) return fail(STATUS.badRequest, why);
     await d.write(addressKey(id), typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : null, db);
-    d.health.ok(id); // what the old address answered says nothing about the new one
     return view();
   }
 
@@ -208,7 +213,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
       const key = saved.get(id)!;
       const started = Date.now();
       const r = await check(id, key, c, SPEECH_PROVIDERS[id].keyCheckPath ?? SERVER_CHECK_PATH, false);
-      if (r.works === false) d.health.fail(id, "auth", { keyPrint: keyPrint(key) });
+      if (r.works === false) d.health.fail(id, "auth", { keyPrint: printFor(d, id, c, key)! });
       return { id, works: r.works, ms: r.works === true ? Date.now() - started : null, ...(r.why ? { why: r.why } : {}) };
     }));
   }
@@ -221,13 +226,13 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     const saved = await speechKeys(d, order, c);
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
-      order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: d.base, fetch: d.fetch, usage: d.usage,
+      order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: { ...basesOf(order, c), ...d.base }, fetch: d.fetch, usage: d.usage,
       model: (id, key) => listenModelOf(c, id, lang, key, { base: d.base, fetch: d.fetch }),
     });
     if (!("why" in r)) return Response.json(r);
     const keyed = order.filter((id) => saved.get(id));
     const code: HeardCode = !keyed.length ? "no-key" : r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type"
-      : keyed.every((id) => d.health.view(id, keyPrint(saved.get(id)!)).status === "limit") ? "rate" : "failed";
+      : keyed.every((id) => d.health.view(id, printFor(d, id, c, saved.get(id))).status === "limit") ? "rate" : "failed";
     const error = code === "no-key" && (namesRetired(c) || (await hasRetiredKey(d))) ? RETIRED_NOTICE : r.why;
     return Response.json({ error, notice: r.notice && error, code }, { status: UNPROCESSABLE });
   }

@@ -64,6 +64,22 @@ claude-manager browser needs-you "a CAPTCHA on the login page"
 claude-manager browser wait
 ```
 
+## Camera, microphone and other site permissions
+
+A browser without a window has no permission question of its own: Chrome would refuse the page and tell nobody. So claude-manager asks you. When a page wants the camera, the microphone, the location, notifications or to read the clipboard, the page waits and a question shows over the live view: which site, what it wants, and
+
+- **Allow**: remembered for this site and this profile;
+- **Allow once**: until that page is left, reloaded or closed; never kept;
+- **Block**: remembered too; the site does not ask again.
+
+An agent's browser also goes to "Needs you" (tile, notice, Telegram, as above). Nothing is allowed by itself, and agents cannot answer: the route refuses them, and so are the launch flags and commands that would get around it (what is left: the debugging port and the file itself, see Safety rules). While an agent's browser shows this dashboard, or did in the last 10 seconds, nothing can be allowed from the dashboard at all, because that agent could press the button; take that browser over or close it first. **Site permissions** (in the big view's toolbar and in the session menu of the Workspace's Browser tab) lists what is remembered for the profile, to change or forget.
+
+**Whose camera?** The browser runs on the computer claude-manager runs on, so a site gets that computer's camera, microphone and location, not those of the phone or laptop you are looking from. The question names the computer.
+
+**When macOS says no.** macOS has its own switch on top. If the site is allowed but the computer refuses or does not answer within 6 seconds, the view says so: "macOS has not allowed Chrome to use the camera on <computer>: System Settings › Privacy & Security › Camera." macOS holds the program that started Chrome responsible, so the switch may be listed as **claude-manager** instead of Chrome. claude-manager never clicks a macOS question; answer it on that computer's screen.
+
+Limits: only `https` pages and `localhost` can use these at all (Chrome's rule). It works while the dashboard runs; without it a page is refused after 10 seconds, and nothing allowed stays allowed. A browser without a window does not show a site's notifications on the screen. Screen sharing is not covered. A visible window (`browser open --headed`, `browser login`) asks in the window itself.
+
 ## Profiles and logins
 
 A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand, with **Log in to a profile** on the Browser page (above) or in a visible window from the terminal:
@@ -108,7 +124,7 @@ A VPS has no Chrome and often lacks the libraries Chrome needs. `claude-manager 
 
 ## Where things live
 
-All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `shots/` (screenshots, swept after 7 days), `downloads/<session id>/` (what that browser's pages downloaded, plus the files you gave its file choosers in a hidden folder; private to you, removed 7 days after the browser closed), `detection.json` (last check).
+All under `~/.claude-manager/browser/`: `bin/` (the pinned binary), `sessions/` (one JSON file per open browser), `profiles/` (Chrome folders, `.clones/` for copies), `profiles.json` (notes, no secrets), `permissions.json` (what sites may use, per profile), `shots/` (screenshots, swept after 7 days), `downloads/<session id>/` (what that browser's pages downloaded, plus the files you gave its file choosers in a hidden folder; private to you, removed 7 days after the browser closed), `detection.json` (last check).
 
 The dashboard reads them through owner-only routes (agents are refused, the dashboard token is needed): `GET /api/browser/sessions/:id/downloads` (`[{name, size, mtime}]`, newest first, `?limit=` 1-200), `GET /api/browser/sessions/:id/downloads/:name` (the file, as an attachment), and `POST /api/browser/sessions/:id/upload` (multipart field `files`, up to 20 files and 50 MB; answers the page's open file chooser with `{ok, error?}`). On the live socket, `bchooser {id, multiple}` / `{id, closed: true}` and `bdownloads {id, count}` go to viewers who may drive; `bchooser {id, cancel: true}` gives a chooser up. `claude-manager uninstall --purge-data` removes all of it with the rest of `~/.claude-manager`; a plain `uninstall` leaves it.
 
@@ -119,6 +135,7 @@ The dashboard reads them through owner-only routes (agents are refused, the dash
 - Every action writes one audit line (verb, session, profile, page host and path). Typed text is never logged.
 - Only the dashboard talks to the live-view port, and only while someone is watching. Input from the page is accepted only while you hold control, and not from a paired device unless `terminalInput` allows it.
 - Chrome's debugging port: each browser also listens on a random port on 127.0.0.1 that gives full control of it without a password, to any program on this machine, under any user account. agent-browser offers no other way to talk to Chrome yet. Programs under your own account can already read the profile folders, so on a machine only you use this adds nothing. Agents are refused the commands that hand out or use that port (`get cdp-url`, `connect`, `--cdp`, `inspect`, and agent-browser's own `dashboard`). If other people log in to this machine with their own accounts, do not use the browser there.
+- Site permissions are a file too, `browser/permissions.json`. An "allow" written into it gives a site the camera or microphone the next time a browser of that profile opens, without asking you. With protection **on** it is guarded like the other files that hold your settings: an agent's file edit, or a shell command that names it (or the `browser` folder itself) to write, move or delete, waits for your yes; reading is free. Not covered: with protection **off** nothing stops such a write, and even with it on the check reads the command, so a script file or a path built while it runs is not seen. **Site permissions** in the big view shows what is in the file.
 
 ## Limits
 

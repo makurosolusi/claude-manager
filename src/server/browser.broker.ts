@@ -13,6 +13,11 @@ import { sessionCap } from "../browser/browser.session.ts";
 import { createBrowserChime, realChimeDeps, type ChimeDeps } from "./browser.chime.ts";
 import { createSeenHub, type SeenHubOptions } from "./browser.seen.hub.ts";
 import { Pacer, STAGE_FPS, THUMB_INTERVAL_MS, type ViewMode } from "./browser.pacing.ts";
+import { hostCall } from "../host/host.client.ts";
+import { machineName } from "../host/manager.label.ts";
+import { permissionTarget } from "./browser.permissions.api.ts";
+import { linkPermissions } from "./browser.permissions.cdp.ts";
+import { createPermissionWatch, type PermissionHooks } from "./browser.permissions.ts";
 import { cdpUrlOf, followPopup, tabAction } from "./browser.tabs.ts";
 import { createUpstreams } from "./browser.upstream.ts";
 import { createOwnerWatch, dialogFrame } from "./browser.watch.ts";
@@ -24,7 +29,7 @@ import type { ClientFrame, ServerFrame } from "./managers.types.ts";
 // tells them the page's url, tabs and stream state; binput, bnav and the page ops (btab, bcopy, bdialog, bresize: browser.ops.ts) need
 // input rights and the owner in control, who also gets popups followed, dialogs and file choosers shown (browser.watch.ts,
 // browser.chooser.ts, which also sends bdownloads counts). The feeds and
-// their upstreams live in browser.upstream.ts; control, bevent and the reap tick in browser.control.hub.ts. Frames for
+// their upstreams live in browser.upstream.ts; what sites may use in browser.permissions.ts; control, bevent and the reap tick in browser.control.hub.ts. Frames for
 // a backed-up socket are dropped, the shared socket is never closed from here.
 
 export { HAND_BACK_MS, REAP_INTERVAL_MS, SESSION_SCAN_MS } from "./browser.control.hub.ts";
@@ -54,6 +59,8 @@ export interface BrokerOptions {
   seen?: false | Omit<SeenHubOptions, "onChange">;
   /** The new-browser sound's wiring (tests), or false for none. */
   chime?: false | ChimeDeps;
+  /** The site permissions' wiring (tests), or false for none. */
+  permissions?: false | Partial<PermissionHooks>;
 }
 
 const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
@@ -75,6 +82,12 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   const seenHub = opts.seen === false ? null : createSeenHub({ ...opts.seen, onChange: () => hub.scan() });
   const seenIds = () => new Set(seenHub?.state().seen.map((s) => s.id) ?? []);
   const chime = opts.chime === false ? null : createBrowserChime(opts.chime ?? realChimeDeps());
+  // A read-only dashboard gives nothing, so it does not ask either.
+  const permissions = opts.permissions === false || readOnly ? null : createPermissionWatch({
+    run: () => o.deps().run, cdpUrlOf, link: linkPermissions, computer: machineName(), platform: process.platform,
+    notify: (session) => hostCall({ verb: "browser.needsYou", args: { session } }, { gapRetry: false }), changed: () => hub.scan(), ...opts.permissions,
+  });
+  if (permissions) permissionTarget.watch = permissions;
   const hub = createControlHub(send, sockets, {
     deps: o.deps,
     readOnly,
@@ -85,7 +98,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     feeds: () => [...feeds].map(([id, f]) => ({ id, viewers: f.viewers.size, stage: [...f.viewers.values()].filter((v) => v.mode === "stage").length })),
     seen: seenHub ? seenHub.state : undefined,
     cap: () => sessionCap(o.deps().totalMem()),
-    onList: (sessions, seen) => chime?.observe(sessions, seen),
+    onList: (sessions, seen) => (chime?.observe(sessions, seen), permissions?.sync(sessions)),
     viewersOf: (id) => feeds.get(id)?.viewers.keys() ?? [],
     gone,
     present: (id) => drivers(id).length > 0,
@@ -220,6 +233,8 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     stop() {
       hub.stop();
       seenHub?.stop();
+      permissions?.stop();
+      if (permissionTarget.watch === permissions) permissionTarget.watch = null;
       watch.stopAll();
       ops.stop();
       files.stop();

@@ -17,7 +17,7 @@ export interface LedgerRow {
   /** host+path of the page, no query. */
   target: string;
   verb: string;
-  decision: "allow" | "deny";
+  decision: "allow" | "ask" | "deny";
   result: LedgerResult;
   /** Short code, e.g. "exit-1" or "paused"; never program output. */
   reason?: string;

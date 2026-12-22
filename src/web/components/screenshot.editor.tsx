@@ -1,119 +1,185 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ArrowUpRight, Crop, EyeOff, Pencil, Redo2, Square, Type, Undo2 } from "lucide-react";
-import { COLORS, emptyHistory, pushShape, redo, shapeFromDrag, strokeFor, undo, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
-import { exportPng, paint, type Source } from "@/lib/screenshot.render.ts";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
+import { ScreenshotToolbar } from "@/components/screenshot.toolbar.tsx";
+import { COLORS, commit, cropIndex, cropOf, emptyHistory, pushShape, redo, replaceAt, undo, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
+import { cursorFor, fitRatio, hitHandle, hitTest, inRect } from "@/lib/screenshot.geometry.ts";
+import { dragShapes, press, selectedIndex, type Drag, type Selection } from "@/lib/screenshot.gesture.ts";
+import { overlay } from "@/lib/screenshot.overlay.ts";
+import { exportPng, paint, textSizeFor, type Source } from "@/lib/screenshot.render.ts";
 import { IMAGE_MAX_BYTES } from "@/lib/workspace.attach.ts";
 import { Z } from "@/lib/layers.ts";
-import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
-const TOOL_UI: { tool: Tool; label: string; Icon: typeof Square }[] = [
-  { tool: "box", label: "Box", Icon: Square }, { tool: "arrow", label: "Arrow", Icon: ArrowUpRight }, { tool: "pen", label: "Pen", Icon: Pencil },
-  { tool: "text", label: "Text", Icon: Type }, { tool: "crop", label: "Crop", Icon: Crop }, { tool: "blur", label: "Blur (hide secrets)", Icon: EyeOff },
-];
-const BTN = "inline-flex size-9 items-center justify-center rounded-md outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-40 max-sm:size-11";
-/** The toolbar: an opaque card surface with theme text (a translucent bar over the dark backdrop was hard to read). */
-export const TOOLBAR = "flex flex-wrap items-center gap-1 border-b border-border bg-card px-3 py-2 text-card-foreground";
-const PRESSED = `${SELECTED_FILL} hover:bg-tone-info-bg`;
+export { TOOLBAR } from "@/components/screenshot.toolbar.tsx";
 
-/** Preview-only marks: the dashed crop frame and the blur outline (never exported). */
-function overlay(ctx: CanvasRenderingContext2D, shapes: readonly Shape[], live: Shape | null) {
-  const lw = strokeFor(ctx.canvas.width, ctx.canvas.height);
-  ctx.save();
-  ctx.setLineDash([lw * 3, lw * 2]);
-  ctx.lineWidth = Math.max(2, lw / 2);
-  ctx.strokeStyle = "#ffffff";
-  for (const s of [...shapes, ...(live ? [live] : [])]) if (s.kind === "crop") ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
-  if (live?.kind === "blur") ctx.strokeRect(live.rect.x, live.rect.y, live.rect.w, live.rect.h);
-  ctx.restore();
-}
+/** How close, in screen pixels, a press must be to a handle or line: 24 px targets for a mouse, 44 px for pen and finger. */
+const HIT_RADIUS = { mouse: 12, touch: 22 };
+/** Screen pixels a pointer may wobble and still count as a click. */
+const CLICK_SLOP = 3;
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 type Props = { source: Source; onCancel: () => void; onSend: (png: Blob) => void };
+type Typing = { at: Pt; value: string; index: number | null; color: string };
 
 /** Full-screen annotation editor: draw on a screenshot, then Send gives back a PNG within the chat image limit. */
 export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
+  const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>("box");
   const [color, setColor] = useState<string>(COLORS[0]);
   const [hist, setHist] = useState(emptyHistory);
-  const [drag, setDrag] = useState<{ from: Pt; to: Pt; points: Pt[] } | null>(null);
-  const [typing, setTyping] = useState<{ at: Pt; value: string } | null>(null);
+  const [sel, setSel] = useState<Selection>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const [ratio, setRatio] = useState<number | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  /** Screen pixels the canvas is wide, to convert hit areas and handle sizes. */
+  const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bounds = useMemo(() => ({ w: source.width, h: source.height }), [source]);
+  const px = shown > 0 ? bounds.w / shown : 1;
 
-  const live: Shape | null = useMemo(() => {
-    if (!drag) return null;
-    if (tool === "pen") return { kind: "pen", color, points: drag.points };
-    return tool === "text" ? null : shapeFromDrag(tool, color, drag.from, drag.to, bounds);
-  }, [drag, tool, color, bounds]);
+  const shapes = useMemo(() => (drag ? dragShapes(drag, { bounds, ratio }) : hist.now), [drag, hist.now, bounds, ratio]);
+  const picked = drag && drag.mode.type !== "draw" ? drag.mode.index : selectedIndex(shapes, sel);
+  const textSize = () => textSizeFor(canvas.current?.getContext("2d"));
+
+  useEffect(() => {
+    root.current?.focus();
+    const c = canvas.current;
+    if (!c || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => setShown(c.getBoundingClientRect().width));
+    watch.observe(c);
+    return () => watch.disconnect();
+  }, []);
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
-    const shapes = live ? [...hist.now, live] : hist.now;
-    paint(ctx, source, shapes);
-    overlay(ctx, hist.now, live);
-  }, [source, hist.now, live]);
+    paint(ctx, source, typing?.index != null ? replaceAt(shapes, typing.index, null) : shapes);
+    const drawn = drag?.mode.type === "draw" && drag.mode.tool === "blur" ? shapes.at(-1) : null;
+    overlay(ctx, shapes, { px, selected: (picked === null || typing ? null : shapes[picked]) ?? null, drawing: drawn?.kind === "blur" && shapes !== drag?.base ? drawn.rect : null, textSize: textSizeFor(ctx) });
+  }, [source, shapes, drag, picked, typing, px]);
+
+  const pick = (t: Tool) => { setTool(t); setSel(t === "crop" ? "crop" : null); setHover(null); };
+  const change = (next: Shape[], merge = false) => setHist((h) => commit(h, next, merge));
+  const step = (walk: typeof undo) => { if (drag) return; setHist(walk); if (sel !== "crop") setSel(null); };
+  const removeAt = (i: number) => { change(replaceAt(hist.now, i, null)); if (sel !== "crop") setSel(null); };
+  const recolor = (c: string) => {
+    setColor(c);
+    const s = picked === null ? undefined : hist.now[picked];
+    if (picked !== null && s && "color" in s) change(replaceAt(hist.now, picked, { ...s, color: c }));
+  };
+  const reshape = (next: number | null) => {
+    setRatio(next);
+    const i = cropIndex(hist.now), s = hist.now[i];
+    if (next && s?.kind === "crop") change(replaceAt(hist.now, i, { kind: "crop", rect: fitRatio(s.rect, next, bounds) }));
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); if (typing) setTyping(null); else onCancel(); return; }
-      if (typing || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (drag) setDrag(null);
+        else if (typing) setTyping(null);
+        else if (picked !== null) setSel(null);
+        else onCancel();
+        return;
+      }
+      if (typing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); step(e.shiftKey ? redo : undo); return; }
+      if (drag || picked === null) return;
+      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeAt(picked); return; }
+      const arrow = ARROWS[e.key], s = hist.now[picked];
+      if (!arrow || s?.kind !== "crop") return;
       e.preventDefault();
-      setHist((h) => (e.shiftKey ? redo(h) : undo(h)));
+      const far = e.shiftKey ? 10 : 1;
+      const x = Math.min(bounds.w - s.rect.w, Math.max(0, s.rect.x + arrow[0] * far)), y = Math.min(bounds.h - s.rect.h, Math.max(0, s.rect.y + arrow[1] * far));
+      change(replaceAt(hist.now, picked, { kind: "crop", rect: { ...s.rect, x, y } }), e.repeat);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [typing, onCancel]);
+  });
 
-  const at = (e: RPointerEvent): Pt => {
+  const at = (e: { clientX: number; clientY: number }): Pt => {
     const r = canvas.current!.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * bounds.w, y: ((e.clientY - r.top) / r.height) * bounds.h };
+    return { x: Math.round(((e.clientX - r.left) / r.width) * bounds.w), y: Math.round(((e.clientY - r.top) / r.height) * bounds.h) };
   };
-  const down = (e: RPointerEvent) => {
-    if (busy) return;
-    if (tool === "text") { setTyping({ at: at(e), value: "" }); return; }
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const p = at(e);
-    setDrag({ from: p, to: p, points: [p] });
-  };
-  const move = (e: RPointerEvent) => { if (drag) { const p = at(e); setDrag({ ...drag, to: p, points: tool === "pen" ? [...drag.points, p] : drag.points }); } };
-  const up = () => {
-    if (live) setHist((h) => pushShape(h, live));
-    setDrag(null);
-  };
+  const radiusFor = (e: RPointerEvent) => (e.pointerType === "mouse" ? HIT_RADIUS.mouse : HIT_RADIUS.touch) * (bounds.w / canvas.current!.getBoundingClientRect().width);
+
   const commitText = () => {
-    if (typing && typing.value.trim()) setHist((h) => pushShape(h, { kind: "text", color, at: typing.at, text: typing.value }));
+    if (!typing) return;
+    const value = typing.value.trim() ? typing.value : null;
+    const old = typing.index === null ? undefined : hist.now[typing.index];
+    if (old?.kind === "text") change(replaceAt(hist.now, typing.index!, value ? { ...old, text: value } : null));
+    else if (value) setHist((h) => pushShape(h, { kind: "text", color: typing.color, at: typing.at, text: value }));
     setTyping(null);
   };
+
+  const down = (e: RPointerEvent) => {
+    // The stage around the canvas takes presses too, so a handle on the image edge keeps its whole hit area.
+    const onCanvas = e.target === canvas.current;
+    if (busy || drag || e.button !== 0 || (!onCanvas && e.target !== e.currentTarget)) return;
+    if (typing) { commitText(); return; }
+    const p = at(e);
+    // preventDefault: the mousedown that follows would take focus from the new input and close it.
+    if (tool === "text") { if (onCanvas) { e.preventDefault(); setTyping({ at: p, value: "", index: null, color }); } return; }
+    const started = press({ shapes: hist.now, tool, sel, color, p, radius: radiusFor(e), textSize: textSize() });
+    if (!onCanvas && started.drag?.mode.type === "draw") return;
+    setSel(started.sel);
+    if (!started.drag) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ ...started.drag, id: e.pointerId });
+  };
+
+  const cursorAt = (p: Pt, radius: number): string | null => {
+    if (tool !== "crop" && tool !== "select") return null;
+    const s = picked === null ? undefined : shapes[picked];
+    const handle = s && hitHandle(s, p, radius);
+    if (handle) return cursorFor(handle);
+    if (tool === "crop") { const r = cropOf(shapes); return r && inRect(r, p) ? "move" : null; }
+    return hitTest(shapes, p, radius, textSize()) === null ? null : "move";
+  };
+
+  const move = (e: RPointerEvent) => {
+    if (!drag) { setHover(cursorAt(at(e), radiusFor(e))); return; }
+    if (e.pointerId !== drag.id) return;
+    const p = at(e);
+    const mode = drag.mode.type === "draw" && drag.mode.tool === "pen" ? { ...drag.mode, points: [...drag.mode.points, p] } : drag.mode;
+    const moved = drag.moved || Math.hypot(p.x - drag.from.x, p.y - drag.from.y) >= CLICK_SLOP * px;
+    setDrag({ ...drag, to: p, shift: e.shiftKey, moved, mode });
+  };
+  const up = (e: RPointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    change(shapes);
+    setDrag(null);
+    if (tool === "crop") setSel("crop");
+  };
+
+  const editText = (e: RMouseEvent) => {
+    if (tool !== "select") return;
+    const i = hitTest(hist.now, at(e), HIT_RADIUS.mouse * px, textSize());
+    const s = i === null ? undefined : hist.now[i];
+    if (s?.kind === "text") setTyping({ at: s.at, value: s.text, index: i, color: s.color });
+  };
+
   const send = async () => {
     setBusy(true);
     setError(null);
     try { onSend(await exportPng(source, hist.now, IMAGE_MAX_BYTES)); } catch (e) { setError(`Could not prepare the screenshot: ${(e as Error).message}`); setBusy(false); }
   };
   const box = canvas.current?.getBoundingClientRect();
+  const dragged = drag && drag.mode.type === "resize" ? cursorFor(drag.mode.handle) : drag?.mode.type === "move" ? "move" : null;
+  const cursor = dragged ?? hover ?? (tool === "select" ? "default" : "crosshair");
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white`}>
-      <div data-screenshot-toolbar="" className={TOOLBAR}>
-        {TOOL_UI.map(({ tool: t, label, Icon }) => (
-          <button key={t} type="button" aria-label={label} title={label} aria-pressed={tool === t} onClick={() => setTool(t)} className={`${BTN} ${tool === t ? PRESSED : ""}`}><Icon aria-hidden className="size-4" /></button>
-        ))}
-        <span className="mx-2 h-5 w-px bg-border" aria-hidden />
-        {COLORS.map((c) => (
-          <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={`${BTN} ${color === c ? PRESSED : ""}`}><span className="size-4 rounded-full border border-border" style={{ background: c }} /></button>
-        ))}
-        <span className="mx-2 h-5 w-px bg-border" aria-hidden />
-        <button type="button" aria-label="Undo" title="Undo" disabled={hist.past.length === 0} onClick={() => setHist(undo)} className={BTN}><Undo2 aria-hidden className="size-4" /></button>
-        <button type="button" aria-label="Redo" title="Redo" disabled={hist.future.length === 0} onClick={() => setHist(redo)} className={BTN}><Redo2 aria-hidden className="size-4" /></button>
-        <span className="ml-auto flex items-center gap-2">
-          {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
-          <button type="button" onClick={onCancel} className="min-h-9 rounded-md px-3 text-sm hover:bg-surface-hover max-sm:min-h-11">Cancel</button>
-          <button type="button" disabled={busy} onClick={() => void send()} className="min-h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{busy ? "Preparing…" : "Send to chat"}</button>
-        </span>
-      </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
-        <canvas ref={canvas} width={bounds.w} height={bounds.h} aria-label="Screenshot" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} className="max-h-full max-w-full cursor-crosshair touch-none bg-white object-contain" />
+    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
+      <ScreenshotToolbar
+        tool={tool} onTool={pick} color={color} onColor={recolor}
+        canUndo={hist.past.length > 0} canRedo={hist.future.length > 0} onUndo={() => step(undo)} onRedo={() => step(redo)}
+        ratio={ratio} onRatio={reshape} crop={cropOf(shapes)} onRemoveCrop={() => removeAt(cropIndex(hist.now))}
+        busy={busy} error={error} onCancel={onCancel} onSend={() => void send()}
+      />
+      <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} style={{ cursor }} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-auto p-6">
+        <canvas ref={canvas} width={bounds.w} height={bounds.h} aria-label="Screenshot" onDoubleClick={editText} className="max-h-full max-w-full touch-none bg-white object-contain" />
         {typing && box && (
           <input
             autoFocus
@@ -122,7 +188,7 @@ export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
             onChange={(e) => setTyping({ ...typing, value: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitText(); } }}
             onBlur={commitText}
-            style={{ position: "fixed", left: box.left + (typing.at.x / bounds.w) * box.width, top: box.top + (typing.at.y / bounds.h) * box.height, color }}
+            style={{ position: "fixed", left: box.left + (typing.at.x / bounds.w) * box.width, top: box.top + (typing.at.y / bounds.h) * box.height, color: typing.color }}
             className="min-w-32 rounded border border-white/60 bg-black/50 px-1 text-base font-semibold outline-hidden"
           />
         )}

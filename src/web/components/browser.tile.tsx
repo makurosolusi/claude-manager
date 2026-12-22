@@ -11,7 +11,8 @@ import { cn } from "@/lib/cn.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { DriverName, type HistoryManager } from "@/components/browser.history.list.tsx";
 import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
-import { browserName, browserSummary, COPY_HINT, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { askText } from "../../browser/browser.permissions.text.ts";
+import { browserName, browserSummary,COPY_HINT, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
 import { liveDriver } from "@/lib/browser.who.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
@@ -87,10 +88,12 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
       </div>
       {s.startedBy !== "owner" && <p className="line-clamp-2 text-sm text-foreground"><span className="sr-only">Task: </span>{s.owner.task ? `“${s.owner.task}”` : "No task given"}</p>}
       {s.lastAction && <p className="truncate text-xs text-fg-subtle" title={lastStepText(s, now)}>Last: {lastStepText(s, now)}</p>}
-      {needs && (
+      {(needs || s.ask) && (
         <div role="alert" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5">
-          <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs}</p>
-          {s.control === "owner"
+          <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">Needs you: {needs ?? askText(s.ask!.origin, s.ask!.wants)}</p>
+          {s.ask
+            ? <Button size="xs" onClick={() => onOpen(s.id)}>Answer</Button>
+            : s.control === "owner"
             ? <Button size="xs" onClick={() => feed?.control(s.id, false)}>Hand over</Button>
             : <Button size="xs" onClick={takeOver}>Take over</Button>}
         </div>

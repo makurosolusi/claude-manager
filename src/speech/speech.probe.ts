@@ -1,6 +1,5 @@
-import { providerAddress } from "./speech.address.ts";
+import { accessPrint, providerAddress } from "./speech.address.ts";
 import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { keyPrint } from "./speech.health.ts";
 import { SpeechCallError, speechCall } from "./speech.http.ts";
 import { accessOf, MODELS_TIMEOUT_MS, type ModelsDeps, readAllModels } from "./speech.models.fetch.ts";
 import type { ListedModel, ProviderTest, SpeechProviderId, UseCounts, UseFilter } from "./speech.types.ts";
@@ -45,7 +44,7 @@ async function checkKey(id: SpeechProviderId, base: string, key: string, d: Mode
   }
 }
 
-/** Tests provider `id` as saved. Never throws for a provider problem. `onRefused` gets the fingerprint of a key that was not taken. */
+/** Tests provider `id` as saved. Never throws for a provider problem. `onRefused` gets the fingerprint (`accessPrint`) of a key that was not taken. */
 export async function probeProvider(id: SpeechProviderId, d: ModelsDeps, onRefused: (print: string) => void = () => {}): Promise<ProviderTest> {
   const now = d.now ?? Date.now;
   const started = now();
@@ -58,7 +57,7 @@ export async function probeProvider(id: SpeechProviderId, d: ModelsDeps, onRefus
     return done({ ok: true }, await readAllModels(id, base, key, d));
   } catch (err) {
     if (!(err instanceof SpeechCallError)) throw err;
-    if (err.cls === "auth") onRefused(keyPrint(key));
+    if (err.cls === "auth") onRefused(accessPrint(id, key, base));
     return done({ ok: false, reason: reasonOf(id, err) });
   }
 }

@@ -1,6 +1,6 @@
-import { savedBase } from "./speech.address.ts";
+import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { keyPrint, type SpeechHealth } from "./speech.health.ts";
+import type { SpeechHealth } from "./speech.health.ts";
 import { listenTimeoutMs, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
 import { listenFields } from "./speech.openai.ts";
@@ -135,14 +135,15 @@ async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint
 /** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. The
  *  transcript is cleaned (speech.clean.ts); the clip's length bounds its speech, so a lone "terima kasih" in a short clip is dropped. */
 export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, deps: ListenDeps): Promise<Heard | HeardFail> {
-  const d: ListenDeps = { ...deps, timeoutMs: deps.timeoutMs ?? listenTimeoutMs(hint.seconds) };
+  const base = Object.fromEntries(deps.order.map((id) => [id, baseOf(id, deps)])); // read once: the call and its health record mean the same address
+  const d: ListenDeps = { ...deps, base, timeoutMs: deps.timeoutMs ?? listenTimeoutMs(hint.seconds) };
   const now = d.now ?? Date.now;
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };
   if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
   const order = d.order.filter((id) => canDo(id, "listen"));
   const keys = new Map(order.map((id) => [id, d.key(id)]));
-  const print = (id: SpeechProviderId) => (keys.get(id) ? keyPrint(keys.get(id)!) : null);
+  const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, baseOf(id, d)) : null);
   const first = order[0];
   const withKey = order.find((id) => keys.get(id));
   if (!first || !withKey) {
@@ -191,7 +192,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" || until !== null ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }
