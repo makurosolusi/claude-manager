@@ -2,8 +2,8 @@ import type { ConnectionsPort } from "../host/connections.port.ts";
 import { TIER_ALIAS_MAP } from "../roles/model.ids.ts";
 import type { Tier } from "../config/config.tiers.ts";
 import {
-  mergeSources, readCatalog, readClaudeCodeCosts, resolveLatest, TIER_FAMILIES, writeCatalog,
-  type LatestIds, type ModelCatalog, type ModelInfo, type ModelSourceName,
+  mergeSources, readCatalog, readClaudeCodeCosts, resolveLatest, sourceKey, TIER_FAMILIES, writeCatalog,
+  type LatestIds, type ModelCatalog, type ModelInfo, type SourceResult,
 } from "./models.catalog.ts";
 import { collectSources, type SourceDeps } from "./models.sources.ts";
 
@@ -41,19 +41,23 @@ async function run(port: Pick<ConnectionsPort, "list">, now: number, o: { force?
   const before = resolveLatest(prev, ccIds(), now);
   const results = await collectSources(port.list().entries, o.deps);
   const nowIso = new Date(now).toISOString();
-  const anyOk = results.some((r) => r.models !== null);
-  const models = mergeSources(results, prev?.models ?? [], nowIso, !prev);
-  const sources = [...new Set(results.map((r) => r.name))].map((name: ModelSourceName) => ({
-    name,
-    ok: results.some((r) => r.name === name && r.models !== null),
-  }));
-  const next: ModelCatalog = { version: 1, checked_at: nowIso, ok_at: anyOk ? nowIso : (prev?.ok_at ?? null), sources, models, resolved: prev?.resolved ?? {} };
+  const anyOk = results.some((r) => r.models !== null && !r.absent);
+  // A source's first answer seeds silently. A file from before `seeded` existed seeds every source once.
+  const seededBefore = new Set(prev?.seeded ?? []);
+  const firstRead = (r: SourceResult) => !prev?.seeded || !seededBefore.has(sourceKey(r));
+  const models = mergeSources(results, prev?.models ?? [], nowIso, firstRead);
+  const sources = results.filter((r) => !r.absent).map((r) => ({ name: r.label ?? r.name, ok: r.models !== null, ...(r.why ? { why: r.why } : {}) }));
+  const keys = new Set(results.map(sourceKey));
+  const seeded = [...new Set([...seededBefore].filter((k) => keys.has(k)).concat(results.filter((r) => r.models !== null).map(sourceKey)))];
+  const next: ModelCatalog = {
+    version: 1, checked_at: nowIso, ok_at: anyOk ? nowIso : (prev?.ok_at ?? null), sources, seeded, models, resolved: prev?.resolved ?? {},
+  };
   const after = resolveLatest(next, ccIds(), now);
   next.resolved = { ...after };
   writeCatalog(next);
   const known = new Set((prev?.models ?? []).map((m) => m.id));
   return {
-    added: prev ? models.filter((m) => !known.has(m.id)) : [],
+    added: models.filter((m) => !known.has(m.id) && m.first_seen !== null),
     latestChanged: TIER_FAMILIES.filter((f) => before[f] !== after[f]).map((f) => TIER_OF[f]!),
     ran: true,
   };
