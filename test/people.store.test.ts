@@ -2,32 +2,33 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newFileId } from "../src/people/people.crypto.ts";
-import { offerKeys } from "../src/people/people.db.ts";
-import { filesDir, stageFile } from "../src/people/people.files.ts";
+import { offerKeys, openPeopleDb } from "../src/people/people.db.ts";
+import { filesDir, movingFiles, nextChunk, noteHave, openFile, stageFile } from "../src/people/people.files.ts";
 import { applyDelete, deleteChat, deleteMessage, prunePeople } from "../src/people/people.prune.ts";
+import { noteSent, outAccepted, outDropped, outQueue, queueReceipts, resealUndelivered, sentWithin } from "../src/people/people.out.ts";
 import {
-  addOutgoing, applyReceipts, chatDevices, chatList, chatPage, markRead, noteName, noteSent, outAccepted, outDropped, outQueue, patchChat, queueReceipts, resealUndelivered,
-  saveSettings, sentSince, sentView, storeIncoming,
+  addOutgoing, applyReceipts, chatDevices, chatList, chatPage, markRead, noteName, patchChat, saveSettings, sentView, storeIncoming,
 } from "../src/people/people.store.ts";
+import type { Envelope } from "../src/peers/peers.types.ts";
 import { sendFile } from "./people.files.helpers.ts";
-import { a, b, codeOf, DAY, get, hello, HOUR, id, onDisk, plenty, sealOne, T, texts, THIRD, useTwoDevices, write, type Env } from "./people.helpers.ts";
+import { a, b, codeOf, DAY, get, hello, HOUR, id, msg, onDisk, plenty, sealOne, T, texts, THIRD, useTwoDevices, write } from "./people.helpers.ts";
 
 useTwoDevices();
 
-/** `b` gets text number `n` from `a`. */
-const got = (n: number, text: string, at = T) => storeIncoming(b.db, id(a), { id: `message-${n}`, at, opk: 0, content: { t: "msg", text } }, T);
+/** `b` gets text number `n` from `a`, written `at` and stored `now`. */
+const got = (n: number, text: string, at = T, now = T) => storeIncoming(b.db, id(a), { id: `message-${n}`, opk: 0, content: msg(text, { at, n: n + 1 }) }, now);
 
 describe("deleting and keeping", () => {
   test("a deleted message leaves no text, only a mark that stops a replay", () => {
     got(1, "SECRETWORD-one");
     got(2, "SECRETWORD-two");
     expect(onDisk(b)).toContain("SECRETWORD");
-    expect(deleteMessage(b.db, id(a), "message-1", false, b.dir)).toEqual({ both: false });
+    expect(deleteMessage(b.db, id(a), "message-1", { mine: false, both: true }, b.dir)).toEqual({ both: false }); // theirs: here only
     expect(chatPage(b.db, id(a)).messages.map((m) => [m.kind, m.text])).toEqual([["deleted", ""], ["msg", "SECRETWORD-two"]]);
     applyDelete(b.db, id(a), "message-2", T, b.dir);
     expect(onDisk(b)).not.toContain("SECRETWORD");
     expect([got(1, "x"), got(2, "x")]).toEqual(["known", "known"]);
-    expect(codeOf(() => deleteMessage(b.db, id(a), "message-1", false, b.dir))).toBe("no-message");
+    expect(codeOf(() => deleteMessage(b.db, id(a), "message-1", { mine: false }, b.dir))).toBe("no-message");
   });
 
   test("their delete can come before the message, and can't touch the owner's messages", () => {
@@ -39,17 +40,58 @@ describe("deleting and keeping", () => {
     expect(texts(a, b)).toEqual(["mine"]);
   });
 
-  test("deleting an own message tells the other side and takes it out of the queue", () => {
-    const m = write("oops");
-    expect(deleteMessage(a.db, id(b), m, true, a.dir)).toEqual({ both: true });
+  test("deleting an own message for both tells the other side; only here, nobody is told and what never left is not sent", () => {
+    const [m, n] = [write("oops"), write("oops too")];
+    expect(deleteMessage(a.db, id(b), m, { mine: true, both: true }, a.dir)).toEqual({ both: true });
+    expect(deleteMessage(a.db, id(b), n, { mine: true }, a.dir)).toEqual({ both: false });
     expect(outQueue(a.db, id(b)).map((o) => o.body)).toEqual([JSON.stringify({ t: "delete", id: m })]);
+    expect(onDisk(a)).not.toContain("oops");
+  });
+
+  test("deleted only here while its file is on its way: they get all of it, then the bytes go here", async () => {
+    const f = await sendFile("PRIVATENAME.pdf");
+    outAccepted(a.db, outQueue(a.db, id(b))[0]!.seq, T);
+    deleteMessage(a.db, id(b), f.msgId, { mine: true }, a.dir);
+    expect(outQueue(a.db, id(b))).toEqual([]);
+    expect(onDisk(a)).not.toContain("PRIVATENAME");
+    expect(codeOf(() => openFile(a.db, f.row.id, a.dir))).toBe("no-file");
+    prunePeople(a.db, T + 1, a.dir);
+    expect(movingFiles(a.db, id(b), true).map((r) => nextChunk(r))).toEqual([0]);
+    for (const i of [0, 1, 2, 3]) f.put(i);
+    expect(f.theirs().state).toBe("done");
+    noteHave(a.db, id(b), f.row.wire, T, []);
+    prunePeople(a.db, T + 2, a.dir);
+    expect(readdirSync(filesDir(a.dir))).toEqual([]);
+  });
+
+  test("deleted for both while its file is on its way: it is cancelled", async () => {
+    const f = await sendFile();
+    outAccepted(a.db, outQueue(a.db, id(b))[0]!.seq, T);
+    deleteMessage(a.db, id(b), f.msgId, { mine: true, both: true }, a.dir);
+    expect(outQueue(a.db, id(b)).map((o) => JSON.parse(o.body!).t)).toEqual(["cancel", "delete"]);
+    expect(readdirSync(filesDir(a.dir))).toEqual([]);
+  });
+
+  test("the same key again is the same message, also after a restart and in another order", () => {
+    const send = (key: string, text = "halo", device = id(b)) => addOutgoing(a.db, device, { text, key }, T);
+    const m = send("page-key-1");
+    expect(send("page-key-1", "whatever")).toBe(m);
+    a.db.close();
+    a.db = openPeopleDb(a.dir);
+    prunePeople(a.db, T + 2 * DAY, a.dir);
+    expect(send("page-key-1")).toBe(m);
+    expect(send("page-key-1", "x", THIRD)).not.toBe(m);
+    expect(send("page-key-2")).not.toBe(m);
+    expect(texts(a, b)).toEqual(["halo", "halo"]);
+    expect(outQueue(a.db, id(b)).length).toBe(2);
+    expect(["short", "x".repeat(65), "with space"].map((k) => codeOf(() => send(k)))).toEqual(Array(3).fill("bad-request"));
   });
 
   test("deleting a chat removes text, files and names; other chats, replay marks and the keep choice stay", async () => {
     const f = await sendFile("PRIVATENAME.pdf");
     f.put(0);
     got(1, "SECRETWORD");
-    storeIncoming(b.db, THIRD, { id: "message-1", at: T, opk: 0, content: { t: "msg", text: "other chat" } }, T);
+    storeIncoming(b.db, THIRD, { id: "message-1", opk: 0, content: msg("other chat") }, T);
     noteName(b.db, id(a), "Alices-Mac");
     patchChat(b.db, id(a), { nickname: "Nickname1", keep: 7 });
     expect(chatDevices(b.db)).toContainEqual({ device: id(a), name: "Alices-Mac" });
@@ -67,14 +109,14 @@ describe("deleting and keeping", () => {
   });
 
   test("keep days per chat; a message still waiting to go out stays", () => {
-    got(1, "old", T - 8 * DAY);
-    got(2, "edge", T - 7 * DAY);
-    got(3, "from the future", T + 99 * DAY);
+    got(1, "old", T, T - 8 * DAY);
+    got(2, "edge", T, T - 7 * DAY);
+    markRead(b.db, id(a), 1e9, T);
     expect(prunePeople(b.db, T, b.dir).messages).toBe(0); // kept until deleted
     patchChat(b.db, id(a), { keep: 7 });
     expect(prunePeople(b.db, T, b.dir).messages).toBe(1);
-    expect(texts(b, a)).toEqual(["edge", "from the future"]);
-    expect(prunePeople(b.db, T + 8 * DAY, b.dir).messages).toBe(2);
+    expect(texts(b, a)).toEqual(["edge"]);
+    expect(prunePeople(b.db, T + 1, b.dir).messages).toBe(1);
     expect(got(1, "old")).toBe("known");
     write("waiting");
     patchChat(a.db, id(b), { keep: 7 });
@@ -99,7 +141,7 @@ describe("sending and receipts", () => {
     const state = () => sentView(a.db, id(b), m).state;
     const env = await sealOne(m);
     const out = outQueue(a.db, id(b))[0]!;
-    expect({ ...JSON.parse(out.envelope!), at: T }).toEqual(env); // trying again sends the same bytes
+    expect(JSON.parse(out.envelope!)).toEqual(env); // trying again sends the same bytes
     expect(state()).toBe("waiting");
     outAccepted(a.db, out.seq, T);
     expect(outQueue(a.db, id(b))).toEqual([]);
@@ -127,7 +169,7 @@ describe("sending and receipts", () => {
   test("not delivered for an hour: sealed again three times, not a fourth; a copy of a known one is confirmed again", async () => {
     await hello(b, a);
     const m = write("halo");
-    let env!: Env;
+    let env!: Envelope;
     for (let i = 0; i < 4; i++) {
       env = await sealOne(m, T + i * HOUR);
       outAccepted(a.db, outQueue(a.db, id(b))[0]!.seq, T + i * HOUR);
@@ -159,16 +201,16 @@ describe("sending and receipts", () => {
   });
 
   test("the allowance counts one kind in one span", () => {
-    for (const at of [T - HOUR, T - 1, T]) noteSent(a.db, "chunk", at);
-    noteSent(a.db, "other", T);
-    expect([sentSince(a.db, "chunk", T - HOUR), sentSince(a.db, "chunk", T - DAY), sentSince(a.db, "other", T - DAY)]).toEqual([2, 3, 1]);
+    for (const at of [T - HOUR, T - 1, T]) noteSent(a.db, ["chunk"], at);
+    noteSent(a.db, ["other"], T);
+    expect([sentWithin(a.db, "chunk", HOUR, T), sentWithin(a.db, "chunk", DAY, T), sentWithin(a.db, "other", DAY, T)]).toEqual([2, 3, 1]);
   });
 });
 
 describe("what the page gets", () => {
   test("pages, the unread line, quotes and an unknown message", () => {
     for (let i = 0; i < 4; i++) got(i, `m${i}`);
-    storeIncoming(b.db, id(a), { id: "message-4", at: T, opk: 0, content: { t: "unknown" } }, T);
+    storeIncoming(b.db, id(a), { id: "message-4", opk: 0, content: { t: "unknown" } }, T);
     const p = chatPage(b.db, id(a), { limit: 2 });
     expect([p.messages.map((m) => m.kind), p.more]).toEqual([["msg", "unknown"], true]);
     const older = chatPage(b.db, id(a), { limit: 3, before: p.messages[0]!.seq });
@@ -176,14 +218,14 @@ describe("what the page gets", () => {
     expect(markRead(b.db, id(a), older.messages[1]!.seq, T)).toBe(3);
     const answer = addOutgoing(b.db, id(a), { text: "yes", re: { id: "message-1", mine: false } }, T);
     expect(sentView(b.db, id(a), answer).quote).toEqual({ id: "message-1", mine: false, text: "m1", fileName: null, gone: false });
-    deleteMessage(b.db, id(a), "message-1", false, b.dir);
+    deleteMessage(b.db, id(a), "message-1", { mine: false }, b.dir);
     expect(sentView(b.db, id(a), answer).quote).toMatchObject({ text: "", gone: true });
   });
 
   test("the list: newest first, muted chats not counted, too old after 15 minutes online", async () => {
     const c = (device: string, name: string, lastSeen: number | null = null) => ({ device, name, link: "linked" as const, online: false, lastSeen });
-    got(1, "x\n y");
-    storeIncoming(b.db, THIRD, { id: "message-1", at: T - 5, opk: 0, content: { t: "msg", text: "z" } }, T);
+    storeIncoming(b.db, THIRD, { id: "message-1", opk: 0, content: msg("z") }, T);
+    got(1, "x\n y", T - 5); // written before, arrived after: the newest here
     patchChat(b.db, THIRD, { muted: true, nickname: " Nabila " });
     await offerKeys(b.db, id(a), T);
     const list = chatList(b.db, [c("Z".repeat(16), "zed"), c(THIRD, "c"), c(id(a), "a", T + HOUR / 4)]);

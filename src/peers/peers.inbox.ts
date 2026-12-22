@@ -8,7 +8,8 @@ import { recordMessage } from "./peers.db.ts";
 import { keepAttachment } from "./peers.files.ts";
 import { getReview } from "./peers.review.ts";
 import { routeMessage } from "./peers.thread.ts";
-import { INCOMING_MAX, type ChatMsg } from "./peers.chat.types.ts";
+import { INCOMING_MAX, type ChatCtx, type ChatMsg } from "./peers.chat.types.ts";
+import { PEOPLE_VERSION } from "../people/people.types.ts";
 import { dropRelayLink, refuseCancelledJoin } from "./peers.link.ts";
 import { handleMesh, isMeshKind, meshJoined, refuseMeshJoin } from "./peers.mesh.ts";
 import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
@@ -39,10 +40,16 @@ const parse = (text: string): Record<string, unknown> | null => {
   }
 };
 
-async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
+type InboxCtx = PeersCtx & Pick<ChatCtx, "people">;
+
+async function handle(ctx: InboxCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
   if (envelopeTooLarge(m.ct)) return void out.dropped++; // never decrypted or stored
   const c = getContact(db, m.from);
   if (c?.blocked || c?.state === "pending") return void out.dropped++; // a pending friend waits for the owner's Accept: nothing is opened or stored
+  if (m.v === PEOPLE_VERSION && ctx.people) { // the private chat between people: never opened, stored, logged or routed here; it never throws
+    if (!c) return void out.dropped++;
+    return ctx.people.receive(c, m);
+  }
   const boxPub = c?.boxPub ?? (await relayDevice(ctx, m.from))?.boxPub;
   if (!boxPub) return void out.dropped++;
   let plain: string;
@@ -90,7 +97,7 @@ async function handle(ctx: PeersCtx, db: Database, me: Identity, m: Queued, out:
  * One inbox fetch (waiting up to `waitS` seconds for a message), every message handled, then acknowledged so the relay drops them.
  * A message that cannot be opened is acknowledged too, so it is not fetched again forever.
  */
-export async function pollOnce(ctx: PeersCtx, db: Database, waitS = 0): Promise<PollResult> {
+export async function pollOnce(ctx: InboxCtx, db: Database, waitS = 0): Promise<PollResult> {
   const me = await ensureIdentity(ctxDir(ctx));
   const wait = Math.min(Math.max(waitS, 0), INBOX_WAIT_MAX_S);
   const { messages } = expectOk(await relayCall(ctx, "GET", `/inbox?wait=${wait}`, undefined, { waitS: wait }), "relay inbox") as { messages: Queued[] };

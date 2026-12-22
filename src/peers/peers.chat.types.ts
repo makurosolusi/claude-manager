@@ -1,5 +1,6 @@
 import type { MessageOutcome, MessageTurn } from "../host/manager.message.ts";
 import type { PeerInject } from "../nodes/nodes.wake.ts";
+import type { PeopleInbox } from "../people/people.host.ts";
 import type { PeersCtx } from "./peers.relay.ts";
 
 // Wire and local types of manager chat: the plain message before encryption, the managers of this device, and what the host adds to a PeersCtx.
@@ -62,6 +63,8 @@ export interface ChatCtx extends PeersCtx {
   message?: (id: string, m: MessageTurn, started: () => void) => Promise<MessageOutcome>;
   /** True while such a turn runs. */
   messaging?: (id: string) => boolean;
+  /** The private chat between people (src/people): takes its envelopes out of this inbox before anything here opens or stores them. */
+  people?: PeopleInbox;
 }
 
 /** The manager wrote this in a message turn (`data.talk`): it wakes no other manager on this device, since another device's words led to it. */

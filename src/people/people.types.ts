@@ -20,24 +20,25 @@ export interface Pre { id: number; pub: string }
 
 /**
  * Public keys for one contact. `opks` are ALL one-time keys still on offer, so a newer hello replaces an older one. `at` only ever
- * grows: an older hello is refused, or the relay could bring back spent keys. `sig`: Ed25519 over all of it plus both device ids.
+ * grows: an older hello is refused, or the relay could bring back spent keys. `ack`: the `at` of the last hello we took from them,
+ * 0 for none (they then send theirs again). `sig`: Ed25519 over all of it plus both device ids.
  */
-export interface Hello { t: "hello"; at: number; caps: string[]; spk: Pre; opks: Pre[]; sig: string }
+export interface Hello { t: "hello"; at: number; ack: number; caps: string[]; spk: Pre; opks: Pre[]; sig: string }
 export interface ReceiptItem { id: string; s: "delivered" | "read" }
 
 /** Ids and states only, under the static key (no forward secrecy needed). `file` and `id` are wire ids. */
 export type Control =
   | Hello
   | { t: "rcpt"; items: ReceiptItem[] }
-  /** Chunks still missing as [first, last] pairs; an empty list means the file is complete and its hash is right. */
-  | { t: "have"; file: string; missing: [number, number][] }
+  /** Chunks still missing as [first, last] pairs; an empty list means the file is complete and its hash is right. `at` grows per file: an older report is ignored. */
+  | { t: "have"; file: string; at: number; missing: [number, number][] }
   /** `delete`: the sender's own message with this id goes on both sides. `cancel`: this file is not sent or wanted any more. */
   | { t: "delete" | "cancel"; id: string };
 
 /** A file as its message announces it. `id`: 32 hex digits, `sha256`: 64 hex digits, `key`: a random AES-256 key for this file. */
 export interface FileHead { id: string; name: string; size: number; sha256: string; key: string; chunks: number; thumb?: string }
-/** `re`: the id of the message this answers. */
-export type Content = { t: "msg"; text: string; re?: string; file?: FileHead };
+/** `at` and `n`: when the sender wrote it and its number in this chat (from 1), sealed so the relay can't set them. `re`: the id of the message this answers. */
+export type Content = { t: "msg"; at: number; n: number; text: string; re?: string; file?: FileHead };
 
 // ---------------------------------------------------------------- limits
 
@@ -100,9 +101,12 @@ export interface MessageView {
   /** Unique within the chat together with `mine`. */
   id: string;
   mine: boolean;
-  /** Order in the chat and the cursor for paging and reading. */
+  /** Order in the chat (as it arrived here) and the cursor for paging and reading. */
   seq: number;
+  /** When it was written, by the writer's clock; when that can't be right, when it arrived. */
   at: number;
+  /** A message they wrote later was here first: "Arrived late". */
+  late?: true;
   /** deleted: "This message was deleted". unknown: "Update claude-manager to open this message." Both have empty text. */
   kind: "msg" | "deleted" | "unknown";
   text: string;
@@ -136,7 +140,8 @@ export interface ChatSummary {
   /** Days messages are kept here; 0: until deleted. */
   keep: KeepDays;
   unread: number;
-  last: { at: number; mine: boolean; kind: MessageView["kind"]; text: string; fileName: string | null; state: SendState | null } | null;
+  /** `seq` grows as messages arrive here, so it tells what is new; `at` is the writer's clock. */
+  last: { seq: number; at: number; mine: boolean; kind: MessageView["kind"]; text: string; fileName: string | null; state: SendState | null } | null;
 }
 
 // ---------------------------------------------------------------- routes under /api/people-chat
@@ -157,8 +162,11 @@ export const PAGE_MAX = 200;
 export const FILE_NAME_HEADER = "x-file-name";
 export interface UploadAnswer { file: FileView }
 
-/** POST /:device/send : a new message (text, a file, or both), or a failed one again. `file`: id from POST /files. */
-export type SendBody = { text: string; re?: { id: string; mine: boolean }; file?: string; thumb?: string } | { retry: string };
+/**
+ * POST /:device/send : a new message (text, a file, or both), or a failed one again. `file`: id from POST /files. `key`: made by the
+ * page, 8 to 64 of A-Z a-z 0-9 _ -; the same key in the same chat again answers with the message that exists, so nothing is sent twice.
+ */
+export type SendBody = { text: string; re?: { id: string; mine: boolean }; file?: string; thumb?: string; key?: string } | { retry: string };
 export interface SendAnswer { message: MessageView }
 
 /** POST /:device/read : everything up to this seq was seen. */
@@ -172,7 +180,10 @@ export interface ChatPatchAnswer { chat: ChatSummary }
 export type SettingsPatch = Partial<PeopleSettings>;
 export interface SettingsAnswer { settings: PeopleSettings }
 
-/** DELETE /:device and DELETE /:device/messages/:id?mine=1|0 ; `both`: their copy goes too (the owner's own message). */
+/**
+ * DELETE /:device and DELETE /:device/messages/:id?mine=1|0&both=1|0 ; `both` (own messages only, 0 when missing): their copy goes too.
+ * Only here, they are not told: a file of it that is still on its way still reaches them, a message that never left is not sent.
+ */
 export interface DeleteAnswer { ok: true; both: boolean }
 
 /** Any refusal: `error` is a sentence for the owner, `code` for the page. */

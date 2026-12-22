@@ -3,10 +3,11 @@ import { createCipheriv, createDecipheriv, createHmac, createPrivateKey, createP
 import { b64, deviceIdOf, generateKeys, importBoxKey, importSignKey, open as openV1, seal as sealV1, sign, unb64 } from "../src/peers/peers.crypto.ts";
 import type { Envelope, Identity } from "../src/peers/peers.types.ts";
 import {
-  dh, hkdf, isThumb, makeHello, newFileId, newFileKey, newMessageId, newPrekey, openChunk, openContent, openControl, peekFrame, PeopleCryptoError,
+  dh, hkdf, makeHello, newFileId, newFileKey, newMessageId, newPrekey, openChunk, openContent, openControl, peekFrame, PeopleCryptoError,
   sealChunk, sealContent, sealControl, type OwnPre, type PeerKeys, type PeopleCryptoCode,
 } from "../src/people/people.crypto.ts";
 import { CHUNK_BYTES, FRAME, PLAIN_MAX_BYTES, type Content, type Control, type Hello } from "../src/people/people.types.ts";
+import { isThumb } from "../src/people/people.wire.ts";
 
 // The expected bytes are made here with node:crypto, step by step from RFC 7748, RFC 5869 and X3DH, not with the module's own code.
 
@@ -41,7 +42,8 @@ beforeAll(async () => {
 });
 
 const ID = "message-0001";
-const MSG: Content = { t: "msg", text: "halo Nabila 👋" };
+const says = (text: string): Content => ({ t: "msg", at: 1_800_000_000_000, n: 1, text });
+const MSG = says("halo Nabila 👋");
 const code = async (p: Promise<unknown>): Promise<PeopleCryptoCode | "opened"> => {
   try {
     await p;
@@ -181,35 +183,35 @@ describe("content: X3DH per message", () => {
   });
 
   test("the length on the wire does not tell a letter from a password", async () => {
-    const len = async (text: string) => (await sealed({ t: "msg", text })).ct.length;
+    const len = async (text: string) => (await sealed(says(text))).ct.length;
     expect(await len("a")).toBe(await len("p".repeat(60)));
     expect(await len("a")).toBeLessThan(await len("p".repeat(300)));
-    expect(unb64((await sealed({ t: "msg", text: "a" })).ct).length).toBe(41 + 256 + 16);
+    expect(unb64((await sealed(says("a"))).ct).length).toBe(41 + 256 + 16);
   });
 
   test("the largest message fits the relay's 64 KiB; a larger one is refused", async () => {
     const thumb = b64(new Uint8Array(12 * 1024));
     const file = { id: newFileId(), name: "a.png", size: 5, sha256: "a".repeat(64), key: newFileKey(), chunks: 1, thumb };
-    const big: Content = { t: "msg", text: "漢".repeat(8000), file };
+    const big: Content = { ...says("漢".repeat(8000)), file };
     const env = await sealed(big);
     expect(env.ct.length + env.n.length).toBeLessThan(64 * 1024);
     expect(await openIt(env)).toEqual(big);
-    expect(await code(sealed({ t: "msg", text: "\u0001".repeat(8000) }))).toBe("too-large");
+    expect(await code(sealed(says("\u0001".repeat(8000))))).toBe("too-large");
   });
 
   test("authentic but not understood: unknown, never an error with its content", async () => {
     const good = { id: newFileId(), name: "a.txt", size: 5, sha256: "a".repeat(64), key: newFileKey(), chunks: 1 };
-    const odd: unknown[] = [{ t: "secret", value: "hunter2" }, { t: "msg" }, { t: "msg", text: "  " }, { t: "msg", text: "x".repeat(8001) }, { t: "msg", text: "x", re: "../../x" }, "hunter2", null,
-      ...[{ id: "../../etc/passwd" }, { size: 0 }, { size: 11e6 }, { size: 1.5 }, { chunks: 2 }, { sha256: "x" }, { key: "x" }, { thumb: b64(new Uint8Array(13_000)) }].map((x) => ({ t: "msg", text: "", file: { ...good, ...x } }))];
+    const odd: unknown[] = [{ t: "secret", value: "hunter2" }, { ...says("x"), text: 3 }, says("  "), says("x".repeat(8001)), { ...says("x"), re: "../../x" }, { ...says("x"), at: 0 }, { ...says("x"), n: 1.5 }, "hunter2", null,
+      ...[{ id: "../../etc/passwd" }, { size: 0 }, { size: 11e6 }, { size: 1.5 }, { chunks: 2 }, { sha256: "x" }, { key: "x" }, { thumb: b64(new Uint8Array(13_000)) }].map((x) => ({ ...says(""), file: { ...good, ...x } }))];
     for (const c of odd) expect(await openIt(await sealed(c as Content))).toEqual({ t: "unknown" });
-    const named = (await openIt(await sealed({ t: "msg", text: "", file: { ...good, name: "../../.ssh/‮gnp.exe" } }))) as Extract<Content, { t: "msg" }>;
+    const named = (await openIt(await sealed({ ...says(""), file: { ...good, name: "../../.ssh/‮gnp.exe" } }))) as Extract<Content, { t: "msg" }>;
     expect(named.file!.name).toBe("gnp.exe");
   });
 });
 
 describe("control: static key", () => {
   const ctl = (c: unknown, from = alice) => sealControl(from.me, bob.pub, ID, c as Control);
-  const hello = async (over: Partial<Hello> = {}) => makeHello(alice.me, bob.pub, { at: 5, caps: ["text"], spk, opks: [opk], ...over });
+  const hello = async (over: Partial<Hello> = {}) => makeHello(alice.me, bob.pub, { at: 5, ack: 0, caps: ["text"], spk, opks: [opk], ...over });
 
   test("a signed hello opens and carries no private key", async () => {
     const h = await hello();
@@ -222,9 +224,9 @@ describe("control: static key", () => {
     const h = await hello();
     const other = await newPrekey();
     const pub = { id: other.id, pub: other.pub };
-    const changed: Hello[] = [{ ...h, at: 6 }, { ...h, caps: ["text", "file"] }, { ...h, spk: pub }, { ...h, opks: [pub] }, { ...h, opks: [] }, { ...h, spk: { ...h.spk, id: h.spk.id === 1 ? 2 : 1 } }, { ...h, sig: "" }];
+    const changed: Hello[] = [{ ...h, at: 6 }, { ...h, ack: 4 }, { ...h, caps: ["text", "file"] }, { ...h, spk: pub }, { ...h, opks: [pub] }, { ...h, opks: [] }, { ...h, spk: { ...h.spk, id: h.spk.id === 1 ? 2 : 1 } }, { ...h, sig: "" }];
     for (const x of changed) expect(await code(openControl(bob.me, alice.pub, await ctl(x)))).toBe("signature");
-    const forEve = await makeHello(alice.me, eve.pub, { at: 5, caps: ["text"], spk, opks: [opk] });
+    const forEve = await makeHello(alice.me, eve.pub, { at: 5, ack: 0, caps: ["text"], spk, opks: [opk] });
     expect(await code(openControl(bob.me, alice.pub, await ctl(forEve)))).toBe("signature");
     // someone who only stole alice's encryption key can't sign: the pinned signing key decides
     const byEve = { ...h, sig: await sign(eve.me, "anything") };
@@ -242,7 +244,7 @@ describe("control: static key", () => {
 
   test("receipts, progress, delete and cancel open; changed or from another they don't", async () => {
     const file = newFileId();
-    const all: Control[] = [{ t: "rcpt", items: [{ id: ID, s: "read" }] }, { t: "have", file, missing: [[0, 3], [7, 7]] }, { t: "have", file, missing: [] }, { t: "delete", id: ID }, { t: "cancel", id: file }];
+    const all: Control[] = [{ t: "rcpt", items: [{ id: ID, s: "read" }] }, { t: "have", file, at: 7, missing: [[0, 3], [7, 7]] }, { t: "have", file, at: 8, missing: [] },{ t: "delete", id: ID }, { t: "cancel", id: file }];
     for (const c of all) expect(await openControl(bob.me, alice.pub, await ctl(c))).toEqual(c);
     const env = await ctl(all[0]);
     expect(await code(openControl(bob.me, alice.pub, flip(env, 5)))).toBe("auth");

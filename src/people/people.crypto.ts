@@ -1,10 +1,7 @@
 import { b64, sign, unb64, verify } from "../peers/peers.crypto.ts";
-import { cleanFileName } from "../peers/peers.files.ts";
 import { NONCE_BYTES, type Envelope, type Identity } from "../peers/peers.types.ts";
-import {
-  CHUNK_BYTES, CHUNKS_MAX, CONTROL_ITEMS_MAX, FILE_MAX_BYTES, FRAME, PEOPLE_VERSION, PLAIN_MAX_BYTES, TEXT_MAX_CHARS, THUMB_MAX_BYTES,
-  type Content, type Control, type FileHead, type FrameKind, type Hello, type Pre, type ReceiptItem,
-} from "./people.types.ts";
+import { CHUNKS_MAX, FRAME, PEOPLE_VERSION, PLAIN_MAX_BYTES, type Content, type Control, type FrameKind, type Hello, type Pre } from "./people.types.ts";
+import { B64_RE, FILE_ID_RE, isInt, isKey32, isPreId, isZero, readContent, readControl, WIRE_ID_RE, type Opened } from "./people.wire.ts";
 
 // Encryption of people chat (docs/plans/people-chat.md, section 2), over WebCrypto only. Content: Signal's X3DH run once per message
 // with the pinned box keys as identity keys, then HKDF-SHA256 and AES-256-GCM. Control frames: the static key of the two devices.
@@ -34,26 +31,15 @@ const HELLO_PREFIX = "cm-people-hello-v1";
 const KEY_BYTES = 32;
 const TAG_BYTES = 16;
 const PAD_BYTES = 256;
-const ID_MAX = 0xffffffff;
-const OPKS_MAX = 200;
-const CAPS_MAX = 20;
 /** Bytes before the ciphertext: frame 1, then content: EK 32, spk 4, opk 4; chunk: file 16, index 4. */
 const HEAD_BYTES: Record<FrameKind, number> = { [FRAME.control]: 1, [FRAME.content]: 41, [FRAME.chunk]: 21 };
 
 const DEVICE_RE = /^[0-9A-Z]{16}$/;
-export const WIRE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
-export const FILE_ID_RE = /^[0-9a-f]{32}$/;
-const SHA_RE = /^[0-9a-f]{64}$/;
-const KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
-const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-const CAP_RE = /^[a-z][a-z0-9-]{0,19}$/;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true });
 
 const concat = (...parts: Uint8Array[]): Bytes => new Uint8Array(Buffer.concat(parts));
-const isInt = (v: unknown, min: number, max: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
-const isZero = (b: Uint8Array): boolean => b.reduce((acc, x) => acc | x, 0) === 0;
 const u32 = (n: number): Uint8Array => {
   const b = new Uint8Array(4);
   new DataView(b.buffer).setUint32(0, n);
@@ -96,17 +82,9 @@ const importPriv = (pkcs8: string): Promise<CryptoKey> => crypto.subtle.importKe
 
 /** A raw 32-byte key from base64; only its one canonical spelling is taken. */
 function key32(s: unknown): Bytes {
-  const raw = typeof s === "string" && KEY_RE.test(s) ? unb64(s) : null;
-  if (raw?.length !== KEY_BYTES || b64(raw) !== s || isZero(raw)) throw new PeopleCryptoError("weak-key", "not a usable 32-byte key");
-  return raw;
+  if (!isKey32(s)) throw new PeopleCryptoError("weak-key", "not a usable 32-byte key");
+  return unb64(s);
 }
-const isKey32 = (s: unknown): s is string => {
-  try {
-    return key32(s).length === KEY_BYTES;
-  } catch {
-    return false; // "not a key" is the answer
-  }
-};
 
 /** A new prekey with a random id that is not in `taken`. The private half exists only in the returned value. */
 export async function newPrekey(taken: ReadonlySet<number> = new Set()): Promise<OwnPre> {
@@ -191,7 +169,7 @@ function parseJson(plain: Bytes): Record<string, unknown> | null {
 /** Seals one message with a new ephemeral key, the contact's signed prekey and (else null) one of its one-time keys, which is spent by this. */
 export async function sealContent(me: Identity, to: PeerKeys, id: string, content: Content, keys: { spk: Pre; opk: Pre | null }): Promise<Envelope> {
   const { spk, opk } = keys;
-  if (![spk.id, opk?.id ?? 1].every((x) => isInt(x, 1, ID_MAX))) throw new PeopleCryptoError("malformed", `seal ${id}: not a valid prekey id`);
+  if (!isPreId(spk.id) || (opk && !isPreId(opk.id))) throw new PeopleCryptoError("malformed", `seal ${id}: not a valid prekey id`);
   const spkPub = key32(spk.pub);
   const ek = (await crypto.subtle.generateKey("X25519", false, ["deriveBits"])) as CryptoKeyPair;
   const dhs = [await dh(me.boxKey, spkPub), await dh(ek.privateKey, key32(to.boxPub)), await dh(ek.privateKey, spkPub)];
@@ -200,15 +178,12 @@ export async function sealContent(me: Identity, to: PeerKeys, id: string, conten
   return sealFrame(me, to, id, await kdf(dhs, INFO_CONTENT), head, padded(enc.encode(JSON.stringify(content))));
 }
 
-/** JSON filled up with spaces to a step of PAD_BYTES: the relay sees a rough size, not the length of a password. */
+/** JSON filled up with spaces to a step of PAD_BYTES: the relay sees a rough size, not the length of a password or "read" instead of "delivered". */
 function padded(json: Bytes): Bytes {
   const out = new Uint8Array(Math.max(json.length, Math.min(Math.ceil(json.length / PAD_BYTES) * PAD_BYTES, PLAIN_MAX_BYTES))).fill(0x20);
   out.set(json);
   return out;
 }
-
-/** What an authentic message holds; `unknown`: from a newer version or not well formed, so there is nothing to show. */
-export type Opened = Content | { t: "unknown" };
 
 /**
  * Opens one message with the private prekeys its header names (`opk` null exactly when it names none). Whatever this returns is
@@ -225,28 +200,6 @@ export async function openContent(me: Identity, from: PeerKeys, env: Envelope, k
   return readContent(parseJson(await openFrame(me, from, env, await kdf(dhs, INFO_CONTENT), s)));
 }
 
-function readContent(c: Record<string, unknown> | null): Opened {
-  if (c?.t !== "msg" || typeof c.text !== "string" || c.text.length > TEXT_MAX_CHARS) return { t: "unknown" };
-  if (c.re !== undefined && !(typeof c.re === "string" && WIRE_ID_RE.test(c.re))) return { t: "unknown" };
-  const file = c.file === undefined ? undefined : readFileHead(c.file);
-  if (file === null || (!file && !c.text.trim())) return { t: "unknown" };
-  return { t: "msg", text: c.text, ...(c.re === undefined ? {} : { re: c.re as string }), ...(file ? { file } : {}) };
-}
-
-export const chunksOf = (size: number): number => Math.ceil(size / CHUNK_BYTES);
-
-function readFileHead(raw: unknown): FileHead | null {
-  const f = raw as Partial<FileHead> | null;
-  if (!f || typeof f !== "object" || typeof f.id !== "string" || !FILE_ID_RE.test(f.id) || typeof f.name !== "string") return null;
-  if (!isInt(f.size, 1, FILE_MAX_BYTES) || f.chunks !== chunksOf(f.size) || typeof f.sha256 !== "string" || !SHA_RE.test(f.sha256) || !isKey32(f.key)) return null;
-  if (f.thumb !== undefined && !isThumb(f.thumb)) return null;
-  return { id: f.id, name: cleanFileName(f.name) || "file", size: f.size, sha256: f.sha256, key: f.key, chunks: f.chunks, ...(f.thumb === undefined ? {} : { thumb: f.thumb }) };
-}
-
-/** A preview picture as base64, small enough to travel inside a message. */
-export const isThumb = (t: unknown): t is string =>
-  typeof t === "string" && t.length <= Math.ceil(THUMB_MAX_BYTES / 3) * 4 && B64_RE.test(t) && unb64(t).length <= THUMB_MAX_BYTES;
-
 // ---------------------------------------------------------------- control: the static key
 
 async function controlKey(me: Identity, peer: PeerKeys): Promise<CryptoKey> {
@@ -255,17 +208,17 @@ async function controlKey(me: Identity, peer: PeerKeys): Promise<CryptoKey> {
 
 /** The exact text a hello's signature covers: both devices, so it can't be shown to anyone else, its time, and every key. */
 const helloText = (from: string, to: string, h: Omit<Hello, "t" | "sig">): string =>
-  [HELLO_PREFIX, from, to, h.at, h.caps.join(","), `${h.spk.id}:${h.spk.pub}`, h.opks.map((k) => `${k.id}:${k.pub}`).join(",")].join("|");
+  [HELLO_PREFIX, from, to, h.at, h.ack, h.caps.join(","), `${h.spk.id}:${h.spk.pub}`, h.opks.map((k) => `${k.id}:${k.pub}`).join(",")].join("|");
 
 /** Makes the hello for one contact, signed by this device's identity. */
 export async function makeHello(me: Identity, to: PeerKeys, h: Omit<Hello, "t" | "sig">): Promise<Hello> {
   const pub = (k: Pre): Pre => ({ id: k.id, pub: k.pub }); // an own prekey carries its private half: only these two fields may travel
-  const clean = { at: h.at, caps: [...h.caps], spk: pub(h.spk), opks: h.opks.map(pub) };
+  const clean = { at: h.at, ack: h.ack, caps: [...h.caps], spk: pub(h.spk), opks: h.opks.map(pub) };
   return { t: "hello", ...clean, sig: await sign(me, helloText(me.deviceId, to.deviceId, clean)) };
 }
 
 export async function sealControl(me: Identity, to: PeerKeys, id: string, c: Control): Promise<Envelope> {
-  return sealFrame(me, to, id, await controlKey(me, to), Uint8Array.of(FRAME.control), enc.encode(JSON.stringify(c)));
+  return sealFrame(me, to, id, await controlKey(me, to), Uint8Array.of(FRAME.control), padded(enc.encode(JSON.stringify(c))));
 }
 
 /**
@@ -281,33 +234,6 @@ export async function openControl(me: Identity, from: PeerKeys, env: Envelope): 
     throw new PeopleCryptoError("signature", `envelope ${env.id}: the hello is not signed by this contact`);
   }
   return c;
-}
-
-const isPre = (k: unknown): k is Pre => !!k && typeof k === "object" && isInt((k as Pre).id, 1, ID_MAX) && isKey32((k as Pre).pub);
-const isList = (v: unknown, max: number): v is unknown[] => Array.isArray(v) && v.length <= max;
-const isWireId = (v: unknown): v is string => typeof v === "string" && WIRE_ID_RE.test(v);
-
-function readControl(c: Record<string, unknown> | null): Control | null {
-  if (c?.t === "hello") {
-    const { at, caps, spk, opks, sig } = c;
-    if (!isInt(at, 1, Number.MAX_SAFE_INTEGER) || !isList(caps, CAPS_MAX) || !caps.every((x) => typeof x === "string" && CAP_RE.test(x)) || typeof sig !== "string") return null;
-    if (!isPre(spk) || !isList(opks, OPKS_MAX) || !opks.every(isPre)) return null;
-    if (new Set(opks.map((k) => k.id)).size !== opks.length || new Set([spk.pub, ...opks.map((k) => k.pub)]).size !== opks.length + 1) return null;
-    const pre = (k: Pre): Pre => ({ id: k.id, pub: k.pub });
-    return { t: "hello", at, caps: caps as string[], spk: pre(spk), opks: opks.map(pre), sig };
-  }
-  if (c?.t === "rcpt") {
-    if (!isList(c.items, CONTROL_ITEMS_MAX)) return null;
-    const items = c.items as (Partial<ReceiptItem> | null)[];
-    if (!items.every((i) => isWireId(i?.id) && (i?.s === "delivered" || i?.s === "read"))) return null;
-    return { t: "rcpt", items: items.map((i) => ({ id: i!.id!, s: i!.s! })) };
-  }
-  if (c?.t === "have") {
-    if (typeof c.file !== "string" || !FILE_ID_RE.test(c.file) || !isList(c.missing, CHUNKS_MAX)) return null;
-    const ok = c.missing.every((r) => Array.isArray(r) && r.length === 2 && isInt(r[0], 0, CHUNKS_MAX - 1) && isInt(r[1], r[0], CHUNKS_MAX - 1));
-    return ok ? { t: "have", file: c.file, missing: c.missing as [number, number][] } : null;
-  }
-  return (c?.t === "delete" || c?.t === "cancel") && isWireId(c.id) ? { t: c.t, id: c.id } : null;
 }
 
 // ---------------------------------------------------------------- file chunks: the file's own key

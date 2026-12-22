@@ -7,8 +7,9 @@ import { ensureDir, fsyncDir } from "../host/vault.files.ts";
 import { freeDiskBytes } from "../nodes/nodes.disk.ts";
 import { cleanFileName, sha256Hex } from "../peers/peers.files.ts";
 import { sniffImage } from "../workspace.image.ts";
-import { chunksOf, FILE_ID_RE, newFileId, newFileKey } from "./people.crypto.ts";
+import { newFileId, newFileKey } from "./people.crypto.ts";
 import { peopleDir, refuseLink } from "./people.db.ts";
+import { chunksOf, FILE_ID_RE } from "./people.wire.ts";
 import { CHUNK_BYTES, FILE_KEEP_FREE_BYTES, FILE_MAX_BYTES, type FileHead, type FilePause, type FileState, type FileView, type PeopleErrorCode } from "./people.types.ts";
 
 // Files of the people chat: <app dir>/people-chat/files/<id> (folder 0700, file 0600). The id is made here, also for a received file;
@@ -18,10 +19,13 @@ import { CHUNK_BYTES, FILE_KEEP_FREE_BYTES, FILE_MAX_BYTES, type FileHead, type 
 
 type Bytes = Uint8Array<ArrayBuffer>;
 export type FreeBytes = (dir: string) => number | null;
-/** `uploading` is a staged file whose bytes are still being written. `have`: chunks the receiver has. `sent`: chunks given to the relay. */
+/**
+ * `uploading` is a staged file whose bytes are still being written. `have`: chunks the receiver has. `sent`: chunks given to the relay.
+ * `report`: the `at` of the last progress report, made (receiving) or taken (sending).
+ */
 export interface FileRow {
   id: string; device: string | null; mine: number; wire: string; name: string; size: number; sha256: string; key: string | null; chunks: number;
-  have: Uint8Array; sent: Uint8Array; thumb: string | null; picture: string | null; state: FileState | "uploading"; at: number;
+  have: Uint8Array; sent: Uint8Array; thumb: string | null; picture: string | null; state: FileState | "uploading"; at: number; report: number; resends: number;
 }
 
 export const refuse = (code: PeopleErrorCode, message: string, reason: ErrorReason = "invalid"): CliError => new CliError(message, 1, reason, code);
@@ -174,28 +178,54 @@ function change(db: Database, id: string, fn: (r: FileRow) => void): FileRow | n
     const r = fileRow(db, id);
     if (!r) return null;
     fn(r);
-    db.query("UPDATE files SET have = ?, sent = ?, state = ?, key = ?, picture = ? WHERE id = ?").run(r.have, r.sent, r.state, r.key, r.picture, id);
+    db.query("UPDATE files SET have = ?, sent = ?, state = ?, key = ?, picture = ?, report = ? WHERE id = ?").run(r.have, r.sent, r.state, r.key, r.picture, r.report, id);
     return r;
   }).immediate();
 }
 
 /** The relay took this chunk. */
 export const chunkSent = (db: Database, id: string, index: number): void => void change(db, id, (r) => { if (index >= 0 && index < r.chunks) set(r.sent, index); });
-/** Nothing was confirmed for long: every unconfirmed chunk is sent again. */
-export const resendUnconfirmed = (db: Database, id: string): void => void change(db, id, (r) => { r.sent = Uint8Array.from(r.have); });
+/** Unconfirmed chunks go out again this often without any progress; then the file has failed. */
+export const RESENDS_MAX = 5;
+/**
+ * Nothing was confirmed for long: every unconfirmed chunk is sent again. False after RESENDS_MAX times: then its message is `failed`
+ * ("Not sent. Try again"), which stops the chunks. A report of the other side, or trying again, starts it anew.
+ */
+export function resendUnconfirmed(db: Database, id: string): boolean {
+  return db.transaction(() => {
+    const r = fileRow(db, id);
+    if (r === null) return false;
+    if (r.resends < RESENDS_MAX) return restartChunks(db, id, r.resends + 1), true;
+    const m = db.query("UPDATE messages SET state = 'failed' WHERE device = ? AND mine = 1 AND file = ? AND gone = 0 RETURNING id").get(r.device, id) as { id: string } | null;
+    if (m) db.query("DELETE FROM out WHERE device = ? AND id = ? AND kind = 'msg'").run(r.device, m.id);
+    return false;
+  }).immediate();
+}
+/** Forgets which chunks are on their way; the confirmed ones stay. */
+export const restartChunks = (db: Database, id: string, resends = 0): void => void db.query("UPDATE files SET sent = have, resends = ? WHERE id = ? AND state = 'moving'").run(resends, id);
 
 /**
- * Applies the receiver's report. A chunk they have stays confirmed (an old report delivered again changes nothing). The relay keeps
- * the order, so a missing chunk below one they have was lost and is sent again. No chunk missing: done, and the key is deleted.
+ * Applies the receiver's report; one that is not newer than the last changes nothing. A chunk they had and lost is sent again. The relay
+ * keeps the order, so a missing chunk below one they have was lost on the way and is sent again too. No chunk missing: done, and the key
+ * is deleted.
  */
-export function noteHave(db: Database, device: string, wire: string, missing: readonly (readonly [number, number])[]): FileRow | null {
+export function noteHave(db: Database, device: string, wire: string, at: number, missing: readonly (readonly [number, number])[]): FileRow | null {
   const row = fileOnWire(db, device, true, wire);
   if (row?.state !== "moving") return row;
   return change(db, row.id, (r) => {
-    if (r.state !== "moving") return;
-    for (const i of indexes(r)) if (!missing.some(([a, b]) => i >= a && i <= b)) set(r.have, i);
+    if (r.state !== "moving" || at <= r.report) return;
+    r.report = at;
+    const before = movedOf(r);
+    // they know the file and want it: a message that had failed because of it goes on
+    const revived = db.query("UPDATE messages SET state = 'delivered' WHERE device = ? AND mine = 1 AND file = ? AND state = 'failed' AND gone = 0").run(device, r.id).changes > 0;
+    for (const i of indexes(r)) {
+      const have = !missing.some(([a, b]) => i >= a && i <= b);
+      if (!have && has(r.have, i)) set(r.sent, i, false);
+      set(r.have, i, have);
+    }
     const top = indexes(r).findLast((i) => has(r.have, i)) ?? -1;
     for (let i = 0; i < top; i++) if (!has(r.have, i)) set(r.sent, i, false);
+    if (revived || movedOf(r) > before) db.query("UPDATE files SET resends = 0 WHERE id = ?").run(r.id);
     if (missing.length === 0) Object.assign(r, { state: "done", key: null });
   });
 }
@@ -210,11 +240,20 @@ export function addIncomingFile(db: Database, device: string, f: FileHead, now: 
   return r.changes === 1 ? id : null;
 }
 
-/** Stores an opened chunk, in any order and as often as it comes. The last one checks the hash: `done`, or `broken` with its bytes removed. Null: no such file is being received. */
-export function receiveChunk(db: Database, device: string, wire: string, index: number, bytes: Uint8Array, dir = appDir()): FileRow | null {
+/** The time of the next report about a received file: always later than the last one. */
+export function nextReport(db: Database, id: string, now: number): number {
+  return change(db, id, (r) => { r.report = Math.max(now, r.report + 1); })?.report ?? now;
+}
+
+/**
+ * Stores an opened chunk, in any order and as often as it comes. The last one checks the hash: `done`, or `broken` with its bytes
+ * removed. With too little free disk the file waits (`nospace`). Null: no such file is being received.
+ */
+export function receiveChunk(db: Database, device: string, wire: string, index: number, bytes: Uint8Array, dir = appDir(), free: FreeBytes = freeDiskBytes): FileRow | null {
   const r = fileOnWire(db, device, false, wire);
   if (r?.state !== "moving" || !Number.isInteger(index) || index < 0 || index >= r.chunks || bytes.length !== sizeOf(r, index)) return null;
   if (has(r.have, index)) return r;
+  if (!roomFor(dir, free)) return change(db, r.id, (x) => { if (x.state === "moving") x.state = "nospace"; });
   writeAt(pathOf(r.id, dir), bytes, index * CHUNK_BYTES, dir);
   const now = change(db, r.id, (x) => { if (x.state === "moving") set(x.have, index); });
   if (!now) removeBytes([r.id], dir); // its message was deleted meanwhile
@@ -259,10 +298,13 @@ export function applyCancel(db: Database, device: string, wire: string, dir = ap
 
 // ---------------------------------------------------------------- reading and leftovers
 
+/** False for a file whose message was deleted here only, while the other side still receives it. */
+const isShown = (db: Database, r: FileRow): boolean => r.device === null || db.query("SELECT 1 FROM messages WHERE device = ? AND file = ?").get(r.device, r.id) !== null;
+
 /** A file for the owner: an own one at once, a received one when complete. `picture`: its image type by content, else null (download only). */
 export function openFile(db: Database, id: string, dir = appDir()): { name: string; bytes: Bytes; picture: string | null } {
   const r = FILE_ID_RE.test(id) ? fileRow(db, id) : null;
-  if (!r || r.state === "uploading" || r.state === "gone" || (!r.mine && r.state !== "done")) throw noFile();
+  if (!r || r.state === "uploading" || r.state === "gone" || (!r.mine && r.state !== "done") || !isShown(db, r)) throw noFile();
   const bytes = readAt(pathOf(id, dir), 0, r.size);
   if (!bytes) {
     change(db, id, (x) => Object.assign(x, { state: "gone", key: null }));

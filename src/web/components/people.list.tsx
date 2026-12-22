@@ -45,11 +45,11 @@ export function PeopleTick({ state, className }: { state: SendState; className?:
   );
 }
 
-/** Newest message first, then the contacts nobody wrote to yet, by name. */
+/** Newest message first, in the order they arrived here (`at` is the writer's clock), then the contacts nobody wrote to yet, by name. */
 export function sortChats(chats: readonly ChatSummary[], query = ""): ChatSummary[] {
   const q = query.trim().toLowerCase();
   return chats.filter((c) => !q || chatName(c).toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
-    .toSorted((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0) || chatName(a).localeCompare(chatName(b)));
+    .toSorted((a, b) => (b.last?.seq ?? 0) - (a.last?.seq ?? 0) || chatName(a).localeCompare(chatName(b)));
 }
 
 function Row({ chat, current, now, onOpen }: { chat: ChatSummary; current: boolean; now: number; onOpen: () => void }) {

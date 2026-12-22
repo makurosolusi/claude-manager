@@ -24,13 +24,13 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 
 /** One card per person, with their newest message; a higher `seq` is newer. */
 export interface PeopleCard { chat: ChatSummary; seq: number }
-const cardKey = (c: ChatSummary): string => `p:${c.device}:${c.last?.at ?? 0}`;
+const cardKey = (c: ChatSummary): string => `p:${c.device}:${c.last?.seq ?? 0}`;
 
 /** Chats with a message that came in since `before`; nothing on the first look, so opening the page brings no cards. */
 export function freshChats(before: readonly ChatSummary[] | null, now: readonly ChatSummary[]): ChatSummary[] {
   if (!before) return [];
-  const old = new Map(before.map((c) => [c.device, c.last?.at ?? 0]));
-  return now.filter((c) => c.last && !c.last.mine && c.last.kind !== "deleted" && !c.muted && c.unread > 0 && c.last.at > (old.get(c.device) ?? 0));
+  const old = new Map(before.map((c) => [c.device, c.last?.seq ?? 0])); // not `at`: that is the writer's clock
+  return now.filter((c) => c.last && !c.last.mine && c.last.kind !== "deleted" && !c.muted && c.unread > 0 && c.last.seq > (old.get(c.device) ?? 0));
 }
 
 /** Listens for the whole app: asks for the chats on every event, rings by its flag, and keeps the cards until read, closed or answered. */
@@ -40,8 +40,7 @@ export function usePeopleCards(): { cards: readonly PeopleCard[]; close: (card: 
   const [cards, setCards] = useState<readonly PeopleCard[]>([]);
   const before = useRef<readonly ChatSummary[] | null>(null);
   const seq = useRef(0);
-  // `as never`: the socket's list of frames gets this one with the transport; the frame itself is checked here.
-  useEffect(() => socket.on("peopleChat" as never, (ev: unknown) => {
+  useEffect(() => socket.on("peopleChat", (ev: unknown) => {
     if (!chatFrame(ev)) return;
     peopleChatChanged(ev);
     if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(() => void ring().catch(couldNotPlay));

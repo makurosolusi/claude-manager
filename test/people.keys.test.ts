@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { b64, unb64 } from "../src/peers/peers.crypto.ts";
 import { makeHello, sealContent } from "../src/people/people.crypto.ts";
-import { forgetKeys, helloDue, helloRow, offerKeys, ownKeys, saveHello, takePeerKeys } from "../src/people/people.db.ts";
+import { compactDb, forgetKeys, helloDue, helloRow, offerKeys, ownKeys, saveHello, takePeerKeys } from "../src/people/people.db.ts";
 import { prunePeople } from "../src/people/people.prune.ts";
 import { chatList, chatPage, storeIncoming } from "../src/people/people.store.ts";
-import { OPK_COUNT, type Content } from "../src/people/people.types.ts";
-import { a, b, DAY, get, hello, id, onDisk, sealOne, T, texts, THIRD, useTwoDevices, write } from "./people.helpers.ts";
+import { OPK_COUNT } from "../src/people/people.types.ts";
+import { a, b, DAY, get, hello, id, msg, onDisk, sealOne, T, texts, THIRD, useTwoDevices, write } from "./people.helpers.ts";
 
 useTwoDevices();
 
@@ -25,6 +25,7 @@ describe("one-time keys", () => {
     expect(await get(env)).toBe("new");
     expect(texts(b, a)).toEqual(["halo"]);
     expect(opksLeft()).toBe(OPK_COUNT - 1);
+    compactDb(b.db);
     expect(onDisk(b)).not.toContain(secretPart(used));
     expect(await get(env)).toBe("known"); // the relay delivers it again
     expect(texts(b, a)).toEqual(["halo"]);
@@ -36,6 +37,7 @@ describe("one-time keys", () => {
     expect(privs.every((p) => onDisk(b).includes(secretPart(p)))).toBe(true);
     for (let i = 0; i < OPK_COUNT; i++) expect(await get(await sealOne(write(`m${i}`)))).toBe("new");
     expect(opksLeft()).toBe(0);
+    compactDb(b.db); // the daily step: without it about 1 key in 500 is still readable
     const disk = onDisk(b);
     expect(privs.filter((p) => disk.includes(secretPart(p)))).toEqual([]);
     expect(takePeerKeys(a.db, id(b), T)!.opk).toBeNull();
@@ -48,15 +50,14 @@ describe("one-time keys", () => {
   test("a one-time key opens one message only", async () => {
     await hello(b, a);
     const keys = takePeerKeys(a.db, id(b), T)!;
-    const env = async (msgId: string) => ({ ...(await sealContent(a.me, b.pub, msgId, { t: "msg", text: msgId }, keys)), at: T });
+    const env = (msgId: string) => sealContent(a.me, b.pub, msgId, msg(msgId), keys);
     const [one, two] = [await env("message-1"), await env("message-2")];
     expect(await get(one)).toBe("new");
     expect(await get(two)).toBe("no-key");
     // also when both were opened before either was stored
     const opk = takePeerKeys(a.db, id(b), T)!.opk!.id;
-    const content: Content = { t: "msg", text: "x" };
-    expect(storeIncoming(b.db, id(a), { id: "message-3", at: T, opk, content }, T)).toBe("new");
-    expect(storeIncoming(b.db, id(a), { id: "message-4", at: T, opk, content }, T)).toBe("used");
+    expect(storeIncoming(b.db, id(a), { id: "message-3", opk, content: msg("x") }, T)).toBe("new");
+    expect(storeIncoming(b.db, id(a), { id: "message-4", opk, content: msg("x") }, T)).toBe("used");
     expect(texts(b, a)).toEqual(["message-1", "x"]);
   });
 
@@ -109,14 +110,19 @@ describe("hello", () => {
   });
 
   test("a clock that went back does not lock a device out; one over a day ahead is refused, and the page is told", async () => {
-    expect((await offerKeys(b.db, id(a), T)).at).toBe(T);
-    expect((await offerKeys(b.db, id(a), T - 90 * DAY)).at).toBe(T + 1);
     const chat = () => chatList(a.db, [{ device: id(b), name: "B", link: "linked", online: true, lastSeen: T }]).chats[0]!;
     expect(await hello(b, a, T + DAY + 1, T)).toBe("clock");
     expect(chat()).toMatchObject({ ready: "clock", caps: [] });
     expect(takePeerKeys(a.db, id(b), T)).toBeNull();
-    expect(await hello(b, a, T, T + 2)).toBe("saved"); // `at` is the last one + 1, now exactly a day ahead
+    expect(await hello(b, a, T, T + 2)).toBe("saved"); // the clock is right again
     expect(chat()).toMatchObject({ ready: "ready", caps: ["text", "file"] });
+    // back by less than a day: `at` still grows, so the hello is taken
+    expect((await offerKeys(b.db, id(a), T - DAY)).at).toBe(T + 1);
+    // Back by 90 days: from here "the last one was made by a clock far ahead" looks the same, and there the last one has to be ignored.
+    // So `at` is the clock's; that hello is refused as old, and the first one after the clock is right again is taken.
+    expect(await hello(b, a, T - 90 * DAY, T + 3)).toBe("old");
+    expect(takePeerKeys(a.db, id(b), T + 3)).not.toBeNull();
+    expect(await hello(b, a, T + 4)).toBe("saved");
   });
 
   test("16 days after their last hello a message waits; the age counts from the hello's own time", async () => {
@@ -145,7 +151,9 @@ describe("hello", () => {
     expect(dueAt(0)).toEqual([true]);
     const first = await offerKeys(b.db, id(a), T);
     expect(dueAt(1, DAY - 1, DAY)).toEqual([false, false, true]); // no answer: daily
+    a.db.run("INSERT INTO hello (device, peer_at, caps) VALUES (?, ?, '[]')", [id(b), T]); // they have ours
     await hello(a, b, T + 5);
+    expect(helloRow(b.db, id(a))!.owes).toBe(0);
     expect(dueAt(DAY, 7 * DAY - 1, 7 * DAY)).toEqual([false, false, true]); // a new signed prekey weekly
     const dropTo = (n: number) => b.db.run("DELETE FROM own_prekeys WHERE kind = 'opk' AND id NOT IN (SELECT id FROM own_prekeys WHERE kind = 'opk' LIMIT ?)", [n]);
     dropTo(20);
@@ -155,11 +163,32 @@ describe("hello", () => {
     const next = await offerKeys(b.db, id(a), T + 6);
     expect([next.opks.length, next.spk]).toEqual([OPK_COUNT, first.spk]);
     expect(dueAt(DAY + 6)).toEqual([false]);
-    await hello(a, b, T + DAY + 6); // they say hello again a day later: ours may not have arrived
-    expect(dueAt(DAY + 6)).toEqual([true]);
-    await offerKeys(b.db, id(a), T + DAY + 6);
-    await hello(a, b, T + DAY + 7);
-    expect(dueAt(DAY + 7)).toEqual([false]); // but two devices do not answer each other forever
+  });
+
+  test("a hello that says they lack our keys: ours goes again with the same keys, 60 s apart, five times a day", async () => {
+    const MIN = 60_000;
+    const first = await offerKeys(b.db, id(a), T);
+    /** Their hello says `ack: 0` each time: ours are held back. */
+    const theirs = async (at: number) => {
+      saveHello(b.db, id(a), await makeHello(a.me, b.pub, { ...(await offerKeys(a.db, id(b), at)), ack: 0 }), at);
+      return helloDue(b.db, id(a), at);
+    };
+    expect(await theirs(T + 1)).toBe(false); // the two first hellos cross each other
+    expect(helloDue(b.db, id(a), T + MIN)).toBe(true);
+    let sent = 0;
+    for (let t = T + MIN; t < T + DAY; t += 10 * MIN) {
+      if (!(await theirs(t))) continue;
+      const again = await offerKeys(b.db, id(a), t);
+      expect([again.spk, again.opks]).toEqual([first.spk, first.opks]);
+      expect(helloDue(b.db, id(a), t + MIN)).toBe(false);
+      sent++;
+    }
+    expect(sent).toBe(5);
+    expect(opksLeft()).toBe(OPK_COUNT);
+    expect(await theirs(T + DAY + MIN)).toBe(true); // the next day
+    await offerKeys(b.db, id(a), T + DAY + MIN);
+    expect(saveHello(b.db, id(a), await makeHello(a.me, b.pub, { ...(await offerKeys(a.db, id(b), T + 2 * DAY)), ack: T }), T + 2 * DAY)).toBe("saved");
+    expect(helloDue(b.db, id(a), T + 2 * DAY)).toBe(false); // they have them now
   });
 
   test("a message for a key we lack asks for a new hello", async () => {
@@ -176,7 +205,7 @@ describe("hello", () => {
   test("unlinking deletes every key but keeps the hello time, so no old hello comes back", async () => {
     await hello(b, a);
     write("halo");
-    forgetKeys(a.db, id(b));
+    forgetKeys(a.db, id(b), T);
     expect(takePeerKeys(a.db, id(b), T)).toBeNull();
     expect(a.db.query("SELECT COUNT(*) AS n FROM peer_prekeys").get()).toEqual({ n: 0 });
     expect(helloRow(a.db, id(b))!.peer_at).toBe(T);

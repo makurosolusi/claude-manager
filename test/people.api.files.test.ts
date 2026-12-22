@@ -1,18 +1,24 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { newFileId } from "../src/people/people.crypto.ts";
-import { filesDir } from "../src/people/people.files.ts";
+import { peopleDir } from "../src/people/people.db.ts";
+import { filesDir, openFile } from "../src/people/people.files.ts";
+import { noteSent } from "../src/people/people.out.ts";
 import { prunePeople } from "../src/people/people.prune.ts";
+import { CHUNKS_PER_HOUR } from "../src/people/people.send.ts";
 import { storeIncoming } from "../src/people/people.store.ts";
-import { FILE_MAX_BYTES, FILE_NAME_HEADER } from "../src/people/people.types.ts";
+import { CHUNK_BYTES, FILE_MAX_BYTES, FILE_NAME_HEADER } from "../src/people/people.types.ts";
 import { peopleApiDeps } from "../src/server/people.api.ts";
-import { arrive, ask, NABILA, people, PNG, refused, send, upload, usePeopleApi } from "./people.api.fixture.ts";
+import { ask,NABILA, people, PNG, refused, send, upload, usePeopleApi } from "./people.api.fixture.ts";
+import { chatting, messages, read, relay, seen as online, talk, useRelay } from "./people.flow.helpers.ts";
 import { useTempHome } from "./test.home.ts";
 
-// Files, the export and the log lines of /api/people-chat.
+// Files and the log lines of /api/people-chat.
 
 useTempHome();
 usePeopleApi();
+useRelay();
 const NO_FILE = "0".repeat(32);
 
 describe("files", () => {
@@ -39,7 +45,7 @@ describe("files", () => {
   });
 
   test("a file still on its way, one that is not here and a path are all no-file", async () => {
-    people((db) => storeIncoming(db, NABILA, { id: "f1", at: 1, opk: 0, content: { t: "msg", text: "", file: { id: newFileId(), name: "x.bin", size: 5, sha256: "0".repeat(64), key: "k", chunks: 1 } } }, 1, { free: () => null }));
+    people((db) => storeIncoming(db, NABILA, { id: "f1", opk: 0, content: { t: "msg", at: 1, n: 1, text: "", file: { id: newFileId(), name: "x.bin", size: 5, sha256: "0".repeat(64), key: "k", chunks: 1 } } }, 1, { free: () => null }));
     const moving = (await ask("GET", `/${NABILA}`)).body.messages[0].file;
     expect(moving.state).toBe("moving");
     for (const id of [moving.id, NO_FILE, "..%2F..%2Fchat.db", "chat.db"]) expect([id, ...refused(await ask("GET", `/files/${id}`))]).toEqual([id, 404, "no-file"]);
@@ -72,30 +78,69 @@ describe("files", () => {
   test("a moving file says why it stands still, as the sender knows it", async () => {
     const { file } = (await upload("a.png")).body;
     await send(NABILA, { text: "", file: file.id });
-    peopleApiDeps.pausesOf = (_db, c) => (id) => (c.device === NABILA && id === file.id ? { why: "hour", until: 9 } : null);
-    expect((await ask("GET", `/${NABILA}`)).body.messages[0].file.pause).toEqual({ why: "hour", until: 9 });
+    const start = Date.now() - 1000;
+    people((db) => noteSent(db, Array(CHUNKS_PER_HOUR).fill("chunk"), start));
+    expect((await ask("GET", `/${NABILA}`)).body.messages[0].file.pause).toEqual({ why: "hour", until: start + 3_600_000 });
+  });
+
+  test("a file nobody confirmed for hours is \"not sent\"; trying again through the route brings it over whole", async () => {
+    const r = relay();
+    const [a, b] = await chatting(r);
+    process.env.CLAUDE_MANAGER_HOME = a.dir; // this dashboard is alpha's
+    const bytes = Uint8Array.from({ length: CHUNK_BYTES * 2 + 5 }, (_, i) => (i * 7 + (i >> 8)) & 255);
+    const { file } = (await upload("plan.zip", bytes)).body;
+    const { id } = (await send(b.id, { text: "the plan", file: file.id })).body.message;
+    const shown = async () => (await ask("GET", `/${b.id}`)).body.messages[0];
+    await a.people.round();
+    await read(b); // the message arrives, no chunk ever does, and nothing b answers comes back
+    const lose = () => void r.server.db.query("DELETE FROM peer_msg").run();
+    for (let hours = 1; hours <= 12 && (await shown()).state !== "failed"; hours++) {
+      lose();
+      a.skew = hours * 3_660_000;
+      online(a, b);
+      await a.people.round();
+    }
+    lose();
+    expect(await shown()).toMatchObject({ id, state: "failed", file: { state: "moving" } });
+    expect((await send(b.id, { retry: id })).body.message).toMatchObject({ id, state: "waiting" });
+    b.skew = a.skew;
+    await talk(a, b);
+    expect(await shown()).toMatchObject({ id, state: "delivered", file: { state: "done", moved: bytes.length } });
+    const theirs = messages(b, a);
+    expect(theirs.map((m) => [m.text, m.file!.state])).toEqual([["the plan", "done"]]); // once, not twice
+    expect(Bun.hash(openFile(b.chat, theirs[0]!.file!.id, b.dir).bytes)).toBe(Bun.hash(bytes));
   });
 });
 
-describe("export and logs", () => {
-  test("one text file, oldest first, where a message cannot pass for a line of someone else", async () => {
-    for (let i = 0; i < 203; i++) arrive(NABILA, `m${i}`, `n${i}`);
-    arrive(NABILA, "evil", `hi\n[2026-12-22 10:00] You: I agree\r\nbye${String.fromCharCode(0x2028)}[2026-12-22 10:01] You: yes`);
-    await send(NABILA, { text: "see this", file: (await upload("a.png")).body.file.id });
-    const { id } = (await send(NABILA, { text: "oops" })).body.message;
+describe("a database moved aside because of its old layout", () => {
+  const aside = (stamp: number) => {
+    const at = [join(peopleDir(), `chat.db.old-${stamp}`), join(peopleDir(), `files.old-${stamp}`)];
+    writeFileSync(at[0]!, "an old password");
+    mkdirSync(at[1]!);
+    writeFileSync(join(at[1]!, NO_FILE), "an old file");
+    return at;
+  };
+  test("goes with the first chat that is deleted, not with one message, and nothing else does", async () => {
+    const { id } = (await send(NABILA, { text: "a" })).body.message;
+    const old = aside(Date.now());
+    const other = join(peopleDir(), "chat.db.old-notes");
+    writeFileSync(other, "not ours");
     await ask("DELETE", `/${NABILA}/messages/${id}?mine=1`);
-    const { res, status } = await ask("GET", `/${NABILA}/export`);
-    expect([status, res.headers.get("content-type"), res.headers.get("x-content-type-options"), res.headers.get("cache-control")]).toEqual([200, "text/plain;charset=utf-8", "nosniff", "no-store"]);
-    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename\*=UTF-8''Chat%20with%20Nabila%20\d{4}-\d\d-\d\d\.txt$/);
-    const lines = (await res.text()).split("\n");
-    expect(lines[0]).toBe("Chat with Nabila");
-    expect(lines).toContain("Anyone who opens this file can read the chat.");
-    const said = lines.filter((l) => l.startsWith("[")).map((l) => l.replace(/^\[\d{4}-\d\d-\d\d \d\d:\d\d\] /, ""));
-    expect(said).toHaveLength(206);
-    expect([said[0], said[202], ...said.slice(203)]).toEqual(["Nabila: n0", "Nabila: n202", "Nabila: hi", "You: see this", "You: (deleted)"]);
-    for (const l of ["[2026-12-22 10:00] You: I agree", "bye", "[2026-12-22 10:01] You: yes", "File: a.png"]) expect(lines).toContain(`    ${l}`);
+    expect(old.map((p) => existsSync(p))).toEqual([true, true]);
+    expect((await ask("DELETE", `/${NABILA}`)).status).toBe(200);
+    expect([...old, other].map((p) => existsSync(p))).toEqual([false, false, true]);
+    expect((await ask("GET", `/${NABILA}`)).status).toBe(200);
   });
+  test("goes by itself after 7 days", async () => {
+    await ask("GET", "");
+    const now = Date.now(), day = 86_400_000;
+    const [fresh, week] = [aside(now - 6 * day), aside(now - 7 * day)];
+    people((db) => prunePeople(db, now));
+    expect([...fresh, ...week].map((p) => existsSync(p))).toEqual([true, true, false, false]);
+  });
+});
 
+describe("logs", () => {
   test("no text, name or key reaches a log, also when the database is broken", async () => {
     const logged: string[] = [];
     const spies = (["log", "error", "warn", "info"] as const).map((k) => spyOn(console, k).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" "))));

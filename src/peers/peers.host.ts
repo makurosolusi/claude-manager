@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
+import { startPeople } from "../people/people.host.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { openPeersDb, peersDbPath } from "./peers.db.ts";
 import { pollOnce } from "./peers.inbox.ts";
@@ -51,7 +52,7 @@ export async function peersTick(ctx: ChatCtx, state: { lastSync: number } = { la
         await sendRosters(ctx, db); // own devices tell each other which own devices they know (peers.mesh.ts)
         state.lastSync = Date.now();
       }
-      await pollOnce(ctx, db, waitS);
+      if ((await pollOnce(ctx, db, waitS)).received === 0) ctx.people?.polled(); // nothing waits any more
       await chatTick(ctx, db); // calls and directory requests are answered here, by the host, before any model is woken
       db.query("DELETE FROM meta WHERE key = ?").run(NOTICE_KEY); // the relay answers: a later old server is news again
       return "polled";
@@ -77,7 +78,9 @@ const DELAY: Record<TickResult, number> = { idle: IDLE_MS, polled: POLLED_MS, un
 /** Runs the peers loop inside the host. Never throws; `dispose` stops it and cuts a poll in flight. */
 export function startPeers(d: ChatCtx): { dispose(): void } {
   const stop = new AbortController();
-  const ctx: ChatCtx = { ...d, signal: stop.signal };
+  const people = startPeople({ dir: d.dir, url: d.url, fetch: d.fetch, log: d.log, signal: stop.signal }); // sends by its own loop, receives from this inbox
+  stop.signal.addEventListener("abort", () => people.dispose(), { once: true });
+  const ctx: ChatCtx = { ...d, signal: stop.signal, people };
   // Messages between managers of this device need no relay: their work is picked up here, often, while the relay loop sleeps.
   const local = setInterval(() => void localChat(ctx), LOCAL_MS);
   local.unref();

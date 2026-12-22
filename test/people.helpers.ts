@@ -7,7 +7,9 @@ import { deviceIdOf, generateKeys, importBoxKey, importSignKey } from "../src/pe
 import type { Envelope, Identity } from "../src/peers/peers.types.ts";
 import { makeHello, sealContent, type PeerKeys } from "../src/people/people.crypto.ts";
 import { offerKeys, openPeopleDb, peopleDir, saveHello, takePeerKeys, type HelloResult } from "../src/people/people.db.ts";
-import { addOutgoing, chatPage, contentToSeal, outQueue, outSealed, receiveContent, type Received } from "../src/people/people.store.ts";
+import { contentToSeal, outQueue, outSealed } from "../src/people/people.out.ts";
+import { addOutgoing, chatPage, receiveContent, type Received } from "../src/people/people.store.ts";
+import type { Content } from "../src/people/people.types.ts";
 import { removeTempDir } from "./test.home.ts";
 
 // Two linked devices for the people chat tests, each with its own temp folder and database, no relay: `a` writes, `b` receives.
@@ -56,15 +58,16 @@ export async function hello(from: Side, to: Side, now = T, receivedAt = now): Pr
   return saveHello(to.db, id(from), await makeHello(from.me, to.pub, await offerKeys(from.db, id(to), now)), receivedAt);
 }
 
-export type Env = Envelope & { at: number };
+export const msg = (text: string, over: Partial<Content> = {}): Content => ({ t: "msg", at: T, n: 1, text, ...over });
 /** What the sender loop does with one message of `a`: take keys, seal, keep the envelope. */
-export async function sealOne(msgId: string, now = T): Promise<Env> {
-  const env = await sealContent(a.me, b.pub, msgId, contentToSeal(a.db, id(b), msgId)!, takePeerKeys(a.db, id(b), now)!);
+export async function sealOne(msgId: string, now = T): Promise<Envelope> {
+  const keys = takePeerKeys(a.db, id(b), now)!;
+  const env = await sealContent(a.me, b.pub, msgId, contentToSeal(a.db, id(b), msgId)!, keys);
   const out = outQueue(a.db, id(b)).find((o) => o.id === msgId);
-  if (out) outSealed(a.db, out.seq, env);
-  return { ...env, at: now };
+  if (out) outSealed(a.db, out.seq, env, keys.opk === null);
+  return env;
 }
-export const get = (env: Env, now = T): Promise<Received> => receiveContent(b.db, b.me, a.pub, env, now, { dir: b.dir, free: plenty });
+export const get = (env: Envelope, now = T): Promise<Received> => receiveContent(b.db, b.me, a.pub, env, now, { dir: b.dir, free: plenty });
 export const write = (text: string, over: object = {}): string => addOutgoing(a.db, id(b), { text, ...over }, T);
 export const texts = (s: Side, other: Side): string[] => chatPage(s.db, id(other)).messages.map((m) => m.text);
 

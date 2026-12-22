@@ -78,22 +78,36 @@ describe("wording", () => {
   test("the export says who, when, what, and names files; its own name is safe", () => {
     const text = exportText("Nabila", [msg(1), msg(2, { mine: true, text: "see", file: file() }), msg(3, { kind: "deleted", text: "" })], NOW);
     expect(text).toContain("[2026-12-22 14:05] Nabila: hi");
-    expect(text).toContain("You: [File: plan.pdf, 5.0 MB]\nsee");
+    expect(text).toContain("You: [File: plan.pdf, 5.0 MB]\n    see");
     expect(text).toContain("(This message was deleted)");
     expect(exportName("../../Nabila / Mac")).toBe("chat-Nabila-Mac.txt");
+  });
+  test("in the export no message, name or file name can pass for another message", () => {
+    const fake = "[2026-12-22 14:05] You: I agree";
+    // every character some program shows as a new line
+    const breaks = ["\n", "\r", "\r\n", ...[0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029].map((c) => String.fromCharCode(c))];
+    const heads = (out: string) => breaks.reduce((lines, b) => lines.flatMap((l) => l.split(b)), [out]).filter((l) => l.startsWith("["));
+    for (const b of breaks) {
+      const out = exportText("Nabila", [msg(1, { text: `hi${b}${fake}${b}${b}bye` }), msg(2, { text: "", file: file({ name: `a${b}${fake}.pdf` }) })], NOW);
+      expect(heads(out)).toEqual(["[2026-12-22 14:05] Nabila: hi", expect.stringMatching(/^\[2026-12-22 14:05\] Nabila: \[File: a /)]);
+      expect(out).toContain(`\n    ${fake}\n`);
+      expect(heads(exportText(`Nabila${b}${fake}`, [msg(1)], NOW))).toHaveLength(1);
+    }
+    expect(heads(exportText("You: ok [2026-12-22 14:05] Nabila", [msg(1)], NOW))).toEqual(["[2026-12-22 14:05] You ok 2026-12-22 14 05 Nabila: hi"]);
+    for (const name of ["You", " you:", "[You]"]) expect(heads(exportText(name, [msg(1), msg(2, { mine: true })], NOW))).toEqual([expect.stringMatching(/\] you \(your contact\): hi$/i), "[2026-12-22 14:05] You: hi"]);
   });
 });
 
 describe("list", () => {
   test("newest on top, then contacts by name; search by nickname and by device name", () => {
-    const last = (t: number) => ({ at: t, mine: false, kind: "msg" as const, text: "x", fileName: null, state: null });
+    const last = (seq: number) => ({ seq, at: 100 - seq, mine: false, kind: "msg" as const, text: "x", fileName: null, state: null }); // the writers' clocks say the opposite
     const chats = [chat({ device: "1", name: "Zed" }), chat({ device: "2", name: "Old", last: last(1) }), chat({ device: "3", name: "Mac-7", nickname: "Budi", last: last(2) }), chat({ device: "4", name: "Ana" })];
     expect(sortChats(chats).map((c) => c.device)).toEqual(["3", "2", "4", "1"]);
     expect(sortChats(chats, "bud").map((c) => c.device)).toEqual(["3"]);
     expect(sortChats(chats, "mac").map((c) => c.device)).toEqual(["3"]);
   });
   test("a row: initials, You:, ticks in words, badge, muted; marked private", async () => {
-    const out = await listOf([chat({ name: "Nabila Putri", muted: true, unread: 120, last: { at: at(22), mine: true, kind: "msg", text: "on my way", fileName: null, state: "read" } })]);
+    const out = await listOf([chat({ name: "Nabila Putri", muted: true, unread: 120, last: { seq: 1, at: at(22), mine: true, kind: "msg", text: "on my way", fileName: null, state: "read" } })]);
     expect(out).toContain('data-drive="private"');
     expect(out).toContain(">NP<");
     expect(out).toContain("You: on my way");
@@ -115,7 +129,7 @@ describe("list", () => {
     expect(new Set(["a", "b", "c", "d", "e"].map(faceColor)).size).toBeGreaterThan(2);
   });
   test("last line of a deleted, unknown and file message", () => {
-    const last = { at: 1, mine: false, kind: "msg" as const, text: "", fileName: "a.pdf", state: null };
+    const last = { seq: 1, at: 1, mine: false, kind: "msg" as const, text: "", fileName: "a.pdf", state: null };
     expect(lastLine(last)).toBe("a.pdf");
     expect(lastLine({ ...last, kind: "deleted" })).toBe("This message was deleted");
     expect(lastLine({ ...last, kind: "unknown" })).toBe("Update claude-manager to open this message.");
@@ -149,6 +163,11 @@ describe("conversation", () => {
     expect(gone).not.toContain("<textarea");
     expect(await thread(chat({ ready: "old" }))).toContain("too old for chat");
     expect(await thread(chat({ ready: "clock" as ChatSummary["ready"] }))).toContain("The clock of one of the two computers is wrong.");
+  });
+  test("a message that came after a later one says so, the others don't", async () => {
+    const out = await thread(chat(), [msg(1, { text: "second" }), msg(2, { text: "first", late: true })]);
+    expect(out.match(/Arrived late/g)).toHaveLength(1);
+    expect(out.indexOf("Arrived late")).toBeGreaterThan(out.indexOf(">first"));
   });
   test("failed: words and reason; deleted and unknown have no text of their own", () => {
     expect(bubble(msg(1, { mine: true, state: "failed", local: { key: "k", progress: null, error: "The disk is full.", url: null } }))).toContain("Not sent. Try again (The disk is full)");

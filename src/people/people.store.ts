@@ -3,13 +3,13 @@ import { appDir } from "../app.paths.ts";
 import { freeDiskBytes } from "../nodes/nodes.disk.ts";
 import { cleanDeviceName } from "../peers/peers.identity.ts";
 import type { Envelope, Identity } from "../peers/peers.types.ts";
-import { isThumb, newMessageId, openContent, peekFrame, PeopleCryptoError, type Opened, type PeerKeys } from "./people.crypto.ts";
-import { burnOneTimeKey, helloRow, oweHello, ownKeys } from "./people.db.ts";
-import { addIncomingFile, fileRow, fileView, headOf, refuse, type FileRow, type FreeBytes } from "./people.files.ts";
+import { newMessageId, openContent, peekFrame, PeopleCryptoError, type PeerKeys } from "./people.crypto.ts";
+import { burnOneTimeKey, helloRow, oweHello, ownKeys, renewOneTimeKeys } from "./people.db.ts";
+import { addIncomingFile, fileRow, fileView, refuse, restartChunks, type FileRow, type FreeBytes } from "./people.files.ts";
+import { isThumb, WIRE_ID_RE, type Opened } from "./people.wire.ts";
 import {
-  CONTROL_ITEMS_MAX, FRAME, KEEP_DAYS, NICKNAME_MAX_CHARS, PAGE_DEFAULT, PAGE_MAX, TEXT_MAX_CHARS,
-  type Cap, type ChatAnswer, type ChatLink, type ChatListAnswer, type ChatPatch, type ChatReady, type ChatSummary, type Content, type Control,
-  type FilePause, type MessageView, type PeopleSettings, type QuoteView, type ReceiptItem, type SendBody, type SendState,
+  FRAME, KEEP_DAYS, NICKNAME_MAX_CHARS, PAGE_DEFAULT, PAGE_MAX, TEXT_MAX_CHARS,
+  type Cap, type ChatAnswer, type ChatLink, type ChatListAnswer, type ChatPatch, type ChatReady, type ChatSummary, type FilePause, type MessageView, type PeopleSettings, type QuoteView, type ReceiptItem, type SendBody, type SendState,
 } from "./people.types.ts";
 
 // Messages of the people chat: what was written, what waits to go out, and what the page shows. Every change of a message and of what
@@ -19,24 +19,26 @@ import {
 /** 0: shown, 1: shown as "deleted", 2: not shown. */
 type Gone = 0 | 1 | 2;
 export interface MessageRow {
-  seq: number; device: string; mine: number; id: string; at: number; kind: "msg" | "unknown"; text: string; re: string | null; file: string | null;
+  seq: number; device: string; mine: number; id: string;
+  /** Written (by the writer's clock when plausible), and stored here. `n`: the writer's number in this chat. */
+  at: number; arrived: number; n: number; late: number;
+  /** Own message: a copy was sealed without a one-time key (people.out.ts `outSealed`). */
+  weak: number;
+  kind: "msg" | "unknown"; text: string; re: string | null; file: string | null;
   state: SendState | null; told: "" | "delivered" | "read"; read_at: number | null; quiet: number; gone: Gone;
 }
-/** `body`: a control frame as JSON. `envelope`: sealed, kept until the relay takes it, so trying again sends the same bytes. */
-export interface OutRow { seq: number; device: string; id: string; kind: "msg" | "control"; body: string | null; envelope: string | null; seals: number; tries: number; next_at: number; sent_at: number | null }
 
-const HOUR_MS = 3_600_000;
-const RESEAL_AFTER_MS = HOUR_MS;
-/** Sealed once, then again at most three times. */
-const SEALS_MAX = 4;
+/** A writing time is believed when it is at most this far ahead of our clock, and not older than a year; else the arrival counts. */
+const CLOCK_SLACK_MS = 10 * 60_000;
+const WRITTEN_AGO_MAX_MS = 365 * 86_400_000;
 /** After this long with their computer online and no hello, their claude-manager is too old. */
 const OLD_AFTER_MS = 15 * 60_000;
 const PREVIEW_CHARS = 140;
 const RANK: Record<SendState, number> = { failed: 0, waiting: 0, sent: 1, delivered: 2, read: 3 };
 
-const message = (db: Database, device: string, mine: boolean, id: string): MessageRow | null =>
+export const message = (db: Database, device: string, mine: boolean, id: string): MessageRow | null =>
   db.query("SELECT * FROM messages WHERE device = ? AND mine = ? AND id = ?").get(device, mine ? 1 : 0, id) as MessageRow | null;
-const count = (db: Database, sql: string, ...args: (string | number)[]): number => (db.query(sql).get(...args) as { n: number }).n;
+export const count = (db: Database, sql: string, ...args: (string | number)[]): number => (db.query(sql).get(...args) as { n: number }).n;
 export const noMessage =() => refuse("no-message", "This message is not here any more.", "not_found");
 
 // ---------------------------------------------------------------- settings
@@ -69,68 +71,30 @@ export function addOutgoing(db: Database, device: string, body: SendBody, now: n
     db.transaction(() => {
       if (db.query("UPDATE messages SET state = 'waiting' WHERE device = ? AND mine = 1 AND id = ? AND state = 'failed' AND gone = 0").run(device, String(body.retry)).changes !== 1) throw noMessage();
       queue(String(body.retry));
+      const { file } = message(db, device, true, String(body.retry))!;
+      if (file) restartChunks(db, file);
     }).immediate();
     return String(body.retry);
   }
   if (typeof body?.text !== "string" || (body.file !== undefined && typeof body.file !== "string") || (body.thumb !== undefined && !isThumb(body.thumb))) throw refuse("bad-request", "Expected a text or a file.");
   if (body.text.length > TEXT_MAX_CHARS) throw refuse("too-long", `A message has at most ${TEXT_MAX_CHARS} characters.`);
   if (!body.text.trim() && !body.file) throw refuse("empty", "Write something or add a file.");
+  if (body.key !== undefined && !(typeof body.key === "string" && WIRE_ID_RE.test(body.key))) throw refuse("bad-request", "key: expected 8 to 64 of A-Z a-z 0-9 _ -");
   const id = newMessageId();
-  db.transaction(() => {
+  return db.transaction(() => {
+    const same = body.key ? (db.query("SELECT id FROM messages WHERE device = ? AND client = ?").get(device, body.key) as { id: string } | null) : null;
+    if (same) return same.id; // the page asks again because our answer got lost
     if (body.re && !message(db, device, body.re.mine === true, String(body.re.id))) throw noMessage();
     if (body.file && db.query("UPDATE files SET device = ?, state = 'moving', thumb = ?, at = ? WHERE id = ? AND state = 'staged'").run(device, body.thumb ?? null, now, body.file).changes !== 1) {
       throw refuse("no-file", "This file is not here any more. Add it again.", "not_found");
     }
-    db.query("INSERT INTO messages (device, mine, id, at, kind, text, re, file, state) VALUES (?, 1, ?, ?, 'msg', ?, ?, ?, 'waiting')").run(device, id, now, body.text, body.re ? String(body.re.id) : null, body.file ?? null);
+    const n = count(db, "SELECT COALESCE(MAX(n), 0) + 1 AS n FROM messages WHERE device = ? AND mine = 1", device);
+    db.query("INSERT INTO messages (device, mine, id, at, arrived, n, client, kind, text, re, file, state) VALUES (?, 1, ?, ?, ?, ?, ?, 'msg', ?, ?, ?, 'waiting')")
+      .run(device, id, now, now, n, body.key ?? null, body.text, body.re ? String(body.re.id) : null, body.file ?? null);
     queue(id);
-  }).immediate();
-  return id;
-}
-
-/** Queues a control frame. */
-export const queueControl = (db: Database, device: string, c: Control): void =>
-  void db.query("INSERT INTO out (device, id, kind, body) VALUES (?, ?, 'control', ?)").run(device, newMessageId(), JSON.stringify(c));
-
-/** What is still to be given to the relay for one contact, in order. */
-export const outQueue = (db: Database, device: string, limit = 20): OutRow[] =>
-  db.query("SELECT * FROM out WHERE device = ? AND sent_at IS NULL ORDER BY seq LIMIT ?").all(device, limit) as OutRow[];
-
-/** What to seal for a queued message; null when nothing of it is left to send (drop it with `outDropped`). */
-export function contentToSeal(db: Database, device: string, id: string): Content | null {
-  const m = message(db, device, true, id);
-  const f = m?.file ? fileRow(db, m.file) : null;
-  const file = f ? headOf(f) : null;
-  if (!m || m.gone || (!m.text.trim() && !file)) return null;
-  return { t: "msg", text: m.text, ...(m.re ? { re: m.re } : {}), ...(file ? { file } : {}) };
-}
-
-export const outSealed = (db: Database, seq: number, env: Envelope): void => void db.query("UPDATE out SET envelope = ?, seals = seals + 1 WHERE seq = ?").run(JSON.stringify(env), seq);
-export const outRetryAt = (db: Database, seq: number, at: number): void => void db.query("UPDATE out SET tries = tries + 1, next_at = ? WHERE seq = ?").run(at, seq);
-
-/** The relay took it. A message stays in the queue table until it is delivered, in case it has to be sealed again. */
-export function outAccepted(db: Database, seq: number, now: number): void {
-  db.transaction(() => {
-    db.query("DELETE FROM out WHERE seq = ? AND kind = 'control'").run(seq);
-    const m = db.query("UPDATE out SET envelope = NULL, tries = 0, next_at = 0, sent_at = ? WHERE seq = ? RETURNING device, id").get(now, seq) as { device: string; id: string } | null;
-    if (m) db.query("UPDATE messages SET state = 'sent' WHERE device = ? AND mine = 1 AND id = ? AND state = 'waiting'").run(m.device, m.id);
+    return id;
   }).immediate();
 }
-
-/** It can't be sent: the message shows "Not sent. Try again". */
-export function outDropped(db: Database, seq: number): void {
-  db.transaction(() => {
-    const m = db.query("DELETE FROM out WHERE seq = ? RETURNING device, id").get(seq) as { device: string; id: string } | null;
-    if (m) db.query("UPDATE messages SET state = 'failed' WHERE device = ? AND mine = 1 AND id = ? AND state = 'waiting' AND gone = 0").run(m.device, m.id);
-  }).immediate();
-}
-
-/** Call while the contact is online: messages the relay took an hour ago without a receipt are sealed again with other keys, at most 3 times. Returns how many. */
-export const resealUndelivered = (db: Database, device: string, now: number): number =>
-  db.query("UPDATE out SET sent_at = NULL, envelope = NULL WHERE device = ? AND kind = 'msg' AND sent_at <= ? AND seals < ?").run(device, now - RESEAL_AFTER_MS, SEALS_MAX).changes;
-
-/** Envelopes sent to the relay, for the hourly and daily allowance. */
-export const noteSent = (db: Database, kind: "chunk" | "other", now: number): void => void db.query("INSERT INTO sent (at, kind) VALUES (?, ?)").run(now, kind);
-export const sentSince = (db: Database, kind: "chunk" | "other", since: number): number => count(db, "SELECT COUNT(*) AS n FROM sent WHERE kind = ? AND at > ?", kind, since);
 
 // ---------------------------------------------------------------- receiving
 
@@ -140,9 +104,10 @@ export interface IncomingPlace { dir?: string; free?: FreeBytes }
 
 /**
  * Stores an opened, authentic message and deletes the one-time key it used (`opk`, 0: none), both in one transaction. A copy of a known
- * message, sealed with another key, stores nothing but still uses up that key, or the copy could be opened later.
+ * message, sealed with another key, stores nothing but still uses up that key, or the copy could be opened later. The times come from
+ * the sender (sealed) and from this computer; the relay's own time is not used, it could backdate a message into being deleted.
  */
-export function storeIncoming(db: Database, device: string, m: { id: string; at: number; opk: number; content: Opened }, now: number, o: IncomingPlace = {}): Received {
+export function storeIncoming(db: Database, device: string, m: { id: string; opk: number; content: Opened }, now: number, o: IncomingPlace = {}): Received {
   return db.transaction((): Received => {
     if (m.opk !== 0 && !burnOneTimeKey(db, device, m.opk)) return "used";
     if (message(db, device, false, m.id)) {
@@ -152,15 +117,17 @@ export function storeIncoming(db: Database, device: string, m: { id: string; at:
     const c = m.content;
     const file = c.t === "msg" && c.file ? addIncomingFile(db, device, c.file, now, o.dir ?? appDir(), o.free ?? freeDiskBytes) : null;
     const understood = c.t === "msg" && (!c.file || file !== null);
-    // the relay's time is not proven: never from the future, or the message would never expire
-    db.query("INSERT INTO messages (device, mine, id, at, kind, text, re, file) VALUES (?, 0, ?, ?, ?, ?, ?, ?)")
-      .run(device, m.id, Number.isSafeInteger(m.at) && m.at > 0 ? Math.min(m.at, now) : now, understood ? "msg" : "unknown", understood ? c.text : "", understood ? (c.re ?? null) : null, file);
+    const [at, n] = c.t === "msg" ? [c.at > now + CLOCK_SLACK_MS || c.at < now - WRITTEN_AGO_MAX_MS ? now : Math.min(c.at, now), c.n] : [now, 0];
+    const late = n > 0 && db.query("SELECT 1 FROM messages WHERE device = ? AND mine = 0 AND n > ?").get(device, n) !== null;
+    db.query("INSERT INTO messages (device, mine, id, at, arrived, n, late, kind, text, re, file) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(device, m.id, at, now, n, late ? 1 : 0, understood ? "msg" : "unknown", understood ? c.text : "", understood ? (c.re ?? null) : null, file);
+    if (m.opk === 0) renewOneTimeKeys(db, device, now);
     return "new";
   }).immediate();
 }
 
 /** Opens and stores a content frame from a linked, unblocked contact. Throws a PeopleCryptoError when it is not authentic; no key is used up then. */
-export async function receiveContent(db: Database, me: Identity, from: PeerKeys, env: Envelope & { at: number }, now: number, o: IncomingPlace = {}): Promise<Received> {
+export async function receiveContent(db: Database, me: Identity, from: PeerKeys, env: Envelope, now: number, o: IncomingPlace = {}): Promise<Received> {
   const f = peekFrame(env);
   if (f.kind !== FRAME.content) throw new PeopleCryptoError("malformed", `envelope ${env.id}: not a message`);
   const keys = ownKeys(db, from.deviceId, f.spk, f.opk);
@@ -169,7 +136,7 @@ export async function receiveContent(db: Database, me: Identity, from: PeerKeys,
     oweHello(db, from.deviceId, now); // they may use keys from before a restored backup
     return "no-key";
   }
-  return storeIncoming(db, from.deviceId, { id: env.id, at: env.at, opk: f.opk, content: await openContent(me, from, env, keys) }, now, o);
+  return storeIncoming(db, from.deviceId, { id: env.id, opk: f.opk, content: await openContent(me, from, env, keys) }, now, o);
 }
 
 /** Moves own messages forward (never back). Ids that are not here are ignored. */
@@ -181,18 +148,6 @@ export function applyReceipts(db: Database, device: string, items: readonly Rece
       db.query("DELETE FROM out WHERE device = ? AND id = ? AND kind = 'msg'").run(device, id);
       if (!m.gone && m.state && RANK[s] > RANK[m.state]) db.query("UPDATE messages SET state = ? WHERE seq = ?").run(s, m.seq);
     }
-  }).immediate();
-}
-
-/** Queues one control frame with every receipt that is owed; false when there is none. */
-export function queueReceipts(db: Database, device: string): boolean {
-  return db.transaction(() => {
-    const target = "CASE WHEN read_at IS NOT NULL AND quiet = 0 THEN 'read' ELSE 'delivered' END";
-    const items = db.query(`SELECT id, ${target} AS s FROM messages WHERE device = ? AND mine = 0 AND told <> 'read' AND told <> ${target} ORDER BY seq LIMIT ?`).all(device, CONTROL_ITEMS_MAX) as ReceiptItem[];
-    if (!items.length) return false;
-    for (const i of items) db.query("UPDATE messages SET told = ? WHERE device = ? AND mine = 0 AND id = ?").run(i.s, device, i.id);
-    queueControl(db, device, { t: "rcpt", items });
-    return true;
   }).immediate();
 }
 
@@ -227,7 +182,7 @@ export function chatSummary(db: Database, c: ChatContact): ChatSummary {
   const caps = helloRow(db, c.device)?.caps;
   return {
     ...c, nickname: row?.nickname ?? null, ready: readyOf(db, c), caps: caps ? (JSON.parse(caps) as Cap[]) : [], muted: row?.muted === 1, keep: row?.keep ?? 0, unread: unreadOf(db, c.device),
-    last: m && { at: m.at, mine: m.mine === 1, kind: kindOf(m), text: oneLine(m.text), fileName: fileOf(db, m)?.name ?? null, state: stateOf(m, getSettings(db).receipts) },
+    last: m && { seq: m.seq, at: m.at, mine: m.mine === 1, kind: kindOf(m), text: oneLine(m.text), fileName: fileOf(db, m)?.name ?? null, state: stateOf(m, getSettings(db).receipts) },
   };
 }
 
@@ -241,7 +196,8 @@ export const chatDevices = (db: Database): { device: string; name: string | null
 
 /** Chats, newest message first, then contacts without one. Pass an `unlinked` contact for each of `chatDevices` that peers.db lacks. */
 export function chatList(db: Database, contacts: readonly ChatContact[]): ChatListAnswer {
-  const chats = contacts.map((c) => chatSummary(db, c)).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0) || (a.nickname ?? a.name).localeCompare(b.nickname ?? b.name));
+  const newest = new Map((db.query("SELECT device, MAX(seq) AS seq FROM messages WHERE gone < 2 GROUP BY device").all() as { device: string; seq: number }[]).map((r) => [r.device, r.seq]));
+  const chats = contacts.map((c) => chatSummary(db, c)).sort((a, b) => (newest.get(b.device) ?? 0) - (newest.get(a.device) ?? 0) || (a.nickname ?? a.name).localeCompare(b.nickname ?? b.name));
   return { chats, unread: chats.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0), settings: getSettings(db) };
 }
 
@@ -253,7 +209,7 @@ function quoteOf(db: Database, device: string, id: string): QuoteView {
 /** `pauseOf`: why a moving file stands still, known by the sender loop. */
 export function messageView(db: Database, m: MessageRow, receipts: boolean, pauseOf: (fileId: string) => FilePause | null = () => null): MessageView {
   const f = fileOf(db, m);
-  return { id: m.id, mine: m.mine === 1, seq: m.seq, at: m.at, kind: kindOf(m), text: m.text, quote: m.re ? quoteOf(db, m.device, m.re) : null, file: f && fileView(f, pauseOf(f.id)), state: stateOf(m, receipts) };
+  return { id: m.id, mine: m.mine === 1, seq: m.seq, at: m.at, ...(m.late ? { late: true } : {}), kind: kindOf(m), text: m.text, quote: m.re ? quoteOf(db, m.device, m.re) : null, file: f && fileView(f, pauseOf(f.id)), state: stateOf(m, receipts) };
 }
 
 /** One own message as the page shows it, for the answer of a send. */

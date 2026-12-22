@@ -1,8 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { HostDownError } from "../src/host/host.client.ts";
 import { deleteContact, setBlocked } from "../src/peers/peers.contacts.ts";
-import { peopleDir } from "../src/people/people.db.ts";
-import { outQueue } from "../src/people/people.store.ts";
+import { forgetKeys, peopleDir } from "../src/people/people.db.ts";
+import { filesDir } from "../src/people/people.files.ts";
+import { outQueue } from "../src/people/people.out.ts";
 import { TEXT_MAX_CHARS } from "../src/people/people.types.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
 import { permissionTarget } from "../src/server/browser.permissions.api.ts";
@@ -14,16 +17,17 @@ import { LOOP } from "./managers.api.fixture.ts";
 import { arrive, ask, BASE, BUDI, link, NABILA, people, peers, PHONE_IP, PNG, refused, seen, send, STRANGER, upload, usePeopleApi, type Opts } from "./people.api.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
-// The routes of the private chat between people: who may use them, and reading and writing. Files and export: people.api.files.test.ts.
+// The routes of the private chat between people: who may use them, and reading and writing. Files: people.api.files.test.ts.
 
 useTempHome();
 usePeopleApi();
+const realKick = peopleApiDeps.kick;
 
 const caps = (device: string, list: string[]) => people((db) => db.query("INSERT INTO hello (device, own_at, peer_at, fresh_at, caps) VALUES (?, 1, 1, 1, ?)").run(device, JSON.stringify(list)));
 const FILE = "0".repeat(32);
 /** Every route, with a body it would accept. */
 const ROUTES: [string, string, Opts?][] = [
-  ["GET", ""], ["GET", `/${NABILA}`], ["GET", `/files/${FILE}`], ["GET", `/${NABILA}/export`],
+  ["GET", ""], ["GET", `/${NABILA}`], ["GET", `/files/${FILE}`],
   ["POST", "/files", { raw: PNG }], ["POST", `/${NABILA}/send`, { json: { text: "hi" } }], ["POST", `/${NABILA}/read`, { json: { upTo: 1 } }],
   ["PATCH", `/${NABILA}`, { json: { muted: true } }], ["PATCH", "/settings", { json: { receipts: false } }],
   ["DELETE", `/${NABILA}`], ["DELETE", `/${NABILA}/messages/x?mine=1`],
@@ -90,7 +94,7 @@ describe("who may use it", () => {
 
   test("the route table knows the writes and nothing else", async () => {
     for (const [m, p] of ROUTES) expect([m, p, isWriteRoute(m, `${BASE}${p.split("?")[0]}`)]).toEqual([m, p, m !== "GET"]);
-    for (const [m, p] of [["POST", ""], ["PUT", "/files"], ["POST", `/${NABILA}`], ["DELETE", `/files/${FILE}`], ["POST", `/${NABILA}/export`], ["HEAD", `/files/${FILE}`]] as const) expect([m, p, isWriteRoute(m, BASE + p)]).toEqual([m, p, false]);
+    for (const [m, p] of [["POST", ""], ["PUT", "/files"], ["POST", `/${NABILA}`], ["DELETE", `/files/${FILE}`],["HEAD", `/files/${FILE}`]] as const) expect([m, p, isWriteRoute(m, BASE + p)]).toEqual([m, p, false]);
     for (const [m, p] of [["GET", "/files"], ["GET", "/settings"], ["GET", `/${STRANGER}`], ["DELETE", "/files"], ["PATCH", "/files"], ["GET", `/${NABILA}/messages/x`]] as const) expect([m, p, (await ask(m, p, m === "PATCH" ? { json: {} } : {})).status]).toEqual([m, p, 404]);
   });
 });
@@ -131,6 +135,12 @@ describe("reading and writing", () => {
     const log = spyOn(console, "error").mockImplementation(() => undefined);
     expect((await send(NABILA, { text: "a" })).status).toBe(200);
     expect(log.mock.calls).toEqual([["people chat: wake the sender: host down"]]);
+    peopleApiDeps.kick = realKick; // no host runs in this home: normal, so not a word
+    expect((await send(NABILA, { text: "b" })).status).toBe(200);
+    await expect(realKick()).rejects.toBeInstanceOf(HostDownError);
+    expect(log.mock.calls).toHaveLength(1);
+    peopleApiDeps.kick = () => new Promise(() => {}); // one that hangs does not hold the answer
+    expect((await send(NABILA, { text: "c" })).status).toBe(200);
     log.mockRestore();
   });
 
@@ -196,15 +206,26 @@ describe("what the page asks for", () => {
     }
   });
 
-  test("a message's key is checked and given to the store, which answers with the message it has", async () => {
-    const first = (await send(NABILA, { text: "a" })).body.message;
-    const keys: unknown[] = [];
-    peopleApiDeps.add = (_db, _device, body) => { keys.push(body.key); return first.id; };
+  test("a message sent twice with one key is stored and sent once, also with its file", async () => {
+    const { file } = (await upload("a.png")).body;
     const key = "k_3-".repeat(16);
-    expect((await send(NABILA, { text: "a", key })).body.message).toEqual(first);
-    for (const bad of ["short", `${key}x`, "with space", 12345678, null]) expect([bad, ...refused(await send(NABILA, { text: "a", key: bad }))]).toEqual([bad, 400, "bad-request"]);
-    expect(keys).toEqual([key]);
+    const first = await send(NABILA, { text: "a", key, file: file.id });
+    expect((await send(NABILA, { text: "a", key, file: file.id })).body).toEqual(first.body);
+    expect(people((db) => outQueue(db, NABILA))).toHaveLength(1);
+    for (const bad of ["short", `${key}x`, "with space", 12345678, null, ""]) expect([bad, ...refused(await send(NABILA, { text: "a", key: bad }))]).toEqual([bad, 400, "bad-request"]);
   });
+});
+
+test("an own message deleted here or for both is really gone: its row holds no text, its file no bytes, nothing of it is sent", async () => {
+  for (const both of [0, 1]) {
+    const { file } = (await upload("a.png")).body;
+    const { id } = (await send(NABILA, { text: "to be gone", file: file.id })).body.message;
+    expect((await ask("DELETE", `/${NABILA}/messages/${id}?mine=1&both=${both}`)).body).toEqual({ ok: true, both: both === 1 });
+    expect(people((db) => db.query("SELECT text, file, gone FROM messages WHERE id = ?").get(id))).toEqual({ text: "", file: null, gone: 1 });
+    expect(refused(await ask("GET", `/files/${file.id}`))).toEqual([404, "no-file"]);
+    expect(existsSync(join(filesDir(), file.id))).toBe(false);
+    expect(people((db) => outQueue(db, NABILA)).filter((o) => o.kind === "msg")).toEqual([]);
+  }
 });
 
 describe("a device that is blocked or not linked any more", () => {
@@ -215,7 +236,7 @@ describe("a device that is blocked or not linked any more", () => {
     expect((await ask("GET", "")).body.chats[0]).toMatchObject({ link: "blocked", online: false });
   });
 
-  test("unlinked: old messages can be read, saved and deleted; nothing else", async () => {
+  test("unlinked: old messages can be read and deleted; nothing else", async () => {
     const { id } = (await send(NABILA, { text: "old one" })).body.message;
     arrive(NABILA, "m1", "old two");
     peers((db) => deleteContact(db, NABILA));
@@ -224,12 +245,24 @@ describe("a device that is blocked or not linked any more", () => {
     expect(refused(await send(NABILA, { retry: id }))).toEqual([409, "unlinked"]);
     expect(refused(await ask("PATCH", `/${NABILA}`, { json: { muted: true } }))).toEqual([409, "unlinked"]);
     expect((await ask("GET", `/${NABILA}`)).body).toMatchObject({ chat: { name: "Nabila", link: "unlinked", online: false }, messages: [{ text: "old one" }, { text: "old two" }] });
-    expect((await ask("GET", `/${NABILA}/export`)).status).toBe(200);
     expect((await ask("POST", `/${NABILA}/read`, { json: { upTo: 99 } })).body).toEqual({ unread: 0 });
     expect((await ask("DELETE", `/${NABILA}/messages/${id}?mine=1&both=1`)).body).toEqual({ ok: true, both: false });
     expect(people((db) => outQueue(db, NABILA))).toEqual([]);
     expect((await ask("DELETE", `/${NABILA}`)).status).toBe(200);
     expect(refused(await ask("GET", `/${NABILA}`))).toEqual([404, "no-chat"]);
+  });
+
+  test("deleting old messages of an unlinked device, and the host forgetting its keys, keep the time of their last hello", async () => {
+    caps(NABILA, ["text"]);
+    arrive(NABILA, "m1", "old");
+    const theirHello = () => people((db) => db.query("SELECT peer_at, caps FROM hello WHERE device = ?").get(NABILA));
+    const before = theirHello();
+    peers((db) => deleteContact(db, NABILA));
+    expect((await ask("DELETE", `/${NABILA}/messages/m1?mine=0`)).status).toBe(200);
+    expect((await ask("DELETE", `/${NABILA}`)).status).toBe(200);
+    expect(theirHello()).toEqual(before);
+    people((db) => forgetKeys(db, NABILA, Date.now()));
+    expect(theirHello()).toEqual({ peer_at: 1, caps: null });
   });
 
   test("a contact the owner has not accepted yet cannot be written to", async () => {

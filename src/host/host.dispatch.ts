@@ -25,6 +25,7 @@ import { managerAnswer } from "./approvals.manager.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { switchNote, switchTarget } from "./manager.switch.ts";
 import { kickJobTick } from "./job.tick.ts";
+import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
@@ -55,7 +56,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "peopleChat" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }
@@ -167,6 +168,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     "jobs.kick": async () => ({ ran: await kickJobTick() }),
+    "people.kick": () => ({ ran: kickPeople() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
       const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}), ownerTry: ownerArg(a) };

@@ -10,7 +10,7 @@ import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
-import type { BrowserVerbs, ChangesVerbs, FsVerbs, JobsVerbs, SleepVerbs } from "./host.verbs.types.ts";
+import type { BrowserVerbs, ChangesVerbs, FsVerbs, JobsVerbs, PeopleVerbs, SleepVerbs } from "./host.verbs.types.ts";
 import type { BrainVerbs } from "./brain.verbs.types.ts";
 export type { BrainVerbs } from "./brain.verbs.types.ts";
 import type { RemotesVerbs } from "../nodes/nodes.view.types.ts";
@@ -76,7 +76,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -267,7 +267,7 @@ export const HOST_VERBS = [
   "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close",
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", ...REC_VERBS,
-  "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
+  "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
   ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */

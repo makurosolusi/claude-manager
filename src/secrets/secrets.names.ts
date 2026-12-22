@@ -25,7 +25,7 @@ export const SECRET_CODE_NAMES: readonly string[] = [
   "secrets.backend", "secrets.keychain", "secrets.store", "feedback.vault", "feedback.tokens", "telegram.token", "nodes.telegram", "sign.local", "voice.tts", "voice.host", "host.voice", "startVoiceFor", "telegram.listen", "hostTranscriber", "speech.api", "makeSpeechModule", "defaultSignIo",
   "pickBackend", "macStore", "headlessStore", "desktopStore", "readVaultValue", "readableVaultValues", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
   // The private chat between people (docs/plans/people-chat.md): its modules open the chat, its keys or this device's identity keys.
-  "people.crypto", "people.db", "people.store", "people.files", "people.send", "people.receive", "people.host", "people.secret", "peers.identity", "ensureIdentity",
+  "people.crypto", "people.db", "people.store", "people.files", "people.out", "people.send", "people.receive", "people.host", "people.secret", "people.api", "peopleModule", "peers.identity", "ensureIdentity",
 ];
 
 /** A secret's handle: lower-case letters, digits, `-`, `_`, `.`; 1 to 64 characters, starting with a letter or digit. */

@@ -193,6 +193,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,
                     <PeopleBubble key={id} message={msg} name={name} tight={tight} tail={tail} flash={flash === id} stop={stopKey === id} acts={acts} />,
+                    msg.late && <li key={`${id}-late`} className="px-3 pt-0.5 text-xs text-muted-foreground">Arrived late</li>,
                   ])}
                 </ul>
               </section>

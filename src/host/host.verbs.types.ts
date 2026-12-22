@@ -27,6 +27,12 @@ export interface JobsVerbs {
   "jobs.kick": { args: Record<string, never>; result: { ran: boolean } };
 }
 
+/** People chat verb (`host.dispatch.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */
+export interface PeopleVerbs {
+  /** The dashboard stored something for the private chat between people: the host sends it now. Carries nothing about it. `ran: false` when no chat loop runs. */
+  "people.kick": { args: Record<string, never>; result: { ran: boolean } };
+}
+
 /** What the host knows of one macOS privacy area: `unchecked` before any probe or timeout. */
 export type AreaState = "granted" | "denied" | "undecided" | "unchecked";
 

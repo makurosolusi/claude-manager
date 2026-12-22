@@ -73,10 +73,11 @@ describe("the chat's API: always refused", () => {
 
 describe("code that opens the chat or the keys", () => {
   test("the plan's key modules and the identity's are listed", () => {
-    for (const n of ["people.crypto", "people.db", "people.store", "people.send", "people.receive", "people.host", "people.secret", "peers.identity"]) expect(SECRET_CODE_NAMES).toContain(n);
+    for (const n of ["people.crypto", "people.db", "people.store", "people.out", "people.send", "people.receive", "people.host", "people.secret", "people.api", "peopleModule", "peers.identity"]) expect(SECRET_CODE_NAMES).toContain(n);
   });
   test("inline or in a script file named on the command line", () => {
     expect(shell(`bun -e "import { openPeopleDb } from './src/people/people.db.ts'"`)).toEqual(REFUSED);
+    expect(shell(`bun -e "import { peopleModule } from './src/server/people.api.ts'"`)).toEqual(REFUSED);
     writeFileSync(join(ctx.project, "peek.ts"), 'import { ensureIdentity } from "./src/peers/peers.identity.ts";\n');
     expect(shell("bun peek.ts")).toEqual(REFUSED);
   });
@@ -99,7 +100,7 @@ describe("what stays free", () => {
   test.each([
     "claude-manager peers list", "claude-manager peers read T1", "claude-manager peers send T1 --text hi", "claude-manager peers contacts",
     "cat src/peers/peers.db.ts", "ls src/people", "cat people-chat/notes.txt", "cat ~/.claude-manager/people-chat.txt",
-    "bun test test/people.store.test.ts", "rg people-chat docs", "curl http://127.0.0.1:5757/api/people-chatter",
+    "bun test test/people.store.test.ts", "bun test test/people.api.test.ts test/people.e2e.test.ts", "rg people-chat docs", "curl http://127.0.0.1:5757/api/people-chatter",
   ])("%s", (command) => {
     for (const who of Object.values(WHO)) expect(call(snapshotFor("ask"), "coder", "Bash", { command }, who).decision).toBe("default");
   });

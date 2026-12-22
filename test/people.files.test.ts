@@ -10,7 +10,7 @@ import { sweepFiles } from "../src/people/people.prune.ts";
 import { chatPage, storeIncoming } from "../src/people/people.store.ts";
 import { FILE_KEEP_FREE_BYTES, FILE_MAX_BYTES } from "../src/people/people.types.ts";
 import { FILE_SIZE, sendFile } from "./people.files.helpers.ts";
-import { a, b, codeOf, id, plenty, T, tempDir, THIRD, useTwoDevices } from "./people.helpers.ts";
+import { a, b, codeOf, id, msg, plenty, T, tempDir, THIRD, useTwoDevices } from "./people.helpers.ts";
 
 useTwoDevices();
 
@@ -37,7 +37,7 @@ describe("the folder", () => {
     expect(() => sweepFiles(a.db, a.dir)).toThrow("symlink");
     // a link in place of a received file: nothing is written or read through it
     const file = { id: newFileId(), name: "n", size: 4, sha256: "0".repeat(64), key: newFileKey(), chunks: 1 };
-    storeIncoming(b.db, id(a), { id: "message-1", at: T, opk: 0, content: { t: "msg", text: "", file } }, T, { dir: b.dir, free: plenty });
+    storeIncoming(b.db, id(a), { id: "message-1", opk: 0, content: msg("", { file }) }, T, { dir: b.dir, free: plenty });
     const r = movingFiles(b.db, id(a), false)[0]!;
     mkdirSync(filesDir(b.dir));
     writeFileSync(join(outside, "target"), "keep");
@@ -154,17 +154,21 @@ describe("sending", () => {
     const row = () => fileRow(a.db, f.row.id)!;
     for (const i of [0, 1, 2]) chunkSent(a.db, f.row.id, i);
     expect([nextChunk(row()), unconfirmed(row())]).toEqual([3, 3]);
-    noteHave(a.db, id(b), f.row.wire, [[1, 1], [3, 3]]); // 2 arrived, so 1 was lost
+    noteHave(a.db, id(b), f.row.wire, 5, [[1, 1], [3, 3]]); // 2 arrived, so 1 was lost
     expect([nextChunk(row()), unconfirmed(row())]).toEqual([1, 0]);
     chunkSent(a.db, f.row.id, 1);
-    noteHave(a.db, id(b), f.row.wire, [[0, 3]]); // an old report again
+    noteHave(a.db, id(b), f.row.wire, 4, [[0, 3]]); // an older report comes late
+    noteHave(a.db, id(b), f.row.wire, 5, []);
     expect(missingOf(row())).toEqual([[1, 1], [3, 3]]);
+    noteHave(a.db, id(b), f.row.wire, 6, [[1, 3]]); // they lost 2 again: it is sent again
+    expect(nextChunk(row())).toBe(2);
+    noteHave(a.db, id(b), f.row.wire, 7, [[1, 1], [3, 3]]);
     chunkSent(a.db, f.row.id, 1);
     chunkSent(a.db, f.row.id, 3);
     expect(nextChunk(row())).toBeNull();
     resendUnconfirmed(a.db, f.row.id);
     expect(nextChunk(row())).toBe(1);
-    expect(noteHave(a.db, id(b), f.row.wire, [])).toMatchObject({ state: "done", key: null });
+    expect(noteHave(a.db, id(b), f.row.wire, 8, [])).toMatchObject({ state: "done", key: null });
     expect(headOf(row())).toBeNull();
     expect(openFile(a.db, f.row.id, a.dir).bytes).toEqual(f.bytes); // stays readable here
   });
