@@ -297,7 +297,7 @@ describe("POST /api/speech/try/listen", () => {
     const refused = await send("POST", LISTEN, new Uint8Array([1]), audio);
     expect(refused.status).toBe(422);
     const body = (await refused.json()) as any;
-    expect(body).toEqual({ error: "OpenAI refused the key. Replace it in Providers.", code: "refused" });
+    expect(body).toEqual({ error: "OpenAI refused the key. Replace it in Settings › Voice, step 1.", code: "refused" });
     expect(JSON.stringify(body)).not.toContain(BAD_KEY);
     expect(health.view("openai", accessPrint("openai", BAD_KEY, `http://127.0.0.1:${fake.port}`)).status).toBe("ready"); // a try never marks health
     expect(rows.at(-1)).toMatchObject({ ok: false, cls: "auth", try: true });

@@ -111,7 +111,7 @@ describe("transcribe", () => {
     reply.openai = { status: 401 };
     const r = heard(await transcribe(AUDIO, "audio/ogg", {}, deps()));
     expect(r.via).toBe("openrouter");
-    expect(r.notice).toBe("OpenAI refused its key. Paste a new one in Settings › Speech providers. Listening uses OpenRouter meanwhile.");
+    expect(r.notice).toBe("OpenAI refused its key. Paste a new one in Settings › Voice, step 1. Listening uses OpenRouter meanwhile.");
     seen.length = 0;
     await transcribe(AUDIO, "audio/ogg", {}, deps());
     expect(seen.map((s) => s.who)).toEqual(["or"]);
@@ -180,7 +180,7 @@ describe("transcribe", () => {
 
   test("no key anywhere: a plain line pointing to Settings, and no request", async () => {
     const r = failed(await transcribe(AUDIO, "audio/ogg", {}, deps({ key: () => null })));
-    expect(r.why).toBe("To use voice, add an OpenAI or OpenRouter key in Settings › Speech providers.");
+    expect(r.why).toBe("To use voice, add an OpenAI or OpenRouter key in Settings › Voice, step 1.");
     expect(seen).toHaveLength(0);
   });
 

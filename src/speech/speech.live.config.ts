@@ -27,6 +27,6 @@ export const LIVE_SETTINGS: readonly Setting[] = [
   },
   {
     key: "speech.monthlyCapUsd", type: "number", range: LIVE_CAP_RANGE, default: LIVE_CAP_DEFAULT_USD, applies: "now", ownerOnly: OWNER, get: liveCapUsd,
-    summary: "Most that paid live voice sessions may cost in a calendar month, in USD (0 = none); at the limit they stop and talking goes on the usual way",
+    summary: "Most that paid live voice sessions may cost in a calendar month, in USD (0 = none); at the limit they stop and talking goes on the usual way. The text of a recording waits once live sessions and recordings together reach it",
   },
 ];

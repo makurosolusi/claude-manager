@@ -9,7 +9,7 @@ import { canDo, isProviderId, NO_KEY, providerBase, RETIRED_PROVIDER, SPEECH_PRO
 import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
-import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
+import { AUDIO_MAX_BYTES, audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
@@ -112,7 +112,8 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const v = speechView(c, print, rows, Date.now(), retired);
   // A key the save check found refused (kept in health, not the usage ledger) reads Refused, not Ready.
   const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
-  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && p.keySaved && p.status !== "refused");
+  const open = customOpen(c); // Custom with "No key needed" works without a saved key
+  const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused");
   return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -139,7 +140,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
   async function check(id: SpeechProviderId, key: string, c: Config, path = SPEECH_PROVIDERS[id].keyCheckPath, saving = true): Promise<{ works: boolean | null; why?: string }> {
     if (!path) return { works: null };
     const base = baseFor(d, id, c);
-    if (!base) return { works: null, why: `${SPEECH_PROVIDERS[id].name} has no usable address; fix it under Speech server.` };
+    if (!base) return { works: null, why: `${SPEECH_PROVIDERS[id].name} has no usable address. Fix it in ${SETTINGS_PLACE}.` };
     try {
       await speechCall(`${base}${path}`, { method: "GET" }, key, { fetch: d.fetch, timeoutMs: KEY_CHECK_MS });
       return { works: true };

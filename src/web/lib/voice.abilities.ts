@@ -2,11 +2,11 @@ import type { CheckResult } from "../../server/speech.api.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { fmtUsd } from "@/lib/format.ts";
-import { fmtMs, getSpeech, orderOf, SPEECH_API, speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { fmtMs, getSpeech, nameOf, orderOf, SPEECH_API, speechError, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { playClipHere } from "@/lib/voice.browser.ts";
 import { agoText, problemWords, testVoice, type VoiceTestResult, type VoiceView } from "@/lib/voice.client.ts";
 
-// Settings › Voice: the plain words of the status hero (heroLine, factsOf), "What voice can do" (abilitiesOf) and the
+// Settings › Voice: the plain words of the status line (heroLine, heroFix, factsOf), "What voice can do" (abilitiesOf) and the
 // "Test everything" run (runChecks). Pure where it can be; the network steps take their calls as arguments for tests.
 
 export type { CheckResult };
@@ -28,7 +28,7 @@ const HERO: Readonly<Record<Exclude<HeroState, "covering">, string>> = {
   ready: "Voice is ready. You can talk and your managers can talk back.",
   listen: "You can talk to your managers. Add a key that speaks so they can talk back.",
   speak: "Your managers can talk to you. Add an OpenAI or OpenRouter key so you can talk to them.",
-  none: "Voice needs a key first. One OpenRouter key listens and speaks: paste it below.",
+  none: "Voice needs a key first. One OpenRouter key does both listening and speaking.",
 };
 const BAD_WORDS: Readonly<Partial<Record<ProviderView["status"], string>>> = { limit: "at its limit", down: "not answering", refused: "refusing its key" };
 
@@ -40,11 +40,15 @@ function covering(view: SpeechView, role: SpeechRole): { first: ProviderView; ot
   return first && BAD_WORDS[first.status] && other ? { first, other } : null;
 }
 
-/** The hero sentence and its state. */
+/** A provider that refused its key while no other key works. */
+const refusedOnly = (view: SpeechView) => view.providers.find((p) => p.keySaved && p.status === "refused");
+
+/** The status sentence and its state. The server's `notice` is shown under it, not here. */
 export function heroLine(view: SpeechView | undefined): { state: HeroState; text: string; tone: ToneKey } {
   if (!view) return { state: "loading", text: HERO.loading, tone: "info" };
   const { listenReady: l, speakReady: s } = view;
-  if (view.notice) return { state: !l && !s ? "none" : l ? "listen" : "speak", text: view.notice, tone: "warning" };
+  const refused = !l && !s ? refusedOnly(view) : undefined;
+  if (refused) return { state: "none", text: `${refused.name} refused its key, so voice doesn't work. Paste a new one.`, tone: "danger" };
   if (!l && !s) return { state: "none", text: HERO.none, tone: "warning" };
   const c = covering(view, "listen") ?? covering(view, "speak");
   if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.name} is covering.`, tone: "warning" };
@@ -53,7 +57,18 @@ export function heroLine(view: SpeechView | undefined): { state: HeroState; text
   return { state: "ready", text: HERO.ready, tone: "success" };
 }
 
-const nameOf = (view: SpeechView, id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
+/** The one button of the status line: where what is missing gets fixed; null when everything works. */
+export function heroFix(view: SpeechView): { label: string; spot: string } | null {
+  const { state } = heroLine(view);
+  if (state === "none") {
+    const refused = refusedOnly(view);
+    return refused ? { label: `Fix the ${refused.name} key`, spot: `speech-${refused.id}` } : { label: "Add a key", spot: `speech-${START_PROVIDER}` };
+  }
+  if (state === "listen") return ADD_SPEAK;
+  if (state === "speak") return ADD_LISTEN;
+  const c = state === "covering" ? covering(view, "listen") ?? covering(view, "speak") : null;
+  return c && { label: `${c.first.status === "refused" ? "Fix" : "Check"} ${c.first.name}`, spot: `speech-${c.first.id}` };
+}
 
 /** The three facts under the hero sentence: who hears, who speaks, this month. */
 export function factsOf(view: SpeechView, now: number): { label: string; value: string }[] {
@@ -93,14 +108,12 @@ export interface AbilityContext {
 const READY = { tone: "success", text: "Ready" } as const;
 const NEEDS_LISTEN = { tone: "warning", text: "Needs a voice-to-text key" } as const;
 const NEEDS_SPEAK = { tone: "warning", text: "Needs a key that speaks" } as const;
-const ADD_LISTEN: AbilityFix = { label: "Add a key that listens", spot: LISTEN_KEY_SPOT };
-const ADD_SPEAK: AbilityFix = { label: "Add a key that speaks", spot: SPEAK_KEY_SPOT };
+const ADD_LISTEN = { label: "Add a key that listens", spot: LISTEN_KEY_SPOT };
+const ADD_SPEAK = { label: "Add a key that speaks", spot: SPEAK_KEY_SPOT };
 const SET_UP_TELEGRAM: AbilityFix = { label: "Set up Telegram", href: TELEGRAM_HREF };
 
-/** The provider whose key field the hero holds while no key works: OpenRouter, one key for listening and speaking. */
-export const HERO_KEY: SpeechProviderId = "openrouter";
-/** No key works yet: the hero holds that key field, the page's one call to action. */
-export const heroHoldsKey = (view: SpeechView): boolean => !view.listenReady && !view.speakReady;
+/** The provider to start with while no key works: OpenRouter, one key for listening and speaking. */
+export const START_PROVIDER: SpeechProviderId = "openrouter";
 
 /** What voice can do, each with its state. A row's own fix is only a jump to another page (Telegram); the key fixes the
  * rows share are given once by keyFixes, so the page never repeats an "Add a key" button. */
@@ -126,9 +139,9 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
 }
 
 /** The line and the shared key fixes under "What voice can do", each fix once. No key works yet: only a line pointing at
- * the hero's key field. Everything ready: null. */
+ * step 1. Everything ready: null. */
 export function keyFixes(view: SpeechView): { text: string; fixes: AbilityFix[] } | null {
-  if (heroHoldsKey(view)) return { text: "Paste the OpenRouter key above to start; each row says what it still needs.", fixes: [] };
+  if (!view.listenReady && !view.speakReady) return { text: "Add a key in step 1 to start; each row says what it still needs.", fixes: [] };
   if (!view.listenReady) return { text: "Hearing you needs a voice-to-text key, such as OpenAI or OpenRouter.", fixes: [ADD_LISTEN] };
   if (!view.speakReady) return { text: "Talking back needs a key that speaks, such as OpenRouter.", fixes: [ADD_SPEAK] };
   return null;
@@ -166,7 +179,7 @@ const playHere = async (): Promise<VoiceTestResult> => {
 };
 export const CHECK_DEPS: CheckDeps = { check: checkSpeech, speak: playHere, reload: () => getSpeech() };
 
-const NO_KEYS = "No keys yet: paste an OpenRouter key above.";
+const NO_KEYS = "No keys yet: add one in step 1.";
 /** Test everything: the key checks, then (speaking ready and the host running) a spoken test sentence, then the next step
  * (no key saved: add one; hearing works: try the mic).
  * `onLines` gets the list as it grows. Returns the lines and the view read after the test (null when not re-read). */
@@ -192,7 +205,7 @@ export async function runChecks(view: SpeechView, hostRunning: boolean, deps: Ch
       add({ tone: "bad", text: `Couldn't speak: ${speechError(e)}` });
     }
   }
-  if (!view.providers.some((p) => p.keySaved)) add({ tone: "info", text: NO_KEYS });
+  if (!view.providers.some((p) => p.keySaved) && !view.custom?.open) add({ tone: "info", text: NO_KEYS });
   else if (view.listenReady) add({ tone: "info", text: "Now try the mic" });
   return { lines, view: after };
 }

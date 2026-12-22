@@ -26,6 +26,17 @@ export const TRY_SAY = {
   network: "The try did not reach the dashboard. Try again.",
 } as const;
 
+/** What a model does, in the owner's words, in the order the page shows them. */
+export const USES: readonly UseFilter[] = ["listen", "speak", "live", "realtime", "other", "unknown"];
+export const USE_LABEL: Readonly<Record<UseFilter, string>> = {
+  listen: "Speech to text", speak: "Text to speech", live: "Live", realtime: "Realtime", other: "Other", unknown: "Unknown",
+};
+export const USE_HINT: Readonly<Record<UseFilter, string>> = {
+  listen: "listens to you", speak: "speaks to you", live: "writes while you talk", realtime: "talks back and forth", other: "other voice work", unknown: "the provider doesn't say",
+};
+/** "Speech to text (listens to you)" */
+export const titleOfUse =(use: UseFilter): string => `${USE_LABEL[use]} (${USE_HINT[use]})`;
+
 /** The default Try speaking sentence per language (shared with the server's preview). */
 export { SAMPLE_TEXT, sampleText } from "../../speech/speech.voices.known.ts";
 
@@ -67,6 +78,49 @@ export function useModels(role: SpeechRole, tick: number, refresh = false): { da
     return () => ctrl.abort();
   }, [role, tick, refresh]);
   return state;
+}
+
+export interface ProviderModelsState { data: ProviderModelsAnswer | undefined; error: Error | undefined; loading: boolean }
+/** `a` when it is about `provider` and `use`, else undefined: an answer that is still about the provider looked at before is never shown under the new one. */
+export const answerFor = (a: ProviderModelsAnswer | undefined, provider: SpeechProviderId, use: UseFilter): ProviderModelsAnswer | undefined =>
+  (a?.provider === provider && a.use === use ? a : undefined);
+/** One provider's models of one use, re-read when either or `tick` changes. */
+export function useProviderModels(provider: SpeechProviderId, use: UseFilter, tick: number): ProviderModelsState {
+  const [state, setState] = useState<ProviderModelsState>({ data: undefined, error: undefined, loading: true });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setState((s) => ({ data: s.data, error: undefined, loading: true }));
+    getProviderModels(provider, use, false, ctrl.signal).then(
+      (data) => setState({ data, error: undefined, loading: false }),
+      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)), loading: false })); },
+    );
+    return () => ctrl.abort();
+  }, [provider, use, tick]);
+  return { ...state, data: answerFor(state.data, provider, use) };
+}
+
+/** What Try looks at. `model` and `voice` null = the provider's own pick. */
+export interface TryPick { provider: SpeechProviderId; use: UseFilter; model: string | null; voice: string | null }
+/** A change of the provider or the use forgets the model and voice; a change of the model forgets the voice. */
+export function pickTry(p: TryPick, patch: Partial<TryPick>): TryPick {
+  const next = { ...p, ...patch };
+  const moved = next.provider !== p.provider || next.use !== p.use;
+  if (moved) return { ...next, model: patch.model ?? null, voice: patch.voice ?? null };
+  return next.model === p.model ? next : { ...next, voice: patch.voice ?? null };
+}
+/** The models Try offers (this provider's, best first) and the model and voice it would run. A name typed for a server that lists none counts as a model. */
+export function tryTarget(answer: ProviderModelsAnswer | undefined, p: TryPick): { models: SpeechModel[]; model: SpeechModel | null; voice: string | null } {
+  const a = answerFor(answer, p.provider, p.use);
+  const role = p.use === "listen" || p.use === "speak" ? p.use : null;
+  if (!a || !role) return { models: [], model: null, voice: null };
+  const models = rankModels(a.models.flatMap((m) => (m.provider === p.provider && m.role === role ? [{ ...m, role }] : [])), (m) => fitsLang(m, a.lang));
+  const typed: SpeechModel | null = !models.length && p.model ? { id: p.model, provider: p.provider, role, name: p.model, languages: null, voices: [], price: null, source: "live" } : null;
+  const model = models.find((m) => m.id === p.model) ?? models.find((m) => m.id === a.pick?.model) ?? models[0] ?? typed;
+  if (!model || role === "listen") return { models, model, voice: null };
+  if (!model.voices.length) return { models, model, voice: p.voice };
+  const has = (id: string | null | undefined) => model.voices.find((v) => v.id === id);
+  const voice = has(p.voice) ?? (a.pick?.model === model.id ? has(a.pick.voice) : undefined) ?? model.voices.find((v) => v.lang === a.lang) ?? model.voices[0]!;
+  return { models, model, voice: voice.id };
 }
 
 /** PUT /api/speech/choice: `primary` null = Automatic, undefined = unchanged; `model`/`voice` belong to `id` (default `primary`); "auto" = the list decides. */
@@ -168,6 +222,32 @@ export function rankModels(models: readonly SpeechModel[], fit: (m: SpeechModel)
   return [...models].sort((a, b) => Number(fit(b)) - Number(fit(a)) || priceClass(a) - priceClass(b)
     || (hourUsd(a.price) ?? 0) - (hourUsd(b.price) ?? 0) || a.name.localeCompare(b.name));
 }
+
+/** True when a model serves `lang`: any language, the language listed, or (speaking) a voice in it. */
+export const fitsLang = (m: SpeechModel, lang: string): boolean =>
+  !lang || m.languages === null || m.languages.includes(lang) || m.voices.some((v) => v.lang === lang);
+
+/** What one try costs, before it runs: `amount` is seconds of audio (listening) or characters (speaking). Null when the price can't say. */
+export function tryUsd(m: Pick<SpeechModel, "price">, amount: number): number | null {
+  const p = m.price;
+  if (!p || checkPrice(p) || p.unit === "mtoken-audio") return p?.usd === 0 ? 0 : null;
+  return p.unit === "audio-hour" ? (p.usd * Math.max(amount, p.minSeconds ?? 0)) / 3600 : (p.usd * amount) / 1_000_000;
+}
+/** The smallest cost a try names; anything under it reads "less than". */
+const SMALLEST_USD = 0.0001;
+/** "≈ $0.0004 for this try · $0.27 per hour of audio"; only the price list's words when the try can't be worked out. */
+export function tryPriceWords(m: Pick<SpeechModel, "price">, amount: number): string {
+  const usd = tryUsd(m, amount);
+  const list = priceWords(m.price);
+  return usd ? `${usd < SMALLEST_USD ? `less than $${SMALLEST_USD}` : `≈ $${Number(usd.toFixed(4))}`} for this try · ${list}` : list;
+}
+
+/** The day OpenAI shuts down its read-aloud models (its announcement, checked 2026-12-22). The page's one copy of this fact. */
+export const OPENAI_SPEAK_END = "2027-01-06";
+const RETIRING = /^(?:tts-1|tts-1-hd|gpt-4o-mini-tts)(?:-\d{4}(?:-\d{2}-\d{2})?)?$/;
+/** True for an OpenAI speaking model that stops on OPENAI_SPEAK_END. */
+export const isRetiring = (m: Pick<SpeechModel, "provider" | "id">): boolean => m.provider === "openai" && RETIRING.test(m.id);
+export const RETIRING_NOTE = `OpenAI shuts down its read-aloud voices on ${new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(new Date(OPENAI_SPEAK_END))}. For a voice that stays, pick another provider.`;
 
 /** The one model to start with when nothing is recommended yet (no key): the cheapest known price that fits the language. */
 export function suggestModel(models: readonly SpeechModel[], fit: (m: SpeechModel) => boolean): SpeechModel | null {

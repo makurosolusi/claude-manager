@@ -46,8 +46,10 @@ export interface UsageRow {
   ms?: number;
   /** The model used (older rows have none). */
   model?: string;
-  /** A Settings "Try it" call: counted in the month's spend, never in health or ranking. */
+  /** A Settings "Try it" call, or a recording (`rec`): counted in the month's spend, never in health or ranking. */
   try?: true;
+  /** A segment of a recording (src/notes/notes.rec.text.ts); counts toward speech.monthlyCapUsd for recordings. */
+  rec?: true;
 }
 
 /** How a model is priced: per hour of audio, per 1M characters, or per 1M audio tokens. */
