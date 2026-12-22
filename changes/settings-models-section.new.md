@@ -1,0 +1,1 @@
+Tier models and the Hierarchy now have their own page in [Open Settings › Models](#/settings/models): see where the model list came from, check for new models, pick "Always the newest" for a tier, and spot new models by their "New" chip at the top of the list.

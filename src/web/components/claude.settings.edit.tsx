@@ -24,7 +24,7 @@ const TIER_MODEL_KEY = /^env\.ANTHROPIC_DEFAULT_(OPUS|SONNET|HAIKU)_MODEL$/;
 export function lockReason(by: keyof typeof LOCK_TEXT, key: string): { text: string; href?: string; link?: string } {
   if (by === "managed") return { text: LOCK_TEXT.managed };
   if (key === "statusLine" || key.startsWith("statusLine.")) return { text: STATUS_LINE_LOCK, href: "#/settings/claude-code?focus=statusline", link: "Status line setting" };
-  if (TIER_MODEL_KEY.test(key)) return { text: "Set by claude-manager: the model behind each tier", href: "#/settings/budget?focus=models", link: "Models setting" };
+  if (TIER_MODEL_KEY.test(key)) return { text: "Set by claude-manager: the model behind each tier", href: "#/settings/models?focus=models", link: "Models setting" };
   if (key === "agent") return { text: "Set by claude-manager: the main agent", href: "#/agents", link: "Agents page" };
   return { text: LOCK_TEXT["claude-manager"] };
 }
