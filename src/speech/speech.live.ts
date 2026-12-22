@@ -132,7 +132,7 @@ export function openLiveSession(o: { provider: LiveProviderId; url: string; key:
         ready = true;
         clearTimeout(opening);
         heardAudio();
-        return o.sink({ type: "ready", model: o.model });
+        return o.sink({ type: "ready", model: o.model, by: o.provider });
       case "input_audio_buffer.committed": {
         const turn = turns.find((t) => t.item === null);
         if (turn) turn.item = item;

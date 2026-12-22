@@ -15,8 +15,6 @@ import { useModels, useProviderModels, type ChoiceBody, type ModelsAnswer, type 
 
 /** Settings › General › Managers write to me in. */
 const OWNER_LANGUAGE_HREF = "#/settings/general?focus=ownerLanguage";
-/** The languages the voice recognises in a manager's text by itself (voice.plain.ts). */
-const OWN_SENTENCES: readonly string[] = ["id", "en"];
 
 /** The languages the speaking model in use lists, itself or by its voices; empty = not known. */
 function spokenBy(a: ModelsAnswer | undefined): { model: SpeechModel | undefined; codes: string[] } {
@@ -33,8 +31,7 @@ export function languageNotes(lang: string | null, owner: string | null, a: Mode
   if (!spoken) return { quiet: null, warn: null };
   const [name, theirs] = [languageName(spoken), owner && languageName(owner)];
   const code = languageOf(spoken)?.code;
-  const quiet = lang && theirs && theirs !== name ? `Your managers write in ${theirs}; this voice will read it as ${name}.`
-    : !lang && code && !OWN_SENTENCES.includes(code) ? `The voice doesn't take ${name} from your managers by itself. Choose it here to have their words read as ${name}.` : null;
+  const quiet = lang && theirs && theirs !== name ? `Your managers write in ${theirs}; this voice will read it as ${name}.` : null;
   const { model, codes } = spokenBy(a);
   const voice = model?.voices.find((v) => v.id === a?.using?.voice);
   const warn = !code || !model ? null : voice?.lang && voice.lang !== code ? `The voice in use, ${voice.name ?? voice.label}, speaks ${languageName(voice.lang)}, not ${name}. Choose another one under Text to speech.`

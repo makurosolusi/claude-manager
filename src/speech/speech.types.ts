@@ -240,7 +240,7 @@ export type LiveEndCode = "idle" | "max" | "off" | "no-key" | "no-model" | "cap"
 export type LiveClientFrame = { type: "hello"; token: string } | { type: "commit" };
 /** What the page gets. `final`: the text of one committed turn and how many audio bytes it covers. */
 export type LiveServerFrame =
-  | { type: "ready"; model: string }
+  | { type: "ready"; model: string; /** Who writes the words; absent from an older host = OpenAI. */ by?: "openai" | "server" }
   | { type: "delta"; text: string }
   | { type: "final"; text: string; bytes: number }
   | { type: "end"; code: LiveEndCode; why: string };

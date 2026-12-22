@@ -65,10 +65,10 @@ function page(hello: string | null = TOKEN, origin = `http://127.0.0.1:${port}`)
   ws.onclose = () => { closed = true; };
   return { ws, frames, closed: () => closed, end: () => frames.find((f) => f.type === "end"), text: () => frames.map((f) => (f.type === "delta" ? f.text : "")).join("") };
 }
-async function readyPage(): Promise<Page> {
+async function readyPage(by: "openai" | "server" = "openai"): Promise<Page> {
   const p = page();
   await until(() => p.frames.length > 0, "an answer to hello");
-  expect(p.frames[0]).toEqual({ type: "ready", model: "gpt-live-transcribe" });
+  expect(p.frames[0]).toEqual({ type: "ready", model: "gpt-live-transcribe", by });
   return p;
 }
 const commit = (p: Page) => p.ws.send(JSON.stringify({ type: "commit" }));
@@ -277,7 +277,7 @@ describe("the owner's own server (Custom)", () => {
     own();
     const p = page();
     await until(() => p.frames.length > 0, "an answer to hello");
-    expect(p.frames[0]).toEqual({ type: "ready", model: "openai/gpt-live-transcribe" });
+    expect(p.frames[0]).toEqual({ type: "ready", model: "openai/gpt-live-transcribe", by: "server" });
     p.ws.send(S1);
     commit(p);
     await until(() => p.frames.some((f) => f.type === "final"), "the final text");
@@ -322,7 +322,7 @@ describe("the owner's own server (Custom)", () => {
     fake.models = ["gpt-live-transcribe"];
     resetModelCache();
     own();
-    (await readyPage()).ws.close(); // the list is kept for a day
+    (await readyPage("server")).ws.close(); // the list is kept for a day
     fake.stop();
     expect((await ended(page())).why).toBe("your server could not be reached");
     expect(fake.calls).toHaveLength(1);

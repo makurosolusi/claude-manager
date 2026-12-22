@@ -7,7 +7,7 @@ import { SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { listModels, type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
 import { speakConfig } from "../speech/speech.openai.ts";
-import { choiceOf, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
+import { choiceOf, customVoice, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
 import { previewGet, previewKey, previewPut } from "../speech/speech.preview.ts";
 import { usesOf } from "../speech/speech.probe.ts";
 import { pickWhy } from "../speech/speech.why.ts";
@@ -86,6 +86,9 @@ const isUse = (v: unknown): v is UseFilter => (USES as readonly unknown[]).inclu
 
 /** The language a role is judged in: what the owner speaks for listening, the spoken language for speaking. */
 const langOf = (c: Config, role: SpeechRole) => (role === "listen" ? listenLang(managersSettings(c).settings.ownerLanguage) || speakLang(c) : speakLang(c));
+/** The voice a try is spoken with: on Custom one the model has, as in every other call. */
+const voiceAt = (c: Config, id: SpeechProviderId, model: string, voice: string, m: SpeechModel | undefined): string =>
+  (id === "server" ? customVoice(model, voice, langOf(c, "speak"), m ? [m] : null) : voice);
 /** A list good enough to pick from; null (unreadable or empty) sends `pickFor` to the catalog. */
 const usable = (g: ProviderModels) => (g.list.state === "failed" || g.list.state === "no-address" || !g.models.length ? null : g.models);
 
@@ -210,7 +213,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     if (t instanceof Response) return t;
     const { m } = await listed(t.c, t.id, "speak", t.model);
     if (m?.maxChars !== undefined && text.length > m.maxChars) return fail(STATUS.badRequest, `${m.name} speaks at most ${m.maxChars} characters at a time.`);
-    const r = await speakTry(t, m, body.voice, text);
+    const r = await speakTry(t, m, voiceAt(t.c, t.id, t.model, body.voice, m), text);
     if ("res" in r) return r.res;
     return new Response(r.audio, { headers: { "Content-Type": audioType(r.audio), "Cache-Control": "no-store", "x-speech-ms": String(r.ms), ...(r.usd === null ? {} : { "x-speech-usd": String(r.usd) }) } });
   }
@@ -243,8 +246,9 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const started = d.now();
     const c = await d.config();
     const { m } = await listed(c, body.id, "speak", body.model);
-    const text = sampleText(m?.voices.find((v) => v.id === body.voice)?.lang ?? langOf(c, "speak"));
-    const key = previewKey(body.id, body.model, body.voice, text);
+    const voice = voiceAt(c, body.id, body.model, body.voice, m);
+    const text = sampleText(m?.voices.find((v) => v.id === voice)?.lang ?? langOf(c, "speak"));
+    const key = previewKey(body.id, body.model, voice, text);
     const hit = await previewGet(key);
     const sample = (audio: Uint8Array<ArrayBuffer>, cached: boolean, usd: number | null, ms: number) =>
       new Response(audio, { headers: { "Content-Type": audioType(audio), "Cache-Control": "no-store", "x-speech-cached": cached ? "1" : "0", "x-speech-ms": String(ms), ...(usd === null ? {} : { "x-speech-usd": String(usd) }) } });
@@ -254,7 +258,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const release = take("speak");
     if (!release) return fail(STATUS.tooMany, BUSY);
     try {
-      const r = await speakTry(t, m, body.voice, text);
+      const r = await speakTry(t, m, voice, text);
       if ("res" in r) return r.res;
       await previewPut(key, r.audio, audioType(r.audio) === "audio/wav" ? "wav" : "mp3").catch((err) => console.warn(`speech preview: not cached: ${err instanceof Error ? err.message : String(err)}`));
       return sample(r.audio, false, r.usd, r.ms);

@@ -96,6 +96,8 @@ export interface LivePreview {
   hear(vad: VadNow): void;
   /** After `stop`: the message's final text when OpenAI's live words gave all of it, else null (the recording is written down as usual). */
   final(): Promise<string | null>;
+  /** Who wrote what `final` gives. */
+  readonly by: LiveWords["by"];
   /** "live" (OpenAI's), "browser", "server", or "none" (none works; `onReason` said why). */
   readonly mode: "live" | "browser" | "server" | "none";
 }
@@ -189,6 +191,7 @@ export function startLivePreview({ live = null, browser, server, onText, onReaso
   return {
     hear(vad) { if (mode === "live") live?.hear(vad); },
     final: () => live?.final() ?? Promise.resolve(null),
+    get by() { return live?.by ?? "openai"; },
     add(chunk) { srv?.add(chunk); },
     speech() {
       if (done || spoke) return;

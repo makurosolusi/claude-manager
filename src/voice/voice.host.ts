@@ -14,10 +14,16 @@ import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { createTimings } from "./voice.timing.ts";
+import { readJsonCapped } from "../speech/speech.http.ts";
+import { fromCustom } from "../speech/speech.models.ts";
+import { knownVoices, openAiPreferred } from "../speech/speech.openai.ts";
+import { customVoice, customVoices } from "../speech/speech.pick.ts";
 import { speakChain, type SpeakDeps } from "../speech/speech.speak.ts";
-import { audioType, listModels, listVoices, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
+import type { SpeechModel } from "../speech/speech.types.ts";
+import { audioType, call, listModels, listVoiceInfo, pickModel, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
-import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
+import { plainLang } from "./voice.plain.ts";
+import type { BrowserClip, VoiceInfo, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
 // audio and plays it on this Mac or in a dashboard tab. It only asks Telegram (injected) whether the owner is there.
@@ -25,6 +31,10 @@ import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceT
 export const VOICE_TIMING = { batchMs: 30_000, urgentMs: 5000, dedupeMs: 6 * 3_600_000, doneHoldMs: 10 * 60_000, staleMs: 15 * 60_000, retryMs: 2000, authPauseMs: 30 * 60_000, failPauseMs: 15 * 60_000, testGapMs: 10_000, previewGapMs: 3000, playKillMs: 60_000, voicesTtlMs: 10 * 60_000 };
 const BATCH_MAX = 5;
 const QUEUE_MAX = 20;
+/** A server that doesn't answer its lists within this is spoken to with what is saved. */
+const OFFER_TIMEOUT_MS = 5_000;
+/** What the speech server lists: `speaks` = its speaking models with their voices. */
+interface Offer { voices: string[]; models: string[]; speaks: SpeechModel[] }
 const FAILS_BEFORE_PAUSE = 3;
 const HOUR_MS = 3_600_000;
 const RETRIED: ReadonlySet<string> = new Set(["server", "network", "timeout"]);
@@ -124,7 +134,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   /** The kind of the last speech-server failure (auth, network, timeout, ...), so Settings can word it plainly. */
   let lastKind: string | null = null;
   /** What the server offers, per address and key: a new key or address is asked again at once. */
-  let server: { of: string; at: number; voices: string[]; models: string[] } | null = null;
+  let server: (Offer & { of: string; at: number }) | null = null;
   let disposed = false;
   let hush = 0; // one per owner stop (voice.stop): the sentences of a reply this computer was playing are dropped
   const speaker = speakChain({ order: () => ["server"], key: async () => null, ...d.speech, now, log: d.log });
@@ -141,18 +151,35 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     else d.withdraw();
   };
   /** The server's voices and models, cached for `voicesTtlMs`; a failed list reads as the built-in voices and no models. */
-  async function offer(s: VoiceSettings, token: string): Promise<{ voices: string[]; models: string[] }> {
+  async function offer(s: VoiceSettings, token: string): Promise<Offer> {
     const of = hash(`${s.baseUrl}\n${token}`);
     if (server?.of === of && now() - server.at <= T.voicesTtlMs) return server;
     const base = { baseUrl: s.baseUrl, token };
-    const o = { fetch: d.fetch, signal: abort.signal };
-    const [v, models] = await Promise.all([listVoices({ ...base, model: "", voice: "", lang: "" }, o).catch(() => [...FALLBACK_VOICES]), listModels(base, o)]);
-    server = { of, at: now(), voices: v, models };
+    const o = { fetch: d.fetch, signal: abort.signal, timeoutMs: OFFER_TIMEOUT_MS };
+    const [info, models, speech] = await Promise.all([
+      listVoiceInfo({ ...base, model: "", voice: "", lang: "" }, o).catch(() => null),
+      listModels(base, o),
+      call(`${s.baseUrl}/audio/speech/models`, { method: "GET" }, token, o).then((r) => (r.ok ? readJsonCapped(r) : null)).catch(() => null), // optional: most servers have none
+    ]);
+    server = { of, at: now(), voices: info?.map((v) => v.id) ?? [...FALLBACK_VOICES], models, speaks: fromCustom("speak", models.map((id) => ({ id })), speech, info) };
     return server;
   }
-  const modelOf = (s: VoiceSettings, models: readonly string[]) => (s.model === AUTO_MODEL ? pickModel(models, DEFAULT_MODEL) : s.model);
-  const ttsCfg = async (s: VoiceSettings, token: string, lang: string, voice = s.voice): Promise<TtsConfig> =>
-    ({ baseUrl: s.baseUrl, model: s.model === AUTO_MODEL ? modelOf(s, token ? (await offer(s, token)).models : []) : s.model, voice, lang, token });
+  /** The speaking model; `auto` = OpenAI's preferred one when the server lists only OpenAI's (as the page shows), else the first that looks like one. */
+  function modelOf(s: VoiceSettings, o: Pick<Offer, "models" | "speaks"> | null): string {
+    if (s.model !== AUTO_MODEL) return s.model;
+    const best = openAiPreferred(o?.speaks ?? [], "speak");
+    return best.length === 1 && knownVoices(best[0]!.id) ? best[0]!.id : pickModel(o?.models ?? [], DEFAULT_MODEL);
+  }
+  /** One speaking call's settings: the saved voice, or one the model has when it is known not to have that one. */
+  async function ttsCfg(s: VoiceSettings, token: string, lang: string, voice = s.voice): Promise<TtsConfig> {
+    const o = token ? await offer(s, token) : null;
+    const model = modelOf(s, o);
+    return { baseUrl: s.baseUrl, model, voice: customVoice(model, voice, lang, o?.speaks ?? null), lang, token };
+  }
+  const voicesOf = async (s: VoiceSettings, token: string): Promise<VoiceInfo[]> => {
+    const o = await offer(s, token);
+    return customVoices(modelOf(s, o), o.speaks).map(({ id, gender }) => ({ id, gender }));
+  };
   /** Indonesian or English when voice.lang names one of them, else null. */
   function named(s: VoiceSettings): VoiceLang | null {
     const tag = s.lang?.replaceAll("_", "-") ?? "";
@@ -160,8 +187,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   }
   /** The language of our own sentences, which exist in two: voice.lang when it is one of them, else the owner's (English when that is another one). */
   const langOf = (s: VoiceSettings): VoiceLang => named(s) ?? d.lang();
-  /** The code sent with text a manager wrote while voice.lang is set: "ja" for "ja" or "ja-JP". */
-  const textLang = (s: VoiceSettings): string => named(s) ?? (/^([a-z]{2,3})(?:[-_]|$)/i.exec(s.lang ?? "")?.[1]?.toLowerCase() || d.lang());
+  /** The code sent with `text` a manager wrote: voice.lang ("ja" for "ja-JP"), else the managers' own language, else (Indonesian, English or none set) what the text is in. */
+  const textLang = (s: VoiceSettings, text: string): string =>
+    (s.lang ? named(s) ?? (/^([a-z]{2,3})(?:[-_]|$)/i.exec(s.lang)?.[1]?.toLowerCase() || d.lang()) : s.ownerLang ?? plainLang(text));
 
   const ttsOptions = (): TtsOptions => ({ fetch: d.fetch, signal: abort.signal });
   /** The server token; "" when it has none but a fallback provider has a key; null when nothing can speak. */
@@ -302,9 +330,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const status = async (): Promise<VoiceStatus> => {
     const s = d.settings();
     const token = await d.token();
-    const offered = token && !s.addressProblem ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [] };
+    const offered = token && !s.addressProblem ? await offer(s, token) : { voices: [...FALLBACK_VOICES], models: [], speaks: [] };
     const presence = await probe();
-    return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered.models), timing: timings.list() };
+    return { running: true, enabled: s.enabled, token: token !== null, route: await routeNow(s), presence, lastSpokenAt, lastError: s.addressProblem ? ADDRESS_PROBLEM_TEXT : lastError, lastErrorKind: s.addressProblem ? null : lastKind, spokenThisHour: perHour(), browser: tabReady(), voices: offered.voices, models: offered.models, model: modelOf(s, offered), timing: timings.list() };
   };
 
   const serial = <R,>(fn: () => Promise<R>): Promise<R> => {
@@ -313,7 +341,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return p;
   };
   const explicit = createExplicit({
-    settings: d.settings, token: speakToken, langOf, textLang, ttsCfg, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
+    settings: d.settings, token: speakToken, langOf, textLang, ttsCfg, voicesOf, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
     secrets: d.secrets ?? readableVaultValues,

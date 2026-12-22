@@ -184,6 +184,18 @@ describe("when it fails the usual way goes on", () => {
     return { p, shown, notes, browser: () => say };
   }
 
+  test("the words are credited to who wrote them: the owner's own server when the host says so, else OpenAI", async () => {
+    const r = await recording({ start: false });
+    const c = chain(r.words);
+    await flush();
+    r.run(1_000, false); r.run(500, true);
+    await r.wire().ready();
+    expect(c.p.by).toBe("openai"); // an older host doesn't say
+    r.wire().say({ type: "ready", model: "m", by: "server" });
+    expect(c.p.by).toBe("server");
+    c.p.stop();
+  });
+
   test("a failure while speaking: one note, the words so far stay and the browser adds to them", async () => {
     const r = await recording({ start: false });
     const c = chain(r.words);

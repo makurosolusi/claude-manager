@@ -82,7 +82,7 @@ describe("Settings › Voice › step 3 › Language", () => {
     expect(show("en", "Indonesian")).toContain("Your managers write in Indonesian; this voice will read it as English.");
     expect(languageNotes("id", "Bahasa Indonesia", undefined)).toEqual({ quiet: null, warn: null });
     expect(languageNotes("ja", null, undefined)).toEqual({ quiet: null, warn: null });
-    expect(languageNotes(null, "ja", undefined).quiet).toBe("The voice doesn't take Japanese from your managers by itself. Choose it here to have their words read as Japanese.");
+    expect(languageNotes(null, "ja", undefined).quiet).toBeNull(); // followed by itself (voice.custom.test.ts)
     expect(closed(show("ja", "id"))).toContain("speaks Indonesian, not Japanese. Choose another one under Text to speech."); // the voice in use is tagged Indonesian
     const listed = { ...speakAnswer("openai"), models: [{ ...OPENAI_TTS, languages: ["id", "en"] }] };
     expect(languageNotes("ja", "id", listed).warn).toBe(`${OPENAI_TTS.name} doesn't list Japanese, so it may read it badly. Choose another voice under Text to speech.`);

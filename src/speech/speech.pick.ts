@@ -1,7 +1,8 @@
 import type { Config } from "../config/config.store.ts";
 import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { choiceOf, SPEECH_DEFAULTS } from "./speech.config.ts";
-import { openAiPreferred } from "./speech.openai.ts";
+import { voiceOf } from "./speech.models.ts";
+import { knownVoices, openAiPreferred } from "./speech.openai.ts";
 import type { ModelPrice, SpeechModel, SpeechPickRef, SpeechProviderId, SpeechRole, SpeechVoice } from "./speech.types.ts";
 
 // Which model and voice run: one pure `recommend` for the "Recommended" badge, the automatic choice at run time and the
@@ -61,6 +62,23 @@ export function voiceFor(m: SpeechModel, lang: string, prefer?: string): SpeechV
   return trusted ? (m.voices.find((v) => v.lang === null) ?? null) : null;
 }
 
+/** The voices a Custom `model` is known to have: what its server lists, else OpenAI's for a model of its own; empty = not known. */
+export function customVoices(model: string, list: readonly SpeechModel[] | null): SpeechVoice[] {
+  const m = list?.find((x) => x.provider === "server" && x.role === "speak" && x.id === model);
+  return m?.source === "live" && m.voices.length ? m.voices : (knownVoices(model)?.voices ?? []);
+}
+/**
+ * The voice a Custom call really uses: `saved` when the model has it or its voices are not known, else one it has, for `lang` first,
+ * of the same gender when that is known. The host and the page both ask here, so the page names what is heard.
+ */
+export function customVoice(model: string, saved: string, lang: string, list: readonly SpeechModel[] | null): string {
+  const voices = customVoices(model, list);
+  if (!voices.length || voices.some((v) => v.id === saved)) return saved;
+  const fit = [voices.filter((v) => v.lang === lang), voices.filter((v) => v.lang === null), voices].find((x) => x.length)!;
+  const { gender } = voiceOf(saved, null, null, model);
+  return (fit.find((v) => gender !== null && v.gender === gender) ?? fit[0]!).id;
+}
+
 /** True when `m` can do `role` in `lang`: a listening model with unknown languages fits any. */
 export const fits = (m: SpeechModel, role: SpeechRole, lang: string): boolean =>
   m.role === role && (role === "listen" ? m.languages === null || m.languages.includes(lang) : voiceFor(m, lang) !== null);
@@ -114,6 +132,7 @@ export function pickFor(c: Config, id: SpeechProviderId, role: SpeechRole, lang:
   if (model) {
     const m = mine?.find((x) => x.id === model);
     if (role === "listen") return asPick(id, model, m, undefined);
+    if (id === "server") return voice ? asPick(id, model, m, customVoice(model, voice, lang, mine)) : null;
     const v = m ? (voiceFor(m, lang, voice)?.id ?? (m.voices.length ? undefined : voice)) : voice;
     return v ? asPick(id, model, m, v) : null;
   }
@@ -124,5 +143,6 @@ export function pickFor(c: Config, id: SpeechProviderId, role: SpeechRole, lang:
   const best = recommend(mine, role, lang, [id]);
   if (!best) return null;
   const m = mine.find((x) => x.id === best.model)!;
+  if (id === "server" && voice) return asPick(id, best.model, m, customVoice(best.model, voice, lang, mine));
   return asPick(id, best.model, m, role === "speak" ? (voiceFor(m, lang, voice)?.id ?? best.voice) : undefined);
 }

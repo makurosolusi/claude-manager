@@ -1,3 +1,4 @@
+import type { LiveProviderId } from "../../speech/speech.line.ts";
 import type { LiveServerFrame } from "../../speech/speech.types.ts";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { Vad } from "@/lib/conversation.vad.ts";
@@ -42,6 +43,8 @@ export interface LiveWords {
   stop(): string;
   /** After `stop`: the whole final text, or null when the recording must be written down the usual way. */
   final(): Promise<string | null>;
+  /** Who writes the words, as the host says once it is ready. */
+  readonly by: LiveProviderId;
 }
 /** The part of WebSocket used here (faked in tests). */
 export interface LiveWire {
@@ -78,6 +81,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
   let open = false; // the gate
   let ws: LiveWire | null = null;
   let ready = false;
+  let by: LiveProviderId = "openai";
   let waiting: Uint8Array<ArrayBuffer>[] = [];
   let waitingBytes = 0;
   let sent = 0, covered = 0; // bytes of speech: given to the connection, and written down in a final text
@@ -123,6 +127,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
       if (opening) clearTimeout(opening);
       opening = null;
       ready = true;
+      by = f.by ?? by;
       said = "";
       for (const pcm of waiting) ws?.send(pcm);
       waiting = [];
@@ -217,6 +222,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
       return words();
     },
     final: () => result,
+    get by() { return by; },
   };
 }
 

@@ -2,7 +2,6 @@ import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { VoiceSettings } from "./voice.config.ts";
 import type { ExplicitCore } from "./voice.explicit.ts";
 import { BRIDGE, type ReplyFloor } from "./voice.floor.ts";
-import { plainLang } from "./voice.plain.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import type { TurnTiming } from "./voice.timing.ts";
 import { TtsError, type TtsConfig } from "./voice.tts.ts";
@@ -110,7 +109,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     d.hit();
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const redact = createRedactor(() => secrets);
-    const lang = r.s.lang ? c.textLang(r.s) : plainLang(redact(first));
+    const lang = c.textLang(r.s, redact(first));
     const cutOther = d.floor.take(turn, () => void ((dead = true), (cut = true)));
     const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
     const lead = cutOther && o.bridge ? `${BRIDGE[ours]} ` : "";
