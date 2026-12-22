@@ -14,7 +14,7 @@ New union in `src/speech/speech.types.ts`: `VoiceUse = "listen" | "speak" | "liv
 Remove `groq` from `SPEECH_PROVIDER_IDS` (was `"server" | "groq" | "openrouter"`, `src/speech/speech.types.ts:4`).
 
 **A1. Migration from Groq (never lose working voice).**
-- Stored key: on load, if vault has `speech-key-groq` and no `speech-key-openai`, copy its value to `speech-key-openai` and keep the old entry (removable later) — Groq keys don't work at OpenAI, so this is a safety net only; do not delete the stored secret.
+- Stored key: the Groq key is never copied or reused for OpenAI, because that would send a credential to another company. The vault entry stays untouched and the page offers to remove it.
 - Chosen Groq model (`speech.models.listen.groq`, `speech.models.speak.groq`, `speech.voices.groq`): rewrite to `"auto"` (empty), and drop `groq` from `speech.listen`/`speech.speak`/`speech.primary.*` if present; insert `openai` where `groq` was. Config rewrite runs idempotently in `config.apply`/startup, logs one line.
 - Free-tier hint: remove `free: true` Groq card and `HERO_KEY = "groq"` (`src/web/lib/voice.abilities.ts:100`, `voice.status.tsx:112-119`); hero now points at `speech-openai` (reword: no free tier — "Add an OpenAI key").
 - `GROQ_KNOWN`/`fromGroq`/fixtures (`src/speech/speech.catalog.ts`, `speech.models.ts:41-50,169-182`, `test/fixtures/speech/groq.models.json`): delete; replace with `OPENAI_KNOWN` where OpenAI's `/models` gives no price/modality (prices from the table above, `OPENAI_PRICES_AS_OF = "Dec 2026"`).
@@ -101,3 +101,10 @@ Browser(WebRTC)          Host (key only here)          OpenAI GPT-Live        Ma
 3. Keep Groq available as a hidden/legacy option during a transition window, or fully remove the UI now? (Recommended: fully remove UI now; migration keeps data.)
 
 Sources: [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [GPT-Live model](https://developers.openai.com/api/docs/models/gpt-live-1.1), [GPT-Live guide](https://developers.openai.com/api/docs/guides/live), [Live conversations](https://developers.openai.com/api/docs/guides/live-conversations), [Live delegation](https://developers.openai.com/api/docs/guides/live-delegation), [Realtime agents](https://developers.openai.com/api/docs/guides/realtime), [OpenRouter audio](https://openrouter.ai/docs/guides/overview/multimodal/stt), [OpenRouter audio announcement](https://openrouter.ai/blog/announcements/announcing-audio-apis/), [openai-realtime-agents](https://github.com/openai/openai-realtime-agents).
+
+### Decisions (2026-12-22)
+- Owner: realtime is a switch that starts off, with a monthly cost cap. Today's way of talking stays the default.
+- Owner: realtime is only ears and mouth; the manager stays the brain and does the work.
+- Owner: Groq is removed, OpenAI takes its place.
+- Manager: the cap starts at $10 a month (about 200 minutes at $0.05), can be changed next to the switch, and shows what is used. At the cap realtime stops and talking goes on the usual way.
+- Manager: order is the new page, then live transcription, then realtime.

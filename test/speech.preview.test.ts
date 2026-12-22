@@ -11,11 +11,11 @@ const bytes = (n: number) => new Uint8Array(n).fill(7);
 
 describe("previewKey", () => {
   test("is a sha256 hex of the four parts and carries no part of them", () => {
-    const k = previewKey("groq", "model-x", "troy", "Hello there.");
+    const k = previewKey("openai", "model-x", "troy", "Hello there.");
     expect(k).toMatch(/^[0-9a-f]{64}$/);
     expect(k).not.toContain("troy");
-    expect(previewKey("groq", "model-x", "troy", "Hello there!")).not.toBe(k);
-    expect(previewKey("groq", "model-x", "troy", "Hello there.")).toBe(k);
+    expect(previewKey("openai", "model-x", "troy", "Hello there!")).not.toBe(k);
+    expect(previewKey("openai", "model-x", "troy", "Hello there.")).toBe(k);
   });
 });
 

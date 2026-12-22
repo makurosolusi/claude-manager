@@ -4,10 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { heardLine, SILENCE, tooLong, TryListen, TrySpeak, tryError } from "../src/web/components/speech.try.tsx";
 import type { SpeechModel } from "../src/web/lib/speech.models.client.ts";
 
-const name = (id: string) => ({ groq: "Groq", openrouter: "OpenRouter", server: "Custom" })[id] ?? id;
-const TURBO: SpeechModel = { id: "whisper-large-v3-turbo", provider: "groq", role: "listen", name: "Whisper Large v3 Turbo", languages: null, voices: [], price: { usd: 0.04, unit: "audio-hour", minSeconds: 10, freeTier: true }, source: "builtin" };
+const name = (id: string) => ({ openai: "OpenAI", openrouter: "OpenRouter", server: "Custom" })[id] ?? id;
+const TURBO: SpeechModel = { id: "whisper-large-v3-turbo", provider: "openai", role: "listen", name: "Whisper Large v3 Turbo", languages: null, voices: [], price: { usd: 0.04, unit: "audio-hour", minSeconds: 10, freeTier: true }, source: "builtin" };
 const W1: SpeechModel = { ...TURBO, id: "openai/whisper-1", provider: "openrouter", name: "Whisper 1", price: { usd: 0.36, unit: "audio-hour" }, source: "live" };
-const ORPHEUS: SpeechModel = { id: "canopylabs/orpheus-v1-english", provider: "groq", role: "speak", name: "Orpheus English", languages: ["en"], voices: [{ id: "autumn", label: "Autumn", gender: "female", lang: "en" }], price: { usd: 22, unit: "mchar" }, source: "builtin", maxChars: 200 };
+const ORPHEUS: SpeechModel = { id: "canopylabs/orpheus-v1-english", provider: "openai", role: "speak", name: "Orpheus English", languages: ["en"], voices: [{ id: "autumn", label: "Autumn", gender: "female", lang: "en" }], price: { usd: 22, unit: "mchar" }, source: "builtin", maxChars: 200 };
 
 describe("Try it", () => {
   test("listening: Record 5 seconds and Upload a clip, full width and 44 px on phones; off without a model or when read-only", () => {
@@ -23,15 +23,15 @@ describe("Try it", () => {
   });
 
   test("a transcript card says who heard it, the model, how long and the cost in words", () => {
-    expect(heardLine({ text: "Halo", id: "groq", model: TURBO.id, ms: 600, seconds: 5, usd: 0.0001 }, name, [TURBO, W1])).toBe("Groq · Whisper Large v3 Turbo · 0.6 s · $0.0001");
-    expect(heardLine({ text: "Halo", id: "groq", model: TURBO.id, ms: 600, seconds: 5, usd: null }, name, [TURBO])).toBe("Groq · Whisper Large v3 Turbo · 0.6 s · free tier");
+    expect(heardLine({ text: "Halo", id: "openai", model: TURBO.id, ms: 600, seconds: 5, usd: 0.0001 }, name, [TURBO, W1])).toBe("OpenAI · Whisper Large v3 Turbo · 0.6 s · $0.0001");
+    expect(heardLine({ text: "Halo", id: "openai", model: TURBO.id, ms: 600, seconds: 5, usd: null }, name, [TURBO])).toBe("OpenAI · Whisper Large v3 Turbo · 0.6 s · free tier");
     expect(heardLine({ text: "Halo", id: "openrouter", model: W1.id, ms: 1400, seconds: 5, usd: null }, name, [W1])).toBe("OpenRouter · Whisper 1 · 1.4 s · cost not reported");
   });
 
   test("errors read in the plan's words: silence is friendlier, the server's own sentence otherwise", () => {
     expect(tryError("Didn't catch any words.", "silence")).toBe(SILENCE);
     expect(SILENCE).toBe("Didn't catch any words. Try again a bit closer.");
-    expect(tryError("Groq refused the key. Replace it in Providers.", "refused")).toBe("Groq refused the key. Replace it in Providers.");
+    expect(tryError("OpenAI refused the key. Replace it in Providers.", "refused")).toBe("OpenAI refused the key. Replace it in Providers.");
     expect(tryError("One try at a time.")).toBe("One try at a time.");
   });
 

@@ -107,6 +107,8 @@ export interface ManagerRecord {
   lastTurnOk?: boolean;
   /** Its last turn answered another device's message (manager.message.ts): Drive wakes it again only after its next real turn. */
   afterMessage?: boolean;
+  /** The owner stopped its last real turn: Drive holds until another real turn ends. A message turn leaves it as it was. */
+  ownerStopHeld?: boolean;
   lastError?: TurnError;
   /** Claude Code version of the current (or last) chat child, from its init; a host update reaches it only by a restart. */
   claudeVersion?: string;

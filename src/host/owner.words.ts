@@ -82,7 +82,7 @@ export function ownerSpoke(managerId: string, now = Date.now()): boolean {
 }
 
 /** English and Indonesian words that say the owner wants his messages read (T-954): a plain "hi" must not unlock them. */
-const READ_WORDS = ["pesan", "baca", "inbox", "kotak masuk", "message", "read"];
+const READ_WORDS = /(?<![\p{L}\p{N}])(?:pesan(?:nya|ku|mu)?|(?:mem|di)?baca(?:kan|in|lah|nya)?|messages?|read|inbox|kotak\s+masuk)(?![\p{L}\p{N}])/iu;
 
 /** True when the owner's recent words to `managerId` ask to read messages (the words) or name one of `names` (a person or manager). */
 export function ownerAskedToRead(managerId: string, names: readonly string[], now = Date.now()): boolean {
@@ -91,11 +91,7 @@ export function ownerAskedToRead(managerId: string, names: readonly string[], no
   const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
   if (!said.length) return false;
   const named = names.map((n) => n.trim()).filter((n) => n.length > 1);
-  return said.some((t) => {
-    const lower = t.toLowerCase();
-    if (READ_WORDS.some((w) => lower.includes(w))) return true;
-    return named.some((n) => wholeWords(n).test(t));
-  });
+  return said.some((t) => READ_WORDS.test(t) || named.some((n) => wholeWords(n).test(t)));
 }
 
 /** True when words the owner gave manager `managerId` in the last 30 minutes name `target`. */

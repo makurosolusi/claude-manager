@@ -24,8 +24,8 @@ const WORDS = {
   listen: { can: "listen", does: "understands", list: "listening" },
   speak: { can: "speak", does: "speaks", list: "speaking" },
 } as const;
-/** Groq publishes no prices in its API: they come from the built-in table of speech.models.ts (GROQ_PRICES_AS_OF). */
-const GROQ_PRICE_SOURCE = "Prices from Groq's price list (Dec 2026).";
+/** OpenAI's API gives no prices: they come from the built-in table of speech.openai.ts. */
+const OPENAI_PRICE_SOURCE = "Prices from OpenAI's price list (Dec 2026).";
 const AUTO = "auto";
 const TAP = "max-sm:min-h-11";
 /** Models a provider shows before "Show all n". */
@@ -115,7 +115,7 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, rec, auto, suggest
   const shown = all ? ordered : top;
   const inLang = g.models.filter(fit).length;
   const state = list?.state;
-  const source = p.id === "groq" ? GROQ_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
+  const source = p.id === "openai" ? OPENAI_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">

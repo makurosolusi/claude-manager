@@ -10,43 +10,45 @@ const setup = () => {
 describe("cooldowns", () => {
   test("rate: retry-after clamped to 30 s .. 24 h", () => {
     const { clock, h } = setup();
-    expect(h.fail("groq", "rate", { retryAfterS: 5 })).toBe(clock.t + 30_000);
-    expect(h.fail("groq", "rate", { retryAfterS: 999_999 })).toBe(clock.t + 86_400_000);
-    expect(h.fail("groq", "rate", { retryAfterS: 120 })).toBe(clock.t + 120_000);
+    expect(h.fail("openai", "rate", { retryAfterS: 5 })).toBe(clock.t + 30_000);
+    expect(h.fail("openai", "rate", { retryAfterS: 999_999 })).toBe(clock.t + 86_400_000);
+    expect(h.fail("openai", "rate", { retryAfterS: 120 })).toBe(clock.t + 120_000);
   });
 
   test("rate without retry-after: 60 s doubling per strike, at most 30 min; a success resets", () => {
     const { clock, h } = setup();
-    const waits = Array.from({ length: 7 }, () => (h.fail("groq", "rate")! - clock.t) / 1000);
+    const waits = Array.from({ length: 7 }, () => (h.fail("openai", "rate")! - clock.t) / 1000);
     expect(waits).toEqual([60, 120, 240, 480, 960, 1800, 1800]);
-    h.ok("groq");
-    expect(h.fail("groq", "rate")! - clock.t).toBe(60_000);
+    h.ok("openai");
+    expect(h.fail("openai", "rate")! - clock.t).toBe(60_000);
   });
 
   test("billing cools 1 h; input never cools", () => {
     const { clock, h } = setup();
     expect(h.fail("openrouter", "billing")).toBe(clock.t + 3_600_000);
     expect(h.view("openrouter", "k").status).toBe("limit");
-    expect(h.fail("groq", "input")).toBeNull();
-    expect(h.view("groq", "k").status).toBe("ready");
+    expect(h.fail("openai", "input")).toBeNull();
+    expect(h.view("openai", "k").status).toBe("ready");
   });
 
   test("server, network, timeout: the first moves on, the second in a row cools 5 min as down", () => {
     const { clock, h } = setup();
-    expect(h.fail("groq", "server")).toBeNull();
-    expect(h.view("groq", "k").status).toBe("ready");
-    expect(h.fail("groq", "timeout")).toBe(clock.t + 300_000);
-    expect(h.view("groq", "k")).toEqual({ status: "down", until: clock.t + 300_000 });
+    expect(h.fail("openai", "server")).toBeNull();
+    expect(h.view("openai", "k").status).toBe("ready");
+    expect(h.fail("openai", "timeout")).toBe(clock.t + 300_000);
+    expect(h.view("openai", "k")).toEqual({ status: "down", until: clock.t + 300_000 });
     clock.t += 300_001;
-    expect(h.view("groq", "k").status).toBe("ready");
+    expect(h.view("openai", "k").status).toBe("ready");
   });
 
   test("auth: refused for the same key only", () => {
     const { h } = setup();
-    h.fail("groq", "auth", { keyPrint: keyPrint("old") });
-    expect(h.view("groq", keyPrint("old")).status).toBe("refused");
-    expect(h.view("groq", keyPrint("new")).status).toBe("ready");
-    expect(h.view("groq", null).status).toBe("needs-key");
+    h.fail("openrouter", "rate", { retryAfterS: 600, keyPrint: "a" }); // a cooldown belongs to its key and address too
+    expect([h.view("openrouter", "a").status, h.view("openrouter", "b").status]).toEqual(["limit", "ready"]);
+    h.fail("openai", "auth", { keyPrint: keyPrint("old") });
+    expect(h.view("openai", keyPrint("old")).status).toBe("refused");
+    expect(h.view("openai", keyPrint("new")).status).toBe("ready");
+    expect(h.view("openai", null).status).toBe("needs-key");
   });
 });
 
@@ -54,21 +56,21 @@ describe("plan", () => {
   const print = (id: string) => (id === "server" ? null : `k-${id}`);
   test("list order, keyed, not refused or cooling", () => {
     const { h } = setup();
-    expect(h.plan(["groq", "openrouter"], print)).toEqual(["groq", "openrouter"]);
-    expect(h.plan(["openrouter", "groq", "server"], print)).toEqual(["openrouter", "groq"]);
-    h.fail("groq", "rate", { retryAfterS: 60 });
-    expect(h.plan(["groq", "openrouter"], print)).toEqual(["openrouter"]);
+    expect(h.plan(["openai", "openrouter"], print)).toEqual(["openai", "openrouter"]);
+    expect(h.plan(["openrouter", "openai", "server"], print)).toEqual(["openrouter", "openai"]);
+    h.fail("openai", "rate", { retryAfterS: 60 });
+    expect(h.plan(["openai", "openrouter"], print)).toEqual(["openrouter"]);
     h.fail("openrouter", "auth", { keyPrint: "k-openrouter" });
-    expect(h.plan(["groq", "openrouter"], print)).toEqual(["groq"]); // all cooling: the one that recovers first, once
+    expect(h.plan(["openai", "openrouter"], print)).toEqual(["openai"]); // all cooling: the one that recovers first, once
   });
   test("all cooling: the earliest recovery only; all refused: nothing", () => {
     const { h } = setup();
-    h.fail("groq", "billing");
+    h.fail("openai", "billing");
     h.fail("openrouter", "rate", { retryAfterS: 60 });
-    expect(h.plan(["groq", "openrouter"], print)).toEqual(["openrouter"]);
+    expect(h.plan(["openai", "openrouter"], print)).toEqual(["openrouter"]);
     const { h: h2 } = setup();
-    h2.fail("groq", "auth", { keyPrint: "k-groq" });
-    expect(h2.plan(["groq"], print)).toEqual([]);
+    h2.fail("openai", "auth", { keyPrint: "k-openai" });
+    expect(h2.plan(["openai"], print)).toEqual([]);
   });
   test("firstChanged reports each state once", () => {
     const { h } = setup();

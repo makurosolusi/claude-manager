@@ -114,7 +114,7 @@ describe("createServerPreview", () => {
     for (let i = 0; i < 6; i++) { p.add(new Blob([String(i)])); await p.tick(); }
     expect(n).toBe(3);
     expect(p.sent).toBe(3);
-    expect(LIVE_FALLBACK).toMatchObject({ everyMs: 3000, max: 12 }); // Groq's free tier: ~20 requests a minute, one kept for the final text
+    expect(LIVE_FALLBACK).toMatchObject({ everyMs: 3000, max: 12 }); // 20 requests a minute at most, one kept for the final text
   });
 
   test("silence keeps going; another refusal ends the previews with its reason", async () => {
@@ -131,7 +131,7 @@ describe("createServerPreview", () => {
     const limits: PreviewAnswer[] = [
       { error: "Every provider is at its limit.", code: "rate" },
       { error: "Writing it down failed (429)." },
-      { error: "Groq rate limit reached", code: "failed" },
+      { error: "OpenAI rate limit reached", code: "failed" },
     ];
     for (const limit of limits) {
       let n = 0;

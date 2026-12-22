@@ -14,11 +14,11 @@ const p = (over: Partial<ProviderView> & Pick<ProviderView, "id" | "name" | "can
 const EMPTY: SpeechView = {
   providers: [
     p({ id: "server", name: "Speech server", can: ["speak"], speak: 0 }),
-    p({ id: "groq", name: "Groq", can: ["listen"], listen: 0, free: true }),
+    p({ id: "openai", name: "OpenAI", can: ["listen"], listen: 0, free: true }),
     p({ id: "openrouter", name: "OpenRouter", can: ["listen", "speak"], listen: 1, speak: 1 }),
   ],
   listenReady: false, speakReady: false, auto: false,
-  saved: { listen: ["groq", "openrouter"], speak: ["openrouter", "server"] },
+  saved: { listen: ["openai", "openrouter"], speak: ["openrouter", "server"] },
   last: { listen: null, speak: null }, monthUsd: 0,
 };
 
@@ -44,7 +44,7 @@ test("palette: Try the mic and Test everything are not filed under Spoken update
 test("My order: the ↑ just pressed keeps keyboard focus (not natively disabled), so focus is not dropped to <body>", () => {
   // Seen: focus OpenRouter ↑ (speaking), press Enter: it moves to the top, its ↑ becomes `disabled` and focus falls to BODY.
   const html = renderToStaticMarkup(<OrderEditor view={EMPTY} disabled={false} onOrder={() => {}} />);
-  const topUp = /<button[^>]*aria-label="Move Groq up for listening"[^>]*>/.exec(html)?.[0] ?? ""; // Groq is first for listening
+  const topUp = /<button[^>]*aria-label="Move OpenAI up for listening"[^>]*>/.exec(html)?.[0] ?? ""; // OpenAI is first for listening
   expect(topUp).not.toBe("");
   expect(topUp).not.toMatch(/\sdisabled=""/);
 });

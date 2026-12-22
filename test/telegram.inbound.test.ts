@@ -215,9 +215,9 @@ describe("telegram inbound: voice notes", () => {
   });
 
   test("no key: the plain line, nothing delivered, the note still recorded", async () => {
-    const s = voiceSetup({ why: "To use voice, add a free Groq key in Settings › Speech providers." });
+    const s = voiceSetup({ why: "To use voice, add an OpenAI or OpenRouter key in Settings › Speech providers." });
     await s.say("", VOICE);
-    expect(s.pushed.map((p) => p.text)).toEqual(["To use voice, add a free Groq key in Settings › Speech providers."]);
+    expect(s.pushed.map((p) => p.text)).toEqual(["To use voice, add an OpenAI or OpenRouter key in Settings › Speech providers."]);
     expect([s.delivered, s.notes]).toEqual([[], []]);
     expect(s.recorded).toHaveLength(1);
   });

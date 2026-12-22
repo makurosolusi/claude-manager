@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { autopilotOn, driveOn, recordAutopilot } from "../policy/autopilot.record.ts";
-import { DRIVE_GAP_MIN, driveDecision, driveWakeText, emptyDriveState, nextGapMs, OWNER_ASSIGNEE, taskSig, type DriveInput, type DriveState, type DriveTask } from "./drive.rules.ts";
+import { DRIVE_GAP_MIN, driveDecision, driveWakeText, emptyDriveState, nextGapMs, OWNER_ASSIGNEE, stoppedExit, taskSig, type DriveInput, type DriveState, type DriveTask } from "./drive.rules.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
 import type { WakeDeps } from "./autopilot.wake.ts";
@@ -83,7 +83,7 @@ export class DriveWake {
     const now = this.now();
     const s = this.states.get(m.id) ?? emptyDriveState();
     const input: DriveInput = {
-      mode: m.mode, unattended: !!m.unattended, status: m.status, exitReason: m.exit?.reason ?? null, ownerCut: this.ownerCut(m),
+      mode: m.mode, unattended: !!m.unattended, status: m.status, exitReason: m.exit?.reason ?? null, ownerCut: !!m.ownerStopHeld || stoppedExit(m),
       lastEventAt: m.lastEventAt ? Date.parse(m.lastEventAt) : null, waiting: this.d.registry.waitingOn(m.id) !== null, lastTurnOk: m.lastTurnOk,
       restarts: m.restarts.length, paused: this.d.paused?.(m.id) ?? false, enabled, tasks: drivableTasks(db, m.id),
     };
@@ -104,13 +104,5 @@ export class DriveWake {
     this.states.set(m.id, next);
     this.due.set(m.id, next.nextAt);
     await this.record("driven", projectRootOf(m.cwd), `woke manager ${m.id} with ${dec.tasks.length} open task${dec.tasks.length === 1 ? "" : "s"}`);
-  }
-
-  /** True when the owner cut the last turn: the exit record of a suspended manager, else the live ring's last turn end. A message turn (afterMessage) replaced the last turn end, so the cut before it still counts. */
-  private ownerCut(m: ManagerRecord): boolean {
-    if (m.status === "suspended") return m.exit?.reason === "owner" || m.exit?.cut?.by === "owner";
-    const ends = this.d.registry.status(m.id).events.filter((e) => e.type === "turn_end");
-    const last = m.afterMessage ? ends.at(-2) : ends.at(-1);
-    return last?.type === "turn_end" && last.cut?.by === "owner";
   }
 }

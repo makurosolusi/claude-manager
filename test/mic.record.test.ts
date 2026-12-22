@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
 import { MicButton } from "../src/web/components/mic.button.tsx";
-import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { secureHint } from "../src/web/lib/secure.context.ts";
 
 /** The SpeechView fields these readiness tests don't look at. */
 const VIEW_REST = { auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
@@ -43,11 +44,27 @@ test("a blocked or missing microphone is explained in plain words", () => {
   expect(micError(new Error("x"))).toBe(MIC_SAY.failed);
 });
 
+test("on plain http a refused mic names the secure address instead of saying it is blocked", () => {
+  const env = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
+  const line = secureHint("mic", env)!;
+  for (const name of ["NotAllowedError", "SecurityError"]) {
+    const got = micError({ name }, env);
+    expect(got).toBe(line);
+    expect(got).toContain("On the computer that runs claude-manager open http://127.0.0.1:5757;");
+    expect(got).not.toContain("Allow it in the address bar");
+    expect(got).not.toContain("192.168.1.20");
+  }
+  expect(micError({ name: "NotFoundError" }, env)).toBe(MIC_SAY.none);
+  expect(micUnavailable(env)).toBe(line);
+  expect(micUnavailable({ isSecureContext: true })).toBe(MIC_SAY.unsupported);
+  expect(micError({ name: "NotAllowedError" }, { isSecureContext: true })).toBe(MIC_SAY.blocked);
+});
+
 test("upload sends the raw clip with the token, audio type and length, and returns the text", async () => {
   let seen: { url: string; init: RequestInit } | null = null;
-  const fake = (async (url: string, init: RequestInit) => { seen = { url, init }; return Response.json({ text: "hello", via: "groq", seconds: 2, ms: 10, notice: null }); }) as unknown as typeof fetch;
+  const fake = (async (url: string, init: RequestInit) => { seen = { url, init }; return Response.json({ text: "hello", via: "openai", seconds: 2, ms: 10, notice: null }); }) as unknown as typeof fetch;
   const out = await sendAudio(new Blob([new Uint8Array([1, 2])], { type: "audio/webm;codecs=opus" }), 2.04, "tok", fake);
-  expect(out).toEqual({ text: "hello", notice: null, via: "groq", ms: 10 }); // who heard it and how fast are kept for Try the mic
+  expect(out).toEqual({ text: "hello", notice: null, via: "openai", ms: 10 }); // who heard it and how fast are kept for Try the mic
   const headers = seen!.init.headers as Record<string, string>;
   expect(seen!.url).toBe(TRANSCRIBE_PATH);
   expect(headers["X-CM-Token"]).toBe("tok");
@@ -64,10 +81,10 @@ test("an answer without via or ms leaves them out; a bad ms is dropped", async (
 
 test("a try goes to its own url and keeps the provider (id), model and cost it answers", async () => {
   let url = "";
-  const fake = (async (u: string) => { url = u; return Response.json({ text: "halo", id: "groq", model: "whisper-large-v3", ms: 5, seconds: 3, usd: null }); }) as unknown as typeof fetch;
-  const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/webm" }), 3, "t", fake, "/api/speech/try/listen?id=groq&model=whisper-large-v3");
-  expect(url).toBe("/api/speech/try/listen?id=groq&model=whisper-large-v3");
-  expect(out).toStrictEqual({ text: "halo", notice: null, via: "groq", ms: 5, model: "whisper-large-v3", usd: null });
+  const fake = (async (u: string) => { url = u; return Response.json({ text: "halo", id: "openai", model: "whisper-large-v3", ms: 5, seconds: 3, usd: null }); }) as unknown as typeof fetch;
+  const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/webm" }), 3, "t", fake, "/api/speech/try/listen?id=openai&model=whisper-large-v3");
+  expect(url).toBe("/api/speech/try/listen?id=openai&model=whisper-large-v3");
+  expect(out).toStrictEqual({ text: "halo", notice: null, via: "openai", ms: 5, model: "whisper-large-v3", usd: null });
 });
 
 test("maxMs stops a recording sooner; it never runs past MIC_MAX_MS", () => {
@@ -79,7 +96,7 @@ test("maxMs stops a recording sooner; it never runs past MIC_MAX_MS", () => {
 });
 
 test("a 422 gives its plain error and notice; the no-key line points to Settings", async () => {
-  const why = "To use voice, add a free Groq key in Settings › Speech providers.";
+  const why = "To use voice, add an OpenAI or OpenRouter key in Settings › Speech providers.";
   const fake = (async () => Response.json({ error: why, notice: why }, { status: 422 })) as unknown as typeof fetch;
   const out = await sendAudio(new Blob([new Uint8Array([1])], { type: "audio/mp4" }), 1, "t", fake);
   expect(out).toEqual({ error: why, notice: why });
@@ -109,11 +126,11 @@ test("speechReady reads both roles; a conversation names the missing key and lin
   resetListenCheck();
   expect(await speechReady(async () => ({ ...VIEW_REST, providers: [], listenReady: true, speakReady: false }))).toEqual({ listen: true, speak: false });
   resetListenCheck();
-  // Only a Groq key: listening works, speaking does not; the note says so and points at OpenRouter, not "the speech key".
-  const groqOnly = missingKeys({ listen: true, speak: false });
-  expect(groqOnly).toEqual({ text: expect.stringContaining("a key that speaks"), href: "#/settings/voice?focus=speech-openrouter" });
-  expect(groqOnly!.text).toContain("OpenRouter key, or the speech server key");
-  expect(missingKeys({ listen: false, speak: true })).toEqual({ text: expect.stringContaining("free Groq key"), href: "#/settings/voice?focus=speech-groq" });
+  // Only a key that listens: listening works, speaking does not; the note says so and points at OpenRouter, not "the speech key".
+  const openaiOnly = missingKeys({ listen: true, speak: false });
+  expect(openaiOnly).toEqual({ text: expect.stringContaining("a key that speaks"), href: "#/settings/voice?focus=speech-openrouter" });
+  expect(openaiOnly!.text).toContain("OpenRouter key, or the speech server key");
+  expect(missingKeys({ listen: false, speak: true })).toEqual({ text: expect.stringContaining("OpenAI or OpenRouter key"), href: "#/settings/voice?focus=speech-openai" });
   expect(missingKeys({ listen: false, speak: false })!.text).toContain("One OpenRouter key does both");
   expect(missingKeys({ listen: true, speak: true })).toBeNull();
   expect(hostWhy("The speech server address can't be used; fix it under Speech server")).toBe("Spoken replies can't start: the speech server address can't be used; fix it under Speech server.");

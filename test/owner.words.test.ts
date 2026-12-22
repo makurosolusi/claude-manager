@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { noteOwnerWords, OWNER_WORDS_MS, ownerNamed, ownerWordsOf } from "../src/host/owner.words.ts";
+import { noteOwnerWords, OWNER_WORDS_MS, ownerAskedToRead, ownerNamed,ownerWordsOf } from "../src/host/owner.words.ts";
 import type { Entry } from "../src/peers/peers.directory.ts";
 import { FORWARDED_LABEL, STATUS_HEAD, TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { projectIn, regs, setup } from "./manager.registry.fixture.ts";
@@ -49,6 +49,23 @@ describe("ownerNamed", () => {
     noteOwnerWords("m1", "kirim ke peacock, password=hunter2secret", T);
     expect(statSync(fileOf("m1")).mode & 0o777).toBe(0o600);
     expect(readFileSync(fileOf("m1"), "utf8")).not.toContain("hunter2secret");
+  });
+});
+
+describe("ownerAskedToRead", () => {
+  const asks = (said: string, id: string): boolean => {
+    noteOwnerWords(id, said, T);
+    return ownerAskedToRead(id, [], T);
+  };
+
+  test("the message words in their usual forms ask to read", () => {
+    const said = ["ada pesan apa?", "pesannya apa", "baca dong", "bacakan", "tolong membaca itu", "sudah dibaca?", "Read my MESSAGES", "any new message?", "cek inbox", "cek kotak masuk"];
+    said.forEach((s, i) => expect([s, asks(s, `yes${i}`)]).toEqual([s, true]));
+  });
+
+  test("a word that only contains one does not", () => {
+    const said = ["the release is already done", "are you ready?", "which thread is it", "spread the load", "pemesanan tiket", "hi"];
+    said.forEach((s, i) => expect([s, asks(s, `no${i}`)]).toEqual([s, false]));
   });
 });
 

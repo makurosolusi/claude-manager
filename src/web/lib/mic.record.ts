@@ -6,6 +6,7 @@ import { createServerPreview, LIVE_FALLBACK, startLivePreview } from "@/lib/live
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span } from "@/lib/conversation.vad.ts";
 import { speechProbe } from "@/lib/vad.probe.ts";
+import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
@@ -53,17 +54,20 @@ export const fmtClock = (ms: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Plain words for a getUserMedia / MediaRecorder failure. */
-export function micError(err: unknown): string {
+/** Plain words for a getUserMedia / MediaRecorder failure. On plain http an insecure address is the real cause, not a block. */
+export function micError(err: unknown, w?: SecureEnv): string {
   const name = (err as { name?: string } | null)?.name;
-  if (name === "NotAllowedError" || name === "SecurityError") return MIC_SAY.blocked;
+  if (name === "NotAllowedError" || name === "SecurityError") return secureHint("mic", w) ?? MIC_SAY.blocked;
   if (name === "NotFoundError" || name === "OverconstrainedError") return MIC_SAY.none;
   return MIC_SAY.failed;
 }
 
+/** Why the mic cannot start here: the secure-address hint on plain http, else the browser has no recorder. */
+export const micUnavailable = (w?: SecureEnv): string => secureHint("mic", w) ?? MIC_SAY.unsupported;
+
 /** True when no listening key is saved: the server's `code`, else (no code) the message pointing at Settings › Voice (or its old name, Speech providers). */
 export const needsKey = (msg: string, code?: string | null): boolean => (code ? code === "no-key" : /Settings › (?:Voice|Speech providers)/.test(msg));
-export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-groq";
+export const SPEECH_SETTINGS_HREF = "#/settings/voice?focus=speech-openai";
 
 /** Who heard it (`via`; a try answers `id`), how long that took, and for a try the model and cost, when the server says so. */
 type Facts = { via?: SpeechProviderId; ms?: number; model?: string; usd?: number | null };
@@ -218,7 +222,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
   const start = async () => {
     setMessage(null);
     setCode(null);
-    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { setMessage(MIC_SAY.unsupported); return; }
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { setMessage(micUnavailable()); return; }
     setState("asking");
     if (!(await listenReady())) {
       setState("idle");

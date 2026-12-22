@@ -1,0 +1,1 @@
+**Correcting a voice provider's address or key works at once.** After a refused key, spoken replies and Telegram voice notes used to stay off until a restart, even with the address put right. [Open Voice](#/settings/voice?focus=speech-providers)

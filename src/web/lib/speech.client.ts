@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { LastUse, ProviderHealthView, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
+import type { LastUse, ProviderHealthView, ProviderTest, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView } from "../../speech/speech.types.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { fmtUsd } from "@/lib/format.ts";
@@ -7,7 +7,7 @@ import { agoText } from "@/lib/voice.client.ts";
 
 // Client of /api/speech (src/server/speech.api.ts) and the plain words of Settings › Voice › Speech providers.
 
-export type { LastUse, ProviderHealthView, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView };
+export type { LastUse, ProviderHealthView, ProviderTest, ProviderView, SpeechFail, SpeechProviderId, SpeechRole, SpeechView };
 export const SPEECH_API = "/api/speech";
 /** The OpenRouter row: its key both listens and speaks. */
 export const OPENROUTER_HREF = "#/settings/voice?focus=speech-openrouter";
@@ -83,7 +83,12 @@ export function useSpeech(tick: number): { data: SpeechView | undefined; error: 
 export const speechError = (e: unknown): string => (e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
 export const putSpeechKey = (id: SpeechProviderId, token: string) => sendJson<KeySaved>("PUT", `${SPEECH_API}/key/${id}`, { token }, ANY);
-export const removeSpeechKey = (id: SpeechProviderId) => sendJson<{ removed: boolean }>("DELETE", `${SPEECH_API}/key/${id}`, undefined, ANY);
+/** Saves a provider's address; null goes back to its default (ProviderView.address.defaultUrl). */
+export const putSpeechAddress = (id: SpeechProviderId, baseUrl: string | null) => sendJson<SpeechView>("PUT", `${SPEECH_API}/address/${id}`, { baseUrl }, ANY);
+/** Tests a provider at its saved address with its saved key; `typed` (what the address field shows) is refused when it isn't saved yet. */
+export const testProvider = (id: SpeechProviderId, typed?: string) => sendJson<ProviderTest>("POST", `${SPEECH_API}/test/${id}`, typed === undefined ? {} : { baseUrl: typed }, ANY);
+/** `id`: a provider, or the retired one of SpeechView.retired. */
+export const removeSpeechKey = (id: SpeechProviderId | NonNullable<SpeechView["retired"]>["id"]) => sendJson<{ removed: boolean }>("DELETE", `${SPEECH_API}/key/${id}`, undefined, ANY);
 export const putSpeechOrder = (role: SpeechRole, ids: SpeechProviderId[]) => sendJson<SpeechView>("PUT", `${SPEECH_API}/order`, { role, ids }, ANY);
 /** Automatic order on or off (off = the saved My order). */
 export const putSpeechAuto = (auto: boolean) => sendJson<SpeechView>("PUT", `${SPEECH_API}/auto`, { auto }, ANY);
@@ -103,7 +108,7 @@ export function moved(ids: readonly SpeechProviderId[], id: SpeechProviderId, di
 }
 
 const nameOf = (view: SpeechView, id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
-/** The order line of each role, as names with a key ("Groq → OpenRouter"); no key is skipped when called, so it is left out. */
+/** The order line of each role, as names with a key ("OpenRouter → OpenAI"); no key is skipped when called, so it is left out. */
 export function orderLine(view: SpeechView): Record<SpeechRole, string> {
   const line = (role: SpeechRole) => {
     const ids = orderOf(view, role).filter((id) => view.providers.find((p) => p.id === id)?.status !== "needs-key");

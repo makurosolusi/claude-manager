@@ -1,7 +1,9 @@
-import { canDo, listenPrice, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { keyPrint, type SpeechHealth } from "./speech.health.ts";
+import { accessPrint, savedBase } from "./speech.address.ts";
+import { canDo, pickListenModel, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import type { SpeechHealth } from "./speech.health.ts";
 import { listenTimeoutMs, readJsonCapped, SpeechCallError, speechCall } from "./speech.http.ts";
 import { cleanTranscript } from "./speech.clean.ts";
+import { listenFields } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
 import type { Heard, HeardFail, ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
@@ -22,7 +24,7 @@ export interface ListenDeps {
   /** Spoken language code, e.g. pickLang(ownerLanguage, "") = "id". */
   lang: string;
   health: SpeechHealth;
-  /** API base per provider instead of the catalog's (tests: a local fake server). */
+  /** API base per provider; absent = the address the owner saved (speech.address.ts). */
   base?: Partial<Record<SpeechProviderId, string>>;
   fetch?: typeof fetch;
   /** Per request; absent = listenTimeoutMs of the clip's length (a short spoken turn gives up sooner than a long voice note). */
@@ -64,7 +66,7 @@ const clock = (ms: number) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 const nameOf = (id: SpeechProviderId) => SPEECH_PROVIDERS[id].name;
-const addKey = (id: SpeechProviderId) => `To use voice, add a ${SPEECH_PROVIDERS[id].free ? "free " : ""}${nameOf(id)} key in ${SETTINGS_PLACE}.`;
+const ADD_KEY = `To use voice, add an OpenAI or OpenRouter key in ${SETTINGS_PLACE}.`;
 
 /** The notice for the first provider's state; null when it is fine (or simply has no key while another one works). */
 function noticeText(first: SpeechProviderId, status: string, until: number | null, via: SpeechProviderId | null): string | null {
@@ -107,7 +109,7 @@ async function openrouterModel(base: string, key: string, d: ListenDeps, now: nu
   }
 }
 
-const baseOf = (id: SpeechProviderId, d: ListenDeps) => (d.base?.[id] ?? SPEECH_PROVIDERS[id].base ?? "").replace(/\/+$/, "");
+const baseOf = (id: SpeechProviderId, d: ListenDeps) => (d.base?.[id] ?? savedBase(id)).replace(/\/+$/, "");
 
 /** The model `id` listens with; null = skip it (no model known). */
 async function modelOf(id: SpeechProviderId, key: string, d: ListenDeps, now: number): Promise<{ model: string; price: ModelPrice | null } | null> {
@@ -122,8 +124,7 @@ async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint
   const form = new FormData();
   form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>], { type: mime }), file);
   form.append("model", model);
-  if (d.lang) form.append("language", d.lang);
-  form.append("response_format", "verbose_json");
+  for (const [name, value] of listenFields(id, model, d.lang)) form.append(name, value);
   form.append("temperature", "0");
   const res = await speechCall(`${base}/audio/transcriptions`, { method: "POST", body: form }, key, { fetch: d.fetch, timeoutMs: d.timeoutMs, now: d.now });
   const json = (await res.json().catch(() => null)) as { text?: unknown; duration?: unknown; usage?: { seconds?: unknown; cost?: unknown } } | null;
@@ -134,19 +135,19 @@ async function ask(id: SpeechProviderId, key: string, model: string, audio: Uint
 /** Audio to text, trying speech.listen in order with automatic fallback. Never throws for a provider problem. The
  *  transcript is cleaned (speech.clean.ts); the clip's length bounds its speech, so a lone "terima kasih" in a short clip is dropped. */
 export async function transcribe(audio: Uint8Array, mime: string, hint: { seconds?: number }, deps: ListenDeps): Promise<Heard | HeardFail> {
-  const d: ListenDeps = { ...deps, timeoutMs: deps.timeoutMs ?? listenTimeoutMs(hint.seconds) };
+  const base = Object.fromEntries(deps.order.map((id) => [id, baseOf(id, deps)])); // read once: the call and its health record mean the same address
+  const d: ListenDeps = { ...deps, base, timeoutMs: deps.timeoutMs ?? listenTimeoutMs(hint.seconds) };
   const now = d.now ?? Date.now;
   const file = audioFileName(mime);
   if (!file) return { why: SAY.type, notice: null };
   if (audio.length === 0 || audio.length > AUDIO_MAX_BYTES || (hint.seconds ?? 0) > AUDIO_MAX_SECONDS) return { why: audio.length === 0 ? SAY.silence : SAY.big, notice: null };
   const order = d.order.filter((id) => canDo(id, "listen"));
   const keys = new Map(order.map((id) => [id, d.key(id)]));
-  const print = (id: SpeechProviderId) => (keys.get(id) ? keyPrint(keys.get(id)!) : null);
+  const print = (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, baseOf(id, d)) : null);
   const first = order[0];
   const withKey = order.find((id) => keys.get(id));
   if (!first || !withKey) {
-    const why = addKey(first ?? "groq");
-    return { why, notice: d.health.firstChanged("listen", "no-key") ? why : null };
+    return { why: ADD_KEY, notice: d.health.firstChanged("listen", "no-key") ? ADD_KEY : null };
   }
   const record = async (row: Omit<UsageRow, "at" | "role">) => {
     try {
@@ -180,7 +181,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const ms = now() - started;
       d.health.ok(id);
       const seconds = a.duration ?? a.usageSeconds ?? hint.seconds ?? null;
-      const usd = a.cost ?? (pick.price ? priceUsd(pick.price, { seconds }) : listenPrice(id, seconds));
+      const usd = a.cost ?? priceUsd(pick.price, { seconds });
       await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
@@ -191,7 +192,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" || until !== null ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

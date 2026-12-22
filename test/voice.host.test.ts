@@ -261,6 +261,25 @@ describe("failures", () => {
     expect(h.withdrawn).toBe(1);
     expect(h.notices).toHaveLength(1);
   });
+  test("the pause ends at once when the address or the key is changed", async () => {
+    for (const change of ["address", "key"]) {
+      const settings: Partial<VoiceSettings> = {};
+      const h = rig({ settings: () => ({ ...VOICE_DEFAULTS, baseUrl: "http://127.0.0.1:9/v1", ...settings }) });
+      h.status = 401;
+      h.host.offerItem(ask("a"));
+      await h.host.flush();
+      h.status = 200;
+      const before = h.requests.length;
+      h.host.offerItem(ask("b"));
+      await h.host.flush();
+      expect(h.requests).toHaveLength(before); // nothing changed: still paused
+      if (change === "address") settings.baseUrl = "http://127.0.0.1:9/v2";
+      else h.token = "tts-secret-2";
+      h.host.offerItem(ask("c"));
+      await h.host.flush();
+      expect({ change, spoke: h.requests.length > before, withdrawn: h.withdrawn }).toEqual({ change, spoke: true, withdrawn: 1 });
+    }
+  });
   test("a down server is retried once, then after three failed updates it pauses with one notice", async () => {
     const h = rig();
     h.status = 500;

@@ -1,12 +1,14 @@
 import type { Config } from "../config/config.store.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { listVoiceInfo } from "../voice/voice.tts.ts";
+import { providerAddress } from "./speech.address.ts";
 import { NO_KEY, providerBase, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { customOpen } from "./speech.config.ts";
 import { keyPrint } from "./speech.health.ts";
 import { readJsonCapped, SpeechCallError, sendsKey, speechCall } from "./speech.http.ts";
-import { fromCustom, fromGroq, fromOpenRouter } from "./speech.models.ts";
-import type { ProviderList, SpeechModel, SpeechProviderId, SpeechRole } from "./speech.types.ts";
+import { customAll, fromCustom, fromOpenRouter, fromOpenRouterAudio, isList, listOf, saidUses } from "./speech.models.ts";
+import { fromOpenAi } from "./speech.openai.ts";
+import type { ListedModel, ProviderList, SpeechModel, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
 // A provider's live model list per role, kept in memory: fresh for a day, served as `stale` for up to a week when the
 // provider stops answering. Requests refuse redirects, time out, and read at most MODELS_MAX_BYTES; the key goes only in
@@ -24,7 +26,7 @@ export interface ModelsDeps {
   config: Config;
   /** The provider's saved key, null when none (the caller reads the vault). */
   key: (id: SpeechProviderId) => string | null | Promise<string | null>;
-  /** API base per provider instead of the catalog's (tests). */
+  /** API base per provider instead of the saved address (tests). */
   base?: Partial<Record<SpeechProviderId, string>>;
   fetch?: typeof fetch;
   now?: () => number;
@@ -36,7 +38,7 @@ export interface ProviderModels {
 }
 
 interface Entry {
-  models: SpeechModel[];
+  models: ListedModel[];
   at: number;
   tried: number;
 }
@@ -57,14 +59,44 @@ async function getJson(url: string, key: string, d: ModelsDeps): Promise<unknown
   return json;
 }
 
-async function fetchModels(id: SpeechProviderId, role: SpeechRole, base: string, key: string, d: ModelsDeps): Promise<SpeechModel[]> {
+/** `json` when it is a model list, also an empty one; anything else is not an OpenAI-style server. */
+function asList(json: unknown): unknown {
+  if (!isList(json)) throw new SpeechCallError("server", "sent no model list");
+  return json;
+}
+const optional = (what: string, d: ModelsDeps) => (err: unknown): null => {
+  d.log?.(`speech: ${what} not read: ${err instanceof Error ? err.message : String(err)}`);
+  return null;
+};
+
+async function fetchOpenRouter(role: SpeechRole, base: string, key: string, d: ModelsDeps): Promise<SpeechModel[]> {
+  const kind = role === "listen" ? "transcription" : "speech";
+  const audio = role === "listen" ? "transcriptions" : "speech";
+  const [catalog, priced] = await Promise.all([getJson(`${base}/audio/${audio}/models`, key, d), getJson(`${base}/models?output_modalities=${kind}`, key, d)]);
+  return fromOpenRouter(role, catalog, priced);
+}
+
+const fetchOpenAi = async (base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> =>
+  fromOpenAi(listOf(asList(await getJson(`${base}/models`, key, d))).map((m) => ({ id: m.id as string, uses: saidUses(m) })));
+
+/** Every voice model of a provider, whatever its use. */
+async function fetchAll(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
+  if (id === "openai") return fetchOpenAi(base, key, d);
   if (id === "openrouter") {
-    const kind = role === "listen" ? "transcription" : "speech";
-    const audio = role === "listen" ? "transcriptions" : "speech";
-    const [catalog, priced] = await Promise.all([getJson(`${base}/audio/${audio}/models`, key, d), getJson(`${base}/models?output_modalities=${kind}`, key, d)]);
-    return fromOpenRouter(role, catalog, priced);
+    const [listen, speak, audio] = await Promise.all([
+      fetchOpenRouter("listen", base, key, d), fetchOpenRouter("speak", base, key, d),
+      getJson(`${base}/models?output_modalities=audio`, key, d).catch(optional("OpenRouter's audio models", d)),
+    ]);
+    const known = new Set([...listen, ...speak].map((m) => m.id));
+    return [...listen, ...speak, ...fromOpenRouterAudio(audio).filter((m) => !known.has(m.id))];
   }
-  if (id === "groq") return fromGroq(role, await getJson(`${base}/models`, key, d));
+  const models = asList(await getJson(`${base}/models`, key, d));
+  return customAll(models, await getJson(`${base}/audio/speech/models`, key, d).catch(optional("Custom's speech model list", d)));
+}
+
+async function fetchModels(id: SpeechProviderId, role: SpeechRole, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
+  if (id === "openrouter") return fetchOpenRouter(role, base, key, d);
+  if (id === "openai") return (await fetchOpenAi(base, key, d)).filter((m) => m.uses?.includes(role)).map((m) => ({ ...m, role }));
   const models = await getJson(`${base}/models`, key, d);
   if (role === "listen") return fromCustom(role, models, null, null);
   const speech = await getJson(`${base}/audio/speech/models`, key, d).catch(() => null); // optional: most servers have none
@@ -73,27 +105,48 @@ async function fetchModels(id: SpeechProviderId, role: SpeechRole, base: string,
   return fromCustom(role, models, speech, voices);
 }
 
-/**
- * Provider `id`'s models of `role`. Without a key Groq shows its built-in table and OpenRouter its public list, both as
- * `needs-key`; Custom needs an address, and a key unless speech.customOpen. A failure serves the last good list as `stale`.
- */
-export async function providerModels(id: SpeechProviderId, role: SpeechRole, d: ModelsDeps, o: { refresh?: boolean } = {}): Promise<ProviderModels> {
-  const now = (d.now ?? Date.now)();
-  const at = (t: number | null) => (t === null ? null : new Date(t).toISOString());
+/** Where `id` is called and with which key: "" = no usable address, "" = no key saved. */
+export async function accessOf(id: SpeechProviderId, d: ModelsDeps): Promise<{ base: string; key: string }> {
   const base = (d.base?.[id] ?? providerBase(id, d.config)).replace(/\/+$/, "");
-  if (!base) return { models: [], list: { id, state: "no-address", fetchedAt: null, why: voiceSettings(d.config).addressProblem ?? undefined } };
   const saved = await d.key(id);
   const open = id === "server" && customOpen(d.config);
-  const key = open ? NO_KEY : saved && sendsKey(saved) ? saved : "";
+  return { base, key: open ? NO_KEY : saved && sendsKey(saved) ? saved : "" };
+}
+type Kind = SpeechRole | "all";
+const cacheKeyOf = (id: SpeechProviderId, kind: Kind, base: string, key: string): string => `${id}|${kind}|${base}|${sendsKey(key) ? keyPrint(key) : ""}|${key ? "" : "anon"}`;
+
+/** Every voice model of `id`, asked now (never from the cache) and kept for the lists; throws `SpeechCallError`. */
+export async function readAllModels(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
+  const now = (d.now ?? Date.now)();
+  const models = await fetchAll(id, base, key, d);
+  remember(cacheKeyOf(id, "all", base, key), { models, at: now, tried: now });
+  return models;
+}
+
+const isRole = (role: SpeechRole) => (m: ListedModel): m is SpeechModel => m.role === role;
+/**
+ * Provider `id`'s models of `role`. Without a key OpenRouter shows its public list as `needs-key`; OpenAI and Custom list
+ * nothing then (Custom unless speech.customOpen). A failure serves the last good list as `stale`.
+ */
+export async function providerModels(id: SpeechProviderId, role: SpeechRole, d: ModelsDeps, o: { refresh?: boolean } = {}): Promise<ProviderModels> {
+  const r = await listModels(id, role, d, o);
+  return { models: r.models.filter(isRole(role)), list: r.list };
+}
+
+/** As `providerModels`, for every voice model of `id` (`all`) or one role's. */
+export async function listModels(id: SpeechProviderId, role: Kind, d: ModelsDeps, o: { refresh?: boolean } = {}): Promise<{ models: ListedModel[]; list: ProviderList }> {
+  const now = (d.now ?? Date.now)();
+  const at = (t: number | null) => (t === null ? null : new Date(t).toISOString());
+  const { base, key } = await accessOf(id, d);
+  if (!base) return { models: [], list: { id, state: "no-address", fetchedAt: null, why: providerAddress(id, d.config).problem ?? undefined } };
   const needsKey = !key;
-  if (needsKey && id === "groq") return { models: fromGroq(role, null), list: { id, state: "needs-key", fetchedAt: null } };
-  if (needsKey && id === "server") return { models: [], list: { id, state: "needs-key", fetchedAt: null } };
-  const cacheKey = `${id}|${role}|${base}|${sendsKey(key) ? keyPrint(key) : ""}|${key ? "" : "anon"}`;
+  if (needsKey && id !== "openrouter") return { models: [], list: { id, state: "needs-key", fetchedAt: null } };
+  const cacheKey = cacheKeyOf(id, role, base, key);
   const hit = cache.get(cacheKey);
   const state = (s: ProviderList["state"]) => (needsKey ? "needs-key" : s);
   if (hit && now - hit.at < MODELS_FRESH_MS && (!o.refresh || now - hit.tried < MODELS_REFRESH_MS)) return { models: hit.models, list: { id, state: state("ok"), fetchedAt: at(hit.at) } };
   try {
-    const models = await fetchModels(id, role, base, key, d);
+    const models = await (role === "all" ? fetchAll(id, base, key, d) : fetchModels(id, role, base, key, d));
     remember(cacheKey, { models, at: now, tried: now });
     return { models, list: { id, state: state("ok"), fetchedAt: at(now) } };
   } catch (err) {

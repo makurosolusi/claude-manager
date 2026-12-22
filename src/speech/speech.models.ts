@@ -1,7 +1,8 @@
 import { FALLBACK_VOICES } from "../voice/voice.config.ts";
 import { genderFromName } from "../voice/voice.tts.ts";
 import type { VoiceInfo } from "../voice/voice.types.ts";
-import type { ModelPrice, SpeechModel, SpeechProviderId, SpeechRole, SpeechVoice } from "./speech.types.ts";
+import { roleOf } from "./speech.openai.ts";
+import type { ListedModel, ModelPrice, SpeechModel, SpeechRole, SpeechVoice, VoiceUse } from "./speech.types.ts";
 import { knownLanguages, knownVoice } from "./speech.voices.known.ts";
 
 // Model lists per provider and role, parsed from what each provider answers into one shape (SpeechModel): languages,
@@ -23,37 +24,26 @@ export const LIST_CAPS = { models: 300, voices: 400, chars: 128, languages: 100 
 const PER_SECOND_MAX_USD = 0.01;
 const MILLION = 1_000_000;
 
-export interface KnownModel {
-  role: SpeechRole;
-  name: string;
-  price: ModelPrice;
-  languages: string[] | null;
-  voices: readonly [id: string, gender: "female" | "male"][];
-  format?: "mp3" | "wav";
-  maxChars?: number;
-}
-
-/**
- * Groq lists no prices or modalities (GET /openai/v1/models), so they are built in (Dec 2026):
- * https://groq.com/pricing, https://console.groq.com/docs/speech-to-text, https://console.groq.com/docs/text-to-speech/orpheus
- * Orpheus answers wav only and takes at most 200 characters a call. The Arabic model's voice names are not verified.
- */
-export const GROQ_KNOWN: Readonly<Record<string, KnownModel>> = {
-  "whisper-large-v3-turbo": { role: "listen", name: "Whisper Large v3 Turbo", price: { usd: 0.04, unit: "audio-hour", minSeconds: 10, freeTier: true }, languages: null, voices: [] },
-  "whisper-large-v3": { role: "listen", name: "Whisper Large v3", price: { usd: 0.111, unit: "audio-hour", minSeconds: 10, freeTier: true }, languages: null, voices: [] },
-  "canopylabs/orpheus-v1-english": {
-    role: "speak", name: "Orpheus English", price: { usd: 22, unit: "mchar", freeTier: true }, languages: ["en"], format: "wav", maxChars: 200,
-    voices: [["autumn", "female"], ["diana", "female"], ["hannah", "female"], ["austin", "male"], ["daniel", "male"], ["troy", "male"]],
-  },
-  "canopylabs/orpheus-arabic-saudi": { role: "speak", name: "Orpheus Arabic (Saudi)", price: { usd: 40, unit: "mchar", freeTier: true }, languages: ["ar"], format: "wav", maxChars: 200, voices: [] },
-};
-export const GROQ_PRICES_AS_OF = "Dec 2026";
-
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() && v.length <= LIST_CAPS.chars ? v.trim() : null);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 /** The `data` array of an OpenAI-style list, or the array itself. */
 export const listOf = (json: unknown): Record<string, unknown>[] =>
   (Array.isArray(json) ? json : Array.isArray(rec(json).data) ? (rec(json).data as unknown[]) : []).filter((m) => str(rec(m).id) !== null).map(rec);
+/** True for an OpenAI-style list, also an empty one. */
+export const isList = (json: unknown): boolean => Array.isArray(json) || Array.isArray(rec(json).data);
+
+/** Where a list entry says what goes out of the model: `output_modalities` (names or `{ type }`), itself or under `architecture`. */
+const outputsOf = (m: Record<string, unknown>): string[] | null => {
+  const raw = m.output_modalities ?? rec(m.architecture).output_modalities;
+  return Array.isArray(raw) && raw.length ? raw.map((o) => str(o) ?? str(rec(o).type)).filter((o): o is string => o !== null) : null;
+};
+/** What a list entry itself says the model does: null when it says nothing, empty when it isn't about voice. */
+export function saidUses(m: Record<string, unknown>): VoiceUse[] | null {
+  const out = outputsOf(m);
+  if (!out) return null;
+  const uses: VoiceUse[] = [...(out.includes("transcription") ? ["listen" as const] : []), ...(out.includes("speech") ? ["speak" as const] : [])];
+  return uses.length ? uses : out.includes("audio") ? ["other"] : [];
+}
 
 const LANGS = new Intl.DisplayNames(["en"], { type: "language" });
 const langName = (tag: string): string => {
@@ -154,32 +144,22 @@ export function fromOpenRouter(role: SpeechRole, audio: unknown, priced: unknown
     const languages = tagsOf(m.languages, p?.languages, ...endpoints) ?? langsOf(voices) ?? knownLanguages(id);
     out.push({
       id, provider: "openrouter", role, name: shortName(str(m.name) ?? str(p?.name), id), languages, voices,
-      price: p ? openRouterPrice(p.pricing, role, id) : null, source: "live", ...(format ? { format } : {}),
+      price: p ? openRouterPrice(p.pricing, role, id) : null, source: "live", uses: [role], ...(format ? { format } : {}),
     });
     if (out.length >= LIST_CAPS.models) break;
   }
   return out;
 }
 
-const fromKnown = (provider: SpeechProviderId, id: string, k: KnownModel, source: SpeechModel["source"]): SpeechModel => ({
-  id, provider, role: k.role, name: k.name, languages: k.languages ? [...k.languages] : null, voices: k.voices.map(([v, g]) => voiceOf(v, k.languages?.[0] ?? null, g, id)),
-  price: { ...k.price }, source, ...(k.format ? { format: k.format } : {}), ...(k.maxChars ? { maxChars: k.maxChars } : {}),
-});
+/** A model no listening or speaking call takes, by name only. */
+const nameOnly = (provider: ListedModel["provider"], m: Record<string, unknown>, uses: VoiceUse[]): ListedModel => {
+  const id = str(m.id)!;
+  return { id, provider, role: roleOf(uses), name: shortName(str(m.name), id), languages: null, voices: [], price: null, source: "live", uses };
+};
 
-/** Groq's models of `role` from GET /models (by id: whisper listens, orpheus/tts speaks), priced from GROQ_KNOWN. Null list = the built-in table. */
-export function fromGroq(role: SpeechRole, json: unknown | null): SpeechModel[] {
-  if (json === null) return Object.entries(GROQ_KNOWN).filter(([, k]) => k.role === role).map(([id, k]) => fromKnown("groq", id, k, "builtin"));
-  const want = role === "listen" ? /whisper/i : /orpheus|tts/i;
-  const out: SpeechModel[] = [];
-  for (const m of listOf(json)) {
-    const id = str(m.id)!;
-    if (!want.test(id) || m.active === false) continue;
-    const k = GROQ_KNOWN[id];
-    out.push(k && k.role === role ? fromKnown("groq", id, k, "live") : { id, provider: "groq", role, name: id, languages: knownLanguages(id), voices: [], price: null, source: "live", ...(role === "speak" ? { format: "wav" as const } : {}) });
-    if (out.length >= LIST_CAPS.models) break;
-  }
-  return out;
-}
+/** OpenRouter's other voice models (`/models?output_modalities=audio`): chat models that answer in sound. */
+export const fromOpenRouterAudio = (json: unknown): ListedModel[] =>
+  listOf(json).filter((m) => saidUses(m)?.includes("other")).slice(0, LIST_CAPS.models).map((m) => nameOnly("openrouter", m, ["other"]));
 
 const LISTENS = /whisper|transcri|stt|asr/i;
 const SPEAKS = /tts|speech|voice|supertonic/i;
@@ -197,24 +177,40 @@ function customVoices(m: Record<string, unknown>): SpeechVoice[] {
   });
 }
 
+/** What a Custom server itself says a model does; empty = it doesn't say. Its name alone proves nothing. */
+const customUses = (m: Record<string, unknown>, speaks: boolean): VoiceUse[] | null => saidUses(m) ?? (speaks ? ["speak"] : null);
+
+/** Every model of a Custom server with what the server says it does; the ones it says aren't about voice are left out. */
+export function customAll(models: unknown, speechModels: unknown | null): ListedModel[] {
+  const speech = listOf(speechModels);
+  const speaking = new Set(speech.map((m) => m.id));
+  const byId = new Map([...speech, ...listOf(models)].map((m) => [m.id, m]));
+  return [...byId.values()].slice(0, LIST_CAPS.models).flatMap((m) => {
+    const uses = customUses(m, speaking.has(m.id));
+    return uses?.length === 0 ? [] : [nameOnly("server", m, uses ?? [])];
+  });
+}
+
 /**
  * Custom's models of `role`: ids of `{base}/models` (whisper/transcri/stt/asr listen; tts/speech/voice/supertonic speak),
- * with voices from `{base}/audio/speech/models` when it answered, else `{base}/audio/voices` (`voiceInfo`). A model whose
+ * or whatever the server itself says (`uses`; empty when only the name suggests it), with voices from `{base}/audio/speech/models` when it answered, else `{base}/audio/voices` (`voiceInfo`). A model whose
  * only voices are the built-in FALLBACK_VOICES is marked `builtin`: the server did not list them.
  */
 export function fromCustom(role: SpeechRole, models: unknown, speechModels: unknown | null, voiceInfo: readonly VoiceInfo[] | null): SpeechModel[] {
   const listed = new Map(listOf(speechModels).map((m) => [str(m.id)!, m]));
-  const ids = [...new Set([...listOf(models).map((m) => str(m.id)!), ...listed.keys()])];
+  const entries = new Map(listOf(models).map((m) => [str(m.id)!, m]));
+  const ids = [...new Set([...entries.keys(), ...listed.keys()])];
   const info = (voiceInfo ?? []).slice(0, LIST_CAPS.voices);
   const shared = (model: string) => info.map((v) => voiceOf(v.id, null, v.gender, model));
   const builtin = info.length > 0 && info.length === FALLBACK_VOICES.length && info.every((v, i) => v.id === FALLBACK_VOICES[i]);
   const out: SpeechModel[] = [];
   for (const id of ids) {
     const speaks = listed.has(id) || SPEAKS.test(id);
-    if (role === "listen" ? !LISTENS.test(id) : !speaks || LISTENS.test(id)) continue;
+    const uses = customUses(entries.get(id) ?? listed.get(id)!, listed.has(id)) ?? [];
+    if (!uses.includes(role) && (role === "listen" ? !LISTENS.test(id) : !speaks || LISTENS.test(id))) continue;
     const own = listed.has(id) ? customVoices(listed.get(id)!) : [];
     const voices = role === "speak" ? (own.length ? own : shared(id)) : [];
-    out.push({ id, provider: "server", role, name: id, languages: langsOf(voices) ?? knownLanguages(id), voices, price: null, source: role === "speak" && !own.length && builtin ? "builtin" : "live" });
+    out.push({ id, provider: "server", role, name: id, languages: langsOf(voices) ?? knownLanguages(id), voices, price: null, source: role === "speak" && !own.length && builtin ? "builtin" : "live", uses });
     if (out.length >= LIST_CAPS.models) break;
   }
   return out;

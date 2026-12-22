@@ -25,11 +25,11 @@ const CALL_REFUSED = "The owner of this device has not allowed calls to its mana
 /** The answer to a contact that may call no manager here: the same whether the manager exists or not, so it tells nothing. */
 const refusal = (me: Identity): Record<string, unknown> => ({ found: false, refused: true, note: CALL_REFUSED, device: { id: me.deviceId, name: me.name } });
 
-/** The card a call gets: a contact without the call grant is refused; a hidden or not granted project answers as not found. */
+/** The card a call gets: a contact without the call grant is refused; a hidden or not granted project, and Central asked by a friend, answer as not found. */
 function callAnswer(me: Identity, managers: readonly LocalManager[], target: string | null, remote: boolean, asker: Contact | null): Record<string, unknown> {
   if (remote && !mayReachAny(asker, "call")) return refusal(me);
   const m = target && deviceOfHandle(target) === me.deviceId ? managers.find((x) => managerHandle(me.deviceId, x.label) === target) : undefined;
-  const reachable = m && (!remote || (!me.hiddenProjects.includes(m.project) && mayReach(asker, m.project, "call")));
+  const reachable = m && (!remote || ((!m.central || asker?.trust === "mine") && !me.hiddenProjects.includes(m.project) && mayReach(asker, m.project, "call")));
   return card(me, reachable ? m : undefined);
 }
 
@@ -45,7 +45,7 @@ export async function answerWork(ctx: ChatCtx, db: Database): Promise<number> {
     const remote = j.from_device !== me.deviceId;
     const out: ChatMsg = { v: 1, k: j.kind === "call" ? "card" : "dir", id: newId(), thread: j.msg_id, members: [who.handle], from: who, re: j.msg_id };
     const asker = remote ? getContact(db, j.from_device) : null;
-    out.data = j.kind === "dir" ? buildDirectory(me, managers, remote, (p) => mayReach(asker, p, "dir")) : callAnswer(me, managers, j.target, remote, asker);
+    out.data = j.kind === "dir" ? buildDirectory(me, managers, remote, (p) => mayReach(asker, p, "dir"), asker?.trust === "mine") : callAnswer(me, managers, j.target, remote, asker);
     try {
       await sendRaw(ctx, db, me, j.from_device, out);
     } catch (err) {

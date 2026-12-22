@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { animalOf } from "@/components/manager.avatar.tsx";
 import { conversationHref } from "./inbox.conversations.ts";
 import { addKeys, frameKey, readKeys, type PeerMessage } from "./peer.notice.ts";
+import { isSecureContext, secureHint } from "./secure.context.ts";
 
 // The browser's own notification for a message from another device, and how the owner wants to hear of messages (this browser only).
 
@@ -52,11 +53,12 @@ export const usePrefs = (): MessagePrefs => useSyncExternalStore(subscribe, getP
 export type Permission = "granted" | "ask" | "blocked" | "insecure" | "unsupported";
 interface Win { isSecureContext?: boolean; Notification?: { permission: NotificationPermission } }
 export function permissionOf(w: Win = globalThis as Win): Permission {
-  if (w.isSecureContext === false) return "insecure";
+  if (!isSecureContext(w)) return "insecure";
   if (!w.Notification) return "unsupported";
   return w.Notification.permission === "granted" ? "granted" : w.Notification.permission === "denied" ? "blocked" : "ask";
 }
-export const INSECURE_LINE = "This browser allows no system notifications on a plain http address. Open the dashboard over https, or on the computer running it.";
+/** The plain-http notifications line from the shared helper, with this page's port; the fallback covers non-browser code. */
+export const INSECURE_LINE = secureHint("notifications") ?? secureHint("notifications", { isSecureContext: false })!;
 export const BLOCKED_LINE = "Blocked by the browser. Allow Notifications for this site (the icon left of the address), then reload.";
 export const UNSUPPORTED_LINE = "This browser has no system notifications.";
 export const OFFER_LINE = "Show these also when this tab is in the background?";
