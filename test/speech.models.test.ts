@@ -32,6 +32,23 @@ describe("fromOpenRouter (real fixtures)", () => {
     expect(speak.find((m) => m.id === "fish-audio/s3-pro:free")!.price).toEqual({ usd: 0, unit: "mchar", freeTier: true });
   });
 
+  test("curated metadata: Gemini's 30 voices fit Indonesian with gender and style; Kokoro gets no language tag", () => {
+    const gemini = speak.find((m) => m.id === "google/gemini-2.5-flash-tts")!;
+    expect(gemini.languages).toContain("id");
+    expect(gemini.voices).toHaveLength(30);
+    expect(gemini.voices.every((v) => v.gender !== null && v.style && v.lang === null)).toBe(true);
+    expect(speak.find((m) => m.id === "elevenlabs/eleven-flash-v2.5")!.voices.find((v) => v.id === "sarah")).toMatchObject({ gender: "female", name: "Sarah" });
+    const kokoro = speak.find((m) => m.id === "hexgrad/kokoro-82m")!;
+    expect(kokoro.languages).toBeNull();
+    expect(kokoro.voices.find((v) => v.id === "af_heart")).toMatchObject({ gender: "female", name: "Heart", lang: null });
+  });
+
+  test("a `languages` list on the model or an endpoint wins over the curated list", () => {
+    const entry = (extra: object) => ({ data: [{ id: "google/gemini-2.5-flash-tts", output_modalities: [{ supported_parameters: { voice: { values: ["Kore"] } } }], ...extra }] });
+    expect(fromOpenRouter("speak", entry({ languages: ["en-US", "fr-FR", "en-GB"] }), null)[0]!.languages).toEqual(["en", "fr"]);
+    expect(fromOpenRouter("speak", entry({ endpoints: [{ languages: ["ja-JP"] }] }), null)[0]!.languages).toEqual(["ja"]);
+  });
+
   test("unreadable pricing is null, never a guess", () => {
     expect(openRouterPrice({ prompt: "abc", completion: "0" }, "speak", "x")).toBeNull();
     expect(openRouterPrice(undefined, "listen", "x")).toBeNull();
@@ -78,7 +95,7 @@ describe("fromCustom", () => {
 });
 
 test("voiceOf labels", () => {
-  expect(voiceOf("en-US-Harper:MAI-Voice-2.1-Flash", null, null)).toEqual({ id: "en-US-Harper:MAI-Voice-2.1-Flash", label: "Harper · English (US)", gender: null, lang: "en" });
+  expect(voiceOf("en-US-Harper:MAI-Voice-2.1-Flash", null, null)).toEqual({ id: "en-US-Harper:MAI-Voice-2.1-Flash", label: "Harper · English (US)", gender: null, lang: "en", name: "Harper" });
   expect(voiceOf("M2", null, null)).toMatchObject({ label: "Male 2", gender: "male" });
   expect(voiceOf("livelybreezy-female", null, null).gender).toBe("female");
 });

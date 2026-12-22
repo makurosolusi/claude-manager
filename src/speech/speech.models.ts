@@ -2,6 +2,7 @@ import { FALLBACK_VOICES } from "../voice/voice.config.ts";
 import { genderFromName } from "../voice/voice.tts.ts";
 import type { VoiceInfo } from "../voice/voice.types.ts";
 import type { ModelPrice, SpeechModel, SpeechProviderId, SpeechRole, SpeechVoice } from "./speech.types.ts";
+import { knownLanguages, knownVoice } from "./speech.voices.known.ts";
 
 // Model lists per provider and role, parsed from what each provider answers into one shape (SpeechModel): languages,
 // voices and a price. Every parser is pure and capped (LIST_CAPS); anything unreadable is dropped, never guessed.
@@ -12,8 +13,10 @@ import type { ModelPrice, SpeechModel, SpeechProviderId, SpeechRole, SpeechVoice
 //   a non-zero `pricing.completion` is USD per audio output token (Gemini Flash TTS "0.00001" = $10 per 1M audio tokens).
 // - listening: `pricing.prompt` is USD per second of audio (Whisper-1 "0.0001"); a non-zero `pricing.completion` means
 //   token pricing, whose unit is not documented, so it reads "Price not listed".
-// - voices are `output_modalities[].supported_parameters.voice.values`; no `languages` field is sent, so a voice's
-//   language comes from a BCP-47 prefix of its id (`id-ID-Harper:MAI-Voice-2.1-Flash`).
+// - voices are `output_modalities[].supported_parameters.voice.values`; a voice's language comes from a BCP-47 prefix of
+//   its id (`id-ID-Harper:MAI-Voice-2.1-Flash`). OpenRouter documents a per-model `languages` list, read from the model
+//   or its `endpoints` when present; none was sent on 2026-12-22 (fixtures and a live GET), so the curated family list
+//   of speech.voices.known.ts fills in, else null.
 
 export const LIST_CAPS = { models: 300, voices: 400, chars: 128, languages: 100 } as const;
 /** A per-second listening price above this ($36 per hour) is not a per-second price: it reads "Price not listed". */
@@ -67,16 +70,28 @@ const genderOf = (id: string): SpeechVoice["gender"] =>
   /female|girl|woman/i.test(id) ? "female" : /male|boy|gentleman/i.test(id) ? "male" : genderFromName(id);
 
 /**
- * One voice with a readable label: "en-US-Harper:MAI-Voice-2.1-Flash" is "Harper · English (US)" (lang "en"), "F1" is
- * "Female 1". `lang` and `gender` are what the provider said, null = unknown.
+ * One voice with a readable label: "en-US-Harper:MAI-Voice-2.1-Flash" is "Harper · English (US)" (lang "en", name
+ * "Harper"), "F1" is "Female 1". `lang` and `gender` are what the provider said, null = unknown; with `model` the curated
+ * tables (knownVoice) fill in name, gender and style. A curated `lang` is not applied: it would make a model fit a language
+ * and so change the automatic pick (Kokoro would take English from MAI and split T-836's one speaker); see T-915.
  */
-export function voiceOf(id: string, lang: string | null, gender: SpeechVoice["gender"]): SpeechVoice {
+export function voiceOf(id: string, lang: string | null, gender: SpeechVoice["gender"], model?: string): SpeechVoice {
+  const k = model ? knownVoice(model, id) : {};
   const m = BCP47.exec(id);
-  if (m) return { id, label: `${m[3]} · ${langName(m[1]!)} (${m[2]})`, gender: gender ?? genderOf(m[3]!), lang: lang ?? m[1]! };
-  const g = gender ?? genderOf(id);
+  const g = gender ?? (k.gender !== undefined ? k.gender : genderOf(m ? m[3]! : id));
+  const from = gender ? { from: "provider" as const } : k.from ? { from: k.from } : {};
+  const extra = { ...(m || k.name ? { name: m ? m[3]! : k.name! } : {}), ...(k.style ? { style: k.style } : {}), ...from };
+  if (m) return { id, label: `${m[3]} · ${langName(m[1]!)} (${m[2]})`, gender: g, lang: lang ?? m[1]!, ...extra };
   const fm = /^([fm])(\d*)$/i.exec(id);
   const label = fm ? `${fm[1]!.toLowerCase() === "f" ? "Female" : "Male"}${fm[2] ? ` ${fm[2]}` : ""}` : id;
-  return { id, label, gender: g, lang: lang?.toLowerCase().split(/[-_]/)[0] ?? null };
+  return { id, label, gender: g, lang: lang?.toLowerCase().split(/[-_]/)[0] ?? null, ...extra };
+}
+
+/** Lower-case primary tags of any `languages` arrays given (BCP-47 strings), null when none. */
+function tagsOf(...lists: unknown[]): string[] | null {
+  const tags = new Set<string>();
+  for (const list of lists) if (Array.isArray(list)) for (const t of list) { const s = str(t); if (s) tags.add(s.toLowerCase().split(/[-_]/)[0]!); }
+  return tags.size ? [...tags].slice(0, LIST_CAPS.languages) : null;
 }
 
 /** Languages of a voice list (their primary tags), null when none is tagged. */
@@ -114,7 +129,7 @@ function openRouterVoices(m: Record<string, unknown>): { voices: SpeechVoice[]; 
   const params = rec(outs.find((o) => Array.isArray(rec(rec(o.supported_parameters).voice).values))?.supported_parameters ?? outs[0]?.supported_parameters);
   const ids = (Array.isArray(rec(params.voice).values) ? (rec(params.voice).values as unknown[]) : []).map(str).filter((v): v is string => v !== null);
   const formats = Array.isArray(rec(params.response_format).values) ? (rec(params.response_format).values as unknown[]).filter((v): v is string => typeof v === "string") : null;
-  return { voices: [...new Set(ids)].slice(0, LIST_CAPS.voices).map((v) => voiceOf(v, null, null)), formats };
+  return { voices: [...new Set(ids)].slice(0, LIST_CAPS.voices).map((v) => voiceOf(v, null, null, str(m.id) ?? undefined)), formats };
 }
 
 /** The playable format of a format list: mp3, else wav; null when it offers neither (pcm only). */
@@ -135,8 +150,10 @@ export function fromOpenRouter(role: SpeechRole, audio: unknown, priced: unknown
     const { voices, formats } = role === "speak" ? openRouterVoices(m) : { voices: [], formats: null };
     const format = role === "speak" ? playable(formats) : null;
     if (role === "speak" && !format) continue;
+    const endpoints = Array.isArray(m.endpoints) ? m.endpoints.map((e) => rec(e).languages) : [];
+    const languages = tagsOf(m.languages, p?.languages, ...endpoints) ?? langsOf(voices) ?? knownLanguages(id);
     out.push({
-      id, provider: "openrouter", role, name: shortName(str(m.name) ?? str(p?.name), id), languages: langsOf(voices), voices,
+      id, provider: "openrouter", role, name: shortName(str(m.name) ?? str(p?.name), id), languages, voices,
       price: p ? openRouterPrice(p.pricing, role, id) : null, source: "live", ...(format ? { format } : {}),
     });
     if (out.length >= LIST_CAPS.models) break;
@@ -145,7 +162,7 @@ export function fromOpenRouter(role: SpeechRole, audio: unknown, priced: unknown
 }
 
 const fromKnown = (provider: SpeechProviderId, id: string, k: KnownModel, source: SpeechModel["source"]): SpeechModel => ({
-  id, provider, role: k.role, name: k.name, languages: k.languages ? [...k.languages] : null, voices: k.voices.map(([v, g]) => voiceOf(v, k.languages?.[0] ?? null, g)),
+  id, provider, role: k.role, name: k.name, languages: k.languages ? [...k.languages] : null, voices: k.voices.map(([v, g]) => voiceOf(v, k.languages?.[0] ?? null, g, id)),
   price: { ...k.price }, source, ...(k.format ? { format: k.format } : {}), ...(k.maxChars ? { maxChars: k.maxChars } : {}),
 });
 
@@ -158,7 +175,7 @@ export function fromGroq(role: SpeechRole, json: unknown | null): SpeechModel[] 
     const id = str(m.id)!;
     if (!want.test(id) || m.active === false) continue;
     const k = GROQ_KNOWN[id];
-    out.push(k && k.role === role ? fromKnown("groq", id, k, "live") : { id, provider: "groq", role, name: id, languages: null, voices: [], price: null, source: "live", ...(role === "speak" ? { format: "wav" as const } : {}) });
+    out.push(k && k.role === role ? fromKnown("groq", id, k, "live") : { id, provider: "groq", role, name: id, languages: knownLanguages(id), voices: [], price: null, source: "live", ...(role === "speak" ? { format: "wav" as const } : {}) });
     if (out.length >= LIST_CAPS.models) break;
   }
   return out;
@@ -170,12 +187,13 @@ const SPEAKS = /tts|speech|voice|supertonic/i;
 /** Voices of one entry of a Custom `/audio/speech/models` list: strings or `{ id|voice_id|name, language, gender }`. */
 function customVoices(m: Record<string, unknown>): SpeechVoice[] {
   const raw = Array.isArray(m.voices) ? m.voices : [];
+  const model = str(m.id) ?? undefined;
   return raw.slice(0, LIST_CAPS.voices).flatMap((v): SpeechVoice[] => {
     const r = typeof v === "string" ? { id: v } : rec(v);
     const id = str(r.id) ?? str(r.voice_id) ?? str(r.name);
     if (!id) return [];
     const g = str(r.gender)?.toLowerCase();
-    return [voiceOf(id, str(r.language) ?? str(r.lang) ?? str(r.locale), g === "female" || g === "f" ? "female" : g === "male" || g === "m" ? "male" : null)];
+    return [voiceOf(id, str(r.language) ?? str(r.lang) ?? str(r.locale), g === "female" || g === "f" ? "female" : g === "male" || g === "m" ? "male" : null, model)];
   });
 }
 
@@ -187,15 +205,16 @@ function customVoices(m: Record<string, unknown>): SpeechVoice[] {
 export function fromCustom(role: SpeechRole, models: unknown, speechModels: unknown | null, voiceInfo: readonly VoiceInfo[] | null): SpeechModel[] {
   const listed = new Map(listOf(speechModels).map((m) => [str(m.id)!, m]));
   const ids = [...new Set([...listOf(models).map((m) => str(m.id)!), ...listed.keys()])];
-  const shared = (voiceInfo ?? []).slice(0, LIST_CAPS.voices).map((v) => voiceOf(v.id, null, v.gender));
-  const builtin = shared.length > 0 && shared.length === FALLBACK_VOICES.length && shared.every((v, i) => v.id === FALLBACK_VOICES[i]);
+  const info = (voiceInfo ?? []).slice(0, LIST_CAPS.voices);
+  const shared = (model: string) => info.map((v) => voiceOf(v.id, null, v.gender, model));
+  const builtin = info.length > 0 && info.length === FALLBACK_VOICES.length && info.every((v, i) => v.id === FALLBACK_VOICES[i]);
   const out: SpeechModel[] = [];
   for (const id of ids) {
     const speaks = listed.has(id) || SPEAKS.test(id);
     if (role === "listen" ? !LISTENS.test(id) : !speaks || LISTENS.test(id)) continue;
     const own = listed.has(id) ? customVoices(listed.get(id)!) : [];
-    const voices = role === "speak" ? (own.length ? own : shared) : [];
-    out.push({ id, provider: "server", role, name: id, languages: langsOf(voices), voices, price: null, source: role === "speak" && !own.length && builtin ? "builtin" : "live" });
+    const voices = role === "speak" ? (own.length ? own : shared(id)) : [];
+    out.push({ id, provider: "server", role, name: id, languages: langsOf(voices) ?? knownLanguages(id), voices, price: null, source: role === "speak" && !own.length && builtin ? "builtin" : "live" });
     if (out.length >= LIST_CAPS.models) break;
   }
   return out;

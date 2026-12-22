@@ -59,6 +59,12 @@ export interface SpeechVoice {
   gender: "female" | "male" | null;
   /** Lower-case primary language tag, null = unknown. */
   lang: string | null;
+  /** The person, without language or model parts: "Harper" of "id-ID-Harper:MAI-Voice-2.1-Flash". */
+  name?: string;
+  /** A one-word style from a curated source: "Bright", "Warm". */
+  style?: string;
+  /** Where gender/style come from; absent = unknown. */
+  from?: "provider" | "curated";
 }
 export interface SpeechModel {
   id: string;

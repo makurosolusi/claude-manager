@@ -18,6 +18,13 @@ describe("recommend", () => {
     expect(r).toMatchObject({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash" });
     expect(r.voice).toMatch(/^id-ID-/);
   });
+  test("T-915 lock: curated voice data leaves the automatic picks as they were", () => {
+    // Gemini and ElevenLabs now fit Indonesian, but MAI Flash stays the pick ($15 per 1M characters, the cheapest).
+    expect(recommend(speak, "speak", "id", ["groq", "openrouter"])).toEqual({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash", voice: "id-ID-Grant:MAI-Voice-2.1-Flash" });
+    // English: Groq's free tier first, else MAI Flash (Kokoro's curated English tag is not applied; see voiceOf).
+    expect(recommend(speak, "speak", "en", ["groq", "openrouter"])).toEqual({ id: "groq", model: "canopylabs/orpheus-v1-english", voice: "autumn" });
+    expect(recommend(speak, "speak", "en", ["openrouter"])).toEqual({ id: "openrouter", model: "microsoft/mai-voice-2.1-flash", voice: "en-US-Grant:MAI-Voice-2.1-Flash" });
+  });
   test("speaking English with Groq only: Orpheus", () => {
     expect(recommend(speak, "speak", "en", ["groq"])).toMatchObject({ id: "groq", model: "canopylabs/orpheus-v1-english" });
   });
@@ -66,7 +73,9 @@ test("voiceFor: a preferred voice the model has, else one tagged with the langua
   const mai = speak.find((m) => m.id === "microsoft/mai-voice-2.1-flash")!;
   expect(voiceFor(mai, "id", "id-ID-Grant:MAI-Voice-2.1-Flash")!.id).toBe("id-ID-Grant:MAI-Voice-2.1-Flash");
   expect(voiceFor(mai, "id", "nope")!.lang).toBe("id");
-  expect(voiceFor(speak.find((m) => m.id === "elevenlabs/eleven-flash-v2.5")!, "id")).toBeNull();
+  // T-915: ElevenLabs Flash v2.5 speaks Indonesian (curated languages), so its untagged voices now count.
+  expect(voiceFor(speak.find((m) => m.id === "elevenlabs/eleven-flash-v2.5")!, "id")!.id).toBe("george");
+  expect(voiceFor(speak.find((m) => m.id === "deepgram/aura-2")!, "id")).toBeNull();
 });
 
 test("T-836: the automatic voice is the same speaker whichever language a reply is detected in", () => {
