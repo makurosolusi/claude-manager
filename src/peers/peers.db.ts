@@ -80,8 +80,9 @@ export function keyOutboxByDevice(db: Database): void {
   }).immediate();
 }
 
-/** Columns added after the first release. contacts: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer), muted_until; threads: mute and review marks. */
+/** Columns added after the first release. contacts: state ('active' or 'pending'), perms (JSON, empty = the trust's defaults), via (introducer), muted_until; threads: mute and review marks; review: ask (what the friend asks for, one line) and desk (how the automatic reply went). */
 const ADDED_COLUMNS: readonly [string, readonly [string, string][]][] = [
+  ["review", [["ask", "TEXT"], ["desk", "TEXT"]]],
   ["contacts", [["state", "TEXT NOT NULL DEFAULT 'active'"], ["perms", "TEXT"], ["via", "TEXT"], ["muted_until", "INTEGER"]]],
   ["review_approvals", [["target", "TEXT"]]],
   ["threads", [["muted_until", "INTEGER"], ["approved_at", "INTEGER"], ["rejected_at", "INTEGER"]]],

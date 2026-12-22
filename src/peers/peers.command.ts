@@ -93,7 +93,7 @@ async function run(args: string[]): Promise<number> {
       }
       if (verb === "accept") {
         const c = acceptDevice(db, one(positionals, verb, "<device>"));
-        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: they see and may message your managers in every project you don't hide; each message waits for your review in Messages. \`peers allow ${showId(c.deviceId)} --deny a,b\` keeps projects from them.`), 0;
+        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: they see and may message your managers in every project you don't hide. They get automatic replies and can only talk; work needs your yes in Messages. \`peers allow ${showId(c.deviceId)} --deny a,b\` keeps projects from them.`), 0;
       }
       if (verb === "cancel") {
         cancelInvite(db, one(positionals, verb, "<invite>"));

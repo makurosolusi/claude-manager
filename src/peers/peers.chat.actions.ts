@@ -9,7 +9,7 @@ import { callPeer, humanSender, managerSender, openAndSend, postMessage, refresh
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { getContact, listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, findEntries, managerHandle, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
+import { allEntries, findEntries, managerHandle, plainStatus, plainWord, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
@@ -32,7 +32,7 @@ const listedAddress = (e: Entry, deviceName?: string): string => {
 /** True for a manager on a device that is neither this one nor one of the owner's own (fail-closed for an unknown one). */
 const onFriendDevice = (db: Database, e: Entry): boolean => !e.local && getContact(db, e.deviceId)?.trust !== "mine";
 
-/** One manager as a line: address, name, status, what it is on. A friend's free text (name, task) is never put in front of a manager. */
+/** One manager as a line: address, name, status, what it is on. A friend's free text (name, task) is never put in front of a manager; its project, label and status come reduced (peers.directory.ts). */
 export const entryLine = (e: Entry, deviceName?: string, friend = false): string =>
   `${listedAddress(e, deviceName)}  ${e.name && !friend ? `"${show(e.name, 60)}"  ` : ""}${show(e.status, 20)}${e.task && !friend ? `  on: ${show(e.task)}` : ""}  [${e.handle.split("/")[0]!.slice(0, 4)}…${e.local ? " this device" : ""}]`;
 
@@ -66,7 +66,7 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
   const dev = (card.device ?? {}) as Record<string, unknown>;
   // A friend's card is answered from what this device already holds, plus its project and status: no user, name or task text.
   if (onFriendDevice(db, target)) {
-    return [`Answered by the host, no model woken: ${show(target.address)}`, `  device ${show(target.deviceName)} (${showId(target.deviceId)})`, `  project ${show(card.project)}, manager ${show(target.call ?? target.label)}, ${show(card.status, 20)}`].join("\n");
+    return [`Answered by the host, no model woken: ${show(target.address)}`, `  device ${show(target.deviceName)} (${showId(target.deviceId)})`, `  project ${plainWord(card.project)}, manager ${show(target.call ?? target.label)}, ${plainStatus(card.status)}`].join("\n");
   }
   return [`Answered by the host, no model woken: ${show(card.address)}`, `  device ${show(dev.name)} (${showId(String(dev.id ?? ""))}), user ${show(dev.user)}`, `  project ${show(card.project)}, manager ${show(card.name ?? card.label)}, ${show(card.status, 20)}`, `  on: ${card.task ? show(card.task) : "(no task title)"}`].join("\n");
 }
@@ -122,7 +122,7 @@ export async function readText(ctx: PeersCtx, db: Database, threadId: string, vi
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits)", 1, "not_found");
   const { messages: msgs, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
-  const title = msgs.length ? t.title : managerTitle(db, me.deviceId, t.id, t.title, viewer);
+  const title = managerTitle(db, me.deviceId, t.id, t.title, viewer);
   const head = `Thread ${t.id} ${show(title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
   const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file, m.device !== me.deviceId) : ""].filter(Boolean).join("\n"))}`;
   const body = [...msgs.map(one), ...(held ? [heldLine(held)] : [])].join("\n");

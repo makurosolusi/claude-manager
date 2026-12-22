@@ -8,7 +8,7 @@ import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts"
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
-import { enqueue } from "../src/peers/peers.review.ts";
+import { enqueue, raiseAsk } from "../src/peers/peers.review.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
@@ -255,6 +255,7 @@ describe("friends' messages in review", () => {
   const arrive = (db: typeof mine.db, from: string, id: string, target: string, now = Date.now()) => {
     db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES ('T1', ?)").run(now);
     enqueue(db, { from, id, thread: "T1", target, perms: null }, now);
+    raiseAsk(db, from, id, "Asks for work.", now);
   };
   const itemId = (otherId: string, msg: string) => `${otherId}:${msg}`;
 
@@ -294,7 +295,17 @@ describe("friends' messages in review", () => {
     expect((await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000009") }))).status).toBe(404);
   });
 
-  test("reject marks the thread; reject-block also blocks the device and rejects its other waiting items", async () => {
+  test("a message nobody decided on yet (direct) is listed by its state and the owner can let it through", async () => {
+    const { otherId } = await linkedPair();
+    const me = (await ensureIdentity(mine.dir)).deviceId;
+    peersApiDeps.managers = () => [{ id: "m1", label: "laptop · kambing", project: "app", status: "waiting" }];
+    for (const [id, desk] of [["MSG0000000000001", "failed"], ["MSG0000000000002", "off"]] as const) enqueue(mine.db, { from: otherId, id, thread: "T1", target: `${me}/kambing`, perms: null, desk });
+    const list = await call(req("GET", "/api/peers/review?state=direct", undefined, T));
+    expect(list.body.items).toMatchObject([{ state: "direct", desk: "failed" }, { state: "direct", desk: "off" }]);
+    expect(await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000001") }))).toMatchObject({ status: 200, body: { delivered: true, item: { state: "forwarded", decidedBy: "owner" } } });
+  });
+
+  test("reject turns one message away; reject-block also blocks the device and rejects its other waiting items", async () => {
     const { otherId } = await linkedPair();
     arrive(mine.db, otherId, "MSG0000000000001", "x/y");
     arrive(mine.db, otherId, "MSG0000000000002", "x/y");

@@ -65,12 +65,13 @@ export interface TelegramNotifier {
   followUp(item: FollowUpItem): void;
   /** An agent's browser needs the owner (a CAPTCHA, a login wall): one message per session and state. */
   onBrowserNeedsYou(note: NeedsYouNote): void;
-  /** A friend's message waits for review: one notice per message, held for the digest in quiet hours and sleep mode. */
+  /** A friend's message needs the owner (a request, an answer, or no automatic reply): one notice per message, held for the digest in quiet hours and sleep mode. */
   onMessageWaiting(m: MessageNotice): void;
 }
 
-/** A friend's message waiting for review. `from` is this device's label for the sender, `text` the friend's own words. */
-export interface MessageNotice { id: string; from: string; to: string; text: string }
+/** A friend's message that needs the owner. `from` is this device's label for the sender, `text` the friend's own words. */
+export interface MessageNotice { id: string; from: string; to: string; text: string; kind?: "request" | "answer" | "unanswered" }
+const MESSAGE_WHY = { request: " It needs your yes or no.", answer: "", unanswered: " No automatic reply was sent." };
 /** Longest preview of a friend's message in its notice. */
 const MESSAGE_PREVIEW_MAX = 200;
 
@@ -217,17 +218,17 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       send("questions", n.managerId, { text: `${n.agent}'s browser needs you: ${n.reason}\nOpen the Browser page in the dashboard to take over.`, urgent: true, dedupe: `browser:${n.session}:${n.at}` });
     },
     onMessageWaiting(m) {
-      // A friend's words: labelled unverified, one line, no buttons (it is answered on the Messages page); the outbox redacts it.
+      // A friend's words: labelled unverified, one line, no buttons (it is answered in the Inbox); the outbox redacts it.
       if (!wanted("questions", null)) return;
       const words = m.text.replace(/\s+/g, " ").trim();
       const chars = Array.from(words); // code points: an emoji is never cut in half
       const preview = chars.length <= MESSAGE_PREVIEW_MAX ? words : `${chars.slice(0, MESSAGE_PREVIEW_MAX - 1).join("")}…`;
-      const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview} Review in Messages.`;
+      const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview}${m.kind ? MESSAGE_WHY[m.kind] : ""} Open Inbox to answer.`;
       if (d.sleeping?.()) {
         heldAsleep = true;
         return hold(text);
       }
-      send("questions", null, { text, urgent: false, dedupe: `peers:${m.id}` });
+      send("questions", null, { text, urgent: false, dedupe: `peers:${m.id}${m.kind === "request" ? ":request" : ""}` }); // an answer may turn out to be a request
     },
     tick(summary) {
       const now = d.now();

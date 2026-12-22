@@ -14,7 +14,7 @@ import { managerHandle } from "../src/peers/peers.directory.ts";
 import { attachment, filePath, keepAttachment, PRUNE_FILE_MIN_AGE_MS, pruneFiles, serveFile } from "../src/peers/peers.files.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pruneChat, referencedFiles } from "../src/peers/peers.prune.ts";
-import { redirect, reject } from "../src/peers/peers.review.ts";
+import { raiseAsk, redirect, reject } from "../src/peers/peers.review.ts";
 import { newId, openThread, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
 import { peersApiDeps, peersModule, THREAD_PAGE } from "../src/server/peers.api.ts";
@@ -202,6 +202,7 @@ describe("the review list", () => {
     const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread, members: [`${FRIEND}/x`, managerHandle(s.me.deviceId, s.m1.label)], text: "old ask", from: { handle: `${FRIEND}/x`, name: "x" }, data: { file } };
     recordMessage(s.dev.db, { id: m.id, thread, from: FRIEND, body: JSON.stringify(m), at: Date.now() - 1000 });
     routeMessage(s.dev.db, s.me.deviceId, FRIEND, m);
+    raiseAsk(s.dev.db, FRIEND, m.id, "Asks for work.");
     const later = s.dev.db.query("INSERT INTO messages (id, thread_id, from_device, body, at) VALUES (?, ?, ?, ?, ?)");
     for (let i = 0; i < THREAD_PAGE + 20; i++) later.run(newId(), thread, s.me.deviceId, JSON.stringify({ k: "msg", text: `n${i}`, from: { handle: "x/y", name: "y" } }), Date.now() + i);
     const r = await call(req("GET", "/api/peers/review", undefined, T));
