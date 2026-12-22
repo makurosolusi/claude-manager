@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
 import { MicButton } from "../src/web/components/mic.button.tsx";
-import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { secureHint } from "../src/web/lib/secure.context.ts";
 
 /** The SpeechView fields these readiness tests don't look at. */
 const VIEW_REST = { auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
@@ -41,6 +42,22 @@ test("a blocked or missing microphone is explained in plain words", () => {
   expect(micError({ name: "NotAllowedError" })).toBe(MIC_SAY.blocked);
   expect(micError({ name: "NotFoundError" })).toBe(MIC_SAY.none);
   expect(micError(new Error("x"))).toBe(MIC_SAY.failed);
+});
+
+test("on plain http a refused mic names the secure address instead of saying it is blocked", () => {
+  const env = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
+  const line = secureHint("mic", env)!;
+  for (const name of ["NotAllowedError", "SecurityError"]) {
+    const got = micError({ name }, env);
+    expect(got).toBe(line);
+    expect(got).toContain("On the computer that runs claude-manager open http://127.0.0.1:5757;");
+    expect(got).not.toContain("Allow it in the address bar");
+    expect(got).not.toContain("192.168.1.20");
+  }
+  expect(micError({ name: "NotFoundError" }, env)).toBe(MIC_SAY.none);
+  expect(micUnavailable(env)).toBe(line);
+  expect(micUnavailable({ isSecureContext: true })).toBe(MIC_SAY.unsupported);
+  expect(micError({ name: "NotAllowedError" }, { isSecureContext: true })).toBe(MIC_SAY.blocked);
 });
 
 test("upload sends the raw clip with the token, audio type and length, and returns the text", async () => {

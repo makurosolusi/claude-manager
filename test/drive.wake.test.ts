@@ -32,7 +32,7 @@ function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
   };
 }
 
-function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; paused?: boolean; busy?: boolean; ownerCut?: boolean; sendFails?: boolean } = {}) {
+function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; paused?: boolean; busy?: boolean; sendFails?: boolean } = {}) {
   const sent: { id: string; text: string; from: string }[] = [];
   const records: { kind: string; detail: string }[] = [];
   const logs: string[] = [];
@@ -44,7 +44,6 @@ function setup(managers: ManagerRecord[], o: { on?: boolean; driveOn?: boolean; 
       sent.push({ id, text, from });
     },
     waitingOn: () => (o.busy ? { kind: "timer", due: "x", label: "automatic resume" } : null),
-    status: () => ({ events: o.ownerCut ? [{ type: "turn_end", cut: { by: "owner" } }] : [{ type: "turn_end" }] }),
   } as unknown as ManagerRegistry;
   const drive = new DriveWake({
     registry, db, log: (l) => logs.push(l), now: () => clock.now, autopilot: () => o.on ?? true, driveOn: () => o.driveOn ?? true,
@@ -89,7 +88,7 @@ describe("DriveWake", () => {
 
   test("holds after an owner cut, wakes a suspended reaped manager, skips job managers", async () => {
     addTask("a"); addTask("b"); addTask("c");
-    const cut = setup([rec("a")], { ownerCut: true });
+    const cut = setup([rec("a", { ownerStopHeld: true })]);
     await cut.drive.tick();
     expect(cut.sent).toHaveLength(0);
     const ownerStop = setup([rec("a", { status: "suspended", pid: null, exit: { code: 0, signal: null, at: "x", reason: "reaped", cut: { by: "owner" } } })]);

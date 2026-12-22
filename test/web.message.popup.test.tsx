@@ -6,6 +6,7 @@ import { MessageNotifyView, systemState } from "../src/web/components/settings.n
 import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
 import { addCard, addKeys, CLOSED_KEY, dropClosed, readKeys, showsThread, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
 import { DEFAULT_PREFS, INSECURE_LINE, notifySystem, parsePrefs, permissionOf, type SystemDeps } from "../src/web/lib/peer.system.ts";
+import { secureHint } from "../src/web/lib/secure.context.ts";
 import { tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
 
 const MSG: PeerMessage = { type: "peerMessage", id: "DEV:m1", threadId: "t 1", from: "Rina, manager fox", preview: "hello", at: 1, sound: true, port: 5757, kind: "request" };
@@ -214,6 +215,22 @@ describe("the system notification", () => {
     for (const p of ["granted", "blocked"] as const) expect(offerFor(p, true, noop)).toBeNull();
     expect(offerFor("ask", false, noop)).toBeNull();
     expect(view({ offer: { onAsk: noop } })).toContain("Turn on");
+  });
+
+  test("the insecure notifications line is the shared secure-address hint, with this page's port", async () => {
+    const g = globalThis as unknown as { window?: { isSecureContext?: boolean; location?: { hostname?: string; port?: string } } };
+    const saved = g.window;
+    const env = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5859" } };
+    try {
+      g.window = env;
+      const fresh = await import(`../src/web/lib/peer.system.ts?secure=${Date.now()}`);
+      expect(fresh.INSECURE_LINE).toBe(secureHint("notifications", env)!);
+      expect(fresh.INSECURE_LINE).toContain("On the computer that runs claude-manager open http://127.0.0.1:5859;");
+      expect(fresh.INSECURE_LINE).not.toContain("192.168.1.20");
+      expect(fresh.INSECURE_LINE).not.toContain("over https");
+    } finally {
+      g.window = saved;
+    }
   });
 });
 

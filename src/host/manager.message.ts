@@ -3,6 +3,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { within } from "./chat.lines.ts";
 import type { ChatProcess } from "./chat.process.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
+import { stoppedExit } from "./drive.rules.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
@@ -82,6 +83,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
         const no = can(find());
         if (no) return no;
         const rec = find()!;
+        if (stoppedExit(rec)) rec.ownerStopHeld = true; // waking it clears the exit record Drive reads
         const live = await this.ensureLive(rec);
         const turn = crypto.randomUUID();
         writeMessageLock(id, { turn, thread: m.thread, msgs: m.msgs, at: this.now().getTime() });

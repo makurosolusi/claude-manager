@@ -1,0 +1,1 @@
+**Plain http address, clear refusal.** When the microphone, screen capture or browser notifications are refused because the dashboard is open on a LAN address, the dashboard now names the cause and what works: http://127.0.0.1:5757 on the computer that runs claude-manager, a remote added under [Remotes](#/remotes) from another computer, or https.

@@ -267,4 +267,22 @@ describe("own devices", () => {
     await setHiddenProjects(["secret"], s.A.dev.dir);
     expect(await wakeFrom(s, "secret")).toEqual([]);
   });
+
+  test("Central is named and called only by the owner's own devices, never by a friend", async () => {
+    const s = await owner();
+    s.A.managers.push({ ...mgr("mc", "alpha · central", "central"), central: true });
+    const ask = async () => {
+      const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
+      cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false)); // the asker knows the handle anyway
+      const call = await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/central`, 5000, 10), s.A, s.B);
+      return { found, card: call.card };
+    };
+    const asFriend = await ask();
+    expect(asFriend.found).not.toContain("alpha:central");
+    expect(asFriend.card).toMatchObject({ found: false });
+    s.A.dev.db.query("UPDATE contacts SET trust = 'mine' WHERE device_id = ?").run(s.idB.deviceId);
+    const asMine = await ask();
+    expect(asMine.found).toContain("alpha:central");
+    expect(asMine.card).toMatchObject({ found: true, project: "central" });
+  });
 });

@@ -20,6 +20,7 @@ import { abilitiesOf, checkSpeech, claimAutoCheck, keyFixes, runChecks, type Che
 import { browserVoiceOn, PREF_EVENT, setBrowserVoice, soundBlocked } from "@/lib/voice.browser.ts";
 import { putVoiceSetting, summaryLine, useVoice, type VoiceSettings as Settings, type VoiceView } from "@/lib/voice.client.ts";
 import { getReplies } from "@/lib/voice.replies.ts";
+import { secureHint } from "@/lib/secure.context.ts";
 
 // Settings › Voice: the status hero, What voice can do, Providers, Listening, Speaking and Spoken updates. Owns the data
 // (GET /api/speech, GET /api/voice, one GET /api/voice/replies; each role reads its models) and every write.
@@ -109,6 +110,7 @@ export function VoicePage({ write, config, Anchor }: {
   }, [write, keyed]); // eslint-disable-line react-hooks/exhaustive-deps -- once the keys are known
 
   const abilities = view ? abilitiesOf(view, voiceView, { telegramOn, telegramSetUp, repliesOn, canRecord: canRecord(), updatesLine: voiceView ? summaryLine(voiceView, browser.on).text : undefined }) : null;
+  const recordHint = secureHint("mic");
   const failed = (what: string, e: Error) => <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load {what}. {e.message}</p>;
   const loading = <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
   return (
@@ -119,6 +121,7 @@ export function VoicePage({ write, config, Anchor }: {
       </Anchor>
       <Anchor id="voice-abilities">
         {abilities && view && <AbilityRows abilities={abilities} disabled={!write} shared={keyFixes(view)} updates={voiceView ? { on: voiceView.settings.enabled, onToggle: () => onSet("enabled", !voiceView.settings.enabled) } : null} />}
+        {recordHint && <p className="mt-2 px-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{recordHint}</p>}
       </Anchor>
       <Anchor id="speech-providers">
         <SettingGroup title="Providers">

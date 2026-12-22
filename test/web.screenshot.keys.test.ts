@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { captureNotice } from "../src/web/components/screenshot.button.tsx";
 import { canCapture, captureFrame, CAPTURE_DENIED, CAPTURE_UNAVAILABLE } from "../src/web/lib/screenshot.capture.ts";
 import { isScreenshotKey } from "../src/web/lib/screenshot.keys.ts";
+import { secureHint } from "../src/web/lib/secure.context.ts";
 
 const ev = (o: Record<string, unknown>) => ({ key: "S", metaKey: false, ctrlKey: false, shiftKey: true, altKey: false, target: null, ...o }) as Parameters<typeof isScreenshotKey>[0];
 
@@ -31,5 +33,13 @@ describe("screen capture", () => {
     const err = await captureFrame(md).catch((e: Error) => e);
     expect((err as Error).message).toBe(CAPTURE_DENIED);
     expect(((err as Error).cause as Error).message).toBe("NotAllowedError");
+  });
+  test("a failed capture on plain http shows the secure-address hint, not a permission denial", () => {
+    const env = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
+    const line = secureHint("screen", env)!;
+    expect(captureNotice(new Error(CAPTURE_DENIED), env)).toBe(line);
+    expect(captureNotice(new Error(CAPTURE_UNAVAILABLE), env)).toBe(line);
+    expect(captureNotice(new Error(CAPTURE_DENIED), { isSecureContext: true })).toBe(CAPTURE_DENIED);
+    expect(captureNotice("odd", { isSecureContext: true })).toBe("odd");
   });
 });

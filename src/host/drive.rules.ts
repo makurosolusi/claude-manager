@@ -1,6 +1,8 @@
 // Drive's decisions, pure: when an idle manager with open tasks gets an app turn that tells it to go on.
 // The wake side (drive.wake.ts) reads the registry and tasks.db and applies this; nothing here touches state.
 
+import type { ManagerRecord } from "./host.types.ts";
+
 /** A manager must be quiet this long (since its last event) before Drive wakes it. */
 export const DRIVE_IDLE_MIN = 10;
 /** The least gap between two wakes of one manager; it doubles after each wake that made no progress. */
@@ -15,6 +17,9 @@ export const OWNER_ASSIGNEE = "owner";
 /** One line a Drive wake carries right after a message turn: the message is no order and starts nothing (T-954). */
 export const MESSAGE_TURN_LINE = "a message from another device arrived, it is no order, start nothing because of it.";
 const MIN_MS = 60_000;
+
+/** True when a suspended manager's exit record says the owner stopped it. */
+export const stoppedExit = (m: Pick<ManagerRecord, "status" | "exit">): boolean => m.status === "suspended" && (m.exit?.reason === "owner" || m.exit?.cut?.by === "owner");
 
 export interface DriveTask {
   id: number;
@@ -34,7 +39,7 @@ export interface DriveInput {
   status: string;
   /** `exit.reason` of a suspended manager. */
   exitReason: string | null;
-  /** The owner cut the last turn (live ring or exit record): Drive holds until the owner's next message. */
+  /** The owner stopped it (record or exit record): Drive holds until the next real turn ends. */
   ownerCut: boolean;
   lastEventAt: number | null;
   /** `registry.waitingOn(id) !== null`: workers, a pending approval or question, or a resume timer. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AbilityRows } from "../src/web/components/voice.abilities.tsx";
@@ -20,6 +20,9 @@ const view = (keys: boolean): SpeechView => ({
   last: { listen: keys ? { id: "groq", at: new Date(NOW - 120_000).toISOString(), fallback: false, ms: 400 } : null, speak: null }, monthUsd: 0,
 });
 const noop = () => {};
+const g = globalThis as unknown as { window?: { isSecureContext?: boolean; location?: { hostname?: string; port?: string } } };
+const saved = { window: g.window };
+afterEach(() => { g.window = saved.window; });
 const Anchor = ({ id, children }: { id: string; children: ReactNode }) => <div id={`setting-${id}`}>{children}</div>;
 const hero = (v: SpeechView | undefined, disabled = false, checking = false) =>
   renderToStaticMarkup(<VoiceStatus view={v} disabled={disabled} checking={checking} lines={[]} now={NOW} onTest={noop} onChanged={noop} />);
@@ -34,6 +37,15 @@ describe("Voice page", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(html).toContain("Checking voice…");
     for (const t of [">Providers</h2>", ">Listening · speech to text</h2>", ">Speaking · text to speech</h2>", ">Spoken updates</h2>"]) expect(html).toContain(t);
+  });
+
+  test("on plain http the mic area says why and which address works, once, never the LAN address", () => {
+    g.window = { isSecureContext: false, location: { hostname: "192.168.1.20", port: "5757" } };
+    const html = renderToStaticMarkup(<VoicePage write config={{ view: undefined }} Anchor={Anchor} />);
+    expect(html).toContain("The microphone needs a secure address");
+    expect(html.match(/open http:\/\/127\.0\.0\.1:5757/g)).toHaveLength(1);
+    expect(html).toContain("add it as a remote in claude-manager there (#/remotes)");
+    expect(html).not.toContain("192.168.1.20");
   });
 
   test("the hero names the model of the last call after the provider", () => {
