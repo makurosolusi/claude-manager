@@ -5,7 +5,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeSpeechModule } from "../src/server/speech.api.ts";
 import { makeSpeechUsageModule } from "../src/server/speech.usage.api.ts";
-import { SpeechHealth } from "../src/speech/speech.health.ts";
+import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
 import { AUDIO_MAX_BYTES } from "../src/speech/speech.listen.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -33,7 +33,7 @@ beforeAll(() => {
       const auth = req.headers.get("authorization") ?? "";
       seenAuth.push(auth);
       const path = new URL(req.url).pathname;
-      if (auth.endsWith(BAD_KEY)) return new Response("no", { status: 401 });
+      if (auth.endsWith(BAD_KEY) || path.startsWith("/wrong/")) return new Response("no", { status: 401 });
       if (path === "/models") return Response.json({ data: [] });
       if (path === "/audio/transcriptions") {
         if (transcribeStatus !== 200) return new Response("busy", { status: transcribeStatus, headers: { "retry-after": "120" } });
@@ -178,6 +178,34 @@ describe("addresses and the connection test", () => {
     const r = await json("POST", "/api/speech/test/openai", { baseUrl: LOCAL() });
     expect(r).toMatchObject({ status: 409, body: { error: "Save the address first: your key is only sent to an address you saved." } });
     expect(seenAuth).toEqual([]);
+  });
+
+  test("a refusal at a mistyped address clears with the address, also one another process wrote to the ledger; back at the old address it holds", async () => {
+    asSaved();
+    vault.set("speech-key-openai", OPENAI_KEY);
+    const status = async () => (await view()).body.providers.find((p: any) => p.id === "openai").status;
+    await json("PUT", "/api/speech/address/openai", { baseUrl: `${LOCAL()}/wrong` });
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).status).toBe(422);
+    expect(rows.at(-1)).toMatchObject({ id: "openai", cls: "auth" });
+    asSaved(); // a fresh process: only the ledger knows
+    expect(await status()).toBe("refused");
+    await json("PUT", "/api/speech/address/openai", { baseUrl: LOCAL() });
+    expect(await status()).toBe("ready");
+    expect((await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio())).body).toMatchObject({ via: "openai" });
+    rows.pop();
+    await json("PUT", "/api/speech/address/openai", { baseUrl: `${LOCAL()}/wrong` });
+    expect(await status()).toBe("refused");
+    expect(JSON.stringify(rows)).not.toContain("127.0.0.1");
+  });
+
+  test("a row from before addresses counted (the key's own fingerprint) still reads refused at the default address, and ready at another", async () => {
+    asSaved();
+    vault.set("speech-key-openai", OPENAI_KEY);
+    rows = [{ at: new Date().toISOString(), id: "openai", role: "listen", ok: false, cls: "auth", usd: null, print: keyPrint(OPENAI_KEY) }];
+    const status = async () => (await view()).body.providers.find((p: any) => p.id === "openai").status;
+    expect(await status()).toBe("refused");
+    await json("PUT", "/api/speech/address/openai", { baseUrl: LOCAL() });
+    expect(await status()).toBe("ready");
   });
 
   test("an address that can't be used is refused and not saved", async () => {

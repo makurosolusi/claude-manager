@@ -1,7 +1,7 @@
 import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
-import { savedBase } from "./speech.address.ts";
+import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
-import { keyPrint, SpeechHealth } from "./speech.health.ts";
+import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
 import { speakConfig } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
@@ -42,11 +42,19 @@ export interface SpeakPick {
   price?: ModelPrice | null;
 }
 
+/** The speech server's address and token ("" = none). */
+interface ServerAccess {
+  baseUrl: string;
+  token: string;
+}
+
 export interface SpeakChain {
   /** The audio of `input` from the first provider that answers; throws the last `TtsError` when none does. */
   speak(server: TtsConfig, input: string, o?: TtsOptions): Promise<Uint8Array<ArrayBuffer>>;
   /** True when a provider after `server` in the order has a key (a fallback exists). */
   hasFallback(): Promise<boolean>;
+  /** Fingerprint of every key and address speaking would use now; it changes when the owner corrects one. */
+  access(server: ServerAccess): Promise<string>;
   /** The plain note of the last speak (a fallback in use, or none possible); null when the first provider is fine. */
   notice(): string | null;
 }
@@ -125,12 +133,23 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     return `${nameOf(first)} ${state}; ${nameOf(via)} speaks meanwhile.`;
   };
 
+  /** Each provider's key and address, read once: a call and its health record mean the same ones. */
+  async function accessOf(ids: readonly SpeechProviderId[], server: ServerAccess) {
+    const keys = new Map<SpeechProviderId, string | null>();
+    for (const id of ids) keys.set(id, id === "server" ? server.token || null : await d.key(id));
+    const bases = new Map(ids.map((id) => [id, id === "server" ? server.baseUrl : baseOf(id)]));
+    return { keys, bases, print: (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, bases.get(id)!) : null) };
+  }
+
   return {
+    async access(server) {
+      const ids = order();
+      const { print } = await accessOf(ids, server);
+      return ids.map((id) => `${id}:${print(id) ?? ""}`).join(" ");
+    },
     async speak(server, input, o = {}) {
       const ids = order();
-      const keys = new Map<SpeechProviderId, string | null>();
-      for (const id of ids) keys.set(id, id === "server" ? server.token || null : await d.key(id));
-      const print = (id: SpeechProviderId) => (keys.get(id) ? keyPrint(keys.get(id)!) : null);
+      const { keys, bases, print } = await accessOf(ids, server);
       const first = ids[0];
       let last: TtsError | null = null;
       let noVoice: SpeechProviderId | null = null;
@@ -141,7 +160,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         let price: ModelPrice | null = null;
         try {
           if (id !== "server") {
-            const baseUrl = baseOf(id);
+            const baseUrl = bases.get(id);
             if (!baseUrl) {
               d.log?.(`speech: ${id} has no usable address; skipped`);
               continue;
@@ -172,7 +191,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
-          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
+          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" || until !== null ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }
