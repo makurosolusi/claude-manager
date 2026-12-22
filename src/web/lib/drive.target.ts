@@ -1,5 +1,5 @@
 import { DRIVE_SNAPSHOT_MAX, type DriveItem, type DriveSnapshot } from "../../host/drive.types.ts";
-import { type GuardNode, ownerRoute, refusal, typeRefusal } from "./drive.guard.ts";
+import { type GuardNode, ownerRoute, PRIVATE_DRIVE, PRIVATE_SELECTOR, refusal, typeRefusal } from "./drive.guard.ts";
 
 // T-838: what a manager sees of this tab (the snapshot) and how its refs find elements again. A ref is a spot id (looked up like
 // spotlight's findSpot) or `role:Label` (first visible control with that role and accessible name). Only getAttribute, tagName,
@@ -19,12 +19,28 @@ const CANDIDATES = "a[href],button,input,select,summary,textarea,[contenteditabl
 /** Inputs a manager may type into (T-857): listed as textboxes, by their label only, never their value. Password is not one. */
 const TYPEABLE = /^(|text|search|email|url|tel|number)$/;
 const EDITABLE = new Set(["", "true", "plaintext-only"]);
+/** Node.ELEMENT_NODE and Node.TEXT_NODE, literal: tests have no DOM. */
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
 /** A contenteditable region (its text is its value, so never its name). */
 const editable = (el: Element): boolean => EDITABLE.has(attr(el, "contenteditable") ?? "false");
 
 const attr = (el: Element, k: string): string | null => el.getAttribute(k);
 const clip = (s: string): string => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s);
 const squash = (s: string | null | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
+
+/** Inside a `data-drive="private"` region: it has no name, no ref and no place in the snapshot, as if it were not on the page. */
+export function isPrivate(el: Element): boolean {
+  for (let p: Element | null = el; p; p = p.parentElement) if (attr(p, "data-drive") === PRIVATE_DRIVE) return true;
+  return false;
+}
+
+/** The element's text without that of the private regions in it. */
+function publicText(el: Element | null | undefined): string {
+  if (!el || isPrivate(el)) return "";
+  if (!el.querySelector?.(PRIVATE_SELECTOR)) return el.textContent ?? "";
+  return Array.from(el.childNodes, (n) => (n.nodeType === ELEMENT_NODE ? publicText(n as Element) : n.nodeType === TEXT_NODE ? (n.textContent ?? "") : "")).join("");
+}
 
 /** The drive role of a control, or null for anything a manager does not act on. */
 export function roleOf(el: Element): DriveRole | null {
@@ -49,21 +65,22 @@ export function roleOf(el: Element): DriveRole | null {
   return null;
 }
 
-/** Accessible name, close enough: aria-label, aria-labelledby, the text, then title. A textbox's text is its value, so it uses its label, placeholder, title or name instead. */
+/** Accessible name, close enough: aria-label, aria-labelledby, the text, then title. A textbox's text is its value, so it uses its label, placeholder, title or name instead. "" for anything private. */
 export function nameOf(el: Element, doc?: DocLike): string {
+  if (isPrivate(el)) return "";
   const label = squash(attr(el, "aria-label"));
   if (label) return label;
   const by = attr(el, "aria-labelledby");
   if (by && doc) {
-    const text = squash(by.split(/\s+/).map((id) => doc.getElementById(id)?.textContent ?? "").join(" "));
+    const text = squash(by.split(/\s+/).map((id) => publicText(doc.getElementById(id))).join(" "));
     if (text) return text;
   }
   if (roleOf(el) === "textbox") {
     const id = attr(el, "id");
-    const forLabel = id && doc ? squash(doc.querySelector(`label[for="${id.replace(/["\\]/g, "\\$&")}"]`)?.textContent) : "";
+    const forLabel = id && doc ? squash(publicText(doc.querySelector(`label[for="${id.replace(/["\\]/g, "\\$&")}"]`))) : "";
     return forLabel || squash(attr(el, "placeholder")) || squash(attr(el, "title")) || squash(attr(el, "name"));
   }
-  return squash(el.textContent) || squash(attr(el, "title"));
+  return squash(publicText(el)) || squash(attr(el, "title"));
 }
 
 /** on/off for a switch or pressed button, selected for a tab, open/closed for a fold; never an input's value. */
@@ -97,8 +114,9 @@ export function visible(el: Element): boolean {
 /** An input is listed only with a drive role: never a password, hidden, file or other input whose value is all it has. */
 const listable = (el: Element): boolean => el.tagName !== "INPUT" || roleOf(el) !== null;
 
-/** The ref a snapshot gives this element: its spot id, else `role:Label`; null without a name. */
+/** The ref a snapshot gives this element: its spot id, else `role:Label`; null without a name or when private. */
 export function refOf(el: Element, doc?: DocLike): string | null {
+  if (isPrivate(el)) return null;
   const spot = attr(el, "data-spot");
   if (spot) return spot;
   const role = roleOf(el);
@@ -113,11 +131,12 @@ export function parseRef(ref: string): { role: DriveRole; label: string } | null
   return i > 0 && DRIVE_ROLES.includes(role) ? { role, label: ref.slice(i + 1) } : null;
 }
 
-/** The element a ref names now, or null. Spot ids use the same lookup as spotlight's findSpot. */
+/** The element a ref names now, or null, also for a private one. Spot ids use the same lookup as spotlight's findSpot. */
 export function findRef(ref: string, doc: DocLike = document): HTMLElement | null {
   const r = parseRef(ref);
   if (!r) {
-    return doc.querySelector<HTMLElement>(`[data-spot="${ref.replace(/["\\]/g, "\\$&")}"]`) ?? doc.getElementById(`setting-${ref}`) ?? doc.getElementById(ref);
+    const spot = doc.querySelector<HTMLElement>(`[data-spot="${ref.replace(/["\\]/g, "\\$&")}"]`) ?? doc.getElementById(`setting-${ref}`) ?? doc.getElementById(ref);
+    return spot && !isPrivate(spot) ? spot : null;
   }
   for (const el of doc.querySelectorAll<HTMLElement>(CANDIDATES)) {
     if (roleOf(el) === r.role && visible(el) && clip(nameOf(el, doc)) === r.label) return el;
@@ -156,8 +175,9 @@ function dialogsOf(doc: DocLike): string[] {
   const out: string[] = [];
   for (const el of doc.querySelectorAll("dialog[open],[role=dialog],[role=alertdialog]")) {
     if (el.tagName === "DIALOG" ? attr(el, "open") === null : !visible(el)) continue;
+    if (isPrivate(el)) continue;
     const heading = el.querySelector?.("h1,h2,h3,[role=heading]");
-    out.push(clip(squash(attr(el, "aria-label")) || nameOf(heading ?? el, doc)));
+    out.push(clip(squash(attr(el, "aria-label")) || nameOf(heading && !isPrivate(heading) ? heading : el, doc)));
   }
   return out;
 }
@@ -165,7 +185,7 @@ function dialogsOf(doc: DocLike): string[] {
 /**
  * What a manager sees: visible controls and spots, those in the viewport first, at most DRIVE_SNAPSHOT_MAX (`more` counts the rest).
  * Text fields are listed as textboxes by their label, never their value; password fields are left out; states are only on/off, selected and open/closed. `locked: "owner"` marks what the
- * guard would refuse to click.
+ * guard would refuse to click. Nothing inside a `data-drive="private"` region is in it, also not in the name of what is around it.
  */
 export function snapshot(doc: DocLike, route: string, viewportH: number): DriveSnapshot {
   const seen = new Set<string>();
@@ -173,7 +193,7 @@ export function snapshot(doc: DocLike, route: string, viewportH: number): DriveS
   const below: DriveItem[] = [];
   const ownerPage = ownerRoute(route);
   for (const el of doc.querySelectorAll(CANDIDATES)) {
-    if (!listable(el) || !visible(el)) continue;
+    if (isPrivate(el) || !listable(el) || !visible(el)) continue;
     const role = roleOf(el) ?? (attr(el, "data-spot") ? SPOT_ROLE : null);
     const ref = role && refOf(el, doc);
     if (!role || !ref || seen.has(ref)) continue;

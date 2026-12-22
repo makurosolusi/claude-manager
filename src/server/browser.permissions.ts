@@ -276,7 +276,7 @@ export function createPermissionWatch(h: PermissionHooks) {
      * An agent's browser that shows one of `hosts` now, or did a moment ago: `sure` is false when that cannot be told (not
      * connected yet). Asked from Chrome: the address in the session file is late when a page moves by itself.
      */
-    async agentShowing(hosts: ReadonlySet<string>): Promise<{ id: string; sure: boolean } | null> {
+    async agentShowing(hosts: Pick<ReadonlySet<string>, "has">): Promise<{ id: string; sure: boolean } | null> {
       let unsure: string | null = null;
       for (const s of readSessions().filter((r) => r.control === "agent")) {
         if (hosts.has(s.url.split("/")[0]!)) return { id: s.id, sure: true };

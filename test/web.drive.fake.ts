@@ -1,4 +1,5 @@
 // Fake elements and document for the drive tests (the repo has no DOM library): just what drive.target.ts and drive.run.ts use.
+import { PRIVATE_SELECTOR } from "../src/web/lib/drive.guard.ts";
 
 export class FakeEl extends EventTarget {
   attrs = new Map<string, string>();
@@ -20,7 +21,17 @@ export class FakeEl extends EventTarget {
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
   removeAttribute(k: string) { this.attrs.delete(k); }
   getBoundingClientRect() { return this.rect; }
-  querySelector(): FakeEl | null { return null; }
+  readonly nodeType = 1;
+  get childNodes(): unknown[] { return [{ nodeType: 3, textContent: this.text }, ...this.children]; }
+  /** Knows one selector, the private regions' one; null for any other. */
+  querySelector(sel = ""): FakeEl | null {
+    if (sel !== PRIVATE_SELECTOR) return null;
+    for (const c of this.children) {
+      const hit = c.getAttribute("data-drive") === "private" ? c : c.querySelector(sel);
+      if (hit) return hit;
+    }
+    return null;
+  }
   /** Toggles what a browser click toggles (checkbox, summary of a <details>, aria-expanded), then runs onClick. */
   click() {
     this.clicks++;

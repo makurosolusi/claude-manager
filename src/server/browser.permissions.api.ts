@@ -2,8 +2,10 @@ import { auditBrowser, hostPath } from "../browser/browser.audit.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { sitePermissions } from "../browser/browser.permissions.ts";
 import { isPermissionName, originOf, PERMISSION_ANSWERS, type PermissionAnswer } from "../browser/browser.permissions.text.ts";
-import { isSessionId, readSession } from "../browser/browser.registry.ts";
+import { isDashboardAddress } from "../browser/browser.dashboard.ts";
+import { isSessionId, readSession, readSessions } from "../browser/browser.registry.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { hostOf } from "./access.guard.ts";
 import { PermissionError, type PermissionWatch } from "./browser.permissions.ts";
 import { fail, STATUS } from "./policy.api.ts";
 import { LOCAL_HOSTS } from "./write.guard.ts";
@@ -20,13 +22,36 @@ const NO_DASHBOARD = "site permissions are not available on this dashboard";
 /** The watcher of the running broker, set while it runs: it holds the browsers' connections. */
 export const permissionTarget: { watch: PermissionWatch | null } = { watch: null };
 
+/** An agent's browser that shows this dashboard, at the address `host` of this request or any other the dashboard has; `sure` false: cannot tell. */
+async function agentOnDashboard(watch: PermissionWatch | null, host: string): Promise<{ id: string; sure: boolean } | null> {
+  const port = /:(\d+)$/.exec(host)?.[1];
+  const hosts = new Set([host, ...(port ? LOCAL_HOSTS.map((h) => `${h}:${port}`) : [])]);
+  const has = (h: string) => hosts.has(h) || isDashboardAddress(h);
+  if (watch) return watch.agentShowing({ has });
+  const open = readSessions().filter((s) => s.control === "agent"); // no connection to any browser: only what their files say
+  const on = open.find((s) => has(s.url.split("/")[0]!));
+  return on ? { id: on.id, sure: true } : open[0] ? { id: open[0].id, sure: false } : null;
+}
+
+/**
+ * For routes with what no agent may see (the private chat between people): the refusal while an agent's browser shows this
+ * dashboard, or while that cannot be told, since its requests look like the owner's. Null when the request may go on.
+ */
+export async function refuseWhileAgentWatches(req: Request): Promise<Response | null> {
+  const found = await agentOnDashboard(permissionTarget.watch, hostOf(req));
+  if (!found) return null;
+  const why = found.sure
+    ? `The agent's browser ${found.id} has this dashboard open, so your chats stay hidden. Close that browser or take it over, then try again.`
+    : `Cannot see right now what the agent's browser ${found.id} shows, so your chats stay hidden. Try again in a moment, or close that browser or take it over.`;
+  return fail(STATUS.conflict, why);
+}
+
 /**
  * An agent's browser that shows this dashboard could press Allow like the owner does, and the request would look the
  * same. While one does, or when that cannot be checked, nothing is allowed here: the refusal, else null.
  */
 async function sharedWithAgent(watch: PermissionWatch, host: string): Promise<Response | null> {
-  const port = /:(\d+)$/.exec(host)?.[1];
-  const found = await watch.agentShowing(new Set([host, ...(port ? LOCAL_HOSTS.map((h) => `${h}:${port}`) : [])]));
+  const found = await agentOnDashboard(watch, host);
   if (!found) return null;
   const why = found.sure
     ? `The agent's browser ${found.id} has this dashboard open, so this click cannot be told from the agent's. Take that browser over or close it, then allow again.`

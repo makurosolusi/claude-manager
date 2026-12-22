@@ -1,5 +1,5 @@
 import type { DriveCell } from "../../host/drive.types.ts";
-import { nameOf } from "./drive.target.ts";
+import { isPrivate, nameOf } from "./drive.target.ts";
 
 // T-857: precise pointing. `text` paints a substring of the target with the CSS Custom Highlight API (no DOM change); `cell`
 // finds a table cell by its row label and column header. The finders walk `children` only, so tests run them on fake elements.
@@ -92,7 +92,7 @@ export function highlightText(el: Element, text: string): (() => DOMRect) | null
   if (!registry || typeof Highlight !== "function") return null;
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement || !isPrivate(n.parentElement)) nodes.push(n as Text); // "not found" for private words too
   const span = textSpan(nodes.map((n) => n.data), text);
   if (!span) return null;
   const range = document.createRange();

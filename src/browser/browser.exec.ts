@@ -5,6 +5,7 @@ import { auditBrowser, errorCode, stepArg } from "./browser.audit.ts";
 import { captureThumb, isNavigation } from "./browser.history.ts";
 import type { LedgerResult, LedgerStep } from "./browser.ledger.ts";
 import { claimHandBack, handBackNote, isReadOnly, pausedMessage, PAUSED_EXIT } from "./browser.control.ts";
+import { DASHBOARD_NOTE, DASHBOARD_REFUSED, isDashboardAddress, onDashboard } from "./browser.dashboard.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { withNext, loopMessage } from "./browser.hints.ts";
 import { callCount, callKey, countCall, resetLoop } from "./browser.loop.ts";
@@ -62,6 +63,11 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     audit("deny", "blocked");
     return { code: 1, out: "", err: barred };
   }
+  // The owner may look at his dashboard in a browser he took over; an agent reads or clicks nothing there (a click then exits 75 below).
+  if (caller.agent && (readOnly || rec.control !== "owner") && (await onDashboard(rec, verb, readOnly, deps))) {
+    audit("deny", DASHBOARD_NOTE);
+    return { code: 1, out: "", err: DASHBOARD_REFUSED };
+  }
   // A fill is its selector (never the text); a screenshot's path differs every time.
   const key = callKey(id, verb, typing ? [typing.verb, typing.selector] : verb === "screenshot" ? [] : parsed.rest.filter((a) => a !== "--observe"));
   // Check the control, count the call and mark the verb as running in one locked step, so a takeover cannot slip in between.
@@ -115,6 +121,13 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     const changed = r.code === 0 && (kind ? kind !== "unchanged" : !readOnly);
     const state = r.code === 0 && (!readOnly || observe) ? await pageState(id, deps) : null; // a wait is read-only but prints the page line
     const url = state ? (state.url ?? rec.url) : null;
+    if (url && caller.agent && isDashboardAddress(url)) {
+      // A link, a redirect or a script led there: nothing of the page is printed or kept, and onDashboard refuses what follows.
+      updateSession(id, (s) => void Object.assign(s, { lastBeat: deps.now(), lastAction: verb, url }));
+      audit("deny", DASHBOARD_NOTE);
+      await act.spoken;
+      return { code: 1, out: maskRemembered(rec.secrets, note), err: DASHBOARD_REFUSED };
+    }
     if (observe && state && r.code === 0) r.out = renderObserved(r.out, pageLine(url!, state.title), [verb, typing?.selector ?? argv[parsed.verbAt + 1]].filter((w) => w && !w.startsWith("-")).join(" "));
     const done = updateSession(id, (s) => {
       s.lastBeat = deps.now();

@@ -1,0 +1,1 @@
+**Agents' browsers no longer open your dashboard.** An agent that tests the dashboard uses its own copy instead; your own Browser page works as before. This computer's identity keys for connected people are now closed to agents too, and reading other files of those connections asks you when protection is on. [Open Browser](#/browser)
