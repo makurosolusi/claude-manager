@@ -4,6 +4,7 @@ import { hashHref } from "./hash.route.ts";
 import { ANY_VERSION, decisionToBrain, itemToTask, promoteNote, restoreVersion, summariseNote, trashNote } from "./notes.client.ts";
 import type { OpenNote } from "./notes.open.use.ts";
 import { listManagers, ManagersApiError, whyOf } from "./managers.client.ts";
+import { retryRecording } from "./rec.client.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 import { taskRef } from "../../tasks/tasks.types.ts";
@@ -63,6 +64,12 @@ export function useNoteActions({ open, cwd, chat, onTrashed }: Opts) {
       const s = await summariseNote(id);
       await sendWorkspaceMessage(target, `${SUMMARISE_ASK}\n\n${s.text}`);
       return { tone: "success", text: s.truncated ? "Sent to the manager (the note was cut at 8,000 characters)." : "Sent to the manager.", href: hashHref("/workspace", { chat: target }), linkText: "Open the chat" };
+    }),
+    /** Recorded notes: the host writes a new summary from the full text; edits are saved first so it can see what the owner changed. */
+    rewriteSummary: () => run(async () => {
+      if (!id || !(await saved())) return null;
+      await retryRecording(id, { what: "summary" });
+      return null; // the recording above the note shows how far it is
     }),
     promote: (kind: "research" | "plan") => run(async () => {
       if (!id || !(await saved())) return null;

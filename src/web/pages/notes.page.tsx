@@ -8,6 +8,7 @@ import { NotesList } from "@/components/notes.list.tsx";
 import { NotesPane } from "@/components/notes.pane.tsx";
 import { NotesTrash } from "@/components/notes.trash.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
+import { RecordButton } from "@/components/recording.start.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
@@ -16,7 +17,7 @@ import { useNoteActions } from "@/lib/notes.actions.use.ts";
 import { createNote, restoreNote } from "@/lib/notes.client.ts";
 import { useNotesList, type AuthorFilter } from "@/lib/notes.list.use.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
-import { scopeOf, type Scope } from "@/lib/notes.view.ts";
+import { projectOf, scopeOf, type Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { listRoots, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -63,10 +64,10 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   useEffect(() => { if (open.note) setVersion((v) => v + 1); }, [open.note?.etag]);
   const taskHref = useMemo(() => (no: number) => hashHref("/workspace", { view: "tasks", task: String(no), root: cwd }), [cwd]);
 
+  const project = projectOf(scope);
   const create = async (template: NoteTemplate) => {
     setBusy(true); setNotice(null);
     try {
-      const project = scope.kind === "project" ? scope.id : scope.kind === "global" ? "_global" : undefined;
       const r = await createNote({ project, template });
       setVersion((v) => v + 1);
       go(params, { id: r.note.id, trash: undefined });
@@ -96,7 +97,11 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
       <NoteNoticeBar notice={actions.notice ?? notice} onClose={() => { actions.clear(); setNotice(null); }} />
       <div className="grid min-w-0 gap-6 md:grid-cols-[20rem_minmax(0,1fr)]">
         <aside className={`flex min-w-0 flex-col gap-3 ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
-          {!trash && <NewNote disabled={!canWrite} busy={busy} onCreate={(t) => void create(t)} />}
+          {/* New note and Record share a row; the templates New note opens take the full width under it. */}
+          {!trash && <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 [&>div]:contents [&_ul]:col-span-2 [&_ul]:row-start-2">
+            <NewNote disabled={!canWrite} busy={busy} onCreate={(t) => void create(t)} />
+            <RecordButton target={{ project }} disabled={!canWrite} onStarted={(note) => { setVersion((v) => v + 1); go(params, { id: note, trash: undefined }); }} />
+          </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
             : <NotesList items={list.items} total={list.total} loading={list.loading} error={list.error} selectedId={id} query={query} tag={tag} now={now} onQuery={setQuery} onTag={setTag}

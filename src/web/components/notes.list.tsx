@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { Link2, NotebookPen, Pin, PinOff, Search, Trash2, X } from "lucide-react";
+import { Link2, Mic, NotebookPen, Pin, PinOff, Search, Trash2, X } from "lucide-react";
 import { authorName } from "../../notes/notes.author.ts";
 import { GLOBAL_PROJECT, type NoteAuthorKind, type NoteMeta } from "../../notes/notes.types.ts";
 import { EmptyState, type EmptyStateProps } from "@/components/empty.state.tsx";
@@ -17,6 +17,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { ANY_VERSION, restoreNote, saveNote, trashNote } from "@/lib/notes.client.ts";
 import { ago, groupNotes, previewOf, sortNotes, tagCounts, timesTitle, titleOf } from "@/lib/notes.view.ts";
+import { fmtRecTime } from "@/lib/rec.cut.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 /** The hover / focus quick actions of a row. */
@@ -82,7 +83,8 @@ function Row({ n, selected, now, nameOf, onOpen, actions, rowProps }: { rowProps
           <AuthorChip author={n.createdBy} nameOf={nameOf} />
           {editedByOther(n) && <span className="truncate">edited by {authorName(n.updatedBy, nameOf)}</span>}
           <time dateTime={n.updated} title={timesTitle(n)}>{ago(n.updated, now)}</time>
-          {n.project === GLOBAL_PROJECT && <span className="rounded bg-muted px-1.5">Global</span>}
+          {n.recording && <span className="inline-flex items-center gap-1 tabular-nums"><Mic role="img" aria-label="Recording" className="size-3 shrink-0" />{fmtRecTime(n.recording.seconds * 1000)}</span>}
+          {n.project === GLOBAL_PROJECT &&<span className="rounded bg-muted px-1.5">Global</span>}
           {n.tags.slice(0, 3).map((t) => <span key={t} className="truncate">#{t}</span>)}
         </span>
       </button>

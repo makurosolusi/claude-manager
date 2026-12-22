@@ -9,6 +9,19 @@
 - **New note.** Blank, Meeting, Idea or Daily. A template fills in headings: Meeting has Attendees, Agenda, Notes, Decisions and Action items; Idea and Daily have their own.
 - **Trash.** Delete moves a note to the trash; Restore there brings it back.
 
+## Record a conversation
+
+**Record** beside New note makes a new note and records into it, for up to 3 hours. Tell everyone they are being recorded. The microphone needs `https` or this computer's own address.
+
+- **While it records** you can use every page; a bar at the bottom shows the time, Pause and Stop. Keep the tab open: the browser records, and sends what it has every 3 seconds. When the dashboard can't be reached the audio waits in the tab and is sent later; closing the tab then would lose it, so the browser asks first.
+- **Only one recording runs at a time**, also across tabs and devices. The chat microphone and Conversation wait meanwhile.
+- **After a reload or a closed tab** the bar offers Continue and Finish. Left alone, the recording finishes itself after 10 minutes, a paused one after 2 hours.
+- **Interruptions.** After the computer slept, the text says which time is missing. An unplugged microphone is replaced by the default one, else the recording pauses. The bar warns when the microphone is silent.
+- **After Stop** the text is written and then the summary, each with its cost. In a private or hidden project nothing is sent until you press **Write the text**. Without a speech key the audio is saved, and the text starts by itself once there is one (Settings › Voice).
+- **The note** then has the player, the summary with decisions and action items (ordinary note text you can edit), and the full text. Click a time to play from there. In the player, the arrow keys move 5 seconds.
+- **Write the summary again** replaces Summarise with manager on these notes: what people said goes to a Claude call without tools, never to a manager that could act on it. A summary you changed stays; the new one goes above it.
+- **Delete audio** removes only the audio. Privacy mode hides the audio and the full text.
+
 ## The editor
 
 Headings, bold, italic, strikethrough, inline code, links, bulleted and numbered lists, checklists, tables, quotes, code blocks and dividers, from the toolbar or by typing `/`. Press `/` in the text for the menu, type to narrow it, arrow keys and Enter to choose, Esc to close.
@@ -27,7 +40,7 @@ Edits save about 0.8 seconds after you stop typing, with the version you read as
 
 - **Make task.** Every checklist line is listed under "Action items". Make task turns it into a task on the board (kind item) and writes `(T-n)` after the line; the link opens the task. Ticking the box completes the task and the other way round, kept in step by the host. The task goes to the scope's project, else the folder a manager runs in, else the first project.
 - **Save decision to brain.** Bullets under `## Decisions` each get this button; the project brain keeps it for every manager (a repeat is not added twice).
-- **Summarise with manager.** Sends the note's text (cut at 8,000 characters) to the chat the page was opened from (`?chat=`), else the first running manager, asking for a summary and for follow-ups to be filed as requests.
+- **Summarise with manager.** Sends the note's text (cut at 8,000 characters) to the chat the page was opened from (`?chat=`), else the first running manager, asking for a summary and for follow-ups to be filed as requests. Not on recorded notes (see above).
 - **Promote.** Makes a research or plan file for the project from the note, with its board card.
 - **Pin, tags.** Pinned notes lead the list; tags are typed as `#word` and used by the chips.
 
@@ -40,3 +53,5 @@ Actions save pending edits first, because the host works on the saved file. They
 ## Files
 
 `src/web/pages/notes.page.tsx`; components `src/web/components/notes.*.tsx`; logic `src/web/lib/notes.*.ts` (client, autosave, slash items, image paste, view helpers). Tests: `test/web.notes.*`.
+
+Recording: `src/web/lib/rec.recorder.ts` (the recorder, outside React), `rec.browser.ts` (the microphone, locks and speech detector it uses), `rec.cut.ts` (where segments are cut), `rec.upload.ts` (parts in order, with retries), `rec.client.ts` (the routes); components `src/web/components/recording.*.tsx`; the host side is `src/notes/notes.rec.*.ts`. Tests: `test/web.rec.*`, `test/web.recording.test.tsx`.
