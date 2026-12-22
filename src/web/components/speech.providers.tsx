@@ -1,61 +1,36 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { CircleCheck, CircleX, KeyRound, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
-import { OrderEditor, OrderMode, type OnOrder } from "@/components/speech.order.tsx";
+import { CircleCheck, CircleX, KeyRound, LoaderCircle, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Switch } from "@/components/claude.ui.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import {
-  healthWords, monthWords, putSpeechKey, removeSpeechKey, ROLE_WORDS, speechError, type ProviderView, type SpeechView,
+  fmtMs, healthWords, monthWords, putSpeechAddress, putSpeechKey, removeSpeechKey, speechError, testProvider, type ProviderTest, type ProviderView, type SpeechView,
 } from "@/lib/speech.client.ts";
-import { HERO_KEY, heroHoldsKey } from "@/lib/voice.abilities.ts";
+import { usableIn } from "@/lib/speech.gallery.ts";
+import { putCustomOpen, USE_HINT, USE_LABEL, USES } from "@/lib/speech.models.client.ts";
 
-// Settings › Voice › Providers: one card per provider with its health, this month's use and its key (Custom also its
-// address and "No key needed"), then the folded Fallback order. The key field is uncontrolled and emptied after a save, so a key never sits in the DOM; a saved key is never shown.
+// Settings › Voice › step 1: everything about one provider: its state, its key, its address and the connection test. The key
+// field is uncontrolled and emptied after a save, so a key never sits in the DOM; a saved key is never shown.
 
 const TAP = "max-sm:min-h-11";
 export const HINT: Readonly<Record<ProviderView["id"], string>> = {
-  openrouter: "Many listening and speaking models, paid per use.",
+  openrouter: "Many listening and speaking models with one key, paid per use.",
   openai: "Listening and speaking models straight from OpenAI, paid per use.",
-  server: "Any OpenAI-compatible server: your own, or a service you pay for.",
+  server: "Your own server, or any service that works like OpenAI's.",
 };
-/** Custom's address and "No key needed" writes; each resolves once the page has the new view. */
-export interface CustomWrites { onAddress: (baseUrl: string) => Promise<void>; onOpen: (open: boolean) => Promise<void> }
-type Custom = NonNullable<SpeechView["custom"]>;
-
-/** The Custom card's Address (saved when it loses focus, only if changed) and its "No key needed" switch. */
-function CustomFields({ custom, disabled, writes }: { custom: Custom; disabled: boolean; writes: CustomWrites }) {
-  const id = useId();
-  const [text, setText] = useState(custom.baseUrl);
-  const [seen, setSeen] = useState(custom.baseUrl);
-  if (custom.baseUrl !== seen) { setSeen(custom.baseUrl); setText(custom.baseUrl); }
-  const [error, setError] = useState<string | null>(null);
-  const save = (work: () => Promise<void>) => { setError(null); work().catch((e: unknown) => setError(speechError(e))); };
-  return (
-    <div className="flex flex-col gap-2" data-spot="voice-server">
-      {custom.addressProblem && <p role="alert" className="break-words text-sm text-tone-danger-fg">{custom.addressProblem}</p>}
-      <label htmlFor={id} className="text-sm font-medium text-foreground">Address</label>
-      <Input id={id} value={text} disabled={disabled} placeholder="https://your-server/v1" inputMode="url" spellCheck={false} className={TAP}
-        onChange={(e) => setText(e.target.value)} onBlur={() => { if (text.trim() !== custom.baseUrl) save(() => writes.onAddress(text.trim())); }} />
-      <div className="flex items-center gap-2 text-sm">
-        <Switch on={custom.open} label="No key needed" busy={disabled} onToggle={() => save(() => writes.onOpen(!custom.open))} />
-        <span className="text-foreground">No key needed</span>
-      </div>
-      {error && <p role="alert" className="break-words text-xs text-tone-danger-fg">{error}</p>}
-    </div>
-  );
-}
-const TONE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: CircleX, info: LoaderCircle, neutral: KeyRound };
+export const TONE_ICON: Readonly<Record<ToneKey, LucideIcon>> = { success: CircleCheck, warning: TriangleAlert, danger: CircleX, info: LoaderCircle, neutral: KeyRound };
 const LINE_TONE: Readonly<Record<ToneKey, string>> = {
   success: "text-muted-foreground", neutral: "text-muted-foreground", info: "text-muted-foreground", warning: "text-tone-warning-fg", danger: "text-tone-danger-fg",
 };
+const Problem = ({ text }: { text: string | null | undefined }) => text ? <p role="alert" className="text-sm [overflow-wrap:anywhere] text-tone-danger-fg">{text}</p> : null;
 
 /** The masked key field of one provider. A saved, accepted key shows "Key saved" with Replace and Remove; the field opens
- * when there is no key, the key was refused, or on Replace. `spot` keeps old links (voice-key) landing on the server key. */
-export function KeyField({ p, disabled, spot, onChanged }: { p: ProviderView; disabled: boolean; spot?: string; onChanged: (note: string | null) => void }) {
+ * when there is no key, the key was refused, or on Replace. `spot` keeps old links (voice-key) landing on the Custom key. */
+export function KeyField({ p, disabled, spot, optional = false, onChanged }: {
+  p: ProviderView; disabled: boolean; spot?: string; /** Custom with "No key needed". */ optional?: boolean; onChanged: (what: "saved" | "removed") => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [filled, setFilled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,97 +38,148 @@ export function KeyField({ p, disabled, spot, onChanged }: { p: ProviderView; di
   const [error, setError] = useState<string | null>(null);
   const id = useId();
   const open = !p.keySaved || p.status === "refused" || replacing;
-  const run = async (work: () => Promise<string | null>) => {
+  const run = async (what: "saved" | "removed", work: () => Promise<unknown>) => {
     setBusy(true); setError(null);
-    try { onChanged(await work()); setFilled(false); setReplacing(false); } catch (e) { setError(speechError(e)); } finally { setBusy(false); }
+    try { await work(); setFilled(false); setReplacing(false); onChanged(what); } catch (e) { setError(speechError(e)); } finally { setBusy(false); }
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const key = input.current?.value.trim() ?? "";
-    if (key) void run(async () => { const r = await saveTokenField(input.current, key, (t) => putSpeechKey(p.id, t)); return r.works === false ? r.why ?? "The key was refused." : r.why ?? null; });
+    if (key) void run("saved", () => saveTokenField(input.current, key, (t) => putSpeechKey(p.id, t)));
   };
   const remove = p.keySaved && (
-    <Button type="button" variant="outline" size="sm" className={TAP} disabled={disabled || busy} onClick={() => void run(async () => { await removeSpeechKey(p.id); return null; })}>Remove</Button>
+    <Button type="button" variant="outline" className={TAP} disabled={disabled || busy} aria-label={`Remove the ${p.name} key`} onClick={() => void run("removed", () => removeSpeechKey(p.id))}>Remove</Button>
   );
   return (
-    <div className="flex flex-col gap-2" data-spot={spot}>
+    <div className="flex flex-col gap-1.5" data-spot={spot}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        {open ? <label htmlFor={id} className="text-sm font-medium text-foreground">Key{optional && <span className="font-normal text-muted-foreground"> (optional)</span>}</label> : <span className="text-sm font-medium text-foreground">Key</span>}
+        {open && p.keyUrl && <a href={p.keyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 sm:min-h-0">Get {/^[aeiou]/i.test(p.name) ? "an" : "a"} {p.name} key</a>}
+      </div>
       {open ? (
-        <>
-          <label htmlFor={id} className="sr-only">{p.name} key</label>
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={submit}>
-            <Input ref={input} id={id} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy} placeholder={p.keySaved ? "Paste the new key" : p.id === "server" ? "Paste the key (optional)" : "Paste the key"}
-              className={TAP} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
-            <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
-              <Button type="submit" size="sm" className={TAP} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save"}</Button>
-              {replacing ? <Button type="button" variant="ghost" size="sm" className={TAP} disabled={busy} onClick={() => setReplacing(false)}>Cancel</Button> : remove}
-            </div>
-          </form>
-          {p.keyUrl && <a href={p.keyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center self-start text-sm text-primary underline sm:min-h-0">{p.free ? "Get a free key" : "Get a key"}</a>}
-        </>
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={submit}>
+          <Input ref={input} id={id} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy} placeholder={p.keySaved ? "Paste the new key" : "Paste the key"}
+            className={TAP} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
+          <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
+            <Button type="submit" variant={replacing ? "outline" : "default"} className={TAP} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save key"}</Button>
+            {replacing ? <Button type="button" variant="ghost" className={TAP} disabled={busy} onClick={() => setReplacing(false)}>Cancel</Button> : remove}
+          </div>
+        </form>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm text-muted-foreground">Key saved</span>
-          <div className="grid auto-cols-fr grid-flow-col gap-2 max-sm:w-full sm:flex">
-            <Button type="button" variant="outline" size="sm" className={TAP} disabled={disabled || busy} aria-label={`Replace the ${p.name} key`} onClick={() => setReplacing(true)}>Replace</Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><CircleCheck aria-hidden className="size-4 text-tone-success-fg" />Key saved. It is never shown again.</span>
+          <div className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">
+            <Button type="button" variant="outline" className={TAP} disabled={disabled || busy} aria-label={`Replace the ${p.name} key`} onClick={() => setReplacing(true)}>Replace</Button>
             {remove}
           </div>
         </div>
       )}
-      {error && <p role="alert" className="break-words text-xs text-tone-danger-fg">{error}</p>}
+      <Problem text={error} />
     </div>
   );
 }
 
-/** One provider: name, what it does, its health badge and line, this month's use and its key. */
-export function ProviderCard({ p, now, disabled, checking = false, keyAbove = false, onChanged, custom }: {
-  p: ProviderView; now: number; disabled: boolean; checking?: boolean; onChanged: (note: string | null) => void;
-  /** The voice status hero holds this key's field, so the card only points there (one field on the page). */ keyAbove?: boolean;
-  /** Custom only: its address and "No key needed". */ custom?: { view: Custom; writes: CustomWrites };
+/** What the connection test found: how many models per use, or the plain reason it failed. */
+export function TestResult({ p, result }: { p: Pick<ProviderView, "id" | "name">; result: ProviderTest }) {
+  if (!result.ok) return <p className="flex items-start gap-2 text-sm text-tone-danger-fg"><CircleX aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{result.reason ?? `${p.name} didn't accept the connection.`}</span></p>;
+  const shown = USES.filter((u) => u !== "unknown" || result.counts.unknown > 0);
+  const none = USES.every((u) => result.counts[u] === 0);
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex items-center gap-2 text-sm font-medium text-foreground"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />Connected{fmtMs(result.ms) && ` in ${fmtMs(result.ms)}`}. Models found:</p>
+      <dl className="grid grid-cols-1 gap-x-4 max-sm:divide-y sm:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]">
+        {shown.map((u) => (
+          <div key={u} className="flex items-center justify-between gap-3 py-1.5 sm:flex-col-reverse sm:items-start sm:justify-end sm:gap-0">
+            <dt className="flex min-w-0 flex-col text-sm text-foreground">{USE_LABEL[u]}<span className="text-xs text-muted-foreground">{USE_HINT[u]}</span></dt>
+            <dd className={result.counts[u] ? "text-lg font-semibold tabular-nums text-foreground" : "text-lg tabular-nums text-muted-foreground"}>{result.counts[u]}</dd>
+          </div>
+        ))}
+      </dl>
+      {none && <p className="text-sm text-muted-foreground">{p.name} lists no voice models.{p.id === "server" && " If you know a model's name, type it in step 2 or 3."}</p>}
+    </div>
+  );
+}
+
+const plainUrl = (s: string) => s.trim().replace(/\/+$/, "");
+
+/** One provider's panel. `onView`: a write answered the new view; `onReload`: read the view and the models again. */
+export function ProviderPanel({ p, view, now, disabled, checking, onView, onReload }: {
+  p: ProviderView; view: SpeechView; now: number; disabled: boolean; /** The silent check on opening runs. */ checking: boolean; onView: (v: SpeechView) => void; onReload: () => void;
 }) {
+  const id = useId();
+  const custom = p.id === "server" ? view.custom : undefined;
+  const saved = p.address?.baseUrl || custom?.baseUrl || "";
+  const fallback = p.address?.defaultUrl ?? "";
+  const [text, setText] = useState(saved);
+  const [seen, setSeen] = useState(saved);
+  if (saved !== seen) { setSeen(saved); setText(saved); }
+  const [busy, setBusy] = useState<"address" | "open" | "test" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ProviderTest | null>(null);
+  const runs = useRef(0); // only the newest test may answer
+  const dirty = plainUrl(text) !== plainUrl(saved);
+  const ready = usableIn(view, p.id);
   const w = healthWords(p, now, checking);
-  const Icon = TONE_ICON[w.tone];
   const month = p.health ? monthWords(p.health.month, p.free) : "";
+  const off = disabled || busy !== null;
+
+  const work = async (what: "address" | "open" | "test", run: (current: () => boolean) => Promise<void>) => {
+    const mine = ++runs.current;
+    const current = () => mine === runs.current;
+    setBusy(what); setError(null); setResult(null);
+    try { await run(current); } catch (e) { if (current()) setError(speechError(e)); } finally { if (current()) setBusy(null); }
+  };
+  const saveAddress = async (to: string | null) => onView(await putSpeechAddress(p.id, to));
+  /** Saves a changed address first: the key only goes to a saved address. */
+  const test = () => work("test", async (current) => {
+    if (dirty) await saveAddress(plainUrl(text));
+    const r = await testProvider(p.id);
+    if (current()) setResult(r);
+    onReload();
+  });
+  const onKey = (what: "saved" | "removed") => { if (what === "saved") void test(); else { setResult(null); onReload(); } };
+
   return (
-    <div className="flex min-w-0 flex-col gap-2 px-4 py-3" data-spot={`speech-${p.id}`}>
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="text-sm font-medium text-foreground">{p.name}</span>
-          {p.can.map((r) => <ToneBadge key={r} tone="neutral" className="font-normal text-muted-foreground">{ROLE_WORDS[r]}</ToneBadge>)}
-        </div>
-        <span role="status" className="min-w-0 max-w-full sm:shrink-0">
-          <ToneBadge wrap tone={w.tone} lead={<Icon aria-hidden className={w.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{w.badge}</ToneBadge>
-        </span>
+    <div className="flex min-w-0 flex-col gap-5 px-4 py-4">
+      <div className="flex flex-col gap-1">
+        <p className="min-w-0 text-sm text-foreground">{HINT[p.id]}</p>
+        {/* The tab above names the state; this line adds what to know about it. */}
+        {w.line && <p role="status" className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{p.status === "limit" || p.status === "refused" ? `${w.badge}. ` : ""}{w.line}</p>}
+        {month && <p className="break-words text-xs text-muted-foreground">This month {month}</p>}
       </div>
-      <p className="text-xs text-muted-foreground">{HINT[p.id]}</p>
-      {w.line && <p className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{w.line}</p>}
-      {month && <p className="break-words text-xs text-muted-foreground">This month {month}</p>}
-      {custom && <CustomFields custom={custom.view} disabled={disabled} writes={custom.writes} />}
-      {keyAbove ? <p className="text-sm text-muted-foreground">Paste its key in the voice status at the top of this page.</p>
-        : <KeyField p={p} disabled={disabled} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onChanged} />}
+      <KeyField p={p} disabled={disabled} optional={!!custom?.open} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onKey} />
+      <div className="flex flex-col gap-1.5" data-spot={p.id === "server" ? "voice-server" : undefined}>
+        <label htmlFor={id} className="text-sm font-medium text-foreground">Address</label>
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (dirty && text.trim()) void work("address", () => saveAddress(plainUrl(text))); }}>
+          <Input id={id} value={text} disabled={off} placeholder="https://your-server/v1" inputMode="url" autoComplete="off" spellCheck={false} aria-describedby={`${id}-hint`} className={TAP} onChange={(e) => setText(e.target.value)} />
+          {(dirty || (fallback && saved !== fallback)) && (
+            <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
+              {dirty && <Button type="submit" variant="outline" className={TAP} disabled={off || !text.trim()}>{busy === "address" ? "Saving…" : "Save"}</Button>}
+              {fallback && saved !== fallback ? <Button type="button" variant="outline" className={TAP} disabled={off} aria-label={`Reset the ${p.name} address`} onClick={() => void work("address", () => saveAddress(null))}>Reset</Button>
+                : <Button type="button" variant="ghost" className={TAP} disabled={off} onClick={() => setText(saved)}>Undo</Button>}
+            </div>
+          )}
+        </form>
+        <p id={`${id}-hint`} className="text-xs [overflow-wrap:anywhere] text-muted-foreground">
+          Your key and your voice go only to this address.{fallback && saved !== fallback && ` Reset goes back to ${fallback}.`}
+        </p>
+        <Problem text={p.address?.problem ?? custom?.addressProblem} />
+      </div>
+      {custom && (
+        <div className="flex items-center gap-2 text-sm">
+          <Switch on={custom.open} label="No key needed" busy={off} onToggle={() => void work("open", async () => { onView(await putCustomOpen(!custom.open)); })} />
+          <span className="text-foreground">This server needs no key</span>
+        </div>
+      )}
+      <div className="flex flex-col gap-3 empty:hidden" aria-live="polite">
+        {ready && !text.trim() ? null : ready ? ( // no address: nothing to test, the problem above says so
+          <Button type="button" variant={p.status === "refused" ? "outline" : "default"} className="w-full sm:w-auto sm:self-start" disabled={off} onClick={() => void test()}>
+            {busy === "test" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <PlugZap aria-hidden />}{busy === "test" ? "Testing…" : dirty ? "Save and test" : "Test connection"}
+          </Button>
+        ) : <p className="text-sm text-muted-foreground">Save the key and the connection is tested at once{p.id === "server" ? ", or turn on “This server needs no key”" : ""}. The test is free.</p>}
+        <Problem text={error} />
+        {result && <TestResult p={p} result={result} />}
+      </div>
     </div>
-  );
-}
-
-/** Cards ready or free to start first; the own speech server (optional) last unless it has a key. Stable otherwise. */
-const cardRank = (p: ProviderView) => (p.keySaved ? 0 : p.id === "server" ? 3 : p.free ? 1 : 2);
-export const inOrder = (providers: readonly ProviderView[]): ProviderView[] => [...providers].sort((a, b) => cardRank(a) - cardRank(b));
-
-/** The provider cards, then the folded fallback order. Pure; the page owns the data and the writes. */
-export function SpeechProviderRows({ view, disabled, onAuto, onOrder, onChanged, note, checking = false, now = Date.now(), custom }: {
-  view: SpeechView; disabled: boolean; onAuto: (auto: boolean) => void; onOrder: OnOrder; onChanged: (note: string | null) => void;
-  /** A failed write, in the server's words. */ note?: string | null;
-  /** A key check is running: cards with a key read Checking…. */ checking?: boolean; now?: number;
-  /** Custom's address and "No key needed" writes; without them the card shows its key only. */ custom?: CustomWrites;
-}) {
-  return (
-    <>
-      {note && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">{note}</p>}
-      {inOrder(view.providers).map((p) => <ProviderCard key={p.id} p={p} now={now} disabled={disabled} checking={checking} onChanged={onChanged}
-        keyAbove={p.id === HERO_KEY && heroHoldsKey(view)} custom={p.id === "server" && view.custom && custom ? { view: view.custom, writes: custom } : undefined} />)}
-      <Fold title="Fallback order">
-        <OrderMode view={view} disabled={disabled} onAuto={onAuto} onOrder={onOrder} />
-        {!view.auto && <OrderEditor view={view} disabled={disabled} onOrder={onOrder} />}
-      </Fold>
-    </>
   );
 }

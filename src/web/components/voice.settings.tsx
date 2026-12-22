@@ -7,7 +7,7 @@ import { BLOCKED_TEXT } from "@/lib/voice.browser.ts";
 import { canSpeak, statusLines, summaryLine, WHERE_LABELS, type VoiceSettings as Settings, type VoiceView, type VoiceWhere } from "@/lib/voice.client.ts";
 
 // Settings › Voice › Spoken updates: the switch and what it would do now, Where and Away after; the rare switches fold
-// under "More options". The voice, model and language live in Speaking; keys and the Custom address in Providers.
+// under "More options". The voice, model and language live in step 3; keys and addresses in step 1.
 
 const ROW = "flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6";
 const AWAY_MIN = 1;
@@ -34,7 +34,7 @@ export function TextRow({ label, hint, value, disabled, placeholder, onSave }: {
   return (
     <div className={ROW}>
       <div className="flex min-w-0 flex-col gap-0.5"><label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</div>
-      <Input id={id} value={text} disabled={disabled} placeholder={placeholder} className="sm:w-72" onChange={(e) => setText(e.target.value)}
+      <Input id={id} value={text} disabled={disabled} placeholder={placeholder} className="max-sm:min-h-11 sm:w-72" onChange={(e) => setText(e.target.value)}
         onBlur={() => { if (text !== value) onSave(text); }} />
     </div>
   );

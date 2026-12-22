@@ -78,7 +78,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
   const name = (id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
   const pick = heroPick(a, view);
   if (!pick) {
-    return <p role="status" className="px-4 py-4 text-sm text-muted-foreground" data-spot="speech-voice">Nothing can speak yet. Add a key in Providers.</p>;
+    return <p role="status" className="px-4 py-3 text-sm text-muted-foreground">No voice to show yet. Add a key in step 1.</p>;
   }
   const c = pick.card;
   const usable = usableIn(view, pick.id);
@@ -96,7 +96,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
   const silent = silentChoice(a, view);
   const why = a.why && a.why.length > 0 && !(using && byHand) && pick.kind !== "suggested" ? a.why : null;
   return (
-    <div className="flex flex-col gap-3 bg-gradient-to-br from-tone-info-bg/60 via-card to-card px-4 py-4" data-spot="speech-voice">
+    <div className="flex flex-col gap-3 bg-gradient-to-br from-tone-info-bg/60 via-card to-card px-4 py-4">
       <div className="flex min-w-0 items-center gap-4">
         <Button type="button" variant={playing ? "default" : "outline"} className="relative size-14 shrink-0 rounded-full p-0 [&_svg]:size-6"
           aria-label={`${action} a sample of ${voiceName}`} aria-pressed={playing} disabled={!c || !usable || !write} onClick={() => c && preview.play(c)}>
@@ -133,7 +133,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
       {using && <p className={cn("break-words text-xs", a.then.length ? "text-muted-foreground" : "text-tone-warning-fg")}>{then}</p>}
       {!usable && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <Lock aria-hidden className="size-3.5" />Add {article(name(pick.id))} {name(pick.id)} key in Providers to use it.
+          <Lock aria-hidden className="size-3.5" />Add {article(name(pick.id))} {name(pick.id)} key in step 1 to use it.
           <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => void focusSpot(`speech-${pick.id}`)}>Add key</Button>
         </p>
       )}

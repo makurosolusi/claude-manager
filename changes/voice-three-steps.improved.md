@@ -1,0 +1,1 @@
+**Voice settings in three steps: connect, try, use.** Add a key and see at once how many models it brings, hear any model with its price first, then choose who listens and who speaks; everything else sits under More voice settings. [Open Voice](#/settings/voice)

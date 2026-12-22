@@ -52,7 +52,8 @@ export const audioFileName = (mime: string): string | null => FILE_NAMES[mime.sp
 /** True for an empty transcript or one Whisper makes up on silence (speech.clean.ts). */
 export const isSilence = (text: string): boolean => !cleanTranscript(text);
 
-const SETTINGS_PLACE = "Settings › Speech providers";
+/** Where a provider's key and address are, in every sentence that sends the owner there. */
+export const SETTINGS_PLACE = "Settings › Voice, step 1";
 export const SAY = {
   type: "This kind of audio can't be read; send ogg, webm, m4a, mp3 or wav.",
   big: `Audio up to ${AUDIO_MAX_BYTES / 1024 / 1024} MB and ${AUDIO_MAX_SECONDS / 60} minutes is read; send it in parts or type it.`,
