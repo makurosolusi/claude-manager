@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { CircleCheck, RefreshCw } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -96,6 +96,16 @@ export function ProviderPick({ role, view, lang, disabled, onPick }: { role: Spe
       <p className="text-sm text-muted-foreground">{primary ? `You chose ${nameOf(view, primary)}. If it fails, the next one takes over.`
         : `Automatic picks the most reliable provider you connected, with its cheapest ${role === "listen" ? "model" : "voice"} that ${WORDS[role].does} ${lang ? langName(lang) : "your language"}.`}</p>
     </div>
+  );
+}
+
+/** Said where the owner picked: that pick put its provider first, and one click goes back to Automatic. */
+export function NowFirst({ role, name, disabled, onBack }: { role: SpeechRole; name: string; disabled: boolean; onBack: () => void }) {
+  return (
+    <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-foreground">
+      <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{name} now {WORDS[role].until} first.</span>
+      <Button type="button" variant="outline" size="sm" className={TAP} disabled={disabled} onClick={onBack}>Back to Automatic</Button>
+    </p>
   );
 }
 
@@ -201,10 +211,15 @@ export function ListenRow(props: RoleProps & { tick: number }) {
 /** ListenRow with its models given: pure apart from a failed write. */
 export function ListenView({ view, write, now, onChoice, models, onRefresh }: RoleProps & { models: RoleModels; onRefresh: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  /** The provider that a picked model just put first. */
+  const [first, setFirst] = useState<SpeechProviderId | null>(null);
   const answer = models.data;
   const primary = view.choice?.listen.primary ?? null;
   const a = answer && underPrimary(answer, primary);
-  const choose = (body: Omit<ChoiceBody, "role">) => { setError(null); onChoice({ role: "listen", ...body }).catch((e: unknown) => setError(speechError(e))); };
+  const choose = (body: Omit<ChoiceBody, "role">, byModel = false) => {
+    setError(null);
+    onChoice({ role: "listen", ...body }).then(() => { if (body.primary !== undefined) setFirst(byModel ? body.primary : null); }, (e: unknown) => setError(speechError(e)));
+  };
   const lead = a ? [a.using?.id, ...a.then] : [];
   const rank = (id: SpeechProviderId) => { const i = lead.indexOf(id); return i < 0 ? lead.length : i; };
   const failed = (id: SpeechProviderId) => Number(a?.providers.find((l) => l.id === id)?.state === "failed");
@@ -222,12 +237,13 @@ export function ListenView({ view, write, now, onChoice, models, onRefresh }: Ro
       line={answer ? usingLine(answer, view) : models.error ? `Couldn't get the models: ${models.error.message}.` : "Getting the models…"}>
       <div className="flex flex-col gap-3 px-4 py-3">
         <ProviderPick role="listen" view={view} lang={a?.lang ?? ""} disabled={!write} onPick={(id) => choose({ primary: id })} />
+        {first && first === primary && <NowFirst role="listen" name={nameOf(view, first)} disabled={!write} onBack={() => choose({ primary: null })} />}
         {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">Couldn't save it: {error}</p>}
         {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
       </div>
       <div className="flex flex-col divide-y" data-spot="speech-model-listen">
         {a ? groups.map((g) => (
-          <ModelGroup key={g.p.id} g={g} a={a} view={view} now={now} write={write} rec={rec} auto={!primary} suggested={suggested} onUse={(id, model) => choose(useModelBody(id, model, primary, a.using?.id))} onRefresh={onRefresh} />
+          <ModelGroup key={g.p.id} g={g} a={a} view={view} now={now} write={write} rec={rec} auto={!primary} suggested={suggested} onUse={(id, model) => choose(useModelBody(id, model, primary, a.using?.id), true)} onRefresh={onRefresh} />
         )) : models.loading && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Getting the models…</p>}
       </div>
       {month && <p className="px-4 py-2 text-xs tabular-nums text-muted-foreground">{month}</p>}

@@ -226,6 +226,18 @@ describe("addresses and the connection test", () => {
   });
 });
 
+test("Custom that needs no key counts as ready with no key saved: to speak, and to listen once its model is named", async () => {
+  expect((await view()).body).toMatchObject({ listenReady: false, speakReady: false });
+  cfg = { speech: { customOpen: true } } as Config;
+  expect((await view()).body).toMatchObject({ listenReady: false, speakReady: true }); // it never listens without a model name
+  cfg = { speech: { customOpen: true, models: { listen: { server: "my-whisper" } } } } as Config;
+  const v = (await view()).body;
+  expect(v).toMatchObject({ listenReady: true, speakReady: true });
+  expect(v.providers.find((p: any) => p.id === "server")).toMatchObject({ keySaved: false, status: "ready" });
+  cfg = { speech: { customOpen: false, models: { listen: { server: "my-whisper" } } } } as Config;
+  expect((await view()).body).toMatchObject({ listenReady: false, speakReady: false });
+});
+
 describe("an install that used Groq", () => {
   const GONE = "Groq is no longer supported. Add an OpenAI or OpenRouter key.";
   test("its key is never sent or moved, the notice shows, and only removing the key is offered", async () => {
@@ -327,7 +339,7 @@ describe("POST /api/speech/transcribe", () => {
     const r = await send("POST", "/api/speech/transcribe", new Uint8Array([1, 2, 3]), audio());
     expect(r.status).toBe(422);
     expect(r.body.code).toBe("no-key");
-    expect(r.body.error).toContain("Settings › Speech providers");
+    expect(r.body.error).toContain("Settings › Voice, step 1");
   });
 
   test("with a key the transcript comes back and a usage row without the text is written", async () => {

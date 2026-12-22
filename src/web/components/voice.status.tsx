@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn.ts";
 import { useMic } from "@/lib/mic.record.ts";
 import { vadStatusLine } from "@/lib/vad.silero.ts";
 import type { SpeechRole, SpeechView } from "@/lib/speech.client.ts";
+import { usableIn } from "@/lib/speech.gallery.ts";
 import { factsOf, heardLine, heroFix, heroLine, NOT_HEARD, secondsLeft, type CheckLine } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice: the status line on top (works, or what is missing with the one button that fixes it), and under More voice
@@ -93,7 +94,7 @@ export function VoiceChecks({ view, disabled, checking, lines, now, onTest }: {
   view: SpeechView; disabled: boolean; checking: boolean; lines: readonly CheckLine[]; now: number; onTest: () => void;
 }) {
   const mic = useTryMic(view);
-  const keyed = view.providers.some((p) => p.keySaved);
+  const keyed = view.providers.some((p) => usableIn(view, p.id));
   return (
     <SettingGroup title="Check it all">
       <div className="flex flex-col gap-3 px-4 py-3">

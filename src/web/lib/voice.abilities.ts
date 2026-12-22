@@ -205,7 +205,7 @@ export async function runChecks(view: SpeechView, hostRunning: boolean, deps: Ch
       add({ tone: "bad", text: `Couldn't speak: ${speechError(e)}` });
     }
   }
-  if (!view.providers.some((p) => p.keySaved)) add({ tone: "info", text: NO_KEYS });
+  if (!view.providers.some((p) => p.keySaved) && !view.custom?.open) add({ tone: "info", text: NO_KEYS });
   else if (view.listenReady) add({ tone: "info", text: "Now try the mic" });
   return { lines, view: after };
 }

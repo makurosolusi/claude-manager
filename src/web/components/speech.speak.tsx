@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { VoiceGallery } from "@/components/speech.gallery.tsx";
 import { MiniPlayer } from "@/components/speech.player.tsx";
-import { monthLine, ProviderPick, underPrimary, usingLine, whyNotUsed, type RoleModels, type RoleProps } from "@/components/speech.role.tsx";
+import { monthLine, NowFirst, ProviderPick, underPrimary, usingLine, whyNotUsed, type RoleModels, type RoleProps } from "@/components/speech.role.tsx";
 import { VoiceHero } from "@/components/speech.voice.hero.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -72,6 +72,8 @@ export function SpeakView({ view, write, onChoice, models, onRefresh }: RoleProp
   const [compare, setCompare] = useState<VoiceCard[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The provider that a picked voice just put first. */
+  const [first, setFirst] = useState<SpeechProviderId | null>(null);
   const answer = models.data;
   const primary = view.choice?.speak.primary ?? null;
   /** What every list below shows: the chosen provider's voices only. */
@@ -79,6 +81,7 @@ export function SpeakView({ view, write, onChoice, models, onRefresh }: RoleProp
   const save = (bodies: ChoiceBody[]) => {
     setError(null); setBusy(true);
     bodies.reduce((p, b) => p.then(() => onChoice(b)), Promise.resolve())
+      .then(() => { const b = bodies.find((x) => x.primary !== undefined); if (b) setFirst(b.voice && b.voice !== AUTO ? b.primary ?? null : null); })
       .catch((e: unknown) => setError(`Couldn't save the voice: ${speechError(e)}`)).finally(() => setBusy(false));
   };
   const use = (c: PreviewCard) => save([useBody(c, view, answer)]);
@@ -95,6 +98,7 @@ export function SpeakView({ view, write, onChoice, models, onRefresh }: RoleProp
       line={answer ? usingLine(answer, view) : models.error ? `Couldn't get the voices: ${models.error.message}.` : "Getting the voices…"}>
       <div className="flex flex-col gap-3 px-4 py-3">
         <ProviderPick role="speak" view={view} lang={a?.lang ?? ""} disabled={!write} onPick={(id) => save([{ role: "speak", primary: id }])} />
+        {first && first === primary && <NowFirst role="speak" name={nameOf(view, first)} disabled={!write || busy} onBack={() => save([{ role: "speak", primary: null }])} />}
         {!ends && a?.models.some(isRetiring) && <p className="flex items-start gap-2 text-sm text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{RETIRING_NOTE}</p>}
         {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">{error}</p>}
         {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}

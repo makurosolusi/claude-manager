@@ -5,6 +5,7 @@ import { Step, useReveal } from "@/components/voice.step.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
+import { usableIn } from "@/lib/speech.gallery.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice › step 1 Connect: a tab per provider with its state. Every panel stays in the page (hidden), so a link to a
@@ -19,7 +20,7 @@ export function tabWords(p: ProviderView, now: number, checking: boolean): { ton
 /** The tab open at first: the first provider that needs a look, else the first one with a key, else the one to start with. */
 export function firstTab(view: SpeechView): SpeechProviderId {
   const list = inOrder(view.providers);
-  return (list.find((p) => p.status === "refused") ?? list.find((p) => p.keySaved))?.id ?? START_PROVIDER;
+  return (list.find((p) => p.status === "refused") ?? list.find((p) => usableIn(view, p.id)))?.id ?? START_PROVIDER;
 }
 
 /** The old key of a provider that is gone: unused, and the owner may remove it. */

@@ -30,7 +30,7 @@ describe("the try itself", () => {
 
   test("errors read in the plan's words: silence is friendlier, the server's own sentence otherwise", () => {
     expect(tryError("Didn't catch any words.", "silence")).toBe(NOT_HEARD);
-    expect(tryError("OpenAI refused the key. Replace it in Providers.", "refused")).toBe("OpenAI refused the key. Replace it in Providers.");
+    expect(tryError("OpenAI refused the key. Replace it in Settings › Voice, step 1.", "refused")).toBe("OpenAI refused the key. Replace it in Settings › Voice, step 1.");
     expect(tryError("One try at a time.")).toBe("One try at a time.");
   });
 

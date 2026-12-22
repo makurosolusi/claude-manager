@@ -4,7 +4,7 @@ import type { Config } from "../config/config.store.ts";
 import { canDo, isProviderId, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { AUTO, speakLang, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
-import { audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
+import { audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { listModels, type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
 import { speakConfig } from "../speech/speech.openai.ts";
 import { choiceOf, pickFor, priceUsd, recommend } from "../speech/speech.pick.ts";
@@ -64,7 +64,7 @@ const localOnly = () => Response.json({ error: "Speech settings can only be chan
 export type TryCode = "no-key" | "refused" | "rate" | "too-long" | "silence" | "type" | "no-address" | "failed";
 const tryFail = (error: string, code: TryCode) => Response.json({ error, code }, { status: UNPROCESSABLE });
 const nameOf = (id: SpeechProviderId) => SPEECH_PROVIDERS[id].name;
-const refused = (id: SpeechProviderId) => `${nameOf(id)} refused the key. Replace it in Providers.`;
+const refused = (id: SpeechProviderId) => `${nameOf(id)} refused the key. Replace it in ${SETTINGS_PLACE}.`;
 
 export interface SpeechModelsDeps extends SpeechApiDeps {
   now: () => number;
@@ -174,9 +174,9 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     if (typeof model !== "string" || !MODEL_RE.test(model)) return fail(STATUS.badRequest, "model: up to 128 letters, digits or . _ : / -");
     const c = await d.config();
     const key = (await speechKeys(d, [rawId], c)).get(rawId);
-    if (!key) return tryFail(`${nameOf(rawId)} has no key yet. Add one in Providers to try its models.`, "no-key");
+    if (!key) return tryFail(`${nameOf(rawId)} has no key yet. Add one in ${SETTINGS_PLACE}.`, "no-key");
     const base = (d.base?.[rawId] ?? providerBase(rawId, c)).replace(/\/+$/, "");
-    if (!base) return tryFail(`${nameOf(rawId)} has no usable address; set it in Providers.`, "no-address");
+    if (!base) return tryFail(`${nameOf(rawId)} has no usable address. Fix it in ${SETTINGS_PLACE}.`, "no-address");
     return { c, id: rawId, model, key, base };
   }
 
