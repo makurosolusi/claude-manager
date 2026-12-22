@@ -4,8 +4,9 @@ import { chainOf, type DocLike, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } fr
 import { EXCLUDED_SELECTOR } from "./selection.filter.ts";
 import { readSelection } from "./selection.use.ts";
 
-// T-857 (P3): the owner points back. When he starts speaking or sends a message, captureFocus() says what he is looking at:
-// his text selection, else what he clicked in the last CLICK_FRESH_MS, else what the pointer has rested on for HOVER_HOLD_MS.
+// T-857 (P3): the owner points back. Only a deliberate pick goes with a message as "Owner is pointing at": a text selection or an
+// Alt-click, shown as a chip at the composer until it is sent or removed. A click in the last CLICK_FRESH_MS or a pointer resting
+// for HOVER_HOLD_MS is only a guess ("may be"), sent when spoken words ask about something on screen (asksAboutScreen).
 // Holding Alt is point mode: a reticle and the chip "Manager sees: <label>", and an Alt-click picks a thing without pressing it.
 // Only refs, roles, labels and the route leave the tab: never a field's value, never a password, key or owner-only part.
 
@@ -20,10 +21,10 @@ const COMPOSER_ID = "workspace-composer";
 const COMPOSER_CLASS = "group/composer";
 /** Names of the mic and conversation buttons (mic.button.tsx, conversation.button.tsx) and the composer's send buttons. */
 const TALK_LABELS = new Set(["Talk", "Stop and write it down", "Conversation", "End conversation", "Send", "Send message"]);
-/** A held capture (from speech start) is used by the send that follows within this time, else captured again. */
+/** A held guess (from speech start) is used by the send that follows within this time, else captured again. */
 export const HELD_FOCUS_MS = 60_000;
 
-export type FocusFrom = "selection" | "click" | "hover";
+export type FocusFrom = "selection" | "alt" | "click" | "hover";
 /** What the owner points at, as the manager reads it. */
 export type FocusContext = { ref: string; role: string; label: string; route: string; from: FocusFrom };
 /** Point mode for the reticle: where the pointer is and what it names (null: nothing there to name). */
@@ -80,11 +81,10 @@ export function createFocusTracker(now: () => number = Date.now) {
       const at = el && !hasSkip(el) ? anchorOf(el, doc) : null;
       if (at !== hover?.el) hover = at ? { el: at, at: now() } : null;
     },
-    /** Candidates in priority order: the selection, a fresh click, a held hover. */
-    candidates(selection: { el: El; text: string } | null): Pick0[] {
+    /** The guesses in priority order: a fresh click, a held hover. */
+    candidates(): Pick0[] {
       const t = now();
       const out: Pick0[] = [];
-      if (selection) out.push({ el: selection.el, text: selection.text, from: "selection" });
       if (click && t - click.at <= CLICK_FRESH_MS) out.push({ el: click.el, from: "click" });
       if (hover && t - hover.at >= HOVER_HOLD_MS) out.push({ el: hover.el, from: "hover" });
       return out;
@@ -103,8 +103,22 @@ export function pickFocus(cands: readonly Pick0[], route: string, doc?: DocLike)
   return null;
 }
 
-/** The line that goes with the owner's message, e.g. `Owner is pointing at: button "Save" on /settings/voice (ref button:Save)`. */
-export const focusLine = (c: FocusContext): string => `Owner is pointing at: ${c.role} "${c.label.replace(/"/g, "'")}" on ${c.route} (ref ${c.ref})`;
+/** The line that goes with the owner's message, e.g. `Owner is pointing at: button "Save" on /settings/voice (ref button:Save)`;
+ *  `sure` false words a guess as "may be". */
+export const focusLine = (c: FocusContext, sure = true): string => `Owner ${sure ? "is" : "may be"} pointing at: ${c.role} "${c.label.replace(/"/g, "'")}" on ${c.route} (ref ${c.ref})`;
+
+/** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
+const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: [^"\n]+ "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
+
+/** A sent message as the owner's own words and, apart, the pointing line that was added to it (null when there is none). */
+export function splitPointing(text: string): { text: string; pointing: { line: string; label: string; sure: boolean } | null } {
+  const m = TRAILING_LINE.exec(text);
+  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, label: m[3]!, sure: m[2] === "is" } } : { text, pointing: null };
+}
+
+const ASKS_SCREEN = /\b(?:(?:yang|tombol|bagian|tab|kotak|menu|kartu|baris|angka|tulisan|gambar|ikon|halaman) ini|di ?sini|what(?: is|'s) this|this (?:button|part|one|section|card|row|tab|icon|number|field|page|menu|chart)|here)\b/i;
+/** Whether spoken words clearly ask about something on screen; a lone "ini" or "itu" is too common to count. */
+export const asksAboutScreen = (words: string): boolean => ASKS_SCREEN.test(words);
 
 let tracker = createFocusTracker();
 const modeSubs = new Set<(m: PointMode | null) => void>();
@@ -120,37 +134,51 @@ function selectionNow(): { el: El; text: string } | null {
   return el && text ? { el, text } : null;
 }
 
-/** What the owner points at now (call it when he starts speaking or sends a message), or null; null outside a browser page. */
-export function captureFocus(): FocusContext | null {
-  if (typeof document === "undefined" || typeof location === "undefined" || typeof getSelection !== "function") return null;
-  return pickFocus(tracker.candidates(selectionNow()), routeNow(), document);
+/** The guess at what the owner looks at now (a fresh click, else a resting pointer); null outside a browser page. */
+export function captureGuess(): FocusContext | null {
+  if (typeof document === "undefined" || typeof location === "undefined") return null;
+  return pickFocus(tracker.candidates(), routeNow(), document);
 }
 
-/** captureFocus() as the line for sendWorkspaceMessage's `context`, or undefined when he points at nothing. */
-export function captureFocusLine(): string | undefined {
-  const c = captureFocus();
-  return c ? focusLine(c) : undefined;
+/** The owner's deliberate pick, waiting for his next message. */
+let picked: FocusContext | null = null;
+const pickSubs = new Set<() => void>();
+export const getFocusPick = (): FocusContext | null => picked;
+export function setFocusPick(next: FocusContext | null): void {
+  if (next === picked) return;
+  picked = next;
+  pickSubs.forEach((f) => f());
+}
+export function onFocusPick(fn: () => void): () => void {
+  pickSubs.add(fn);
+  return () => void pickSubs.delete(fn);
 }
 
-let held: { line: string | undefined; at: number } | null = null;
-let capture: () => string | undefined = captureFocusLine;
+let held: { guess: FocusContext | null; at: number } | null = null;
+let capture: () => FocusContext | null = captureGuess;
 
-/** Test seam: what hold and take capture (null: the page's real focus). */
-export function setFocusCapture(fn: (() => string | undefined) | null): void {
-  capture = fn ?? captureFocusLine;
+/** Test seam: what hold and take capture as the guess (null: the page's real one). */
+export function setFocusCapture(fn: (() => FocusContext | null) | null): void {
+  capture = fn ?? captureGuess;
   held = null;
 }
 
-/** Keeps what he points at as he starts speaking, for the send at the end of the turn (he may look elsewhere while talking). */
+/** Keeps the guess as he starts speaking, for the send at the end of the turn (he may look elsewhere while talking). */
 export function holdFocus(now = Date.now()): void {
-  held = { line: capture(), at: now };
+  held = { guess: capture(), at: now };
 }
 
-/** The line for the message being sent: the one held at speech start (if fresh), else captured now. Clears the hold. */
-export function takeFocusLine(now = Date.now()): string | undefined {
-  const h = held;
-  held = null;
-  return h && now - h.at <= HELD_FOCUS_MS ? h.line : capture();
+/** The line for the message being sent, or undefined: the deliberate pick (used once), else for `spoken` words that ask about the
+ *  screen the guess held at speech start (if fresh, else captured now), worded "may be". */
+export function takeFocusLine(words: string, spoken: boolean, now = Date.now()): string | undefined {
+  const pick = picked;
+  setFocusPick(null);
+  const h = spoken ? held : null;
+  if (spoken) held = null;
+  if (pick) return focusLine(pick);
+  if (!spoken || !asksAboutScreen(words)) return undefined;
+  const guess = h && now - h.at <= HELD_FOCUS_MS ? h.guess : capture();
+  return guess ? focusLine(guess, false) : undefined;
 }
 
 /** Point mode updates (Alt held) for the reticle; returns the unsubscribe. */
@@ -172,9 +200,22 @@ export function trackFocus(doc: Document = document): () => void {
     if (alt) show(e.target as El | null);
   };
   const onClick = (e: MouseEvent) => {
-    tracker.click(e.target as El | null);
+    const target = e.target as El | null;
     // Point mode: the Alt-click picks the thing, it does not press it (nor download a link).
-    if (e.altKey) { e.preventDefault(); e.stopPropagation(); }
+    if (e.altKey) {
+      e.preventDefault(); e.stopPropagation();
+      const c = target && pickFocus([{ el: target, from: "alt" }], routeNow(), doc);
+      if (c) setFocusPick(c);
+      return;
+    }
+    tracker.click(target);
+    // A click elsewhere that leaves nothing selected means he moved on from the selected text.
+    if (picked?.from === "selection" && target && !hasSkip(target) && !selectionNow()) setFocusPick(null);
+  };
+  // Remembered as it is made: moving to the composer collapses the page's selection before he sends.
+  const onSelect = () => {
+    const s = selectionNow();
+    if (s && !hasSkip(s.el)) setFocusPick(pickFocus([{ ...s, from: "selection" }], routeNow(), doc));
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Alt" || e.repeat) return;
@@ -186,8 +227,10 @@ export function trackFocus(doc: Document = document): () => void {
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("keydown", onKey, true);
   doc.addEventListener("keyup", onKey, true);
+  doc.addEventListener("selectionchange", onSelect);
   addEventListener("blur", off);
   return () => {
+    doc.removeEventListener("selectionchange", onSelect);
     doc.removeEventListener("pointermove", onMove, true);
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("keydown", onKey, true);

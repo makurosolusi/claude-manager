@@ -1,0 +1,1 @@
+**Messages only say what you point at when you mean it.** Select text or Alt-click something and a "Pointing at" chip shows at the message box, where you can remove it; an ordinary click or a resting mouse no longer goes along.

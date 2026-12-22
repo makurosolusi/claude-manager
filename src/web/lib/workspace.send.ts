@@ -17,7 +17,7 @@ export function useWorkspaceSend(id: string, onFailed?: (images: SentImage[]) =>
     const key = crypto.randomUUID();
     const uuid = crypto.randomUUID(); // kept across asks: a send nobody answered is asked again under it, never sent twice
     setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
-    const context = takeFocusLine(); // what the owner points at (held from speech start, else now), taken once for every retry
+    const context = takeFocusLine(text, dictated); // what the owner points at, taken once for every retry
     return sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, uuid, dictated, context)).then((r) => { patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }); return true; }, (e: unknown) => {
       // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it, and keep the images (they may be in it).
       if (e instanceof NotConfirmedError) { patch(key, { uuid, error: whyOf(e), unconfirmed: true }); return true; } // true: the saved draft goes too, or it would come back and be sent a second time

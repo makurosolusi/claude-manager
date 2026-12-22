@@ -84,7 +84,7 @@ function sendTo(id: string, text: string): void | Promise<boolean | { failed: st
   const link = links.get(id);
   if (link) return link.send(text);
   const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
-  const context = takeFocusLine();
+  const context = takeFocusLine(text, true);
   return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, true, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
     const why = sendWhy(err);
     console.warn(`conversation: sending to ${id} failed (${why})`, err);
@@ -169,7 +169,7 @@ export function startConversation(managerId: string | null = targetOf()): void {
   const c = createConversation({ managerId: id, send: (t) => sendTo(id, t), working: () => workingOf(id),
     onState: (s) => {
       if (conv !== c) return;
-      // A new turn starts: keep what the owner points at now for its send (the chat's send or sendTo takes it).
+      // A new turn starts: keep what the owner may be looking at now for its send (the chat's send or sendTo takes it).
       if (s === "hearing" && snap.state === "listening") holdFocus();
       set({ state: s, ...(s === "off" ? { hearing: false, live: "", pause: null } : {}) });
       if (s === "off") unlisten?.();

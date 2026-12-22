@@ -13,6 +13,7 @@ import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.noti
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
+import { SentText } from "@/components/pointing.chip.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
@@ -145,7 +146,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
           <li key={`t:${m.id}`} id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
-            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : (
+            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</SentText></UserBubble> : (
               <div className="flex flex-col gap-2">
                 {m.text && <Prose text={m.text} />}
                 {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
@@ -175,7 +176,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
-              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))} owner={m.id}><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
+              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))} owner={m.id}><SentText text={m.text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</SentText></UserBubble>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
