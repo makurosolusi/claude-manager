@@ -1,5 +1,5 @@
 import type { Config } from "../config/config.store.ts";
-import { TTS_TOKEN_SECRET } from "../voice/voice.config.ts";
+import { SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER, SPEECH_KEY_RETIRED, TTS_TOKEN_SECRET } from "../secrets/secrets.speech.names.ts";
 import { providerAddress } from "./speech.address.ts";
 import type { SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
@@ -24,10 +24,9 @@ export interface ProviderSpec {
   free?: true;
 }
 
-export const SPEECH_KEY_OPENAI = "speech-key-openai";
-export const SPEECH_KEY_OPENROUTER = "speech-key-openrouter";
+export { SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER };
 /** A provider that is gone. Its key stays host-only in the vault until the owner removes it, and is never sent to any provider. */
-export const RETIRED_PROVIDER = { id: "groq", name: "Groq", keyName: "speech-key-groq" } as const;
+export const RETIRED_PROVIDER = { id: "groq", name: "Groq", keyName: SPEECH_KEY_RETIRED } as const;
 export { NO_KEY, sendsKey } from "./speech.http.ts";
 
 export const SPEECH_PROVIDERS: Readonly<Record<SpeechProviderId, ProviderSpec>> = {

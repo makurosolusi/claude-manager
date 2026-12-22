@@ -17,6 +17,13 @@ describe("secret code names", () => {
     for (const n of ["host.voice", "startVoiceFor", "telegram.listen", "hostTranscriber"]) expect(SECRET_CODE_NAMES).toContain(n);
     for (const n of ["tts-token", "speech-key-groq", "speech-key-openrouter"]) expect(HOST_ONLY_SECRETS).toContain(n);
   });
+
+  test("the host-only list is exactly these names", () => {
+    expect(HOST_ONLY_SECRETS).toEqual([
+      "telegram-bot-token", "telegram-node-link", "cm-feedback-token", "cm-feedback-admin", "cm-feedback-devices", "cm-feedback-reader",
+      "claude-manager-signing-keychain", "tts-token", "speech-key-openai", "speech-key-openrouter", "speech-key-groq",
+    ]);
+  });
 });
 const VALUE = "hunter2-Sup3r/secret";
 const OWNER = { agent: false, id: null, by: "cli" };

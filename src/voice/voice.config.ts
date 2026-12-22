@@ -29,8 +29,7 @@ export interface VoiceSettings {
   addressProblem: string | null;
 }
 
-/** Vault name of the speech server's bearer token (host-only: agents cannot read it). */
-export const TTS_TOKEN_SECRET = "tts-token";
+export { TTS_TOKEN_SECRET } from "../secrets/secrets.speech.names.ts";
 export const VOICE_RANGES = { awayMin: [1, 120], maxPerHour: [1, 30] } as const;
 /** Voice names offered when the server does not list its own. */
 export const FALLBACK_VOICES: readonly string[] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];

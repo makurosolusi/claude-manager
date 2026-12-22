@@ -8,6 +8,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, ensurePolicy } from "../src/policy/policy.apply.ts";
 import { parseSnapshot } from "../src/policy/policy.eval.ts";
+import { hookGroup, messageLockHook } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { assertAwake, migratePolicy } from "../src/policy/policy.service.ts";
 import { baseConfig } from "./policy.eval.fixture.ts";
@@ -82,8 +83,9 @@ describe("migration from 2.x", () => {
     const now = JSON.parse(readFileSync(path, "utf8"));
     expect(now.permissions).toEqual({ deny: ["Bash(x)"], defaultMode: "acceptEdits" }); // the owner's saved choice keeps its meaning
     expect((await loadManifest()).policy!.keys).toEqual({});
-    expect(now.hooks.PreToolUse).toHaveLength(1);
-    expect(now.hooks.PreToolUse[0]).not.toEqual(stale);
+    // The policy group and the match-all message-lock group, each once; the 2.x group is gone.
+    expect(now.hooks.PreToolUse).toEqual([hookGroup(), messageLockHook().group]);
+    expect(now.hooks.PreToolUse).not.toContainEqual(stale);
     expect(JSON.stringify(now)).not.toContain("handback");
     expect(parseSnapshot(readFileSync(policySnapshotPath(), "utf8"))).toMatchObject({ protect: "off", matrix: { coder: { push: "allow", web: "deny" }, reviewer: {} } });
     const text = readFileSync(path, "utf8");
