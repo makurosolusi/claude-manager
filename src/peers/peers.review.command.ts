@@ -23,7 +23,7 @@ export const REVIEW_VERBS = new Set(["review", "forward", "redirect", "reject", 
 
 export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirected|rejected|expired|limited] [--json]
                                       (owner only) Messages from friends' devices that wait for your OK; each shows as <device>/<id>.
-  peers forward <device>/<id>         (owner only) Let a waiting message through to the manager it was written to.
+  peers forward <device>/<id>         (owner only) Let one waiting message through to the manager it was written to; the next one waits again.
   peers redirect <device>/<id> --to <manager>
                                       (owner only) Send a waiting message to another manager instead; --to is its handle (<device>/<name>).
   peers reject <device>/<id> [--block]

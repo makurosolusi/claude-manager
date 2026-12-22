@@ -78,15 +78,18 @@ describe("friend's message", () => {
     expect(heard.map((h) => h.muted)).toEqual([false, true, true, false]);
   });
 
-  test("forwarded thread: later messages of it wake straight away, with the note", async () => {
+  test("a second message after a Forward waits, and only the forwarded one is in the wake", async () => {
     const s = await setup();
-    const first = s.send(FRIEND);
+    const first = s.send(FRIEND, { text: "first words" });
     forward(s.dev.db, FRIEND, first.id);
-    const next = s.send(FRIEND, { thread: first.thread });
-    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("forwarded");
+    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, first.id);
+    const next = s.send(FRIEND, { thread: first.thread, text: "second words" });
+    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("waiting");
     const got = await s.tick();
     expect(got).toHaveLength(1);
-    expect(got[0]![1]).toContain(REVIEWED_NOTE);
+    expect(got[0]![1]).toContain("first words");
+    expect(got[0]![1]).not.toContain("second words");
+    expect(await s.tick()).toEqual([]);
   });
 
   test("deliver is refused for a waiting message", async () => {
@@ -102,6 +105,11 @@ describe("friend's message", () => {
     redirect(s.dev.db, FRIEND, m.id, api);
     expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(true);
     expect((await s.tick()).map((w) => w[0])).toEqual(["m2"]);
+    // It covers that message for that manager only: the next one waits, and a wake for the first manager is closed.
+    const next = s.send(FRIEND, { thread: m.thread, members: [`${FRIEND}/x`, s.web, api] });
+    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("waiting");
+    s.dev.db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(FRIEND, m.id, s.web, m.thread, Date.now());
+    expect(await s.tick()).toEqual([]);
   });
 
   test("limited: over the hourly rate is turned away, and the rate is the contact's own when set", async () => {
@@ -137,17 +145,17 @@ describe("friend's message", () => {
 });
 
 describe("hidden and denied projects", () => {
-  test("rule-forwarded to a hidden project: no wake, job done; owner-forwarded: wakes", async () => {
+  test("hidden project: the owner's own Forward on a message still wakes; an own device's message does not", async () => {
     const s = await setup();
-    const first = s.send(FRIEND);
-    forward(s.dev.db, FRIEND, first.id); // approves the thread: later messages are forwarded by rule
-    const later = s.send(FRIEND, { thread: first.thread });
-    expect(getReview(s.dev.db, FRIEND, later.id)).toMatchObject({ state: "forwarded", decidedBy: "rule" });
-    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, first.id);
+    const m = s.send(FRIEND, { text: "from friend" });
+    forward(s.dev.db, FRIEND, m.id);
+    deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id);
+    s.send(OWN, { text: "from laptop" });
     await setHiddenProjects(["web"], s.dev.dir);
     const woke = await s.tick();
-    expect(woke).toHaveLength(1); // only the owner's explicit Forward wakes
-    expect(woke[0]![1]).toContain("hi");
+    expect(woke).toHaveLength(1);
+    expect(woke[0]![1]).toContain("from friend");
+    expect(woke[0]![1]).not.toContain("from laptop");
     expect(s.dev.db.query("SELECT COUNT(*) AS n FROM work WHERE done = 0 AND kind = 'wake'").get()).toEqual({ n: 0 });
   });
 

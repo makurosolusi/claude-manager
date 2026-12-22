@@ -3,8 +3,10 @@ import { writeAudit, type AuditActor } from "./peers.audit.ts";
 import { setBlocked } from "./peers.contacts.ts";
 import type { Perms } from "./peers.perms.ts";
 
-// The review queue for messages from friends' devices: a message waits here before it may wake a manager. The decision on
-// arrival and the allowed moves are pure; the DB helpers apply them, and every move writes an audit row (ids and codes, never text).
+// The review queue for messages from friends' devices: each message waits here until the owner decides on that very message; only then
+// may it reach a manager. The decision on arrival and the allowed moves are pure; the DB helpers apply them, and every move writes an
+// audit row (ids and codes, never text). Versions up to 3.30 also let messages pass by a rule (a contact's `autoForward`, or a
+// `review_approvals` row that one Forward wrote for the rest of the thread): those stay stored and are ignored.
 
 export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited";
 export type ReviewAction = "forward" | "redirect" | "reject" | "expire";
@@ -45,20 +47,14 @@ export function saveMessageSettings(db: Database, patch: Partial<MessageSettings
   return next;
 }
 
-export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean; threadApproved: boolean; ruleMatches: boolean }
+export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean }
 
-/** Where a friend's message starts. First match wins: limited, thread rejected, thread approved or an always-allow rule, else waiting. */
+/** Where a friend's message starts. First match wins: limited, thread rejected, else waiting. Nothing passes without the owner. */
 export function decideArrival(f: ArrivalFacts): { state: ReviewState; by: AuditActor; reason: string } {
   if (f.overLimit) return { state: "limited", by: "system", reason: "rate-limit" };
   if (f.threadRejected) return { state: "rejected", by: "system", reason: "thread-rejected" };
-  if (f.threadApproved) return { state: "forwarded", by: "rule", reason: "thread-approved" };
-  if (f.ruleMatches) return { state: "forwarded", by: "rule", reason: "always-allow" };
   return { state: "waiting", by: "system", reason: "new" };
 }
-
-/** True when the contact's always-allow list names `target` (a handle) or "*". */
-export const ruleMatches = (perms: Perms | null, target: string): boolean =>
-  Array.isArray(perms?.autoForward) && perms.autoForward.some((h) => h === "*" || h === target);
 
 /** The state an action leads to; only a waiting item can move. */
 export function nextState(from: ReviewState, action: ReviewAction): ReviewState | null {
@@ -74,22 +70,32 @@ export function getReview(db: Database, fromDevice: string, msgId: string): Revi
   return r ? toRow(r) : null;
 }
 
+/**
+ * The manager (handle) the owner let this message through to: its target when forwarded, the new one when redirected. Null when the
+ * owner did not: no row, still waiting, turned away, or forwarded by a rule of an older version.
+ */
+export function ownerSentTo(r: ReviewRow | null): string | null {
+  if (r?.decidedBy !== "owner") return null;
+  return r.state === "forwarded" ? r.target : r.state === "redirected" ? r.toHandle : null;
+}
+
 /** Items in `state` (waiting by default), oldest first. */
 export const listReview = (db: Database, state: ReviewState = "waiting"): ReviewRow[] =>
   (db.query("SELECT * FROM review WHERE state = ? ORDER BY at, msg_id").all(state) as Row[]).map(toRow);
 
+/** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). */
 export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean }
 
 /**
  * Records a friend's message and decides its arrival state. A message seen before returns its stored state and writes nothing
- * (a replayed envelope). The caller wakes a manager only on "forwarded".
+ * (a replayed envelope). An arrival never wakes a manager.
  */
 export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState {
   return db.transaction(() => {
     const seen = getReview(db, a.from, a.id);
     if (seen) return seen.state;
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
-    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, threadApproved: isApproved(db, a.thread, a.from, a.target), ruleMatches: ruleMatches(a.perms, a.target) });
+    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null });
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
     const decided = d.state === "waiting";
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -114,16 +120,9 @@ function decide(db: Database, from: string, id: string, action: ReviewAction, by
   })();
 }
 
-/** True when the owner let a message of `device` through in `thread` to `target`: that device's later messages there to that manager pass (no other device's, no other manager's). */
-export const isApproved = (db: Database, thread: string, device: string, target: string): boolean =>
-  db.query("SELECT 1 FROM review_approvals WHERE thread_id = ? AND device = ? AND target = ?").get(thread, device, target) !== null;
-
-/** Lets a waiting message through (the owner's call) and approves its thread for that device, so its later messages in it pass. */
-export function forward(db: Database, from: string, id: string, now = Date.now()): ReviewRow | null {
-  const r = decide(db, from, id, "forward", "owner", now);
-  if (r) db.query("INSERT OR REPLACE INTO review_approvals (thread_id, device, at, target) VALUES (?, ?, ?, ?)").run(r.threadId, from, now, r.target);
-  return r;
-}
+/** Lets one waiting message through (the owner's call). It covers that message only: the next one in the thread waits again. */
+export const forward = (db: Database, from: string, id: string, now = Date.now()): ReviewRow | null =>
+  decide(db, from, id, "forward", "owner", now);
 
 /** Sends a waiting message to another manager `to` (a handle) and adds that manager to the thread, when the thread exists. */
 export function redirect(db: Database, from: string, id: string, to: string, now = Date.now()): ReviewRow | null {

@@ -14,8 +14,8 @@ import { deliverReviewed, newId, routeMessage } from "../src/peers/peers.thread.
 import { chatTick } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
 
-// Security fixes on the review path: approval per (thread, device), a blocked or unlinked friend wakes nobody, rule passes keep to
-// the project allow-list, local managers stay out of threads they are not in, one wake per message, pruning, and the old-DB upgrade.
+// Security fixes on the review path: the owner's yes covers one message, a blocked or unlinked friend wakes nobody, a stored rule and
+// the wakes it queued wake nobody, local managers stay out of threads they are not in, one wake per message, pruning, old-DB upgrade.
 
 const dirs: string[] = [];
 afterEach(() => cleanDirs(dirs));
@@ -44,18 +44,20 @@ async function setup() {
   return { dev, me, web, api, send, tick, letThrough };
 }
 
-describe("thread approval is per device", () => {
-  test("the owner forwarding A's message passes A's later ones, not B's in the same thread", async () => {
+describe("the owner's yes covers one message", () => {
+  test("after A's message is forwarded, A's and B's next ones in the thread wait and wake nobody", async () => {
     const s = await setup();
     const members = [`${A}/x`, `${B}/x`, s.web];
     const first = s.send(A, { members });
     s.letThrough(A, first.id);
-    const fromB = s.send(B, { thread: first.thread, members });
-    expect(getReview(s.dev.db, B, fromB.id)?.state).toBe("waiting");
-    const nextA = s.send(A, { thread: first.thread, members });
-    expect(getReview(s.dev.db, A, nextA.id)).toMatchObject({ state: "forwarded", decidedBy: "rule" });
-    expect(await s.tick()).toEqual(["m1"]); // A's two messages, one wake; B's waits
+    expect(await s.tick()).toEqual(["m1"]);
+    s.dev.db.query("DELETE FROM meta WHERE key LIKE 'wake:%'").run(); // so the gap between two wakes hides nothing below
+    for (const device of [A, B]) {
+      const next = s.send(device, { thread: first.thread, members });
+      expect(getReview(s.dev.db, device, next.id)).toMatchObject({ state: "waiting", decidedBy: null });
+    }
     expect(openWakes(s.dev.db)).toBe(0);
+    expect(await s.tick()).toEqual([]);
   });
 });
 
@@ -94,23 +96,41 @@ describe("a blocked or unlinked friend wakes nobody", () => {
   });
 });
 
-describe("a rule pass keeps to the project allow-list", () => {
-  test("always-allow with projects=[api] does not wake web; the owner's forward does", async () => {
+describe("a stored always-allow rule", () => {
+  const rule = (db: Database) => saveContact(db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["web"], autoForward: ["*"] } });
+
+  test("autoForward * no longer passes review: the message waits, wakes nobody, and the rule stays stored", async () => {
     const s = await setup();
-    saveContact(s.dev.db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["api"], autoForward: ["*"] } });
-    const ruled = s.send(A);
-    expect(getReview(s.dev.db, A, ruled.id)).toMatchObject({ state: "forwarded", decidedBy: "rule" });
+    rule(s.dev.db);
+    const m = s.send(A);
+    expect(getReview(s.dev.db, A, m.id)).toMatchObject({ state: "waiting", decidedBy: null });
     expect(await s.tick()).toEqual([]);
-    expect(openWakes(s.dev.db)).toBe(0);
-    saveContact(s.dev.db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["api"] } });
-    expect(s.letThrough(A, s.send(A).id)).toBe(true);
+    expect(getContact(s.dev.db, A)?.perms?.autoForward).toEqual(["*"]);
+  });
+
+  test("a wake queued before the update, by a rule or with no review row, is closed; the owner's own is delivered", async () => {
+    const s = await setup();
+    rule(s.dev.db);
+    const db = s.dev.db;
+    const queue = (m: ChatMsg) => db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(A, m.id, s.web, m.thread, Date.now());
+    const ruled = s.send(A);
+    db.query("UPDATE review SET state = 'forwarded', decided_at = 1, decided_by = 'rule' WHERE msg_id = ?").run(ruled.id);
+    db.query("INSERT OR REPLACE INTO review_approvals (thread_id, device, at, target) VALUES (?, ?, 1, ?)").run(ruled.thread, A, s.web);
+    const rowless = s.send(A);
+    db.query("DELETE FROM review WHERE msg_id = ?").run(rowless.id);
+    db.query("DELETE FROM work").run();
+    queue(ruled);
+    queue(rowless);
+    expect(await s.tick()).toEqual([]);
+    expect(openWakes(db)).toBe(0);
+    s.letThrough(A, s.send(A).id);
     expect(await s.tick()).toEqual(["m1"]);
   });
 
-  test("always-allow wakes a project on the allow-list", async () => {
+  test("the owner's forward wakes a manager outside the friend's project list", async () => {
     const s = await setup();
-    saveContact(s.dev.db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["web"], autoForward: ["*"] } });
-    s.send(A);
+    saveContact(s.dev.db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["api"] } });
+    expect(s.letThrough(A, s.send(A).id)).toBe(true);
     expect(await s.tick()).toEqual(["m1"]);
   });
 });
@@ -150,7 +170,7 @@ describe("pruning review rows", () => {
     const arrive = (id: string, over = false) => enqueue(db, { from: A, id, thread: "T1", target: s.web, perms: null, overLimit: over }, T0);
     saveMessageSettings(db, { expiryDays: 365 });
     arrive("DECIDED");
-    arrive("WAITING"); // before the forward: once the thread is approved for A, A's next message passes
+    arrive("WAITING");
     forward(db, A, "DECIDED", T0);
     arrive("LIMITED", true);
     const ids = () => (db.query("SELECT msg_id FROM review ORDER BY msg_id").all() as { msg_id: string }[]).map((r) => r.msg_id);
@@ -188,7 +208,7 @@ describe("upgrading an older peers database", () => {
     expect(getContact(db, A)).toMatchObject({ name: "anna", state: "active", blocked: false, perms: null });
     expect(enqueue(db, { from: A, id: "M1", thread: "T1", target: "x/web", perms: null })).toBe("waiting");
     expect(forward(db, A, "M1")).toMatchObject({ state: "forwarded" });
-    expect(enqueue(db, { from: A, id: "M2", thread: "T1", target: "x/web", perms: null })).toBe("forwarded");
+    expect(enqueue(db, { from: A, id: "M2", thread: "T1", target: "x/web", perms: null })).toBe("waiting");
     db.close();
     const again = openPeersDb(dir); // a second open changes nothing
     expect(cols("review_approvals", again)).toEqual(["thread_id", "device", "at", "target"]);

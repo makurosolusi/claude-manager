@@ -7,8 +7,9 @@ import type { Contact } from "./peers.contacts.ts";
 
 /**
  * What the owner granted a contact; a field left out takes the trust level's default. `projects` limits directory and calls;
- * `deny` lists projects refused even when `projects` allows all. `talk` lets this device's managers talk to ours, `autoForward`
- * (handles or "*") lets its messages past review, `ratePerHour` replaces the default arrival limit.
+ * `deny` lists projects refused even when `projects` allows all. `talk` lets this device's managers talk to ours,
+ * `ratePerHour` replaces the default arrival limit. `autoForward` (handles or "*") once let its messages past review: a stored one is
+ * kept and ignored, every message waits for the owner.
  */
 export interface Perms { directory?: boolean; call?: boolean; projects?: string[]; deny?: string[]; talk?: boolean; autoForward?: string[]; ratePerHour?: number }
 /** Perms after defaults: `projects` null means every (not hidden) project; `deny` lists the projects kept from this device. */

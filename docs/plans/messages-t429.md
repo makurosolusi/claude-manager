@@ -44,10 +44,10 @@ Ship the review queue before the friend-visibility flip. The flip is only safe o
   - blocked or pending contact: dropped (peers.inbox.ts:43)
   - over the rate limit (30/h by default): limited
   - thread already rejected: rejected by the system
-  - thread approved, or an always-allow rule matches the target: forwarded by the rule
+  - (removed by T-940: an approved thread or an always-allow rule no longer forwards; see inbox-smart.md, task A1)
   - otherwise: waiting (sends receipt "review" and notifies)
 - **From waiting:**
-  - Forward: forwarded; wakes the target and approves the thread
+  - Forward: forwarded; wakes the target for that message only (T-940: the thread is not approved)
   - Redirect to another manager: redirected; adds that manager to the thread and wakes it
   - Reject: rejected; sends receipt "declined" and marks the thread rejected
   - Reject and block: the same, plus blockDevice
