@@ -74,7 +74,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
         <Section title="Notifications">
           <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}
             onMute={(span) => void run("mute this device", () => muteTarget({ device: c.deviceId }, span))} />
-          <p className="text-xs text-muted-foreground">Muted: no sound and no Telegram. Its messages still wait for your review.</p>
+          <p className="text-xs text-muted-foreground">Muted: no sound and no Telegram. Its requests still wait for you in the Inbox.</p>
         </Section>
         <Section title="Shared projects">
           {myProjects.length === 0 ? <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p> : (

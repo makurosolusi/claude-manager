@@ -100,7 +100,7 @@ export function ChatBubble(p: ChatBubbleProps) {
       {!mine && face}
       <div className={cn("flex max-w-[88%] min-w-0 flex-col gap-1 sm:max-w-[70%]", mine ? "items-end" : "items-start")}>
         {face && !p.tight &&<p className="max-w-full truncate px-1 text-xs font-medium text-muted-foreground">{p.name}</p>}
-        <div className={cn(
+        <div data-companion-row="" className={cn(
           "max-w-full min-w-0 rounded-2xl px-3 py-1.5 text-sm shadow-xs [overflow-wrap:anywhere]",
           mine ? "bg-primary text-primary-foreground [&_a]:underline [&_blockquote]:text-inherit [&_code]:bg-background/20 [&_div:has(>pre)]:bg-card [&_div:has(>pre)]:text-card-foreground" : "border bg-card text-card-foreground",
           p.tail && (mine ? "rounded-br-md" : "rounded-bl-md"),

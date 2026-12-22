@@ -15,10 +15,10 @@ test("a plain button on an ordinary page is allowed", () => {
 });
 
 test("owner pages and their sub-pages are refused, look-alike paths are not", () => {
-  for (const route of ["/settings/protection", "/settings/budget", "/managers/needs-you", "/messages", "/messages/abc", "/machine", "/nodes"]) {
+  for (const route of ["/settings/protection", "/settings/budget", "/managers/needs-you", "/inbox", "/inbox/abc", "/machine", "/nodes"]) {
     expect(refusal({ route, name: "Open", chain: [btn()] })).not.toBeNull();
   }
-  expect(ownerRoute("/messagesx")).toBe(false);
+  expect(ownerRoute("/inboxx")).toBe(false);
   expect(ownerRoute("/settings/voice")).toBe(false);
 });
 

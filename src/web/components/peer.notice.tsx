@@ -22,7 +22,7 @@ export function PeerNoticeToast({ notice, onClose }: { notice: PeerNotice; onClo
       <p className="break-words">From {from}</p>
       {preview && <p className="truncate text-fg-subtle">{preview}</p>}
       <div className="mt-2 flex gap-2">
-        <Button size="xs" onClick={() => { location.hash = kind === "request" ? "#/messages" : conversationHref(`t:${threadId}`); onClose(); }}>Open message</Button>
+        <Button size="xs" onClick={() => { location.hash = conversationHref(`t:${threadId}`); onClose(); }}>Open message</Button>
       </div>
     </Toast>
   );

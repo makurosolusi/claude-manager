@@ -47,12 +47,12 @@ describe("Manager chats widget", () => {
     expect(out).toContain("&lt;img");
     expect(out).toContain(">Owner<");
   });
-  test("lists 5 chats, then Show more (N left) and See all on Contacts; 5 or fewer have neither", () => {
+  test("lists 5 chats, then Show more (N left) and See all in the Inbox; 5 or fewer have neither", () => {
     const many = Array.from({ length: 7 }, (_, i) => thread({ id: `T${i}`, pair: `a${i} ⇄ b${i}` }));
     const out = rows(many);
     expect(out.match(/aria-expanded/g)?.length).toBe(5);
     expect(out).toContain("Show more (2 left)");
-    expect(out).toMatch(/<a href="#\/contacts"[^>]*>See all<\/a>/);
+    expect(out).toMatch(/<a href="#\/inbox\?show=managers"[^>]*>See all<\/a>/);
     const few = rows(many.slice(0, 5));
     expect(few).not.toContain("Show more");
     expect(few).not.toContain("See all");

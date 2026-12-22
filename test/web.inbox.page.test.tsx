@@ -85,7 +85,23 @@ describe("list", () => {
     const friends = list({ items: rows, show: "friends" });
     expect(friends).toContain("fix the login page");
     expect(friends).not.toContain("Baru + Kambing");
-    expect(list({ items: [], show: "needs" })).toContain("No conversations yet.");
+    expect(list({ items: [] })).toContain("No conversations yet.");
+    expect(list({ items: [], show: "needs" })).toContain("Nothing needs you.");
+  });
+
+  test("the open row is marked and tinted, also when a notice named a request without a thread here", () => {
+    const waiting = conv("GONE", { id: "w:GONE", kind: "waiting", waiting: 1 });
+    expect(list({ items: [waiting], current: "t:GONE" })).toMatch(/aria-current="true" class="[^"]*aria-\[current=true\]:bg-tone-info-bg/);
+    expect(list({ items: [waiting], current: "t:other" })).not.toContain('data-inbox-row="true" data-companion-row="" aria-current');
+  });
+
+  test("chips: All and Needs you always, the rest only with something under them, the chosen one stays", () => {
+    const chips = (items: Conversation[], show: "all" | "telegram" = "all", feedbackNew?: number) =>
+      [...html(createElement(InboxChips, { items, show, feedbackNew })).matchAll(/<a [^>]*>([^<]+)/g)].map((m) => m[1]);
+    expect(chips([])).toEqual(["All", "Needs you"]);
+    expect(chips([rows[1]!])).toEqual(["All", "Needs you", "Managers"]);
+    expect(chips([], "telegram")).toEqual(["All", "Needs you", "Telegram"]);
+    expect(chips([], "all", 0)).toEqual(["All", "Needs you", "Feedback"]); // a reader token is set, nothing new
   });
 
   test("chips carry counts and mark the chosen filter", () => {
@@ -107,7 +123,17 @@ describe("list", () => {
 describe("nothing chosen", () => {
   const pane = (conversations: Conversation[], peers: PeersOverview | null) => html(createElement(NothingChosen, { data: load(conversations), peers, show: "all" }));
 
-  test("something waiting offers the first of them", () => {
+  test("something waiting names up to three, each a link, then See all", () => {
+    const four = ["a", "b", "c", "d"].map((id, i) => conv(id, { waiting: 1, ask: `do ${id}`, lastAt: NOW - i }));
+    const out = pane(four, null);
+    for (const id of ["a", "b", "c"]) expect(out).toContain(`href="#/inbox?c=t%3A${id}"`);
+    expect(out).toContain("Asks: do a");
+    expect(out).toContain("Rusa · Nabila&#x27;s computer");
+    expect(out).not.toContain("Asks: do d");
+    expect(out).toMatch(/href="#\/inbox\?show=needs"[^>]*>See all 4</);
+  });
+
+  test("one waiting: the count and its row", () => {
     const out = pane([conv("new", { lastAt: NOW }), conv("wait", { waiting: 1, lastAt: NOW - 9000 })], overview([contact("Nabila")]));
     expect(out).toContain("1 needs you");
     expect(out).toContain('href="#/inbox?c=t%3Await"');
@@ -126,18 +152,28 @@ describe("nothing chosen", () => {
     expect(out).toContain("Send them a code. Once they join, you can message each other.");
     expect(out).toContain(`href="${INVITE_HREF.replaceAll("&", "&amp;")}"`);
     expect(out).toContain(`href="${CODE_HREF.replaceAll("&", "&amp;")}"`);
+    for (const step of ["Send this code", "They enter it", "You accept", "Say hello"]) expect(out).toContain(step);
+    expect(inboxAddress(new URLSearchParams(CODE_HREF.split("?")[1]))).toMatchObject({ people: true, join: "" });
     expect(isFirstRun(load([conv("tg", { group: "telegram" })]), overview([]))).toBe(false);
     expect(isFirstRun(load([]), null)).toBe(false);
   });
 });
 
 describe("new message", () => {
+  const two = [{ project: "shop", managers: [
+    { handle: "Nabila/baru", address: "a", label: "baru", name: null, call: "baru", animal: "rusa", status: "waiting", task: null },
+    { handle: "Nabila/gajah", address: "a", label: "gajah", name: null, call: "gajah", animal: "gajah", status: "waiting", task: null }] }];
   const { groups, unavailable } = newTargets(overview([
-    contact("Nabila"), contact("Desktop", { trust: "mine" }), contact("Blocked one", { blocked: true }), contact("Pending one", { state: "pending" }), contact("Silent one", { projects: [] }),
+    contact("Nabila", { projects: two }), contact("Desktop", { trust: "mine" }), contact("Blocked one", { blocked: true }), contact("Pending one", { state: "pending" }), contact("Silent one", { projects: [] }),
   ]), NOW);
 
-  test("grouped by friends, my devices and this computer; a person then their managers", () => {
-    expect(groups.map((g) => [g.label, g.targets.map((t) => t.name)])).toEqual([["Friends", ["Nabila", "Baru"]], ["My devices", ["Desktop", "Baru"]], ["This computer", ["Kambing"]]]);
+  test("grouped by friends, my devices and this computer; one row per person, their managers under it only when there are several", () => {
+    expect(groups.map((g) => [g.label, g.targets.map((t) => `${t.under ? "> " : ""}${t.name}`)])).toEqual([["Friends", ["Nabila", "> Baru", "> Gajah"]], ["My devices", ["Desktop"]], ["This computer", ["Kambing"]]]);
+    expect(groups[0]!.targets[0]).toMatchObject({ detail: "2 managers · Online", animal: "rusa" }); // the face the list shows for them
+    expect(groups[1]!.targets[0]!.detail).toBe("Baru · shop · Online");
+    const out = html(createElement(Choices, { groups, unavailable: [], conversations: [], onOpen: () => {}, onCompose: () => {} }));
+    expect(out.match(/data-animal="rusa"/g)).toHaveLength(2);
+    expect(out).toContain('data-animal="gajah"');
   });
 
   test("who cannot be written to is explained, not offered", () => {
@@ -145,15 +181,16 @@ describe("new message", () => {
     expect(groups.flatMap((g) => g.targets).map((t) => t.device)).not.toContain("Blocked one");
   });
 
-  test("a person goes to Central first, else a running manager", () => {
+  test("a person goes to Central first, else a manager that has not ended", () => {
     const m = (call: string, status: string) => ({ handle: `n/${call}`, address: "a", label: call, name: call === "central" ? "Central" : null, call, status, task: null });
     const pick = (managers: ReturnType<typeof m>[]) => newTargets(overview([contact("N", { projects: [{ project: "p", managers }] })]), NOW).groups[0]!.targets[0]!.handle;
-    expect(pick([m("a", "running"), m("central", "idle")])).toBe("n/central");
-    expect(pick([m("a", "idle"), m("b", "running")])).toBe("n/b");
+    expect(pick([m("a", "working"), m("central", "waiting")])).toBe("n/central");
+    expect(pick([m("a", "exited"), m("b", "waiting")])).toBe("n/b");
   });
 
   test("search narrows by name, project or device", () => {
     expect(searchTargets(groups, "kamb").map((g) => g.label)).toEqual(["This computer"]);
+    expect(searchTargets(groups, "gajah")[0]!.targets.map((t) => t.name)).toEqual(["Nabila", "Gajah"]); // found by a manager: the person stays above it
     expect(searchTargets(groups, "zzz")).toEqual([]);
   });
 

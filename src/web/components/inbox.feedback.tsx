@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
-import { InboxRow as ReportDetail, NoReader, StatusFilter, useReports } from "@/components/feedback.inbox.tsx";
+import { InboxRow as ReportDetail, NoReader, ReportPlace, StatusFilter, useReports } from "@/components/feedback.inbox.tsx";
+import { INBOX_ROW } from "@/components/inbox.list.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/cn.ts";
 import { failureText, useFeedback, type InboxRow } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
@@ -22,7 +22,7 @@ export function ReportRow({ item, current }: { item: InboxRow; current: boolean 
   const project = item.project || "no project";
   return (
     <li>
-      <a href={reportHref(item.id)} data-inbox-row aria-current={current ? "true" : undefined} className="focus-ring flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-accent">
+      <a href={reportHref(item.id)} data-inbox-row data-companion-row="" aria-current={current ? "true" : undefined} className={INBOX_ROW}>
         <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">{project.charAt(0).toUpperCase()}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2">
@@ -81,7 +81,7 @@ export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
         )}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-          {picked ? <ul className={cn("min-w-0 rounded-lg border [overflow-wrap:anywhere]")}><ReportDetail key={picked.id} item={picked} busy={busyId === picked.id} onAct={act} onAsked={refresh} /></ul>
+          {picked ? <div className="min-w-0 rounded-lg border [overflow-wrap:anywhere]"><ReportPlace item={picked} /><ul><ReportDetail key={picked.id} item={picked} busy={busyId === picked.id} onAct={act} onAsked={refresh} /></ul></div>
             : <p role="status" className="m-auto text-sm text-muted-foreground">{current ? "This report is not in the list under this status." : "Choose a report to read it."}</p>}
         </div>
       </section>

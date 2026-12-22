@@ -8,12 +8,32 @@ import { whyFailed } from "./workspace.files.ts";
 
 export const MESSAGE_ONLY = "Message only";
 export const MESSAGE_ONLY_HINT = "They can only talk. Nothing runs on your computer unless you say Yes.";
-/** Sent to the friend after a No. */
-export const NO_LINE = "The owner said no to this request.";
 export const PAUSED_LINE = "Automatic replies paused after 20 messages. Write something to continue.";
 export const PHONE_DECIDE_HINT = "Reviewing messages works on your computer. This phone can only look.";
 export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
 export const failedLine = (manager: string): string => `${manager} couldn't reply. Write back yourself, or give it to ${manager}.`;
+export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or give it to ${manager}.`;
+
+/** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
+export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined" | "failed"; retry?: number; needsNewer?: boolean; reason?: string }
+/** A message still only "sent" after this long, to a device that never sent a receipt, gets the version hint. */
+export const RECEIPT_HINT_AFTER_MS = 60_000;
+export const NEEDS_NEWER = "Needs 3.28+ on their side";
+/** Messages one page of the thread view holds (server: peers.api.ts THREAD_PAGE); "Load older" asks for one more page. */
+export const THREAD_PAGE = 100;
+
+/** The tick line of one of the owner's messages. A friend's message in review says so, never "delivered". */
+export function tickText(d: DeliveryView, age: number): string {
+  switch (d.state) {
+    case "queued": return d.retry ? `Waiting to send (retry ${d.retry})` : "Waiting to send";
+    case "sent": return d.needsNewer && age > RECEIPT_HINT_AFTER_MS ? `✓ sent · ${NEEDS_NEWER}` : "✓ sent";
+    case "delivered": return "✓✓ delivered";
+    case "review": return "In review";
+    case "read": return "Read";
+    case "declined": return "Declined";
+    case "failed": return d.reason ? `Not delivered: ${d.reason}` : "Not delivered";
+  }
+}
 
 /** Characters that draw nothing or reorder the text around them; newline and tab are the only controls that stay. */
 const INVISIBLE = /(?![\n\t])[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Zl}\p{Zp}⠀￹-￻]/gu;
@@ -56,19 +76,15 @@ export function outcomeText(review: MessageReview, manager: string): string | nu
   }
 }
 
-export interface DecideDeps {
-  act: (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
-  /** Sends the No line to the friend. */
-  tellNo: () => Promise<unknown>;
-}
-export interface Decision { action: ReviewAction; id: string; to?: string; /** The friend asked and is told No. */ sayNo?: boolean; manager: string }
+export type Act = (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
+export interface Decision { action: ReviewAction; id: string; to?: string; manager: string }
 const VERB: Record<ReviewAction, string> = { forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
 
-/** Runs one decision. Returns what the owner should read: null when all went as the card will show it. */
-export async function decide(deps: DecideDeps, d: Decision): Promise<string | null> {
+/** Runs one decision (the server tells the friend about a No). Returns what the owner should read: null when all went as the card will show it. */
+export async function decide(act: Act, d: Decision): Promise<string | null> {
   let delivered: boolean;
   try {
-    ({ delivered } = await deps.act(d.action, d.id, d.to));
+    ({ delivered } = await act(d.action, d.id, d.to));
   } catch (err) {
     const why = err instanceof ApiWriteError ? err.serverMessage : whyFailed(err);
     if (/already expired/.test(why)) return "This request already expired. Nothing ran.";
@@ -76,13 +92,6 @@ export async function decide(deps: DecideDeps, d: Decision): Promise<string | nu
     return couldnt(VERB[d.action], why);
   }
   if ((d.action === "forward" || d.action === "redirect") && !delivered) return `${d.manager} isn't running here, so nothing has started yet.`;
-  if (d.action === "reject" && d.sayNo) {
-    try {
-      await deps.tellNo();
-    } catch (err) {
-      return couldnt("tell them you said no", whyFailed(err));
-    }
-  }
   return null;
 }
 

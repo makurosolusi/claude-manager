@@ -72,13 +72,3 @@ export function PeerSwitches({ settings, devices, managers, manageHint, busy, on
     </div>
   );
 }
-
-/** All the switches in one card, for the Messages page. */
-export function MessageSwitches(props: PeerSwitchProps) {
-  return (
-    <section aria-label="Message switches" className="flex flex-col gap-3 rounded-lg border p-3 text-sm" title={props.manageHint}>
-      <TalkSwitch {...props} />
-      <PeerSwitches {...props} />
-    </section>
-  );
-}

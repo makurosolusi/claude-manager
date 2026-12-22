@@ -32,7 +32,7 @@ function click(node: ReactNode, label: string): boolean {
 }
 
 describe("guided connect", () => {
-  // The invite's join link is built from the page's address.
+  // The panel asks where the dashboard is opened from.
   const before = Object.getOwnPropertyDescriptor(globalThis, "location");
   beforeAll(() => { Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "http://localhost", pathname: "/", hash: "", hostname: "localhost" } }); });
   afterAll(() => { if (before) Object.defineProperty(globalThis, "location", before); else Reflect.deleteProperty(globalThis, "location"); });
@@ -67,12 +67,13 @@ describe("guided connect", () => {
   });
 
   test("join prefills the code; add opens the three choices", () => {
-    const joining = renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} join="cm-link:xyz" />);
+    const joining = renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} onUsed={noop} join="cm-link:xyz" />);
     expect(joining).toContain('value="cm-link:xyz"');
     expect(live(joining)).toBe("2 You enter it");
-    const adding = renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} add />);
+    expect(live(renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} onUsed={noop} join="" />))).toBe("2 You enter it"); // "I have a code" of the first run
+    const adding = renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} onUsed={noop} add />);
     for (const s of ["Invite a friend", "I have a code", "Another computer of mine", "Back to people"]) expect(adding).toContain(s);
-    expect(renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} />)).toContain("Loading people");
+    expect(renderToStaticMarkup(<InboxPeople onClose={noop} onWrite={noop} onUsed={noop} />)).toContain("Loading people");
   });
 });
 

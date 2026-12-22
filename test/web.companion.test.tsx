@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
 import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
@@ -303,6 +303,26 @@ describe("placement", () => {
     const clear = { x: 100, y: 560, w: 300, h: 36 };
     expect(dodgeField(at, size, vw, vh, clear)).toBe(at);
     expect(dodgeField(at, size, vw, vh, null)).toBe(at);
+  });
+
+  test("on a page that asks for it, the avatar covers no control: the nearest free place, a full-width row only as the last resort", () => {
+    const vw = 390, vh = 844, size = PHONE_SIZE_PX;
+    const area = { x: 0, y: 48, w: vw, h: vh - 48 };
+    const at = { right: 24, bottom: 168 }; // covers x 306-366, y 616-676
+    const covers = (s: { right: number; bottom: number }, b: { x: number; y: number; w: number; h: number }) => {
+      const x = vw - s.right - size, y = vh - s.bottom - size;
+      return x < b.x + b.w && x + size > b.x && y < b.y + b.h && y + size > b.y;
+    };
+    const topic = { x: 296, y: 620, w: 86, h: 44 }; // "New topic"
+    const moved = dodgeControls(at, size, vw, vh, area, [topic]);
+    expect(covers(at, topic)).toBe(true);
+    expect(covers(moved, topic)).toBe(false);
+    expect(Math.abs(moved.bottom - at.bottom) + Math.abs(moved.right - at.right)).toBeLessThan(120); // it stays near
+    const rows = Array.from({ length: 14 }, (_, i) => ({ x: 0, y: 48 + i * 57, w: vw, h: 57, row: true })); // no free place at all
+    expect(dodgeControls(at, size, vw, vh, area, rows)).toBe(at);
+    expect(covers(dodgeControls(at, size, vw, vh, area, [...rows, topic]), topic)).toBe(false);
+    expect(dodgeControls(at, size, vw, vh, area, [{ x: 10, y: 100, w: 90, h: 44 }])).toBe(at);
+    expect(dodgeControls(at, size, vw, vh, null, [topic])).toBe(at); // a page that does not ask
   });
 });
 

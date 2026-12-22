@@ -5,8 +5,9 @@ import { SEARCH_MAX, searchMessages } from "../src/peers/peers.chat.ts";
 import { recordMessage } from "../src/peers/peers.db.ts";
 import { newId } from "../src/peers/peers.thread.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
-import { SEARCH_EMPTY, SearchResults, snippet, SNIPPET_MAX, type SearchHit } from "../src/web/components/messages.search.tsx";
-import { NEEDS_NEWER, RECEIPT_HINT_AFTER_MS, tickText } from "../src/web/components/peers.chat.tsx";
+import { MessageHits, type MessageHit } from "../src/web/components/inbox.list.tsx";
+import { NEEDS_NEWER, RECEIPT_HINT_AFTER_MS, tickText } from "../src/web/lib/inbox.thread.view.ts";
+import { snippet, SNIPPET_MAX } from "../src/web/lib/inbox.view.ts";
 import { call, h, req, TOKEN } from "./managers.api.fixture.ts";
 import { cleanDirs, makeDevice, type Device } from "./peers.link.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -72,10 +73,10 @@ describe("search store", () => {
 });
 
 describe("search results", () => {
-  const hit = (over: Partial<SearchHit> = {}): SearchHit => ({ id: "M1", threadId: "T1", device: DEV, at: 0, title: "Deploy", from: "rusa", text: "hi", ...over });
+  const hit = (over: Partial<MessageHit> = {}): MessageHit => ({ id: "M1", threadId: "T1", device: DEV, title: "Deploy", from: "rusa", text: "hi", ...over });
 
   test("other devices' words render as text, never HTML", () => {
-    const html = renderToStaticMarkup(<SearchResults hits={[hit({ text: "<img src=x onerror=alert(1)>", title: "<b>t</b>", from: "<script>" })]} query="img" onOpen={() => {}} />);
+    const html = renderToStaticMarkup(<MessageHits show="all" hits={[hit({ text: "<img src=x onerror=alert(1)>", title: "<b>t</b>", from: "<script>" })]} />);
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;img");
@@ -83,7 +84,7 @@ describe("search results", () => {
   });
 
   test("no hits says so", () => {
-    expect(renderToStaticMarkup(<SearchResults hits={[]} query="x" onOpen={() => {}} />)).toContain(SEARCH_EMPTY);
+    expect(renderToStaticMarkup(<MessageHits show="all" hits={[]} />)).toContain("No message holds that text.");
   });
 
   test("a long text is cut around the match", () => {
@@ -92,6 +93,7 @@ describe("search results", () => {
     expect(s).toContain("needle");
     expect(s.startsWith("…") && s.endsWith("…")).toBe(true);
     expect(s.length).toBeLessThanOrEqual(SNIPPET_MAX + 2);
+    expect(renderToStaticMarkup(<MessageHits show="all" query="needle" hits={[hit({ text })]} />)).toContain(s);
   });
 });
 

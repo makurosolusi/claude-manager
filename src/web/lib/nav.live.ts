@@ -10,19 +10,17 @@ export interface NavLiveInput {
   now: number;
   /** Live browser sessions. */
   browser: number;
-  /** Friends' messages that wait for the owner's review. */
+  /** Conversations that need the owner (inbox.view.ts needsCount). */
   messages?: number;
-  /** New feedback reports (the local count), added to the Inbox. */
-  feedback?: number;
 }
 
-/** Live count per nav path, left out at zero. Workspace = managers working now; Browser = live sessions; Messages = waiting for review. Other pages show no running count. */
+/** Live count per nav path, left out at zero. Workspace = managers working now; Browser = live sessions; Inbox = conversations that need the owner (never feedback). Other pages show no running count. */
 export function navLive(i: NavLiveInput): Record<string, NavLive> {
   const working = i.managers.filter((m) => isRunning(m, i.now)).length;
   const all: Record<string, NavLive> = {
     "/workspace": { count: working, word: "working", pulse: true },
     "/browser": { count: i.browser, word: "live", pulse: true },
-    [INBOX_PATH]: { count: (i.messages ?? 0) + (i.feedback ?? 0), word: "waiting", pulse: false },
+    [INBOX_PATH]: { count: i.messages ?? 0, word: i.messages === 1 ? "needs you" : "need you", pulse: false },
   };
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v.count > 0));
 }

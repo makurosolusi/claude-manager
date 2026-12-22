@@ -3,8 +3,9 @@ import { isUnpaired } from "./api.write.ts";
 import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
 import { fetchThreads, type PeerLast, type PeerPerson, type PeerThread, type ThreadKind } from "./peers.client.ts";
+import { needsCount } from "./inbox.view.ts";
 import { isLocalOnly } from "./remote.only.ts";
-import { chatRows, fetchPage } from "./telegram.history.client.ts";
+import { chatRows, fetchPage, mediaLabel } from "./telegram.history.client.ts";
 
 /** One line of the Inbox list: a thread, friends' messages waiting without a thread here, or the Telegram chat. */
 export interface Conversation {
@@ -57,9 +58,27 @@ export function buildConversations(i: { threads: readonly PeerThread[]; waiting:
     const last = chatRows(tg).at(-1);
     const who = last && { name: last.from === "owner" ? "You" : "Bot", animal: null, device: "Telegram", project: null };
     out.push({ id: "telegram", kind: "telegram", title: "Telegram", detail: tg.bot?.username ? `@${tg.bot.username}` : "Your bot", lastAt: last ? Date.parse(last.at) || null : null, unread: 0, waiting: 0, paused: false, muted: false,
-      group: "telegram", people: [], last: last && who ? { text: last.text, who, mine: last.from === "owner", auto: false } : null, ask: null, desk: null });
+      group: "telegram", people: [], last: last && who ? { text: last.text.replace(/\*\*|`/g, "") || (last.media ? mediaLabel(last.media) : ""), who, mine: last.from === "owner", auto: false } : null, ask: null, desk: null });
   }
   return out.sort((a, b) => (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) || a.title.localeCompare(b.title));
+}
+
+/**
+ * The threads as the Inbox reads them. A thread's `desk` is how the newest message's automatic reply went, also after the owner
+ * decided on that message; "failed" and "off" stay only while a message there is still undecided.
+ */
+async function readThreads(): Promise<PeerThread[]> {
+  const { threads } = await fetchThreads();
+  const unanswered = (t: PeerThread) => (t.desk === "failed" || t.desk === "off") && !t.last?.mine;
+  if (!threads.some(unanswered)) return threads;
+  const open = new Set((await fetchReview("direct")).items.map((i) => i.threadId));
+  return threads.map((t) => (unanswered(t) && !open.has(t.id) ? { ...t, desk: null } : t));
+}
+
+/** How many conversations need the owner, for the badges: the same rule as the list, without Telegram, which never does. */
+export async function loadNeeds(): Promise<number> {
+  const [threads, review] = await Promise.all([readThreads(), fetchReview("waiting")]);
+  return needsCount(buildConversations({ threads, waiting: review.items.filter((w) => w.state === "waiting"), telegram: null }));
 }
 
 export interface InboxLoad { conversations: Conversation[]; waiting: number; /** Every part was refused (a remote or unpaired browser). */ refused: boolean; /** What could not be read, worded for the page. */ failed: string[] }
@@ -68,7 +87,7 @@ const refusal = (e: unknown): boolean => isLocalOnly(e) || isUnpaired(e);
 
 /** Reads threads, the waiting queue and Telegram together; one part failing leaves the rest. */
 export async function loadConversations(): Promise<InboxLoad> {
-  const parts = await Promise.allSettled([fetchThreads(), fetchReview("waiting"), fetchPage({ limit: 1 })]);
+  const parts = await Promise.allSettled([readThreads(), fetchReview("waiting"), fetchPage({ limit: 1 })]);
   const [threads, review, telegram] = parts;
   const failed: string[] = [];
   let refused = 0;
@@ -80,7 +99,7 @@ export async function loadConversations(): Promise<InboxLoad> {
   check("conversations", threads); check("messages waiting for review", review); check("Telegram", telegram);
   const waiting = review.status === "fulfilled" ? review.value.items.filter((w) => w.state === "waiting") : [];
   return {
-    conversations: buildConversations({ threads: threads.status === "fulfilled" ? threads.value.threads : [], waiting, telegram: telegram.status === "fulfilled" ? telegram.value : null }),
+    conversations: buildConversations({ threads: threads.status === "fulfilled" ? threads.value : [], waiting, telegram: telegram.status === "fulfilled" ? telegram.value : null }),
     waiting: waiting.length, refused: refused === parts.length, failed,
   };
 }

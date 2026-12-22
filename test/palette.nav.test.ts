@@ -8,18 +8,20 @@ const top = (q: string) => pages(q)[0];
 test("every section and every tab is found by its own name", () => {
   for (const g of NAV_GROUPS) for (const i of g.items) {
     expect(pages(i.label).some((p) => p.label === i.label && p.href === `#${i.path}`)).toBe(true);
-    for (const t of (i.tabs ?? []).filter((t) => !t.showWhen)) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
+    for (const t of i.tabs ?? []) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
   }
 });
 
 test("a tab row hints its section", () => {
   expect(top("Agents")).toMatchObject({ label: "Agents", hint: "Team", href: "#/agents" });
   expect(top("Reminders")).toMatchObject({ hint: "Schedule" });
-  expect(top("Telegram")).toMatchObject({ hint: "Inbox" });
 });
 
-test("a showWhen tab (Feedback) has no palette row of its own", () => {
-  expect(pages("Feedback").some((p) => p.href === "#/feedback")).toBe(false);
+test("the parts of the Inbox keep the names of the pages they were and open there; Feedback has no row of its own", () => {
+  expect(top("Telegram")).toMatchObject({ label: "Telegram", hint: "Inbox", href: "#/inbox?c=telegram" });
+  expect(top("Contacts")).toMatchObject({ label: "Contacts", hint: "Inbox", href: "#/inbox?people=1" });
+  expect(pages("Messages")).toContainEqual(expect.objectContaining({ label: "Messages", hint: "Inbox", href: "#/inbox?show=needs" }));
+  expect(pages("Feedback").some((p) => p.label === "Feedback")).toBe(false);
 });
 
 test("a section row is found by its tab names", () => {
@@ -27,8 +29,8 @@ test("a section row is found by its tab names", () => {
     expect(pages(q).map((p) => p.label)).toContain(label);
 });
 
-test("words for linking another computer lead to Contacts", () => {
-  for (const q of ["connect device", "link device", "pair computer", "friend"]) expect([q, top(q)?.href]).toEqual([q, "#/contacts"]);
+test("words for linking another computer lead to People", () => {
+  for (const q of ["connect device", "link device", "pair computer", "friend"]) expect([q, top(q)?.href]).toEqual([q, "#/inbox?people=1"]);
 });
 
 test("old names still find their page", () => {

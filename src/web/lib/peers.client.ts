@@ -1,9 +1,10 @@
 import { ApiWriteError, sendJson } from "./api.write.ts";
+import { CENTRAL_NAME } from "./central.ts";
 import { couldnt } from "./error.copy.ts";
 import type { DeskState, MessageReview } from "./messages.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
-// The Contacts page's calls. Everything a linked device wrote arrives as plain strings (the server marks it `untrusted`):
+// The calls about linked devices and conversations. Everything a linked device wrote arrives as plain strings (the server marks it `untrusted`):
 // render it as text only, never as HTML.
 
 export const PEERS_PATH = "/api/peers";
@@ -116,14 +117,16 @@ export const MUTE_CHOICES: readonly { value: MuteFor; label: string }[] = [
 export const muteTarget = (target: { device: string } | { thread: string }, span: MuteFor) => post<{ mutedUntil: number | null }>("mute", { ...target, for: span });
 export const setPerms =(device: string, patch: PermsPatch) => post<{ contact: { perms: PeerPerms } }>("perms", permsBody(device, patch));
 
-/** The page link that opens Contacts with Join filled in. */
-export const joinHref = (link: string): string => `#/contacts?join=${encodeURIComponent(link)}`;
-/** The full address that opens Contacts with Join filled in (what "Copy join link" copies); `loc` is `location` in the app. */
-export const joinUrl = (link: string, loc: Pick<Location, "origin" | "pathname">): string => `${loc.origin}${loc.pathname}${joinHref(link)}`;
-/** The code a `#/contacts?join=` link carries, or "" without one. */
-export const joinFromHash = (hash: string): string => new URLSearchParams(hash.split("?")[1] ?? "").get("join")?.trim() ?? "";
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+/** A manager's name as the thread list writes it (peers.api.review.ts person). */
+export const managerName = (m: Pick<PeerManager, "call" | "name" | "label">): string => (m.call ? capital(m.call) : m.name ?? m.label);
+/** Who a new conversation with a device goes to, and whose face stands for it: its Central, else a manager that has not ended, else the first one. */
+export function mainManager(projects: readonly PeerProject[]): PeerManager | null {
+  const all = projects.flatMap((p) => p.managers);
+  return all.find((m) => managerName(m) === CENTRAL_NAME || m.name === CENTRAL_NAME) ?? all.find((m) => m.status !== "exited") ?? all[0] ?? null;
+}
 
-/** The Contacts sections: own devices, accepted friends, and friends waiting for Accept. Each is sorted by name. */
+/** The People sections: own devices, accepted friends, and friends waiting for Accept. Each is sorted by name. */
 export function groupContacts(contacts: PeerContact[]): { mine: PeerContact[]; friends: PeerContact[]; requests: PeerContact[] } {
   const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name));
   return {
@@ -160,14 +163,6 @@ export function linkingLabel(l: PeerLinking): string {
 /** "Mine · Online", "Friend · Seen 5m ago", with " · Blocked" when blocked. */
 export function deviceLine(c: PeerContact, now: number): string {
   return `${c.trust === "mine" ? "Mine" : "Friend"} · ${presenceText(c, now)}${c.blocked ? " · Blocked" : ""}`;
-}
-
-/** What a friend may do, in a few words: "Chat · 1 shared project", "Chat · calls · all projects". */
-export function grantsText(p: PeerPerms): string {
-  const parts = ["Chat"];
-  if (p.call) parts.push("calls");
-  if (p.directory) parts.push(p.projects === null ? "all projects" : `${p.projects.length} shared project${p.projects.length === 1 ? "" : "s"}`);
-  return parts.join(" · ");
 }
 
 /** "2 projects", "1 project", "" for none. */

@@ -20,7 +20,7 @@ import { chatTick } from "../src/peers/peers.wake.ts";
 import { peersApiDeps, peersModule, THREAD_PAGE } from "../src/server/peers.api.ts";
 import { applyPeers } from "../src/server/peers.api.write.ts";
 import { fileLine, isSafeImage, PeerFileBlock, readPeerFile } from "../src/web/components/peers.chat.file.tsx";
-import { ReviewList } from "../src/web/pages/messages.review.tsx";
+import { InboxRequest } from "../src/web/components/inbox.request.tsx";
 import { call, h, LOOP, PORT, req, TOKEN } from "./managers.api.fixture.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -242,11 +242,10 @@ describe("the owner's page", () => {
     expect(html).toContain("n.md · 1 KiB");
   });
 
-  test("the review row shows the file's name, type and size before the owner forwards it", () => {
+  test("the request card shows the file's name, type and size before the owner says Yes", () => {
     expect(fileLine({ name: "plan.md", type: "text/markdown", size: 3000 })).toBe("plan.md · text/markdown · 3 KiB");
-    const row = { id: `${FRIEND}:M1`, fromDevice: FRIEND, msgId: "M1", threadId: "T1", target: "X/web", toHandle: null, state: "waiting" as const, at: 0, expiresAt: 1,
-      decidedAt: null, decidedBy: null, tag: "7K3Q", name: "budi", title: "t", text: "see attached", file: { name: "<b>plan</b>.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) } };
-    const html = renderToStaticMarkup(<ReviewList rows={[row]} now={0} managers={[]} busy={false} onAct={() => {}} />);
+    const html = renderToStaticMarkup(<InboxRequest review={{ id: `${FRIEND}:M1`, state: "waiting", ask: "read the plan", expiresAt: 1 }} from="budi" text="see attached"
+      file={{ name: "<b>plan</b>.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) }} manager={null} choices={[]} phone={false} busy={false} onDecide={() => {}} />);
     expect(html).toContain("Attached: &lt;b&gt;plan&lt;/b&gt;.md · text/markdown · 3 KiB");
   });
 

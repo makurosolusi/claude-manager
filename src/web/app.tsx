@@ -22,7 +22,7 @@ import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
-import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
+import { INBOX_PATH, shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
@@ -66,6 +66,8 @@ export function App() {
   if (divisions) setDivisionOrder(divisions.filter((d) => !d.implicit).map((d) => d.id));
   // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
   const full = path === "/workspace";
+  // The Inbox keeps the shell but fills the rest of the window: its panes scroll, the page does not, so no footer either.
+  const fill = path === INBOX_PATH;
   const canToggle = sidebar.canToggle && !full;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -84,14 +86,14 @@ export function App() {
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
-      <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
+      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} className={full ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
+        <main id="main" tabIndex={-1} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>
-        {!full && <footer className="mt-auto border-t">
+        {!full && !fill && <footer className="mt-auto border-t">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
             {showsCost(path, params) ? <span>Costs · {COST_NOTE}</span> : <span />}
             <span>{bindNote(location.hostname, location.port)}</span>

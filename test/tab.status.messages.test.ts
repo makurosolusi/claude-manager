@@ -25,9 +25,9 @@ describe("tab", () => {
 });
 
 describe("sidebar", () => {
-  test("Messages shows how many wait, without the pulse; at zero it shows nothing", () => {
+  test("Inbox shows how many need the owner, without the pulse; at zero it shows nothing", () => {
     const base = { managers: [], now: NOW, browser: 0 };
-    expect(navLive({ ...base, messages: 3 })["/inbox"]).toEqual({ count: 3, word: "waiting", pulse: false });
+    expect(navLive({ ...base, messages: 3 })["/inbox"]).toEqual({ count: 3, word: "need you", pulse: false });
     expect(navLive({ ...base, messages: 0 })).not.toHaveProperty("/inbox");
     expect(navLive(base)).not.toHaveProperty("/inbox");
   });

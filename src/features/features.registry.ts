@@ -36,14 +36,14 @@ const MACHINES_NODE = "This machine is a node: `claude-manager nodes ask --title
 export const FEATURES: Feature[] = [
   { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website"], commands: ["browser"], pages: ["/browser"],
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\` instead of repeating. Profiles: ${list(s.profiles, "none yet")}.` },
-  { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: ["/telegram"],
+  { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
       : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot, `telegram video <path>` for a `browser record` clip (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."
         : `Telegram: ${s.telegram}; the owner links it in Settings › Telegram, then \`claude-manager telegram send --text "<text>"\`.` },
   { id: "nodes", words: ["remote", "remotes", "node", "nodes", "mesin lain", "mesin", "server", "laptop", "office", "noc-1", "ssh", "tunnel", "port forward", "forward port", "machine"], commands: ["nodes", "remotes"], pages: ["/remotes"],
     line: (s) => s.role === "node" ? MACHINES_NODE
       : `Own machines (nodes): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes forward add <remote> <local>:<remote-port>\` (+ list|edit|pause). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
-  { id: "peers", words: ["peer", "peers", "contact", "contacts", "kontak", "chat manager lain", "manager orang lain", "perangkat teman", "call", "hubungi", "invite", "undang", "link device", "inbox", "kotak masuk"], commands: ["peers"], pages: ["/inbox", "/contacts", "/messages"],
+  { id: "peers", words: ["peer", "peers", "contact", "contacts", "kontak", "chat manager lain", "manager orang lain", "perangkat teman", "call", "hubungi", "invite", "undang", "link device", "inbox", "kotak masuk"], commands: ["peers"], pages: ["/inbox"],
     line: () => "Peers (linked devices, not nodes): `claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
   { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
@@ -85,7 +85,7 @@ const exempt = (why: string, keys: string[]): [string, string][] => keys.map((k)
 
 /** CLI commands and pages with no feature line, each with why; the coverage test fails on a name in neither table. */
 export const NOT_FEATURES: Record<string, string> = Object.fromEntries([
-  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export", "/feedback"]),
+  ...exempt(owner, ["install", "uninstall", "setup", "tier", "connection", "statusline", "sounds", "config", "privacy", "preset", "claude", "storage", "housekeep", "sync", "eval", "feedback", "supervise", "host", "test", "verify", "export"]),
   ...exempt(prompt, ["protect", "policy", "orders", "decisions", "grant", "run", "attach", "switch", "app", "guide", "/logs", "speak"]),
 ]);
 

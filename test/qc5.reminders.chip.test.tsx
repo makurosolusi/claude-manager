@@ -27,7 +27,7 @@ test("the phone Panels trigger suppresses its tooltip while its menu is open", a
 
 test("Open Contacts link and the Telegram checkbox rows are 44 px on touch", async () => {
   // The Contacts link is now ShowMore's "See all" (44 px on touch) or the EmptyState action.
-  expect(await Bun.file("src/web/components/workspace.dock.contacts.tsx").text()).toContain('seeAll={panel ? undefined : { href: "#/contacts" }}');
+  expect(await Bun.file("src/web/components/workspace.dock.contacts.tsx").text()).toContain('seeAll={panel ? undefined : { href: inboxPartHref("/contacts") }}');
   expect(await Bun.file("src/web/components/show.more.tsx").text()).toContain("max-sm:min-h-touch");
   for (const f of ["reminders.float.list.tsx", "reminder.sheet.tsx"]) {
     expect(await Bun.file(`src/web/components/${f}`).text()).toContain("flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0");

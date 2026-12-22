@@ -93,7 +93,7 @@ export function InboxRequest(p: InboxRequestProps) {
 
   const words = p.text === null ? null : revealHidden(p.text);
   return (
-    <section aria-label={`${p.from} asks for work`} className="flex min-w-0 flex-col gap-2 rounded-xl border-2 border-tone-warning bg-card p-3 text-sm text-card-foreground">
+    <section aria-label={`${p.from} asks for work`} data-companion-row="never" className="flex min-w-0 flex-col gap-2 rounded-xl border-2 border-tone-warning bg-card p-3 text-sm text-card-foreground">
       <h4 className="font-semibold [overflow-wrap:anywhere]">{p.from} asks for work</h4>
       {p.review.ask && <p className="[overflow-wrap:anywhere] text-muted-foreground">{revealHidden(p.review.ask).text}</p>}
       {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (

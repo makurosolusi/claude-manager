@@ -25,11 +25,7 @@ import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
 import { BrainPage } from "@/pages/brain.page.tsx";
 import { MachinePage } from "@/pages/machine.page.tsx";
 import { RemotesPage } from "@/pages/remotes.page.tsx";
-import { ContactsPage } from "@/pages/contacts.page.tsx";
 import { InboxPage } from "@/pages/inbox.page.tsx";
-import { FeedbackPage } from "@/pages/feedback.page.tsx";
-import { MessagesPage } from "@/pages/messages.page.tsx";
-import { TelegramPage } from "@/pages/telegram.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { BrowserPage } from "@/pages/browser.page.tsx";
@@ -39,6 +35,7 @@ import { WhatsnewPage } from "@/pages/whatsnew.page.tsx";
 import SettingsPage from "@/pages/settings.page.tsx";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
+import { inboxRedirect } from "@/lib/shell.routes.ts";
 
 /** Everything a page gets from the shell except the URL params, which come from the route. */
 export type PageCtx = Omit<PageProps, "params">;
@@ -64,7 +61,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
   const divisionId = path.match(/^\/divisions\/(.+)$/)?.[1];
   const section = path === SETTINGS_PATH ? "general" : path.match(/^\/settings\/([^/]+)$/)?.[1];
-  const moved = settingsRedirect(path, params);
+  const moved = settingsRedirect(path, params) ?? inboxRedirect(path, params);
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -93,11 +90,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/machine") page = <MachinePage />;
   else if (path === "/remotes" || path === "/nodes") page = <RemotesPage dataVersion={dataVersion} />;
-  else if (path === "/contacts") page = <ContactsPage dataVersion={dataVersion} />;
   else if (path === "/inbox") page = <InboxPage dataVersion={dataVersion} params={params} />;
-  else if (path === "/feedback") page = <FeedbackPage />;
-  else if (path === "/messages") page = <MessagesPage dataVersion={dataVersion} />;
-  else if (path === "/telegram") page = <TelegramPage />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/whatsnew") page = <WhatsnewPage dataVersion={dataVersion} />;

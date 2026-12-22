@@ -1,1 +1,1 @@
-Connecting a friend's computer is now a short guided path, and the message switches and audit log are in [Open Settings › Messages](#/settings/messages).
+**Connecting a friend's computer is a short guided path.** People shows everyone once, with their managers under the name, and walks you from the code to the first hello; the message switches and the audit log are now in Settings › Messages. [Open People](#/inbox?people=1)

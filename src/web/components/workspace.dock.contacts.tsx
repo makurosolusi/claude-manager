@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { acceptDevice, fetchPeers, groupContacts, projectCount, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { inboxPartHref } from "@/lib/shell.routes.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const CONTACTS_POLL_MS = 30_000;
@@ -73,7 +74,7 @@ export function ContactRows({ contacts, panel = false, ...rest }: Omit<RowProps,
       <ul aria-label="Contacts" className="flex flex-col divide-y rounded-md border">
         {visible.map((c) => <ContactRow key={c.deviceId} contact={c} {...row} open={openId === c.deviceId} onToggleOpen={() => onOpen(openId === c.deviceId ? "" : c.deviceId)} />)}
       </ul>
-      <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/contacts" }} />
+      <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: inboxPartHref("/contacts") }} />
     </>
   );
 }
@@ -115,7 +116,7 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
       {!contacts && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
         <EmptyState size="compact" icon={Users} title="No linked devices" line="Link your other computers or a friend's to message their managers."
-          action={panel ? undefined : { label: "Open Contacts", href: "#/contacts" }} />
+          action={panel ? undefined : { label: "Open People", href: inboxPartHref("/contacts") }} />
       )}
       {contacts && contacts.length > 0 && <ContactRows contacts={contacts} panel={panel} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
     </div>

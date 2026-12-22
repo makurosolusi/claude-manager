@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Face } from "@/components/inbox.list.tsx";
 import { muteLine } from "@/components/messages.mute.tsx";
 import { ConnectChoices, type AddKind } from "@/components/peers.add.menu.tsx";
 import { LinkingRow, ManageButton } from "@/components/peers.contact.card.tsx";
@@ -10,11 +11,10 @@ import { RemoteOnly } from "@/components/remote.only.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
-import { CENTRAL_NAME } from "@/lib/central.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import {
-  acceptDevice, cancelInvite, fetchPeers, fetchThreads, groupContacts, makeInvite, PHONE_MANAGE_HINT, presenceText, refreshDirectories, splitInvites, unlinkDevice,
-  type PeerContact, type PeersOverview, type PeerThread,
+  acceptDevice, cancelInvite, fetchPeers, fetchThreads, groupContacts, mainManager, makeInvite, managerName, PHONE_MANAGE_HINT, presenceText, refreshDirectories, splitInvites, unlinkDevice,
+  type PeerContact, type PeerProject, type PeersOverview, type PeerThread,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
@@ -30,13 +30,12 @@ export const TALK_ONLY_HINT = "They can only talk. Nothing runs on your computer
 /** A conversation to continue, or a manager to start one with. */
 export interface WriteTarget { threadId?: string; handle?: string }
 
-/** The newest conversation with this device, else a new one with its Central, else its first active manager; null with nobody to write to. */
+/** The newest conversation with this device, else a new one with its main manager (mainManager); null with nobody to write to. */
 export function writeTarget(c: PeerContact, threads: readonly PeerThread[]): WriteTarget | null {
   const newest = threads.filter((t) => t.kind !== "local" && t.people?.some((p) => p.device === c.name))
     .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))[0];
   if (newest) return { threadId: newest.id };
-  const managers = c.projects.flatMap((p) => p.managers);
-  const to = managers.find((m) => m.call === CENTRAL_NAME || m.name === CENTRAL_NAME) ?? managers.find((m) => m.status === "active") ?? managers[0];
+  const to = mainManager(c.projects);
   return to ? { handle: to.handle } : null;
 }
 
@@ -69,12 +68,24 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-function Person({ name, line, hint, children }: { name: string; line: string; hint?: string; children: ReactNode }) {
+/** Managers named under a person; the rest are counted. */
+const MANAGERS_SHOWN = 4;
+
+/** One person: the face the list shows for them, name, state, and under it the managers there. */
+function Person({ name, line, hint, projects = [], children }: { name: string; line: string; hint?: string; projects?: readonly PeerProject[]; children: ReactNode }) {
+  const managers = projects.flatMap((p) => p.managers.map((m) => ({ m, project: p.project })));
   return (
-    <li className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-2 text-sm">
+    <li data-companion-row="" className="flex min-h-11 flex-wrap items-center gap-3 px-3 py-2 text-sm">
+      <Face animal={mainManager(projects)?.animal} name={name} />
       <span className="flex min-w-0 flex-1 basis-40 flex-col">
         <span className="truncate font-medium" title={name}>{name}</span>
         <span className="text-xs text-muted-foreground" title={hint}>{line}</span>
+        {managers.length > 0 && (
+          <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground" aria-label={`Managers of ${name}`} role="group">
+            {managers.slice(0, MANAGERS_SHOWN).map(({ m, project }) => <span key={m.handle} className="max-w-full truncate"><span className="text-foreground">{managerName(m)}</span> in {project}</span>)}
+            {managers.length > MANAGERS_SHOWN && <span>+{managers.length - MANAGERS_SHOWN} more</span>}
+          </span>
+        )}
       </span>
       <span className="flex shrink-0 flex-wrap gap-2">{children}</span>
     </li>
@@ -89,7 +100,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
     const to = c.blocked ? null : writeTarget(c, threads);
     const line = [presenceText(c, now), mayText(c), muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
     return (
-      <Person key={c.deviceId} name={c.name} line={line} hint={c.trust === "mine" ? undefined : TALK_ONLY_HINT}>
+      <Person key={c.deviceId} name={c.name} line={line} hint={c.trust === "mine" ? undefined : TALK_ONLY_HINT} projects={c.projects}>
         <Button size="sm" className="min-h-11" aria-label={`Write to ${c.name}`} disabled={!to} title={to ? undefined : c.blocked ? "Blocked" : "No managers listed yet"}
           onClick={() => to && onWrite(to)}>Write</Button>
         <Button size="sm" variant="outline" className="min-h-11" aria-label={`Details of ${c.name}`} onClick={() => onDetails(c.deviceId)}>Details</Button>
@@ -125,7 +136,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
       )}
       <PendingInvites invites={data.invites} links={links} manageHint={manageHint} onCancel={onCancelInvite} />
       <Group title="This computer">
-        <Person name={data.me.name} line={`#${data.me.tag} · its name and what others see`}>
+        <Person name={data.me.name} line={`#${data.me.tag} · its name and what others see`} projects={data.me.projects}>
           <Button size="sm" variant="outline" className="min-h-11" aria-label="Details of this computer" onClick={() => onDetails("me")}>Details</Button>
         </Person>
       </Group>
@@ -136,10 +147,22 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
 type View = AddKind | "choose" | null;
 const NOTE = "rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground";
 
-/** The People side panel (full screen on a phone). `join` fills in a code, `add` opens the ways to connect. */
-export function InboxPeople({ onClose, onWrite, join, add }: { onClose: () => void; onWrite: (t: { threadId?: string; handle?: string }) => void; join?: string; add?: boolean }) {
-  const code = join?.trim() ?? "";
-  const [view, setView] = useState<View>(code ? "join" : add ? "choose" : null);
+interface PanelProps {
+  onClose: () => void;
+  /** Leaves the panel for that conversation. */
+  onWrite: (t: WriteTarget) => void;
+  /** Opens the form for a code, filled with this one ("" leaves it empty). */
+  join?: string;
+  /** Opens the ways to connect. */
+  add?: boolean;
+  /** `join` or `add` was taken: the address drops them, so reload and Back don't open the form again. */
+  onUsed: () => void;
+}
+
+/** The People side panel (full screen on a phone). */
+export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps) {
+  const [code, setCode] = useState(join?.trim() ?? "");
+  const [view, setView] = useState<View>(join !== undefined ? "join" : add ? "choose" : null);
   const [data, setData] = useState<PeersOverview | null>(null);
   const [threads, setThreads] = useState<PeerThread[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -156,7 +179,11 @@ export function InboxPeople({ onClose, onWrite, join, add }: { onClose: () => vo
   // A paired phone reads and chats, but the server refuses the changes to who is linked.
   const manageHint = place.local === false && !place.tunnel ? PHONE_MANAGE_HINT : undefined;
 
-  useEffect(() => { if (code) setView("join"); else if (add) setView("choose"); }, [code, add]);
+  useEffect(() => {
+    if (join === undefined && !add) return;
+    if (join !== undefined) { setCode(join.trim()); setView("join"); } else setView("choose");
+    onUsed();
+  }, [join, add]); // eslint-disable-line react-hooks/exhaustive-deps -- once per address, whatever the callback's identity
 
   const failed = useCallback((what: string, e: unknown) => {
     if (isLocalOnly(e) || isUnpaired(e)) setRefused(true);
@@ -229,7 +256,7 @@ export function InboxPeople({ onClose, onWrite, join, add }: { onClose: () => vo
   return (
     <>
       <SidePanel open title="People" description="Friends, your devices and this computer." onClose={onClose}>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6">
+        <div data-companion-clear="" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6">
           {refused ? <RemoteOnly what="People" /> : <>
             {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>}
             {note && <p role="status" className={NOTE}>{note}</p>}
@@ -252,7 +279,7 @@ export function InboxPeople({ onClose, onWrite, join, add }: { onClose: () => vo
             </>}
             {!view && !data && !error && waiting("Loading people…")}
             {!view && data && <>
-              <PeopleList data={data} threads={threads} now={Date.now()} manageHint={manageHint} links={links} onWrite={onWrite} onDetails={details} onConnect={connect}
+              <PeopleList data={data} threads={threads} now={Date.now()} manageHint={manageHint} links={links} onWrite={onWrite} onDetails={details} onConnect={(k) => { setCode(""); connect(k); }}
                 onAccept={(d) => void run("accept this device", () => acceptDevice(d))} onDecline={(d) => void run("decline this device", () => unlinkDevice(d))}
                 onCancelInvite={(id) => void run("cancel this invite", () => cancelInvite(id))} />
               {data.contacts.length > 0 && <Button size="sm" variant="ghost" className="min-h-11 self-start" disabled={busy} onClick={askDevices}>Refresh their managers</Button>}
