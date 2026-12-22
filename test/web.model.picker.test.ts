@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { TierSummary } from "../src/server/tiers.types.ts";
+import type { TierModelOption, TierSummary } from "../src/server/tiers.types.ts";
 import { ModelPicker } from "../src/web/components/model.picker.tsx";
 import { TierCard } from "../src/web/components/tier.card.tsx";
 import { TierModelsLink } from "../src/web/pages/agents.page.tsx";
 
-const opt = (id: string, more: Record<string, unknown> = {}) => ({ id, input_usd: 5, output_usd: 25, in_pricing: true, requests_30d: 0, ...more });
+const opt = (id: string, more: Partial<TierModelOption> = {}): TierModelOption => ({
+  id, input_usd: 5, output_usd: 25, in_pricing: true, requests_30d: 0, display_name: null, created_at: null, is_new: false, lifecycle: "active", sources: [], ...more,
+});
 const summary = (more: Record<string, unknown> = {}) => ({
   tier: "think", alias: "opus", env: "ANTHROPIC_DEFAULT_OPUS_MODEL", model: "claude-opus-5-5", requests_30d: 0, cost_30d: 0, unpriced_30d: 0, estimate_30d: {}, ...more,
 }) as TierSummary;
@@ -43,7 +45,7 @@ describe("tier card", () => {
 
 describe("team page link", () => {
   test("one line names each tier's model and links to Settings › Models", () => {
-    const html = renderToStaticMarkup(createElement(TierModelsLink, { tiers: { tiers: [summary(), summary({ tier: "work", model: "claude-sonnet-5-5" })], models: [], etag: "e", days: 30 } }));
+    const html = renderToStaticMarkup(createElement(TierModelsLink, { tiers: { tiers: [summary(), summary({ tier: "work", model: "claude-sonnet-5-5" })], models: [], etag: "e", days: 30, catalog: { state: "fallback", checked_at: null, sources: [] } } }));
     expect(html).toContain("Tier models: Think claude-opus-5-5 · Work claude-sonnet-5-5 · Basic …");
     expect(html).toContain('href="#/settings/models"');
   });

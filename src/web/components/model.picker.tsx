@@ -5,13 +5,13 @@ import { FAMILY_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { FAMILY_LABEL, type ModelFamily } from "@/lib/model.tier.ts";
-import { fmtPrice, groupByFamily, isNewer, LATEST, validateModelId, type LiveFields } from "@/lib/tier.models.ts";
+import { fmtPrice, groupByFamily, isNewer, LATEST_MODEL as LATEST, validateModelId } from "@/lib/tier.models.ts";
 
 const FOCUS = "focus-ring";
 const MIN = "−";
 const ROW = "flex min-h-11 cursor-pointer flex-wrap items-center gap-2 rounded-md px-2 py-1 hover:bg-accent has-checked:bg-accent sm:min-h-9";
 
-type Option = TierModelOption & LiveFields;
+type Option = TierModelOption;
 
 interface Props {
   models: Option[];
@@ -49,7 +49,7 @@ function Delta({ id, current, estimate }: { id: string; current: string; estimat
 export function ModelPicker({ models, current, value, estimate, onChange, family, latest }: Props) {
   const uid = useId();
   const [q, setQ] = useState("");
-  const all = useMemo<Option[]>(() => (models.some((m) => m.id === current) ? models : [{ id: current, input_usd: null, output_usd: null, in_pricing: false, requests_30d: 0 }, ...models]), [models, current]);
+  const all = useMemo<Option[]>(() => (models.some((m) => m.id === current) ? models : [{ id: current, input_usd: null, output_usd: null, in_pricing: false, requests_30d: 0, display_name: null, created_at: null, is_new: false, lifecycle: "active", sources: [] }, ...models]), [models, current]);
   const known = value === LATEST || all.some((m) => m.id === value);
   const [custom, setCustom] = useState(!known);
   const groups = useMemo(() => groupByFamily(all.filter((m) => `${m.id} ${m.display_name ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))), [all, q]);

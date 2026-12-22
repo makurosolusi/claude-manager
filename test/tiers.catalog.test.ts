@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { configEtag } from "../src/config/config.apply.ts";
 import { configPath, DEFAULT_TIER_MODELS } from "../src/config/config.store.ts";
-import type { Pricing, Rates } from "../src/ingest/pricing.service.ts";
+import { catalogRates, DEFAULT_PRICING, type Pricing, type Rates } from "../src/ingest/pricing.service.ts";
+import { modelFamily, type ModelCatalog, type ModelInfo } from "../src/models/models.catalog.ts";
 import { buildTiers, loadTiersConfig, TIER_DAYS, type TiersConfig } from "../src/tiers/tiers.catalog.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -90,6 +91,61 @@ describe("buildTiers", () => {
     expect(read.etag).toBe(configEtag(text));
     expect(read.tiers).toEqual({ ...DEFAULT_TIER_MODELS, think: "claude-opus-9" });
     expect(buildTiers(read, db, PRICING, NOW).etag).toBe(configEtag(text));
+  });
+
+  test("options take the live catalog: catalog-only id with a null price, non-Claude ids dropped, retired hidden unless current", () => {
+    const info = (id: string, more: Partial<ModelInfo> = {}): ModelInfo => ({
+      id, family: modelFamily(id), display_name: null, created_at: null, lifecycle: "active", sources: ["anthropic"], first_seen: null, ...more,
+    });
+    const catalog: ModelCatalog = {
+      version: 1, checked_at: NOW.toISOString(), ok_at: NOW.toISOString(), sources: [{ name: "anthropic", ok: true }], resolved: {},
+      models: [
+        info("claude-opus-5-6", { display_name: "Claude Opus 5.6", created_at: "2026-11-20T00:00:00Z", first_seen: "2026-11-25T00:00:00Z" }),
+        info("gpt-5.5", { sources: ["openai"] }),
+        info("claude-opus-4-1", { lifecycle: "retired" }),
+        info("claude-sonnet-4-0", { lifecycle: "retired" }),
+      ],
+    };
+    const cfg: TiersConfig = { tiers: { ...CONFIG.tiers, work: "claude-sonnet-4-0" }, tiersAuto: { think: "claude-opus-5-5" }, etag: "none" };
+    const res = buildTiers(cfg, db, PRICING, NOW, { catalog, latest: { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" } });
+    const byId = Object.fromEntries(res.models.map((m) => [m.id, m]));
+    expect(byId["claude-opus-5-6"]).toEqual({
+      id: "claude-opus-5-6", input_usd: null, output_usd: null, in_pricing: false, requests_30d: 0,
+      display_name: "Claude Opus 5.6", created_at: "2026-11-20T00:00:00Z", is_new: true, lifecycle: "active", sources: ["anthropic"],
+    });
+    expect(byId["claude-old"]).toMatchObject({ display_name: null, is_new: false, lifecycle: "active", sources: [] });
+    expect(byId["gpt-5.5"]).toBeUndefined();
+    expect(byId["claude-opus-4-1"]).toBeUndefined();
+    expect(byId["claude-sonnet-4-0"]).toMatchObject({ lifecycle: "retired" });
+    expect(res.tiers.map((t) => [t.tier, t.follows_latest, t.latest])).toEqual([
+      ["think", true, "claude-opus-5-6"], ["work", false, "claude-sonnet-5-5"], ["basic", false, "claude-haiku-5-5"],
+    ]);
+    expect(res.catalog).toEqual({ state: "live", checked_at: NOW.toISOString(), sources: [{ name: "anthropic", ok: true }] });
+    expect(buildTiers(CONFIG, db, PRICING, NOW, { catalog: null, latest: { opus: "a", sonnet: "b", haiku: "c" } }).catalog.state).toBe("fallback");
+  });
+
+  test("loadTiersConfig reports which tiers are auto", async () => {
+    expect((await loadTiersConfig()).tiersAuto).toEqual({ ...DEFAULT_TIER_MODELS });
+    await Bun.write(configPath(), JSON.stringify({ tiers: { think: "claude-opus-9" } }));
+    expect((await loadTiersConfig()).tiersAuto).toEqual({ work: DEFAULT_TIER_MODELS.work, basic: DEFAULT_TIER_MODELS.basic });
+  });
+
+  test("catalog list prices are a pricing layer with derived cache rates; non-Claude ids skipped", () => {
+    const cat: ModelCatalog = {
+      version: 1, checked_at: null, ok_at: null, sources: [], resolved: {},
+      models: [
+        { id: "claude-opus-5-6", family: "opus", display_name: null, created_at: null, lifecycle: "active", sources: ["openrouter"], first_seen: null, price: { in: 4, out: 20 } },
+        { id: "claude-haiku-5-5", family: "haiku", display_name: null, created_at: null, lifecycle: "active", sources: ["openrouter"], first_seen: null, price: { in: 0.2, out: 1 } },
+        { id: "gpt-5.5", family: "other", display_name: null, created_at: null, lifecycle: "active", sources: ["openai"], first_seen: null, price: { in: 1, out: 2 } },
+        { id: "claude-sonnet-5-6", family: "sonnet", display_name: null, created_at: null, lifecycle: "active", sources: ["anthropic"], first_seen: null },
+      ],
+    };
+    const t = catalogRates(cat);
+    expect(Object.keys(t).sort()).toEqual(["claude-haiku-5-5", "claude-opus-5-6"]);
+    expect(t["claude-opus-5-6"]).toMatchObject({ inputTokens: 4, outputTokens: 20, promptCacheWriteTokens: 5, promptCacheWrite1hTokens: 8, promptCacheReadTokens: 0.4 });
+    expect(t["claude-haiku-5-5"]!.inputTokens).toBe(0.2);
+    expect(t["claude-haiku-5-5"]!.longPrompt).toEqual(DEFAULT_PRICING["claude-haiku-5-5"]!.longPrompt);
+    expect(catalogRates(null)).toEqual({});
   });
 
   test("a broken config.json is a server error", async () => {

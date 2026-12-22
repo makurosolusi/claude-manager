@@ -1,34 +1,21 @@
-import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "../../roles/model.ids.ts";
+import {
+  ALIAS_VALUES, compareVersions as cmp, LATEST_MODEL, MODEL_ID_MAX, MODEL_ID_RE, modelVersion, type ClaudeModelVersion as ModelVersion,
+} from "../../roles/model.ids.ts";
 import { FAMILY_LABEL, modelFamily, normalizeModel, type ModelFamily } from "./model.tier.ts";
 
-export interface ModelVersion { family: ModelFamily; major: number; minor: number }
+export { compareVersions, LATEST_MODEL, modelVersion } from "../../roles/model.ids.ts";
 
-/** The tier value "always the newest model of this family". Same text as LATEST_MODEL in roles/model.ids.ts.
- *  TODO(T-927): import LATEST_MODEL from model.ids.ts once part A (shared types) is on main. */
-export const LATEST = "latest";
-
-/** Catalog fields of a model option (T-927 step 1); optional here so the page also reads an older server. */
-export interface LiveFields { display_name?: string; created_at?: string | null; is_new?: boolean; lifecycle?: string; sources?: string[] }
 /** Tier fields of T-927 step 1: whether the tier follows the newest model, and which model that is now. */
 export interface LiveTier { follows_latest?: boolean; latest?: string | null }
 
 /** The model id a tier value stands for: `latest` becomes the newest known id (else the current model). */
 export const resolveModel = (value: string, latest: string | null | undefined, current: string): string =>
-  value.trim() === LATEST ? (latest ?? current) : value;
+  value.trim() === LATEST_MODEL ? (latest ?? current) : value;
 
-const VERSION_RE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$/;
 const GROUP_ORDER: readonly ModelFamily[] = ["opus", "sonnet", "haiku", "fable", "other"];
-
-/** Family + version of a full Claude model id (date suffix and `[1m]` ignored); null when it doesn't parse. */
-export function modelVersion(id: string): ModelVersion | null {
-  const m = VERSION_RE.exec(normalizeModel(id));
-  return m ? { family: m[1] as ModelFamily, major: Number(m[2]), minor: Number(m[3] ?? 0) } : null;
-}
 
 /** Same normalization as the server's `normalizeModelId` (tiers.catalog.ts): keys of `estimate_30d` and `models[].id`. */
 export const normalizeModelId = normalizeModel;
-
-const cmp = (a: ModelVersion, b: ModelVersion) => a.major - b.major || a.minor - b.minor;
 
 /** True when `id` is a strictly newer version than `current` within the same family. */
 export function isNewer(id: string, current: string): boolean {
@@ -91,7 +78,7 @@ export const isAliasValue = (v: string) => ALIAS_VALUES.includes(v.trim().toLowe
 export function validateModelId(v: string): string | null {
   const s = v.trim();
   if (!s) return "model id is required";
-  if (s === LATEST) return null;
+  if (s === LATEST_MODEL) return null;
   if (isAliasValue(s)) return `model must be a full model ID, not the alias "${s}"`;
   if (s.length > MODEL_ID_MAX || !MODEL_ID_RE.test(s)) return `invalid model id "${s.slice(0, 40)}"`;
   return null;

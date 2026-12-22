@@ -1,5 +1,5 @@
 import { CliError, type ErrorReason } from "../cli.error.ts";
-import { type Config, isTier, type RoleExtra, type RoleOrigin, type Tier, TIERS } from "../config/config.store.ts";
+import { type Config, isTier, type RoleExtra, type RoleOrigin, type Tier, TIER_ALIAS, TIERS } from "../config/config.store.ts";
 import type { Manifest } from "../install/install.manifest.ts";
 import {
   nextOverrides, OVERRIDE_FIELDS, type OverrideField, parseDescription, parseOverrideField, parsePrompt, parseToolList, type RoleOverride,
@@ -7,7 +7,8 @@ import {
 import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
 import { dropFromRosters } from "../divisions/divisions.service.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
+import { latestTierIds } from "../models/models.catalog.ts";
+import { ALIAS_VALUES, LATEST_MODEL, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
 import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue, ROLE_NAME } from "./roles.registry.ts";
 
@@ -274,12 +275,26 @@ export function disableRole(config: Config, name: string, manifest: Manifest): C
   return fail(`role "${name}" not found`, "not_found");
 }
 
-/** Points a tier at a full model ID; rejects aliases (opus, sonnet, ...) and ids over 128 characters. */
-export function setTierModel(config: Config, tier: string, model: string): Config {
-  if (!isTier(tier)) fail(`unknown tier "${tier}": use ${TIERS.join(", ")}`);
+/**
+ * Points a tier at a full model ID, which pins it; `latest` makes it follow the newest model of its family again (auto).
+ * Rejects aliases (opus, sonnet, ...) and ids over 128 characters.
+ */
+export function setTierModel(config: Config, name: string, model: string): Config {
+  if (!isTier(name)) fail(`unknown tier "${name}": use ${TIERS.join(", ")}`);
+  const tier = name as Tier;
+  const next = structuredClone(config);
+  if (model.trim() === LATEST_MODEL) {
+    const newest = latestTierIds()[TIER_ALIAS[tier]];
+    next.tiers[tier] = newest;
+    next.tiersAuto = { ...next.tiersAuto, [tier]: newest };
+    return next;
+  }
   if (!MODEL_ID_RE.test(model) || model.length > MODEL_ID_MAX) fail(`invalid model id "${model.slice(0, MODEL_ID_MAX)}"`);
   if (ALIAS_VALUES.includes(model.toLowerCase())) fail(`model must be a full model ID, not the alias "${model}"`);
-  const next = structuredClone(config);
-  next.tiers[tier as Tier] = model;
+  next.tiers[tier] = model;
+  if (next.tiersAuto) {
+    delete next.tiersAuto[tier];
+    if (Object.keys(next.tiersAuto).length === 0) delete next.tiersAuto;
+  }
   return next;
 }

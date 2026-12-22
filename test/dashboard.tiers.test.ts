@@ -6,6 +6,7 @@ import { run } from "../src/cli.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
+import { isTiersWriteRoute, routeTiersWrite } from "../src/server/tiers.api.ts";
 import type { TierWriteResult, TiersResponse } from "../src/server/tiers.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
@@ -148,5 +149,32 @@ describe("PUT guards and concurrency", () => {
     const match = await etag();
     const [a, b] = await Promise.all([put("work", { model: "claude-a-1" }, { match }), put("think", { model: "claude-b-1" }, { match })]);
     expect([a.status, b.status].sort()).toEqual([200, 412]);
+  });
+});
+
+describe("POST /api/tiers/refresh", () => {
+  const refreshReq = (headers: Record<string, string> = { origin: BASE, "x-cm-token": TOKEN }) =>
+    new Request(`${BASE}/api/tiers/refresh`, { method: "POST", headers });
+  test("is a guarded write route", async () => {
+    expect(isTiersWriteRoute("POST", "/api/tiers/refresh")).toBe(true);
+    expect(isTiersWriteRoute("GET", "/api/tiers/refresh")).toBe(false);
+    expect((await handleRequest(refreshReq(), db, PORT, undefined, { readOnly: true, token: null }))!.status).toBe(403);
+    expect((await handleRequest(refreshReq({ origin: BASE }), db, PORT, undefined, RW))!.status).toBe(403);
+  });
+  test("runs one forced refresh and answers what changed (no body needed)", async () => {
+    let calls = 0;
+    const refresh = async () => {
+      calls++;
+      return { ran: true, added: [], latestChanged: ["think" as const] };
+    };
+    const res = await routeTiersWrite(refreshReq(), "/api/tiers/refresh", RW, PORT, refresh);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ran: true, added: [], latestChanged: ["think"] });
+    expect(calls).toBe(1);
+  });
+  test("GET /api/tiers carries the catalog status and the auto flags", async () => {
+    const body = (await (await get()).json()) as TiersResponse;
+    expect(body.catalog.state).toBe("fallback");
+    expect(body.tiers.every((t) => t.follows_latest && t.latest === t.model)).toBe(true);
   });
 });
