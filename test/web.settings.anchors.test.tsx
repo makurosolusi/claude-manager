@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsSection } from "../src/web/components/settings.sections.tsx";
+import { VoiceBody } from "../src/web/components/voice.page.tsx";
 import type { PageProps } from "../src/web/lib/page.props.ts";
+import type { ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
+import type { VoiceView } from "../src/web/lib/voice.client.ts";
 import type { ConfigRowView, ConfigView } from "../src/web/lib/settings.client.ts";
 import { ENTRIES, entryOnDashboard, SECTIONS } from "../src/web/lib/settings.registry.ts";
 
@@ -19,7 +22,13 @@ const AFTER_FETCH: Record<string, string> = {
   logDetail: "Protection › Advanced, shown after /api/policy loads (ConfigRows → SettingBlock)",
   "feedback-queue": "shown after /api/feedback loads (Block)",
   "feedback-reader": "shown after /api/feedback loads (Block)",
+  // Voice steps 1 to 3 draw their rows after /api/speech. A cold ?focus= link waits for them (spotlight.ts polls); the test below draws them.
+  // No anchor on the "Loading…" step: the link would land on that and never open the row.
+  "speech-listen": "Voice › step 3 (ListenRow)",
+  "speech-speak": "Voice › step 3 (SpeakRow)",
+  "speech-auto": "Voice › step 3 (OrderMode)",
 };
+const VOICE_STEPS = ["speech-providers", "voice-try", "speech-listen", "speech-speak", "speech-auto"];
 const anchored = (html: string, id: string) => [`id="setting-${id}"`, `data-spot="${id}"`, `id="${id}"`].some((a) => html.includes(a));
 
 describe("every settings entry has an anchor", () => {
@@ -34,4 +43,18 @@ describe("every settings entry has an anchor", () => {
       }
     });
   }
+
+  test("Voice steps 1 to 3, once /api/speech is there: every entry and every spot in it", () => {
+    const provider = (id: ProviderView["id"], name: string) => ({ id, name, can: ["listen", "speak"], listen: 0, speak: 0, keySaved: true, keyUrl: null, status: "ready", until: null, free: false,
+      health: { lastOkAt: null, lastFail: null, p50Ms: null, calls7d: 0, okRate7d: null, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } } }) as ProviderView;
+    const speech: SpeechView = { providers: [provider("server", "Custom"), provider("openai", "OpenAI"), provider("openrouter", "OpenRouter")],
+      listenReady: true, speakReady: true, auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
+    const none = () => {};
+    const html = renderToStaticMarkup(<VoiceBody write config={view} Anchor={({ id, children }) => <div id={`setting-${id}`}>{children}</div>}
+      speech={{ view: speech, error: undefined }} voice={{ view: { settings: { lang: null }, status: null } as unknown as VoiceView, error: undefined }} tick={0} now={0} checking={false} lines={[]} message={null}
+      telegram={{ on: false }} repliesOn={null} browser={{ on: false, blocked: false, set: none }} onTest={none} onReload={none} onView={none} onChoice={async () => {}} onSet={none} />);
+    const ids = ENTRIES.filter((e) => VOICE_STEPS.includes(e.id)).flatMap((e) => [e.id, ...(e.spots ?? []).map((s) => s.id)]);
+    expect(ids.length).toBeGreaterThan(VOICE_STEPS.length);
+    expect(ids.filter((id) => !anchored(html, id))).toEqual([]);
+  });
 });

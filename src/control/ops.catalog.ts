@@ -166,7 +166,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/projects/clean", reason: "dashboard button; the same cleanup is the CLI command `claude-manager projects clean`, and the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/worktree", reason: "dashboard only: the owner removes a clean, merged git worktree from the sidebar; the route refuses agent callers" },
   { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
-  { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
+  { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only to the owner in Settings › System › Other devices or by `claude-manager devices pair`" },
   { method: "PUT", path: "/api/telegram/token", reason: "owner only: the Telegram bot token, which an agent must neither set nor read; the owner pastes it in Settings › Telegram or runs `claude-manager secret set telegram-bot-token` in their own terminal" },
   { method: "DELETE", path: "/api/telegram/token", reason: "owner only: the owner's own removal of the Telegram bot token (Replace token in Settings › Telegram)" },
   { method: "POST", path: "/api/telegram/pair", reason: "owner only, dashboard only: the one-time link binds a Telegram account to the owner channel, so an agent must not start it" },
