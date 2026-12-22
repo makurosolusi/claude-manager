@@ -1,4 +1,5 @@
 import { MESSAGE_TOOLS, readMessageLock, type LockState } from "../policy/message.lock.ts";
+import { readStdin } from "./hook.stdin.ts";
 
 // The hook layer of a message turn's lock (#294). It decides before anything else in PreToolUse, with protection on or off, and it
 // fails closed: a lock that can't be read, or a call that can't be read while a lock is there, is a deny.
@@ -22,4 +23,12 @@ export function lockDecision(lock: Exclude<LockState, null>, raw: string | null)
     // an unreadable call is denied below
   }
   return out("deny", MESSAGE_TURN_DENY);
+}
+
+/** The match-all lock group's entry (`hook message-lock`): no lock prints nothing at all (the cheap path); with a lock, the same decision as `lockDecision`. */
+export async function runMessageLock(): Promise<number> {
+  const lock = messageLock(process.env);
+  if (!lock) return 0;
+  process.stdout.write(lockDecision(lock, await readStdin().catch(() => null)));
+  return 0;
 }

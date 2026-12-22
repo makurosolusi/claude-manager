@@ -81,7 +81,7 @@ test("he did not ask, or too long ago: the normal view and the count, never sile
     expect(text).toContain(NOT_ASKED);
     expect(text).not.toContain("hidden");
   }
-  noteOwnerWords("m1", "hi");
+  noteOwnerWords("m1", "ada pesan apa?");
   expect((await s.tool({ thread: s.thread })).text).toContain("read again with all: true"); // told how, still not shown
 });
 
@@ -132,7 +132,7 @@ test("a friend that repeats the id of a passed-on message of another device does
   const mine = s.send("from my laptop", `${OWN}/x`, { members: [s.fox, s.web, `${OWN}/x`] });
   recordMessage(s.db, { id: mine.id, thread: s.thread, from: FRIEND, body: JSON.stringify({ ...mine, from: { handle: s.fox, name: "x" }, text: "copycat" }), at: Date.now() });
   enqueue(s.db, { from: FRIEND, id: mine.id, thread: s.thread, target: s.web, perms: null });
-  noteOwnerWords("m1", "hi");
+  noteOwnerWords("m1", "baca pesan");
   const { text } = await s.tool({ thread: s.thread, all: true });
   expect(text.split("\n").find((l, i, all) => all[i + 1]?.includes("copycat"))).toContain(LABEL);
   expect(text.split("\n").find((l, i, all) => all[i + 1]?.includes("from my laptop"))).not.toContain(LABEL);

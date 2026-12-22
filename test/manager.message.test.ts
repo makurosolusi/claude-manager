@@ -161,7 +161,7 @@ describe("no lock is left behind", () => {
   }, 15_000);
 });
 
-test("Drive leaves a manager alone after a message turn, until its next real turn", async () => {
+test("Drive goes on after a message turn with the same open tasks, and its text says the message is no order", async () => {
   const s = await manager();
   const sent: string[] = [];
   await s.message("hello");
@@ -173,7 +173,7 @@ test("Drive leaves a manager alone after a message turn, until its next real tur
     db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
   });
   await drive(rested).tick();
-  expect(sent).toEqual([]);
-  await drive({ ...rested, afterMessage: undefined }).tick();
   expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain("a message from another device arrived");
+  expect(sent[0]).toContain("open task");
 }, 15_000);

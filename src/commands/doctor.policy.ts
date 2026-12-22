@@ -59,6 +59,10 @@ function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   if (matcher !== HOOK_MATCHER) {
     return { ok: false, label: `policy hook matcher in ${rec.settingsPath} is out of date (some tools, e.g. Read, skip the policy). ${fix}` };
   }
+  const lockGroups = groups.filter((g) => hooksOf(g).some((h) => Array.isArray(h?.args) && h.args.join(" ").endsWith("hook message-lock")));
+  if (!lockGroups.length) {
+    return { ok: false, label: `message-turn lock hook missing from ${rec.settingsPath}: tools the policy matcher doesn't see (Workflow, Skill, ToolSearch, EnterWorktree) would run unlocked during a message turn. ${fix}` };
+  }
   const live = liveHookCheck(bin);
   if (live.ok !== true || !isPlainHook(written)) return live;
   return { ok: "warn", label: `policy hook runs without its environment guard, so a project's BUN_BE_BUN or BUN_OPTIONS can switch it off. ${fixRun("claude-manager install")}` };
