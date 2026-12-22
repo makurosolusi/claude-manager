@@ -3,10 +3,11 @@ import { CliError } from "../cli.error.ts";
 import { CENTRAL_HINT, centralOf, crossProjectRefusal } from "../host/central.rules.ts";
 import { loadState } from "../host/host.state.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
+import { ownerNamed } from "../host/owner.words.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { callPeer, humanSender, managerSender, openAndSend, postMessage, refreshDirectories } from "./peers.chat.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
-import { listContacts } from "./peers.contacts.ts";
+import { getContact, listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
 import { allEntries, findEntries, managerHandle, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
@@ -28,9 +29,12 @@ const listedAddress = (e: Entry, deviceName?: string): string => {
   return c?.project && c.device ? shortAddress({ name: c.name, project: c.project, device: c.device }, deviceName ? { device: deviceName } : {}) : e.address;
 };
 
-/** One manager as a line: address, name, status, what it is on. */
-export const entryLine = (e: Entry, deviceName?: string): string =>
-  `${listedAddress(e, deviceName)}  ${e.name ? `"${show(e.name, 60)}"  ` : ""}${show(e.status, 20)}${e.task ? `  on: ${show(e.task)}` : ""}  [${e.handle.split("/")[0]!.slice(0, 4)}…${e.local ? " this device" : ""}]`;
+/** True for a manager on a device that is neither this one nor one of the owner's own (fail-closed for an unknown one). */
+const onFriendDevice = (db: Database, e: Entry): boolean => !e.local && getContact(db, e.deviceId)?.trust !== "mine";
+
+/** One manager as a line: address, name, status, what it is on. A friend's free text (name, task) is never put in front of a manager. */
+export const entryLine = (e: Entry, deviceName?: string, friend = false): string =>
+  `${listedAddress(e, deviceName)}  ${e.name && !friend ? `"${show(e.name, 60)}"  ` : ""}${show(e.status, 20)}${e.task && !friend ? `  on: ${show(e.task)}` : ""}  [${e.handle.split("/")[0]!.slice(0, 4)}…${e.local ? " this device" : ""}]`;
 
 /** Devices -> projects -> managers, as last known. */
 export async function contactsText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[]): Promise<string> {
@@ -40,7 +44,7 @@ export async function contactsText(ctx: PeersCtx, db: Database, managers: readon
   return devices.map((d) => {
     const rows = all.filter((e) => e.deviceId === d.id);
     const projects = [...new Set(rows.map((e) => e.project))];
-    const body = projects.map((p) => `  ${show(p)}\n${rows.filter((e) => e.project === p).map((e) => `    ${entryLine(e, me.name)}`).join("\n")}`).join("\n");
+    const body = projects.map((p) => `  ${show(p)}\n${rows.filter((e) => e.project === p).map((e) => `    ${entryLine(e, me.name, onFriendDevice(db, e))}`).join("\n")}`).join("\n");
     return `${show(d.name, 60)} ${showId(d.id)} (${d.note})${body ? `\n${body}` : rows.length ? "" : "\n  (no directory yet: `peers find` asks for it)"}`;
   }).join("\n");
 }
@@ -51,7 +55,7 @@ export async function findText(ctx: PeersCtx, db: Database, managers: readonly L
   const me = await ensureIdentity(ctxDir(ctx));
   const hits = findEntries(allEntries(db, me, managers), query);
   const note = stale.length ? `\n(${stale.length} device(s) did not answer in time: their entries may be old)` : "";
-  return (hits.length ? hits.map((e) => entryLine(e, me.name)).join("\n") : `No manager matches "${show(query)}".`) + note;
+  return (hits.length ? hits.map((e) => entryLine(e, me.name, onFriendDevice(db, e))).join("\n") : `No manager matches "${show(query)}".`) + note;
 }
 
 export async function callText(ctx: PeersCtx, db: Database, managers: readonly LocalManager[], from: Sender, spec: string, waitMs?: number): Promise<string> {
@@ -60,12 +64,16 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
   if (card.refused === true) return `${target.address}'s device answered that its owner has not allowed calls to its managers. You can still chat with them.`;
   if (card.found === false) return `${target.address} answered that it is not available there any more (hidden or gone). Use \`peers find\` to look again.`;
   const dev = (card.device ?? {}) as Record<string, unknown>;
+  // A friend's card is answered from what this device already holds, plus its project and status: no user, name or task text.
+  if (onFriendDevice(db, target)) {
+    return [`Answered by the host, no model woken: ${show(target.address)}`, `  device ${show(target.deviceName)} (${showId(target.deviceId)})`, `  project ${show(card.project)}, manager ${show(target.call ?? target.label)}, ${show(card.status, 20)}`].join("\n");
+  }
   return [`Answered by the host, no model woken: ${show(card.address)}`, `  device ${show(dev.name)} (${showId(String(dev.id ?? ""))}), user ${show(dev.user)}`, `  project ${show(card.project)}, manager ${show(card.name ?? card.label)}, ${show(card.status, 20)}`, `  on: ${card.task ? show(card.task) : "(no task title)"}`].join("\n");
 }
 
 /**
- * While a Central exists, a manager opens threads only inside its own project or with Central (T-854); Central and people are
- * exempt. `records` are the host's records, read from its state file (the MCP server and CLI are not the host).
+ * While a Central exists, a manager opens threads only inside its own project or with Central (T-854), or with a manager the
+ * owner just named to it (owner.words.ts); Central and people are exempt. `records` are the host's records, read from its state file (the MCP server and CLI are not the host).
  */
 export function assertSameProject(me: string, managers: readonly LocalManager[], from: Sender, targets: readonly Entry[], records: () => readonly ManagerRecord[] = () => loadState().managers): void {
   if (from.human) return;
@@ -78,7 +86,8 @@ export function assertSameProject(me: string, managers: readonly LocalManager[],
   const local = (t: Entry) => managers.find((m) => managerHandle(me, m.label) === t.handle);
   const away = targets.find((t) => {
     const m = local(t);
-    return m ? crossProjectRefusal(sender?.id, { managerId: m.id }, list, "message") !== null : !sender || t.project !== sender.project;
+    const elsewhere = m ? crossProjectRefusal(sender?.id, { managerId: m.id }, list, "message") !== null : !sender || t.project !== sender.project;
+    return elsewhere && !(sender && ownerNamed(sender.id, t));
   });
   if (away) throw new CliError(`${show(away.address)} is in another project. ${CENTRAL_HINT}`, 1, "conflict");
 }

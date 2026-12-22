@@ -16,6 +16,7 @@ import { labelFor } from "./manager.label.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
 import { saveCarried } from "./workers.carry.ts";
+import { forgetOwnerWords, noteOwnerWords, ownerWordsOf } from "./owner.words.ts";
 
 /** Characters a pending note keeps; older text is cut first, so the newest note always survives. */
 export const NOTE_MAX_CHARS = 8 * 1024;
@@ -55,6 +56,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     this.cancelResume(id);
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
+      if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
       if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
       const withNote = !!rec.note && rec.note !== text;
       const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
@@ -72,6 +74,12 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
       if (from === "owner" && text) this.titleFromPrompt(rec, text);
     });
+  }
+
+  /** Records the owner's own words (owner.words.ts); a failure is logged and the turn is delivered all the same. */
+  private keepOwnerWords(id: string, text: string, from: TurnFrom, ownerTry: boolean): void {
+    const said = ownerWordsOf(text, from, ownerTry);
+    if (said) this.guard(id, "keeping the owner's words", () => noteOwnerWords(id, said));
   }
 
   /**
@@ -251,6 +259,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
         const mod = await this.modFor(rec.id);
         const live = await this.asOwner(ownerTry, rec.id, async () => this.spawn(rec, mode, mod));
         if (prompt) {
+          this.keepOwnerWords(rec.id, prompt, "owner", ownerTry);
           const uuid = crypto.randomUUID();
           await this.d.beforeTurn?.(rec, uuid);
           this.sendLive(rec, live, prompt, uuid, false);
@@ -284,6 +293,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the vault copy", () => forgetVault(id));
       this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
       this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
+      this.guard(id, "removing the owner's words", () => forgetOwnerWords(id));
       this.persist();
     });
   }
