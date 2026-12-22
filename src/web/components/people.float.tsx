@@ -46,12 +46,14 @@ export function ChatFloat({ always = false }: { always?: boolean }) {
   }, [setOpen]);
   return (
     <>
-      <IconButton id={TRIGGER_ID} label={chatWords(unread)} kbd={CHAT_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className={cn("relative [&>[data-badge]]:top-0", always ? "max-sm:[&>[data-badge]]:top-1 max-sm:[&>[data-badge]]:right-1" : "max-sm:hidden")}>
+      <IconButton id={TRIGGER_ID} label={chatWords(unread)} kbd={CHAT_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className={cn("relative", always ? "max-sm:[&>[data-badge]]:top-0.5 max-sm:[&>[data-badge]]:right-0.5" : "max-sm:hidden")}>
         <MessagesSquare aria-hidden className="size-4" /><HeaderBadge mark={chatMark(unread)} />
       </IconButton>
       {open && createPortal(
         <FloatPanel id={PANEL_ID} label="Chat" fullHref={personHref(device)} close={close} bare>
-          <PeopleView device={device} onOpen={setDevice} inviteHref={INVITE_HREF} codeHref={CODE_HREF} />
+          <div data-companion-clear="beside" className="flex min-h-0 flex-1 flex-col">
+            <PeopleView device={device} onOpen={setDevice} inviteHref={INVITE_HREF} codeHref={CODE_HREF} />
+          </div>
         </FloatPanel>, document.body)}
     </>
   );

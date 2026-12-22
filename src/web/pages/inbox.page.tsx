@@ -205,7 +205,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onOpen={openConversation} onClose={() => go(home)} />
     : person ? <PeopleThread device={person} onBack={() => go(home)} backClass="md:hidden" />
     : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title="Choose a chat" line="Only you and the other person. Your managers don't see it." /></div>
-    : at.c === "telegram" ?<TelegramView onBack={() => go(home)} />
+    : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
     : thread ? <InboxThread key={thread} id={thread} onBack={() => go(home)} onChanged={() => void load()} />
     : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div></div> : null;
 

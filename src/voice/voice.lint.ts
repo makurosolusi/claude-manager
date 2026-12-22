@@ -55,9 +55,12 @@ export function ownerLangOf(ownerText: string): "id" | "en" | null {
   return null;
 }
 
-/** The language the reply drifted into (not the owner's), or null. Needs a long enough reply and a clear majority of the other language. */
-export function languageDrift(reply: string, ownerText: string): "id" | "en" | null {
-  const owner = ownerLangOf(ownerText);
+/**
+ * The language the reply drifted into (not the owner's), or null. The owner's language is `configured`, else the one
+ * `ownerText` is written in. Needs a long enough reply and a clear majority of the other language.
+ */
+export function languageDrift(reply: string, ownerText: string, configured: "id" | "en" | "" = ""): "id" | "en" | null {
+  const owner = configured || ownerLangOf(ownerText);
   if (!owner) return null;
   const c = count(prose(reply));
   if (c.all < DRIFT_MIN_WORDS) return null;
@@ -75,12 +78,12 @@ export interface VoiceFinding {
   drift: "id" | "en" | null;
 }
 
-/** Fires on one hard hit, on JARGON_MIN or more different unexplained jargon terms, or on a reply in another language than `ownerText`. */
-export function lintVoice(text: string, ownerText = ""): VoiceFinding {
+/** Fires on one hard hit, on JARGON_MIN or more different unexplained jargon terms, or on a reply not in the owner's language. */
+export function lintVoice(text: string, ownerText = "", configured: "id" | "en" | "" = ""): VoiceFinding {
   const t = prose(text);
   const hard = HARD.filter(([, re]) => re.test(t)).map(([name]) => name);
   const jargon = JARGON.filter(([, re]) => [...t.matchAll(re)].some((m) => !EXPLAINED.test(t.slice(m.index + m[0].length, m.index + m[0].length + EXPLAIN_WINDOW + 1)))).map(([name]) => name);
-  const drift = ownerText ? languageDrift(text, ownerText) : null;
+  const drift = languageDrift(text, ownerText, configured);
   return { fires: hard.length > 0 || jargon.length >= JARGON_MIN || drift !== null, hard, jargon, drift };
 }
 

@@ -76,8 +76,9 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
   return (
     <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${mine ? "You" : name}, ${clock(m.at)}: ${spoken}`}
       className={cn("group/msg flex flex-col px-3 outline-hidden", mine ? "items-end" : "items-start", tight ? "pt-0.5" : "pt-2", flash && "bg-tone-info-bg motion-safe:transition-colors")}>
-      <div data-bubble={mine ? "mine" : "theirs"} {...press}
-        className={cn("relative flex max-w-[min(85%,36rem)] min-w-20 flex-col gap-1 rounded-xl px-2 py-1.5 shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-offset-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
+      {/* On a phone a little narrower, so the floating robot (60 px) fits beside it instead of on it. */}
+      <div data-bubble={mine ? "mine" : "theirs"} data-companion-row="" {...press}
+        className={cn("relative flex max-w-[min(85%,36rem)] max-sm:max-w-[81%] min-w-20 flex-col gap-1 rounded-xl px-2 py-1.5 shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-offset-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
           mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1")}>
         {special ? <p className="flex items-start gap-1.5 text-sm text-muted-foreground italic"><special.Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span>{special.text}{spacer}</span></p> : (
           <>

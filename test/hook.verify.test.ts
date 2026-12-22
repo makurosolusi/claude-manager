@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { appendAlert, drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { readRecord, writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
@@ -108,6 +108,26 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect(more).toEqual([]);
     const drift = await stop("Still working on the Activity page. The source filter is done and now I am checking the reminder rows on the phone, then I will tell you when it is ready.");
     expect(drift.stdout).toBe("");
+    expect(queued().join("\n")).toContain("not in the owner's language");
+  });
+
+  test.each([
+    ["unset", null, "Tolong rapikan halaman Aktivitas, yang di HP masih terpotong dan belum bisa dipakai."],
+    ["set to id", "id", "Please keep going, and tell me when the page is done."],
+  ])("verify-stop language check with ownerLanguage %s: Indonesian stays quiet, English is flagged", async (_n, ownerLanguage, typed) => {
+    e = hookEnv();
+    if (ownerLanguage) writeFileSync(join(e.app, "config.json"), JSON.stringify({ ownerLanguage }));
+    const rows = [
+      { type: "user", message: { role: "user", content: typed } },
+      { type: "user", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>The result of the task that was run in the background for you is ready.</task-notification>" } },
+    ];
+    mkdirSync(dirname(parent()), { recursive: true });
+    writeFileSync(parent(), rows.map((r) => JSON.stringify(r)).join("\n"));
+    const stop = (reply: string) => run("verify-stop", { session_id: SESSION, transcript_path: parent(), cwd: e.project, hook_event_name: "Stop", last_assistant_message: reply, background_tasks: [] });
+    const queued = () => inApp(() => drainAlerts(HOST));
+    await stop("Sudah digabung dan bersih. Sekarang saya pasang di iMac; pekerjaan yang sedang jalan tidak terputus.");
+    expect(queued()).toEqual([]);
+    await stop("Still working on the Activity page. The source filter is done and now I am checking the reminder rows on the phone, then I will tell you when it is ready.");
     expect(queued().join("\n")).toContain("not in the owner's language");
   });
 
