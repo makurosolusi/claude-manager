@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
+import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -88,7 +89,8 @@ export function App() {
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
-      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
+      {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
+      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
         <main id="main" tabIndex={-1} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}

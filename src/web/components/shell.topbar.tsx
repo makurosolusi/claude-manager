@@ -1,5 +1,6 @@
 import { SearchButton } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { ChatFloat } from "@/components/people.float.tsx";
 import { PrivacyChip, PrivacyToggle } from "@/components/privacy.control.tsx";
 import { RangePicker } from "@/components/range.picker.tsx";
 import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
@@ -15,7 +16,7 @@ import { Z } from "@/lib/layers.ts";
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
 
-/** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip and status chips. */
+/** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip, status chips and the Chat button. */
 export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSearch }: Props) {
   return (
     <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur sm:px-6`}>
@@ -47,6 +48,8 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
         <StatusChips meta={meta} />
         <PrivacyToggle on={meta?.privacy === true} />
       </div>
+      {/* Outside the scrolling row, which would cut its badge. */}
+      <ChatFloat always />
     </header>
   );
 }

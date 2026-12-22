@@ -1,5 +1,6 @@
 /** Line mappers for `chat.events.ts`: subagent, stream and user lines, and the context fill of a result. Pure. */
 import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
+import { parsePeer, peerText } from "../managers/peer.message.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
@@ -90,6 +91,8 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
   const content = m.message?.content;
   const command = mapCommandUser(m, textOf(content), st);
   if (command !== undefined) return command;
+  const peer = peerText(m.origin) ?? (parsePeer(textOf(content)) ? textOf(content) : null);
+  if (peer) return { type: "user", uuid: str(m.uuid), text: peer };
   if (m.isReplay) {
     const uuid = str(m.uuid);
     // The echo carries the images as sent; a child that echoes text only still gets the refs the host noted at send.

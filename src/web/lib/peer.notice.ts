@@ -81,7 +81,7 @@ export function showsThread(hash: string, thread: string): boolean {
 export const sameComputer = (at: { hostname: string; port: string }, port: number): boolean => LOOPBACK.includes(at.hostname) && Number(at.port) === port;
 
 /** Whether this tab makes the sound: never where the host already plays it, and only once a click has unlocked audio. */
-export const tabPlays = (ev: PeerMessage, at: { hostname: string; port: string }, unlocked: boolean): boolean => ev.sound && unlocked && !sameComputer(at, ev.port);
+export const tabPlays = (ev: Pick<PeerMessage, "sound" | "port">, at: { hostname: string; port: string }, unlocked: boolean): boolean => ev.sound && unlocked && !sameComputer(at, ev.port);
 
 interface RingDeps { storage?: Pick<Storage, "getItem" | "setItem">; locks?: Pick<LockManager, "request">; now?: () => number }
 
@@ -102,7 +102,7 @@ export async function onceAcrossTabs(play: () => unknown, d: RingDeps = { storag
 }
 
 /** Two soft tings on a context of their own, closed after. */
-async function ring(): Promise<void> {
+export async function ring(): Promise<void> {
   const ctx = new AudioContext();
   try {
     await ctx.resume();
@@ -113,7 +113,7 @@ async function ring(): Promise<void> {
   }
 }
 
-const couldNotPlay = (err: unknown) => console.warn(`messages: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
+export const couldNotPlay =(err: unknown) => console.warn(`messages: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
 
 /**
  * Listens for the whole app. `onArrival` hears each new message once per tab. A card stays until closed here or in another tab, or

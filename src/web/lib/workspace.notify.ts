@@ -1,4 +1,5 @@
 import type { WorkerView } from "../../host/workers.types.ts";
+import { parsePeer, type PeerMessage } from "../../managers/peer.message.ts";
 import { fmtTokens, plural } from "./format.ts";
 import { fmtSpan } from "./workspace.turn.ts";
 
@@ -32,8 +33,19 @@ export function parseNotification(text: string): TaskNote | null {
   return { taskId, status: tag(text, "status"), summary: tag(text, "summary"), result: tag(text, "result"), tokens: num(usage, "subagent_tokens", "total_tokens"), tools: num(usage, "tool_uses"), ms: num(usage, "duration_ms") };
 }
 
-/** A user turn that only the machine wrote: a notification or a reminder. */
-export const isInjected = (text: string): boolean => NOTIFY.test(text) || INJECTED.test(text);
+/** A user turn that only the machine wrote: a notification, a reminder, or a worker's or another session's message. */
+export const isInjected = (text: string): boolean => NOTIFY.test(text) || INJECTED.test(text) || parsePeer(text) !== null;
+
+/** "coder" → "Coder"; an id or an address is not a name to read. */
+const plainName = (s: string | null | undefined): string | null =>
+  s && /^[\w][\w -]{0,39}$/.test(s) && !/^[0-9a-f-]{8,}$/i.test(s) ? s[0]!.toUpperCase() + s.slice(1).replaceAll("-", " ") : null;
+
+/** "Coder wrote to the manager": the sender's role (its own name, else its card's), never an id. */
+export function peerLine(p: PeerMessage, workers: readonly WorkerView[] | null): string {
+  const card = (workers ?? []).find((w) => w.agentId === p.from || w.taskId === p.from);
+  const who = p.cross ? (p.name ?? (plainName(p.from) ? p.from : "Another session")) : (plainName(p.name ?? card?.type) ?? "A worker");
+  return `${who} wrote to the manager`;
+}
 
 /** The card state a note implies: done once completed, waiting while its own workers run; null = the worker's own state stands. */
 export function noteState(n: TaskNote): "done" | "waiting" | "failed" | null {

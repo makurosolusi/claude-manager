@@ -99,7 +99,7 @@ describe("trigger badges", () => {
     expect(remindersWords({ open: 2, due: 2 })).toBe("Reminders: 2 open, 2 due");
     expect(remindersWords({ open: 0, due: 0 })).toBe("Reminders: none open");
     expect(notesWords(4)).toBe("Notes: 4 new or changed");
-    expect(panelsLabel({ notes: 1, due: 2, open: 3, jobs: { running: 0, failed: true } })).toBe("Notes: 1 new or changed; Reminders: 3 open, 2 due; Jobs: none running, last run failed");
+    expect(panelsLabel({ chat: 0, notes: 1, due: 2, open: 3, jobs: { running: 0, failed: true } })).toBe("Chat: nothing new; Notes: 1 new or changed; Reminders: 3 open, 2 due; Jobs: none running, last run failed");
   });
   test("notes badge counts notes changed after the last look", () => {
     const seen = Date.parse("2026-12-19T09:00:00Z");

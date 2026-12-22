@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { parsePeer } from "../../managers/peer.message.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { messageAnchor } from "@/components/approval.parts.tsx";
+import { PeerLines } from "@/components/chat.peer.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
@@ -31,6 +33,7 @@ const FooterRow = ({ f }: { f: Footer }) => (
 
 /** One saved transcript message (older pages, and sessions outside the host). */
 export function TranscriptItem({ m }: { m: UiMessage }) {
+  if (m.role === "user" && parsePeer(m.text)) return <PeerLines text={m.text} />;
   if (m.role === "user") return <UserBubble><SentText text={m.text || "(prompt text not stored)"}>{(t) => <MessageText text={t} />}</SentText></UserBubble>;
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -86,6 +89,8 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
         <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
           {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
             <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
+          ) : m.role === "user" && parsePeer(m.text) ? (
+            <PeerLines text={m.text} workers={view.workerViews} />
           ) : m.role === "user" ? (
             <UserBubble><SentText text={m.text}>{(t) => <MessageText text={t} />}</SentText></UserBubble>
           ) : (
