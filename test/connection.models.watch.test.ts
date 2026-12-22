@@ -3,8 +3,16 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
-import { fileWatchStore, MODELS_WATCH_INTERVAL_MS, modelsTick, type WatchState, type WatchStore } from "../src/host/connection.models.watch.ts";
+import { CATALOG_KEY, fileWatchStore, MODELS_WATCH_INTERVAL_MS, modelsTick as watchTick, type WatchDeps, type WatchState, type WatchStore } from "../src/host/connection.models.watch.ts";
 import type { ConnectionsPort } from "../src/host/connections.port.ts";
+import type { ModelInfo } from "../src/models/models.catalog.ts";
+import type { RefreshResult } from "../src/models/models.refresh.ts";
+
+// No network: the catalog refresh is always a fake.
+const idle = async (): Promise<RefreshResult> => ({ added: [], latestChanged: [], ran: false });
+const modelsTick = (...a: [ConnectionsPort, WatchStore, (l: string, code: string) => void, number, WatchDeps?]) =>
+  watchTick(a[0], a[1], a[2], a[3], { refresh: idle, ...a[4] });
+const model = (id: string, family: ModelInfo["family"] = "opus"): ModelInfo => ({ id, family, display_name: null, created_at: null, lifecycle: "active", sources: ["openrouter"], first_seen: "x" });
 
 const DAY = MODELS_WATCH_INTERVAL_MS;
 let ids: string[] = [];
@@ -88,6 +96,48 @@ describe("modelsTick", () => {
     const t = setup([entry()]);
     const bad: WatchStore = { read: () => ({}), write: () => { throw new Error("disk full"); } };
     await expect(modelsTick(t.port, bad, t.send, 1)).rejects.toThrow("disk full");
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe("modelsTick catalog notices", () => {
+  const tiers = (auto: Partial<Record<"think" | "work" | "basic", string>>) => async () => ({
+    tiers: { think: "claude-opus-5-5", work: "claude-sonnet-5", basic: "claude-haiku-5" }, auto,
+  });
+  const run = (s: ReturnType<typeof setup>, res: Partial<RefreshResult>, d: WatchDeps = {}, now = 1) =>
+    modelsTick(s.port, s.store, s.send, now, { refresh: async () => ({ added: [], latestChanged: [], ran: true, ...res }), latest: () => ({ opus: "claude-opus-5-6" }), ...d });
+
+  test("covers a login-only list: one line per new model and per tier, auto and pinned worded apart", async () => {
+    const s = setup([entry({ id: "l", kind: "login", models: undefined, token: undefined, baseUrl: undefined })]);
+    const moved = await run(s, { added: [model("claude-opus-5-6")], latestChanged: ["think", "work"] }, { tiers: tiers({ think: "claude-opus-5-5" }) });
+    expect(moved).toEqual(["think", "work"]);
+    expect(s.sent).toEqual([
+      "Model baru: claude-opus-5-6.",
+      "Think sekarang pakai claude-opus-5-6 (otomatis terbaru).",
+    ]); // work has no latest id in the fake, so no line
+    const p = setup([]);
+    await run(p, { latestChanged: ["think"] }, { tiers: tiers({}) });
+    expect(p.sent).toEqual(["Think masih claude-opus-5-5; ada claude-opus-5-6. Ganti di Settings › Models."]);
+  });
+
+  test("tells each model once: a second run with the same result sends nothing, state survives in the store", async () => {
+    const s = setup([]);
+    const res = { added: [model("claude-opus-5-6")], latestChanged: ["think" as const] };
+    await run(s, res, { tiers: tiers({}) });
+    expect(s.sent).toHaveLength(2);
+    expect(s.store.read()[CATALOG_KEY]!.newTold).toEqual(["claude-opus-5-6@opus", "think:claude-opus-5-6@opus"]);
+    await run(s, res, { tiers: tiers({}) }, 2);
+    expect(s.sent).toHaveLength(2);
+  });
+
+  test("sends codes unique per line, and nothing when the refresh did not run or threw", async () => {
+    const codes: string[] = [];
+    const s = setup([]);
+    await modelsTick(s.port, s.store, (_l, c) => codes.push(c), 1, { refresh: async () => ({ added: [model("a"), model("b")], latestChanged: [], ran: true }) });
+    expect(codes).toEqual(["model-new:a", "model-new:b"]);
+    const t = setup([]);
+    expect(await modelsTick(t.port, t.store, t.send, 1)).toEqual([]);
+    expect(await modelsTick(t.port, t.store, t.send, 1, { refresh: async () => { throw new Error("boom"); } })).toEqual([]);
     expect(t.sent).toEqual([]);
   });
 });

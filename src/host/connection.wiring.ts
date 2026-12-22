@@ -13,12 +13,15 @@ import { refreshCaps } from "./connection.caps.probe.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
 import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
 import { fileAlertStore, OutageAlerts, outageAnnouncer, type AlertStore } from "./outage.alert.ts";
-import { fileWatchStore, modelsTick } from "./connection.models.watch.ts";
+import { withConfigLock } from "../config/config.apply.ts";
+import { loadConfig } from "../config/config.store.ts";
+import { reapplyAll } from "../install/install.service.ts";
+import { fileWatchStore, modelsTick, type WatchDeps, type WatchStore } from "./connection.models.watch.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
 import { hostEnvIgnored, hostEnvUnlisted, importHostEnv } from "./connection.hostenv.ts";
-import { connectionHealth, type Warning } from "./health.ts";
+import { connectionHealth, MODELS_PAGE_VERB, type PrimaryAction, type Warning } from "./health.ts";
 import { hostDir } from "./host.paths.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
@@ -61,6 +64,9 @@ export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: 
     notify(`Claude connection ${w.name} ${when}; replace its token in Settings › Claude › Connections`);
   }
 }
+
+/** A newer latest model moved an auto tier: settings.json is rewritten under the config lock, from the config as saved. */
+const reapplyTiers = () => withConfigLock(async () => void (await reapplyAll(await loadConfig())));
 
 type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections">;
 
@@ -124,6 +130,10 @@ export function wireConnections(reg: ManagerRegistry, o: {
   capsStore?: CapsStore;
   /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
   telegram?: (title: string, body: string) => unknown;
+  /** One dismissable host notice per code, with an optional action (host.wiring.ts; nothing on a node). */
+  notice?: (code: string, message: string, action?: PrimaryAction) => void;
+  /** test-only: the model watch store, its seams (catalog refresh, tiers) and the settings re-apply. */
+  watchStore?: WatchStore; watch?: WatchDeps; reapply?: () => Promise<unknown>;
 }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
@@ -176,7 +186,8 @@ export function wireConnections(reg: ManagerRegistry, o: {
     expiryTick: () => {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
-      const modelsSend = (line: string) => {
+      const modelsSend = (line: string, code: string) => {
+        o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
         o.notify(line);
         try {
           if (o.telegram?.("Claude connections: model watch", line) === "refused") o.log("connections: model watch Telegram refused");
@@ -184,7 +195,9 @@ export function wireConnections(reg: ManagerRegistry, o: {
           o.log(`connections: model watch Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       };
-      later("the model watch", modelsTick(port, fileWatchStore(hostDir()), modelsSend, Date.now()));
+      later("the model watch", modelsTick(port, o.watchStore ?? fileWatchStore(hostDir()), modelsSend, Date.now(), o.watch).then((moved) => {
+        if (moved.length) return (o.reapply ?? reapplyTiers)(); // the auto tiers follow the new latest in settings.json
+      }));
     },
     dispose: () => (failover.dispose(), recheck.dispose()),
     handlers: {

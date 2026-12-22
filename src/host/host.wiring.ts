@@ -17,7 +17,7 @@ import { DriveWake } from "./drive.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
-import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
+import { health, orphansWarning, stateCorruptWarning, type PrimaryAction, type Warning } from "./health.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
@@ -236,9 +236,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
-  const conn = (conns = wireConnections(reg, { log, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
-  /** One dismissable host notice per code; `withdraw` drops it again. */
-  const notice = (code: string, message: string) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
+  /** One dismissable host notice per code (or one with its own action); `withdraw` drops it again. */
+  const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
+  const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const withdraw = (code: string) => void dismiss({ code });
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
