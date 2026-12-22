@@ -3,7 +3,8 @@ import { existsSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // The tables of the people chat and their version. An older layout is not converted: without messages the tables are made anew; with
-// messages the database and its files are moved aside, never deleted, and a new one is started.
+// messages the database and its files are moved aside and a new one is started. What was moved aside goes with the next chat the owner
+// deletes, or after 7 days (people.prune.ts).
 
 /** Bump with every change of SCHEMA. The first test versions had no number (0). */
 export const LAYOUT = 1;

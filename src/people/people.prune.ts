@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { readdirSync } from "node:fs";
-import { appDir } from "../app.paths.ts";
-import { pruneOwnKeys, refuseLink } from "./people.db.ts";
+import { readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { peopleDir, pruneOwnKeys, refuseLink } from "./people.db.ts";
 import { fileRow, filesDir, removeBytes } from "./people.files.ts";
 import { queueControl } from "./people.out.ts";
 import { noMessage, type MessageRow } from "./people.store.ts";
@@ -73,8 +74,30 @@ export function applyDelete(db: Database, device: string, id: string, now: numbe
   });
 }
 
-/** Deletes everything of a chat here: messages, files and names. Only the empty rows with their ids stay, and the mute and keep choices for what comes later. */
+/** A database of an older layout, or its files, that people.schema.ts moved aside. */
+const ASIDE_RE = /^(?:chat\.db|files)\.old-(\d+)$/;
+const ASIDE_KEEP_MS = 7 * DAY_MS;
+
+/** Removes what was moved aside; `before`: only what lies there at least since then. No page shows it, so the owner can't delete from it himself. */
+function removeAside(dir: string, before = Infinity): void {
+  const folder = peopleDir(dir);
+  if (!refuseLink(folder)) return;
+  for (const name of readdirSync(folder)) {
+    const stamp = ASIDE_RE.exec(name)?.[1];
+    if (stamp === undefined || Number(stamp) > before) continue;
+    const path = join(folder, name);
+    assertTestWriteSafe(path);
+    rmSync(path, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Deletes everything of a chat here: messages, files and names. Only the empty rows with their ids stay, and the mute and keep choices
+ * for what comes later. A moved-aside database goes too, whole: it may hold this chat, and nothing "deleted" may stay on the disk. It
+ * goes first, so an error there leaves the chat to be deleted again.
+ */
 export function deleteChat(db: Database, device: string, dir = appDir()): void {
+  removeAside(dir);
   wipeAll(db, 2, dir, "SELECT * FROM messages WHERE device = ? AND gone < 2", [device], () => void db.query("UPDATE chats SET name = NULL, nickname = NULL WHERE device = ?").run(device));
 }
 
@@ -105,5 +128,6 @@ export function prunePeople(db: Database, now: number, dir = appDir()): { messag
   dropDetached(db, now, dir);
   db.query("DELETE FROM files WHERE state IN ('staged', 'uploading') AND at <= ?").run(now - STAGED_KEEP_MS);
   db.query("DELETE FROM sent WHERE at <= ? OR at > ?").run(now - DAY_MS, now);
+  removeAside(dir, now - ASIDE_KEEP_MS);
   return { messages, files: sweepFiles(db, dir), keys: pruneOwnKeys(db, now) };
 }
