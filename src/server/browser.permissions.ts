@@ -1,7 +1,7 @@
 import { askBinding } from "../browser/browser.ask.script.ts";
 import { rememberPermission, sitePermissions } from "../browser/browser.permissions.ts";
 import { askText, deviceProblem, isPermissionName, originOf, type PermissionAnswer, type PermissionName, type PermissionSetting } from "../browser/browser.permissions.text.ts";
-import { readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
+import { readSession, readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import type { BrowserAsk } from "../browser/browser.types.ts";
 import type { ChromeSetting, linkPermissions, PermissionLink } from "./browser.permissions.cdp.ts";
@@ -37,6 +37,8 @@ interface Ask {
   page: string;
   origin: string;
   wants: PermissionName[];
+  /** Lets the page's held calls go on, once the answer is set in Chrome. */
+  release: (() => void)[];
 }
 interface Watch {
   profile: string;
@@ -50,8 +52,8 @@ interface Watch {
 
 /** An answer that cannot be given: `status` is the HTTP one. */
 export class PermissionError extends Error {
-  constructor(readonly status: 404 | 409, message: string) {
-    super(message);
+  constructor(readonly status: 409 | 502, message: string, options?: ErrorOptions) {
+    super(message, options);
   }
 }
 
@@ -88,25 +90,43 @@ export function createPermissionWatch(h: PermissionHooks) {
 
   const settingOf = (w: Watch, origin: string, name: PermissionName) => sitePermissions(w.profile).find((p) => p.origin === origin && p.name === name)?.setting ?? null;
 
-  function onAsk(id: string, w: Watch, page: string, origin: string, wants: PermissionName[]) {
-    const same = (a: Ask) => a.page === page && a.origin === origin && a.wants.join() === wants.join();
-    if (!wants.length || w.asks.length >= ASKS_MAX || w.asks.some(same)) return;
-    w.asks.push({ id: `${id}-p${++lastAsk}`, page, origin, wants });
+  /** What Chrome should hold for a site now: the remembered answer, else an "Allow once" that some tab still has. */
+  function standing(w: Watch, origin: string, name: PermissionName): ChromeSetting {
+    const setting = settingOf(w, origin, name);
+    return setting ? CHROME[setting] : w.once.some((o) => o.origin === origin && o.name === name) ? "granted" : "prompt";
+  }
+
+  /** The connection cannot be trusted to hold what we think: ending it makes Chrome drop everything it was given. */
+  function drop(id: string, w: Watch, why: string) {
+    w.link?.close();
+    retry(id, w, why);
+  }
+
+  /** A held call of this document: it goes on when all it wants is answered for it, else the owner is asked for the rest. */
+  function onAsk(id: string, w: Watch, page: string, origin: string, names: PermissionName[], release: () => void) {
+    if (!names.length) return;
+    const own = (n: PermissionName) => settingOf(w, origin, n) ?? (w.once.some((o) => o.page === page && o.origin === origin && o.name === n) ? "allow" : null);
+    const wants = names.filter((n) => own(n) === null);
+    if (!wants.length || names.some((n) => own(n) === "block")) return release();
+    const same = w.asks.find((a) => a.page === page && a.origin === origin && a.wants.join() === wants.join());
+    if (same) return void same.release.push(release);
+    if (w.asks.length >= ASKS_MAX) return;
+    w.asks.push({ id: `${id}-p${++lastAsk}`, page, origin, wants, release: [release] });
     if (w.asks.length === 1) publish(id, w);
   }
 
   /** One message of the page script. Everything in it is the page's word, so the site is taken from Chrome and names are checked. */
-  function onMessage(id: string, w: Watch, page: string, url: string, text: string) {
+  function onMessage(id: string, w: Watch, page: string, url: string, text: string, release: (go: string, key: string) => void) {
     const origin = originOf(url);
     if (!origin) return;
-    let m: { ask?: unknown; device?: unknown; outcome?: unknown };
+    let m: { ask?: unknown; go?: unknown; key?: unknown; device?: unknown; outcome?: unknown };
     try {
       m = JSON.parse(text) as typeof m;
     } catch {
       return; // not from our script
     }
     const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter(isPermissionName))] : []);
-    if (m.ask) return onAsk(id, w, page, origin, names(m.ask));
+    if (m.ask) return onAsk(id, w, page, origin, names(m.ask), () => release(String(m.go), String(m.key)));
     const devices = names(m.device);
     const given = devices.length > 0 && devices.every((n) => settingOf(w, origin, n) === "allow" || w.once.some((o) => o.origin === origin && o.name === n));
     if (!given) return;
@@ -120,12 +140,9 @@ export function createPermissionWatch(h: PermissionHooks) {
     w.once = w.once.filter((o) => o.page !== page);
     for (const o of ended) {
       if (w.once.some((x) => x.origin === o.origin && x.name === o.name)) continue; // another tab still has its own
-      const setting = settingOf(w, o.origin, o.name);
-      w.link?.set(o.origin, o.name, setting ? CHROME[setting] : "prompt").catch((e: Error) => {
-        // Never leave "once" on: without the connection Chrome drops everything it was given.
+      w.link?.set(o.origin, o.name, standing(w, o.origin, o.name)).catch((e: Error) => {
         console.warn(`dashboard: browser ${id}: ending "Allow once": ${e.message}`);
-        w.link?.close();
-        retry(id, w, e.message);
+        drop(id, w, e.message);
       });
     }
     const before = w.asks[0];
@@ -154,7 +171,7 @@ export function createPermissionWatch(h: PermissionHooks) {
     const url = await h.cdpUrlOf(h.run(), id);
     if (!live(id, w)) return;
     const link = await h.link(id, url, askBinding(), {
-      message: (page, at, text) => live(id, w) && onMessage(id, w, page, at, text),
+      message: (page, at, text, release) => live(id, w) && onMessage(id, w, page, at, text, release),
       left: (page) => live(id, w) && onLeft(id, w, page),
       error: (e) => retry(id, w, e.message),
     });
@@ -179,15 +196,41 @@ export function createPermissionWatch(h: PermissionHooks) {
     w?.link?.close();
   }
 
-  /** Takes answered permissions out of the waiting questions of a site; a blocked one ends the whole question. */
-  function settle(id: string, w: Watch, origin: string, names: readonly PermissionName[], blocked: boolean) {
+  /** Takes answered permissions out of the waiting questions of a site (of one tab only for "once"); a blocked one ends the whole question. */
+  function settle(id: string, w: Watch, origin: string, names: readonly PermissionName[], blocked: boolean, page?: string) {
     const before = w.asks[0]?.id;
+    const done: Ask[] = [];
     w.asks = w.asks.flatMap((a) => {
-      if (a.origin !== origin || !a.wants.some((n) => names.includes(n))) return [a];
+      if (a.origin !== origin || (page !== undefined && a.page !== page) || !a.wants.some((n) => names.includes(n))) return [a];
       const wants = a.wants.filter((n) => !names.includes(n));
-      return blocked || !wants.length ? [] : [{ ...a, id: `${id}-p${++lastAsk}`, wants }];
+      if (!blocked && wants.length) return [{ ...a, id: `${id}-p${++lastAsk}`, wants }];
+      done.push(a);
+      return [];
     });
     if (w.asks[0]?.id !== before) publish(id, w);
+    for (const a of done) for (const go of a.release) go();
+  }
+
+  /** Sets one answer for all of `ask.wants`, or none of them: what was set goes back to what it was, else the connection ends. */
+  async function setAll(id: string, w: Watch, link: PermissionLink, ask: Ask, answer: PermissionAnswer) {
+    const tried: PermissionName[] = [];
+    try {
+      for (const name of ask.wants) {
+        tried.push(name); // before the call: one without an answer may have been taken all the same
+        await link.set(ask.origin, name, answer === "block" ? "denied" : "granted");
+      }
+      if (!w.asks.some((a) => a.id === ask.id)) throw new PermissionError(409, "the page moved on while you answered; nothing was changed");
+      if (answer === "once") w.once.push(...ask.wants.map((name) => ({ page: ask.page, origin: ask.origin, name })));
+      else rememberPermission(w.profile, ask.origin, ask.wants, answer);
+    } catch (e) {
+      try {
+        for (const name of tried) await link.set(ask.origin, name, standing(w, ask.origin, name));
+      } catch (undo) {
+        drop(id, w, `taking back a half-given answer: ${(undo as Error).message}`);
+      }
+      if (e instanceof PermissionError) throw e;
+      throw new PermissionError(502, `Chrome did not take the answer, so nothing was changed; try again (${(e as Error).message})`, { cause: e });
+    }
   }
 
   return {
@@ -210,21 +253,38 @@ export function createPermissionWatch(h: PermissionHooks) {
       const ask = w?.asks[0];
       if (!w || !ask || ask.id !== askId) throw new PermissionError(409, "that question is no longer open; the page may have moved on");
       if (!w.link) throw new PermissionError(409, `${id} is not connected right now; try again in a moment`);
-      for (const name of ask.wants) await w.link.set(ask.origin, name, answer === "block" ? "denied" : "granted");
-      if (answer === "once") w.once.push(...ask.wants.map((name) => ({ page: ask.page, origin: ask.origin, name })));
-      else for (const name of ask.wants) rememberPermission(w.profile, ask.origin, name, answer);
-      settle(id, w, ask.origin, ask.wants, answer === "block");
+      await setAll(id, w, w.link, ask, answer);
+      settle(id, w, ask.origin, ask.wants, answer === "block", answer === "once" ? ask.page : undefined);
       return { origin: ask.origin, wants: ask.wants };
     },
     /** The owner changed or forgot (null) a remembered answer: kept, and set in every open browser of the profile. */
     async change(profile: string, origin: string, name: PermissionName, setting: PermissionSetting | null): Promise<void> {
-      rememberPermission(profile, origin, name, setting);
+      rememberPermission(profile, origin, [name], setting);
       for (const [id, w] of watches) {
         if (w.profile !== profile || !w.link) continue;
         w.once = w.once.filter((o) => o.origin !== origin || o.name !== name);
-        await w.link.set(origin, name, setting ? CHROME[setting] : "prompt");
+        try {
+          await w.link.set(origin, name, standing(w, origin, name));
+        } catch (e) {
+          drop(id, w, (e as Error).message); // the next connection starts from what is remembered now
+          continue;
+        }
         if (setting) settle(id, w, origin, [name], setting === "block");
       }
+    },
+    /**
+     * An agent's browser that shows one of `hosts` now, or did a moment ago: `sure` is false when that cannot be told (not
+     * connected yet). Asked from Chrome: the address in the session file is late when a page moves by itself.
+     */
+    async agentShowing(hosts: ReadonlySet<string>): Promise<{ id: string; sure: boolean } | null> {
+      let unsure: string | null = null;
+      for (const s of readSessions().filter((r) => r.control === "agent")) {
+        if (hosts.has(s.url.split("/")[0]!)) return { id: s.id, sure: true };
+        const shown = await (watches.get(s.id)?.link?.hosts() ?? Promise.reject(new Error("not connected"))).catch(() => null);
+        if (shown?.some((h) => hosts.has(h))) return { id: s.id, sure: true };
+        if (!shown && readSession(s.id)?.control === "agent") unsure ??= s.id;
+      }
+      return unsure ? { id: unsure, sure: false } : null;
     },
     stop: () => [...watches.keys()].forEach(stop),
   };

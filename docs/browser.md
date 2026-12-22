@@ -72,7 +72,7 @@ A browser without a window has no permission question of its own: Chrome would r
 - **Allow once**: until that page is left, reloaded or closed; never kept;
 - **Block**: remembered too; the site does not ask again.
 
-An agent's browser also goes to "Needs you" (tile, notice, Telegram, as above). Nothing is allowed by itself, and an agent can never allow anything: the route refuses it, and so are the launch flags and the debugging port that would get around it. While an agent's browser has this dashboard open, nothing can be allowed from the dashboard at all, because that agent could press the button; take that browser over or close it first. **Site permissions** (in the big view's toolbar and in the session menu of the Workspace's Browser tab) lists what is remembered for the profile, to change or forget.
+An agent's browser also goes to "Needs you" (tile, notice, Telegram, as above). Nothing is allowed by itself, and agents cannot answer: the route refuses them, and so are the launch flags and commands that would get around it (what is left: the debugging port and the file itself, see Safety rules). While an agent's browser shows this dashboard, or did in the last 10 seconds, nothing can be allowed from the dashboard at all, because that agent could press the button; take that browser over or close it first. **Site permissions** (in the big view's toolbar and in the session menu of the Workspace's Browser tab) lists what is remembered for the profile, to change or forget.
 
 **Whose camera?** The browser runs on the computer claude-manager runs on, so a site gets that computer's camera, microphone and location, not those of the phone or laptop you are looking from. The question names the computer.
 
@@ -135,6 +135,7 @@ The dashboard reads them through owner-only routes (agents are refused, the dash
 - Every action writes one audit line (verb, session, profile, page host and path). Typed text is never logged.
 - Only the dashboard talks to the live-view port, and only while someone is watching. Input from the page is accepted only while you hold control, and not from a paired device unless `terminalInput` allows it.
 - Chrome's debugging port: each browser also listens on a random port on 127.0.0.1 that gives full control of it without a password, to any program on this machine, under any user account. agent-browser offers no other way to talk to Chrome yet. Programs under your own account can already read the profile folders, so on a machine only you use this adds nothing. Agents are refused the commands that hand out or use that port (`get cdp-url`, `connect`, `--cdp`, `inspect`, and agent-browser's own `dashboard`). If other people log in to this machine with their own accounts, do not use the browser there.
+- Site permissions are a file too: `browser/permissions.json` is not one of the files protection guards, with protection on or off. An agent that writes "allow" into it gives a site the camera or microphone the next time a browser of that profile opens, without asking you. The dashboard, the commands and the browser's own flags refuse agents; a plain file write does not. **Site permissions** in the big view shows what is in the file.
 
 ## Limits
 

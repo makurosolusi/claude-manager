@@ -1,4 +1,4 @@
-import { ASK_MESSAGE_MAX } from "../browser/browser.ask.script.ts";
+import { ASK_MESSAGE_MAX, RELEASE_RE } from "../browser/browser.ask.script.ts";
 import type { PermissionName } from "../browser/browser.permissions.text.ts";
 import { CDP_CALL_TIMEOUT_MS, CDP_MAX_ATTACHED, CDP_MAX_MESSAGE_BYTES, isLocalCdpUrl } from "./browser.cdp.ts";
 
@@ -10,8 +10,8 @@ import { CDP_CALL_TIMEOUT_MS, CDP_MAX_ATTACHED, CDP_MAX_MESSAGE_BYTES, isLocalCd
 export type ChromeSetting = "granted" | "denied" | "prompt";
 
 export interface PermissionEvents {
-  /** The page script of `page` (a CDP target id) sent this text; `url` is what Chrome says the tab shows. */
-  message(page: string, url: string, text: string): void;
+  /** The page script of `page` (a CDP target id) sent this text; `url` is what Chrome says the tab shows. `release` lets a request it holds go on. */
+  message(page: string, url: string, text: string, release: (go: string, key: string) => void): void;
   /** The tab went to another document, or closed. */
   left(page: string): void;
   error(e: Error): void;
@@ -21,8 +21,23 @@ export interface PermissionLink {
   set(origin: string, name: PermissionName, setting: ChromeSetting): Promise<void>;
   /** Starts to listen in every tab; permissions set before this are in place before any page can ask. */
   listen(): void;
+  /** The hosts (with port) of every tab and embedded page right now, asked from Chrome, and of those left in the last RECENT_MS. */
+  hosts(): Promise<string[]>;
   close(): void;
 }
+
+/** A page that acts and leaves at once still counts as shown for this long. */
+export const RECENT_MS = 10_000;
+/** The host of an address, "" when it has none. */
+const hostIn = (url: unknown): string => {
+  try {
+    return new URL(String(url)).host;
+  } catch {
+    return ""; // about:blank, an empty address
+  }
+};
+type FrameTree = { frame?: { url?: string }; childFrames?: FrameTree[] };
+const treeHosts = (t: FrameTree | undefined): string[] => (t ? [hostIn(t.frame?.url), ...(t.childFrames ?? []).flatMap(treeHosts)] : []);
 
 type Msg = { id?: number; method?: string; params?: Record<string, any>; result?: Record<string, any>; error?: { message?: string }; sessionId?: string };
 /** Tabs that never hold a site (Chrome's own pages). */
@@ -39,6 +54,16 @@ export function linkPermissions(id: string, wsUrl: string, binding: string, on: 
   const pages = new Map<string, string>();
   /** The CDP sessions of the tabs themselves, not of what they embed. */
   const tops = new Set<string>();
+  /** What each tab or frame shows, and when each host was last left. */
+  const showing = new Map<string, string>();
+  const leftAt = new Map<string, number>();
+  const shows = (key: string, url: unknown) => {
+    const before = showing.get(key);
+    const host = hostIn(url);
+    if (before && before !== host) leftAt.set(before, Date.now());
+    if (host) showing.set(key, host);
+    else showing.delete(key);
+  };
   const attached = new Set<string>();
 
   const end = (why: string) => {
@@ -87,26 +112,45 @@ export function linkPermissions(id: string, wsUrl: string, binding: string, on: 
     await arm(String(sessionId), page, true);
   }
 
-  async function heard(page: string, text: string) {
+  async function heard(page: string, text: string, sid: string, contextId: unknown) {
     const { targetInfo } = await call("Target.getTargetInfo", { targetId: page });
-    if (!closed) on.message(page, String(targetInfo?.url ?? ""), text);
+    const release = (go: string, key: string) => {
+      if (RELEASE_RE.test(go) && RELEASE_RE.test(key)) quietly(call("Runtime.evaluate", { expression: `window.${go}?.("${key}")`, contextId }, sid));
+    };
+    if (!closed) on.message(page, String(targetInfo?.url ?? ""), text, release);
+  }
+
+  async function hosts(): Promise<string[]> {
+    const [{ targetInfos = [] }, ...trees] = await Promise.all([
+      call("Target.getTargets"),
+      // A frame that closes meanwhile has no tree; its tab is still in the list of targets.
+      ...[...pages.keys()].map((sid) => call("Page.getFrameTree", {}, sid).catch((): Record<string, any> => ({}))),
+    ]);
+    const recent = [...leftAt].filter(([, at]) => Date.now() - at < RECENT_MS).map(([host]) => host);
+    return [...targetInfos.map((t: { url?: string }) => hostIn(t.url)), ...trees.flatMap((t) => treeHosts(t.frameTree)), ...recent].filter(Boolean);
   }
 
   function handle(m: Msg) {
     if (m.id !== undefined) return calls.get(m.id)?.done(m);
     const p = m.params ?? {};
-    if (m.method === "Target.targetCreated" || m.method === "Target.targetInfoChanged") return quietly(attach(p.targetInfo ?? {}));
+    if (m.method === "Target.targetCreated" || m.method === "Target.targetInfoChanged") {
+      shows(`tab ${p.targetInfo?.targetId}`, p.targetInfo?.url);
+      return quietly(attach(p.targetInfo ?? {}));
+    }
+    if (m.method === "Target.targetDestroyed") shows(`tab ${p.targetId}`, "");
     if (m.method === "Target.targetDestroyed") return void (attached.delete(String(p.targetId)) && on.left(String(p.targetId)));
     const page = m.sessionId === undefined ? undefined : pages.get(m.sessionId);
     if (page === undefined) return;
     if (m.method === "Target.attachedToTarget" && p.targetInfo?.type === "iframe") return quietly(arm(String(p.sessionId), page, false));
     if (m.method === "Target.detachedFromTarget") return void pages.delete(String(p.sessionId));
+    if (m.method === "Page.frameDetached") return shows(`frame ${p.frameId}`, "");
     if (m.method === "Page.frameNavigated") {
+      shows(`frame ${p.frame?.id}`, p.frame?.url);
       // Without Runtime.enable (its console traffic is not ours to read) a new document does not get the binding by itself.
       quietly(call("Runtime.addBinding", { name: binding }, m.sessionId));
       return tops.has(m.sessionId!) && !p.frame?.parentId ? on.left(page) : undefined;
     }
-    if (m.method === "Runtime.bindingCalled" && p.name === binding && typeof p.payload === "string" && p.payload.length <= ASK_MESSAGE_MAX) quietly(heard(page, p.payload));
+    if (m.method === "Runtime.bindingCalled" && p.name === binding && typeof p.payload === "string" && p.payload.length <= ASK_MESSAGE_MAX) quietly(heard(page, p.payload, m.sessionId!, p.executionContextId));
   }
 
   ws.onmessage = (ev) => {
@@ -130,6 +174,7 @@ export function linkPermissions(id: string, wsUrl: string, binding: string, on: 
       resolve({
         set: async (origin, name, setting) => void (await call("Browser.setPermission", { origin, permission: { name }, setting })),
         listen: () => quietly(call("Target.setDiscoverTargets", { discover: true })),
+        hosts,
         close: () => end("closed"),
       });
   });

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { askBinding, askScriptArgs } from "../src/browser/browser.ask.script.ts";
 import { forgetProfilePermissions, rememberPermission, sitePermissions } from "../src/browser/browser.permissions.ts";
 import { askText, deviceProblem, originOf, whoseText } from "../src/browser/browser.permissions.text.ts";
@@ -30,16 +32,26 @@ let on: PermissionEvents;
 let chrome: string[];
 let told: string[];
 let failLink = false;
+let failSet: (name: string, setting: string) => boolean;
+/** The hosts Chrome says the browsers show. */
+let shown: string[];
+/** Held calls the page was told to go on with. */
+let released: string[];
 
 beforeEach(() => {
   rig = makeRig();
-  [chrome, told, failLink] = [[], [], false];
+  [chrome, told, shown, released, failLink] = [[], [], ["meet.example.com"], [], false];
+  failSet = () => false;
   watch = createPermissionWatch({
     run: () => rig.deps.run, cdpUrlOf: async () => "ws://127.0.0.1:1/x", computer: "studio", platform: "darwin",
     link: async (_id, _url, _binding, events) => {
       if (failLink) throw new Error("no connection");
       on = events;
-      return { set: async (o, n, s) => void chrome.push(`${n}=${s} ${o}`), listen: () => void chrome.push("listen"), close: () => void chrome.push("close") };
+      const set = async (o: string, n: string, s: string) => {
+        if (failSet(n, s)) throw new Error(`no answer for ${n}`);
+        chrome.push(`${n}=${s} ${o}`);
+      };
+      return { set, hosts: async () => shown, listen: () => void chrome.push("listen"), close: () => void chrome.push("close") };
     },
     notify: async (id) => told.push(id), changed: () => {},
   });
@@ -65,7 +77,7 @@ async function live(over: Partial<StoredSession> = {}): Promise<string> {
   await until(() => chrome.includes("listen"));
   return id;
 }
-const says = (page: string, m: object, url = `${SITE}/room?x=1`) => on.message(page, url, JSON.stringify(m));
+const says = (page: string, m: object, url = `${SITE}/room?x=1`) => on.message(page, url, JSON.stringify({ go: page, key: "k", ...m }), (go) => released.push(go));
 const askOf = (id: string) => readSession(id)?.ask ?? null;
 
 const write = async (path: string, body: unknown, agent = false) => {
@@ -112,8 +124,8 @@ test("Block is set, remembered, and a new session has both answers before any pa
   says("T1", { ask: ["geolocation"] });
   expect((await answer(id, "block")).status).toBe(200);
   expect(chrome.at(-1)).toBe(`geolocation=denied ${SITE}`);
-  rememberPermission("work", "https://a.example", "camera", "allow");
-  rememberPermission("other", "https://b.example", "camera", "allow");
+  rememberPermission("work", "https://a.example", ["camera"], "allow");
+  rememberPermission("other", "https://b.example", ["camera"], "allow");
   removeSession(id);
   await live();
   expect(chrome).toEqual(["close", "camera=granted https://a.example", `geolocation=denied ${SITE}`, "listen"]);
@@ -148,6 +160,74 @@ test("while an agent's browser shows this dashboard nothing can be allowed from 
   expect((await answer(id, "allow")).status).toBe(200);
 });
 
+test("an agent's browser that moved to this dashboard by itself counts, though its session still names the old page", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera"] });
+  shown = ["meet.example.com", `127.0.0.1:${PORT}`];
+  expect((await answer(id, "allow")).status).toBe(409);
+  expect((await write("/api/browser/profiles/work/permissions", { origin: SITE, name: "camera", setting: "allow" })).status).toBe(409);
+  expect(chrome).toEqual(["listen"]);
+  // An agent's browser we cannot look into is not taken for harmless.
+  shown = [];
+  const dark = session({ lastAction: "open", acting: Date.now() });
+  const r = await answer(id, "allow");
+  expect(r.status).toBe(409);
+  expect(r.body.error).toContain(dark);
+  removeSession(dark);
+  expect((await answer(id, "allow")).status).toBe(200);
+});
+
+test("camera and microphone are given together or not at all", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera", "microphone"] });
+  failSet = (n, s) => n === "microphone" && s === "granted";
+  for (const a of ["once", "allow"]) {
+    chrome = [];
+    const r = await answer(id, a);
+    expect(r.status).toBe(502);
+    expect(r.body.error).toContain("nothing was changed");
+    expect(chrome).toEqual([`camera=granted ${SITE}`, `camera=prompt ${SITE}`, `microphone=prompt ${SITE}`]);
+  }
+  expect(sitePermissions("work")).toEqual([]);
+  expect(released).toEqual([]);
+  expect(askOf(id)).not.toBeNull(); // the question stays, to try again
+  // Not even taking it back works: the connection ends, and Chrome drops what it was given.
+  failSet = (n, s) => n === "microphone" || s === "prompt";
+  chrome = [];
+  expect((await answer(id, "allow")).status).toBe(502);
+  expect(chrome).toEqual([`camera=granted ${SITE}`, "close"]);
+});
+
+test("a page that moves on while the owner's answer is being set keeps nothing", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera"] });
+  failSet = () => (failSet = () => false, on.left("T1"), false);
+  expect((await answer(id, "once")).status).toBe(409);
+  expect(chrome).toEqual(["listen", `camera=granted ${SITE}`, `camera=prompt ${SITE}`]);
+});
+
+test("a held call goes on once its own document is answered: once is one tab's, allow is every tab's", async () => {
+  const id = await live();
+  says("T1", { ask: ["camera"] });
+  says("T2", { ask: ["camera"] });
+  await answer(id, "once");
+  expect(released).toEqual(["T1"]);
+  says("T1", { ask: ["camera"] }); // the same document may use it again
+  expect(released).toEqual(["T1", "T1"]);
+  on.left("T1");
+  says("T1", { ask: ["camera"] }); // the next one may not
+  expect(released).toEqual(["T1", "T1"]);
+  await answer(id, "allow");
+  expect(released).toEqual(["T1", "T1", "T2", "T1"]);
+});
+
+test("the audit says what the owner did: forgetting is neither allow nor deny", async () => {
+  await live();
+  for (const setting of ["allow", "block", null]) await write("/api/browser/profiles/work/permissions", { origin: SITE, name: "camera", setting });
+  const rows = readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { rule: string; decision: string });
+  expect(rows.filter((r) => r.rule === "browser:permission").map((r) => r.decision)).toEqual(["allow", "deny", "ask"]);
+});
+
 test("bad and late answers are refused", async () => {
   const id = await live();
   says("T1", { ask: ["camera"] });
@@ -165,14 +245,14 @@ test("the page's word is not trusted: the site comes from Chrome, unknown names 
   const id = await live();
   says("T1", { ask: ["camera"], origin: "https://bank.example" }, "chrome://settings");
   says("T1", { ask: ["midi", "usb"] });
-  on.message("T1", SITE, "not json");
+  on.message("T1", SITE, "not json", () => {});
   says("T1", { device: ["camera"], outcome: "NotAllowedError" }); // the site was never allowed
   expect(readSession(id)?.ask ?? null).toBeNull();
   expect(readSession(id)?.deviceNote ?? null).toBeNull();
 });
 
 test("an allowed site the computer refuses says so by name; the note goes when the device answers", async () => {
-  rememberPermission("work", SITE, "microphone", "allow");
+  rememberPermission("work", SITE, ["microphone"], "allow");
   const id = await live();
   says("T1", { device: ["microphone"], outcome: "waiting" });
   expect(readSession(id)?.deviceNote).toStartWith("macOS has not allowed Chrome to use the microphone on studio: System Settings › Privacy & Security › Microphone.");
@@ -187,7 +267,7 @@ test("the owner's list: change and forget reach the open browser; a deleted prof
   expect((await write(path, { origin: SITE, name: "camera", setting: null })).body.permissions).toEqual([]);
   expect(chrome).toEqual(["listen", `camera=denied ${SITE}`, `camera=prompt ${SITE}`]);
   for (const bad of [{ origin: "meet.example.com", name: "camera", setting: "allow" }, { origin: SITE, name: "midi", setting: "allow" }, { origin: SITE, name: "camera", setting: "yes" }]) expect((await write(path, bad)).status).toBe(400);
-  rememberPermission("work", SITE, "camera", "allow");
+  rememberPermission("work", SITE, ["camera"], "allow");
   const listed = await browserModule.read(undefined as never, new URL(`${BASE}${path}`));
   expect(await listed!.json()).toEqual({ permissions: [{ origin: SITE, name: "camera", setting: "allow" }] });
   forgetProfilePermissions("work");

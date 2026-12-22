@@ -15,8 +15,8 @@ const TOOL = "claude-manager";
 export interface BrowserAudit {
   /** The CLI verb only (open, click, close ...); typed text and arguments are never recorded. */
   verb: string;
-  /** allow: ran. deny: refused or paused. */
-  decision: "allow" | "deny";
+  /** allow: ran. deny: refused or paused. ask: the owner forgot a site permission, so the site asks again. */
+  decision: "allow" | "ask" | "deny";
   session: string;
   profile: string;
   agent: string;

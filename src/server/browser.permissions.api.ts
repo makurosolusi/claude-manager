@@ -2,7 +2,7 @@ import { auditBrowser, hostPath } from "../browser/browser.audit.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { sitePermissions } from "../browser/browser.permissions.ts";
 import { isPermissionName, originOf, PERMISSION_ANSWERS, type PermissionAnswer } from "../browser/browser.permissions.text.ts";
-import { isSessionId, readSession, readSessions } from "../browser/browser.registry.ts";
+import { isSessionId, readSession } from "../browser/browser.registry.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { PermissionError, type PermissionWatch } from "./browser.permissions.ts";
 import { fail, STATUS } from "./policy.api.ts";
@@ -22,16 +22,17 @@ export const permissionTarget: { watch: PermissionWatch | null } = { watch: null
 
 /**
  * An agent's browser that shows this dashboard could press Allow like the owner does, and the request would look the
- * same. While one does, nothing is allowed here. Returns that session's id, or null.
+ * same. While one does, or when that cannot be checked, nothing is allowed here: the refusal, else null.
  */
-function agentOnDashboard(host: string): string | null {
+async function sharedWithAgent(watch: PermissionWatch, host: string): Promise<Response | null> {
   const port = /:(\d+)$/.exec(host)?.[1];
-  const here = new Set([host, ...(port ? LOCAL_HOSTS.map((h) => `${h}:${port}`) : [])]);
-  return readSessions().find((s) => s.control === "agent" && here.has(s.url.split("/")[0]!))?.id ?? null;
+  const found = await watch.agentShowing(new Set([host, ...(port ? LOCAL_HOSTS.map((h) => `${h}:${port}`) : [])]));
+  if (!found) return null;
+  const why = found.sure
+    ? `The agent's browser ${found.id} has this dashboard open, so this click cannot be told from the agent's. Take that browser over or close it, then allow again.`
+    : `Cannot see right now what the agent's browser ${found.id} shows, so this click cannot be told from the agent's. Try again in a moment, or take that browser over or close it.`;
+  return fail(STATUS.conflict, why);
 }
-
-const refuseShared = (id: string) =>
-  fail(STATUS.conflict, `The agent's browser ${id} has this dashboard open, so this click cannot be told from the agent's. Take that browser over or close it, then allow again.`);
 
 function asResponse(e: unknown): Response {
   if (e instanceof PermissionError) return fail(e.status, e.message);
@@ -47,11 +48,12 @@ export async function permissionRoute(id: string, body: unknown, host: string, c
   const answer = b.answer as PermissionAnswer;
   const rec = readSession(id);
   if (!rec) return fail(STATUS.notFound, `no browser session ${id}`);
-  const agent = answer === "block" ? null : agentOnDashboard(host);
-  if (agent) return refuseShared(agent);
-  if (!permissionTarget.watch) return fail(STATUS.conflict, NO_DASHBOARD);
+  const { watch } = permissionTarget;
+  if (!watch) return fail(STATUS.conflict, NO_DASHBOARD);
+  const shared = answer === "block" ? null : await sharedWithAgent(watch, host);
+  if (shared) return shared;
   try {
-    const done = await permissionTarget.watch.answer(id, b.ask, answer);
+    const done = await watch.answer(id, b.ask, answer);
     auditBrowser({ verb: "permission", decision: answer === "block" ? "deny" : "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: hostPath(done.origin), callerId: caller.id, by: caller.id, note: `${answer}: ${done.wants.join(", ")}` });
     return Response.json(done);
   } catch (e) {
@@ -72,10 +74,13 @@ export async function sitePermissionsRoute(profile: string, body: unknown, host:
   if (typeof b.origin !== "string" || originOf(b.origin) !== b.origin) return fail(STATUS.badRequest, "origin: expected a site such as https://example.com");
   if (!isPermissionName(b.name)) return fail(STATUS.badRequest, "name: not a permission");
   if (b.setting !== "allow" && b.setting !== "block" && b.setting !== null) return fail(STATUS.badRequest, 'setting: "allow", "block" or null');
-  const agent = b.setting === "allow" ? agentOnDashboard(host) : null;
-  if (agent) return refuseShared(agent);
-  if (!permissionTarget.watch) return fail(STATUS.conflict, NO_DASHBOARD);
-  await permissionTarget.watch.change(profile, b.origin, b.name, b.setting);
-  auditBrowser({ verb: "permission", decision: b.setting === "block" ? "deny" : "allow", session: "", profile, agent: "owner", target: hostPath(b.origin), callerId: caller.id, by: caller.id, note: `${b.setting ?? "forget"}: ${b.name}` });
+  const { watch } = permissionTarget;
+  if (!watch) return fail(STATUS.conflict, NO_DASHBOARD);
+  const shared = b.setting === "allow" ? await sharedWithAgent(watch, host) : null;
+  if (shared) return shared;
+  await watch.change(profile, b.origin, b.name, b.setting);
+  // Forgetting gives and refuses nothing: the site asks again.
+  const decision = b.setting === null ? "ask" : b.setting === "block" ? "deny" : "allow";
+  auditBrowser({ verb: "permission", decision, session: "", profile, agent: "owner", target: hostPath(b.origin), callerId: caller.id, by: caller.id, note: `${b.setting ?? "forget"}: ${b.name}` });
   return Response.json({ permissions: sitePermissions(profile) });
 }

@@ -3,10 +3,10 @@ import { dirname, join } from "node:path";
 import { browserDir } from "./browser.paths.ts";
 
 // Headless Chrome has no permission prompt: it refuses the page at once and tells nobody. This page script, loaded into
-// every page of a headless session at launch, holds a request whose permission is still undecided, reports it through a
-// CDP binding (Runtime.addBinding, src/server/browser.permissions.ts), and lets the real call go once the permission was
-// decided. It decides nothing: the page only sees the permission change that Chrome itself reports. A page that calls the
-// binding by itself can do no more than make the question show.
+// every page of a headless session at launch, holds each request, reports it through a CDP binding (Runtime.addBinding,
+// src/server/browser.permissions.ts), and lets the real call go once the dashboard says this document's answer is set in
+// Chrome. It decides nothing: Chrome still refuses what was not allowed. A page that calls the binding by itself can do no
+// more than make the question show.
 
 /** With no dashboard there to ask, the call goes on after this and Chrome refuses it as before. */
 export const ASK_GIVE_UP_MS = 10_000;
@@ -20,8 +20,10 @@ export const ASK_MESSAGE_MAX = 500;
 const INIT_SCRIPT_FLAG = "--init-script";
 const BINDING_RE = /^_[a-z0-9]{12,}$/;
 
-/** What the script sends: a request that waits, or how a device request ended after it was allowed. */
-export type PageMessage = { ask: string[] } | { device: string[]; outcome: string };
+/** What the script sends: a request that waits (it goes on when `window[go](key)` is called), or how a device request ended after it was allowed. */
+export type PageMessage = { ask: string[]; go: string; key: string } | { device: string[]; outcome: string };
+/** The form of `go` and `key`; anything else from a page is never put into an expression. */
+export const RELEASE_RE = /^_[0-9a-f]{24}$/;
 
 /** The script's source. `binding` is a random name per install, removed from the page as soon as the script holds it. */
 export const askScript = (binding: string): string => `(() => {
@@ -35,37 +37,30 @@ export const askScript = (binding: string): string => `(() => {
     if (typeof f !== "function") return;
     delete window[B];
     send = f;
-    for (const wants of held) send(json({ ask: wants }));
+    for (const h of held) send(json(h));
   };
   take();
   const state = (name) => query({ name }).catch(() => null);
+  const random = () => "_" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  // Held even when Chrome says "granted": that may be an "Allow once" of the document before this one, still being taken back.
   const decided = async (names) => {
-    const all = (await Promise.all(names.map(state))).filter(Boolean);
-    const open = all.filter((s) => s.state === "prompt");
-    if (all.some((s) => s.state === "denied") || !open.length) return;
-    const wants = names.filter((n, i) => open.some((s) => s === all[i]));
+    if ((await Promise.all(names.map(state))).some((s) => s && s.state === "denied")) return;
     take();
-    held.add(wants);
-    if (send) send(json({ ask: wants }));
     await new Promise((done) => {
+      const h = { ask: names, go: random(), key: random() }, start = Date.now();
       let ended = false;
-      const start = Date.now();
-      const check = () => {
-        if (ended || (open.some((s) => s.state === "prompt") && !open.some((s) => s.state === "denied"))) return;
-        ended = true;
-        done();
-      };
+      const end = () => { if (ended) return; ended = true; delete window[h.go]; held.delete(h); done(); };
+      Object.defineProperty(window, h.go, { configurable: true, value: (key) => { if (key === h.key) end(); } });
+      held.add(h);
+      if (send) send(json(h));
       const tick = () => {
         if (ended) return;
         take();
-        if (!send && Date.now() - start > ${ASK_GIVE_UP_MS}) { ended = true; return done(); }
+        if (!send && Date.now() - start > ${ASK_GIVE_UP_MS}) return end();
         later(tick, ${RETAKE_MS});
       };
-      for (const s of open) s.addEventListener("change", check);
-      check();
       tick();
     });
-    held.delete(wants);
   };
   const watch = (names) => {
     let told = false, ended = false;

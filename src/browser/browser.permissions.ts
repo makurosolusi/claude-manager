@@ -52,13 +52,15 @@ function change(fn: (s: Store) => void): void {
   });
 }
 
-/** Remembers an answer for a profile and site, or forgets it (null: the site asks again). */
-export function rememberPermission(profile: string, origin: string, name: PermissionName, setting: PermissionSetting | null): void {
+/** Remembers one answer for a profile and site in one write, or forgets it (null: the site asks again). */
+export function rememberPermission(profile: string, origin: string, names: readonly PermissionName[], setting: PermissionSetting | null): void {
   change((store) => {
     const sites = (store[profile] ??= {});
     const site = (sites[origin] ??= {});
-    if (setting) site[name] = setting;
-    else delete site[name];
+    for (const name of names) {
+      if (setting) site[name] = setting;
+      else delete site[name];
+    }
     if (!Object.keys(site).length) delete sites[origin];
     if (!Object.keys(sites).length) delete store[profile];
   });
