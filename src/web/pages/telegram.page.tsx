@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Search, Send, Settings, X } from "lucide-react";
+import { ArrowLeft, Search, Send, Settings, X } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { TelegramChat, TgSearchBar } from "@/components/telegram.chat.tsx";
@@ -30,12 +30,13 @@ export const composerOff = (page: HistoryState["page"]): string | null =>
   !page ? "Loading…" : page.hostDown ? "The background service is off. Start it to send notes." : !page.linked ? "Link Telegram in Settings to send notes." : null;
 
 /** The bar on top: the bot's initial in an accent circle, its name and @username, the status, Search and Settings. */
-function TgHeader({ page, searching, onSearch }: { page: HistoryState["page"]; searching: boolean; onSearch: () => void }) {
+function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["page"]; searching: boolean; onSearch: () => void; onBack?: () => void }) {
   const bot = page?.bot;
   const status = tgStatus(page);
   return (
     <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
       <div className={cn(CHAT_COLUMN, "flex min-w-0 items-center gap-2.5 py-1.5 max-sm:px-2")}>
+        {onBack && <Button type="button" variant="ghost" size="icon" className={cn(ICON_BTN, "md:hidden")} aria-label="Back" onClick={onBack}><ArrowLeft aria-hidden /></Button>}
         <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground">
           {bot?.name ? bot.name.charAt(0).toUpperCase() : <Send className="size-4" />}
         </span>
@@ -77,8 +78,8 @@ export function TgEmpty({ page, rows, q, error, onRetry, onClear }: EmptyProps) 
   return <EmptyState title="No messages yet" icon={Send} line="Send /status to your bot." />;
 }
 
-/** The whole conversation (the page and the expanded widget): header, search, list or its state, and the composer pinned below. */
-export function TelegramView() {
+/** The whole conversation (the page, the expanded widget and the Inbox pane): header, search, list or its state, and the composer pinned below. */
+export function TelegramView({ onBack }: { onBack?: () => void }) {
   const now = useNow();
   const [searching, setSearching] = useState(false);
   const [draft, setDraft] = useState("");
@@ -90,12 +91,12 @@ export function TelegramView() {
   const clear = () => { setDraft(""); setQ(""); };
   const toggleSearch = () => { if (searching) clear(); setSearching(!searching); };
   const empty = <TgEmpty page={page} rows={rows.length} q={q} error={h.error} onRetry={() => void h.reload()} onClear={clear} />;
-  const body = page && rows.length ? <TelegramChat rows={rows} now={now} q={q} more={page.more} older={h.older} full={atCap(h.messages)} onOlder={() => void h.loadOlder()} />
+  const body = page && rows.length ? <TelegramChat rows={rows} now={now} q={q} more={page.more} older={h.older} full={atCap(h.messages)} onOlder={() => void h.loadOlder()} botName={page.bot?.name} />
     : !page && !h.error ? <TgLoading />
     : <div className="flex flex-1 items-center justify-center overflow-y-auto p-3">{empty}</div>;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <TgHeader page={page} searching={searching} onSearch={toggleSearch} />
+      <TgHeader page={page} searching={searching} onSearch={toggleSearch} onBack={onBack} />
       {searching && <TgSearchBar value={draft} onChange={(v) => { setDraft(v); if (!v) setQ(""); }} count={q && page ? h.messages.length : null} />}
       {page && h.error && <p role="alert" className="border-b bg-tone-danger-bg px-3 py-1.5 text-center text-xs text-tone-danger-fg">{couldnt("refresh the conversation", h.error)}</p>}
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>

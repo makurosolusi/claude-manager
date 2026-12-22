@@ -54,23 +54,26 @@ describe("buildConversations", () => {
 
 describe("InboxList", () => {
   const html = renderToStaticMarkup(createElement(InboxList, {
-    current: "t:T1",
+    current: "t:T1", show: "all",
     items: buildConversations({ threads: [thread("T1", { unread: 2, mutedUntil: NOW + 1 }), thread("T2", { paused: true })], waiting: [waiting("T1", NOW)], telegram: null }),
   }));
 
-  test("rows link to ?c=, mark the open one, and carry unread, review, muted and paused marks", () => {
-    expect(html).toContain(`href="${conversationHref("t:T1")}" aria-current="true"`);
+  test("rows link to ?c=, mark the open one, and carry unread, waiting, muted and paused marks under Needs you", () => {
+    expect(html).toContain(`href="${conversationHref("t:T1")}" data-inbox-row="true" aria-current="true"`);
     expect(html).toContain(`href="${conversationHref("t:T2")}"`);
     expect(html).toContain('aria-label="2 unread"');
-    expect(html).toContain("Waits for review");
-    expect(html).toContain("Muted");
+    expect(html).toContain("Needs your yes");
+    expect(html).toContain('aria-label="Muted"');
     expect(html).toContain("Paused");
     expect(html).toContain("font-semibold");
+    expect(html).toContain("Needs you</h2>");
   });
 
-  test("44 px rows, a visible focus ring, and never any message text", () => {
+  test("44 px rows, a visible focus ring, never a member count and never a waiting message's body", () => {
     expect(html).toContain("min-h-11");
     expect(html).toContain("focus-ring");
+    expect(html).not.toContain("members");
+    expect(html).toContain("No messages yet");
     expect(html).not.toContain("SECRET BODY");
   });
 });

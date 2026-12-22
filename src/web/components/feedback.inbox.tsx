@@ -190,8 +190,8 @@ export function InboxList({ items, busyId, onAct, onAsked }: { items: FeedbackRo
   );
 }
 
-/** The inbox with a status filter. Without a reader token it only says how to get one: nothing is asked or blocked. */
-export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
+/** The reports of one status, re-read while the tab is visible, with the take, release and resolve actions. */
+export function useReports(readerSet: boolean) {
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
   const [items, setItems] = useState<FeedbackRow[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -223,23 +223,40 @@ export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
       refresh();
     }
   }, [refresh]);
-  if (!readerSet) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No reader token is saved, so there is no inbox to show. <a href={FEEDBACK_SETTINGS_HREF} className="underline">Add one in Settings › Feedback (Advanced)</a>. You don't need one to send reports.
-      </p>
-    );
-  }
+  return { status, setStatus, items, error, busyId, note, setNote, act, refresh };
+}
+
+/** The status buttons, Refresh and the report count. */
+export function StatusFilter({ status, setStatus, refresh, items }: Pick<ReturnType<typeof useReports>, "status" | "setStatus" | "refresh" | "items">) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+      {STATUS_FILTERS.map((f) => (
+        <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
+      ))}
+      <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
+      {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}
+    </div>
+  );
+}
+
+/** Shown without a reader token: it only says how to get one, nothing is asked or blocked. */
+export function NoReader() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      No reader token is saved, so there is no inbox to show. <a href={FEEDBACK_SETTINGS_HREF} className="underline">Add one in Settings › Feedback (Advanced)</a>. You don't need one to send reports.
+    </p>
+  );
+}
+
+/** The inbox with a status filter. */
+export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
+  const reports = useReports(readerSet);
+  const { items, error, busyId, note, setNote, act, refresh } = reports;
+  if (!readerSet) return <NoReader />;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-        {STATUS_FILTERS.map((f) => (
-          <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
-        ))}
-        <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
-        {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}
-      </div>
-      {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
+      <StatusFilter {...reports} />
+      {note &&<NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
       {error && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load the inbox. {error}</p>}
       {!items && !error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {items && <InboxList items={items} busyId={busyId} onAct={act} onAsked={refresh} />}
