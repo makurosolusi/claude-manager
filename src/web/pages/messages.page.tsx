@@ -3,18 +3,19 @@ import { MessagesSearch } from "@/components/messages.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { MessageSwitches } from "@/components/messages.switches.tsx";
+import { AuditTab, SettingsBar } from "@/components/settings.messages.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { actOn, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, loadReview, managerChoices, saveSettings, senderLabel, type MessageSettings, type ReviewAction, type ReviewRow, type SettingsPatch } from "@/lib/messages.client.ts";
+import { actOn, loadReview,managerChoices, saveSettings, senderLabel, type MessageSettings, type ReviewAction, type ReviewRow, type SettingsPatch } from "@/lib/messages.client.ts";
 import { muteTarget, PHONE_MANAGE_HINT, type MuteFor } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
-import { AuditTab } from "./messages.audit.tsx";
 import { ReviewList } from "./messages.review.tsx";
+
+export { SettingsBar };
 
 /** The queue is read again this often while the tab is visible (friends' messages arrive without a click). */
 export const MESSAGES_POLL_MS = 15_000;
@@ -26,35 +27,6 @@ const DONE: Record<ReviewAction, string> = { forward: "Let through", redirect: "
 
 type Tab = "review" | "audit";
 interface Data { rows: ReviewRow[]; settings: MessageSettings; managers: { handle: string; label: string }[]; devices: { deviceId: string; name: string }[] }
-
-/** Stop all and the days a message waits (the talk switches are MessageSwitches). On a phone they show but are off. */
-export function SettingsBar({ settings, manageHint, busy, onSave }: { settings: MessageSettings; manageHint?: string; busy: boolean; onSave: (p: SettingsPatch) => void }) {
-  const [days, setDays] = useState(String(settings.expiryDays));
-  useEffect(() => setDays(String(settings.expiryDays)), [settings.expiryDays]);
-  const off = busy || manageHint !== undefined;
-  const n = Number(days);
-  const valid = Number.isInteger(n) && n >= EXPIRY_DAYS_MIN && n <= EXPIRY_DAYS_MAX;
-  return (
-    <section aria-label="Message settings" className="flex flex-col gap-3 rounded-lg border p-3 text-sm" title={manageHint}>
-      {settings.stopAll && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-tone-danger-fg">
-          Manager messages are stopped.
-          <Button size="sm" variant="outline" disabled={off} onClick={() => onSave({ stopAll: false })}>Resume</Button>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2">
-          Messages wait
-          <Input type="number" min={EXPIRY_DAYS_MIN} max={EXPIRY_DAYS_MAX} value={days} disabled={off} className="w-20" aria-invalid={!valid}
-            onChange={(e) => setDays(e.target.value)} />
-          days
-        </label>
-        <Button size="sm" variant="outline" disabled={off || !valid || n === settings.expiryDays} onClick={() => onSave({ expiryDays: n })}>Save</Button>
-        {!settings.stopAll && <Button size="sm" variant="destructive" className="sm:ml-auto" disabled={off} onClick={() => onSave({ stopAll: true })}>Stop all</Button>}
-      </div>
-    </section>
-  );
-}
 
 /** `#/messages`: the review queue of friends' messages, the message settings and the audit. */
 export function MessagesPage({ dataVersion }: { dataVersion: number }) {
