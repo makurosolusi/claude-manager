@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ScreenshotEditor, START } from "../src/web/components/screenshot.editor.tsx";
 import { commit, cropOf, emptyHistory, redo, replaceAt, undo, type Shape } from "../src/web/lib/screenshot.annotate.ts";
 import { fitRatio, hitHandle, hitTest, moveShape, pixelRect, resizeRect } from "../src/web/lib/screenshot.geometry.ts";
-import { dragShapes, press, type Drag } from "../src/web/lib/screenshot.gesture.ts";
-import { paint } from "../src/web/lib/screenshot.render.ts";
+import { dragShapes, press, selectedIndex, type Drag } from "../src/web/lib/screenshot.gesture.ts";
+import { paint, type Source } from "../src/web/lib/screenshot.render.ts";
 
 const B = { w: 200, h: 100 };
 const text = () => ({ w: 40, h: 12 });
@@ -18,6 +21,22 @@ function gesture(shapes: Shape[], tool: "crop" | "select" | "blur", sel: number 
   for (const p of rest) preview = dragShapes({ ...start.drag!, id: 1, to: p, moved: true } as Drag, env);
   return { start, h: commit({ ...emptyHistory(), now: shapes }, preview) };
 }
+
+describe("opening the editor", () => {
+  test("Crop is the chosen tool, as if the owner had clicked it", () => {
+    expect(START).toEqual({ tool: "crop", sel: "crop" });
+    const html = renderToStaticMarkup(createElement(ScreenshotEditor, { source: { width: 200, height: 100 } as Source, onCancel: () => {}, onSend: () => {} }));
+    expect(html).toContain('aria-label="Crop" title="Crop" aria-pressed="true"');
+    expect(html).toContain("Drag on the picture to crop.");
+  });
+  test("nothing is picked until the first drag, which draws a crop that stays picked", () => {
+    // Nothing picked: one Escape closes the editor, and Send exports the whole picture.
+    expect(selectedIndex([], START.sel)).toBeNull();
+    const { h } = gesture([], START.tool, START.sel, [10, 10], [60, 50]);
+    expect(h.now).toEqual([crop(10, 10, 50, 40)]);
+    expect(selectedIndex(h.now, START.sel)).toBe(0);
+  });
+});
 
 describe("move", () => {
   test("a crop moves and stays inside the image", () => {
