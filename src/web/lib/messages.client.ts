@@ -5,10 +5,17 @@ import { apiJson } from "./workspace.files.ts";
 // The Messages page's calls: the review queue of friends' messages (server: peers.api.review.ts). Everything here except the
 // contact names was written by another device: render it as text only, never as markdown or HTML.
 
-export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited";
+/** "direct": shown to the owner and answered by the reply desk, hidden from managers until the owner says so. */
+export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited" | "direct";
+/** How the automatic reply to a friend's message went ("running" also while it is queued). */
+export type DeskState = "running" | "replied" | "quiet" | "failed" | "off";
+/** What a message needs from the owner. `answer`: a friend answered our manager's question, and one tap (forward) hands it over. */
+export interface MessageReview { id: string; state: ReviewState; ask: string | null; expiresAt: number; answer?: true }
 export interface ReviewItem {
   id: string; fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState;
   at: number; expiresAt: number; decidedAt: number | null; decidedBy: string | null; tag: string; name: string | null;
+  /** What the friend asks for, in one line; absent or null when the reply desk did not raise it. */ ask?: string | null;
+  desk?: DeskState | null;
   /** The message's text and file as stored here (null when its body is gone). */ text?: string | null; file?: ReviewFile | null;
 }
 /** `devicesOff`: device ids whose managers may not talk with ours (the server's settingsView). */

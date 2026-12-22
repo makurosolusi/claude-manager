@@ -1,5 +1,6 @@
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { couldnt } from "./error.copy.ts";
+import type { DeskState, MessageReview } from "./messages.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
 // The Contacts page's calls. Everything a linked device wrote arrives as plain strings (the server marks it `untrusted`):
@@ -33,8 +34,17 @@ export interface PeerInvite { id: string; trust: "mine" | "contact"; expiresAt: 
 /** A node (added over ssh) whose automatic link has not worked yet: why, and when it is tried again. */
 export interface PeerLinking { node: string; at: number; reason: string | null; retryAt: number | null }
 export interface PeersOverview { me: PeerMe; contacts: PeerContact[]; invites: PeerInvite[]; linking: PeerLinking[] }
-export interface PeerThread { id: string; title: string; members: number; paused: boolean; unread: number; mutedUntil?: number | null; /** Newest message (ms); null with none. */ lastAt?: number | null }
-export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string }
+/** Someone as the owner reads it ("Peacock" on "office-nabila"); "You" is the owner on this device. Text from other devices: plain only. */
+export interface PeerPerson { name: string; animal: string | null; device: string; project: string | null }
+/** "friend": another person's device is in it; "mine": only the owner's own devices; "local": this device alone. */
+export type ThreadKind = "friend" | "mine" | "local";
+export interface PeerLast { text: string; who: PeerPerson; mine: boolean; auto: boolean }
+export interface PeerThread {
+  id: string; title: string; members: number; paused: boolean; unread: number; mutedUntil?: number | null; /** Newest message (ms); null with none. */ lastAt?: number | null;
+  kind?: ThreadKind; people?: PeerPerson[]; last?: PeerLast | null;
+  /** How many messages wait for the owner's yes or one tap. */ waiting?: number; desk?: DeskState | null;
+}
+export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string; who?: PeerPerson; auto?: boolean; review?: MessageReview | null; desk?: DeskState | null }
 export interface PeerThreadView { thread: { id: string; title: string; paused: boolean; members: { handle: string; label: string }[] }; messages: PeerMessage[] }
 
 /** The store has no etag, so If-Match is the wildcard the header check needs (as in nodes.client). */

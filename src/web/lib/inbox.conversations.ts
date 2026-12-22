@@ -1,8 +1,8 @@
 import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
 import { isUnpaired } from "./api.write.ts";
-import { fetchReview, senderLabel, type ReviewItem } from "./messages.client.ts";
+import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
-import { fetchThreads, type PeerThread } from "./peers.client.ts";
+import { fetchThreads, type PeerLast, type PeerPerson, type PeerThread, type ThreadKind } from "./peers.client.ts";
 import { isLocalOnly } from "./remote.only.ts";
 import { chatRows, fetchPage } from "./telegram.history.client.ts";
 
@@ -20,6 +20,13 @@ export interface Conversation {
   paused: boolean;
   muted: boolean;
   threadId?: string;
+  /** Which tab it belongs to: a friend, the owner's other device, managers here, or Telegram. */
+  group: ThreadKind | "telegram";
+  people: PeerPerson[];
+  last: PeerLast | null;
+  /** The newest waiting request, in one line. */
+  ask: string | null;
+  desk: DeskState | null;
 }
 
 /** `#/inbox?c=<id>`; no id is the list alone. */
@@ -34,18 +41,23 @@ export function buildConversations(i: { threads: readonly PeerThread[]; waiting:
   const known = new Set(i.threads.map((t) => t.id));
   const waitingOf = (id: string) => byThread.get(id) ?? [];
   const latest = (items: readonly ReviewItem[]) => items.reduce<number | null>((m, w) => newest(m, w.at), null);
+  const askOf = (items: readonly ReviewItem[]) => items.filter((w) => w.ask).sort((a, b) => b.at - a.at)[0]?.ask ?? null;
   const out: Conversation[] = i.threads.map((t) => ({
     id: `t:${t.id}`, kind: "thread", title: t.title, detail: members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
-    unread: t.unread, waiting: waitingOf(t.id).length, paused: t.paused, muted: t.mutedUntil != null, threadId: t.id,
+    unread: t.unread, waiting: t.waiting ?? waitingOf(t.id).length, paused: t.paused, muted: t.mutedUntil != null, threadId: t.id,
+    group: t.kind ?? "local", people: t.people ?? [], last: t.last ?? null, ask: askOf(waitingOf(t.id)), desk: t.desk ?? null,
   }));
   for (const [thread, items] of byThread) {
     if (known.has(thread)) continue;
-    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: "A friend's message", lastAt: latest(items), unread: 0, waiting: items.length, paused: false, muted: false, threadId: thread });
+    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: "A friend's message", lastAt: latest(items), unread: 0, waiting: items.length, paused: false, muted: false, threadId: thread,
+      group: "friend", people: [], last: null, ask: askOf(items), desk: null });
   }
   const tg = i.telegram;
   if (tg?.linked && !tg.hostDown) {
     const last = chatRows(tg).at(-1);
-    out.push({ id: "telegram", kind: "telegram", title: "Telegram", detail: tg.bot?.username ? `@${tg.bot.username}` : "Your bot", lastAt: last ? Date.parse(last.at) || null : null, unread: 0, waiting: 0, paused: false, muted: false });
+    const who = last && { name: last.from === "owner" ? "You" : "Bot", animal: null, device: "Telegram", project: null };
+    out.push({ id: "telegram", kind: "telegram", title: "Telegram", detail: tg.bot?.username ? `@${tg.bot.username}` : "Your bot", lastAt: last ? Date.parse(last.at) || null : null, unread: 0, waiting: 0, paused: false, muted: false,
+      group: "telegram", people: [], last: last && who ? { text: last.text, who, mine: last.from === "owner", auto: false } : null, ask: null, desk: null });
   }
   return out.sort((a, b) => (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) || a.title.localeCompare(b.title));
 }
