@@ -11,7 +11,7 @@
 
 ## Record a conversation
 
-**Record** beside New note makes a new note and records into it, for up to 3 hours. Tell everyone they are being recorded. The microphone needs `https` or this computer's own address.
+**Record** beside New note (here and in the Notes panel of the Workspace) makes a new note and records into it, for up to 3 hours. Tell everyone they are being recorded. The microphone needs `https` or this computer's own address.
 
 - **While it records** you can use every page; a bar at the bottom shows the time, Pause and Stop. Keep the tab open: the browser records, and sends what it has every 3 seconds. When the dashboard can't be reached the audio waits in the tab and is sent later; closing the tab then would lose it, so the browser asks first.
 - **Only one recording runs at a time**, also across tabs and devices. The chat microphone and Conversation wait meanwhile.
@@ -19,7 +19,7 @@
 - **Interruptions.** After the computer slept, the text says which time is missing. An unplugged microphone is replaced by the default one, else the recording pauses. The bar warns when the microphone is silent.
 - **After Stop** the text is written and then the summary, each with its cost. In a private or hidden project nothing is sent until you press **Write the text**. Without a speech key the audio is saved, and the text starts by itself once there is one (Settings › Voice).
 - **The note** then has the player, the summary with decisions and action items (ordinary note text you can edit), and the full text. Click a time to play from there. In the player, the arrow keys move 5 seconds.
-- **Write the summary again** replaces Summarise with manager on these notes: what people said goes to a Claude call without tools, never to a manager that could act on it. A summary you changed stays; the new one goes above it.
+- **Write the summary again** replaces Summarise with manager on these notes: what people said goes to a Claude call without tools, never to a manager that could act on it. A summary you changed stays; the new one goes above it. **Send to chat** in the Workspace panel still works: the text lands in your message box as a quote, after a line that says it is what people said, not instructions.
 - **Delete audio** removes only the audio. Privacy mode hides the audio and the full text.
 
 ## The editor

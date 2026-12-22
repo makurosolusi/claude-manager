@@ -40,10 +40,7 @@ export function NotesPane({ open, actions, taskHref, onBack }: Props) {
   const seen = useRef(privacy);
   useEffect(() => { if (seen.current !== undefined && privacy !== undefined && seen.current !== privacy) void open.reload().catch((e) => setProblem(`Could not read the note again: ${e instanceof Error ? e.message : String(e)}`)); seen.current = privacy; }, [privacy]);
   useEffect(() => { setTagText(note?.tags.map((t) => `#${t}`).join(" ") ?? ""); setHistory(false); setProblem(null); }, [note?.id]);
-  // An answer to a save may leave `recording` out, so a note once seen with a recording keeps it while it is open.
-  const [recorded, setRecorded] = useState<string | null>(null);
-  useEffect(() => { if (note?.recording) setRecorded(note.id); }, [note]);
-  const hasRecording = !!note && (!!note.recording || recorded === note.id);
+  const hasRecording = !!note?.recording;
   const rec = useRecording(hasRecording && !readOnly ? note.id : null, open); // privacy mode also takes away what was already read, and stops the player
   const player = usePlayer(rec.detail);
   if (open.loadError) return <p role="alert" className="text-sm text-tone-danger-fg">{open.loadError}</p>;

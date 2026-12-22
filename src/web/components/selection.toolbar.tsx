@@ -27,10 +27,10 @@ interface Props {
   root?: string;
 }
 
-/** Asks the open chat's composer to take the quote (Workspace page); true when a composer is there to take it. */
-export const toComposer =(text: string): boolean => {
+/** Asks the open chat's composer to take the quote (Workspace page), after `intro` when given; true when a composer is there to take it. */
+export const toComposer = (text: string, intro?: string): boolean => {
   const has = !!document.getElementById("workspace-composer");
-  if (has) window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: quoteInsert(text) }));
+  if (has) window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: quoteInsert(text, intro) }));
   return has;
 };
 
