@@ -23,6 +23,8 @@ export interface ListenDeps {
   key: (id: SpeechProviderId) => string | null;
   /** Spoken language code, e.g. pickLang(ownerLanguage, "") = "id". */
   lang: string;
+  /** The audio is a part of a longer recording: short answers at its edges are kept (speech.clean.ts). */
+  keepEdges?: boolean;
   health: SpeechHealth;
   /** API base per provider; absent = the address the owner saved (speech.address.ts). */
   base?: Partial<Record<SpeechProviderId, string>>;
@@ -186,7 +188,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       await record({ id, ok: true, ...(seconds !== null ? { seconds } : {}), usd, ...(id !== first ? { fallback: true } : {}), ms, model: pick.model });
       d.log?.(`speech: listen ${id} ok, ${seconds ?? "?"} s, ${ms} ms, ${a.text.length} chars`);
       const shown = notice(id);
-      const text = cleanTranscript(a.text, { speechMs: seconds === null ? null : seconds * 1000 });
+      const text = cleanTranscript(a.text, { speechMs: seconds === null ? null : seconds * 1000, keepEdges: d.keepEdges });
       if (!text) return { why: SAY.silence, notice: shown };
       return { text, via: id, seconds, ms, notice: shown };
     } catch (err) {

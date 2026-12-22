@@ -129,7 +129,7 @@ async function round(note: string, d: RecTextDeps): Promise<RecTextResult> {
     }
     const calls: UsageRow[] = [];
     const heard = await transcribe(audio, file.mime, { seconds: seg.ms / 1000 }, {
-      order: speech.order, key: (id) => speech.keys.get(id) ?? null, lang: "", base: speech.base, model: speech.model, health: d.health, fetch: d.fetch, now: d.now, log: d.log,
+      order: speech.order, key: (id) => speech.keys.get(id) ?? null, lang: "", keepEdges: true, base: speech.base, model: speech.model, health: d.health, fetch: d.fetch, now: d.now, log: d.log,
       usage: (row) => {
         calls.push(row);
         return d.usage({ ...row, try: true, rec: true });
