@@ -165,12 +165,12 @@ describe("the allowance shared with the managers", () => {
     const file = attach(a, CHUNK_BYTES * 3);
     a.chat.query("DELETE FROM sent").run();
     const start = a.now();
-    for (let i = 0; i < CHUNKS_PER_HOUR; i++) noteSent(a.chat, "chunk", start);
+    noteSent(a.chat, Array(CHUNKS_PER_HOUR).fill("chunk"), start);
     say(a, b, "text", file);
     await a.people.round();
     expect(queued(r, b)).toBe(1);
     expect(pausesOf(a.chat, { device: b.id, lastSeen: a.now() }, a.now())(file)).toEqual({ why: "hour", until: start + HOUR });
-    for (let i = 0; i < ALL_PER_HOUR - CHUNKS_PER_HOUR - 1; i++) noteSent(a.chat, "other", start);
+    noteSent(a.chat, Array(ALL_PER_HOUR - CHUNKS_PER_HOUR - 1).fill("other"), start);
     const m = say(a, b, "one too many");
     await a.people.round();
     expect(stateOf(a, b, m)).toBe("waiting");

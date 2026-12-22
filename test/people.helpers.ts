@@ -61,9 +61,10 @@ export async function hello(from: Side, to: Side, now = T, receivedAt = now): Pr
 export const msg = (text: string, over: Partial<Content> = {}): Content => ({ t: "msg", at: T, n: 1, text, ...over });
 /** What the sender loop does with one message of `a`: take keys, seal, keep the envelope. */
 export async function sealOne(msgId: string, now = T): Promise<Envelope> {
-  const env = await sealContent(a.me, b.pub, msgId, contentToSeal(a.db, id(b), msgId)!, takePeerKeys(a.db, id(b), now)!);
+  const keys = takePeerKeys(a.db, id(b), now)!;
+  const env = await sealContent(a.me, b.pub, msgId, contentToSeal(a.db, id(b), msgId)!, keys);
   const out = outQueue(a.db, id(b)).find((o) => o.id === msgId);
-  if (out) outSealed(a.db, out.seq, env);
+  if (out) outSealed(a.db, out.seq, env, keys.opk === null);
   return env;
 }
 export const get = (env: Envelope, now = T): Promise<Received> => receiveContent(b.db, b.me, a.pub, env, now, { dir: b.dir, free: plenty });

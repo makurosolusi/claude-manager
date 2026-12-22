@@ -176,12 +176,16 @@ No file has two owners. Run each new test with `bun test <file>`, then `bunx tsc
 ## As built (transport and storage)
 Where this differs from the sections above, this is what the code does.
 - **Hello:** also carries `at` (only grows; over a day ahead of the receiver's clock it is refused, and that time stays refused) and `ack`, the last hello taken from the other side. `ack: 0` makes the other side send its keys again: the same unused ones, first after 60 s, then 4 times longer each time, 5 a day.
-- **Keys:** private keys go 30 days after a hello last offered them. Without a hello for 16 days a message waits. A new message without a one-time key makes us offer 60 new ones, 3 times a day at most, so a relay that loses messages can't take the one-time keys away.
+- **Keys:** private keys go 30 days after a hello last offered them. Without a hello for 16 days a message waits. A new message without a one-time key makes us offer 60 new ones, 3 times a day at most, so lost messages alone don't end the one-time keys.
+- **What a hostile relay can still do:** it can recognise a hello by its size and hold every one back. Once the 60 one-time keys it knows of are used, messages go out with the signed prekey only, for up to 16 days; then they wait. Nobody can read them because of that, but whoever later steals the receiver's identity key and that prekey (kept up to about 37 days) can open those recorded messages. The page does not show it. The sender keeps `weak` with each such message, and stage 2 must not send a secret that way.
 - **Content:** holds the sender's time and a number per chat. The relay's time is never used. Keep days count from the arrival here, and an unread message is never deleted by them.
 - **Known ids** are still opened: a copy sealed again uses up its one-time key, but stores nothing.
 - **Padding:** content and control frames go in steps of 256 bytes. **The relay operator also sees** a file's random id and each chunk's number, so roughly how big a file is.
 - **`have`** carries a growing `at`; a chunk the receiver lost is sent again. Free disk is checked for every chunk.
-- **Allowance:** chunks stop at 240 an hour and 1,600 a day, everything of this chat at 280 and 1,900; the rest is the managers'.
+- **Dead files:** a chunk of a cancelled file is answered with `cancel`, at most once an hour; one of a file whose message never came, after 3.5 hours. Without any progress a sender offers the chunks again five times, an hour apart; then the message says "Not sent. Try again".
+- **Allowance:** chunks stop at 240 an hour and 1,600 a day, everything of this chat at 280 and 1,900; the rest is the managers'. A request that never reached the relay does not count, one without an answer does.
+- **Clocks:** sent counts and pauses noted by a clock that was ahead are ignored. Old messages and keys are deleted only right after the inbox was read, because the relay refuses a wrong clock.
+- **Older database:** `chat.db` carries a layout number. An older one with messages is moved aside with its files (`chat.db.old-…`, `files.old-…`) and never deleted by us, so "delete chat" does not reach it.
 - **Delete here** or **for both** (own messages). Here only: a file on its way still reaches them whole, then its bytes go here; a message that never left is not sent.
 - **On disk:** `chat.db` has no WAL, zeroes deleted rows and is rewritten once a day. Until then about 1 in 500 deleted one-time keys can still be readable in the file. SSD spare blocks, snapshots and Time Machine copies can hold old content for longer.
 - **Not solved:** a delete is not confirmed, so a relay that drops it does so unseen. After a restored backup, messages from before can arrive as new.

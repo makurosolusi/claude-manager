@@ -104,6 +104,6 @@ export function prunePeople(db: Database, now: number, dir = appDir()): { messag
   const messages = expireMessages(db, now, dir);
   dropDetached(db, now, dir);
   db.query("DELETE FROM files WHERE state IN ('staged', 'uploading') AND at <= ?").run(now - STAGED_KEEP_MS);
-  db.query("DELETE FROM sent WHERE at <= ?").run(now - DAY_MS);
+  db.query("DELETE FROM sent WHERE at <= ? OR at > ?").run(now - DAY_MS, now);
   return { messages, files: sweepFiles(db, dir), keys: pruneOwnKeys(db, now) };
 }

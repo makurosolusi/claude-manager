@@ -8,7 +8,7 @@ import type { Envelope } from "../peers/peers.types.ts";
 import { compactDb, forgetKeys, openPeopleDb } from "./people.db.ts";
 import type { FreeBytes } from "./people.files.ts";
 import { prunePeople } from "./people.prune.ts";
-import { queueReports, REPORT_IDLE_MS, resumeReceiving, takeEnvelope, waitsForSpace, type Unreported } from "./people.receive.ts";
+import { queueReports, REPORT_IDLE_MS, newReceiveMemory, resumeReceiving, takeEnvelope, waitsForSpace } from "./people.receive.ts";
 import { newSendState, sendRound, type SendCtx } from "./people.send.ts";
 import { noteName } from "./people.store.ts";
 
@@ -22,6 +22,8 @@ const DOWN_MS = 30_000;
 /** Receipts of messages that arrive together share one frame. */
 const RECEIPT_WAIT_MS = 3_000;
 const PRUNE_EVERY_MS = 3_600_000;
+/** The inbox is read every 25 s or so while the relay is there. */
+const READ_FRESH_MS = 5 * 60_000;
 const COMPACT_EVERY_MS = 24 * 3_600_000;
 const COMPACT_KEY = "compacted-at";
 
@@ -54,8 +56,8 @@ const codeOf = (err: unknown): string => (err instanceof Error ? err.message : S
 
 export function createPeople(ctx: PeopleCtx): People {
   const dir = ctxDir(ctx), clock = ctx.now ?? Date.now, log = (line: string) => ctx.log?.(line);
-  const unreported: Unreported = new Map(), sending = newSendState(), resumed = new Set<string>();
-  let read = false, prunedAt = -Infinity;
+  const memory = newReceiveMemory(), sending = newSendState(), resumed = new Set<string>();
+  let readAt: number | null = null, prunedAt = -Infinity;
   const tell = (c: PeopleChange) => {
     for (const fn of [ctx.onChange, ...(ctx.onChange ? [] : listeners)]) {
       try {
@@ -65,11 +67,11 @@ export function createPeople(ctx: PeopleCtx): People {
       }
     }
   };
-  const received = async (db: Database) => ({ db, me: await ensureIdentity(dir), dir, unreported, now: clock(), ...(ctx.free ? { free: ctx.free } : {}) });
+  const received = async (db: Database) => ({ db, me: await ensureIdentity(dir), dir, ...memory, now: clock(), ...(ctx.free ? { free: ctx.free } : {}) });
 
   async function receive(c: Contact, env: Envelope): Promise<void> {
     try {
-      const db = openPeopleDb(dir);
+      const db = openPeopleDb(dir, log);
       try {
         const got = await takeEnvelope(await received(db), c, env, log);
         noteName(db, c.deviceId, c.name);
@@ -110,23 +112,27 @@ export function createPeople(ctx: PeopleCtx): People {
     let db: Database | undefined;
     try {
       if (!contactsNow().length && !existsSync(`${dir}/people-chat/chat.db`)) return NO_CONTACT_MS;
-      db = openPeopleDb(dir);
+      db = openPeopleDb(dir, log);
       forgetUnlinked(db, contactsNow());
       let waiting = false;
       for (let more = true; more && !ctx.signal?.aborted; ) {
         const contacts = contactsNow().filter((c) => c.state === "active" && !c.blocked); // read anew: one may be blocked meanwhile
         const r = await received(db);
         for (const c of contacts) {
-          if (resumed.has(c.deviceId) && !waitsForSpace(db, c.deviceId)) continue;
+          const started = !resumed.has(c.deviceId);
+          if (!started && !waitsForSpace(db, c.deviceId)) continue;
           resumed.add(c.deviceId);
-          if (resumeReceiving(r, c.deviceId)) tell({ message: false, muted: false });
+          if (resumeReceiving(r, c.deviceId, started)) tell({ message: false, muted: false });
         }
         waiting = queueReports(r);
         const sent = await sendRound(ctx, db, contacts, sending);
         if (sent.changed) tell({ message: false, muted: false });
         more = sent.more;
       }
-      if (read && clock() - prunedAt >= PRUNE_EVERY_MS) {
+      // The relay refuses a clock that is wrong, so a read inbox a moment ago vouches for ours. Each prune needs its own: a clock that
+      // jumps ahead while the relay is away must not make every message and key look old.
+      if (readAt !== null && Math.abs(clock() - readAt) < READ_FRESH_MS && Math.abs(clock() - prunedAt) >= PRUNE_EVERY_MS) {
+        readAt = null;
         prunedAt = clock();
         if (prunePeople(db, clock(), dir).messages) tell({ message: false, muted: false });
         compactDaily(db);
@@ -138,7 +144,7 @@ export function createPeople(ctx: PeopleCtx): People {
     }
   }
 
-  const people: People = { receive, round, polled: () => void (read = true), wake: () => undefined };
+  const people: People = { receive, round, polled: () => void (readAt = clock()), wake: () => undefined };
   return people;
 }
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { ensureDir } from "../host/vault.files.ts";
 import { newPrekey, type OwnPre } from "./people.crypto.ts";
+import { inodeOf, settleLayout } from "./people.schema.ts";
 import { OPK_COUNT, OPK_RESTOCK_BELOW, OWN_CAPS, SPK_KEEP_MS, SPK_RENEW_MS, type Hello, type Pre } from "./people.types.ts";
 
 // The people chat's own database, <app dir>/people-chat/chat.db (folder 0700, file 0600), and the one-time keys in it.
@@ -12,35 +13,6 @@ import { OPK_COUNT, OPK_RESTOCK_BELOW, OWN_CAPS, SPK_KEEP_MS, SPK_RENEW_MS, type
 // when SQLite moves rows between pages, until later writes or the daily `compactDb` remove it; and the blocks of a deleted
 // journal, an SSD's spare blocks, a snapshot or a Time Machine copy can hold old content for long. Kept messages are plain text here
 // (FileVault's job).
-
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS chats (
-  device TEXT PRIMARY KEY, name TEXT, nickname TEXT, muted INTEGER NOT NULL DEFAULT 0, keep INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS messages (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, mine INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
-  arrived INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, late INTEGER NOT NULL DEFAULT 0, client TEXT, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', re TEXT, file TEXT, state TEXT,
-  told TEXT NOT NULL DEFAULT '', read_at INTEGER, quiet INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, UNIQUE (device, mine, id), UNIQUE (device, client));
-CREATE INDEX IF NOT EXISTS messages_chat ON messages(device, gone, seq);
-CREATE TABLE IF NOT EXISTS files (
-  id TEXT PRIMARY KEY, device TEXT, mine INTEGER NOT NULL, wire TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
-  key TEXT, chunks INTEGER NOT NULL, have BLOB NOT NULL, sent BLOB NOT NULL, thumb TEXT, picture TEXT, state TEXT NOT NULL, at INTEGER NOT NULL,
-  report INTEGER NOT NULL DEFAULT 0, UNIQUE (device, mine, wire));
-CREATE TABLE IF NOT EXISTS out (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, envelope TEXT,
-  seals INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, UNIQUE (device, id));
-CREATE TABLE IF NOT EXISTS own_prekeys (
-  device TEXT NOT NULL, kind TEXT NOT NULL, id INTEGER NOT NULL, pub TEXT NOT NULL, priv TEXT NOT NULL,
-  made_at INTEGER NOT NULL, offered_at INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device, kind, id));
-CREATE TABLE IF NOT EXISTS peer_prekeys (
-  device TEXT NOT NULL, kind TEXT NOT NULL, id INTEGER NOT NULL, pub TEXT NOT NULL, spent INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device, kind, id));
-CREATE TABLE IF NOT EXISTS hello (
-  device TEXT PRIMARY KEY, own_at INTEGER, said_at INTEGER, waiting_since INTEGER, peer_at INTEGER, fresh_at INTEGER, caps TEXT, clock INTEGER NOT NULL DEFAULT 0,
-  owes INTEGER NOT NULL DEFAULT 0, repeats INTEGER NOT NULL DEFAULT 0, repeats_from INTEGER NOT NULL DEFAULT 0, renews INTEGER NOT NULL DEFAULT 0, renews_from INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS refused_hellos (seq INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (device, at));
-CREATE TABLE IF NOT EXISTS sent (at INTEGER NOT NULL, kind TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS sent_at ON sent(at);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-`;
 
 const BUSY_MS = 5000;
 const DAY_MS = 86_400_000;
@@ -71,13 +43,22 @@ export function refuseLink(path: string): boolean {
   return st !== undefined;
 }
 
-/** Opens (and on first use creates) the database under `dir`. */
-export function openPeopleDb(dir = appDir()): Database {
+/** Opens (and on first use creates) the database under `dir`; one of an older layout is replaced (people.schema.ts), which `log` hears. */
+export function openPeopleDb(dir = appDir(), log: (line: string) => void = (line) => console.warn(line)): Database {
   const path = peopleDbPath(dir);
   assertTestWriteSafe(path);
   refuseLink(peopleDir(dir));
   ensureDir(peopleDir(dir));
-  refuseLink(path);
+  for (;;) {
+    refuseLink(path);
+    const db = openOnce(path, log);
+    if (db) return db;
+  }
+}
+
+/** Null: the file was moved aside meanwhile, open the new one. */
+function openOnce(path: string, log: (line: string) => void): Database | null {
+  const inode = inodeOf(path);
   const db = new Database(path, { create: true });
   try {
     chmodSync(path, 0o600); // the journal takes the mode of the database
@@ -86,12 +67,13 @@ export function openPeopleDb(dir = appDir()): Database {
     db.run("PRAGMA synchronous = FULL");
     db.run("PRAGMA secure_delete = ON");
     db.run("PRAGMA temp_store = MEMORY");
-    db.exec(SCHEMA);
+    if (settleLayout(db, path, inode, log)) return db;
   } catch (err) {
     db.close();
     throw new Error(`open ${path}: ${(err as Error).message}`, { cause: err });
   }
-  return db;
+  db.close();
+  return null;
 }
 
 /** Writes the database anew, which removes what deleted rows left between pages. It locks the file for that moment: once a day, when nothing is sent. */
@@ -147,9 +129,10 @@ export function helloDue(db: Database, device: string, now: number): boolean {
 /**
  * What the next hello to `device` offers (sign it with `makeHello`): a signed prekey at most a week old and every one-time key still
  * unused, filled up when low. `at` only ever grows, also when this computer's clock went back; only a last one more than a day ahead is
- * forgotten: it came from a wrong clock and nobody took it.
+ * forgotten: it came from a wrong clock and nobody took it. `queue` runs in the same transaction, so a crash can't note a hello as said
+ * that is not in the queue.
  */
-export async function offerKeys(db: Database, device: string, now: number): Promise<Omit<Hello, "t" | "sig">> {
+export async function offerKeys(db: Database, device: string, now: number, queue: (h: Omit<Hello, "t" | "sig">) => void = () => undefined): Promise<Omit<Hello, "t" | "sig">> {
   const have = offered(db, device, "opk", OPK_OFFER_MS, now).length;
   const fresh: [KeyKind, OwnPre][] = [];
   if (!offered(db, device, "spk", SPK_RENEW_MS, now).length) fresh.push(["spk", await newPrekey()]);
@@ -167,7 +150,9 @@ export async function offerKeys(db: Database, device: string, now: number): Prom
     const spk = offered(db, device, "spk", SPK_RENEW_MS, now)[0]!;
     const opks = offered(db, device, "opk", OPK_OFFER_MS, now).slice(0, OPK_COUNT);
     for (const [kind, k] of [["spk", spk] as const, ...opks.map((o) => ["opk", o] as const)]) db.query("UPDATE own_prekeys SET offered_at = ? WHERE device = ? AND kind = ? AND id = ?").run(now, device, kind, k.id);
-    return { at, ack, caps: [...OWN_CAPS], spk, opks };
+    const h = { at, ack, caps: [...OWN_CAPS], spk, opks };
+    queue(h);
+    return h;
   }).immediate();
 }
 
@@ -201,6 +186,8 @@ export function saveHello(db: Database, device: string, h: Hello, now: number): 
       db.query("INSERT OR IGNORE INTO refused_hellos (device, at) VALUES (?, ?)").run(device, at);
       db.query("DELETE FROM refused_hellos WHERE device = ?1 AND seq NOT IN (SELECT seq FROM refused_hellos WHERE device = ?1 ORDER BY seq DESC LIMIT ?2)").run(device, REFUSED_KEPT);
     };
+    // before the clock check: the relay can't bring back "the clock is wrong" with a hello it kept
+    if (db.query("SELECT 1 FROM refused_hellos WHERE device = ? AND at = ?").get(device, h.at)) return "old";
     if (h.at > now + HELLO_AHEAD_MAX_MS) {
       refuseAt(h.at);
       db.query("INSERT INTO hello (device, clock) VALUES (?, 1) ON CONFLICT(device) DO UPDATE SET clock = 1").run(device);
@@ -211,7 +198,7 @@ export function saveHello(db: Database, device: string, h: Hello, now: number): 
       refuseAt(last);
       last = 0;
     }
-    if (h.at <= last || db.query("SELECT 1 FROM refused_hellos WHERE device = ? AND at = ?").get(device, h.at)) return "old";
+    if (h.at <= last) return "old";
     const listed = new Map<string, Pre>([[`spk${h.spk.id}`, h.spk], ...h.opks.map((k) => [`opk${k.id}`, k] as const)]);
     for (const k of db.query("SELECT kind, id, pub FROM peer_prekeys WHERE device = ?").all(device) as { kind: KeyKind; id: number; pub: string }[]) {
       if (listed.get(k.kind + k.id)?.pub !== k.pub) db.query("DELETE FROM peer_prekeys WHERE device = ? AND kind = ? AND id = ?").run(device, k.kind, k.id);
@@ -219,6 +206,8 @@ export function saveHello(db: Database, device: string, h: Hello, now: number): 
     for (const [key, k] of listed) db.query("INSERT OR IGNORE INTO peer_prekeys (device, kind, id, pub) VALUES (?, ?, ?, ?)").run(device, key.slice(0, 3), k.id, k.pub);
     // sealed with older keys and not out yet: sealed again with these
     db.query("UPDATE out SET envelope = NULL WHERE device = ? AND kind = 'msg' AND sent_at IS NULL").run(device);
+    // and one that got lost four times gets another four tries
+    db.query("UPDATE out SET seals = 0 WHERE device = ? AND kind = 'msg'").run(device);
     // a hello can wait at the relay for days: its age counts from its own time, but never from the future
     db.query(`INSERT INTO hello (device, peer_at, fresh_at, caps) VALUES (?1, ?2, ?3, ?4)
       ON CONFLICT(device) DO UPDATE SET peer_at = ?2, fresh_at = ?3, caps = ?4, clock = 0, waiting_since = NULL`).run(device, h.at, Math.min(h.at, now), JSON.stringify(h.caps));

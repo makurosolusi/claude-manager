@@ -5,7 +5,7 @@ import { cleanDeviceName } from "../peers/peers.identity.ts";
 import type { Envelope, Identity } from "../peers/peers.types.ts";
 import { newMessageId, openContent, peekFrame, PeopleCryptoError, type PeerKeys } from "./people.crypto.ts";
 import { burnOneTimeKey, helloRow, oweHello, ownKeys, renewOneTimeKeys } from "./people.db.ts";
-import { addIncomingFile, fileRow, fileView, refuse, type FileRow, type FreeBytes } from "./people.files.ts";
+import { addIncomingFile, fileRow, fileView, refuse, restartChunks, type FileRow, type FreeBytes } from "./people.files.ts";
 import { isThumb, WIRE_ID_RE, type Opened } from "./people.wire.ts";
 import {
   FRAME, KEEP_DAYS, NICKNAME_MAX_CHARS, PAGE_DEFAULT, PAGE_MAX, TEXT_MAX_CHARS,
@@ -22,6 +22,8 @@ export interface MessageRow {
   seq: number; device: string; mine: number; id: string;
   /** Written (by the writer's clock when plausible), and stored here. `n`: the writer's number in this chat. */
   at: number; arrived: number; n: number; late: number;
+  /** Own message: a copy was sealed without a one-time key (people.out.ts `outSealed`). */
+  weak: number;
   kind: "msg" | "unknown"; text: string; re: string | null; file: string | null;
   state: SendState | null; told: "" | "delivered" | "read"; read_at: number | null; quiet: number; gone: Gone;
 }
@@ -69,6 +71,8 @@ export function addOutgoing(db: Database, device: string, body: SendBody, now: n
     db.transaction(() => {
       if (db.query("UPDATE messages SET state = 'waiting' WHERE device = ? AND mine = 1 AND id = ? AND state = 'failed' AND gone = 0").run(device, String(body.retry)).changes !== 1) throw noMessage();
       queue(String(body.retry));
+      const { file } = message(db, device, true, String(body.retry))!;
+      if (file) restartChunks(db, file);
     }).immediate();
     return String(body.retry);
   }
