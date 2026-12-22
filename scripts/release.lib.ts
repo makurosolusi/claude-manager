@@ -94,7 +94,8 @@ export function bumpPackageJson(text: string, v: string): string {
 export function failedTestNames(log: string): string[] {
   const names = new Set<string>();
   for (const line of log.replace(/\x1b\[[0-9;]*m/g, "").split("\n")) {
-    const m = /\(fail\) (.+?)(?: \[[\d.]+m?s\])?\s*$/.exec(line);
+    // Only the line's own status marker counts, after the optional `job\tstep\ttimestamp ` prefix: test names may quote "(fail)".
+    const m = /^(?:[^\t]*\t[^\t]*\t\S+Z )?\s*\(fail\) (.+?)(?: \[[\d.]+m?s\])?\s*$/.exec(line);
     if (m) names.add(m[1]!);
   }
   return [...names];

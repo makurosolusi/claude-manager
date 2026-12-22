@@ -44,6 +44,11 @@ describe("flakes", () => {
   test("extracts failed names from a log", () => {
     expect(failedTestNames(log)).toEqual(["hook perf p95 stays low"]);
   });
+  test("a passing test whose name quotes (fail) is not a failure; a plain (fail) line is", () => {
+    const pass = "check (2)\tRun bun scripts/test.shard.ts 2 4\t2026-12-22T02:06:54.1810586Z (pass) hintOfLine > test failure: (fail) math > adds [0.5ms] [0.17ms]";
+    expect(failedTestNames(pass)).toEqual([]);
+    expect(failedTestNames("(fail) math > adds [6.84ms]\n")).toEqual(["math > adds"]);
+  });
   test("reruns only when every failure is a known flake", () => {
     expect(classifyFailures(["hook perf p95 stays low", "Browse shows credential dot-dirs"]).rerun).toBe(true);
     expect(classifyFailures(["hook perf p95 stays low", "real bug"])).toEqual({ rerun: false, unknown: ["real bug"] });

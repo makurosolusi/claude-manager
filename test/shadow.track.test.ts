@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { Projects } from "../src/host/shadow.project.ts";
 import { ChangeTracker } from "../src/host/shadow.track.ts";
@@ -18,16 +18,23 @@ const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++
 
 describe("change tracker", () => {
   const home = useTempHome();
+  const trackers: ChangeTracker[] = [];
+  // A test may end while a snapshot still runs git; the leak guard would then fail the next test.
+  afterEach(async () => {
+    await Promise.all(trackers.splice(0).map((t) => t.settled()));
+  });
   function make(o: { run?: Runner; waitMs?: number } = {}) {
     const emitted: { managerId: string; entry: ChangeEntry }[] = [];
     const projects = new Projects({ home: join(home.home, "store"), ...(o.run ? { run: o.run } : {}) });
     const tracker = new ChangeTracker({ projects, log: () => undefined, waitMs: o.waitMs, emit: (managerId, entry) => void emitted.push({ managerId, entry }) });
+    trackers.push(tracker);
     return { tracker, emitted, projects };
   }
 
   test("settled waits for a snapshot, but a git that never answers does not block it past the deadline", async () => {
     const root = makeProject(home.home, "p", { "a.txt": "1\n" });
     const hung = make({ run: () => new Promise(() => {}), waitMs: 20 });
+    trackers.pop(); // never answers and starts no git, so afterEach has nothing to wait for
     await hung.tracker.beforeTurn(rec(root), "u1"); // gives up on the snapshot after 20 ms; it keeps running
     const t = performance.now();
     await hung.tracker.settled(100);
