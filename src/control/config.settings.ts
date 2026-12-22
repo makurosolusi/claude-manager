@@ -102,6 +102,7 @@ export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
   migrations: "none: kept by claude-manager so an old default is unset once",
   tiersAuto: "none: in memory only, never stored",
+  tiersPinned: "tiers.* keys above (tiers you picked a model for; latest removes one)",
 };
 
 export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

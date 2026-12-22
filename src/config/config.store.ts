@@ -49,6 +49,8 @@ export interface Config extends Partial<ManagersSettings> {
   tiers: Record<Tier, string>;
   /** In memory only, never stored: tiers the owner never pinned and the newest id each was filled with. Absent from config.json = auto. */
   tiersAuto?: Partial<Record<Tier, string>>;
+  /** Tiers the owner picked a model for himself (`setTierModel`), so even a past default id stays pinned; absent = none, as in older files. */
+  tiersPinned?: Tier[];
   /** Per-role override: a tier name or a model alias/ID pinned to that role. */
   roleModels: Record<string, string>;
   customRoles: Record<string, CustomRole>;
@@ -111,18 +113,23 @@ export const agentMayPublish = (config: Config): boolean => config.marketAgentPu
 
 export const configPath = () => join(appDir(), "config.json");
 
-/** A stored pick is kept; an absent, malformed or past-default value follows the newest model of the tier's family. */
-function tierDefaults(saved: unknown): Pick<Config, "tiers" | "tiersAuto"> {
+/** A stored pick is kept; an absent, malformed or unpinned past-default value follows the newest model of the tier's family. */
+function tierDefaults(saved: unknown, savedPinned: unknown): Pick<Config, "tiers" | "tiersAuto" | "tiersPinned"> {
   const stored = (saved && typeof saved === "object" ? saved : {}) as Partial<Record<Tier, unknown>>;
+  const marked = Array.isArray(savedPinned) ? savedPinned : [];
   const latest = latestTierIds();
   const tiers = {} as Record<Tier, string>;
   const tiersAuto: Partial<Record<Tier, string>> = {};
+  const tiersPinned: Tier[] = [];
   for (const t of TIERS) {
     const v = stored[t];
-    if (typeof v === "string" && v.trim() && !isAutoTierValue(t, v)) tiers[t] = v;
-    else tiers[t] = tiersAuto[t] = latest[TIER_ALIAS[t]];
+    const pinned = marked.includes(t);
+    if (typeof v === "string" && v.trim() && !isAutoTierValue(t, v, pinned)) {
+      tiers[t] = v;
+      if (pinned) tiersPinned.push(t);
+    } else tiers[t] = tiersAuto[t] = latest[TIER_ALIAS[t]];
   }
-  return { tiers, ...(Object.keys(tiersAuto).length ? { tiersAuto } : {}) };
+  return { tiers, ...(Object.keys(tiersAuto).length ? { tiersAuto } : {}), ...(tiersPinned.length ? { tiersPinned } : {}) };
 }
 
 function withDefaults(stored: Partial<Config>): Config {
@@ -131,7 +138,7 @@ function withDefaults(stored: Partial<Config>): Config {
   const { hidden: priv } = sanitizeHidden(saved.privateProjects);
   const divisions = pickDivisions(saved.divisions); // hand-edited values that are malformed throw a "server" CliError
   return {
-    ...tierDefaults(saved.tiers),
+    ...tierDefaults(saved.tiers, saved.tiersPinned),
     roleModels: saved.roleModels ?? {},
     customRoles: saved.customRoles ?? {},
     ...pickRoleOverrides(saved.roleOverrides),
@@ -183,15 +190,17 @@ export function loadConfigSync(): Config {
   return parseConfig(readFileSync(path, "utf8"), path);
 }
 
-/** What goes into config.json: only pinned tiers. An auto tier (its `tiersAuto` value, `latest` or a past default) is left out,
- *  so it keeps following the newest model. `tiersAuto` is never written. Idempotent; the effective config is unchanged. */
+/** What goes into config.json: only pinned tiers. An auto tier (its `tiersAuto` value, `latest` or an unpinned past default) is
+ *  left out, so it keeps following the newest model; `tiersPinned` keeps only tiers still written. `tiersAuto` is never written.
+ *  Idempotent; the effective config is unchanged. */
 export function storedConfig(c: Config): Config {
   const tiers: Partial<Record<Tier, string>> = {};
   for (const [t, model] of Object.entries(c.tiers ?? {}) as [Tier, string][]) {
-    if (model !== c.tiersAuto?.[t] && !isAutoTierValue(t, model)) tiers[t] = model;
+    if (model !== c.tiersAuto?.[t] && !isAutoTierValue(t, model, c.tiersPinned?.includes(t))) tiers[t] = model;
   }
-  const { tiers: _all, tiersAuto: _auto, ...rest } = c;
-  return (Object.keys(tiers).length ? { ...rest, tiers } : rest) as Config;
+  const tiersPinned = (c.tiersPinned ?? []).filter((t) => tiers[t] !== undefined);
+  const { tiers: _all, tiersAuto: _auto, tiersPinned: _pinned, ...rest } = c;
+  return { ...rest, ...(Object.keys(tiers).length ? { tiers } : {}), ...(tiersPinned.length ? { tiersPinned } : {}) } as Config;
 }
 
 export const saveConfig = (config: Config) => writeJson(configPath(), storedConfig(config));

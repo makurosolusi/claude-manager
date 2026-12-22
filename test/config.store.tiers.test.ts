@@ -83,4 +83,37 @@ describe("tiers follow the newest model unless pinned", () => {
     expect(auto.tiersAuto?.think).toBe("claude-opus-5-6");
     expect(storedConfig(auto).tiers).toBeUndefined();
   });
+
+  test("old auto-saved default becomes auto: a past default with no pin, also with a file that has no tiersPinned", async () => {
+    writeTestCatalog();
+    await Bun.write(configPath(), JSON.stringify({ tiers: { think: "claude-opus-5-5", work: "claude-sonnet-5-5" }, tiersPinned: ["basic"] }));
+    const c = await loadConfig();
+    expect(c.tiers.think).toBe("claude-opus-5-6");
+    expect(c.tiersAuto?.think).toBe("claude-opus-5-6");
+    expect(c.tiersAuto?.work).toBe("claude-sonnet-5-5");
+    expect(c.tiersPinned).toBeUndefined(); // a pin without a stored model is dropped
+  });
+
+  test("explicit pick of a former default stays pinned, on disk and after a reload", async () => {
+    writeTestCatalog();
+    await applyConfig((c) => setTierModel(c, "think", "claude-opus-5-5"));
+    expect(onDisk()).toMatchObject({ tiers: { think: "claude-opus-5-5" }, tiersPinned: ["think"] });
+    const c = await loadConfig();
+    expect(c.tiers.think).toBe("claude-opus-5-5");
+    expect(c.tiersAuto?.think).toBeUndefined();
+    expect(c.tiersPinned).toEqual(["think"]);
+  });
+
+  test("latest clears the pin, and the tier follows the newest again", async () => {
+    writeTestCatalog();
+    await applyConfig((c) => setTierModel(setTierModel(c, "work", "claude-sonnet-5-5"), "think", "claude-opus-5-5"));
+    expect(onDisk().tiersPinned).toEqual(["think", "work"]);
+    await applyConfig((c) => setTierModel(c, "think", "latest"));
+    expect(onDisk().tiers).toEqual({ work: "claude-sonnet-5-5" });
+    expect(onDisk().tiersPinned).toEqual(["work"]);
+    await applyConfig((c) => setTierModel(c, "work", "latest"));
+    expect(onDisk()).not.toHaveProperty("tiers");
+    expect(onDisk()).not.toHaveProperty("tiersPinned");
+    expect((await loadConfig()).tiers.think).toBe("claude-opus-5-6");
+  });
 });

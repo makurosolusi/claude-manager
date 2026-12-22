@@ -72,6 +72,15 @@ test("logDetail is owner-only: a host session or any Claude Code session can't l
   expect(raw()).not.toHaveProperty("logDetail");
 });
 
+test("config set pins a tier to a former default; reset makes it follow the newest again", async () => {
+  await cli(["set", "tiers.think", "claude-opus-5-5"]);
+  expect(raw()).toMatchObject({ tiers: { think: "claude-opus-5-5" }, tiersPinned: ["think"] });
+  expect((await cli(["get", "tiers.think", "--json"])).json).toMatchObject({ setting: { value: "claude-opus-5-5" } });
+  await cli(["reset", "tiers.think"]);
+  expect(raw()).not.toHaveProperty("tiersPinned");
+  expect(raw()).not.toHaveProperty("tiers");
+});
+
 test("tiers, routing and budget go through the page's operations", async () => {
   await cli(["set", "tiers.basic", "claude-haiku-5"]);
   await cli(["set", "smart.routing", "saver"]);

@@ -40,13 +40,18 @@ export function TierCard({ tier, summary, agents, price, newer: hinted, write, e
   const extra = (n: number) => (agents.length > n ? agents.length - n : 0);
   return (
     <article aria-label={`${tier[0]!.toUpperCase()}${tier.slice(1)} tier`} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground">
-      <header className="flex items-center gap-2">
-        <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
-        <h3 className="text-sm font-semibold capitalize">{tier}</h3>
-        <span className="rounded-sm border border-border px-1.5 font-mono text-xs text-muted-foreground">{alias}</span>
-        {auto && <span title="Moves to the newest model of this family by itself" className={cn("rounded-sm border px-1.5 text-xs whitespace-nowrap", TONE_CLASSES.info.badge)}>Auto · newest</span>}
+      {/* Name and chips wrap in their own column; Edit never shrinks, so a narrow card stacks the chips instead of clipping Edit. */}
+      <header className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+          <span className="flex items-center gap-2">
+            <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
+            <h3 className="text-sm font-semibold capitalize">{tier}</h3>
+          </span>
+          <span className="rounded-sm border border-border px-1.5 font-mono text-xs text-muted-foreground">{alias}</span>
+          {auto && <span title="Moves to the newest model of this family by itself" className={cn("rounded-sm border px-1.5 text-xs whitespace-nowrap", TONE_CLASSES.info.badge)}>Auto · newest</span>}
+        </div>
         {write && (
-          <Button type="button" size="sm" variant="outline" className={cn("ml-auto min-h-9 max-sm:min-h-11", FOCUS)} disabled={!!editBlocked} title={editBlocked} onClick={() => onEdit(tier)}>
+          <Button type="button" size="sm" variant="outline" className={cn("shrink-0 min-h-9 max-sm:min-h-11", FOCUS)} disabled={!!editBlocked} title={editBlocked} onClick={() => onEdit(tier)}>
             <UI_ICON.edit aria-hidden />Edit
           </Button>
         )}

@@ -287,11 +287,16 @@ export function setTierModel(config: Config, name: string, model: string): Confi
     const newest = latestTierIds()[TIER_ALIAS[tier]];
     next.tiers[tier] = newest;
     next.tiersAuto = { ...next.tiersAuto, [tier]: newest };
+    const pinned = next.tiersPinned?.filter((t) => t !== tier) ?? [];
+    if (pinned.length) next.tiersPinned = pinned;
+    else delete next.tiersPinned;
     return next;
   }
   if (!MODEL_ID_RE.test(model) || model.length > MODEL_ID_MAX) fail(`invalid model id "${model.slice(0, MODEL_ID_MAX)}"`);
   if (ALIAS_VALUES.includes(model.toLowerCase())) fail(`model must be a full model ID, not the alias "${model}"`);
   next.tiers[tier] = model;
+  // Recorded so a pick equal to a past default is not mistaken for an id an older version saved by itself.
+  next.tiersPinned = TIERS.filter((t) => t === tier || next.tiersPinned?.includes(t));
   if (next.tiersAuto) {
     delete next.tiersAuto[tier];
     if (Object.keys(next.tiersAuto).length === 0) delete next.tiersAuto;
