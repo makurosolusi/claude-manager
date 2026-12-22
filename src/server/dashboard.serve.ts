@@ -1,10 +1,11 @@
-import type { Server, WebSocketHandler } from "bun";
+import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { CliError } from "../cli.error.ts";
 import { boundUrls, checkAccess, isLoopbackBind, type Access } from "./access.guard.ts";
 import { isHeadless } from "../machine/machine.headless.ts";
 import { tunnelHint } from "./dashboard.reach.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { WsData } from "./managers.ws.ts";
+import type { LiveData } from "./speech.live.ts";
 
 /** A fetch handler; `undefined` only after a WebSocket upgrade. */
 type Fetch<R = Response | Promise<Response>> = (req: Request, server: Server<unknown>) => R;
@@ -15,6 +16,19 @@ export interface ServeOpts {
   fetch: Fetch<Response | undefined | Promise<Response>>;
   routes?: Record<string, Bun.HTMLBundle | Response>;
   websocket: WebSocketHandler<WsData>;
+  /** The live transcription socket (speech.live.ts), next to the managers' one. */
+  live?: WebSocketHandler<LiveData>;
+}
+
+/** Bun takes one handler for every socket: each goes to the one whose upgrade made it. */
+function bothSockets(managers: WebSocketHandler<WsData>, live: WebSocketHandler<LiveData>): WebSocketHandler<WsData | LiveData> {
+  type Any = ServerWebSocket<WsData | LiveData>;
+  const isLive = (ws: Any): ws is ServerWebSocket<LiveData> => "live" in ws.data;
+  return {
+    open: (ws) => (isLive(ws) ? live.open?.(ws) : managers.open?.(ws as ServerWebSocket<WsData>)),
+    message: (ws, raw) => (isLive(ws) ? live.message?.(ws, raw as never) : managers.message?.(ws as ServerWebSocket<WsData>, raw as never)),
+    close: (ws, code, why) => (isLive(ws) ? live.close?.(ws, code, why) : managers.close?.(ws as ServerWebSocket<WsData>, code, why)),
+  };
 }
 
 /**
@@ -28,7 +42,7 @@ export const DASHBOARD_IDLE_S = 255;
 /** Bun.serve with the dashboard's fixed options; a busy port becomes a CliError. */
 export function serveDashboard(opts: ServeOpts) {
   try {
-    return Bun.serve<WsData>({
+    return Bun.serve<WsData | LiveData>({
       hostname: opts.hostname,
       port: opts.port,
       // Bun defaults to dev mode unless NODE_ENV=production, which injects the HMR client and error overlay.
@@ -39,7 +53,7 @@ export function serveDashboard(opts: ServeOpts) {
       idleTimeout: DASHBOARD_IDLE_S,
       routes: opts.routes ?? {},
       fetch: opts.fetch,
-      websocket: opts.websocket,
+      websocket: opts.live ? bothSockets(opts.websocket, opts.live) : (opts.websocket as WebSocketHandler<WsData | LiveData>),
     });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") throw new CliError(`port ${opts.port} is in use; try --port <n>`);

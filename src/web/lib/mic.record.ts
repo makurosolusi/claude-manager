@@ -3,8 +3,9 @@ import { getSession, loadSession } from "@/lib/api.write.ts";
 import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { createServerPreview, LIVE_FALLBACK, startLivePreview } from "@/lib/live.fallback.ts";
+import { liveWordsOn, liveWordsWanted } from "@/lib/live.words.ts";
 import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
-import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span } from "@/lib/conversation.vad.ts";
+import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span, type Vad } from "@/lib/conversation.vad.ts";
 import { speechProbe } from "@/lib/vad.probe.ts";
 import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
 
@@ -132,8 +133,8 @@ export async function trimClip(clip: Blob, wins: readonly Span[], clipMs: number
 
 /** Feeds `stream` (its level and the neural speech probability, vad.probe.ts) to a voice detector from `t0`. `speech(clipMs)` is the
  *  part to send (speechWindows; empty = no speech), or undefined when the mic was never read (no AudioContext, or one the browser held
- *  suspended): then the clip goes whole. */
-function watchLevel(stream: MediaStream, t0: number): { speech: (clipMs: number) => Span[] | undefined; close: () => void } {
+ *  suspended): then the clip goes whole. `onRead` gets the detector after each reading; `source` is the mic's node (null: not read). */
+function watchLevel(stream: MediaStream, t0: number, onRead: (vad: Vad) => void): { speech: (clipMs: number) => Span[] | undefined; close: () => void; source: AudioNode | null } {
   const vad = createVad(t0);
   let read = false;
   try {
@@ -149,16 +150,17 @@ function watchLevel(stream: MediaStream, t0: number): { speech: (clipMs: number)
       analyser.getFloatTimeDomainData(buf);
       read = true;
       vad.feed({ rms: rmsOf(buf), prob: probe.read() }, Date.now());
+      onRead(vad);
     }, CONV.TICK_MS);
     const close = () => {
       clearInterval(timer);
       probe.close();
       ctx.close().catch((err: unknown) => console.warn("[mic] the level reader did not close", err));
     };
-    return { speech: (clipMs) => (read ? speechWindows(vad.segments(), t0, clipMs) : undefined), close };
+    return { speech: (clipMs) => (read ? speechWindows(vad.segments(), t0, clipMs) : undefined), close, source };
   } catch (err) {
     console.warn("[mic] the mic level can't be read; the clip is sent whole", err);
-    return { speech: () => undefined, close: () => {} };
+    return { speech: () => undefined, close: () => {}, source: null };
   }
 }
 
@@ -231,6 +233,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
       return;
     }
     const browserLive = liveCb.current ? await liveFromSettings() : null; // null: no preview wanted (or the owner turned it off)
+    const openAi = browserLive !== null && url === undefined && (await liveWordsWanted()); // a try hears with the model it tries
     if (gone.current) return;
     let stream: MediaStream;
     try {
@@ -245,9 +248,10 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
     const started = Date.now();
-    const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started) };
-    // Live words: the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
+    const cur = { r, stream, started, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(stream, started, (vad) => live?.hear(vad)) };
+    // Live words: OpenAI's when the owner chose them, else the browser's recognition, else (missing, failing or hearing nothing) the audio so far through the transcribe route.
     const live = browserLive ? startLivePreview({
+      live: openAi && cur.level.source ? liveWordsOn(cur.level.source) : null,
       browser: browserLive,
       server: (cb) => createServerPreview({ ...cb, type: r.mimeType || mime || "audio/webm", send: (clip) => previewSend(clip, (Date.now() - started) / 1000) }),
       onText: (t) => liveCb.current?.(t),
@@ -270,7 +274,8 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive }: { o
         const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
         const whole = new Blob(chunks, { type: r.mimeType || mime });
         const { blob: clip, seconds } = speech ? await trimClip(whole, speech, ms) : { blob: whole, seconds: ms / 1000 };
-        const out = await sendAudio(clip, seconds, token, fetch, to.current);
+        const spoken = await live?.final(); // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
+        const out: MicResult = spoken ? { text: spoken, notice: null, via: "openai" } : await sendAudio(clip, seconds, token, fetch, to.current);
         setState("idle");
         liveCb.current?.(""); // the server's text (or, failing that, the live words) takes the live words' place
         const final = finalWords(out, words);

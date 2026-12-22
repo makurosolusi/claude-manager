@@ -1,0 +1,1 @@
+**See your words as you say them, written by OpenAI.** An optional, paid way to show your words while you talk to the mic, for browsers that hear poorly or not at all. It is off until you run `claude-manager config set speech.live openai`, sends only your speech, and stops at a monthly limit you choose (`speech.monthlyCapUsd`, $10 to start).

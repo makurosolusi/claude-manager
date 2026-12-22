@@ -5,6 +5,7 @@ import { pickLang } from "../telegram/telegram.lang.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { ADDRESS_SETTINGS } from "./speech.address.ts";
 import { canDo, isProviderId, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { LIVE_SETTINGS } from "./speech.live.config.ts";
 import { cachedStats, type RoleStats, rankOrder } from "./speech.rank.ts";
 import type { SpeechChoice, SpeechProviderId, SpeechRole } from "./speech.types.ts";
 
@@ -156,6 +157,7 @@ export const SPEECH_SETTINGS: readonly Setting[] = [
   ...ADDRESS_SETTINGS,
   { key: "speech.customOpen", type: "bool", default: false, summary: "Custom needs no key: no Authorization header is sent", applies: "now", ownerOnly: OWNER, get: customOpen },
   { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak (the browser's own speech recognition; where that is missing or fails, a short preview from your listening provider every few seconds while you speak; the final text still comes from your listening provider)", applies: "now", get: livePreview },
+  ...LIVE_SETTINGS,
   { key: "speech.bargeIn", type: "bool", default: true, summary: "Interrupt by talking: in conversation mode the mic stays open while a reply is spoken, and talking over it stops the reply and listens to you", applies: "now", get: bargeIn },
   { key: "speech.endOnLeave", type: "bool", default: false, summary: "End conversation when I leave the tab: switching to another tab or window ends a conversation instead of letting it keep talking and listening", applies: "now", get: endOnLeave },
   { key: "speech.cues.set", type: "text", values: CUE_SET_VALUES, default: "robot", summary: "Sound cues of conversation mode: robot bleeps, soft tones, or off", applies: "now", get: cueSet },
