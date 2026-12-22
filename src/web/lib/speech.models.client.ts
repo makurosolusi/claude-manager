@@ -13,6 +13,7 @@ const CHOICE_API = "/api/speech/choice";
 const CUSTOM_API = "/api/speech/custom";
 const TRY_LISTEN_API = "/api/speech/try/listen";
 const TRY_SPEAK_API = "/api/speech/try/speak";
+const PREVIEW_API = "/api/speech/preview";
 /** Most bytes a Try listening clip may have (the server's TRY_AUDIO_MAX_BYTES). */
 export const TRY_CLIP_MAX_BYTES = 2 * 1024 * 1024;
 /** Most characters of a Try speaking sentence (the server's TRY_TEXT_MAX). */
@@ -83,25 +84,41 @@ export async function tryListen(blob: Blob, mime: string, id: SpeechProviderId, 
   return { text: out.text, id: out.via ?? id, model: out.model ?? model, ms: out.ms ?? 0, seconds: seconds > 0 ? seconds : null, usd: out.usd ?? null };
 }
 
-/** A spoken try: an object URL of the audio (revoke it when done), how long it took and what it cost (null = unknown). */
-export type TrySpoken = { url: string; ms: number | null; usd: number | null } | { error: string; code?: string };
-export async function trySpeak(body: { id: SpeechProviderId; model: string; voice: string; text: string }): Promise<TrySpoken> {
-  let res: Response;
+/** POSTs `body` as JSON with the page token; null when the request never reached the dashboard. */
+async function postJson(url: string, body: unknown): Promise<Response | null> {
   try {
-    res = await withToken((token) => fetch(TRY_SPEAK_API, {
+    return await withToken((token) => fetch(url, {
       method: "POST",
       headers: { "If-Match": ANY, "Content-Type": "application/json", ...(token ? { "X-CM-Token": token } : {}) },
       body: JSON.stringify(body),
     }));
   } catch {
-    return { error: TRY_SAY.network };
+    return null; // the caller says TRY_SAY.network
   }
+}
+/** A number header ("x-speech-ms"); null when missing or not a number. */
+const headerNum = (res: Response, h: string): number | null => {
+  const v = res.headers.get(h);
+  return v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
+};
+
+/** A spoken try: an object URL of the audio (revoke it when done), how long it took and what it cost (null = unknown). */
+export type TrySpoken = { url: string; ms: number | null; usd: number | null } | { error: string; code?: string };
+export async function trySpeak(body: { id: SpeechProviderId; model: string; voice: string; text: string }): Promise<TrySpoken> {
+  const res = await postJson(TRY_SPEAK_API, body);
+  if (!res) return { error: TRY_SAY.network };
   if (!res.ok) return errorOf(res);
-  const num = (h: string) => {
-    const v = res.headers.get(h);
-    return v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
-  };
-  return { url: URL.createObjectURL(await res.blob()), ms: num("x-speech-ms"), usd: num("x-speech-usd") };
+  return { url: URL.createObjectURL(await res.blob()), ms: headerNum(res, "x-speech-ms"), usd: headerNum(res, "x-speech-usd") };
+}
+
+/** A voice sample from POST /api/speech/preview (the server picks the sentence); `cached` = the server's stored copy, free. */
+export type PreviewHeard = { url: string; cached: boolean; ms: number | null; usd: number | null } | { error: string; code?: string };
+export async function previewVoice(body: { id: SpeechProviderId; model: string; voice: string }): Promise<PreviewHeard> {
+  const res = await postJson(PREVIEW_API, { id: body.id, model: body.model, voice: body.voice });
+  if (!res) return { error: TRY_SAY.network };
+  if (!res.ok) return errorOf(res);
+  const cached = res.headers.get("x-speech-cached") === "1";
+  return { url: URL.createObjectURL(await res.blob()), cached, ms: headerNum(res, "x-speech-ms"), usd: headerNum(res, "x-speech-usd") };
 }
 
 /** "$0.04", "$0.111", "$15": up to 3 significant digits. */
