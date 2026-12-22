@@ -3,10 +3,10 @@ import type { Conversation } from "./inbox.conversations.ts";
 // How the Inbox list reads and orders its rows: pure, so the page only draws them. Names and texts come from other devices and are
 // handed on as plain strings.
 
-export type InboxFilter = "all" | "needs" | "friends" | "managers" | "telegram" | "feedback";
+export type InboxFilter = "all" | "needs" | "chat" | "friends" | "managers" | "telegram" | "feedback";
 /** The tabs in order. Feedback has no conversations here: the page lists its own items under that tab. */
 export const FILTERS: readonly { value: InboxFilter; label: string }[] = [
-  { value: "all", label: "All" }, { value: "needs", label: "Needs you" }, { value: "friends", label: "Friends" },
+  { value: "all", label: "All" }, { value: "needs", label: "Needs you" }, { value: "chat", label: "Chat" }, { value: "friends", label: "Friends" },
   { value: "managers", label: "Managers" }, { value: "telegram", label: "Telegram" }, { value: "feedback", label: "Feedback" },
 ];
 
@@ -41,8 +41,10 @@ export const sortRows = (list: readonly Conversation[]): Conversation[] =>
   [...list].sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) || rowName(a).localeCompare(rowName(b)));
 
 const IN_FILTER: Record<InboxFilter, (c: Conversation) => boolean> = {
-  all: () => true,
+  // A contact nobody wrote to yet waits under Chat; it is no conversation.
+  all: (c) => c.kind !== "person" || c.last !== null,
   needs: needsYou,
+  chat: (c) => c.group === "person",
   friends: (c) => c.group === "friend",
   managers: (c) => c.group === "local" || c.group === "mine",
   telegram: (c) => c.group === "telegram",

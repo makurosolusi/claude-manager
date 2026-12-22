@@ -1,6 +1,7 @@
 import { useEffect, useState, type Ref } from "react";
-import { BellOff, Search, Send } from "lucide-react";
+import { BellOff, Lock, Search, Send } from "lucide-react";
 import { ManagerAvatar, animalOf } from "@/components/manager.avatar.tsx";
+import { PeopleFace } from "@/components/people.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import type { Conversation } from "@/lib/inbox.conversations.ts";
+import { personOf, type Conversation } from "@/lib/inbox.conversations.ts";
 import { filterRows, FILTERS, needsYou, rowName, rowText, searchRows, snippet, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
 import { PEERS_PATH } from "@/lib/peers.client.ts";
 import { apiJson } from "@/lib/workspace.files.ts";
@@ -52,23 +53,29 @@ export function Face({ animal, name, size = 36 }: { animal?: string | null; name
 /** Who a conversation is with: the first one's face, or the Telegram mark. */
 export function ConversationFace({ c }: { c: Conversation }) {
   if (c.kind === "telegram") return <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"><Send className="size-4" /></span>;
+  const device = personOf(c.id);
+  if (device) return <PeopleFace chat={{ device, name: c.title, nickname: null }} size={36} />;
   return <Face animal={c.people[0]?.animal} name={rowName(c)} />;
 }
 
 /** True when `id` names this row; a request without a thread here is "w:", and a notice links to it as "t:". */
 const isOpen = (c: Conversation, id: string | undefined): boolean => c.id === id || (c.threadId !== undefined && id === `t:${c.threadId}`);
 
+/** The sign on a chat between people. */
+const PRIVATE = "Private: your managers don't see this";
+
 /** One conversation: face, who, what, how new, what it needs. Every name and text was written elsewhere: plain text nodes only. */
 function Row({ c, current, show }: { c: Conversation; current: boolean; show: InboxFilter }) {
   const state = rowState(c);
   const line = rowLine(c);
   return (
-    <li>
+    <li data-drive={c.kind === "person" ? "private" : undefined}>
       <a href={listHref(show, c.id)} data-inbox-row data-companion-row="" aria-current={current ? "true" : undefined} className={INBOX_ROW}>
         <ConversationFace c={c} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className={cn("min-w-0 flex-1 truncate text-sm", c.unread > 0 && "font-bold")}>{rowName(c)}</span>
+            {c.kind === "person" && <span role="img" aria-label={PRIVATE} title={PRIVATE} className="shrink-0 self-center text-muted-foreground"><Lock aria-hidden className="size-3" /></span>}
             <span className="shrink-0 text-xs text-muted-foreground">{c.lastAt === null ? null : <RelativeTime iso={new Date(c.lastAt).toISOString()} />}</span>
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">

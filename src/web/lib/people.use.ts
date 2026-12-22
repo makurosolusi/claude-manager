@@ -6,6 +6,11 @@ import { PeopleStore, type PeopleState, type ThreadState } from "./people.store.
 /** The page's one copy of the chats. */
 export const peopleStore = new PeopleStore(peopleApi);
 
+export const chatFrame = (ev: unknown): ev is PeopleChatEvent => {
+  const e = ev as Partial<PeopleChatEvent> | null;
+  return !!e && e.type === "peopleChat" && typeof e.sound === "boolean" && typeof e.at === "number";
+};
+
 /** Call with every `peopleChat` event of the live socket: what is open asks again. Without a user of the hook nothing is asked. */
 export const peopleChatChanged = (_event?: PeopleChatEvent, store: PeopleStore = peopleStore): void => { if (store.watched) void store.changed(); };
 

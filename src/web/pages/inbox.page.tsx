@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, KeyRound, MessageCircle, PenSquare, UserCheck, Users } from "lucide-react";
+import { Check, Copy, KeyRound, MessageCircle, MessagesSquare, PenSquare, UserCheck, Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { InboxFeedback } from "@/components/inbox.feedback.tsx";
 import { ConversationFace, InboxChips, InboxList, listHref, rowLine } from "@/components/inbox.list.tsx";
 import { InboxNew } from "@/components/inbox.new.tsx";
 import { InboxPeople } from "@/components/inbox.people.tsx";
 import { InboxThread } from "@/components/inbox.thread.tsx";
+import { PeopleList } from "@/components/people.list.tsx";
+import { PeopleThread } from "@/components/people.thread.tsx";
 import { INVITE_STEPS } from "@/components/peers.invite.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -13,10 +15,11 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { useNewCount } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { loadConversations, type InboxLoad } from "@/lib/inbox.conversations.ts";
+import { CODE_HREF, INVITE_HREF, loadConversations, peopleRows, personHref, personOf, type InboxLoad } from "@/lib/inbox.conversations.ts";
 import { FILTERS, needsCount, needsYou, rowName, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
 import { isTyping } from "@/lib/memory.model.ts";
 import { fetchPeers, type PeersOverview } from "@/lib/peers.client.ts";
+import { usePeopleChat } from "@/lib/people.use.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { publishNeeds } from "@/lib/use.nav.live.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
@@ -50,8 +53,7 @@ export function inboxAddress(params: URLSearchParams): InboxAddress {
 export const composeHref = (show: InboxFilter, to = "1"): string => hashHref("/inbox", { show: show === "all" ? undefined : show, new: to });
 /** People over whatever is open: closing it leads back there. */
 export const peopleHref = (show: InboxFilter, c?: string): string => hashHref("/inbox", { show: show === "all" ? undefined : show, c, people: "1" });
-export const INVITE_HREF = "#/inbox?people=1&add=1";
-export const CODE_HREF = "#/inbox?people=1&join=";
+export { CODE_HREF, INVITE_HREF };
 
 export type InboxKey = "down" | "up" | "new" | "search" | "back";
 const KEYS: Record<string, InboxKey> = { j: "down", k: "up", n: "new", "/": "search", Escape: "back" };
@@ -137,6 +139,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   const [peers, setPeers] = useState<PeersOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const at = inboxAddress(params);
+  const { chats } = usePeopleChat();
   const newReports = useNewCount(dataVersion);
   // Reports only have a place here on a computer with a reader token.
   const feedbackNew = useNavPresenceValue().feedback ? newReports ?? 0 : undefined;
@@ -187,17 +190,22 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   }, [at.people]);
 
   if (data?.refused) return <div className="p-4"><RemoteOnly what="Inbox" /></div>;
-  const items = data?.conversations ?? [];
+  // The private chats join the list here, on the page only: the counts, "Needs you" and the message search never see them.
+  const items = [...(data?.conversations ?? []), ...peopleRows(chats ?? [])];
   const feedback = at.show === "feedback" && !at.compose;
-  // On a phone the pane takes the screen once something is open, and on a first run with an empty list.
-  const paneOpen = !!at.c || at.compose || (!!data && items.length === 0 && !feedback);
+  const chat = at.show === "chat";
+  const person = personOf(at.c);
+  // On a phone the pane takes the screen once something is open, and on a first run with an empty list (the chat list has its own words for that).
+  const paneOpen = !!at.c || at.compose || (!!data && !data.conversations.length && !chats?.length && !feedback && !chat);
   const listClass = cn(PANE, "border-r pt-2 max-md:border-r-0", paneOpen && "max-md:hidden");
   const paneClass = cn(PANE, !paneOpen && "max-md:hidden");
   const openConversation = (id: string) => { go(listHref(at.show, id)); void load(); };
   const thread = at.c && /^[tw]:/.test(at.c) ? at.c.slice(2) : null;
 
   const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onOpen={openConversation} onClose={() => go(home)} />
-    : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
+    : person ? <PeopleThread device={person} onBack={() => go(home)} backClass="md:hidden" />
+    : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title="Choose a chat" line="Only you and the other person. Your managers don't see it." /></div>
+    : at.c === "telegram" ?<TelegramView onBack={() => go(home)} />
     : thread ? <InboxThread key={thread} id={thread} onBack={() => go(home)} onChanged={() => void load()} />
     : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div></div> : null;
 
@@ -219,7 +227,12 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
         ) : (
           <>
             <div className={listClass}>
-              {!data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">Loading the inbox…</p>
+              {chat ? (
+                <>
+                  <InboxChips items={items} show={at.show} feedbackNew={feedbackNew} />
+                  <PeopleList current={person} onOpen={(device) => go(personHref(device))} inviteHref={INVITE_HREF} codeHref={CODE_HREF} className="h-auto flex-1 border-t" />
+                </>
+              ) : !data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">Loading the inbox…</p>
                 : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} />}
             </div>
             <section aria-label="Conversation" className={paneClass}>{pane}</section>

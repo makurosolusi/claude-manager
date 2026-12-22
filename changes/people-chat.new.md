@@ -1,0 +1,1 @@
+**Chat with the people you are connected to.** Write to each other, send pictures and files up to 10 MB, reply to a message and see when it was read, from the new Chat button in the top row (Alt+Shift+C) or in Inbox. It is encrypted between your computers and private: your managers don't see it. Both sides need this version. [Open Chat](#/inbox?show=chat) <!-- highlight -->

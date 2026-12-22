@@ -4,7 +4,7 @@ import type { JobRun, JobView } from "./jobs.client.ts";
 import type { Reminder } from "./reminders.client.ts";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 
-export type FloatName = "notes" | "reminders" | "jobs";
+export type FloatName = "chat" | "notes" | "reminders" | "jobs";
 /** Window event: panel `detail.name` opened or closed; on an open the others close, since they share one place on screen (and one dock). */
 export const FLOAT_STATE_EVENT = "cm:float-state";
 /** Window event: toggle the panel `detail.name` (the phone menu sends it). */
@@ -30,6 +30,8 @@ export const badgeText = (n: number): string => (n > BADGE_CAP ? `${BADGE_CAP}+`
 /** What a header trigger's badge shows: a count (amber when something needs the owner), a red "!" for a failed run, or nothing. */
 export type BadgeMark = { text: string; tone: "neutral" | "warning" | "danger" } | null;
 
+/** Chat: unread messages of people, muted chats left out. */
+export const chatMark = (unread: number): BadgeMark => (unread > 0 ? { text: badgeText(unread), tone: "neutral" } : null);
 /** Notes: new or changed since last seen; nothing at 0 (there are many notes). */
 export const notesMark = (changed: number): BadgeMark => (changed > 0 ? { text: badgeText(changed), tone: "neutral" } : null);
 /** Reminders: every open one, amber when any is due. */
@@ -39,7 +41,8 @@ export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
   j.running > 0 ? { text: badgeText(j.running), tone: "neutral" } : j.failed ? { text: "!", tone: "danger" } : null;
 
 /** The triggers' names and tooltips: the totals in words. */
-export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
+export const chatWords = (unread: number): string => `Chat: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
+export const notesWords =(changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
 export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
 export const jobsWords = (j: { running: number; failed: boolean }): string => `Jobs: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
 

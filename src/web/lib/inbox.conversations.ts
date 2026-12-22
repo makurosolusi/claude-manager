@@ -1,4 +1,6 @@
+import type { ChatSummary } from "../../people/people.types.ts";
 import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
+import { chatName, lastLine } from "./people.words.ts";
 import { isUnpaired } from "./api.write.ts";
 import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
@@ -9,9 +11,10 @@ import { chatRows, fetchPage, mediaLabel } from "./telegram.history.client.ts";
 
 /** One line of the Inbox list: a thread, friends' messages waiting without a thread here, or the Telegram chat. */
 export interface Conversation {
-  /** "t:<thread>" | "w:<thread>" | "telegram" */
+  /** "t:<thread>" | "w:<thread>" | "telegram" | "p:<device>" */
   id: string;
-  kind: "thread" | "waiting" | "telegram";
+  /** "person": a private chat between people. The page adds these itself; no manager reads them and no count of this file holds them. */
+  kind: "thread" | "waiting" | "telegram" | "person";
   title: string;
   detail: string;
   /** The newest message or waiting item (ms); null when there is none. */
@@ -21,8 +24,8 @@ export interface Conversation {
   paused: boolean;
   muted: boolean;
   threadId?: string;
-  /** Which tab it belongs to: a friend, the owner's other device, managers here, or Telegram. */
-  group: ThreadKind | "telegram";
+  /** Which tab it belongs to: a friend, the owner's other device, managers here, Telegram, or a private chat. */
+  group: ThreadKind | "telegram" | "person";
   people: PeerPerson[];
   last: PeerLast | null;
   /** The newest waiting request, in one line. */
@@ -32,6 +35,24 @@ export interface Conversation {
 
 /** `#/inbox?c=<id>`; no id is the list alone. */
 export const conversationHref = (id?: string): string => hashHref("/inbox", { c: id });
+/** The two ways to connect somebody, in the Inbox's People panel. */
+export const INVITE_HREF = "#/inbox?people=1&add=1";
+export const CODE_HREF = "#/inbox?people=1&join=";
+
+const PERSON = "p:";
+/** The chat with the person behind `device`, under the Inbox's Chat filter; without a device the list of chats. */
+export const personHref = (device?: string | null): string => hashHref("/inbox", { show: "chat", c: device ? `${PERSON}${device}` : undefined });
+/** The device a conversation id names, or null when it is no private chat. */
+export const personOf = (id: string | null): string | null => (id?.startsWith(PERSON) && id.length > PERSON.length ? id.slice(PERSON.length) : null);
+
+/** The private chats as rows of the list. */
+export const peopleRows = (chats: readonly ChatSummary[]): Conversation[] => chats.map((c) => {
+  const name = chatName(c);
+  return {
+    id: `${PERSON}${c.device}`, kind: "person", title: name, detail: "No messages yet", lastAt: c.last?.at ?? null, unread: c.unread, waiting: 0, paused: false, muted: c.muted, group: "person", people: [],
+    last: c.last && { text: lastLine({ ...c.last, mine: false }), who: { name: c.last.mine ? "You" : name, animal: null, device: name, project: null }, mine: c.last.mine, auto: false }, ask: null, desk: null,
+  };
+});
 
 const newest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
 const members = (n: number): string => `${n} ${n === 1 ? "member" : "members"}`;
