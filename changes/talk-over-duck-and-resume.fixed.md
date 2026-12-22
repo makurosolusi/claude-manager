@@ -1,1 +1,0 @@
-Talking over a spoken reply works on speakers. The reply dips when you start talking and pauses if you keep going. If what was heard turns out to be its own echo or nothing, it carries on from where it stopped. Space, Esc or a tap still stop it at once.

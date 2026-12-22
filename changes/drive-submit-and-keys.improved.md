@@ -1,1 +1,0 @@
-When a manager drives your dashboard it can now finish what it types: an address or search it enters is submitted with Enter (so the Browser view really goes to the new page), it can press Enter, Tab or Escape, and it reports whether anything visibly changed instead of claiming success.

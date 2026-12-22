@@ -1,1 +1,0 @@
-Talking over a spoken reply now stops it and listens to you. Before, the reply only got quieter and then carried on. If you keep talking for about half a second, the reply stops at once and your words are taken as your turn. A cough, a click or the reply's own echo only makes it dip for a moment.

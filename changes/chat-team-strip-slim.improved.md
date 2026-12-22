@@ -1,1 +1,0 @@
-The chat has more room: the team strip above the message box is gone while the Running widget is open in the side panel, and otherwise shrinks to one small "N working" chip that opens the worker list. A stuck worker or one waiting on you still shows a one-line alert.

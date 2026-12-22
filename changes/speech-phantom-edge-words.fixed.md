@@ -1,1 +1,0 @@
-**Voice no longer adds words you never said.** Silence at the start and end of a recording is cut before it is written down, and stray "Terima kasih", "Thank you", "Oke", "um" or noise tags like "*...*" at the edges of a transcript are dropped, for the chat mic, conversation mode, the companion and Telegram voice notes.

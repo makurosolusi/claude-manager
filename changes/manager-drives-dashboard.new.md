@@ -1,1 +1,0 @@
-**Your manager can drive the dashboard for you.** Ask it to open, show or click something and it moves your open dashboard tab with its own visible cursor and an Undo and Stop note (Esc cancels); anything only you should click is pointed out for you instead. Turn it off in [Open Settings](#/settings/general).

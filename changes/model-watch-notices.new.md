@@ -1,1 +1,0 @@
-You now get told when a new Claude model appears, or when a tier moves to a newer one: a notice in the app with [Open Models](#/settings/models), on Telegram when paired, and as a desktop notification.

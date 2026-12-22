@@ -1,1 +1,0 @@
-**Voice samples are paid for once.** Hearing a voice in Settings › Voice now saves the sample on this computer, so playing it again is free and instant; the Automatic voice also comes with plain reasons for why it was picked.

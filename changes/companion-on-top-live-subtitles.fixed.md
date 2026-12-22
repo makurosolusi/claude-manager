@@ -1,1 +1,0 @@
-The floating companion now stays visible and clickable on top of everything, including an open browser session on the [Open Browser](#/browser) page, a full-screen live view and dialogs, and its speech bubble shows both your own words as you speak and the manager's words as it talks, on every page.

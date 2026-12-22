@@ -1,1 +1,0 @@
-A new voice gallery for Settings › Voice › Speaking: every voice as a card with its name, gender, style, languages and price, a play button right on the card, and filters for gender, language, provider and price.

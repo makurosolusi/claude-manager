@@ -1,1 +1,0 @@
-**Interrupting a spoken reply now really stops it.** Talking over the manager, Space, Esc or a tap on the companion or subtitles stops every voice playing at once, in this tab and your other open tabs, and the rest of the reply is not read out. Space, Esc or a tap also stops a spoken reply outside conversation mode.

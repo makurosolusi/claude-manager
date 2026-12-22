@@ -1,1 +1,0 @@
-**Tiers follow the newest model.** A tier you never picked a model for now uses the newest Claude model of its family by itself, while a model you picked stays until you change it; `tier set think latest` or "Always the newest" in [Open Settings › Models](#/settings/models) switches back, and Check now looks for new models right away.
