@@ -43,6 +43,8 @@ describe("cooldowns", () => {
 
   test("auth: refused for the same key only", () => {
     const { h } = setup();
+    h.fail("openrouter", "rate", { retryAfterS: 600, keyPrint: "a" }); // a cooldown belongs to its key and address too
+    expect([h.view("openrouter", "a").status, h.view("openrouter", "b").status]).toEqual(["limit", "ready"]);
     h.fail("openai", "auth", { keyPrint: keyPrint("old") });
     expect(h.view("openai", keyPrint("old")).status).toBe("refused");
     expect(h.view("openai", keyPrint("new")).status).toBe("ready");

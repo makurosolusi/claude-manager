@@ -4,8 +4,9 @@ import type { ProviderStatus, SpeechFail, SpeechProviderId, SpeechRole } from ".
 //   rate (429)                   cool down for retry-after, clamped 30 s to 24 h; without it 60 s x 2^strikes, max 30 min
 //   billing (402)                cool down 1 h
 //   server / network / timeout   move on now; a 2nd failure in a row cools down 5 min
-//   auth (401 / 403)             refused until the key's fingerprint changes
+//   auth (401 / 403)             refused until the fingerprint changes
 //   input (400 / 413 / 415 / 422) no cooldown
+// The fingerprint (speech.address.ts `accessPrint`) covers the key and the address: once either changes, nothing above holds.
 
 export const COOLDOWN_S = { rateMin: 30, rateMax: 86_400, rateBase: 60, rateBackoffMax: 1_800, billing: 3_600, down: 300 } as const;
 
@@ -15,8 +16,10 @@ interface State {
   kind: "limit" | "down" | null;
   rateStrikes: number;
   downStrikes: number;
-  /** Fingerprint of the key the provider refused; a different key is tried again. */
+  /** Fingerprint the provider refused; a different one is tried again. */
   refused: string | null;
+  /** Fingerprint the failures were seen with; undefined = they hold for any. */
+  print?: string;
 }
 
 /** A short fingerprint of a key: tells a changed key from the refused one without keeping the key. */
@@ -41,7 +44,9 @@ export class SpeechHealth {
 
   /** Records a failure; returns the time (ms) the provider cools down until, null when it does not. */
   fail(id: SpeechProviderId, cls: SpeechFail, o: { retryAfterS?: number | null; keyPrint?: string } = {}): number | null {
+    if (o.keyPrint !== undefined && this.state(id).print !== o.keyPrint) this.ok(id); // failures of another key or address don't add up with this one
     const s = this.state(id);
+    s.print = o.keyPrint;
     const now = this.now();
     const cool = (seconds: number, kind: State["kind"]) => {
       s.until = now + seconds * 1000;
@@ -69,11 +74,11 @@ export class SpeechHealth {
     this.states.set(id, { until: null, kind: null, rateStrikes: 0, downStrikes: 0, refused: null });
   }
 
-  /** The provider's state for a key fingerprint (null = no key saved). */
+  /** The provider's state for a fingerprint (null = no key saved). */
   view(id: SpeechProviderId, print: string | null): HealthView {
     if (print === null) return { status: "needs-key", until: null };
     const s = this.states.get(id);
-    if (!s) return { status: "ready", until: null };
+    if (!s || (s.print !== undefined && s.print !== print)) return { status: "ready", until: null };
     if (s.refused !== null && s.refused === print) return { status: "refused", until: null };
     if (s.until !== null && s.until > this.now()) return { status: s.kind === "down" ? "down" : "limit", until: s.until };
     return { status: "ready", until: null };

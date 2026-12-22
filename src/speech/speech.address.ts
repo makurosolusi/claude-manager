@@ -1,6 +1,7 @@
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { ADDRESS_PROBLEM_TEXT, addressRefusal, VOICE_DEFAULTS, voiceSettings } from "../voice/voice.config.ts";
+import { keyPrint } from "./speech.health.ts";
 import type { ProviderAddress, SpeechProviderId } from "./speech.types.ts";
 
 // Where each speech provider is called. The defaults live here only; the owner's own address (speech.baseUrls.<id>, for
@@ -39,6 +40,18 @@ export function providerAddress(id: SpeechProviderId, c: Config): ProviderAddres
 
 /** The address of `id` as saved right now: what a call uses when its caller gave none. */
 export const savedBase = (id: SpeechProviderId): string => providerAddress(id, loadConfigSync()).baseUrl;
+
+/** The addresses of `ids` in one config, so everything about one call uses the same one. */
+export const basesOf = (ids: readonly SpeechProviderId[], c: Config): Partial<Record<SpeechProviderId, string>> => Object.fromEntries(ids.map((id) => [id, providerAddress(id, c).baseUrl]));
+
+/**
+ * What a provider's failures are held against: its key AND the address it was used at, so correcting either one is tried at
+ * once. At the default address it is the key's own fingerprint, as usage rows from before addresses counted have it.
+ */
+export function accessPrint(id: SpeechProviderId, key: string, base: string): string {
+  const at = normalize(base);
+  return keyPrint(at === SPEECH_BASE_DEFAULTS[id] ? key : `${at}\n${key}`);
+}
 
 /** Settings table rows. Owner-only: the address receives the provider's key. */
 export const ADDRESS_SETTINGS: readonly Setting[] = OVERRIDABLE.map((id) => ({

@@ -114,6 +114,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   let webSeenAt: number | null = null;
   let browserAt: number | null = null;
   let pausedUntil = 0;
+  /** The keys and addresses the pause is for (speaker.access): it ends at once when the owner corrects one. */
+  let pausedFor = "";
   let fails = 0;
   let noticeText: string | null = null;
   let lastSpokenAt: number | null = null;
@@ -211,6 +213,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       lastKind = err instanceof TtsError ? err.code : null;
       d.log(`voice: ${where} failed: ${lastError}`);
       const note = speaker.notice();
+      pausedFor = await speaker.access(cfg);
       if (err instanceof TtsError && err.code === "auth") {
         pausedUntil = now() + T.authPauseMs;
         say(AUTH_NOTICE);
@@ -237,7 +240,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   async function process(batch: VoiceItem[]): Promise<void> {
     const s = d.settings();
-    if (disposed || !s.enabled || s.addressProblem || now() < pausedUntil || perHour() >= s.maxPerHour) return;
+    if (disposed || !s.enabled || s.addressProblem || perHour() >= s.maxPerHour) return;
+    if (now() < pausedUntil && (await speaker.access({ baseUrl: s.baseUrl, token: (await speakToken()) ?? "" })) === pausedFor) return;
     const items = batch.filter((i) => now() - i.at < T.staleMs);
     const token = items.length ? await speakToken() : null;
     if (token === null) return; // no speaking key: nothing runs; Settings shows how to set it

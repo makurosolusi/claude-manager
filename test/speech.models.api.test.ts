@@ -4,7 +4,8 @@ import type { Config } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeSpeechModelsModule, TRY_AUDIO_MAX_BYTES, TRY_GAP_MS } from "../src/server/speech.models.api.ts";
-import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
+import { accessPrint } from "../src/speech/speech.address.ts";
+import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { resetModelCache } from "../src/speech/speech.models.fetch.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -298,7 +299,7 @@ describe("POST /api/speech/try/listen", () => {
     const body = (await refused.json()) as any;
     expect(body).toEqual({ error: "OpenAI refused the key. Replace it in Providers.", code: "refused" });
     expect(JSON.stringify(body)).not.toContain(BAD_KEY);
-    expect(health.view("openai", keyPrint(BAD_KEY)).status).toBe("ready"); // a try never marks health
+    expect(health.view("openai", accessPrint("openai", BAD_KEY, `http://127.0.0.1:${fake.port}`)).status).toBe("ready"); // a try never marks health
     expect(rows.at(-1)).toMatchObject({ ok: false, cls: "auth", try: true });
   });
 });

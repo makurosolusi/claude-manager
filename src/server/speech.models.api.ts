@@ -3,7 +3,7 @@ import { managersSettings } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { canDo, isProviderId, providerBase, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { AUTO, speakLang, speechSettings } from "../speech/speech.config.ts";
-import { keyPrint, SpeechHealth } from "../speech/speech.health.ts";
+import { SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
 import { listModels, type ProviderModels, providerModels } from "../speech/speech.models.fetch.ts";
 import { speakConfig } from "../speech/speech.openai.ts";
@@ -18,7 +18,7 @@ import { audioType, synthesize, TtsError } from "../voice/voice.tts.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { isObject, isRole, SPEECH_DEFAULT_DEPS, type SpeechApiDeps, speechKeys, speechViewResponse } from "./speech.api.ts";
+import { isObject, isRole, printFor, SPEECH_DEFAULT_DEPS, type SpeechApiDeps, speechKeys, speechViewResponse } from "./speech.api.ts";
 import { ownerPlace } from "./telegram.api.guard.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
@@ -101,7 +101,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const keys = await speechKeys(d, ids, c);
     const got = await Promise.all(ids.map((id) => listOf(c, id, role, keys, refresh)));
     const lang = langOf(c, role);
-    const ready = ids.filter((id) => keys.get(id) && d.health.view(id, keyPrint(keys.get(id)!)).status !== "refused");
+    const ready = ids.filter((id) => keys.get(id) && d.health.view(id, printFor(d, id, c, keys.get(id))).status !== "refused");
     let using: SpeechPickRef | null = null;
     const then: SpeechProviderId[] = [];
     for (const id of speechSettings(c)[role].filter((x) => ready.includes(x))) {

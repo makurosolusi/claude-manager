@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Config } from "../src/config/config.store.ts";
-import { keyPrint } from "../src/speech/speech.health.ts";
+import { accessPrint } from "../src/speech/speech.address.ts";
 import { type ModelsDeps, resetModelCache } from "../src/speech/speech.models.fetch.ts";
 import { probeProvider } from "../src/speech/speech.probe.ts";
 import type { SpeechProviderId } from "../src/speech/speech.types.ts";
@@ -109,7 +109,7 @@ describe("a connection that doesn't", () => {
   test("no reason or callback holds the key", async () => {
     const prints: string[] = [];
     const r = await probeProvider("openai", deps({ key: BAD }), (p) => prints.push(p));
-    expect(prints).toEqual([keyPrint(BAD)]);
+    expect(prints).toEqual([accessPrint("openai", BAD, at("/openai"))]);
     expect(JSON.stringify([r, prints])).not.toContain(BAD);
   });
 });
