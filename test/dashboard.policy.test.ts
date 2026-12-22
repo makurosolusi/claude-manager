@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { hookGroup, messageLockHook } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
@@ -126,7 +127,8 @@ describe("PUT /api/policy", () => {
     expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, protect: "ask", scope: "user", overrides: {}, presets: { active: { id: "auto" }, custom: [] } });
     const s = JSON.parse(text(settingsFile()));
     expect(s.permissions).toBeUndefined();
-    expect(s.hooks.PreToolUse).toHaveLength(1);
+    // The policy group and the match-all message-lock group, each once.
+    expect(s.hooks.PreToolUse).toEqual([hookGroup(), messageLockHook().group]);
     expect(JSON.parse(text(policySnapshotPath()))).toMatchObject({ protect: "ask", matrix: { coder: {} } });
   });
 

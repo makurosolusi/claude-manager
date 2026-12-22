@@ -85,7 +85,7 @@ function NoVoiceModels({ p, result, none }: { p: Pick<ProviderView, "id" | "name
   const who = own ? "Your server" : p.name;
   const { listed, names } = none;
   // An unknown name may still be a voice model, so nothing is claimed about it.
-  const verdict = listed === 1 ? (result.counts.unknown ? "claude-manager doesn't know it as a voice model" : "it is not for voice") : result.counts.unknown ? "claude-manager knows none of them as a voice model" : "none of them is for voice";
+  const verdict = listed === 1 ? (result.counts.unknown ? "it is not a known voice model" : "it is not for voice") : result.counts.unknown ? "no known voice model is among them" :"none of them is for voice";
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p className="flex items-start gap-2 font-medium text-foreground"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-tone-warning-fg" />

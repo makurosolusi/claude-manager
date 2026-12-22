@@ -99,7 +99,7 @@ function save(rec: Recording): void {
 }
 
 function diskError(what: string, err: unknown): Error {
-  if ((err as NodeJS.ErrnoException).code === NO_SPACE_LEFT) return refused("The disk is full. The recording goes on once there is space.", "rec-disk");
+  if ((err as NodeJS.ErrnoException).code === NO_SPACE_LEFT) return refused("There is no space left on the disk. The recording goes on once there is space.", "rec-disk");
   return new Error(`${what}: ${(err as Error).message}`, { cause: err });
 }
 

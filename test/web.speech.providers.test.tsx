@@ -102,7 +102,7 @@ describe("the connection test's answer", () => {
     expect(cells(html)).toEqual(["Speech to text 4", "Text to speech 3", "Live 2", "Realtime 5", "Other 1"]);
     const some = result({ ok: true, counts: { ...counts, unknown: 2 }, ms: 420 });
     expect(cells(some).at(-1)).toBe("Unknown 2");
-    expect(some).toContain("names claude-manager doesn&#x27;t know");
+    expect(some).toContain("names that are not recognised");
     expect(some).not.toContain("the provider doesn&#x27;t say");
   });
 
@@ -114,7 +114,7 @@ describe("the connection test's answer", () => {
     expect(html).toMatch(/<details><summary[^>]*>Show the names<\/summary>.*gpt-5-mini.*<\/details>/s);
     expect(cells(html)).toEqual([]);
     // A name nobody knows may still be a voice model: nothing is claimed about it.
-    expect(result({ ok: true, counts: { ...zero, unknown: 1 }, ms: 90, none: { listed: 2, names: ["gpt-5", "house"] } })).toContain("claude-manager knows none of them as a voice model");
+    expect(result({ ok: true, counts: { ...zero, unknown: 1 }, ms: 90, none: { listed: 2, names: ["gpt-5", "house"] } })).toContain("but no known voice model is among them.");
     expect(result({ ok: true, counts: zero, ms: 90, none: { listed: 0, names: [] } })).toContain("Your server lists no models.");
     expect(result({ ok: true, counts: zero, ms: 90, none: { listed: 3, names: ["a", "b", "c"] } }, "openai")).not.toContain("proxy");
   });

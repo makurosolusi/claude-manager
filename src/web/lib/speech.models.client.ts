@@ -32,7 +32,7 @@ export const USE_LABEL: Readonly<Record<UseFilter, string>> = {
   listen: "Speech to text", speak: "Text to speech", live: "Live", realtime: "Realtime", other: "Other", unknown: "Unknown",
 };
 export const USE_HINT: Readonly<Record<UseFilter, string>> = {
-  listen: "listens to you", speak: "speaks to you", live: "writes while you talk", realtime: "talks back and forth", other: "other voice work", unknown: "names claude-manager doesn't know",
+  listen: "listens to you", speak: "speaks to you", live: "writes while you talk", realtime: "talks back and forth", other: "other voice work", unknown: "names that are not recognised",
 };
 /** "Speech to text (listens to you)" */
 export const titleOfUse =(use: UseFilter): string => `${USE_LABEL[use]} (${USE_HINT[use]})`;
