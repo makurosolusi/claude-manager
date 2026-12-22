@@ -95,6 +95,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
 export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
 const VOICES = "owner only, dashboard only: people's voices; the route refuses agent callers";
+const PEOPLE_CHAT = "owner only, dashboard only: private messages between people; the route refuses agent callers";
 const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
@@ -144,6 +145,12 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/recordings/:note/state", reason: VOICES },
   { method: "POST", path: "/api/recordings/:note/retry", reason: VOICES },
   { method: "DELETE", path: "/api/recordings/:note/audio", reason: VOICES },
+  { method: "POST", path: "/api/people-chat/files", reason: PEOPLE_CHAT },
+  { method: "POST", path: "/api/people-chat/:device/send", reason: PEOPLE_CHAT },
+  { method: "POST", path: "/api/people-chat/:device/read", reason: PEOPLE_CHAT },
+  { method: "PATCH", path: "/api/people-chat/:device", reason: PEOPLE_CHAT }, // and /settings
+  { method: "DELETE", path: "/api/people-chat/:device", reason: PEOPLE_CHAT },
+  { method: "DELETE", path: "/api/people-chat/:device/messages/:id", reason: PEOPLE_CHAT },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
   { method: "POST", path: "/api/workspace/files/chmod", reason: "dashboard only: the Info panel changes permission bits with the owner's click; agents are refused and use their own tools" },
