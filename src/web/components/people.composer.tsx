@@ -86,7 +86,7 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
     ...(touch && !canCapture() ? [] : [{ label: "Screenshot", icon: Camera, onClick: () => shot.current?.querySelector("button")?.click() }]),
   ];
   return (
-    <div className="shrink-0 border-t bg-background px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div data-companion-row="never" className="shrink-0 border-t bg-background px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {reply && (
         <div className="mb-2 flex items-center gap-1">
           <Quote quote={quoteOf(reply)} name={name} className="flex-1" />

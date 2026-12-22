@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { lintVoice, ownerLangOf, voiceNudge } from "../src/voice/voice.lint.ts";
+import { lastOwnerText } from "../src/voice/voice.owner.ts";
 import { ALERT_TEXT_MAX } from "../src/verify/verify.types.ts";
 
 const BEFORE = "- Merged worktree QC9 fixes (sha 916c1983) · Phase 2B next · r-a14ba54f verified · targeted tests 119 pass";
@@ -68,6 +72,55 @@ describe("language drift", () => {
     expect(lintVoice(EN_PROGRESS, "ok lanjut").drift).toBeNull();
     expect(ownerLangOf("ok lanjut")).toBeNull();
     expect(lintVoice(EN_PROGRESS, "Please keep going, and tell me when the page is done.").drift).toBeNull();
+  });
+});
+
+describe("Indonesian replies after rows the owner never typed", () => {
+  const SENTENCES = [
+    "Kartu pesan masuk untuk chat antar orang akan ditumpuk rapi bersama kartu pesan yang sudah ada.",
+    "Dua pekerjaan hampir selesai, tetapi keduanya belum terpasang di iMac.",
+    "Pesan lama yang sejenis di chat ini juga ikut berubah. Kalau masih tampil seperti dulu, muat ulang halamannya sekali.",
+    "Sudah digabung dan bersih. Sekarang saya pasang di iMac; pekerjaan yang sedang jalan tidak terputus.",
+  ];
+  const REPLIES = [...SENTENCES, SENTENCES.join(" ")];
+  const NOTE = "The agent has finished and this is the result of the task that was run in the background for you.";
+  const user = (content: string, extra: object = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
+  const MACHINE: [string, object][] = [
+    ["a task notification", user(`<task-notification>${NOTE}</task-notification>`, { origin: { kind: "task-notification" }, promptSource: "system" })],
+    ["a host note", user(`[claude-manager] ${NOTE}`, { promptSource: "sdk" })],
+    ["hook feedback", user(`Stop hook feedback: ${NOTE}`, { isMeta: true })],
+    ["a compaction summary", user(`This session is being continued. ${NOTE}`, { isCompactSummary: true })],
+    ["an agent message", user(`Another Claude session sent a message:\n<agent-message from="a1">\n${NOTE}\n</agent-message>`, { promptSource: "sdk" })],
+    ["a peer row", user(NOTE, { origin: { kind: "peer" } })],
+  ];
+  const ownerOf = (rows: object[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-voice-"));
+    try {
+      const path = join(dir, "t.jsonl");
+      writeFileSync(path, rows.map((r) => JSON.stringify(r)).join("\n"));
+      return lastOwnerText(path);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test.each(MACHINE)("%s is not the owner's text", (_n, row) => {
+    const owner = ownerOf([user(OWNER_ID), row]);
+    expect(owner).toBe(OWNER_ID);
+    for (const reply of REPLIES) expect(lintVoice(reply, owner).drift).toBeNull();
+    expect(lintVoice(AFTER_EN, owner).drift).toBe("en");
+  });
+
+  test("no owner row read: no owner text, so no drift", () => {
+    const owner = ownerOf(MACHINE.map(([, row]) => row));
+    expect(owner).toBe("");
+    for (const reply of [...REPLIES, AFTER_EN]) expect(lintVoice(reply, owner).drift).toBeNull();
+  });
+
+  test("the configured owner language wins over the owner's last words", () => {
+    const englishOwner = "Please keep going, and tell me when the page is done.";
+    for (const reply of REPLIES) expect(lintVoice(reply, englishOwner, "id").drift).toBeNull();
+    expect(lintVoice(AFTER_EN, "", "id")).toMatchObject({ fires: true, drift: "en" });
   });
 });
 

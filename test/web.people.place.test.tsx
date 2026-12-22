@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ChatSummary } from "../src/people/people.types.ts";
+import type { ChatSummary, MessageView } from "../src/people/people.types.ts";
+import { dodgeControls, leavesRoom } from "../src/web/components/companion.layer.tsx";
+import { PeopleList } from "../src/web/components/people.list.tsx";
+import { PeopleThread } from "../src/web/components/people.thread.tsx";
+import { PeopleStore } from "../src/web/lib/people.store.ts";
 import { InboxRows } from "../src/web/components/inbox.list.tsx";
 import { onScreen, rankCards } from "../src/web/components/peer.notice.tsx";
 import { freshChats, PeopleCardView, type PeopleCard } from "../src/web/components/people.notice.tsx";
@@ -35,6 +39,33 @@ describe("Inbox", () => {
   test("the address names the person", () => {
     expect(personOf("p:d1")).toBe("d1");
     expect([personOf("t:x"), personOf("p:"), personOf(null)]).toEqual([null, null, null]);
+  });
+});
+
+describe("the floating robot", () => {
+  const size = 84;
+  const at = (s: { right: number; bottom: number }, vw: number, vh: number) => ({ x: vw - s.right - size, y: vh - s.bottom - size });
+  test("steps out of a floating or docked panel, to the place next to it", () => {
+    for (const panel of [{ x: 1044, y: 56, w: 380, h: 560 }, { x: 1060, y: 48, w: 380, h: 852 }]) {
+      expect(leavesRoom(panel, size, 1440)).toBe(true);
+      const s = dodgeControls({ right: 24, bottom: 400 }, size, 1440, 900, { x: 0, y: 0, w: 1440, h: 900 }, [panel]);
+      const p = at(s, 1440, 900);
+      expect(p.x + size <= panel.x || p.y >= panel.y + panel.h || p.y + size <= panel.y).toBe(true);
+    }
+  });
+  test("a sheet over the whole phone leaves no room beside it", () => {
+    expect(leavesRoom({ x: 0, y: 48, w: 390, h: 796 }, 60, 390)).toBe(false);
+  });
+  test("bubbles and list rows are marked for it, and the box is never covered", async () => {
+    const msg: MessageView = { id: "m1", mine: false, seq: 1, at: NOW, kind: "msg", text: "hi", quote: null, file: null, state: null };
+    const api = { list: async () => ({ chats: [chat({ last: said("hi") })], unread: 0, settings: { receipts: true } }), open: async () => ({ chat: chat(), messages: [msg], more: false, firstUnread: null }) };
+    const store = new PeopleStore(api as never, (() => () => {}) as never);
+    store.watch("d1");
+    await Bun.sleep(1);
+    const html = renderToStaticMarkup(h(PeopleThread, { device: "d1", store }));
+    expect(html).toMatch(/data-bubble="theirs" data-companion-row=""/);
+    expect(html).toContain('data-companion-row="never"');
+    expect(renderToStaticMarkup(h(PeopleList, { onOpen() {}, inviteHref: "", codeHref: "", store }))).toMatch(/data-people-row="d1"[^>]*data-companion-row=""/);
   });
 });
 
