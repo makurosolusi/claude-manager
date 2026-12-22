@@ -1,19 +1,18 @@
 import { useState, type ComponentProps } from "react";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
-import { ReminderAddForm, ReminderRow } from "@/components/reminders.float.list.tsx";
-import { RemindersEmpty } from "@/components/reminders.recent.tsx";
-import { useRepeatJob, type Repeat } from "@/components/repeat.chip.tsx";
+import { ReminderRow } from "@/components/reminders.float.list.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useNow } from "@/lib/now.ts";
-import { quickBody } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
-import { REMINDERS_PATH, writeReminder, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
-import { useTelegram } from "@/lib/telegram.client.ts";
+import { REMINDERS_PATH, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
 import { BADGE_POLL_MS, remindersInOrder } from "@/lib/workspace.floats.ts";
+
+const REMINDERS_HREF = hashHref("/reminders");
+const LINK = "inline-flex items-center underline underline-offset-2 max-sm:min-h-11";
 
 /** The header: "1 due · 3 upcoming"; a part with nothing in it is left out, nothing at all is "". */
 export function remindersMeta(due: number, upcoming: number): string {
@@ -27,9 +26,8 @@ function useRemindersWidget() {
   const now = useNow();
   const changed = () => setVersion((v) => v + 1);
   const list = useApi<ReminderList>(REMINDERS_PATH, { status: "open" }, tick);
-  const linked = useTelegram(tick).data?.status;
   const { due, upcoming } = remindersInOrder(list.data?.items ?? [], now);
-  return { list, due, upcoming, now, changed, linked: linked ? !!linked.owner : undefined };
+  return { list, due, upcoming, now, changed };
 }
 type RemindersState = ReturnType<typeof useRemindersWidget>;
 
@@ -40,58 +38,45 @@ interface ViewProps {
   busy: boolean;
   onDone: (r: Reminder) => void;
   onSnooze: (r: Reminder, at: string, label: string) => void;
-  /** An empty-state example was tapped: fill the add form with it. */
-  onExample: (text: string, when: string) => void;
 }
 
-/** The rows: due ones first, then upcoming, capped at SHOW_MORE_WIDGET with "Show more" and "See all"; empty teaches with examples. */
-export function RemindersView({ due, upcoming, now, busy, onDone, onSnooze, onExample }: ViewProps) {
+/** The rows: due ones first, then upcoming, capped at SHOW_MORE_WIDGET with "Show more" and "See all"; empty points to the manager and the Reminders page. */
+export function RemindersView({ due, upcoming, now, busy, onDone, onSnooze }: ViewProps) {
   const all = [...due, ...upcoming];
   const { visible, left, more } = useShowMore(all, { initial: SHOW_MORE_WIDGET });
-  if (!all.length) return <RemindersEmpty onExample={onExample} />;
+  if (!all.length) {
+    return (
+      <div className="flex flex-col gap-1 px-1 py-2">
+        <p className="text-sm font-medium">No reminders</p>
+        <p className="text-xs text-muted-foreground">Ask your manager to remind you, or add one on the <a href={REMINDERS_HREF} className={LINK}>Reminders page</a>.</p>
+      </div>
+    );
+  }
   return (
     <>
       <ul aria-label="Reminders" className="flex min-w-0 flex-col">
         {visible.map((r) => <ReminderRow key={r.id} r={r} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} clamp />)}
       </ul>
-      <ShowMore left={left} onMore={more} seeAll={{ href: hashHref("/reminders"), label: "See all reminders" }} />
+      <ShowMore left={left} onMore={more} seeAll={{ href: REMINDERS_HREF, label: "See all reminders" }} />
     </>
   );
 }
 
-/** Quick add, then the rows with Done and Snooze. */
+/** The rows with Done and Snooze, and a link to make a new one on the Reminders page. */
 function RemindersBody({ state }: { state: RemindersState }) {
-  const { list, due, upcoming, now, changed, linked } = state;
+  const { list, due, upcoming, now, changed } = state;
   const acts = useReminderActions(changed);
-  const [adding, setAdding] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
-  const [seed, setSeed] = useState({ key: 0, text: "", when: "" });
-  const rep = useRepeatJob();
-  const [note, setNote] = useState<string | null>(null);
-  const add = async (text: string, at: string, telegram: boolean, repeat: Repeat): Promise<boolean> => {
-    setAdding(true); setAddError(null); setNote(null);
-    try {
-      if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
-      else setNote(await rep.create(repeat, text, at));
-      changed();
-      return true;
-    } catch (e) {
-      setAddError(couldnt(repeat === "once" ? "add the reminder" : "set up the repeating reminder", e instanceof Error ? e.message : String(e)));
-      return false;
-    } finally { setAdding(false); }
-  };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} />
-      {addError && <p role="alert" className="text-xs break-words text-tone-danger-fg">{addError}</p>}
+      <p className="flex flex-wrap items-center gap-x-1 px-1 text-xs text-muted-foreground">
+        <a href={REMINDERS_HREF} className={`${LINK} font-medium text-foreground`}>New reminder</a> or ask your manager
+      </p>
       {acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
         ? <p role="alert" className="text-xs break-words text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
         : list.loading && !list.data
           ? <p role="status" className="px-1 text-xs text-muted-foreground">Loading reminders…</p>
-          : <RemindersView due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
-              onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
-      {note && <Toast tone="success" onClose={() => setNote(null)}>{note}</Toast>}
+          : <RemindersView due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)} />}
       {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </div>
   );
