@@ -3,8 +3,9 @@ import { providerAddress } from "./speech.address.ts";
 import { isProviderId, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { choiceOf, customOpen, namesRetired, RETIRED_NOTICE, savedOrder, speechSettings } from "./speech.config.ts";
+import { liveUse } from "./speech.live.meter.ts";
 import { statsOf } from "./speech.rank.ts";
-import { lastRow, summariseUsage } from "./speech.usage.ts";
+import { lastRow, monthRows, summariseUsage } from "./speech.usage.ts";
 import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
 
 // What Settings › Speech providers shows: each provider's place in the two lists in effect (automatic or the owner's),
@@ -25,13 +26,6 @@ function statusOf(id: SpeechProviderId, print: string | null, open: boolean, all
   if (newest.until && Date.parse(newest.until) > now) return { status: newest.cls === "rate" || newest.cls === "billing" ? "limit" : "down", until: newest.until };
   return { status: "ready", until: null };
 }
-
-/** Rows of the calendar month (local time) that holds `now`. */
-const monthRows = (rows: readonly UsageRow[], now: number): UsageRow[] => {
-  const d = new Date(now);
-  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-  return rows.filter((r) => Date.parse(r.at) >= start);
-};
 
 function lastUse(rows: readonly UsageRow[], role: SpeechRole): LastUse | null {
   const r = rows.findLast((x) => x.role === role && x.ok && !x.try && isProviderId(x.id)); // older rows may name a retired provider
@@ -57,11 +51,12 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
   const thisMonth = monthRows(rows, now);
   const month = summariseUsage(thisMonth);
   const open = customOpen(c);
+  const calls = rows.filter((r) => r.role !== "live"); // a live session is no call: it says nothing about a provider's health
   const providers: ProviderView[] = SPEECH_PROVIDER_IDS.map((id) => {
     const p = SPEECH_PROVIDERS[id];
     const print = printOf(id);
     const place = (role: SpeechRole) => (p.can.includes(role) && order[role].includes(id) ? order[role].indexOf(id) : null);
-    const s = statsOf(rows, id, null, now);
+    const s = statsOf(calls, id, null, now);
     const m = month.providers.find((x) => x.id === id);
     const health: ProviderHealthView = {
       lastOkAt: s.lastOkAt, lastFail: s.lastFail, p50Ms: s.p50Ms, calls7d: s.calls, okRate7d: s.calls ? s.ok / s.calls : null,
@@ -80,5 +75,6 @@ export function speechView(c: Config, printOf: (id: SpeechProviderId) => string 
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
     custom: { baseUrl: voice.baseUrl, addressProblem: voice.addressProblem, open },
     monthByRole: byRole(thisMonth),
+    live: liveUse(rows, c, now),
   };
 }

@@ -1,0 +1,308 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { dashboardCommand } from "../src/commands/dashboard.command.ts";
+import type { Config } from "../src/config/config.store.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { gatedFetch, serveDashboard } from "../src/server/dashboard.serve.ts";
+import type { WsData } from "../src/server/managers.ws.ts";
+import { createLiveSocket, LIVE_FRAME_MAX, type LiveDeps, SPEECH_LIVE_PATH } from "../src/server/speech.live.ts";
+import { resetModelCache } from "../src/speech/speech.models.fetch.ts";
+import type { LiveServerFrame, UsageRow } from "../src/speech/speech.types.ts";
+import { speechView } from "../src/speech/speech.view.ts";
+import { createLiveWords, LIVE_WORDS, type LiveWire } from "../src/web/lib/live.words.ts";
+import { FAKE_KEY, type FakeProvider, fakeProvider, until } from "./speech.live.fake.ts";
+import { useTempHome } from "./test.home.ts";
+import { sigintHandlers, stopAddedSigint } from "./test.sigint.ts";
+
+// The live transcription relay (src/server/speech.live.ts) against a local fake provider: who may open it, what is sent on, the cost, the cap
+// and every way it ends.
+
+useTempHome();
+const TOKEN = "s".repeat(64); // test-only dashboard token
+const S1 = new Uint8Array(48_000); // one second of audio
+const PER_S = 0.017 / 60;
+
+let fake: FakeProvider;
+let rows: UsageRow[];
+let cfg: Config;
+let key: string | null;
+let dash: ReturnType<typeof serveDashboard>;
+let port: number;
+let relay: ReturnType<typeof createLiveSocket>;
+let writes: () => void;
+
+function serve(over: Partial<LiveDeps> = {}): void {
+  // The port is part of the Origin check, so one is reserved first.
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+  port = probe.port!;
+  probe.stop(true);
+  relay = createLiveSocket({ token: TOKEN, readOnly: false }, port, {
+    config: async () => cfg, key: async () => key, rows: async () => rows, usage: async (r) => { writes(); rows.push(r); }, base: fake.base, ...over,
+  });
+  const inner = (req: Request, server: Parameters<typeof relay.upgrade>[1]) => (new URL(req.url).pathname === SPEECH_LIVE_PATH ? relay.upgrade(req, server) : new Response("other"));
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  dash = serveDashboard({
+    hostname: "127.0.0.1", port, fetch: gatedFetch(inner, { bind: "127.0.0.1", port, hosts, origins: hosts.map((h) => `http://${h}`), proxyHosts: [] }),
+    websocket: { message() {} } as Bun.WebSocketHandler<WsData>, live: relay.websocket,
+  });
+}
+beforeEach(() => {
+  resetModelCache();
+  fake = fakeProvider();
+  rows = [];
+  cfg = { speech: { live: "openai" }, ownerLanguage: "id" } as unknown as Config;
+  key = FAKE_KEY;
+  writes = () => {};
+});
+afterEach(() => { dash?.stop(true); fake.stop(); });
+
+interface Page { ws: WebSocket; frames: LiveServerFrame[]; end: () => (LiveServerFrame & { type: "end" }) | undefined; closed: () => boolean; text: () => string }
+function page(hello: string | null = TOKEN, origin = `http://127.0.0.1:${port}`): Page {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${SPEECH_LIVE_PATH}`, { headers: { Origin: origin } } as unknown as string[]);
+  const frames: LiveServerFrame[] = [];
+  let closed = false;
+  ws.onopen = () => { if (hello !== null) ws.send(JSON.stringify({ type: "hello", token: hello })); };
+  ws.onmessage = (e) => frames.push(JSON.parse(String(e.data)) as LiveServerFrame);
+  ws.onclose = () => { closed = true; };
+  return { ws, frames, closed: () => closed, end: () => frames.find((f) => f.type === "end"), text: () => frames.map((f) => (f.type === "delta" ? f.text : "")).join("") };
+}
+async function readyPage(): Promise<Page> {
+  const p = page();
+  await until(() => p.frames.length > 0, "an answer to hello");
+  expect(p.frames[0]).toEqual({ type: "ready", model: "gpt-live-transcribe" });
+  return p;
+}
+const commit = (p: Page) => p.ws.send(JSON.stringify({ type: "commit" }));
+const ended = async (p: Page) => { await until(() => p.end() !== undefined, "an end"); return p.end()!; };
+
+describe("a live session", () => {
+  test("words come while the owner speaks, then the final text; the model streams and the key stays on the host", async () => {
+    serve();
+    const p = await readyPage();
+    p.ws.send(S1.slice(0, 1920));
+    p.ws.send(S1.slice(0, 1920));
+    await until(() => p.text() === "tolong cek ", "two words, before any commit");
+    expect(fake.commits).toBe(0);
+    commit(p);
+    await until(() => p.frames.some((f) => f.type === "final"), "the final text");
+    expect(p.frames.at(-1)).toEqual({ type: "final", text: "tolong cek.", bytes: 3840 });
+    expect(fake.calls).toEqual([{ url: "/v1/realtime?intent=transcription", auth: `Bearer ${FAKE_KEY}` }]);
+    expect(fake.updates).toEqual([{ type: "transcription", audio: { input: {
+      format: { type: "audio/pcm", rate: 24_000 }, transcription: { model: "gpt-live-transcribe", languages: ["id"] }, turn_detection: null } } }]);
+    expect(JSON.stringify(p.frames)).not.toContain(FAKE_KEY);
+    p.ws.close();
+    await until(() => fake.open() === 0 && rows.length === 1, "OpenAI's line closed and the cost written");
+    expect(rows[0]).toMatchObject({ id: "openai", role: "live", ok: true, seconds: 0.08, model: "gpt-live-transcribe" });
+    expect(rows[0]!.usd).toBeCloseTo(0.08 * PER_S, 10);
+  });
+
+  test("the page's own client through the relay: the whole message, every byte sent accounted for", async () => {
+    serve();
+    let give!: (pcm: Uint8Array<ArrayBuffer>) => void;
+    let from: number | null = null;
+    const words = createLiveWords({
+      tap: async (on) => { give = on; return { close() {} }; }, token: async () => TOKEN,
+      wire: () => new WebSocket(`ws://127.0.0.1:${port}${SPEECH_LIVE_PATH}`, { headers: { Origin: `http://127.0.0.1:${port}` } } as unknown as string[]) as unknown as LiveWire,
+    });
+    const seen: string[] = [];
+    words.start((t) => seen.push(t), (why) => { throw new Error(why); });
+    await Bun.sleep(LIVE_WORDS.preRollMs + 20);
+    const vad = { quiet: () => (from === null ? null : 0), segments: () => (from === null ? [] : [{ from, to: Date.now() }]) };
+    from = Date.now();
+    words.hear(vad);
+    for (let i = 0; i < 3; i++) give(S1.slice(0, 1920));
+    await until(() => seen.at(-1) === "tolong cek server", "live words");
+    words.stop();
+    expect(await words.final()).toBe("tolong cek server.");
+    await until(() => rows.length === 1, "the cost written");
+    expect(rows[0]!.seconds).toBe(0.12);
+  });
+
+  test("two turns whose final texts come in the wrong order are given in the order they were spoken", async () => {
+    fake.mode = { reversed: true };
+    serve();
+    const p = await readyPage();
+    p.ws.send(S1.slice(0, 1000)); commit(p);
+    p.ws.send(S1.slice(0, 2000)); commit(p);
+    await until(() => p.frames.filter((f) => f.type === "final").length === 2, "both final texts");
+    expect(p.frames.filter((f) => f.type === "final")).toEqual([{ type: "final", text: "tolong.", bytes: 1000 }, { type: "final", text: "cek.", bytes: 2000 }]);
+  });
+
+  test("a minute of quiet or the longest time ends it, after the final text of what was said", async () => {
+    for (const [limits, code] of [[{ idleMs: 60 }, "idle"], [{ maxMs: 150 }, "max"]] as const) {
+      serve({ limits });
+      const p = await readyPage();
+      p.ws.send(S1.slice(0, 1920));
+      expect((await ended(p)).code).toBe(code);
+      expect(p.frames.filter((f) => f.type === "final")).toHaveLength(1);
+      await until(() => fake.open() === 0, "OpenAI's line closed");
+      dash.stop(true);
+    }
+  });
+
+  test("a new session replaces the old one, whose cost is counted first", async () => {
+    serve();
+    const a = await readyPage();
+    a.ws.send(S1);
+    await until(() => fake.audio.length === 1, "audio at the provider");
+    const b = await readyPage();
+    expect(a.end()?.code).toBe("replaced");
+    expect(rows).toHaveLength(1);
+    expect(fake.open()).toBe(1);
+    expect(b.end()).toBeUndefined();
+  });
+});
+
+describe("who may open it", () => {
+  const status = async (headers: Record<string, string>) =>
+    (await fetch(`http://127.0.0.1:${port}${SPEECH_LIVE_PATH}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13", ...headers } })).status;
+
+  test("another site, no Origin, another Host and a proxied visitor are refused before the upgrade", async () => {
+    serve();
+    const own = `http://127.0.0.1:${port}`;
+    expect(await status({ Origin: "https://evil.example" })).toBe(403);
+    expect(await status({ Origin: `http://127.0.0.1:${port + 1}` })).toBe(403);
+    expect(await status({})).toBe(403);
+    expect(await status({ Origin: own, Host: "evil.example" })).toBe(403);
+    expect([401, 403]).toContain(await status({ Origin: own, "x-forwarded-for": "10.0.0.9" }));
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test("an agent session and a read-only dashboard are refused", async () => {
+    serve();
+    const never = { upgrade: () => { throw new Error("upgraded"); } } as unknown as Parameters<typeof relay.upgrade>[1];
+    const req = () => new Request(`http://127.0.0.1:${port}${SPEECH_LIVE_PATH}`, { headers: { origin: `http://127.0.0.1:${port}` } });
+    const agent = req();
+    markActor(agent, "manager:m1");
+    expect(relay.upgrade(agent, never)?.status).toBe(409);
+    expect(createLiveSocket({ token: null, readOnly: true }, port).upgrade(req(), never)?.status).toBe(403);
+  });
+
+  test("a wrong token, no hello, and wrong frames end it with nothing sent on", async () => {
+    serve({ helloMs: 60 });
+    expect((await ended(page("x".repeat(64)))).code).toBe("protocol");
+    expect((await ended(page(null))).why).toBe("no hello came");
+    for (const bad of [new Uint8Array(3), new Uint8Array(LIVE_FRAME_MAX + 2), "{", JSON.stringify({ type: "delete" }), "x".repeat(2_000)]) {
+      const p = await readyPage();
+      p.ws.send(bad);
+      expect((await ended(p)).code).toBe("protocol");
+      await until(p.closed, "the page's line closed");
+    }
+    expect(fake.audio).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test("the real dashboard serves it, off until the owner chooses it", async () => {
+  serve(); // for a free port
+  dash.stop(true);
+  const before = sigintHandlers();
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  const running = dashboardCommand.run(["--port", String(port), "--host", "127.0.0.1"]);
+  try {
+    let token = "";
+    await until(() => { void fetch(`http://127.0.0.1:${port}/api/session`).then(async (r) => { token = ((await r.json()) as { token: string }).token; }, () => {}); return token !== ""; }, "the dashboard is up", 10_000);
+    expect(await ended(page(token))).toEqual({ type: "end", code: "off", why: "live transcription by OpenAI is off" });
+  } finally {
+    stopAddedSigint(before);
+    await running;
+    log.mockRestore();
+  }
+}, 15_000);
+
+describe("the monthly cap", () => {
+  const spent = (usd: number, at = new Date().toISOString()): UsageRow => ({ at, id: "openai", role: "live", ok: true, seconds: 60, usd });
+
+  test("reached: a new session is refused and OpenAI is not called", async () => {
+    rows = [spent(4), spent(6)];
+    serve();
+    expect(await ended(page())).toEqual({ type: "end", code: "cap", why: "this month's limit for live voice ($10) is reached" });
+    cfg = { speech: { live: "openai", monthlyCapUsd: 0 } } as unknown as Config;
+    rows = [];
+    expect((await ended(page())).code).toBe("cap");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  test("reached while it runs: it ends there, and nothing over the cap is sent", async () => {
+    cfg = { speech: { live: "openai", monthlyCapUsd: 3 * PER_S } } as unknown as Config;
+    serve();
+    const p = await readyPage();
+    for (let i = 0; i < 6; i++) p.ws.send(S1);
+    expect((await ended(p)).code).toBe("cap");
+    await until(() => rows.length === 1, "the cost written");
+    expect(fake.audio.length).toBeLessThanOrEqual(3);
+    expect(rows[0]!.seconds).toBe(3);
+    expect((await ended(page())).code).toBe("cap"); // and stays shut
+  });
+
+  test("the cost is written while it runs: a crash after 20 s loses only what came since the last write", async () => {
+    serve({ limits: { flushMs: 40 } });
+    const p = await readyPage();
+    for (let i = 0; i < 20; i++) p.ws.send(S1);
+    await until(() => rows.reduce((n, r) => n + r.seconds!, 0) === 20, "20 s written with the session still open");
+    expect(fake.open()).toBe(1);
+    const c = { speech: { monthlyCapUsd: 5 } } as unknown as Config;
+    expect(speechView(c, () => null, rows).live).toMatchObject({ source: "browser", capUsd: 5, reached: false, seconds: 20 }); // what a new process reads
+    p.ws.close();
+    await until(() => fake.open() === 0, "closed");
+    expect(rows.reduce((n, r) => n + r.usd!, 0)).toBeCloseTo(20 * PER_S, 10); // nothing counted twice
+  });
+
+  test("a cost that can't be written ends the session", async () => {
+    writes = () => { throw new Error("disk full"); };
+    serve({ limits: { flushMs: 40 } });
+    const p = await readyPage();
+    p.ws.send(S1);
+    expect((await ended(p)).code).toBe("ledger");
+  });
+
+  test("live use counts in the month's spend, not as listening, ranking or health; last month's does not count", () => {
+    const v = speechView({} as Config, () => "p", [spent(9.5, "2020-01-01T00:00:00.000Z"), spent(2)]);
+    expect(v.live).toEqual({ source: "browser", usedUsd: 2, capUsd: 10, reached: false, seconds: 60 });
+    expect(v.monthUsd).toBe(2);
+    expect(v.monthByRole!.listen).toEqual({ usd: 0, seconds: 0 });
+    expect(v.last.listen).toBeNull();
+    expect(v.providers.find((p) => p.id === "openai")!.health).toMatchObject({ calls7d: 0, lastOkAt: null, okRate7d: null });
+  });
+});
+
+describe("every failure ends it with a plain reason", () => {
+  const cases: [string, () => void, string, RegExp][] = [
+    ["not switched on", () => { cfg = {} as Config; }, "off", /is off/],
+    ["no key", () => { key = null; }, "no-key", /no OpenAI key/],
+    ["no live model for the key", () => { fake.models = ["gpt-transcribe", "tts-1"]; }, "no-model", /no live model/],
+    ["the key is refused", () => { fake.mode = { refuse: 401 }; }, "provider", /refused the key|did not accept/],
+    ["the model is gone", () => { fake.mode = { error: "model_not_found" }; }, "provider", /no longer offers/],
+    ["OpenAI never takes the session", () => { fake.mode = { mute: true }; }, "slow", /in time/],
+  ];
+  for (const [name, arrange, code, why] of cases) {
+    test(name, async () => {
+      arrange();
+      serve({ limits: { readyMs: 80 } });
+      const end = await ended(page());
+      expect(end.code).toBe(code as never);
+      expect(end.why).toMatch(why);
+      expect(end.why).not.toContain(FAKE_KEY);
+      expect(rows).toHaveLength(0);
+    });
+  }
+
+  const during: [string, FakeProvider["mode"], string][] = [
+    ["the line to OpenAI drops", { dropAt: 1 }, "provider"],
+    ["OpenAI can't write the turn down", { failItem: true }, "provider"],
+    ["the final text never comes", { noFinal: true }, "slow"],
+    ["the final text comes too late", { finalAfterMs: 400 }, "slow"],
+  ];
+  for (const [name, mode, code] of during) {
+    test(`${name}: ends, and what was sent is still counted`, async () => {
+      fake.mode = mode;
+      serve({ limits: { finalMs: 100 } });
+      const p = await readyPage();
+      p.ws.send(S1);
+      commit(p);
+      expect((await ended(p)).code).toBe(code as never);
+      expect(p.frames.some((f) => f.type === "final")).toBe(false);
+      await until(() => rows.length === 1, "the cost written");
+      expect(rows[0]!.seconds).toBe(1);
+    });
+  }
+});

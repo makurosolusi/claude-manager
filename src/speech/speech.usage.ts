@@ -76,6 +76,13 @@ export async function readUsage(sinceMs: number, path = usagePath()): Promise<Us
   return (await readAll(path)).filter((r) => Date.parse(r.at) >= sinceMs);
 }
 
+/** Rows of the calendar month (local time) that holds `now`. */
+export const monthRows = (rows: readonly UsageRow[], now: number): UsageRow[] => {
+  const d = new Date(now);
+  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  return rows.filter((r) => Date.parse(r.at) >= start);
+};
+
 /** The newest row of a provider in a role, if any (the Settings status comes from it). */
 export const lastRow = (rows: readonly UsageRow[], id: SpeechProviderId, role: SpeechRole): UsageRow | undefined => rows.findLast((r) => r.id === id && r.role === role);
 

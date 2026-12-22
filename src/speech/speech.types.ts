@@ -29,7 +29,8 @@ export interface UsageRow {
   /** ISO time. */
   at: string;
   id: SpeechProviderId;
-  role: SpeechRole;
+  /** "live": audio of a live session (speech.live.meter.ts), written while it runs; in the month's spend, never in health or ranking. */
+  role: SpeechRole | "live";
   ok: boolean;
   cls?: SpeechFail;
   seconds?: number;
@@ -214,7 +215,29 @@ export interface SpeechView {
   custom?: { baseUrl: string; addressProblem: string | null; open: boolean };
   /** This calendar month per role, tries included. */
   monthByRole?: { listen: { usd: number; seconds: number }; speak: { usd: number; chars: number } };
+  /** Paid live voice sessions: the switch (speech.live), this month's use and the cap (speech.monthlyCapUsd). */
+  live?: LiveUseView;
 }
+export interface LiveUseView {
+  /** Who writes the words while the owner speaks. */
+  source: "browser" | "openai";
+  usedUsd: number;
+  capUsd: number;
+  /** No live session starts until next month or a higher cap. */
+  reached: boolean;
+  /** Seconds of audio sent this month. */
+  seconds: number;
+}
+/** Why the host ended a live session (GET /api/speech/live). "idle" and "max" are normal ends: speaking again opens a new one. */
+export type LiveEndCode = "idle" | "max" | "off" | "no-key" | "no-model" | "cap" | "replaced" | "provider" | "slow" | "ledger" | "protocol";
+/** What the page sends besides the audio (binary: 16-bit mono PCM, 24 kHz, little-endian). */
+export type LiveClientFrame = { type: "hello"; token: string } | { type: "commit" };
+/** What the page gets. `final`: the text of one committed turn and how many audio bytes it covers. */
+export type LiveServerFrame =
+  | { type: "ready"; model: string }
+  | { type: "delta"; text: string }
+  | { type: "final"; text: string; bytes: number }
+  | { type: "end"; code: LiveEndCode; why: string };
 
 export interface SpeechUsage {
   providers: {

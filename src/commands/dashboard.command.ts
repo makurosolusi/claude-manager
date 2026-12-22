@@ -26,6 +26,7 @@ import { rootById } from "../server/workspace.api.ts";
 import { stopAll as stopPreviews } from "../server/workspace.preview.ts";
 import { stopAll as stopShells } from "../server/workspace.shells.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
+import { createLiveSocket, SPEECH_LIVE_PATH } from "../server/speech.live.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
@@ -50,9 +51,11 @@ function parsePort(raw: string): number {
 }
 
 function serve(db: Database, port: number, meta: MetaProvider, session: WriteSession & { access: Access }, hub: ManagersHub) {
+  const live = createLiveSocket(session, port);
   const inner = (req: Request, server: Parameters<ManagersHub["upgrade"]>[1]) => {
     const path = new URL(req.url).pathname;
     if (path === MANAGERS_WS_PATH) return hub.upgrade(req, server);
+    if (path === SPEECH_LIVE_PATH) return live.upgrade(req, server);
     if (path === UNDO_PATH) server.timeout(req, UNDO_IDLE_S); // Bun closes a quiet connection after 10 s; an Undo on a big tree outlasts that
     if (path === REMOTES_EVENTS_PATH) server.timeout(req, 0); // a push stream that stays open as long as the page does
     else if (path.startsWith(REMOTES_PATH)) server.timeout(req, NODES_IDLE_S); // an add runs the same ssh calls as a node add
@@ -63,7 +66,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     extendTelegramIdle(path, req, server); // token and pairing calls wait on Telegram past Bun's 10 s cut
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };
-  return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });
+  return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket, live: live.websocket });
 }
 
 export const dashboardCommand: Command = {
