@@ -1,3 +1,4 @@
+import type { MessageOutcome, MessageTurn } from "../host/manager.message.ts";
 import type { PeerInject } from "../nodes/nodes.wake.ts";
 import type { PeersCtx } from "./peers.relay.ts";
 
@@ -57,4 +58,11 @@ export interface ChatCtx extends PeersCtx {
   inject?: PeerInject;
   /** True while a manager is paused by its budget: the reply desk then writes nothing for it. */
   paused?: (id: string) => boolean;
+  /** Gives a manager another device's message as a turn in which it can only answer (host/manager.message.ts). Unset: the reply desk answers. */
+  message?: (id: string, m: MessageTurn, started: () => void) => Promise<MessageOutcome>;
+  /** True while such a turn runs. */
+  messaging?: (id: string) => boolean;
 }
+
+/** The manager wrote this in a message turn (`data.talk`): it wakes no other manager on this device, since another device's words led to it. */
+export const isTalk = (m: Pick<ChatMsg, "data">): boolean => (m.data as { talk?: unknown } | null | undefined)?.talk === true;

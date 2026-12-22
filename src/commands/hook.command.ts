@@ -16,6 +16,7 @@ import { governorResult } from "../policy/worker.governor.ts";
 import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { BASELINE_SNAPSHOT, loadSnapshot } from "./hook.snapshot.blocks.ts";
+import { lockDecision, messageLock } from "./hook.message.ts";
 import { readStdin } from "./hook.stdin.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
@@ -76,6 +77,12 @@ async function withEvents(input: HookInput, result: PolicyResult | null, note: s
  * `BASELINE_SNAPSHOT` (protection off), so the always-on checks and audit notices still act, without stderr lines.
  */
 export async function runPreToolUse(): Promise<number> {
+  // First, and the one check here that fails closed: a manager answering another device's message has its tools shut (hook.message.ts).
+  const lock = messageLock(process.env);
+  if (lock) {
+    process.stdout.write(lockDecision(lock, await readStdin().catch(() => null)));
+    return 0;
+  }
   const snap = loadSnapshot();
   const guard = !!snap && snap.protect !== "off";
   const attempt = <T>(what: string, fn: () => T): T | null => {
@@ -113,6 +120,8 @@ export async function runPreToolUse(): Promise<number> {
 const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "stop", "session-end"] as const;
 /** Hooks 2.x installed; a session started before an update still runs them, so they answer nothing instead of failing. */
 const RETIRED = ["handback"];
+/** Hooks that answer nothing in a message turn (hook.message.ts): the stop gates, sleep mode's continuation and the prompt's context. */
+const MESSAGE_QUIET: ReadonlySet<string> = new Set(["stop", "verify-stop", "sleep", "prompt-context"]);
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
@@ -120,6 +129,8 @@ const RETIRED = ["handback"];
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
+  // A message turn is nothing to continue, judge or learn from: these hooks could keep it going or hand it queued work.
+  if (MESSAGE_QUIET.has(args[0] ?? "") && messageLock(process.env)) return 0;
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
   if (args[0] === "prompt-context") return (await import("./hook.context.ts")).runPromptContextHook(args.slice(1));
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();

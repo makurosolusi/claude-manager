@@ -75,6 +75,12 @@ const namesOf = (e: Entry): string[] => [
   ...e.deviceName.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= DEVICE_PART_MIN && !DEVICE_STOP.has(p.toLowerCase())),
 ];
 
+/** True when the owner wrote anything to manager `managerId` in the last 30 minutes. */
+export function ownerSpoke(managerId: string, now = Date.now()): boolean {
+  const path = pathOf(managerId);
+  return !!path && read(path).some((s) => now - s.at < OWNER_WORDS_MS);
+}
+
 /** True when words the owner gave manager `managerId` in the last 30 minutes name `target`. */
 export function ownerNamed(managerId: string, target: Entry, now = Date.now()): boolean {
   const path = pathOf(managerId);

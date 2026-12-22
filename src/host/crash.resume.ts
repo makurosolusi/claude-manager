@@ -83,6 +83,8 @@ export class CrashResumer {
     const reg = this.d.registry;
     const base = m.exit;
     if (this.disposed || !base || QUIET_STOPS.includes(base.reason)) return;
+    // It died while it answered another device's message: no note, no automatic resume, no alert; the message is settled by the peers queue.
+    if (info.message) return this.d.pushHealth(reg.recordExit(m.id, { exit: base, status: "suspended" }));
     // A budget stop or a host interrupt keeps its reason (classify would read the clean stop as `owner`).
     if (base.reason === "budget" || base.reason === "cut") return this.onCut(m, base, info);
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent, ...(base.cut ? { cut: base.cut } : {}) };

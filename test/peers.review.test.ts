@@ -61,12 +61,12 @@ describe("migration", () => {
 describe("settings", () => {
   test("a missing row means the defaults; saving changes only what is given; a damaged row falls back", async () => {
     const db = await store();
-    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [], direct: true });
     expect(DEFAULT_SETTINGS.managersOff).toEqual([]);
-    expect(saveMessageSettings(db, { stopAll: true })).toEqual({ talk: true, stopAll: true, expiryDays: 7, managersOff: [] });
+    expect(saveMessageSettings(db, { stopAll: true })).toEqual({ talk: true, stopAll: true, expiryDays: 7, managersOff: [], direct: true });
     expect(messageSettings(db).stopAll).toBe(true);
     db.query("UPDATE meta SET value = '{bad' WHERE key = 'messages:settings'").run();
-    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [] });
+    expect(messageSettings(db)).toEqual({ talk: true, stopAll: false, expiryDays: 7, managersOff: [], direct: true });
   });
 });
 

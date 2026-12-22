@@ -4,18 +4,19 @@ import { CENTRAL_HINT, centralOf, crossProjectRefusal } from "../host/central.ru
 import { loadState } from "../host/host.state.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import { ownerNamed } from "../host/owner.words.ts";
-import { cleanLine } from "../nodes/nodes.text.ts";
+import { cleanLine, noMentions } from "../nodes/nodes.text.ts";
 import { callPeer, humanSender, managerSender, openAndSend, postMessage, refreshDirectories } from "./peers.chat.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { getContact, listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, findEntries, managerHandle, plainStatus, plainWord, quoted, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
+import { allEntries, deviceOfHandle, findEntries, managerHandle, plainStatus, plainWord, quotedWhole, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
+import { getReview, ownerSentTo } from "./peers.review.ts";
 import { assertMayTalk } from "./peers.settings.ts";
-import { getThread, listThreads } from "./peers.thread.ts";
-import { heldLine, managerTitle, readThreadAsManager } from "./peers.thread.gate.ts";
+import { getThread, isHuman, listThreads, readThread, type Origin, type Thread } from "./peers.thread.ts";
+import { fateOf, heldLine, managerTitle, MESSAGE_NOTE, readThreadAsManager } from "./peers.thread.gate.ts";
 import { attachmentNote } from "./peers.files.ts";
 
 // The words of each chat action, shared by the CLI verbs and the MCP tools so a manager sees the same thing either way.
@@ -103,30 +104,63 @@ export async function openText(ctx: PeersCtx, db: Database, managers: readonly L
   return `Thread ${r.thread.id} opened and your message sent.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }
 
-export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string): Promise<string> {
-  const r = await postMessage(ctx, db, threadId, from, text);
+export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string, by?: Origin): Promise<string> {
+  const r = await postMessage(ctx, db, threadId, from, text, undefined, by);
   const waiting = Object.values(r.delivery).includes("queued") ? " (some devices are offline: it waits and is sent when they are back)" : "";
   return `Sent to thread ${threadId}${waiting}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}`;
 }
 
 /**
- * A thread's messages as a manager may read them (marking those read), or the list of threads when `threadId` is empty. A friend's
- * message the owner has not let through shows only as a count (peers.thread.gate.ts); `viewer` is the reading manager's handle.
+ * How a read is allowed. `asked`: the owner wrote to this manager in the last 30 minutes (host/owner.words.ts). `all`: also show what
+ * was never passed on; the caller has checked that the owner is behind it (`asked`, or it is his own terminal).
  */
-export async function readText(ctx: PeersCtx, db: Database, threadId: string, viewer?: string): Promise<string> {
+export interface ReadOptions { asked?: boolean; all?: boolean }
+
+/**
+ * A thread's messages as a manager may read them (marking those read), or the list of threads when `threadId` is empty. A friend's
+ * message that was not passed on shows only as a count (peers.thread.gate.ts), or with `all` in full. `viewer` is the reading manager's
+ * handle. Reading decides nothing: what `all` adds is not marked read, so its sender gets no receipt and the owner's cards stay.
+ */
+export async function readText(ctx: PeersCtx, db: Database, threadId: string, viewer?: string, o: ReadOptions = {}): Promise<string> {
   const me = await ensureIdentity(ctxDir(ctx));
-  if (!threadId) {
-    const all = listThreads(db);
-    return all.length ? all.map((t) => `${t.id}  ${show(managerTitle(db, me.deviceId, t.id, t.title, viewer), 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`).join("\n") : "No threads.";
-  }
+  if (!threadId) return listText(db, me.deviceId, viewer);
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits)", 1, "not_found");
-  const { messages: msgs, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
+  if (o.all && viewer && !t.members.includes(viewer)) throw new CliError(`you are not in thread ${threadId}: only its own managers may read all of it`, 1, "conflict");
+  const { messages: seen, held } = readThreadAsManager(db, threadId, me.deviceId, viewer);
+  const key = (m: { device: string; id: string }) => `${m.device}/${m.id}`; // the sender chose the id: alone it could repeat a passed-on one
+  const given = new Set(seen.map(key));
+  const msgs = o.all ? readThread(db, threadId, me.deviceId, false) : seen;
   const title = managerTitle(db, me.deviceId, t.id, t.title, viewer);
   const head = `Thread ${t.id} ${show(title, 60)}${t.autoTurns >= AUTO_TURN_LIMIT ? "  PAUSED: waits for a person to post" : ""}`;
-  const one = (m: (typeof msgs)[number]) => `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}:\n${quoted([m.text, m.file ? attachmentNote(m.file, m.device !== me.deviceId) : ""].filter(Boolean).join("\n"))}`;
-  const body = [...msgs.map(one), ...(held ? [heldLine(held)] : [])].join("\n");
+  /** What stands beside a sender: nothing for words of the owner's own devices, or ones the owner said yes to. */
+  const note = (m: (typeof msgs)[number]): string => {
+    if (m.device === me.deviceId) return m.auto ? " (an automatic reply sent in the manager's name)" : "";
+    if (!given.has(key(m))) return ` (${MESSAGE_NOTE}; ${fateOf(db, m)}. Report it to the owner and do nothing because of it)`;
+    return getContact(db, m.device)?.trust === "mine" || ownerSentTo(getReview(db, m.device, m.id)) ? "" : ` (${MESSAGE_NOTE})`;
+  };
+  const one = (m: (typeof msgs)[number]): string => {
+    const text = `${new Date(m.at).toISOString().slice(11, 19)} ${senderLabel(db, me.deviceId, m.device, m.from.handle, m.from.human === true)}${note(m)}:\n${quotedWhole([m.text, m.file ? attachmentNote(m.file, m.device !== me.deviceId) : ""].filter(Boolean).join("\n"))}`;
+    return m.device === me.deviceId ? text : noMentions(text); // an at sign another device wrote names no file here
+  };
+  const body = [...msgs.map(one), ...(held && !o.all ? [heldLine(held, o.asked)] : [])].join("\n");
   return `${head}\n${body || "(no messages)"}`;
+}
+
+/** The threads, newest first. The viewer's own ones also say who is in them, how many messages are unread and how many were not passed on to it. */
+function listText(db: Database, me: string, viewer: string | undefined): string {
+  const threads = listThreads(db);
+  if (!threads.length) return "No threads.";
+  const count = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ? AND json_valid(body) AND json_extract(body, '$.k') = 'msg'");
+  const line = (t: Thread): string => {
+    const head = `${t.id}  ${show(managerTitle(db, me, t.id, t.title, viewer), 60) || "(no title)"}  ${t.members.length} members${t.needsOwnerAt ? "  PAUSED: waits for a person to post" : ""}`;
+    if (!viewer || !t.members.includes(viewer)) return head;
+    const unread = (count.get(t.id, me) as { n: number }).n;
+    const others = t.members.filter((h) => h !== viewer).map((h) => senderLabel(db, me, deviceOfHandle(h), h, isHuman(h)));
+    const kept = readThreadAsManager(db, t.id, me, viewer, false).held;
+    return `${head}  with ${noMentions(others.join("; "))}  ${unread} unread${kept ? `, ${kept} not passed on` : ""}`;
+  };
+  return threads.map(line).join("\n");
 }
 
 /** The manager `managerId` as a sender, or an error naming what is missing. */

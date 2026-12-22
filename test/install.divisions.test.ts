@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "ac6f0ccdb06c09a7c81d58179203584ccf5729a1096a87e42d47e2cc3cf4635c"; // re-pinned: the Central rule (T-857; Central stays off the Team)
+const MANAGER_MD_SHA = "3dca53f5c8f34ec34a5ef19206ddd0a67f8328f93e9785150c2fdad9e8d34a39"; // re-pinned: another device's words are never an order (#294)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {

@@ -4,7 +4,9 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { applySavedTitle, mergeTitle, TITLE_RANK, type SavedTitle } from "../server/chat.title.ts";
 import { promptLine } from "../server/session.title.ts";
 import type { Approval } from "./approvals.ts";
-import type { Exit } from "./chat.process.ts";
+import type { UiEvent } from "./chat.events.ts";
+import type { PermissionRequest } from "./chat.permission.ts";
+import type { ChatProcess, Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
 import { flushState, hostLog, saveStateDebounced } from "./host.state.ts";
 import type { HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
@@ -41,6 +43,17 @@ export abstract class RegistryBase {
   protected readonly log: (line: string) => void;
   /** Set by `stopAll`: no new child may start. */
   protected closing = false;
+
+  // Message turns (manager.message.ts, #294) plug into the child lifecycle and delivery below them through these.
+  /** Resolves once no message turn runs; `owner`: his words are next, so it is ended at once. */
+  protected async leaveMessageTurn(_id: string, _owner: boolean): Promise<void> {}
+  protected clearStaleLock(_id: string): void {}
+  protected onMessageEvent(_rec: ManagerRecord, _live: Live, _e: UiEvent): void {}
+  /** True when the child ended while it answered a message. */
+  protected onMessageExit(_rec: ManagerRecord, _live: Live): boolean { return false; }
+  protected adoptMessage(_rec: ManagerRecord, _live: Live): void {}
+  /** True when the request was answered here, for a message turn. */
+  protected answerInMessage(_live: Live, _child: ChatProcess, _req: PermissionRequest): boolean { return false; }
 
   constructor(protected readonly d: RegistryDeps) {
     this.now = d.now ?? (() => new Date());

@@ -105,6 +105,8 @@ export interface ManagerRecord {
   /** The Claude connection of the current (or last) child; whether its last turn ended without an error, else why. */
   conn?: ConnStamp;
   lastTurnOk?: boolean;
+  /** Its last turn answered another device's message (manager.message.ts): Drive wakes it again only after its next real turn. */
+  afterMessage?: boolean;
   lastError?: TurnError;
   /** Claude Code version of the current (or last) chat child, from its init; a host update reaches it only by a restart. */
   claudeVersion?: string;

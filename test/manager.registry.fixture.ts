@@ -18,6 +18,8 @@ export interface Opts {
   fixture?: string; settings?: Partial<ManagersSettings>; snapshot?: PolicySnapshot | null; state?: HostState; find?: (id: string) => string | null;
   /** Replaces the child command (a stand-in process). */
   childCmd?: string[];
+  /** Another stand-in `claude` script than FAKE; it gets the real arguments. */
+  bin?: string;
   restoreDelayMs?: number;
   save?: (s: HostState) => void;
   timeouts?: Partial<ChatTimeouts>;
@@ -33,7 +35,7 @@ export function setup(o: Opts = {}) {
   const clock = { t: T0 };
   const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
   const reg = new ManagerRegistry({
-    claudeBin: ["bun", FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
+    claudeBin: ["bun", o.bin ?? FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),
     state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null), ...(o.keepPromptText ? { keepPromptText: o.keepPromptText } : {}),
     restore: async (id) => {

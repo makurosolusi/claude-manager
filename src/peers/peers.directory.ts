@@ -92,9 +92,12 @@ export function parseDirectory(raw: unknown, fromDevice: string): DirData | null
 
 const QUOTE_LINES = 40;
 
+const quoteLine = (l: string): string => `> ${cleanLine(l, 300).replace(/\[/g, "(").replace(/\]/g, ")")}`;
 /** Remote text with every line quoted ("> ") and brackets turned to parentheses, so it cannot imitate an app marker, an owner tag or a header. */
 export const quoted = (text: unknown, max = 1500): string =>
-  String(text ?? "").split("\n").slice(0, QUOTE_LINES).map((l) => `> ${cleanLine(l, 300).replace(/\[/g, "(").replace(/\]/g, ")")}`).join("\n").slice(0, max);
+  String(text ?? "").split("\n").slice(0, QUOTE_LINES).map(quoteLine).join("\n").slice(0, max);
+/** `quoted` with nothing cut: a long line goes on in the next quoted one. For a message a manager is to read or answer (TEXT_MAX bounds it). */
+export const quotedWhole = (text: string): string => text.split("\n").flatMap((l) => l.match(/.{1,280}/gsu) ?? [""]).map(quoteLine).join("\n");
 
 /**
  * Who wrote a message, as shown to a manager or the owner: the device's own stored name plus the verified handle's tail, never a

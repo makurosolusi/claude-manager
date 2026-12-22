@@ -333,7 +333,7 @@ describe("friends' messages in review", () => {
     const { otherId } = await linkedPair();
     arrive(mine.db, otherId, "MSG0000000000001", "x/y");
     const id = itemId(otherId, "MSG0000000000001");
-    for (const verb of ["forward", "redirect", "reject", "reject-block"]) expect((await call(agent("POST", `/api/peers/${verb}`, { id, to: "a/b" }))).status).toBe(403);
+    for (const verb of ["forward", "message", "redirect", "reject", "reject-block"]) expect((await call(agent("POST", `/api/peers/${verb}`, { id, to: "a/b" }))).status).toBe(403);
     expect((await call(agent("PATCH", "/api/peers/message-settings", { talk: false }))).status).toBe(403);
     expect((await call(agent("GET", "/api/peers/review", undefined, T))).status).toBe(403);
     const { code } = await pairCode();
@@ -342,7 +342,7 @@ describe("friends' messages in review", () => {
     const cookie = `${DEVICE_COOKIE}=${paired.token}`;
     const lan = (method: string, path: string, body?: unknown) => call(req(method, path, body, { host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}`, cookie, ...(method === "GET" ? T : {}) }), LAN_SESSION, LAN);
     expect((await lan("GET", "/api/peers/review")).status).toBe(200);
-    for (const [m, verb] of [["POST", "forward"], ["POST", "redirect"], ["POST", "reject"], ["POST", "reject-block"], ["PATCH", "message-settings"]] as const) {
+    for (const [m, verb] of [["POST", "forward"], ["POST", "message"], ["POST", "redirect"], ["POST", "reject"], ["POST", "reject-block"], ["PATCH", "message-settings"]] as const) {
       expect(await lan(m, `/api/peers/${verb}`, { id, to: "a/b", talk: false })).toMatchObject({ status: 403, body: { code: "phone_not_allowed" } });
     }
     expect(mine.db.query("SELECT state FROM review").get()).toEqual({ state: "waiting" });

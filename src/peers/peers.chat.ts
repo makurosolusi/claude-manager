@@ -9,7 +9,7 @@ import { setDelivery } from "./peers.receipts.ts";
 import { sendTo } from "./peers.send.ts";
 import { ANSWER_WAIT_MS, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { allEntries, deviceOfHandle, humanHandle, managerHandle, osUser, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
-import { composeMessage, newId, openThread, recordLocal, type Thread } from "./peers.thread.ts";
+import { composeMessage, newId, openThread, recordLocal, type Origin, type Thread } from "./peers.thread.ts";
 import type { LocalManager } from "./peers.chat.types.ts";
 import type { Identity } from "./peers.types.ts";
 
@@ -55,10 +55,10 @@ const waitFor = async <T>(check: () => T | null, waitMs: number, pollMs: number)
   }
 };
 
-/** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `auto` marks one the reply desk wrote. `notes` lists devices it could not reach now. */
-export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile, auto = false): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
+/** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `by` marks one the reply desk wrote, or a manager in a message turn. `notes` lists devices it could not reach now. */
+export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile, by?: Origin): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));
-  const msg = composeMessage(db, threadId, from, text, file, auto);
+  const msg = composeMessage(db, threadId, from, text, file, by);
   if (file) keepAttachment(msg.data, ctxDir(ctx));
   recordLocal(db, me.deviceId, msg);
   const delivery: Record<string, Delivery> = {};

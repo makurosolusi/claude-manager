@@ -115,6 +115,38 @@ describe("threads list", () => {
     setDesk(mine.db, otherId, msgId, "failed");
     expect((await list())[0].desk).toBe("failed");
   });
+
+  test("while the manager itself answers it is running too, then manager; an answer it got needs no tap", async () => {
+    const { otherId, msgId, thread } = await askAndAnswer();
+    setDesk(mine.db, otherId, msgId, "manager-running");
+    expect((await list())[0]).toMatchObject({ desk: "running", waiting: 0 });
+    expect((await view(thread)).at(-1).desk).toBe("running");
+    setDesk(mine.db, otherId, msgId, "manager");
+    expect((await list())[0]).toMatchObject({ desk: "manager", waiting: 0 });
+  });
+});
+
+describe("messages to the manager itself", () => {
+  test("the general switch and one device's own: read and set; the device's own wins", async () => {
+    const { otherId } = await linkedPair();
+    const contact = async () => ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as any[])[0];
+    expect((await call(req("GET", "/api/peers/message-settings", undefined, T))).body).toMatchObject({ direct: true });
+    expect(await contact()).toMatchObject({ direct: true, perms: { direct: true } });
+    expect((await call(req("PATCH", "/api/peers/message-settings", { direct: false }))).body).toMatchObject({ direct: false });
+    expect(await contact()).toMatchObject({ direct: false });
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId, direct: true }))).body).toMatchObject({ contact: { perms: { direct: true, call: true } } });
+    expect(await contact()).toMatchObject({ direct: true });
+    expect((await call(req("POST", "/api/peers/perms", { device: otherId, direct: "yes" }))).status).toBe(400);
+    expect((await call(req("PATCH", "/api/peers/message-settings", { direct: 1 }))).status).toBe(400);
+  });
+
+  test("POST message gives it to the manager as a message: queued, not decided", async () => {
+    const { ref, me } = await askAndAnswer();
+    expect(await call(req("POST", "/api/peers/message", { id: ref }))).toMatchObject({ status: 200, body: { delivered: true, item: { state: "direct" } } });
+    expect(mine.db.query("SELECT kind, target FROM work WHERE done = 0").all()).toEqual([{ kind: "talk", target: `${me.deviceId}/laptop-app` }]);
+    expect((await list())[0].desk).toBe("running");
+    expect((await call(req("POST", "/api/peers/message", { id: "nope" }))).status).toBe(400);
+  });
 });
 
 describe("thread view", () => {
@@ -158,7 +190,7 @@ describe("answers to our question", () => {
 
   test("our own automatic reply after it does not drop it, our manager's next message does", async () => {
     const { thread, me } = await askAndAnswer();
-    await postMessage(mine.ctx, mine.db, thread, managerSender(me, managers[0]!), "thanks", undefined, true);
+    await postMessage(mine.ctx, mine.db, thread, managerSender(me, managers[0]!), "thanks", undefined, "desk");
     expect((await list())[0].waiting).toBe(1);
     await postMessage(mine.ctx, mine.db, thread, managerSender(me, managers[0]!), "got it");
     expect((await list())[0].waiting).toBe(0);

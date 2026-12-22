@@ -3,6 +3,7 @@ import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts
 import { CliError } from "../cli.error.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
+import { dropMessageLock, readMessageLock } from "../policy/message.lock.ts";
 import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
 import { HOST_RESTART_NOTE, reapOrphans } from "./crash.recovery.ts";
 import { loadBootState } from "./host.state.ts";
@@ -58,6 +59,11 @@ export abstract class RegistryCore extends RegistryBase {
       // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
       delete m.resumeAt;
       if (this.bootHandoffs.has(m.id)) continue; // its child lives on: the unsafe file and its workers are still current
+      // The child that answered a message is gone: its lock goes, and it is not work a restart cut (the peers queue settles the message).
+      if (readMessageLock(m.id)) {
+        this.guard(m.id, "removing its message lock", () => dropMessageLock(m.id));
+        if (this.bootStatus.get(m.id) === "working") this.bootStatus.set(m.id, "waiting");
+      }
       // The previous run's children are gone: a leftover unsafe-workers file would block stops for nothing.
       this.guard(m.id, "clearing the unsafe workers file", () => writeUnsafeFile(m.id, null));
       // Resumable workers saved by the previous run stay listed and resumable (the next child carries them on).
@@ -106,13 +112,19 @@ export abstract class RegistryCore extends RegistryBase {
   private adoptHandedOff(rec: ManagerRecord, child: ChatProcess, f: HandoffFile): void {
     const workers = this.newWorkers(rec.id);
     if (f.workers) workers.restore(f.workers);
-    this.wire(rec, { child, turnOpen: f.turnOpen, activeAt: f.activeAt, agents: new Set(), stopReason: null, sent: true, workers }, child.pendingPermissions(), new Set(f.notified), f.approvalIds);
+    const live: Live = { child, turnOpen: f.turnOpen, activeAt: f.activeAt, agents: new Set(), stopReason: null, sent: true, workers };
+    this.adoptMessage(rec, live);
+    this.wire(rec, live, child.pendingPermissions(), new Set(f.notified), f.approvalIds);
   }
 
   /** An adoption that failed: the child is stopped (never left running unsupervised) and resumed like a host-restart cut. */
   private adoptFailed(id: string, f: HandoffFile, rec: ManagerRecord | null): void {
     reapOrphans([{ id, pid: f.pid }], { log: this.log, waitMs: this.d.orphanWaitMs });
     if (!rec) return;
+    if (readMessageLock(id)) { // it answered a message: nothing of it is resumed (the peers queue settles the message)
+      this.guard(id, "removing its message lock", () => dropMessageLock(id));
+      return this.setStatus(Object.assign(rec, { pid: null }), "suspended", true);
+    }
     const note = rec.note ? `${rec.note}\n\n${HOST_RESTART_NOTE}` : HOST_RESTART_NOTE;
     if (f.unechoed.length) requeueTurns(rec, note, f.unechoed, this.log);
     else rec.note = note;
@@ -212,13 +224,13 @@ export abstract class RegistryCore extends RegistryBase {
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
     const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, ...(notify ? { notify } : {}) });
-    child.onPermission((req) => bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())));
+    child.onPermission((req) => this.answerInMessage(live, child, req) || bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())));
     // Announced before the handoff: no second `approval` fan-out (Telegram, notifications) and no second notice to the manager.
     const silent: RegistryDeps = { ...this.d, onEvent: (e) => e.type !== "approval" && this.d.onEvent(e) };
     // A restored approval keeps its id, so Telegram and dashboard buttons sent before the handoff still answer it.
     const keepId = (d: RegistryDeps, id?: string): RegistryDeps => (id ? { ...d, approvals: Object.assign(Object.create(d.approvals) as Approvals, {
       createApproval: (a: Parameters<Approvals["createApproval"]>[0], now: Date) => d.approvals.createApproval({ ...a, id }, now) }) } : d);
-    for (const req of restored) bridge(req, keepId(announced.has(req.requestId) ? silent : this.d, ids[req.requestId]), announced.has(req.requestId) ? undefined : (text) => this.send(rec.id, text, crypto.randomUUID()));
+    for (const req of restored) if (!this.answerInMessage(live, child, req)) bridge(req, keepId(announced.has(req.requestId) ? silent : this.d, ids[req.requestId]), announced.has(req.requestId) ? undefined : (text) => this.send(rec.id, text, crypto.randomUUID()));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);
@@ -236,6 +248,9 @@ export abstract class RegistryCore extends RegistryBase {
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
+    if (live.message) throw new CliError(`manager ${rec.id} is answering a message; this turn is not joined with it`, 1, "conflict");
+    this.clearStaleLock(rec.id);
+    delete rec.afterMessage;
     if (!live.sent) live.first = { text, app, uuid };
     let body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     // Workers the outage stopped (host restart, suspension) ride on the first turn, once each.
@@ -264,6 +279,12 @@ export abstract class RegistryCore extends RegistryBase {
     if (term) await Object.assign(term, { stopReason: reason }).pty.stop();
   }
 
+  /** A turn was written without `sendLive`: the status and the checkpoint follow it. */
+  protected refreshStatus(rec: ManagerRecord, live: Live): void {
+    this.refresh(rec, live);
+    this.checkpoint(rec.id, live);
+  }
+
   private refresh(rec: ManagerRecord, live: Live, force = false): void {
     this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
   }
@@ -283,6 +304,7 @@ export abstract class RegistryCore extends RegistryBase {
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
     }
     this.refresh(rec, live);
+    this.onMessageEvent(rec, live, e); // after the event went out, so listeners still see it as the message turn's
     if (e.type === "turn_end" || (e.type === "lifecycle" && e.state === "started")) this.checkpoint(rec.id, live);
     // A child's out file holds its whole conversation: past the cap it is suspended when quiet, the next turn resumes it.
     if (!live.turnOpen && live.child.outBytes() > OUT_FILE_CAP_BYTES) void this.stopWhenQuiet(rec.id, "reaped");
@@ -290,6 +312,7 @@ export abstract class RegistryCore extends RegistryBase {
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
+    const message = this.onMessageExit(rec, live);
     // The CLI that ran them is gone; a host shutdown ends them as a host restart. Two guards: a failed mark must never
     // leave the unsafe file behind (it would block the next child's TaskStop calls).
     this.guard(rec.id, "ending workers", () => live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"));
@@ -301,8 +324,8 @@ export abstract class RegistryCore extends RegistryBase {
     const { status, record } = exitRecord(exit, live.stopReason, this.now(), live.interruptBy);
     const unread = live.child.unechoedTurns();
     Object.assign(rec, { exit: record, pid: null });
-    if (unread.length) requeueTurns(rec, rec.note, unread, this.log);
+    if (unread.length && !message) requeueTurns(rec, rec.note, unread, this.log); // a message is never kept as a note: the peers queue has it
     this.setStatus(rec, status, true);
-    this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
+    this.runExitHooks(rec, exit, { ...(message ? { message } : {}), openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }
 }

@@ -6,6 +6,7 @@ import type { Ring } from "./chat.ring.ts";
 import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
 import type { CutBy, ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
+import type { OpenMessage } from "./manager.message.ts";
 import type { PtyProcess, PtySpawnOptions } from "./pty.process.ts";
 import type { TerminalWorkers } from "./workers.ledger.ts";
 import type { WorkerRegistry } from "./workers.registry.ts";
@@ -166,6 +167,8 @@ export interface LiveChild {
   first?: UnansweredTurn;
   /** This child's workers, fed by every chat event; disposed when the child exits. */
   workers: WorkerRegistry;
+  /** The message turn it runs now (manager.message.ts). */
+  message?: OpenMessage;
 }
 
 /** A user turn as written to a child: `app` = not the owner's own words alone (see `deliver`). */
@@ -183,6 +186,8 @@ export interface ExitInfo {
   ring: Ring;
   /** A turn was running. */
   turnOpen: boolean;
+  /** That turn answered another device's message (manager.message.ts): there is nothing to resume or note. */
+  message?: boolean;
   /** Approvals that were pending (the registry has denied them by now). */
   pendingApprovals: number;
   /** A user turn was written to the child. */

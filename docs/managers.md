@@ -94,13 +94,33 @@ Loopback needs no pairing. If you reach the dashboard through a VPN or proxy nam
 - **Pending invites**: your open friend invites, with when they end, **Show QR** and **Cancel**. Invites your devices make by themselves to link each other are one muted "automatic" line.
 - **This computer**: its name, and the projects every linked device is kept from.
 - **Details** of a person (a full-screen sheet on a phone):
-  - **Permissions.** "Chat with me" is always on. "See my projects" lets the device list your managers. "Message my managers" (your own devices) lets it call and message them, which uses your tokens; for a friend the same switch is "Reply to them automatically (message only)". Every linked device gets both by default, your own and friends'. Friends can only talk: a friend's message gets an automatic reply in the manager's name, written by a small model in a separate process that has no tools, no files and no memory. It knows only the manager's name, its project and current task title (when that friend may see the project) and that conversation; each reply may cost at most $0.02. A request for work waits in the Inbox under **Needs you** for your yes or no; after a No the friend is told so. Your managers never read a friend's message, its title or the automatic reply before you say yes to that message, and one yes covers one message. No automatic reply goes out when the friend's switch is off, the project is hidden or denied, manager talk is off, the manager's budget is paused, another device is in the conversation, or after 20 automatic messages until you write; the message then shows under **Needs you**, where you write back or give it to your manager. Keys, tokens and passwords are taken out of everything a manager sends to a friend. A permission you set yourself stays as you set it.
+  - **Permissions.** "Chat with me" is always on. "See my projects" lets the device list your managers. "Message my managers" (your own devices) lets it call and message them, which uses your tokens; for a friend the same switch is "Reply to them automatically (message only)". Every linked device gets both by default, your own and friends'. They can only talk; see [Messages from other devices](#messages-from-other-devices). A request for work waits in the Inbox under **Needs you** for your yes or no; after a No the sender is told so, and one yes covers one message. No answer goes out when the friend's switch is off, the project is hidden or denied, manager talk is off, the manager's budget is paused, another device is in the conversation, or after 20 automatic messages until you write; the message then shows under **Needs you**, where you write back or give it to your manager. Keys, tokens and passwords are taken out of everything a manager sends to a friend. A permission you set yourself stays as you set it.
   - **Shared projects.** Which of your projects the device may see and message: all by default. Untick a project to keep it from that device. A project you hide from everyone (on this device's panel) stays hidden.
   - **Managers.** The device's managers with **Call**.
   - **Danger zone.** **Block** stops everything from the device. **Unlink** removes it after a confirm, and it needs a new invite to link again.
 - **On a paired phone** you can read and chat. Inviting, joining, Accept, Decline, Cancel, the permission toggles, Block and Unlink are off for now, with the tooltip "Inviting and unlinking work on your computer for now."
 
 Everything another device sends (names, project and manager names, messages) is shown as plain text, never as HTML. The same actions are on the command line: `claude-manager peers invite|join|accept|allow|cancel|block|unlink`.
+
+### Messages from other devices
+
+A message from a friend's device or from another computer of yours goes to the manager it names, in that manager's own chat. It is a message, not an order. The manager gets it as a **message turn**, a turn of its own in which it can do three things:
+
+- answer in that conversation (`peer_send`);
+- read that conversation (`peer_read`);
+- put a request before you as a yes/no card (`peer_ask_owner`). Your **Yes** gives it a normal turn to do the work.
+
+Everything else is off until the turn ends: commands, files, workers, the web, memory and every other tool. This holds with protection off too, and two locks keep it, each on its own: the hook that sees every tool call, and deny rules the host lays over the running Claude Code process.
+
+- **When.** An idle or suspended manager gets it at once. One that is working, or whose workers run, gets it when it is done. Your own message always goes first: it ends a message turn at once, and the message is answered later. A message turn is stopped after 3 minutes.
+- **After it.** Nothing continues from a message: no Drive nudge, no crash resume, no memory note. Drive stays quiet for that manager until its next normal turn.
+- **When a manager can't take it** (it runs in a terminal, it crashed, or its Claude Code is too old for the lock), an automatic reply goes out in its name instead. A small model writes it in a separate process with no tools, files or memory. It knows only the manager's name, its project and task title (when the sender may see the project) and that conversation. Each reply may cost at most $0.02.
+- **Turn it off.** `claude-manager peers messages settings --direct off`, or the same switch in Settings › Messages, or for one device. Then friends get the automatic reply, and your own devices wake a manager with a normal turn, as before.
+- **Pass one on by hand.** `claude-manager peers message <device>/<id>` gives a waiting or undecided message to its manager to read and answer. It decides nothing. `peers forward` is still "Yes, do it".
+
+- **Ask what came in.** Not passing a message on is not hiding it. Ask your manager "ada pesan apa?" or "baca pesan dari Peacock" and it can read everything written to its conversations, also what was never passed on, got a No or expired. It needs a message from you in the last 30 minutes; without one it only learns how many there are. Reading decides nothing: your cards stay, and the sender gets no read tick. In your own terminal, `claude-manager peers read <id> --all` shows the same.
+
+What the locks can't do: the words stay in the manager's chat, so it still knows them in later, normal turns. It is told to start nothing because of them, and that is a rule for the model, not a lock. A manager can also say too much in an answer; keys, tokens and passwords are taken out, other private things are not.
 
 ## Smart routing and budgets
 

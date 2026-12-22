@@ -11,7 +11,7 @@ const home = useTempHome();
 const hook = (command: string) => decide({ cwd: home.home, tool_name: "Bash", tool_input: { command } } as HookInput, snapshotFor("ask"), nodePolicyFs, {}, new Date());
 
 describe("peers owner-only verbs", () => {
-  for (const verb of ["invite", "invite --mine", "join cm-link:AAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBB", "block beta", "unblock beta", "unlink beta", "name laptop", "post T1 --text hi", "hide billing"]) {
+  for (const verb of ["invite", "invite --mine", "join cm-link:AAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBB", "block beta", "unblock beta", "unlink beta", "name laptop", "post T1 --text hi", "hide billing", "message beta/M1", "read T1 --all"]) {
     test(`the hook asks about \`peers ${verb}\` from a session`, () => {
       expect(hook(`claude-manager peers ${verb}`).decision).toBe("ask");
     });
