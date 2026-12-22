@@ -6,8 +6,8 @@ import { answerWork } from "./peers.answer.ts";
 import { isThreadId, WAKE_GAP_MS, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
 import { localManagers, managerHandle, quoted, senderLabel } from "./peers.directory.ts";
-import { effectivePerms, mayReach } from "./peers.perms.ts";
-import { getReview, isApproved, messageSettings } from "./peers.review.ts";
+import { mayReach } from "./peers.perms.ts";
+import { getReview, messageSettings, ownerSentTo } from "./peers.review.ts";
 import { pruneDaily } from "./peers.prune.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
@@ -43,28 +43,23 @@ export async function wakeWork(ctx: ChatCtx, db: Database, now = Date.now()): Pr
   const me = await ensureIdentity(ctxDir(ctx));
   const managers = ctx.managers?.() ?? [];
   const settings = messageSettings(db);
-  const reviewed = (j: Job) => ["forwarded", "redirected"].includes(getReview(db, j.from_device, j.msg_id)?.state ?? "");
+  const reviewed = (j: Job) => ownerSentTo(getReview(db, j.from_device, j.msg_id)) === j.target;
   const done = (j: Job[]) => { for (const x of j) db.query("UPDATE work SET done = 1 WHERE seq = ?").run(x.seq); };
   let woke = 0;
   for (const handle of new Set(jobs.map((j) => j.target))) {
     const mine = jobs.filter((j) => j.target === handle);
     const m: LocalManager | undefined = managers.find((x) => managerHandle(me.deviceId, x.label) === handle);
     if (!m) { done(mine); continue; } // the manager is gone: nobody to wake
-    // A project hidden from other devices is not reachable from them either, nor one the sending contact may not call (a friend by
-    // default): their messages stay readable in the thread but never wake the manager.
     const hidden = me.hiddenProjects.includes(m.project);
-    // A reviewed message skips the call grant, never the contact itself: a device gone, blocked or not accepted wakes nobody. A
-    // project hidden from friends, or denied to this contact, stays closed to it absolutely: only the owner's own Forward or Redirect
-    // on that very message opens a hidden one (a rule's never does). A rule-passed message also keeps to the contact's project
-    // allow-list, unless the owner approved this device in this thread.
+    // A device gone, blocked or not accepted wakes nobody, nor does one the project is denied to. Beyond that, a friend's message wakes
+    // this manager only when the owner sent that very message to it (Forward or Redirect; it skips the call grant and opens a hidden
+    // project). Every other friend's job is closed, also one a rule queued before the update. An own device needs no review: it keeps
+    // to its call grant and to projects that are not hidden.
     const fits = mine.filter((j) => {
       if (j.from_device === me.deviceId) return true;
       const c = getContact(db, j.from_device);
-      if (!reviewed(j)) return !hidden && mayReach(c, m.project, "call");
       if (!c || c.blocked || c.state !== "active" || c.perms?.deny?.includes(m.project)) return false;
-      if (getReview(db, j.from_device, j.msg_id)?.decidedBy === "owner") return true;
-      const { projects } = effectivePerms(c);
-      return !hidden && (projects === null || projects.includes(m.project) || isApproved(db, j.thread_id, j.from_device, j.target));
+      return reviewed(j) || (c.trust === "mine" && !hidden && mayReach(c, m.project, "call"));
     });
     done(mine.filter((j) => !fits.includes(j)));
     // Stop-all: nothing from another device wakes a manager. Talking off: nothing from a friend does (the owner's own devices still

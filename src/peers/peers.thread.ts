@@ -8,7 +8,6 @@ import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
 import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
-import { reviewSince } from "./peers.thread.gate.ts";
 import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
 
@@ -134,16 +133,12 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
   const targets = wakeTargets(db, contact, human, t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)));
   if (remote && contact?.trust !== "mine") {
-    // Fixes when review began before this message counts, so a friend's message never queued here stays hidden from managers (peers.thread.gate.ts).
-    const storedAt = (db.query("SELECT at FROM messages WHERE from_device = ? AND id = ?").get(fromDevice, msg.id) as { at: number } | null)?.at ?? now;
-    reviewSince(db, Math.min(now, storedAt));
-    // A friend's message waits for the owner before it may wake a manager (peers.review.ts); only "forwarded" makes work. One review
-    // row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
+    // A friend's message waits for the owner before it may wake a manager (peers.review.ts): arriving queues no wake, deliverReviewed does.
+    // One review row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
     const target = targets[0];
     if (target) {
       const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
       const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over }, now);
-      if (state === "forwarded" && wake) insertWake(db, fromDevice, msg.id, target, t.id, now);
       if (arrivalListeners.length) {
         const muted = !!db.query("SELECT 1 FROM contacts WHERE device_id = ?1 AND muted_until > ?3 UNION ALL SELECT 1 FROM threads WHERE id = ?2 AND muted_until > ?3").get(fromDevice, t.id, now);
         const arrival: ReviewArrival = { fromDevice, msgId: msg.id, threadId: t.id, target, state, from: senderLabel(db, me, fromDevice, from.handle, false),

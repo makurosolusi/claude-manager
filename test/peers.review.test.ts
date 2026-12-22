@@ -5,7 +5,7 @@ import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { addMissingColumns } from "../src/peers/peers.db.ts";
 import { pruneChat } from "../src/peers/peers.prune.ts";
 import {
-  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, redirect, reject, rejectAndBlock, rejectWaitingOf, ruleMatches,
+  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, redirect, reject, rejectAndBlock, rejectWaitingOf,
   saveMessageSettings,
 } from "../src/peers/peers.review.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -28,20 +28,16 @@ async function store(): Promise<Database> {
 const arrive = (db: Database, id: string, extra: Partial<Parameters<typeof enqueue>[1]> = {}, now = T0) =>
   enqueue(db, { from: FRIEND, id, thread: "T1", target: "kambing@shop", perms: null, ...extra }, now);
 
+/** The row 3.30 and older wrote on Forward, which let the device's later messages in the thread pass. */
+const approveAsBefore = (db: Database) => db.query("INSERT INTO review_approvals (thread_id, device, at, target) VALUES ('T1', ?, ?, 'kambing@shop')").run(FRIEND, T0);
+
 describe("pure decisions", () => {
-  const none = { overLimit: false, threadRejected: false, threadApproved: false, ruleMatches: false };
-  test("arrival: limited, then rejected thread, then approved thread or rule, else waiting", () => {
-    expect(decideArrival(none).state).toBe("waiting");
-    expect(decideArrival({ ...none, ruleMatches: true })).toMatchObject({ state: "forwarded", by: "rule" });
-    expect(decideArrival({ ...none, threadApproved: true })).toMatchObject({ state: "forwarded", by: "rule" });
-    expect(decideArrival({ ...none, threadApproved: true, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
-    expect(decideArrival({ ...none, ruleMatches: true, threadRejected: true, overLimit: true })).toMatchObject({ state: "limited", by: "system" });
+  test("arrival: limited, then rejected thread, else waiting; nothing starts as forwarded", () => {
+    expect(decideArrival({ overLimit: false, threadRejected: false })).toMatchObject({ state: "waiting", by: "system" });
+    expect(decideArrival({ overLimit: false, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
+    expect(decideArrival({ overLimit: true, threadRejected: true })).toMatchObject({ state: "limited", by: "system" });
   });
-  test("rules match the handle or *; only a waiting item can move", () => {
-    expect(ruleMatches({ autoForward: ["kambing@shop"] }, "kambing@shop")).toBe(true);
-    expect(ruleMatches({ autoForward: ["*"] }, "rusa@x")).toBe(true);
-    expect(ruleMatches({ autoForward: ["rusa@x"] }, "kambing@shop")).toBe(false);
-    expect(ruleMatches(null, "kambing@shop")).toBe(false);
+  test("only a waiting item can move", () => {
     expect(nextState("waiting", "forward")).toBe("forwarded");
     expect(nextState("waiting", "expire")).toBe("expired");
     expect(nextState("forwarded", "reject")).toBeNull();
@@ -82,41 +78,39 @@ describe("queue", () => {
     expect(listAudit(db)).toHaveLength(rows);
   });
 
-  test("over the limit is limited; an always-allow rule forwards by rule; both are audited", async () => {
+  test("over the limit is limited; a stored always-allow rule is ignored, so its message waits; both are audited", async () => {
     const db = await store();
     expect(arrive(db, "M1", { overLimit: true })).toBe("limited");
-    expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("forwarded");
-    expect(listReview(db)).toHaveLength(0);
-    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["rule", "arrive-forwarded", "always-allow"]]);
+    expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("waiting");
+    expect(listReview(db)).toMatchObject([{ msgId: "M2", decidedBy: null }]);
+    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["system", "arrive-waiting", "new"]]);
   });
 
-  test("forward lets it through, approves the thread, and later messages of the thread pass", async () => {
+  test("forward lets that one message through and approves nothing else: the next one of the thread waits", async () => {
     const db = await store();
     arrive(db, "M1");
     expect(forward(db, FRIEND, "M1", T0 + 5)).toMatchObject({ state: "forwarded", decidedBy: "owner", decidedAt: T0 + 5 });
-    expect(arrive(db, "M2")).toBe("forwarded");
+    expect(db.query("SELECT COUNT(*) AS n FROM review_approvals").get()).toEqual({ n: 0 });
+    expect(arrive(db, "M2")).toBe("waiting");
     expect(forward(db, FRIEND, "M1")).toBeNull(); // already decided
     expect(forward(db, FRIEND, "nope")).toBeNull();
   });
 
-  test("a thread approval covers only the manager it was forwarded to", async () => {
+  test("an approval stored by an older version stays in place and is ignored", async () => {
     const db = await store();
-    arrive(db, "M1");
-    forward(db, FRIEND, "M1", T0 + 5);
+    approveAsBefore(db);
+    expect(arrive(db, "M1")).toBe("waiting");
     expect(db.query("SELECT target FROM review_approvals WHERE thread_id = 'T1'").all()).toEqual([{ target: "kambing@shop" }]);
-    expect(arrive(db, "M2")).toBe("forwarded");
-    expect(arrive(db, "M3", { target: "rusa@shop" })).toBe("waiting");
   });
 
-  test("pruning a quiet thread removes its approvals, so a re-opened id is reviewed again", async () => {
+  test("pruning a quiet thread removes the approvals an older version stored", async () => {
     const db = await store();
     arrive(db, "M1");
     forward(db, FRIEND, "M1", T0 + 5);
+    approveAsBefore(db);
     pruneChat(db, T0 + 100 * DAY_MS);
     expect(db.query("SELECT COUNT(*) AS n FROM threads WHERE id = 'T1'").get()).toEqual({ n: 0 });
     expect(db.query("SELECT COUNT(*) AS n FROM review_approvals").get()).toEqual({ n: 0 });
-    db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(T0 + 100 * DAY_MS);
-    expect(arrive(db, "M9", { target: "rusa@shop" }, T0 + 100 * DAY_MS)).toBe("waiting");
   });
 
   test("a flood of limited messages writes one audit row per device per hour", async () => {

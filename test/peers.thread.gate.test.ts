@@ -6,7 +6,7 @@ import { recordMessage } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { forward, redirect, reject } from "../src/peers/peers.review.ts";
 import { saveMessageSettings } from "../src/peers/peers.review.ts";
-import { heldLine, REVIEW_SINCE_KEY, reviewSince, TITLE_HELD } from "../src/peers/peers.thread.gate.ts";
+import { heldLine, TITLE_HELD } from "../src/peers/peers.thread.gate.ts";
 import { newId, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
 
@@ -62,6 +62,28 @@ describe("a manager's read of a thread", () => {
     expect(await s.read()).not.toContain("waiting for owner review");
   });
 
+  test("a second message after a Forward is hidden until the owner decides on it too", async () => {
+    const s = await setup();
+    forward(s.dev.db, FRIEND, s.send(FRIEND, "first words").id);
+    const next = s.send(FRIEND, "second words");
+    const out = await s.read();
+    expect(out).toContain("first words");
+    expect(out).not.toContain("second words");
+    expect(out).toContain(heldLine(1));
+    forward(s.dev.db, FRIEND, next.id);
+    expect(await s.read()).toContain("second words");
+  });
+
+  test("a message a rule forwarded before the update is hidden, even one marked read, and is not counted as waiting", async () => {
+    const s = await setup();
+    const m = s.send(FRIEND, "ruled words");
+    s.dev.db.query("UPDATE review SET state = 'forwarded', decided_at = 1, decided_by = 'rule' WHERE msg_id = ?").run(m.id);
+    readThread(s.dev.db, s.thread, s.me); // the owner's own view marks it read, so the mark is no proof that a manager saw it
+    const out = await s.read();
+    expect(out).not.toContain("ruled words");
+    expect(out).not.toContain("waiting for owner review");
+  });
+
   test("redirected is visible to the manager it was sent to, not to others or an unknown reader", async () => {
     const s = await setup();
     const m = s.send(FRIEND, "for api");
@@ -90,21 +112,15 @@ describe("a manager's read of a thread", () => {
     expect(out).not.toContain("waiting for owner review");
   });
 
-  test("a friend's message from before review existed stays visible", async () => {
+  test("a friend's message from before review existed is hidden from managers, not from the owner", async () => {
     const s = await setup();
-    s.dev.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(REVIEW_SINCE_KEY, String(Date.now() - 1000));
+    s.dev.db.query("INSERT INTO meta (key, value) VALUES ('review:since', ?)").run(String(Date.now() - 1000)); // as older versions stored it
     const id = newId();
     const old: ChatMsg = { v: 1, k: "msg", id, thread: s.thread, members: [`${FRIEND}/x`, s.web], text: "old words", from: { handle: `${FRIEND}/x`, name: "x" } };
     s.dev.db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES (?, ?)").run(s.thread, 0);
     recordMessage(s.dev.db, { id, thread: s.thread, from: FRIEND, body: JSON.stringify(old), at: Date.now() - 60_000 });
-    expect(await s.read()).toContain("old words");
-  });
-
-  test("review start is fixed once, by the first friend's message routed", async () => {
-    const s = await setup();
-    const at = Date.now() - 5000;
-    s.send(FRIEND, "first", at);
-    expect(reviewSince(s.dev.db)).toBeLessThanOrEqual(at);
+    expect(await s.read()).not.toContain("old words");
+    expect(readThread(s.dev.db, s.thread, s.me).map((m) => m.text)).toEqual(["old words"]);
   });
 });
 
