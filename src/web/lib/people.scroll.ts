@@ -1,0 +1,163 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { rowKey, theirsFrom, type ShownMessage } from "./people.text.ts";
+import { nearBottom } from "./telegram.history.client.ts";
+
+// Where a conversation stands while it changes: it opens at the first unread message, follows new ones only while the reader is at
+// the bottom, and keeps its place when older ones load on top.
+
+/** This close to the bottom counts as being there. */
+const STICK_PX = 64;
+/** Older messages load before the top is reached. */
+const OLDER_PX = 600;
+const SEEN_DELAY_MS = 250;
+/** Room left over the unread line when a conversation opens there. */
+const LINE_TOP_PX = 72;
+
+const reduced = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** The owner looks at this page: only then a message counts as read. */
+export const looking = (): boolean => document.visibilityState === "visible" && document.hasFocus();
+
+export interface UnreadLine { seq: number; count: number }
+/** The line for messages that came while the owner looked elsewhere: at the first of them, counting all since. */
+export function lineWhileAway(messages: readonly ShownMessage[], from: number): UnreadLine | null {
+  const first = messages.find((m) => !m.mine && m.seq >= from);
+  return first ? { seq: first.seq, count: theirsFrom(messages, first.seq) } : null;
+}
+
+const newestSeq = (messages: readonly ShownMessage[]): number => messages.findLast((m) => !m.local)?.seq ?? 0;
+
+export function useChatScroll({ messages, loaded, firstUnread, more, older, onOlder, onSeen }: {
+  messages: readonly ShownMessage[]; loaded: boolean; firstUnread: number | null; more: boolean; older: boolean; onOlder: () => void; onSeen: (seq: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const stuck = useRef(true);
+  const height = useRef(0);
+  const was = useRef<{ first: string; newest: number; mine: number } | null>(null);
+  const awayFrom = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [line, setLine] = useState<UnreadLine | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  /** The newest message that was on screen; what came after it is counted on the button. */
+  const [seen, setSeen] = useState(0);
+  const live = useRef({ messages, firstUnread, more, older, onOlder, onSeen });
+  live.current = { messages, firstUnread, more, older, onOlder, onSeen };
+
+  const toBottom = useCallback((smooth = false) => {
+    const el = box.current;
+    if (!el) return;
+    stuck.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "instant" });
+  }, []);
+
+  /** Notes what is on screen, and tells the other side once the owner really looks. */
+  const look = useCallback(() => {
+    if (timer.current) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const el = box.current;
+      if (!el || !was.current) return;
+      const edge = el.getBoundingClientRect().bottom;
+      const rows = el.querySelectorAll<HTMLElement>("[data-seq]");
+      let at = rows.length - 1;
+      while (at >= 0 && rows[at]!.getBoundingClientRect().top > edge - 16) at--;
+      const { messages: list, firstUnread: unread } = live.current;
+      const seq = Math.min(Number(rows[at]?.dataset.seq ?? 0), newestSeq(list));
+      if (!looking()) return;
+      setSeen((s) => Math.max(s, seq));
+      if (unread !== null && seq >= unread) live.current.onSeen(seq);
+    }, SEEN_DELAY_MS);
+  }, []);
+  const maybeOlder = useCallback(() => {
+    const el = box.current;
+    const l = live.current;
+    if (el && was.current && l.more && !l.older && el.scrollTop < OLDER_PX) l.onOlder();
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !loaded) return;
+    const first = messages[0] ? rowKey(messages[0]) : "";
+    const newest = newestSeq(messages);
+    const mine = messages.filter((m) => m.local).length;
+    const before = was.current;
+    was.current = { first, newest, mine };
+    if (!before) {
+      const start = firstUnread === null ? null : lineWhileAway(messages, firstUnread);
+      setLine(start);
+      setSeen(start ? start.seq - 1 : newest);
+      // The line itself is drawn by this state change; its message is there already.
+      const row = start && el.querySelector<HTMLElement>(`[data-seq="${start.seq}"]`);
+      if (row) {
+        el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - LINE_TOP_PX;
+        stuck.current = nearBottom(el, STICK_PX);
+        setAtBottom(stuck.current);
+      } else toBottom();
+    } else if (mine > before.mine) { // the owner wrote: always shown, and the unread line has done its work
+      setLine(null);
+      toBottom();
+    } else {
+      if (newest > before.newest && !looking() && messages.some((m) => !m.mine && m.seq > before.newest)) {
+        awayFrom.current ??= before.newest + 1;
+        setLine(lineWhileAway(messages, awayFrom.current));
+      }
+      if (stuck.current) toBottom();
+      else if (first !== before.first) el.scrollTop += el.scrollHeight - height.current; // older ones went in on top
+    }
+    height.current = el.scrollHeight;
+    look();
+    maybeOlder();
+  }, [messages, loaded]); // only when the messages change; the rest is read as it is then
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !inner.current || typeof ResizeObserver !== "function") return;
+    // The keyboard, a growing box or a picture: the bottom stays the bottom.
+    const watch = new ResizeObserver(() => { if (stuck.current && was.current) toBottom(); height.current = el.scrollHeight; });
+    watch.observe(el);
+    watch.observe(inner.current);
+    const back = () => { if (looking()) { awayFrom.current = null; look(); } };
+    addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      watch.disconnect();
+      removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, [toBottom, look, loaded]); // the box is there from the first answer on
+
+  const onScroll = () => {
+    const el = box.current;
+    if (!el || !was.current) return;
+    stuck.current = nearBottom(el, STICK_PX);
+    setAtBottom(stuck.current);
+    look();
+    maybeOlder();
+  };
+  /** Brings a message to the middle; true when it is loaded. */
+  const show = (el: HTMLElement | null): boolean => {
+    if (!el) return false;
+    stuck.current = false;
+    el.scrollIntoView({ block: "center", behavior: reduced() ? "instant" : "smooth" });
+    return true;
+  };
+  return { box, inner, onScroll, toBottom, show, line, atBottom, unseen: atBottom ? 0 : theirsFrom(messages, seen + 1) };
+}
+
+/** Lifts the element's content over a phone's keyboard, which covers the page instead of shrinking it. */
+export function useAboveKeyboard(el: HTMLElement | null): void {
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view || !el) return;
+    const fit = () => {
+      const covered = view.scale > 1.01 ? 0 : el.getBoundingClientRect().bottom - (view.offsetTop + view.height);
+      el.style.paddingBottom = covered > 1 ? `${Math.round(covered)}px` : "";
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => { view.removeEventListener("resize", fit); view.removeEventListener("scroll", fit); };
+  }, [el]);
+}
