@@ -7,6 +7,7 @@ import { TELEGRAM_SETTINGS } from "../telegram/telegram.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { agentMayPublish, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
+import { LATEST_MODEL } from "../roles/model.ids.ts";
 import { SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import { DEFAULT_LOG_DETAIL, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
@@ -67,8 +68,10 @@ const smart = (c: Config) => smartSettings(c).settings;
 const D = smartDefaults();
 const budget = (input: string) => (value: unknown) => ({ id: "budget.set", values: { [input]: value } });
 const tier = (t: Tier): Setting => ({
-  key: `tiers.${t}`, type: "text", default: DEFAULT_TIER_MODELS[t], summary: `Model ID behind the ${t} tier`, applies: "next start",
-  get: (c) => c.tiers[t], op: (value) => ({ id: "tiers.set", values: { tier: t, model: value } }),
+  // The default is a value a reset can write: `latest` makes the tier auto again; an auto tier reads back as `latest`.
+  key: `tiers.${t}`, type: "text", default: LATEST_MODEL, applies: "next start",
+  summary: `Model ID behind the ${t} tier; default "latest" = the newest model of the family (fallback ${DEFAULT_TIER_MODELS[t]})`,
+  get: (c) => (c.tiersAuto?.[t] !== undefined ? LATEST_MODEL : c.tiers[t]), op: (value) => ({ id: "tiers.set", values: { tier: t, model: value } }),
 });
 
 export const SETTINGS: readonly Setting[] = [
@@ -98,6 +101,7 @@ export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   hiddenProjects: "projects hide", privateProjects: "projects private", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
   disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
   migrations: "none: kept by claude-manager so an old default is unset once",
+  tiersAuto: "none: in memory only, never stored",
 };
 
 export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

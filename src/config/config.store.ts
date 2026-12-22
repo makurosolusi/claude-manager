@@ -7,7 +7,8 @@ import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import { DEFAULT_LOG_DETAIL, isLogDetail, type LogDetail } from "../policy/audit.detail.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
-import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
+import { latestTierIds } from "../models/models.catalog.ts";
+import { isAutoTierValue, TIER_ALIAS, TIERS, type Tier } from "./config.tiers.ts";
 import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
 import { migrateDefaults } from "./config.migrate.ts";
 import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
@@ -46,6 +47,8 @@ export interface CustomRole {
 
 export interface Config extends Partial<ManagersSettings> {
   tiers: Record<Tier, string>;
+  /** In memory only, never stored: tiers the owner never pinned and the newest id each was filled with. Absent from config.json = auto. */
+  tiersAuto?: Partial<Record<Tier, string>>;
   /** Per-role override: a tier name or a model alias/ID pinned to that role. */
   roleModels: Record<string, string>;
   customRoles: Record<string, CustomRole>;
@@ -108,13 +111,27 @@ export const agentMayPublish = (config: Config): boolean => config.marketAgentPu
 
 export const configPath = () => join(appDir(), "config.json");
 
+/** A stored pick is kept; an absent, malformed or past-default value follows the newest model of the tier's family. */
+function tierDefaults(saved: unknown): Pick<Config, "tiers" | "tiersAuto"> {
+  const stored = (saved && typeof saved === "object" ? saved : {}) as Partial<Record<Tier, unknown>>;
+  const latest = latestTierIds();
+  const tiers = {} as Record<Tier, string>;
+  const tiersAuto: Partial<Record<Tier, string>> = {};
+  for (const t of TIERS) {
+    const v = stored[t];
+    if (typeof v === "string" && v.trim() && !isAutoTierValue(t, v)) tiers[t] = v;
+    else tiers[t] = tiersAuto[t] = latest[TIER_ALIAS[t]];
+  }
+  return { tiers, ...(Object.keys(tiersAuto).length ? { tiersAuto } : {}) };
+}
+
 function withDefaults(stored: Partial<Config>): Config {
   const saved = migrateDefaults(stored); // a stored old default reads as unset, once (config.migrate.ts)
   const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
   const { hidden: priv } = sanitizeHidden(saved.privateProjects);
   const divisions = pickDivisions(saved.divisions); // hand-edited values that are malformed throw a "server" CliError
   return {
-    tiers: { ...DEFAULT_TIER_MODELS, ...saved.tiers },
+    ...tierDefaults(saved.tiers),
     roleModels: saved.roleModels ?? {},
     customRoles: saved.customRoles ?? {},
     ...pickRoleOverrides(saved.roleOverrides),
@@ -166,11 +183,14 @@ export function loadConfigSync(): Config {
   return parseConfig(readFileSync(path, "utf8"), path);
 }
 
-/** What goes into config.json: tiers equal to the current defaults are left out, so a later default change reaches installs that never chose one. Idempotent; the effective config is unchanged. */
+/** What goes into config.json: only pinned tiers. An auto tier (its `tiersAuto` value, `latest` or a past default) is left out,
+ *  so it keeps following the newest model. `tiersAuto` is never written. Idempotent; the effective config is unchanged. */
 export function storedConfig(c: Config): Config {
   const tiers: Partial<Record<Tier, string>> = {};
-  for (const [t, model] of Object.entries(c.tiers ?? {}) as [Tier, string][]) if (model !== DEFAULT_TIER_MODELS[t]) tiers[t] = model;
-  const { tiers: _all, ...rest } = c;
+  for (const [t, model] of Object.entries(c.tiers ?? {}) as [Tier, string][]) {
+    if (model !== c.tiersAuto?.[t] && !isAutoTierValue(t, model)) tiers[t] = model;
+  }
+  const { tiers: _all, tiersAuto: _auto, ...rest } = c;
   return (Object.keys(tiers).length ? { ...rest, tiers } : rest) as Config;
 }
 

@@ -9,7 +9,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { TIER_NEW_SESSIONS_NOTE } from "../../roles/model.ids.ts";
-import { LATEST, normalizeModelId, resolveModel, selectionChanged, validateModelId, type LiveFields, type LiveTier } from "@/lib/tier.models.ts";
+import { LATEST_MODEL as LATEST, normalizeModelId, resolveModel, selectionChanged, validateModelId, type LiveTier } from "@/lib/tier.models.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
 const FOCUS = "focus-ring";
@@ -17,7 +17,7 @@ const FOCUS = "focus-ring";
 interface Props {
   open: boolean;
   tier: TierSummary & LiveTier;
-  models: (TierModelOption & LiveFields)[];
+  models: TierModelOption[];
   items: AgentRow[];
   preselect?: string;
   /** Persist the model; the parent reports failures through `error` (a rejection only ends the busy state). */

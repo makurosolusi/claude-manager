@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeModelId as serverNormalize } from "../src/tiers/tiers.catalog.ts";
-import { catalogLine, LATEST, refreshFailureText, resolveModel, fmtPrice, newerSuggestion, selectionChanged, normalizeModelId, groupByFamily, isAliasValue, modelVersion, newerInFamily, validateModelId } from "../src/web/lib/tier.models.ts";
+import { catalogLine, LATEST_MODEL as LATEST,refreshFailureText, resolveModel, fmtPrice, newerSuggestion, selectionChanged, normalizeModelId, groupByFamily, isAliasValue, modelVersion, newerInFamily, validateModelId } from "../src/web/lib/tier.models.ts";
 
 const ids = (...a: string[]) => a.map((id) => ({ id }));
 

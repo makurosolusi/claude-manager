@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, claudeStateFile } from "../app.paths.ts";
+import { readCatalog, type ModelCatalog } from "../models/models.catalog.ts";
 import { readJson, sha256 } from "../storage/json.file.ts";
 
 /** USD per million tokens (webSearchRequests: USD per request). Same shape as Claude Code's additionalModelCostsCache. */
@@ -124,12 +125,32 @@ async function readCached<T>(path: string, read: (p: string) => Promise<T | unde
   return value;
 }
 
-/** Resolution order (last wins per model): built-in defaults → Claude Code's local cache → ~/.claude-manager/pricing.json. */
+// List prices give only input and output; Anthropic's cache rates are fixed multiples of the input rate.
+const CACHE_WRITE_5M_X = 1.25;
+const CACHE_WRITE_1H_X = 2;
+const CACHE_READ_X = 0.1;
+
+/**
+ * Rates from the live model catalog's list prices (Claude families only), cache rates derived from the input rate.
+ * A built-in entry keeps its fast and long-prompt extras, which no list gives.
+ */
+export function catalogRates(cat: ModelCatalog | null): PricingTable {
+  const out: PricingTable = {};
+  for (const m of cat?.models ?? []) {
+    if (!m.price || m.family === "other") continue;
+    const { in: input, out: output } = m.price;
+    out[m.id] = { ...DEFAULT_PRICING[m.id], ...rates(input, output, input * CACHE_WRITE_5M_X, input * CACHE_WRITE_1H_X, input * CACHE_READ_X) };
+  }
+  return out;
+}
+
+/** Resolution order (last wins per model): built-in defaults → live catalog list prices → Claude Code's local cache → ~/.claude-manager/pricing.json. */
 export async function loadPricing(): Promise<Pricing> {
   // Claude Code rewrites this file constantly; a torn/invalid read just means "use the other sources".
   const state = await readCached(claudeStateFile(), (p) => readJson<{ additionalModelCostsCache?: PricingTable }>(p).catch(() => undefined));
   const table = {
     ...DEFAULT_PRICING,
+    ...catalogRates(readCatalog()),
     ...state?.additionalModelCostsCache,
     ...(await readCached(pricingPath(), (p) => readJson<PricingTable>(p))),
   };
