@@ -113,7 +113,7 @@ export async function ring(): Promise<void> {
   }
 }
 
-export const couldNotPlay =(err: unknown) => console.warn(`messages: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
+export const couldNotPlay = (err: unknown) => console.warn(`messages: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
 
 /**
  * Listens for the whole app. `onArrival` hears each new message once per tab. A card stays until closed here or in another tab, or

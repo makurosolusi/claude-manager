@@ -32,6 +32,6 @@ test("the Workspace header icon zone scrolls inside the header so nothing is cli
   const header = /<header className="([^"]*)"/.exec(src)?.[1] ?? "";
   expect(header).toMatch(/minmax\(0,auto\)/);
   expect(header).not.toMatch(/overflow-hidden/);
-  expect(src).toMatch(/<ScrollFade>[\s\S]*data-header-group="layout"[\s\S]*<\/ScrollFade>/);
+  expect(src).toMatch(/<ScrollFade\b[^>]*>[\s\S]*data-header-group="layout"[\s\S]*<\/ScrollFade>/);
   expect(await read("src/web/components/ui/scroll.fade.tsx")).toMatch(/min-w-0[^`]*overflow-x-auto/);
 });

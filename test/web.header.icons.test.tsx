@@ -40,6 +40,13 @@ describe("header order and grouping", () => {
     expect(html.match(/data-header-group="sleep" class="([^"]*)"/)?.[1]).toContain("empty:hidden");
     expect(html).toContain("sm:[--spacing-hit:2.25rem]");
   });
+  test("the row that scrolls sideways leaves room above its buttons, so no badge is cut; on phones the badge moves into the button", () => {
+    const html = frame();
+    const row = html.match(/<div class="([^"]*overflow-x-auto[^"]*)"[^>]*><div class="([^"]*)"><div role="group" aria-label="Status"/)!;
+    for (const c of ["py-0.5", "-my-0.5", "sm:py-1.5", "sm:-my-1.5"]) expect(row[1]!.split(" ")).toContain(c);
+    expect(row[2]).toContain("max-sm:[&amp;_[data-badge]]:top-0.5");
+    expect(html.match(/<button[^>]*id="chat-float-toggle"[^>]*>/)![0]).not.toContain("data-badge"); // no offset of its own
+  });
   test("the open side panel's trigger is pressed; the keyboard shortcuts stay", () => {
     const html = frame();
     expect(html).toMatch(/aria-label="Hide files"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Hide files"/);

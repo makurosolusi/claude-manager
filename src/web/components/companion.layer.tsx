@@ -188,11 +188,23 @@ const focusedBox = (): Box | null => {
 export const CLEAR_ATTR = "data-companion-clear";
 /** Marks what may be covered in such a page only when no other place is left: a full-width row, a message. With "never" it is kept clear like a button. */
 export const ROW_ATTR = "data-companion-row";
-/** The marked page in front (inside the open dialog, when there is one) and its controls. */
-function clearArea(): { area: Box | null; controls: (Box & { row: boolean })[] } {
-  const root = companionHost(document).querySelector(`[${CLEAR_ATTR}]`);
-  const controls = [...(root?.querySelectorAll(`a, button, summary, [${ROW_ATTR}], ${FIELD}`) ?? [])].filter((el) => !el.closest(`[${COMPANION_ATTR}]`));
-  return { area: rectBox(root), controls: controls.flatMap((el) => { const b = rectBox(el); return b ? [{ ...b, row: el.getAttribute(ROW_ATTR) === "" }] : []; }) };
+/** Value of CLEAR_ATTR for the content of a floating panel: the avatar stands beside the panel, and only where the panel fills the window inside it. */
+const BESIDE = "beside";
+/** Whether the avatar fits next to `panel`; a phone's sheet leaves no room. */
+export const leavesRoom = (panel: Box, size: number, vw: number): boolean => vw - panel.w >= size + 2 * EDGE_PX;
+type Control = Box & { row: boolean };
+const controlsIn = (root: Element | null): Control[] => [...(root?.querySelectorAll(`a, button, summary, [${ROW_ATTR}], ${FIELD}`) ?? [])]
+  .filter((el) => !el.closest(`[${COMPANION_ATTR}]`)).flatMap((el) => { const b = rectBox(el); return b ? [{ ...b, row: el.getAttribute(ROW_ATTR) === "" }] : []; });
+/** Where the avatar may stand and what it keeps off: an open panel first, else the marked page in front (inside the open dialog, when there is one). */
+function clearArea(size: number): { area: Box | null; controls: Control[] } {
+  const host = companionHost(document);
+  const inner = host.querySelector(`[${CLEAR_ATTR}=${BESIDE}]`);
+  const page = host.querySelector(`[${CLEAR_ATTR}=""]`);
+  const panel = rectBox(inner?.closest("[role=dialog]") ?? inner);
+  if (!panel) return { area: rectBox(page), controls: controlsIn(page) };
+  if (!leavesRoom(panel, size, innerWidth)) return { area: panel, controls: controlsIn(inner) };
+  const stack = stackBox();
+  return { area: { x: 0, y: 0, w: innerWidth, h: innerHeight }, controls: [{ ...panel, row: false }, ...(stack ? [{ ...stack, row: false }] : []), ...controlsIn(page)] };
 }
 const mainColumnRight = () => columnRight(boxOf(MAIN_ID), SIDE_PANEL_IDS.flatMap((id) => boxOf(id) ?? []));
 
@@ -207,7 +219,7 @@ function useSpot(size: number) {
   useEffect(() => {
     const check = () => {
       if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
-      const { area, controls } = clearArea();
+      const { area, controls } = clearArea(size);
       const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stackBox()), size, innerWidth, innerHeight, focusedBox()), size, innerWidth, innerHeight, area, controls);
       setDodged((old) => (d === base ? null : old && sameSpot(old, d) ? old : d));
     };
