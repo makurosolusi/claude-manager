@@ -121,6 +121,40 @@ describe("Listening and Speaking", () => {
     expect(only).not.toContain("Automatic picks");
   });
 
+  test("Custom chosen for listening without a listening model says so instead of passing off the old provider as chosen", () => {
+    const view = {
+      ...VIEW,
+      custom: { baseUrl: "https://example.invalid/v1", addressProblem: null, open: true },
+      choice: { ...VIEW.choice!, listen: { primary: "server" as const, models: {}, voices: {} } },
+    };
+    const answer: ModelsAnswer = {
+      ...LISTEN, using: { id: "openrouter", model: W1.id }, recommended: { id: "openrouter", model: W1.id }, then: [],
+      providers: [ok("openrouter"), ok("groq"), { id: "server", state: "ok", fetchedAt: new Date(NOW - 3_600_000).toISOString() }],
+    };
+    const html = render("listen", answer, { view });
+    expect(html).toContain("Custom has no listening model yet: type its model name under Custom below to use it (OpenRouter listens until then).");
+    expect(html).toContain("Using OpenRouter · Whisper 1");
+    expect(html).toContain("This server lists no listening models. Type the model name:");
+    expect(html).toMatch(/Try it<span[^>]*> with Whisper 1</); // what actually runs, in plain words
+  });
+
+  test("a Custom listening model typed by hand shows as in use and Try it uses it", () => {
+    const view = {
+      ...VIEW,
+      custom: { baseUrl: "https://example.invalid/v1", addressProblem: null, open: true },
+      choice: { ...VIEW.choice!, listen: { primary: "server" as const, models: { server: "my-whisper" }, voices: {} } },
+    };
+    const answer: ModelsAnswer = {
+      ...LISTEN, using: { id: "server", model: "my-whisper" }, recommended: { id: "openrouter", model: W1.id }, then: ["openrouter"],
+      providers: [ok("openrouter"), ok("groq"), { id: "server", state: "ok", fetchedAt: new Date(NOW - 3_600_000).toISOString() }],
+    };
+    const html = render("listen", answer, { view });
+    expect(html).toContain("Using Custom · my-whisper");
+    expect(html).toMatch(/Try it<span[^>]*> with my-whisper</);
+    expect(html.match(/<button[^>]*aria-live="polite"[^>]*>/)![0]).not.toContain('disabled=""');
+    expect(html).not.toContain("Custom has no listening model yet");
+  });
+
   test("read-only disables every choice and Try", () => {
     const html = render("listen", LISTEN, { write: false });
     expect(html).not.toMatch(/<input type="radio"(?![^>]*disabled="")/);

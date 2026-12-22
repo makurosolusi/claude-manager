@@ -29,9 +29,9 @@ describe("speechSettings", () => {
   test("auto=false uses the saved lists; drops ids that can't do the role and duplicates", () => {
     expect(speechSettings(cfg({ auto: false, listen: ["openrouter", "server", "groq", "openrouter"], speak: ["openrouter", "groq"] }))).toEqual({ listen: ["openrouter", "groq"], speak: ["openrouter"], auto: false });
   });
-  test("first choice goes first; Custom listens only with a chosen model; Groq speaks only when chosen and in en/ar", () => {
+  test("first choice goes first; Custom listens with a chosen model or as the first choice; Groq speaks only when chosen and in en/ar", () => {
     expect(speechSettings(cfg({ primary: { listen: "openrouter" } }), none, "id").listen).toEqual(["openrouter", "groq"]);
-    expect(speechSettings(cfg({ primary: { listen: "server" } }), none, "id").listen).toEqual(["groq", "openrouter"]);
+    expect(speechSettings(cfg({ primary: { listen: "server" } }), none, "id").listen).toEqual(["server", "groq", "openrouter"]);
     expect(speechSettings(cfg({ primary: { listen: "server" }, models: { listen: { server: "whisper-small" } } }), none, "id").listen).toEqual(["server", "groq", "openrouter"]);
     expect(speechSettings(cfg({ auto: false, listen: ["openrouter"], primary: { listen: "groq" } }), none, "id").listen).toEqual(["groq", "openrouter"]);
     expect(speechSettings(cfg(undefined), none, "en").speak).toEqual(["server", "openrouter"]);
