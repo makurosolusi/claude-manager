@@ -61,7 +61,19 @@ function kokoro(voiceId: string): Partial<SpeechVoice> | null {
   return { name: cap(m[3]!), gender: m[2] === "f" ? "female" : "male", lang, from: "curated" };
 }
 
+/**
+ * MAI-Voice-2.1 / 2.1-Flash speakers by gender, the same in every locale they speak ("id-ID-Grant:MAI-Voice-2.1-Flash"):
+ * https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-voices (Prebuilt voices › Managed voices and styles).
+ */
+const MAI_21: Readonly<Record<string, Gender>> = { grant: "male", harper: "female" };
+function mai21(voiceId: string): Partial<SpeechVoice> | null {
+  const person = /^[a-z]{2,3}-[A-Z]{2}-([A-Za-z]+):/.exec(voiceId)?.[1]?.toLowerCase();
+  const gender = person ? MAI_21[person] : undefined;
+  return gender ? { gender, from: "curated" } : null;
+}
+
 const FAMILIES: readonly Family[] = [
+  { match: /mai-voice-2\.1/i, rule: mai21 },
   { match: /gemini-2\.5-[^/]*tts/i, languages: GEMINI_25_LANGS, voices: GEMINI },
   { match: /gemini-[^/]*tts/i, voices: GEMINI },
   { match: /eleven[-_]flash[-_]v2[._]5/i, languages: ELEVEN_FLASH_25_LANGS, voices: ELEVEN },

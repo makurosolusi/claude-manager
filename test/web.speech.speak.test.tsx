@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { lastWords, MiniPlayer, trayUsd, turnStep, type MiniPlayerProps } from "../src/web/components/speech.player.tsx";
 import { autoBodies, handPicked, SpeakView, useBody } from "../src/web/components/speech.speak.tsx";
-import { heroPick, whoWords } from "../src/web/components/speech.voice.hero.tsx";
+import { heroPick, silentChoice, whoWords } from "../src/web/components/speech.voice.hero.tsx";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import { galleryOf, startFilters, type VoiceCard } from "../src/web/lib/speech.gallery.ts";
 import type { ModelsAnswer, SpeechModel } from "../src/web/lib/speech.models.client.ts";
@@ -46,8 +46,11 @@ describe("SpeakSection", () => {
     const html = render();
     expect(html).toContain("Speaking · text to speech");
     expect(html).toContain("This month $0.01");
-    for (const t of ["Speaking with", ">Harper<", "Female · Indonesian · Bright", "MAI Voice 2.1 Flash via OpenRouter · ≈ $0.81 per hour of speech",
-      "Picked for you:", ">speaks Indonesian<", ">cheapest with your keys<", "If it fails: Groq."]) expect(html).toContain(t);
+    for (const t of ["Your voice", ">Harper<", "Female · Indonesian · Bright", "MAI Voice 2.1 Flash via OpenRouter · ≈ $0.81 per hour of speech",
+      "Picked for you:", ">Speaks Indonesian<", ">Cheapest with your keys<", "If it fails: Groq."]) expect(html).toContain(t);
+    const hero = html.slice(html.indexOf('data-spot="speech-voice"'), html.indexOf('data-spot="speech-model-speak"'));
+    expect(hero).toMatch(/In use<\/span>.*Recommended<\/span>/s); // in use, and also the recommended one
+    expect(hero).not.toContain("Recommended voice");
     expect(html).toMatch(/<button[^>]*class="[^"]*size-14[^"]*"[^>]*aria-label="Play a sample of Harper"/);
     const at = ['data-spot="speech-voice"', 'data-spot="speech-model-speak"', 'data-spot="speech-gallery"', "Try your own sentence", "Advanced"].map((s) => html.indexOf(s));
     expect(at.every((i) => i >= 0)).toBe(true);
@@ -73,6 +76,25 @@ describe("SpeakSection", () => {
     expect(handPicked(view)).toEqual(["openrouter"]);
     expect(autoBodies(view)).toEqual([{ role: "speak", id: "openrouter", model: "auto", voice: "auto", primary: null }]);
     expect(autoBodies({ ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "groq", models: {}, voices: {} } } })).toEqual([{ role: "speak", primary: null }]);
+  });
+
+  test("in use but not the recommended one: In use only; a chosen model that can't speak says why and shows the recommended voice with its reasons", () => {
+    const other = render({ a: { ...A, using: { id: "openrouter", model: MAI.id, voice: "id-ID-Ardi:MAI" } } });
+    const hero = other.slice(other.indexOf('data-spot="speech-voice"'), other.indexOf('data-spot="speech-model-speak"'));
+    expect(hero).toContain(">Ardi<");
+    expect(hero).not.toContain("Recommended</span>");
+    const voxtral = m({ id: "mistralai/voxtral", provider: "openrouter", name: "Voxtral Mini TTS", voices: [v("en_paul")] });
+    const view = { ...VIEW, choice: { ...AUTO_CHOICE, speak: { primary: "openrouter" as const, models: { openrouter: voxtral.id }, voices: {} } } };
+    const a = { ...A, models: [MAI, ORPHEUS, voxtral], using: null, then: [] };
+    const html = render({ view, a });
+    expect(html).toContain("Recommended voice");
+    expect(html).toContain("Your choice, Voxtral Mini TTS via OpenRouter, can&#x27;t speak: it has no Indonesian voice.");
+    expect(html).toContain("Let it pick for me");
+    expect(html).toContain("Why this one:");
+    expect(html).toContain(">Speaks Indonesian<");
+    expect(silentChoice(a, { ...view, providers: view.providers.map((x) => (x.id === "openrouter" ? { ...x, status: "refused" as const } : x)) })).toContain("OpenRouter refused its key");
+    expect(silentChoice(A, view)).toBeNull(); // something is in use
+    expect(silentChoice(a, VIEW)).toBeNull(); // nothing chosen by hand
   });
 
   test("Use sends the voice; a voice of another provider moves that provider first", () => {

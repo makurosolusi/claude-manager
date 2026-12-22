@@ -17,7 +17,10 @@ const PORT = 5757;
 const GROQ_KEY = "g".repeat(24); // test-only
 const BAD_KEY = "b".repeat(24); // test-only
 const GROQ_MODELS = await Bun.file(`${import.meta.dir}/fixtures/speech/groq.models.json`).json();
-const WAV = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
+const OR_SPEECH = await Bun.file(`${import.meta.dir}/fixtures/speech/or.speech.json`).json();
+const OR_PRICED_SPEECH = await Bun.file(`${import.meta.dir}/fixtures/speech/or.priced.speech.json`).json();
+const OR_KEY = "o".repeat(24); // test-only
+const WAV =new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
 
 let db: Database;
 let vault: Map<string, string>;
@@ -36,7 +39,8 @@ beforeAll(() => {
     async fetch(req) {
       const path = new URL(req.url).pathname;
       if ((req.headers.get("authorization") ?? "").endsWith(BAD_KEY)) return new Response("no", { status: 401 });
-      if (path === "/models") return Response.json(GROQ_MODELS);
+      if (path === "/audio/speech/models") return Response.json(OR_SPEECH);
+      if (path === "/models") return Response.json(new URL(req.url).search.includes("output_modalities=speech") ? OR_PRICED_SPEECH : GROQ_MODELS);
       if (path === "/audio/transcriptions") {
         const f = await req.formData();
         seen.push({ path, model: f.get("model") });
@@ -144,6 +148,23 @@ describe("GET /api/speech/models", () => {
     expect(r.body.using).toBeNull();
     expect(r.body.providers.find((p: any) => p.id === "groq").state).toBe("needs-key");
     expect((await models("sing")).status).toBe(400);
+  });
+
+  test("speaking: a chosen model with no voice in the language is not in use; why explains the recommended voice", async () => {
+    vault.set("speech-key-openrouter", OR_KEY);
+    cfg = { ownerLanguage: "Indonesian", speech: { primary: { speak: "openrouter" }, models: { speak: { openrouter: "hexgrad/kokoro-82m" } } } } as unknown as Config;
+    const r = await models("speak");
+    expect(r.body.using).toBeNull();
+    expect(r.body.recommended).toMatchObject({ id: "openrouter", voice: expect.stringMatching(/^id-ID-/) });
+    expect(r.body.why).toContain("speaks Indonesian");
+  });
+
+  test("speaking with Automatic: the voice in use and its reasons", async () => {
+    vault.set("speech-key-openrouter", OR_KEY);
+    cfg = { ownerLanguage: "Indonesian" } as Config;
+    const r = await models("speak");
+    expect(r.body.using).toEqual(r.body.recommended);
+    expect(r.body.why).toContain("speaks Indonesian");
   });
 });
 
