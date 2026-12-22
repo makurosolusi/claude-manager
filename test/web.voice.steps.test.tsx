@@ -146,6 +146,21 @@ describe("step 2 Try", () => {
     expect(html).toContain("Open Live words</button>");
   });
 
+  test("Realtime on Custom: the model by name, where it is asked and at what price it counts; none listed says what to do", () => {
+    const open: SpeechView = { ...VIEW, custom: { ...VIEW.custom!, open: true } };
+    const realtime = (...ids: string[]): ProviderModelsAnswer => ({ ...answer("server", "listen"), use: "realtime", pick: null,
+      models: ids.map((id) => ({ ...OPENAI_STT, id, name: id, provider: "server" as const, role: null, price: null, uses: ["realtime" as const] })) });
+    const show = (...ids: string[]) => tryView(pick({ provider: "server", use: "realtime" }), realtime(...ids), open);
+    const html = show("openai/gpt-realtime-2.1");
+    expect(html).toContain(`openai/gpt-realtime-2.1 on your server (${VIEW.custom!.baseUrl})`);
+    expect(html).toContain("counted at OpenAI&#x27;s price. Your server may charge something else.");
+    expect(html).toContain("Read it aloud</button>");
+    expect(show()).toContain("Your server lists no realtime model. If you use a proxy, turn one on there");
+    expect(show("gpt-live-1.2")).toContain("claude-manager has no price to count for it");
+    for (const h of [show(), show("gpt-live-1.2")]) expect(h).not.toContain("Read it aloud");
+    expect(tryView(pick({ provider: "openrouter", use: "realtime" }), undefined)).toContain("OpenRouter has no realtime voice. Pick OpenAI to try one.");
+  });
+
   test("no key: a way to add one and no dead try buttons; a failed list offers Try again; a silent Custom list lets a name be typed", () => {
     const noKey = tryView(pick(), answer("openai", "listen"), patched("openai", { keySaved: false, status: "needs-key" }));
     expect(noKey).toContain("Add an OpenAI key in step 1 to try its models.");
@@ -190,6 +205,28 @@ describe("step 3 Live words", () => {
     const full = row({ "speech.live": "openai" }, { usedUsd: 10, reached: true });
     expect(full.slice(0, full.indexOf("</summary>"))).toContain("This month&#x27;s limit is reached: OpenAI stops until next month, or until you raise it.");
     for (const html of [row({}), full]) expect(html).toContain('data-spot="speech-live-cap"'); // the link lands either way
+  });
+
+  test("the owner's own server is a choice only with the model it lists; it says by name what and where, and shares the limit", () => {
+    const own = (state: ProviderModelsAnswer["list"]["state"], ...ids: string[]) => ready<ProviderModelsAnswer>({ provider: "server", use: "live", lang: "id", list: { id: "server", state, fetchedAt: null }, pick: null, primary: null,
+      models: ids.map((id) => ({ ...OPENAI_STT, id, name: id, provider: "server" as const, role: null, price: null, countedAt: { usd: 1.02, unit: "audio-hour" as const }, uses: ["live" as const] })) });
+    const show = (settings: Record<string, unknown>, o: ReturnType<typeof own>, live: Partial<NonNullable<SpeechView["live"]>> = {}) => renderToStaticMarkup(
+      <LiveWordsRow config={config(settings)} view={{ ...VIEW, live: { source: "browser", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onSaved={noop} own={o} />);
+    const label = "Your server, gpt-live-transcribe (counted at OpenAI&#x27;s price, about $0.017 a minute of speech)";
+    const offered = show({}, own("ok", "gpt-transcribe", "gpt-live-transcribe"));
+    expect(offered).toContain(label);
+    expect(checked(offered)).toBe("This browser (free)"); // nothing turns on by itself
+    expect(show({}, own("ok", "gpt-transcribe"))).not.toContain("Your server");
+    const chosen = show({ "speech.live": "server" }, own("ok", "gpt-live-transcribe"), { usedUsd: 10, reached: true });
+    expect(checked(chosen)).toBe(label);
+    expect(chosen).toContain(`Your speech goes to your server at ${VIEW.custom!.baseUrl} while you talk`);
+    expect(chosen).toContain("$10.00 of $10.00 used this month");
+    expect(chosen).toContain("This month&#x27;s limit is reached: your server stops until next month");
+    const gone = show({ "speech.live": "server" }, own("ok"));
+    expect(checked(gone)).toBe("Your server");
+    expect(gone.slice(0, gone.indexOf("</summary>"))).toContain("Your server lists no model for live words.");
+    expect(show({ "speech.live": "server" }, own("needs-key"))).toContain("Your server has no key yet: add one in step 1.");
+    expect(liveWrites("server", "off")).toEqual([["speech.live", "server"], ["speech.livePreview", true]]);
   });
 
   test("OpenAI without its key says so and leads to step 1", () => {

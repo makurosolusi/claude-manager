@@ -1,10 +1,11 @@
 import { cleanTranscript } from "./speech.clean.ts";
 import { authHeader } from "./speech.http.ts";
+import { type LiveProviderId, lineWords } from "./speech.line.ts";
 import { LIVE_BYTES_PER_S, LIVE_RATE, type LiveMeter } from "./speech.live.meter.ts";
 import { liveLanguage } from "./speech.openai.ts";
 import type { LiveEndCode, LiveServerFrame } from "./speech.types.ts";
 
-// One live transcription session: the host's WebSocket to OpenAI. Audio goes in, words come out while the owner speaks, and a
+// One live transcription session: the host's WebSocket to OpenAI, or to the owner's server that passes it on (Custom). Audio goes in, words come out while the owner speaks, and a
 // committed turn answers with its final text. The key stays here; every byte is counted (speech.live.meter.ts) before it is sent.
 //
 // Protocol checked 2026-12-22: https://developers.openai.com/api/docs/guides/realtime-transcription (wss /v1/realtime with
@@ -34,14 +35,6 @@ export const liveUrl = (base: string): string => `${base.replace(/^http/, "ws")}
 
 export const capWhy = (capUsd: number): string => `this month's limit for live voice ($${capUsd}) is reached`;
 
-/** OpenAI's error codes in plain words. */
-export const ERROR_WHY: Readonly<Record<string, string>> = {
-  invalid_api_key: "OpenAI refused the key",
-  insufficient_quota: "the OpenAI account needs credit",
-  rate_limit_exceeded: "OpenAI is at its limit right now",
-  model_not_found: "OpenAI no longer offers this live model to your key",
-};
-
 interface ProviderEvent { type?: unknown; item_id?: unknown; delta?: unknown; transcript?: unknown; error?: { code?: unknown } }
 /** A committed turn waiting for its final text. */
 interface Turn { item: string | null; bytes: number; text: string | null }
@@ -54,8 +47,11 @@ export interface LiveSession {
   end(code: LiveEndCode, why: string): Promise<void>;
 }
 
-export function openLiveSession(o: { url: string; key: string; model: string; lang: string; capUsd: number; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
+export function openLiveSession(o: { provider: LiveProviderId; url: string; key: string; model: string; lang: string; capUsd: number; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
   const lim = { ...LIVE_LIMITS, ...o.limits };
+  const words = lineWords(o.provider, o.model);
+  const { who } = words;
+  let heard = false; // something came over the line
   let ready = false;
   let finishing: { code: LiveEndCode; why: string } | null = null; // takes no more audio, waits for the final text
   let ended: Promise<void> | null = null;
@@ -66,7 +62,7 @@ export function openLiveSession(o: { url: string; key: string; model: string; la
 
   const ws = new WebSocket(o.url, { headers: authHeader(o.key) } as unknown as string[]); // Bun's option; the DOM type knows only protocols
   const give = (msg: object) => ws.send(JSON.stringify(msg));
-  const opening = setTimeout(() => void end("slow", "OpenAI did not answer in time"), lim.readyMs);
+  const opening = setTimeout(() => void end("slow", words.notReady(heard)), lim.readyMs);
   const longest = setTimeout(() => finish("max", "the live session reached its longest time"), lim.maxMs);
   const flusher = setInterval(() => {
     o.meter.flush().catch((err: Error) => {
@@ -100,7 +96,7 @@ export function openLiveSession(o: { url: string; key: string; model: string; la
     turnBytes = 0;
     give({ type: "input_audio_buffer.commit" });
     clearTimeout(final);
-    final = setTimeout(() => void end("slow", "OpenAI's final text did not come in time"), lim.finalMs);
+    final = setTimeout(() => void end("slow", `the final text from ${who} did not come in time`), lim.finalMs);
   }
 
   function completed(item: string, text: string): void {
@@ -122,8 +118,9 @@ export function openLiveSession(o: { url: string; key: string; model: string; la
     try {
       ev = JSON.parse(String(m.data)) as ProviderEvent;
     } catch {
-      return void end("provider", "OpenAI sent something unreadable");
+      return void end("provider", `${who} sent something unreadable`);
     }
+    heard = true;
     const item = typeof ev.item_id === "string" ? ev.item_id : "";
     switch (ev.type) {
       case "session.created":
@@ -147,17 +144,16 @@ export function openLiveSession(o: { url: string; key: string; model: string; la
       case "conversation.item.input_audio_transcription.completed":
         return completed(item, typeof ev.transcript === "string" ? ev.transcript : "");
       case "conversation.item.input_audio_transcription.failed":
-        return void end("provider", "OpenAI could not write this down");
+        return void end("provider", `${who} could not write this down`);
       case "error": {
         const code = typeof ev.error?.code === "string" ? ev.error.code : "";
-        console.warn(`speech: live session of ${o.model}: OpenAI answered with an error (${code || "no code"})`); // its message may echo the request
-        return void end("provider", ERROR_WHY[code] ?? "OpenAI answered with an error");
+        console.warn(`speech: live session of ${o.model}: ${who} answered with an error (${code || "no code"})`); // its message may echo the request
+        return void end("provider", words.error(code));
       }
     }
   };
-  // Bun reports a refused upgrade (401, 404) as a close with no status, so the reason stays general.
-  ws.onclose = () => void end("provider", ready ? "the connection to OpenAI dropped" : "OpenAI did not accept the connection");
-  ws.onerror = () => void end("provider", ready ? "the connection to OpenAI failed" : "OpenAI could not be reached or refused the key");
+  ws.onclose = () => void end("provider", ready ? `the connection to ${who} dropped` : heard ? `${who} closed the connection` : words.closedEarly);
+  ws.onerror = (e) => void end("provider", ready ? `the connection to ${who} failed` : words.notOpened((e as ErrorEvent).message ?? ""));
 
   return {
     audio(pcm) {
@@ -167,7 +163,7 @@ export function openLiveSession(o: { url: string; key: string; model: string; la
       turnBytes += pcm.byteLength;
       heardAudio();
       give({ type: "input_audio_buffer.append", audio: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64") });
-      if (ws.bufferedAmount > lim.sendMax) void end("slow", "the connection to OpenAI is too slow");
+      if (ws.bufferedAmount > lim.sendMax) void end("slow", `the connection to ${who} is too slow`);
     },
     commit,
     end,

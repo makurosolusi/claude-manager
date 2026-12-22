@@ -265,6 +265,70 @@ describe("the monthly cap", () => {
   });
 });
 
+describe("the owner's own server (Custom)", () => {
+  const OWN = "w".repeat(24); // test-only
+  const own = (over: Partial<LiveDeps> = {}) => {
+    cfg = { speech: { live: "server" }, voice: { baseUrl: fake.base }, ownerLanguage: "id" } as unknown as Config; // the saved address, as in the app
+    serve({ base: undefined, key: async (id) => (id === "server" ? OWN : key), ...over });
+  };
+  beforeEach(() => { fake.models = ["gpt-5", "gpt-transcribe", "openai/gpt-live-transcribe"]; });
+
+  test("its live model writes the words at the saved address with its own key, counted at OpenAI's price on the shared cap", async () => {
+    own();
+    const p = page();
+    await until(() => p.frames.length > 0, "an answer to hello");
+    expect(p.frames[0]).toEqual({ type: "ready", model: "openai/gpt-live-transcribe" });
+    p.ws.send(S1);
+    commit(p);
+    await until(() => p.frames.some((f) => f.type === "final"), "the final text");
+    expect(fake.calls).toEqual([{ url: "/v1/realtime?intent=transcription", auth: `Bearer ${OWN}` }]);
+    expect(fake.updates[0]).toMatchObject({ audio: { input: { transcription: { model: "openai/gpt-live-transcribe", languages: ["id"] } } } });
+    p.ws.close();
+    await until(() => rows.length === 1, "the cost written");
+    expect(rows[0]).toMatchObject({ id: "server", role: "live", seconds: 1, model: "openai/gpt-live-transcribe", usd: expect.closeTo(PER_S, 10) });
+    rows = [{ at: new Date().toISOString(), id: "openai", role: "live", ok: true, usd: 10 }]; // spent at OpenAI
+    expect((await ended(page())).code).toBe("cap");
+  });
+
+  test("a proxy that lists the model but doesn't pass the socket is said as that, not as a wrong key", async () => {
+    const log = spyOn(console, "warn").mockImplementation(() => {});
+    const why = "your server has openai/gpt-live-transcribe but doesn't pass live connections";
+    for (const mode of [{ refuse: 404 }, { refuse: 400 }, { dead: "silent" }, { dead: "closes" }] as const) {
+      fake.mode = mode;
+      own({ limits: { readyMs: 80 } });
+      expect((await ended(page())).why).toBe(why);
+      dash.stop(true);
+    }
+    fake.mode = { refuse: 401 };
+    own();
+    const refused = await ended(page());
+    expect(refused.why).toBe("your server refused the key for live connections");
+    expect(JSON.stringify([refused, log.mock.calls])).not.toMatch(new RegExp(`${OWN}|127\\.0\\.0\\.1`));
+    log.mockRestore();
+    expect(rows).toHaveLength(0);
+  });
+
+  test("no live model, no key, an unusable address or a server that is gone: said plainly, and nothing goes to OpenAI instead", async () => {
+    fake.models = ["gpt-transcribe", "tts-1"];
+    own();
+    expect(await ended(page())).toMatchObject({ code: "no-model", why: "your server lists no model for live words" });
+    dash.stop(true);
+    own({ key: async (id) => (id === "server" ? null : FAKE_KEY) });
+    expect((await ended(page())).code).toBe("no-key");
+    dash.stop(true);
+    own({ config: async () => ({ speech: { live: "server" }, voice: { baseUrl: "http://not-local.example/v1" } }) as unknown as Config });
+    expect((await ended(page())).why).toBe("your server's saved address can't be used");
+    dash.stop(true);
+    fake.models = ["gpt-live-transcribe"];
+    resetModelCache();
+    own();
+    (await readyPage()).ws.close(); // the list is kept for a day
+    fake.stop();
+    expect((await ended(page())).why).toBe("your server could not be reached");
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
 describe("every failure ends it with a plain reason", () => {
   const cases: [string, () => void, string, RegExp][] = [
     ["not switched on", () => { cfg = {} as Config; }, "off", /is off/],

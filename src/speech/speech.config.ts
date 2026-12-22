@@ -126,7 +126,7 @@ export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: S
     const saved = savedOrder(c);
     return { listen: effective(c, "listen", saved.listen), speak: effective(c, "speak", saved.speak), auto: false };
   }
-  const of = stats ?? cachedStats();
+  const of = stats ?? cachedStats(c);
   const ranked = (role: SpeechRole) => effective(c, role, rankOrder(role, (id) => of(id, role)));
   return { listen: ranked("listen"), speak: ranked("speak"), auto: true };
 }

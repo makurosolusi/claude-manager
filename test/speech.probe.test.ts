@@ -72,8 +72,8 @@ describe("a connection that works", () => {
     expect(seen.every((s) => s.method === "GET")).toBe(true); // no paid call
   });
 
-  test("Custom: what its server doesn't say is unknown; with no key needed no Authorization header is sent", async () => {
-    expect(await probeProvider("server", deps({ key: null, open: true }))).toMatchObject({ ok: true, counts: { ...none, unknown: 3 } });
+  test("Custom: a name that says nothing is unknown; with no key needed no Authorization header is sent", async () => {
+    expect(await probeProvider("server", deps({ key: null, open: true }))).toMatchObject({ ok: true, counts: { ...none, listen: 1, speak: 1, unknown: 1 } });
     expect(seen.map((s) => s.auth)).toEqual([null, null]);
   });
 });

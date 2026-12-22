@@ -17,6 +17,8 @@ export interface FakeReader {
   /** Seconds of audio per answer. */
   seconds: number;
   usage: object | null;
+  /** What GET /models lists. */
+  models: string[];
   mode: {
     refuse?: number; mute?: boolean; /** An error event instead of session.updated / of a response. */ sessionError?: string; error?: string;
     /** After the first audio: cut the line, or say nothing more until a cancel. */ after?: "drop" | "hang"; /** Never answers a cancel. */ deaf?: boolean;
@@ -36,11 +38,12 @@ export function fakeReader(): FakeReader {
   const live = new Set<ServerWebSocket<unknown>>();
   let n = 0;
   let hanging: ((status: string) => void) | null = null;
-  const f: FakeReader = { base: "", calls: [], sent: [], open: () => live.size, say: (t) => t, seconds: 1, usage: USAGE, mode: {}, stop: () => void server.stop(true) };
+  const f: FakeReader = { base: "", calls: [], sent: [], open: () => live.size, say: (t) => t, seconds: 1, usage: USAGE, models: [], mode: {}, stop: () => void server.stop(true) };
   const server = Bun.serve({
     port: 0,
     fetch(req, srv) {
       const url = new URL(req.url);
+      if (url.pathname === "/v1/models") return Response.json({ data: f.models.map((id) => ({ id })) });
       if (url.pathname !== "/v1/realtime") return new Response("no", { status: 404 });
       f.calls.push({ url: url.pathname + url.search, auth: req.headers.get("authorization") });
       if (f.mode.refuse) return new Response("no", { status: f.mode.refuse });

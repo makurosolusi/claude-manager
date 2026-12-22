@@ -95,11 +95,11 @@ describe("fromOpenAi", () => {
   });
 });
 
-test("Custom is never guessed: a model the server says nothing about is unknown, whatever its name", () => {
-  expect(useCounts(customAll(custom, null))).toEqual({ listen: 0, speak: 0, live: 0, realtime: 0, other: 0, unknown: 3 });
+test("Custom: what the server says, else what the name suggests, else unknown (OpenAI's own ids: speech.custom.test.ts)", () => {
+  expect(useCounts(customAll(custom, null))).toEqual({ listen: 1, speak: 1, live: 0, realtime: 0, other: 0, unknown: 1 });
   const said = { data: [{ id: "whisper-small", output_modalities: ["transcription"] }, { id: "llm", output_modalities: ["text"] }, { id: "tts-x" }] };
-  expect(customAll(said, { data: [{ id: "kokoro" }] }).map((m) => [m.id, m.uses])).toEqual([["kokoro", ["speak"]], ["whisper-small", ["listen"]], ["tts-x", []]]);
-  expect(fromCustom("listen", custom, null, null)[0]).toMatchObject({ id: "whisper-small", uses: [] }); // still offered for listening, marked as not confirmed
+  expect(customAll(said, { data: [{ id: "kokoro" }] }).map((m) => [m.id, m.uses])).toEqual([["kokoro", ["speak"]], ["whisper-small", ["listen"]], ["tts-x", ["speak"]]]);
+  expect(fromCustom("listen", custom, null, null)[0]).toMatchObject({ id: "whisper-small", uses: ["listen"] });
 });
 
 describe("fromCustom", () => {

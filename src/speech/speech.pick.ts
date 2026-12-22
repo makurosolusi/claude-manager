@@ -77,12 +77,13 @@ const defaultPlace = (id: SpeechProviderId, role: SpeechRole): number => {
 /**
  * The recommended model (and voice) of `role` in `lang` among the `ready` providers: Custom first (own server), then a
  * provider's free tier (as the automatic order of speech.rank.ts ranks it, so the badge sits on what runs), then the
- * cheapest, then the preferred id, then the default provider order. Of OpenAI's models only its preferred one competes
- * (speech.openai.ts). `:free` variants are never recommended.
+ * cheapest, then the preferred id, then the default provider order. Of OpenAI's models only its preferred one competes, also
+ * when a Custom server lists nothing else (speech.openai.ts). `:free` variants are never recommended.
  */
 export function recommend(models: readonly SpeechModel[], role: SpeechRole, lang: string, ready: readonly SpeechProviderId[]): SpeechPickRef | null {
   const able = models.filter((m) => ready.includes(m.provider) && !isFree(m.id) && fits(m, role, lang));
-  const ok = [...able.filter((m) => m.provider !== "openai"), ...openAiPreferred(able.filter((m) => m.provider === "openai"), role)];
+  const of = (id: SpeechProviderId) => able.filter((m) => m.provider === id);
+  const ok = [...of("openrouter"), ...openAiPreferred(of("server"), role), ...openAiPreferred(of("openai"), role)];
   ok.sort((a, b) =>
     Number(b.provider === "server") - Number(a.provider === "server") ||
     Number(freeTier(b.provider)) - Number(freeTier(a.provider)) ||

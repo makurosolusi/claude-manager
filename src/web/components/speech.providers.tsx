@@ -79,11 +79,35 @@ export function KeyField({ p, disabled, spot, optional = false, onChanged }: {
   );
 }
 
+/** A server that answers but lists nothing for voice: what it lists instead, and what to do about it. */
+function NoVoiceModels({ p, result, none }: { p: Pick<ProviderView, "id" | "name">; result: ProviderTest; none: NonNullable<ProviderTest["none"]> }) {
+  const own = p.id === "server";
+  const who = own ? "Your server" : p.name;
+  const { listed, names } = none;
+  // An unknown name may still be a voice model, so nothing is claimed about it.
+  const verdict = listed === 1 ? (result.counts.unknown ? "claude-manager doesn't know it as a voice model" : "it is not for voice") : result.counts.unknown ? "claude-manager knows none of them as a voice model" : "none of them is for voice";
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className="flex items-start gap-2 font-medium text-foreground"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-tone-warning-fg" />
+        <span className="min-w-0">Connected{fmtMs(result.ms) && ` in ${fmtMs(result.ms)}`}. {listed ? `${who} lists ${listed} model${listed === 1 ? "" : "s"}, but ${verdict}.` : `${who} lists no models.`}</span></p>
+      {own && <p className="text-muted-foreground">If you use a proxy, turn its voice models on there (for example gpt-transcribe, tts-1, gpt-realtime-2.1-mini), then test again. If you know a model's name, you can also type it in step 2 or 3.</p>}
+      {names.length > 0 && (
+        <details>
+          <summary className="flex min-h-11 w-fit cursor-pointer items-center text-foreground underline underline-offset-4 focus-ring sm:min-h-0">Show the name{names.length === 1 ? "" : "s"}</summary>
+          <ul className="mt-2 grid max-h-60 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto text-muted-foreground sm:grid-cols-2">
+            {names.map((n) => <li key={n} className="[overflow-wrap:anywhere]">{n}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** What the connection test found: how many models per use, or the plain reason it failed. */
 export function TestResult({ p, result }: { p: Pick<ProviderView, "id" | "name">; result: ProviderTest }) {
   if (!result.ok) return <p className="flex items-start gap-2 text-sm text-tone-danger-fg"><CircleX aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{result.reason ?? `${p.name} didn't accept the connection.`}</span></p>;
+  if (result.none) return <NoVoiceModels p={p} result={result} none={result.none} />;
   const shown = USES.filter((u) => u !== "unknown" || result.counts.unknown > 0);
-  const none = USES.every((u) => result.counts[u] === 0);
   return (
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-sm font-medium text-foreground"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />Connected{fmtMs(result.ms) && ` in ${fmtMs(result.ms)}`}. Models found:</p>
@@ -95,7 +119,6 @@ export function TestResult({ p, result }: { p: Pick<ProviderView, "id" | "name">
           </div>
         ))}
       </dl>
-      {none && <p className="text-sm text-muted-foreground">{p.name} lists no voice models.{p.id === "server" && " If you know a model's name, type it in step 2 or 3."}</p>}
     </div>
   );
 }

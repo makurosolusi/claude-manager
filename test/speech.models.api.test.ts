@@ -171,8 +171,8 @@ describe("GET /api/speech/models", () => {
       ownerLanguage: "English", speech: { primary: { listen: "server" }, customOpen: true }, voice: { baseUrl: `http://127.0.0.1:${fake.port}` },
     } as unknown as Config;
     const r = await models("listen");
-    expect(r.body.using).toEqual({ id: "server", model: "whisper-1" });
-    expect(r.body.recommended).toMatchObject({ id: "server", model: "whisper-1" });
+    expect(r.body.using).toEqual({ id: "server", model: "gpt-transcribe" }); // it lists only OpenAI's models: the one OpenAI recommends
+    expect(r.body.recommended).toMatchObject({ id: "server", model: "gpt-transcribe" });
   });
 
   test("choosing Custom first for listening with no listening models keeps OpenRouter in use", async () => {

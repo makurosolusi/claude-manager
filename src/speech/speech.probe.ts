@@ -2,6 +2,7 @@ import { accessPrint, providerAddress } from "./speech.address.ts";
 import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SpeechCallError, speechCall } from "./speech.http.ts";
 import { accessOf, MODELS_TIMEOUT_MS, type ModelsDeps, readAllModels } from "./speech.models.fetch.ts";
+import { LIST_CAPS } from "./speech.models.ts";
 import type { ListedModel, ProviderTest, SpeechProviderId, UseCounts, UseFilter } from "./speech.types.ts";
 
 // The connection test of one provider: the saved address answers, takes the saved key, and lists its models, counted by
@@ -18,6 +19,10 @@ export const useCounts = (models: readonly ListedModel[]): UseCounts => {
 };
 /** The uses `m` is counted and listed under. */
 export const usesOf = (m: ListedModel): readonly UseFilter[] => (m.uses?.length ? m.uses : ["unknown"]);
+
+/** What a list without a voice model holds instead; null when there is one. An unknown model is no voice model. */
+const noVoice = (counts: UseCounts, ids: readonly string[]): ProviderTest["none"] | null =>
+  (Object.entries(counts).some(([use, n]) => use !== "unknown" && n > 0) ? null : { listed: ids.length, names: ids.slice(0, LIST_CAPS.models) });
 
 /** Why the test failed, for the owner. */
 function reasonOf(id: SpeechProviderId, e: SpeechCallError): string {
@@ -48,13 +53,16 @@ async function checkKey(id: SpeechProviderId, base: string, key: string, d: Mode
 export async function probeProvider(id: SpeechProviderId, d: ModelsDeps, onRefused: (print: string) => void = () => {}): Promise<ProviderTest> {
   const now = d.now ?? Date.now;
   const started = now();
-  const done = (r: { ok: boolean; reason?: string }, models: readonly ListedModel[] = []) => ({ ...r, counts: useCounts(models), ms: now() - started });
+  const done = (r: Omit<ProviderTest, "counts" | "ms">, counts = useCounts([])): ProviderTest => ({ ...r, counts, ms: now() - started });
   const { base, key } = await accessOf(id, d);
   if (!base) return done({ ok: false, reason: providerAddress(id, d.config).problem ?? "No address is set." });
   if (!key) return done({ ok: false, reason: `No ${SPEECH_PROVIDERS[id].name} key yet. Paste one first.` });
   try {
     await checkKey(id, base, key, d);
-    return done({ ok: true }, await readAllModels(id, base, key, d));
+    const { models, ids } = await readAllModels(id, base, key, d);
+    const counts = useCounts(models);
+    const none = noVoice(counts, ids);
+    return done({ ok: true, ...(none ? { none } : {}) }, counts);
   } catch (err) {
     if (!(err instanceof SpeechCallError)) throw err;
     if (err.cls === "auth") onRefused(accessPrint(id, key, base));

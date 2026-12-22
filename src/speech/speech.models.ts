@@ -1,7 +1,7 @@
 import { FALLBACK_VOICES } from "../voice/voice.config.ts";
 import { genderFromName } from "../voice/voice.tts.ts";
 import type { VoiceInfo } from "../voice/voice.types.ts";
-import { roleOf } from "./speech.openai.ts";
+import { knownUses, knownVoices, openAiPrice, roleOf } from "./speech.openai.ts";
 import type { ListedModel, ModelPrice, SpeechModel, SpeechRole, SpeechVoice, VoiceUse } from "./speech.types.ts";
 import { knownLanguages, knownVoice } from "./speech.voices.known.ts";
 
@@ -177,24 +177,42 @@ function customVoices(m: Record<string, unknown>): SpeechVoice[] {
   });
 }
 
-/** What a Custom server itself says a model does; empty = it doesn't say. Its name alone proves nothing. */
-const customUses = (m: Record<string, unknown>, speaks: boolean): VoiceUse[] | null => saidUses(m) ?? (speaks ? ["speak"] : null);
+/** The uses whose answer is text, and the ones whose answer is sound. */
+const TEXT_OUT: readonly VoiceUse[] = ["listen", "live"];
+const SOUND_OUT: readonly VoiceUse[] = ["speak", "realtime", "other"];
+/**
+ * What a Custom model does: what its server says, else OpenAI's table for an id it knows (a proxy lists ids only), else what the
+ * name suggests. Null = unknown, empty = not about voice. A server that only says "text" or "sound" comes out leaves the kind open:
+ * the table or the name may then name one that fits.
+ */
+function customUses(m: Record<string, unknown>, speaks: boolean): readonly VoiceUse[] | null {
+  const id = str(m.id)!;
+  const said = saidUses(m);
+  if (said?.some((u) => u === "listen" || u === "speak")) return said;
+  if (speaks) return ["speak"];
+  const looks = knownUses(id) ?? (LISTENS.test(id) ? ["listen" as const] : SPEAKS.test(id) ? ["speak" as const] : null);
+  if (!said) return looks;
+  const fits = looks?.filter((u) => (said.length ? SOUND_OUT : TEXT_OUT).includes(u)) ?? [];
+  return fits.length ? fits : said;
+}
 
-/** Every model of a Custom server with what the server says it does; the ones it says aren't about voice are left out. */
+/** Every model of a Custom server with what it does; the ones that aren't about voice are left out. */
 export function customAll(models: unknown, speechModels: unknown | null): ListedModel[] {
   const speech = listOf(speechModels);
   const speaking = new Set(speech.map((m) => m.id));
   const byId = new Map([...speech, ...listOf(models)].map((m) => [m.id, m]));
   return [...byId.values()].slice(0, LIST_CAPS.models).flatMap((m) => {
     const uses = customUses(m, speaking.has(m.id));
-    return uses?.length === 0 ? [] : [nameOnly("server", m, uses ?? [])];
+    if (uses?.length === 0) return [];
+    const countedAt = uses?.includes("live") ? openAiPrice(str(m.id)!) : null;
+    return [{ ...nameOnly("server", m, [...(uses ?? [])]), ...(countedAt ? { countedAt } : {}) }];
   });
 }
 
 /**
- * Custom's models of `role`: ids of `{base}/models` (whisper/transcri/stt/asr listen; tts/speech/voice/supertonic speak),
- * or whatever the server itself says (`uses`; empty when only the name suggests it), with voices from `{base}/audio/speech/models` when it answered, else `{base}/audio/voices` (`voiceInfo`). A model whose
- * only voices are the built-in FALLBACK_VOICES is marked `builtin`: the server did not list them.
+ * Custom's models of `role` (`customUses`), with voices from `{base}/audio/speech/models` when it answered, else
+ * `{base}/audio/voices` (`voiceInfo`), else OpenAI's for a model of its own. A model whose only voices are the built-in
+ * FALLBACK_VOICES is marked `builtin`: the server did not list them.
  */
 export function fromCustom(role: SpeechRole, models: unknown, speechModels: unknown | null, voiceInfo: readonly VoiceInfo[] | null): SpeechModel[] {
   const listed = new Map(listOf(speechModels).map((m) => [str(m.id)!, m]));
@@ -205,12 +223,15 @@ export function fromCustom(role: SpeechRole, models: unknown, speechModels: unkn
   const builtin = info.length > 0 && info.length === FALLBACK_VOICES.length && info.every((v, i) => v.id === FALLBACK_VOICES[i]);
   const out: SpeechModel[] = [];
   for (const id of ids) {
-    const speaks = listed.has(id) || SPEAKS.test(id);
     const uses = customUses(entries.get(id) ?? listed.get(id)!, listed.has(id)) ?? [];
-    if (!uses.includes(role) && (role === "listen" ? !LISTENS.test(id) : !speaks || LISTENS.test(id))) continue;
+    if (!uses.includes(role)) continue;
     const own = listed.has(id) ? customVoices(listed.get(id)!) : [];
-    const voices = role === "speak" ? (own.length ? own : shared(id)) : [];
-    out.push({ id, provider: "server", role, name: id, languages: langsOf(voices) ?? knownLanguages(id), voices, price: null, source: role === "speak" && !own.length && builtin ? "builtin" : "live", uses });
+    const theirs = role === "speak" && !own.length && (builtin || !info.length) ? knownVoices(id) : null;
+    const voices = role === "speak" ? (own.length ? own : theirs?.voices ?? shared(id)) : [];
+    out.push({
+      id, provider: "server", role, name: id, languages: theirs?.languages ?? langsOf(voices) ?? knownLanguages(id), voices, price: null,
+      source: role === "speak" && !own.length && !theirs && builtin ? "builtin" : "live", uses: [...uses],
+    });
     if (out.length >= LIST_CAPS.models) break;
   }
   return out;

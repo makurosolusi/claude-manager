@@ -67,7 +67,7 @@ describe("transcribe", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ who: "openai", auth: `Bearer ${KEYS.openai}`, fileName: "voice.ogg", fields: { model: "gpt-transcribe", "languages[]": "id", response_format: "json", temperature: "0" } });
     expect(seen[0]!.fields).not.toHaveProperty("language");
-    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "openai", ok: true, seconds: 3.5, usd: null, ms: 0, model: "gpt-transcribe" }]); // the test clock stands still
+    expect(rows).toEqual([{ at: new Date(t).toISOString(), role: "listen", id: "openai", ok: true, seconds: 3.5, usd: null, ms: 0, model: "gpt-transcribe", print: expect.stringMatching(/^[0-9a-f]{16}$/) }]); // the test clock stands still
     await transcribe(AUDIO, "audio/ogg", {}, deps({ model: async () => ({ model: "whisper-1", price: null }) }));
     expect(seen[1]!.fields).toMatchObject({ model: "whisper-1", language: "id", response_format: "verbose_json" });
     await transcribe(AUDIO, "audio/ogg", {}, deps({ order: ["openrouter"] }));

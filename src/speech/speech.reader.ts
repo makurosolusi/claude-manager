@@ -1,11 +1,12 @@
 import { authHeader } from "./speech.http.ts";
-import { capWhy, ERROR_WHY } from "./speech.live.ts";
+import { type LiveProviderId, lineWords } from "./speech.line.ts";
+import { capWhy } from "./speech.live.ts";
 import { LIVE_BYTES_PER_S, LIVE_RATE } from "./speech.live.meter.ts";
 import { estimateReadUsd, REALTIME_MODEL, type RealtimeUsage, type RealtimeVoice, realtimeUsd } from "./speech.openai.ts";
 import { type ReadFault, readFault } from "./speech.reader.check.ts";
 import type { LiveUseView, UsageRow } from "./speech.types.ts";
 
-// OpenAI's realtime model as a reader: one sentence in, its audio and transcript out, checked against the sentence. It hears
+// OpenAI's realtime model as a reader, also behind the owner's own server (Custom): one sentence in, its audio and transcript out, checked against the sentence. It hears
 // nobody and knows nothing: `Send` below is everything this module can say to OpenAI, so no audio, history or tool ever goes in.
 //
 // Protocol checked 2026-12-22: https://developers.openai.com/api/docs/guides/realtime-websocket (wss /v1/realtime?model=, the
@@ -61,7 +62,10 @@ export interface Reader {
   close(): void;
 }
 export interface ReaderDeps {
-  /** OpenAI's address, `https://…/v1`. */
+  /** Who is asked and with which of its models; absent = OpenAI with REALTIME_MODEL. On Custom the cost is counted at OpenAI's price. */
+  provider?: LiveProviderId;
+  model?: string;
+  /** The provider's saved address, `https://…/v1`. */
   base: string;
   key: string;
   voice: RealtimeVoice;
@@ -126,8 +130,13 @@ function wavOf(pcm: readonly Buffer[], bytes: number): Uint8Array<ArrayBuffer> {
 
 export function createReader(d: ReaderDeps): Reader {
   const lim = { ...READER_LIMITS, ...d.limits };
+  const { provider = "openai", model = REALTIME_MODEL } = d;
+  const words = lineWords(provider, model);
+  const { who } = words;
   let ws: WebSocket | null = null;
   let ready = false;
+  /** Something came over the line now open. */
+  let any = false;
   let openedAt = 0;
   /** Set while the line opens: ends the wait. */
   let opening: ((err: ReaderError | null) => void) | null = null;
@@ -150,29 +159,30 @@ export function createReader(d: ReaderDeps): Reader {
   }
   const providerError = (code: unknown): ReaderError => {
     const known = typeof code === "string" ? code : "";
-    console.warn(`speech: reader ${REALTIME_MODEL}: OpenAI answered with an error (${known || "no code"})`); // its message may echo the request
-    return new ReaderError("provider", known === "model_not_found" ? "OpenAI does not offer this voice model to your key" : ERROR_WHY[known] ?? "OpenAI answered with an error");
+    console.warn(`speech: reader ${model}: ${who} answered with an error (${known || "no code"})`); // its message may echo the request
+    return new ReaderError("provider", provider === "openai" && known === "model_not_found" ? "OpenAI does not offer this voice model to your key" : words.error(known));
   };
 
   async function open(): Promise<void> {
     if (ws && ready && d.now() - openedAt < lim.maxMs) return;
     drop(new ReaderError("cancelled", "a new line is opened"));
+    any = false;
     await new Promise<void>((resolve, reject) => {
-      const late = setTimeout(() => drop(new ReaderError("slow", "OpenAI did not answer in time")), lim.readyMs);
+      const late = setTimeout(() => drop(new ReaderError("slow", words.notReady(any))), lim.readyMs);
       opening = (err) => {
         opening = null;
         clearTimeout(late);
         if (err) reject(err);
         else resolve();
       };
-      const line = new WebSocket(`${d.base.replace(/^http/, "ws")}/realtime?model=${REALTIME_MODEL}`, { headers: authHeader(d.key) } as unknown as string[]); // Bun's option; the DOM type knows only protocols
+      const line = new WebSocket(`${d.base.replace(/^http/, "ws")}/realtime?model=${encodeURIComponent(model)}`, { headers: authHeader(d.key) } as unknown as string[]); // Bun's option; the DOM type knows only protocols
       ws = line;
       openedAt = d.now();
-      // Bun reports a refused upgrade (401, 404) with no status, so the reason stays general. An old line has no say any more.
-      const lost = (why: string) => { if (ws === line) drop(new ReaderError("provider", ready ? "the connection to OpenAI dropped" : why)); };
-      line.onmessage = (m) => { if (ws === line) heard(String(m.data)); };
-      line.onclose = () => lost("OpenAI did not accept the connection");
-      line.onerror = () => lost("OpenAI could not be reached or refused the key");
+      // An old line has no say any more.
+      const lost = (why: string) => { if (ws === line) drop(new ReaderError("provider", ready ? `the connection to ${who} dropped` : why)); };
+      line.onmessage = (m) => { if (ws === line) { any = true; heard(String(m.data)); } };
+      line.onclose = () => lost(any ? `${who} closed the connection` : words.closedEarly);
+      line.onerror = (e) => lost(words.notOpened((e as ErrorEvent).message ?? ""));
     });
   }
 
@@ -181,7 +191,7 @@ export function createReader(d: ReaderDeps): Reader {
     try {
       ev = JSON.parse(raw) as ProviderEvent;
     } catch {
-      return drop(new ReaderError("provider", "OpenAI sent something unreadable"));
+      return drop(new ReaderError("provider", `${who} sent something unreadable`));
     }
     const mine = job !== null && job.id !== null && ev.response_id === job.id;
     const part = `${ev.item_id}/${ev.content_index}`;
@@ -236,16 +246,16 @@ export function createReader(d: ReaderDeps): Reader {
     const { done, err } = await new Promise<{ done: Done; err?: ReaderError }>((resolve) => {
       j = job = {
         n: String(++count), id: null, pcm: [], bytes: 0, parts: new Map(), stop: null,
-        timer: setTimeout(() => stop(j, new ReaderError("slow", "OpenAI did not read it in time")), lim.readMs),
+        timer: setTimeout(() => stop(j, new ReaderError("slow", `${who} did not read it in time`)), lim.readMs),
         end: (how, why) => { clearTimeout(j.timer); job = null; resolve({ done: how, err: j.stop ?? why }); },
       };
       give({ type: "response.create", response: { conversation: "none", input: [], tool_choice: "none", output_modalities: ["audio"], metadata: { sentence: j.n }, instructions: instructions(text) } });
     });
     const ms = d.now() - started;
     const seconds = j.bytes / LIVE_BYTES_PER_S;
-    // A request OpenAI never took costs nothing; one it took is paid as it says, else from the audio that came.
-    const usd = j.id ? realtimeUsd(done?.usage) ?? estimateReadUsd(text.length, seconds) : 0;
-    if (j.id) await pay({ at: new Date(d.now()).toISOString(), id: "openai", role: "live", ok: true, chars: text.length, usd, ms, model: REALTIME_MODEL });
+    // A request the model never took costs nothing; one it took is paid as it says, else from the audio that came.
+    const usd = j.id ? realtimeUsd(done?.usage, model) ?? estimateReadUsd(text.length, seconds, model) : 0;
+    if (j.id) await pay({ at: new Date(d.now()).toISOString(), id: provider, role: "live", ok: true, chars: text.length, usd, ms, model });
     const failed = err ?? (done?.status === "failed" ? providerError(done.status_details?.error?.code) : null);
     if (failed) throw Object.assign(failed, { usd });
     const transcript = [...j.parts.values()].join(" ").trim();
@@ -259,7 +269,7 @@ export function createReader(d: ReaderDeps): Reader {
       await d.write(row);
     } catch (err) {
       const stopped = new ReaderError("ledger", "its cost could not be recorded", { cause: err });
-      console.error(`speech: reader ${REALTIME_MODEL} stopped, a cost could not be recorded: ${(err as Error).message}`);
+      console.error(`speech: reader ${model} stopped, a cost could not be recorded: ${(err as Error).message}`);
       drop(stopped); // an unrecorded cost would slip past the cap
       throw stopped;
     }

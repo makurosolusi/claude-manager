@@ -9,12 +9,13 @@ import { Input } from "@/components/ui/input.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { Field, Step, useReveal } from "@/components/voice.step.tsx";
 import { cn } from "@/lib/cn.ts";
-import { inOrder, nameOf, speechError, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { addressOf, inOrder, nameOf, speechError, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
 import {
   article, estimateWords, fitsLang, isRetiring, langName, pickTry, priceWords, RETIRING_NOTE, titleOfUse, tryTarget, useProviderModels,
   type ChoiceBody, type ProviderModelsState, type SpeechModel, type TryPick, type UseFilter,
 } from "@/lib/speech.models.client.ts";
+import { realtimeModel } from "@/lib/speech.realtime.client.ts";
 import { secureHint } from "@/lib/secure.context.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 
@@ -83,16 +84,27 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
     : <TrySpeak target={model} voice={voice} lang={lang.current} name={(x) => nameOf(view, x)} disabled={!write} />);
   const jump = "max-sm:min-h-11 text-foreground";
   const addKey = <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot(`speech-${provider}`)}>Add key</Button>;
-  const realtime = provider !== "openai" ? <p className="text-sm text-muted-foreground">{who} has no realtime voice. Pick OpenAI to try one.</p>
-    : !usable ? <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add an OpenAI key in step 1 to try its realtime voice.{addKey}</p>
-      : <TryRealtime saved={view.choice?.speak.voices.openai} lang={lang.current} disabled={!write} />;
-  const notes = (
+  const own = provider === "server" ? realtimeModel(a?.models ?? []) : undefined;
+  const getting = (
     <>
       {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {who}'s models…</p>}
       {(state.error || list === "failed") && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">Couldn't get {who}'s models right now.
           <Button type="button" variant="outline" size="sm" className={jump} onClick={onRetry}>Try again</Button></p>
       )}
+    </>
+  );
+  const quiet = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>;
+  const realtime = provider === "openrouter" ? quiet(`${who} has no realtime voice. Pick OpenAI to try one.`)
+    : !usable ? <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its realtime voice.{addKey}</p>
+      : provider === "openai" ? <TryRealtime saved={view.choice?.speak.voices.openai} lang={lang.current} disabled={!write} />
+        : own ? <TryRealtime key={own.id} saved={view.choice?.speak.voices.server} lang={lang.current} disabled={!write} own={{ model: own.id, address: addressOf(view, provider) }} />
+          : list === "ok" || list === "stale" ? quiet(a!.models.length ? `Your server lists ${a!.models.map((m) => m.name).join(", ")}, but claude-manager has no price to count for it, so it can't be tried here.`
+            : "Your server lists no realtime model. If you use a proxy, turn one on there (for example gpt-realtime-2.1-mini), then test the connection in step 1 again.")
+            : list === "no-address" ? quiet(`Set ${who}'s address in step 1 to list its models.`) : getting;
+  const notes = (
+    <>
+      {getting}
       {!usable && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.{addKey}</p>
       )}

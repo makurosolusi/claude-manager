@@ -7,7 +7,7 @@ import { TextRow } from "@/components/voice.settings.tsx";
 import { Step, UseRow } from "@/components/voice.step.tsx";
 import type { ConfigView } from "@/lib/settings.client.ts";
 import { orderLine, putSpeechAuto, putSpeechOrder, speechError, type SpeechView } from "@/lib/speech.client.ts";
-import { langName, type ChoiceBody } from "@/lib/speech.models.client.ts";
+import { langName, useProviderModels, type ChoiceBody } from "@/lib/speech.models.client.ts";
 
 // Settings › Voice › step 3 Use: who listens, who speaks, who takes over, the live words and the spoken language. One plain
 // line each; a click opens the choices.
@@ -37,12 +37,13 @@ export function UseStep({ view, write, tick, now, config, lang, onChoice, onView
   /** The spoken language: null = the managers' own, undefined = not read yet. */ lang: string | null | undefined;
   onChoice: (body: ChoiceBody) => Promise<void>; onView: (v: SpeechView) => void; onReload: () => void; onLang: (lang: string | null) => void;
 }) {
+  const own = useProviderModels("server", "live", tick);
   return (
     <Step n={3} title="Use it" hint="What your conversations run on. Automatic is a good start.">
       <ListenRow view={view} write={write} tick={tick} now={now} onChoice={onChoice} />
       <SpeakRow view={view} write={write} tick={tick} now={now} onChoice={onChoice} />
       <FallbackRow view={view} write={write} onView={onView} />
-      <LiveWordsRow config={config} view={view} disabled={!write} onSaved={onReload} />
+      <LiveWordsRow config={config} view={view} disabled={!write} onSaved={onReload} own={own} />
       <UseRow title="Spoken language" spot="voice-lang" line={lang ? langName(lang) : lang === null ? "The language your managers write in" : "Loading…"}>
         {lang !== undefined && <TextRow label="Language code" hint="Such as id, en or ja. Empty follows the language managers write to you in." value={lang ?? ""} placeholder="Same as managers" disabled={!write} onSave={(v) => onLang(v.trim() || null)} />}
       </UseRow>

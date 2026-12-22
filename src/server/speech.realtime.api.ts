@@ -1,10 +1,11 @@
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { SPEECH_KEY_OPENAI } from "../speech/speech.catalog.ts";
+import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import { isLiveProvider, type LiveProviderId } from "../speech/speech.line.ts";
 import { SETTINGS_PLACE } from "../speech/speech.listen.ts";
 import { liveUse } from "../speech/speech.live.meter.ts";
-import { accessOf } from "../speech/speech.models.fetch.ts";
-import { isRealtimeVoice, REALTIME_VOICES, type RealtimeVoice } from "../speech/speech.openai.ts";
+import { accessOf, listModels, type ModelsDeps } from "../speech/speech.models.fetch.ts";
+import { isRealtimeVoice, REALTIME_MODEL, REALTIME_VOICES, realtimeModel, type RealtimeVoice } from "../speech/speech.openai.ts";
 import { capWhy } from "../speech/speech.live.ts";
 import { createReader, type Reader, ReaderError, type ReaderLimits, type Reading } from "../speech/speech.reader.ts";
 import { READ_MAX_CHARS, TRIAL_SENTENCES, type TrialLine, type TrialRead, type TrialSpoken } from "../speech/speech.reader.trial.ts";
@@ -20,9 +21,10 @@ import { checkWrite } from "./write.guard.ts";
 
 // Settings › Voice › step 2 Try › Realtime: the owner's trial of OpenAI's realtime voice as a checked reader. It changes nothing
 // that is in use. Owner only, from this computer or his own ssh tunnel; an agent gets 409 and another machine 403 before any body
-// is read. Paid: one run at a time, TRY_GAP_MS apart, never over speech.monthlyCapUsd, usage rows marked `try`.
-//   POST /api/speech/try/realtime        { voice, text ≤ READ_MAX_CHARS } -> TrialSpoken | 400 | 422 { error, code } | 429
-//   POST /api/speech/try/realtime/check  { voice } -> TRIAL_SENTENCES one after another, a TrialLine of JSON per line as each is
+// is read. Paid: one run at a time, TRY_GAP_MS apart, never over speech.monthlyCapUsd, usage rows marked `try`. `provider`: "openai"
+// (default) or "server" (Custom), which reads with the realtime model its server lists, counted at OpenAI's price.
+//   POST /api/speech/try/realtime        { voice, text ≤ READ_MAX_CHARS, provider? } -> TrialSpoken | 400 | 422 { error, code } | 429
+//   POST /api/speech/try/realtime/check  { voice, provider? } -> TRIAL_SENTENCES one after another, a TrialLine of JSON per line as each is
 //        read, then `end`. Closing the request stops it: the sentence being read is cancelled and paid as far as it came.
 
 const ONE_PATH = "/api/speech/try/realtime";
@@ -30,22 +32,22 @@ const CHECK_PATH = "/api/speech/try/realtime/check";
 const UNPROCESSABLE = 422;
 const FORBIDDEN = 403;
 const BUSY = "One try at a time.";
-const AGENT_REFUSED = "Only the owner can do this: it uses the owner's OpenAI key and costs money. Ask them.";
+const AGENT_REFUSED = "Only the owner can do this: it uses the owner's key and costs money. Ask them.";
 const localOnly = () => Response.json({ error: "The realtime voice can only be tried on the computer running claude-manager.", code: "local-only" }, { status: FORBIDDEN });
 const notRun = (error: string, code: string) => Response.json({ error, code }, { status: UNPROCESSABLE });
 const sentence = (why: string): string => `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
 
 export interface SpeechRealtimeDeps {
   config: () => Promise<Config>;
-  key: () => Promise<string | null>;
+  key: (id: LiveProviderId) => Promise<string | null>;
   rows: () => Promise<UsageRow[]>;
   usage: (row: UsageRow) => Promise<void>;
-  /** OpenAI's address instead of the saved one (tests: a local fake). */
+  /** The provider's address instead of the saved one (tests: a local fake). */
   base?: string;
   limits?: Partial<ReaderLimits>;
   now: () => number;
 }
-const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: () => readVaultValue(SPEECH_KEY_OPENAI), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: SpeechRealtimeDeps = { config: loadConfig, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
 
 const resultOf = (text: string, r: Reading): TrialRead => ({ text, transcript: r.transcript, same: r.same, fault: r.fault, ms: r.ms, usd: r.usd });
 
@@ -57,13 +59,22 @@ export function makeSpeechRealtimeModule(over: Partial<SpeechRealtimeDeps> = {})
   };
 
   /** A reader with the owner's key, or the answer why there is none. */
-  async function readerFor(voice: RealtimeVoice): Promise<Reader | Response> {
-    const { base, key } = await accessOf("openai", { config: await d.config(), key: () => d.key(), ...(d.base ? { base: { openai: d.base } } : {}) });
-    if (!base) return notRun(`OpenAI has no usable address. Fix it in ${SETTINGS_PLACE}.`, "no-address");
-    if (!key) return notRun(`OpenAI has no key yet. Add one in ${SETTINGS_PLACE}.`, "no-key");
+  async function readerFor(provider: LiveProviderId, voice: RealtimeVoice): Promise<Reader | Response> {
+    const { name } = SPEECH_PROVIDERS[provider];
+    const at: ModelsDeps = { config: await d.config(), key: () => d.key(provider), ...(d.base ? { base: { [provider]: d.base } } : {}) };
+    const { base, key } = await accessOf(provider, at);
+    if (!base) return notRun(`${name} has no usable address. Fix it in ${SETTINGS_PLACE}.`, "no-address");
+    if (!key) return notRun(`${name} has no key yet. Add one in ${SETTINGS_PLACE}.`, "no-key");
     const u = await use();
     if (u.reached) return notRun(`Not started: ${capWhy(u.capUsd)}.`, "cap");
-    return createReader({ base, key, voice, use, write: (row) => d.usage({ ...row, try: true }), now: d.now, limits: d.limits });
+    let model = REALTIME_MODEL;
+    if (provider === "server") {
+      const { models, list } = await listModels(provider, "all", at);
+      const theirs = realtimeModel(models)?.id;
+      if (!theirs) return notRun(list.state === "failed" ? `Your server's models could not be read (${list.why}).` : "Your server lists no realtime model that can be tried here.", "no-model");
+      model = theirs;
+    }
+    return createReader({ provider, model, base, key, voice, use, write: (row) => d.usage({ ...row, try: true }), now: d.now, limits: d.limits });
   }
 
   async function readOne(reader: Reader, text: string, signal: AbortSignal): Promise<Response> {
@@ -137,10 +148,12 @@ export function makeSpeechRealtimeModule(over: Partial<SpeechRealtimeDeps> = {})
         const body = checked.body ?? {};
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
         if (!isRealtimeVoice(body.voice)) return fail(STATUS.badRequest, `voice: send one of ${REALTIME_VOICES.join(", ")}`);
+        const provider = body.provider ?? "openai";
+        if (!isLiveProvider(provider)) return fail(STATUS.badRequest, "provider: send openai or server");
         const one = trim(pathname) === ONE_PATH;
         const text = typeof body.text === "string" ? body.text.trim() : "";
         if (one && (!text || text.length > READ_MAX_CHARS)) return fail(STATUS.badRequest, `text: 1 to ${READ_MAX_CHARS} characters`);
-        const reader = await readerFor(body.voice);
+        const reader = await readerFor(provider, body.voice);
         if (reader instanceof Response) return reader;
         lastAt = d.now();
         if (one) return await readOne(reader, text, req.signal);

@@ -105,8 +105,8 @@ describe("speechView", () => {
   const at = new Date(now - 1000).toISOString();
   test("places, saved keys and status from the newest row", () => {
     const v = speechView(cfg({ auto: false, listen: ["openrouter", "openai"], speak: ["server", "openrouter"] }), (id) => (id !== "server" ? "print-a" : null), [
-      { at, id: "openai", role: "listen", ok: false, cls: "rate", usd: null, until: new Date(now + 60_000).toISOString() },
-      { at, id: "openrouter", role: "listen", ok: false, cls: "auth", usd: null },
+      { at, id: "openai", role: "listen", ok: false, cls: "rate", usd: null, print: "print-a", until: new Date(now + 60_000).toISOString() },
+      { at, id: "openrouter", role: "listen", ok: false, cls: "auth", usd: null, print: "print-a" },
     ], now);
     const by = Object.fromEntries(v.providers.map((p) => [p.id, p]));
     expect(by.openai).toMatchObject({ listen: 1, speak: null, keySaved: true, status: "limit", until: new Date(now + 60_000).toISOString(), keyUrl: "https://platform.openai.com/api-keys" });

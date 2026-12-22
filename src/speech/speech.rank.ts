@@ -1,3 +1,5 @@
+import type { Config } from "../config/config.store.ts";
+import { accessPrint, providerAddress } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SPEECH_DEFAULTS } from "./speech.config.ts";
 import { readUsage, usagePath } from "./speech.usage.ts";
@@ -31,10 +33,14 @@ const median = (xs: number[]): number | null => {
   return s.length % 2 ? s[mid]! : Math.round((s[mid - 1]! + s[mid]!) / 2);
 };
 
-/** The record of `id` in `role` (null = both roles) over the STATS_DAYS days before `now`. */
-export function statsOf(rows: readonly UsageRow[], id: SpeechProviderId, role: SpeechRole | null, now: number): RoleStats {
+/**
+ * The record of `id` in `role` (null = both roles) over the STATS_DAYS days before `now`, from the calls with the key and address
+ * in use now: `print` is their fingerprint (`accessPrint`). Calls at another address, with another key or without a mark say
+ * nothing about this one.
+ */
+export function statsOf(rows: readonly UsageRow[], id: SpeechProviderId, role: SpeechRole | null, now: number, print: string | null | undefined): RoleStats {
   const cut = now - STATS_DAYS * DAY_MS;
-  const mine = rows.filter((r) => r.id === id && !r.try && (role === null || r.role === role) && Date.parse(r.at) >= cut);
+  const mine = print ? rows.filter((r) => r.id === id && r.print === print && !r.try && (role === null || r.role === role) && Date.parse(r.at) >= cut) : [];
   const ok = mine.filter((r) => r.ok);
   const fail = mine.findLast((r) => !r.ok);
   return {
@@ -86,14 +92,28 @@ export function noteUsage(row: UsageRow, now = Date.now()): void {
   cache = [...cache.filter((r) => Date.parse(r.at) >= cut), row];
 }
 
+// The order is asked for without the keys (they are in the vault), so whoever holds one notes its fingerprint here.
+const access = new Map<SpeechProviderId, { base: string; print: string }>();
+/** Tells the automatic order which key and address `id` is called with now. */
+export function noteAccess(id: SpeechProviderId, key: string | null | undefined, base: string): void {
+  if (key) access.set(id, { base, print: accessPrint(id, key, base) });
+  else access.delete(id);
+}
+/** The fingerprint noted for `id`, undefined once `c` holds another address: what is known then is about the old one. */
+const notedPrint = (id: SpeechProviderId, c: Config): string | undefined => {
+  const a = access.get(id);
+  return a && a.base === providerAddress(id, c).baseUrl ? a.print : undefined;
+};
+
 /** Clears the cache (tests). */
 export function resetStatsCache(): void {
   cache = [];
   loading = null;
+  access.clear();
 }
 
-/** Stats per provider and role from the cache; undefined before the first load lands or when a provider has no calls. */
-export function cachedStats(now = Date.now()): (id: SpeechProviderId, role: SpeechRole) => RoleStats | undefined {
+/** Stats per provider and role from the cache; undefined before the first load lands, before a provider's key is noted (`noteAccess`) or when it has no calls. */
+export function cachedStats(c: Config, now = Date.now()): (id: SpeechProviderId, role: SpeechRole) => RoleStats | undefined {
   if (!loading) {
     const path = usagePath();
     loading = readUsage(now - STATS_DAYS * DAY_MS, path).then(
@@ -106,7 +126,7 @@ export function cachedStats(now = Date.now()): (id: SpeechProviderId, role: Spee
   }
   const rows = cache;
   return (id, role) => {
-    const s = statsOf(rows, id, role, now);
+    const s = statsOf(rows, id, role, now, notedPrint(id, c));
     return s.calls ? s : undefined;
   };
 }

@@ -194,7 +194,7 @@ describe("when it fails the usual way goes on", () => {
     r.wire().say({ type: "delta", text: "tolong cek" });
     r.wire().say({ type: "end", code: "cap", why: "this month's limit for live voice ($10) is reached" });
     expect(c.p.mode).toBe("browser");
-    expect(c.notes).toEqual(["Live words by OpenAI are off: this month's limit for live voice ($10) is reached. Talking goes on the usual way."]);
+    expect(c.notes).toEqual(["Live words are off: this month's limit for live voice ($10) is reached. Talking goes on the usual way."]);
     c.browser()!("server", false);
     expect(c.shown).toEqual(["tolong cek", "tolong cek server"]);
     expect(c.p.stop()).toBe("tolong cek server");
