@@ -105,7 +105,7 @@ const LISTEN = "/api/speech/try/listen?id=groq&model=whisper-large-v3-turbo";
 
 describe("who may call", () => {
   test("an agent gets 409 and another machine 403, before any body is read", async () => {
-    for (const path of [LISTEN, "/api/speech/try/speak", "/api/speech/choice", "/api/speech/custom"]) {
+    for (const path of [LISTEN, "/api/speech/try/speak", "/api/speech/preview", "/api/speech/choice", "/api/speech/custom"]) {
       const method = path.includes("try") ? "POST" : "PUT";
       const a = watched();
       expect((await send(method, path, a.body, { agent: true, ...audio })).status).toBe(409);
@@ -216,6 +216,59 @@ describe("POST /api/speech/try/listen", () => {
     expect(body).toEqual({ error: "Groq refused the key. Replace it in Providers.", code: "refused" });
     expect(JSON.stringify(body)).not.toContain(BAD_KEY);
     expect(health.view("groq", keyPrint(BAD_KEY)).status).toBe("ready"); // a try never marks health
+    expect(rows.at(-1)).toMatchObject({ ok: false, cls: "auth", try: true });
+  });
+});
+
+describe("POST /api/speech/preview", () => {
+  const PREVIEW = "/api/speech/preview";
+  const want = { id: "groq", model: "canopylabs/orpheus-v1-english", voice: "troy" };
+
+  test("a miss pays once and stores; the second preview is a hit with no provider call and no usage row", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    const first = await send("POST", PREVIEW, JSON.stringify(want));
+    expect(first.status).toBe(200);
+    expect(first.headers.get("x-speech-cached")).toBe("0");
+    expect(first.headers.get("content-type")).toBe("audio/wav");
+    expect(new Uint8Array(await first.arrayBuffer())).toEqual(WAV);
+    expect(seen).toHaveLength(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "speak", try: true, ok: true });
+
+    const second = await send("POST", PREVIEW, JSON.stringify(want)); // same clock: a hit takes no lock, so no 429
+    expect(second.status).toBe(200);
+    expect(second.headers.get("x-speech-cached")).toBe("1");
+    expect(second.headers.get("x-speech-usd")).toBe("0");
+    expect(second.headers.get("x-speech-ms")).not.toBeNull();
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(WAV);
+    expect(seen).toHaveLength(1);
+    expect(rows).toHaveLength(1);
+  });
+
+  test("another voice is another sample; a miss right after a miss is 429", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await send("POST", PREVIEW, JSON.stringify(want))).status).toBe(200);
+    expect((await send("POST", PREVIEW, JSON.stringify({ ...want, voice: "hannah" }))).status).toBe(429);
+    clock += TRY_GAP_MS;
+    expect((await send("POST", PREVIEW, JSON.stringify({ ...want, voice: "hannah" }))).status).toBe(200);
+    expect(seen.map((s) => s.voice)).toEqual(["troy", "hannah"]);
+  });
+
+  test("an agent gets 409 and nothing is called", async () => {
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await json("POST", PREVIEW, want, { agent: true })).status).toBe(409);
+    expect(seen).toEqual([]);
+  });
+
+  test("no key is a 422 no-key; a bad voice is a 400; a refused key is a 422 refused with a row", async () => {
+    expect(await json("POST", PREVIEW, want)).toMatchObject({ status: 422, body: { code: "no-key" } });
+    vault.set("speech-key-groq", GROQ_KEY);
+    expect((await json("POST", PREVIEW, { ...want, voice: "no spaces!" })).status).toBe(400);
+    vault.set("speech-key-groq", BAD_KEY);
+    clock += TRY_GAP_MS;
+    const r = await json("POST", PREVIEW, want);
+    expect(r).toMatchObject({ status: 422, body: { code: "refused" } });
+    expect(JSON.stringify(r.body)).not.toContain(BAD_KEY);
     expect(rows.at(-1)).toMatchObject({ ok: false, cls: "auth", try: true });
   });
 });
