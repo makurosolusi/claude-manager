@@ -12,7 +12,7 @@ const USAGE = `Usage: claude-manager sounds [subcommand]
 Notification sounds, played on this computer by the hooks claude-manager installs.
 Events: confirm (Claude asks for confirmation), turn_end (a turn ends while workers still run),
 all_done (a turn ends and no worker is left running; with none set it plays the turn_end sound),
-message (a friend's message waits for your review in Messages; played by the host),
+message (a friend's message waits for your yes or no in Inbox; played by the host),
 browser_open (an agent opened a browser, or one with a known starter was detected; played by the dashboard, not while you sleep).
 On a desktop confirm, message and browser_open start with a system sound; every other event starts off.
 

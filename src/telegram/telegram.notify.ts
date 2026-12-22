@@ -240,7 +240,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         const head = heldAsleep ? "While you slept:" : "While quiet hours were on:";
         // Every held item passed its own kind's check, so the owner wants it: with the summary kind off the digest goes as a question
         // notice instead of being dropped. Held items live in memory only: a host restart in quiet hours or sleep loses them (the
-        // Messages page and the dashboard still list what waits).
+        // Inbox and the dashboard still list what waits).
         send(wanted("summary", null) ? "summary" : "questions", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
         held.length = 0;
         heldDropped = 0;

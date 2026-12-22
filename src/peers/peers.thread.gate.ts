@@ -5,7 +5,7 @@ import { friendStarted, readThread, type ThreadMessage } from "./peers.thread.ts
 
 // What a manager may read in a thread. A friend's message reaches a manager only by the owner's decision on it, and reading is
 // reaching: a manager's read (the peer_read tool, `peers read`) shows such a message only once the owner let it through. What a reply
-// desk wrote stays hidden too: the friend it answered could steer those words. The owner's own views (the web thread view, the Messages page, search) read the thread whole.
+// desk wrote stays hidden too: the friend it answered could steer those words. The owner's own views (the web thread view, Inbox, search) read the thread whole.
 
 /**
  * True when manager `viewer` (its handle; undefined when not known, as for the CLI) may read `m`. This device's own messages and

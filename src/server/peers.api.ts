@@ -23,7 +23,7 @@ import { errorResponse, fail, trim } from "./policy.api.ts";
 import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
-// /api/peers: the owner's Contacts page (linked devices, their projects and managers, threads). Every route is the owner's
+// /api/peers: the owner's Inbox and Inbox › People (linked devices, their projects and managers, threads). Every route is the owner's
 // dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
 // unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
@@ -64,7 +64,7 @@ const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "
  * `verb` is the POST verb, if any: a paired device may not use MANAGE_VERBS while PHONE_MAY_MANAGE is false (403 "phone_not_allowed").
  */
 export function refusePeers(req: Request, port: number, verb?: string): Response | null {
-  if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the contacts page: ask the owner");
+  if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the owner's Inbox: ask the owner");
   if (isLocal(req, new URL(req.url), port) || isTunnelRequest(req)) return null;
   if (!deviceOf(req)) return Response.json({ error: "Manage contacts on the computer that runs claude-manager", code: "local-only" }, { status: HTTP.forbidden });
   if (!PHONE_MAY_MANAGE && verb !== undefined && MANAGE_VERBS.includes(verb)) return Response.json({ error: "Inviting and unlinking work on your computer for now.", code: "phone_not_allowed" }, { status: HTTP.forbidden });
