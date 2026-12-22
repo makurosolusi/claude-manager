@@ -174,7 +174,7 @@ describe("permissions", () => {
 
   test("the panel shows the three permissions, shared projects and the danger zone", () => {
     const html = renderToStaticMarkup(<ContactDetail contact={budi} myProjects={["cm-feedback", "office-app"]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
-    for (const s of ["Chat with me (always)", "See my projects", "Message my managers (each message waits for your review in Messages)", "Shared projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
+    for (const s of ["Chat with me (always)", "See my projects", "Reply to them automatically (message only)", "Shared projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
     expect(html).toContain("#A1B2 · Friend · Seen 5m ago");
   });
 });
