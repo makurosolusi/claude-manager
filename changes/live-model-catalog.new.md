@@ -1,0 +1,1 @@
+**Always knows the newest Claude models.** The app now keeps a live list of models from Anthropic, your connections, OpenRouter and Claude Code, so a new model such as Opus 5.6 shows up without an app update.

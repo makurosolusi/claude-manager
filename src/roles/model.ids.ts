@@ -11,3 +11,19 @@ export const TIER_ALIAS_MAP = { think: "opus", work: "sonnet", basic: "haiku" } 
 /** Shown after every tier change (CLI, API notice, editor). */
 export const TIER_NEW_SESSIONS_NOTE =
   "Applies to new Claude Code sessions; running sessions reload settings and may switch on their next request — restart them to be sure.";
+/** Tier value meaning "always the newest model of this tier's family", resolved from the live model catalog. */
+export const LATEST_MODEL = "latest";
+
+/** Claude model families that have numbered versions. */
+export type ClaudeFamily = "opus" | "sonnet" | "haiku" | "fable";
+export interface ClaudeModelVersion { family: ClaudeFamily; major: number; minor: number }
+const VERSION_RE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$/;
+
+/** Family and version of a full Claude model id (date suffix and `[1m]` ignored); null when it doesn't parse. */
+export function modelVersion(id: string): ClaudeModelVersion | null {
+  const m = VERSION_RE.exec(id.trim().toLowerCase().replace(/\[1m\]$/, "").replace(/-\d{8}$/, ""));
+  return m ? { family: m[1] as ClaudeFamily, major: Number(m[2]), minor: Number(m[3] ?? 0) } : null;
+}
+
+/** Positive when version `a` is newer than `b`. */
+export const compareVersions = (a: ClaudeModelVersion, b: ClaudeModelVersion) => a.major - b.major || a.minor - b.minor;
