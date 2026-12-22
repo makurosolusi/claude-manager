@@ -10,7 +10,7 @@ import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
-import { RegistrySwitch } from "./manager.switch.ts";
+import { RegistryMessage } from "./manager.message.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
@@ -35,7 +35,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistrySwitch {
+export class ManagerRegistry extends RegistryMessage {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
@@ -274,7 +274,7 @@ export class ManagerRegistry extends RegistrySwitch {
   /** Host shutdown: refuses new spawns, then stops every child; a chat that was busy (`busyChats`) is recorded as `host-restart` (it was cut mid-work), a quiet one as `owner`. They load as `suspended` next time. Always settles. */
   async stopAll(): Promise<void> {
     this.closing = true;
-    const busy = new Set(this.busyChats().map((c) => c.id)); // judged before any stop changes the picture
+    const busy = new Set(this.busyChats().map((c) => c.id).filter((id) => !this.inMessageTurn(id))); // judged before any stop changes the picture
     const ids = this.state.managers.map((m) => m.id); // every record: a spawn in flight holds its lock, so its stop waits
     const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, busy.has(id) ? "host-restart" : "owner"))));
     done.forEach((r, i) => r.status === "rejected" && this.log(`stopping manager ${ids[i]} at shutdown failed: ${msg(r.reason)}`));

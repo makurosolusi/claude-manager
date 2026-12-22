@@ -14,7 +14,7 @@ import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { assertMayTalk } from "./peers.settings.ts";
-import { getThread, listThreads } from "./peers.thread.ts";
+import { getThread, listThreads, type Origin } from "./peers.thread.ts";
 import { heldLine, managerTitle, readThreadAsManager } from "./peers.thread.gate.ts";
 import { attachmentNote } from "./peers.files.ts";
 
@@ -103,8 +103,8 @@ export async function openText(ctx: PeersCtx, db: Database, managers: readonly L
   return `Thread ${r.thread.id} opened and your message sent.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}\nThe other manager is woken with it; its reply comes back as a peer message in this thread.`;
 }
 
-export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string): Promise<string> {
-  const r = await postMessage(ctx, db, threadId, from, text);
+export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string, by?: Origin): Promise<string> {
+  const r = await postMessage(ctx, db, threadId, from, text, undefined, by);
   const waiting = Object.values(r.delivery).includes("queued") ? " (some devices are offline: it waits and is sent when they are back)" : "";
   return `Sent to thread ${threadId}${waiting}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}`;
 }

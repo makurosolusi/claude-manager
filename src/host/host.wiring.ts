@@ -180,6 +180,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
+    // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
+    if (e.type === "ev" && registry?.inMessageTurn(e.managerId)) {
+      budget?.onEvent(e);
+      if ((e.ev as UiEvent).type === "turn_end") vaultCopy(e.managerId);
+      return;
+    }
     tracker.onEvent(e);
     brain.onEvent(e);
     budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e); nodes?.onHostEvent(e); if (e.type !== "voiceMode") replies?.onEvent(e);
@@ -330,7 +336,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The reply desk answers friends' messages (peers.desk.ts); started after the listener above, so what it reports is heard.
   const desk = startDesk({
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
-    firstUse: () => notice("friend-auto-replies", "Friends now get automatic replies. They can only talk; work needs your yes. To stop them for one friend, turn off \"Reply to them automatically\" in Inbox › People."),
+    firstUse: () => notice("friend-auto-replies", "Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Change it in Settings › Messages, or for one friend in Inbox › People."),
   });
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });

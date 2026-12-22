@@ -212,6 +212,16 @@ export class ChatProcess {
     return { applied: true, mode: acked };
   }
 
+  /**
+   * Overlays Claude Code's flag settings (`--settings`) on the live child, one top-level key at a time: null drops a key again.
+   * "refused": it changed nothing (a Claude Code without this request, or a gone child); "unknown": no ack within `ms`. Checked on claude 2.1.345.
+   */
+  async applyFlagSettings(settings: Json, ms: number): Promise<"applied" | "refused" | "unknown"> {
+    if (this.result || !this.stdinOpen) return "refused";
+    const got = await this.control.request("flag-settings", { subtype: "apply_flag_settings", settings }, ms);
+    return got === "timeout" ? "unknown" : got !== "exited" && got.subtype === "success" ? "applied" : "refused";
+  }
+
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait (a FIFO stdin never ends: SIGINT at once). Idempotent; always settles. */
   stop(): Promise<Exit> {
     this.stopPromise ??= (async () => {

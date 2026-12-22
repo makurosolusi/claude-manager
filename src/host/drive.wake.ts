@@ -79,7 +79,8 @@ export class DriveWake {
 
   private async one(m: ManagerRecord, db: Database, enabled: boolean): Promise<void> {
     // Central (T-854) only thinks with the owner and routes: Drive never wakes it, so it costs nothing while he is away.
-    if (!enabled || m.central || m.mode !== "chat" || m.unattended || (m.status !== "waiting" && m.status !== "suspended")) return void this.due.delete(m.id);
+    // Nor does it follow a turn that answered another device's message: that gave the manager nothing to continue (manager.message.ts).
+    if (!enabled || m.central || m.afterMessage || m.mode !== "chat" || m.unattended || (m.status !== "waiting" && m.status !== "suspended")) return void this.due.delete(m.id);
     const now = this.now();
     const s = this.states.get(m.id) ?? emptyDriveState();
     const input: DriveInput = {

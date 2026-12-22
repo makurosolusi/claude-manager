@@ -8,6 +8,8 @@ import { allEntries, deviceOfHandle, senderLabel, stateManagers } from "../peers
 import { ensureIdentity } from "../peers/peers.identity.ts";
 import { listOpenInvites } from "../peers/peers.invite.ts";
 import { effectivePerms } from "../peers/peers.perms.ts";
+import { messageSettings } from "../peers/peers.review.ts";
+import { isDirect } from "../peers/peers.settings.ts";
 import { serveFile } from "../peers/peers.files.ts";
 import { deliveryOf } from "../peers/peers.receipts.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
@@ -29,10 +31,11 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread, kind, people, last, waiting, desk) }
 //   GET  /api/peers/threads/:id?limit=   { thread, messages (newest 100 by default, with who, auto, review, desk), more, untrusted }
-//   The switch for automatic replies per friend is the contact's `perms.call` (read in GET /api/peers, set by POST /api/peers/perms).
+//   The switch for answers per friend is the contact's `perms.call`; `direct` says whether its messages go to the manager itself (the
+//   contact's own `perms.direct`, else the general setting). Both are read in GET /api/peers and set by POST /api/peers/perms.
 //   GET  /api/peers/files/<sha256>   a stored attachment's bytes, typed by content (png, jpeg or plain text)
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
-//   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
+//   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,message,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
 // Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones
 // (`auto`: made by this device itself to link two own devices); `linking` holds each node auto-link that has not succeeded (autolink:<node>).
 
@@ -110,8 +113,9 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   };
   const now = Date.now();
   const muted = mutedNow(db, now).contacts;
+  const settings = messageSettings(db);
   const contacts = listContacts(db).map((c) => ({
-    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: effectivePerms(c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
+    deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: { ...effectivePerms(c), direct: isDirect(settings, c) }, direct: isDirect(settings, c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
     online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < ONLINE_MS && !c.blocked, projects: group(c.deviceId),
   }));
   return Response.json({

@@ -54,26 +54,36 @@ export abstract class RegistryDelivery extends TerminalChildren {
    */
   protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[], ownerTry = false): Promise<void> {
     this.cancelResume(id);
-    await this.locks.withWriter(id, async () => {
-      const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-      if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
-      if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
-      const withNote = !!rec.note && rec.note !== text;
-      const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
-      if (!turn) return;
-      if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
-      let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
-      // The child was already running on a connection that can't read images while another can: restart on that one.
-      if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
-      // The note's unread turns had images: they go first, as they came before this turn.
-      const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
-      delete rec.note;
-      delete rec.ownerNote;
-      delete rec.noteImages;
-      await this.d.beforeTurn?.(rec, uuid);
-      this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
-      if (from === "owner" && text) this.titleFromPrompt(rec, text);
-    });
+    // Never joined with a message turn (manager.message.ts); one that got the lock first is left again.
+    for (let sent = false; !sent; ) {
+      if (this.live.get(id)?.message) await this.leaveMessageTurn(id, from === "owner" || ownerTry); // no wait otherwise: a send takes its place in the lock's queue at once
+      sent = await this.locks.withWriter(id, async () => {
+        if (this.live.get(id)?.message) return false;
+        await this.deliverLocked(id, uuid, text, from, images, ownerTry);
+        return true;
+      });
+    }
+  }
+
+  private async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean): Promise<void> {
+    const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
+    if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
+    if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
+    const withNote = !!rec.note && rec.note !== text;
+    const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
+    if (!turn) return;
+    if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
+    let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
+    // The child was already running on a connection that can't read images while another can: restart on that one.
+    if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
+    // The note's unread turns had images: they go first, as they came before this turn.
+    const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
+    delete rec.note;
+    delete rec.ownerNote;
+    delete rec.noteImages;
+    await this.d.beforeTurn?.(rec, uuid);
+    this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
+    if (from === "owner" && text) this.titleFromPrompt(rec, text);
   }
 
   /** Records the owner's own words (owner.words.ts); a failure is logged and the turn is delivered all the same. */

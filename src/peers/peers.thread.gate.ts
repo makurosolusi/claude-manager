@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { getContact } from "./peers.contacts.ts";
-import { getReview, ownerSentTo } from "./peers.review.ts";
+import { getReview, givenToManager, ownerSentTo } from "./peers.review.ts";
 import { friendStarted, readThread, type ThreadMessage } from "./peers.thread.ts";
 
 // What a manager may read in a thread. A friend's message reaches a manager only by the owner's decision on it, and reading is
@@ -9,13 +9,15 @@ import { friendStarted, readThread, type ThreadMessage } from "./peers.thread.ts
 
 /**
  * True when manager `viewer` (its handle; undefined when not known, as for the CLI) may read `m`. This device's own messages and
- * the owner's other devices' always, except what a reply desk wrote; a friend's only when the owner forwarded it, or redirected it to this very viewer. A message a
+ * the owner's other devices' always, except what a reply desk wrote; a friend's only when this viewer got it as a message turn
+ * (peers.direct.ts), or the owner forwarded it, or redirected it to this very viewer. A message a
  * rule forwarded, or one from before review existed, has no owner's decision and is hidden: nothing stored shows that a manager saw it
  * (`read_at` is also set by the owner's own view).
  */
 export function managerMaySee(db: Database, me: string, m: Pick<ThreadMessage, "id" | "device" | "auto">, viewer: string | undefined): boolean {
   if (m.device === me || getContact(db, m.device)?.trust === "mine") return m.auto !== true;
   const r = getReview(db, m.device, m.id);
+  if (r && givenToManager(r) && r.target === viewer) return true;
   const to = ownerSentTo(r);
   return to !== null && (r?.state === "forwarded" || to === viewer);
 }
@@ -43,5 +45,5 @@ export function readThreadAsManager(db: Database, id: string, me: string, viewer
   const mark = db.query("UPDATE messages SET read_at = ? WHERE from_device = ? AND id = ? AND read_at IS NULL");
   const now = Date.now();
   for (const m of messages) if (!m.read) mark.run(now, m.device, m.id);
-  return { messages, held: all.filter((m) => getReview(db, m.device, m.id)?.state === "waiting").length };
+  return { messages, held: all.filter((m) => !messages.includes(m) && getReview(db, m.device, m.id)?.state === "waiting").length };
 }

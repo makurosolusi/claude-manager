@@ -11,6 +11,8 @@ import { messageSettings, saveMessageSettings, type MessageSettings } from "./pe
 //   stopAll      no manager sends anything; nothing from another device wakes a manager (peers.wake.ts holds it until resumed)
 //   talk         managers may talk with the managers on friends' devices (the owner's own devices are not affected)
 //   device talk  a contact's `perms.talk` false: no manager talk with that device's managers, either way
+//   direct       another device's message goes to the manager itself, as a message it can only answer (peers.direct.ts); a contact's
+//                `perms.direct` overrides it for that device
 //   managersOff  these manager handles neither send to another manager nor are woken by one
 // A person (the owner) may always post. Only the owner changes them: `peers messages settings` or PATCH message-settings.
 
@@ -24,6 +26,9 @@ const isHuman = (h: string): boolean => h.endsWith(`/${HUMAN_TAIL}`);
 /** The settings plus the devices whose managers may not talk with ours. */
 export const settingsView = (db: Database): SettingsView =>
   ({ ...messageSettings(db), devicesOff: listContacts(db).filter((c) => c.perms?.talk === false).map((c) => c.deviceId) });
+
+/** Whether a message from `c`'s device goes to the manager itself: the contact's own switch, else the general one. */
+export const isDirect = (s: Pick<MessageSettings, "direct">, c: Pick<Contact, "perms"> | null): boolean => c?.perms?.direct ?? s.direct;
 
 /** Why the manager `from` may not write to the other `members` now, or null when it may. A person is never refused here. */
 export function talkRefusal(db: Database, from: Sender, members: readonly string[]): string | null {

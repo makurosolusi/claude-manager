@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
+import { denyAllBut, dropMessageLock, MESSAGE_DENY, MESSAGE_TOOLS, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { useTempHome } from "./test.home.ts";
+
+// The hook layer of a message turn's lock (#294), as the real command runs it, with protection off (no policy snapshot at all).
+
+const home = useTempHome();
+const ID = "11111111-2222-3333-4444-555555555555", THREAD = "ABCDEFGHJKMNPQRS";
+const lock = { turn: "t", thread: THREAD, at: 1, msgs: [] };
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+async function hook(event: string, input: string, id = ID): Promise<string> {
+  const p = Bun.spawn([process.execPath, CLI, "hook", event], { env: { ...process.env, CLAUDE_MANAGER_HOST_SESSION: id }, stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
+  const out = await new Response(p.stdout).text();
+  expect(await p.exited).toBe(0);
+  return out;
+}
+const call = (tool_name: string, tool_input: unknown = {}, more: object = {}) => JSON.stringify({ session_id: ID, tool_name, tool_input, ...more });
+const decision = (out: string) => (out ? (JSON.parse(out).hookSpecificOutput.permissionDecision as string) : "none");
+
+describe("while the lock stands", () => {
+  for (const tool of ["Bash", "Write", "Edit", "Read", "Glob", "Agent", "WebFetch", "Skill", "TaskCreate", "ToolSearch", "AskUserQuestion", "mcp__cm__brain_note", "mcp__cm__peer_open", "mcp__other__do_it"]) {
+    test(`${tool} is denied`, () => expect(decision(lockDecision(lock, call(tool, { thread: THREAD })))).toBe("deny"));
+  }
+
+  test("the three peer tools work for its own thread only, and for no worker", () => {
+    for (const t of MESSAGE_TOOLS) {
+      expect(decision(lockDecision(lock, call(t, { thread: THREAD })))).toBe("allow");
+      expect(decision(lockDecision(lock, call(t, { thread: "ZZZZZZZZZZZZZZZZ" })))).toBe("deny");
+      expect(decision(lockDecision(lock, call(t)))).toBe("deny"); // peer_read without a thread would list them all
+      expect(decision(lockDecision(lock, call(t, { thread: THREAD }, { agent_id: "a1" })))).toBe("deny");
+    }
+  });
+
+  test("a call that can't be read is denied, and so is everything under a lock that can't be read", () => {
+    for (const raw of [null, "", "not json", "[]", "7"]) expect(decision(lockDecision(lock, raw))).toBe("deny");
+    expect(decision(lockDecision("broken", call(MESSAGE_TOOLS[0], { thread: THREAD })))).toBe("deny");
+  });
+
+  test("the command: denied with no snapshot, unreadable input denied, allowed again once it is gone", async () => {
+    writeMessageLock(ID, lock);
+    expect(JSON.parse(await hook("pre-tool-use", call("Bash", { command: "ls" }))).hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: MESSAGE_TURN_DENY });
+    expect(decision(await hook("pre-tool-use", "{"))).toBe("deny");
+    for (const e of ["stop", "verify-stop", "sleep", "prompt-context"]) expect(await hook(e, JSON.stringify({ session_id: ID, hook_event_name: "Stop" }))).toBe("");
+    expect(decision(await hook("pre-tool-use", call("Bash", { command: "ls" }), "another-manager"))).toBe("none");
+    dropMessageLock(ID);
+    expect(decision(await hook("pre-tool-use", call("Bash", { command: "ls" })))).toBe("none");
+  }, 20_000);
+
+  test("a damaged, half-written or unreadable lock file means deny", async () => {
+    const dir = join(home.app, "host", "message-turn");
+    mkdirSync(dir, { recursive: true });
+    for (const text of ["", "{", "null", "{}", '{"turn":"t","thread":"x","at":1,"msgs":[1]}']) {
+      writeFileSync(join(dir, `${ID}.json`), text);
+      expect(readMessageLock(ID)).toBe("broken");
+    }
+    expect(decision(await hook("pre-tool-use", call(MESSAGE_TOOLS[0], { thread: THREAD })))).toBe("deny");
+    dropMessageLock(ID);
+    mkdirSync(join(dir, `${ID}.json`)); // not even a file
+    expect(readMessageLock(ID)).toBe("broken");
+  }, 20_000);
+});
+
+test("no lock, no host session or a foreign id: no message turn", () => {
+  for (const id of [undefined, null, "", ID, "../../etc/passwd"]) expect(readMessageLock(id)).toBeNull();
+});
+
+test("the deny rules cover every other name and none of the three", () => {
+  const hit = (name: string) => MESSAGE_DENY.some((r) => name.startsWith(r.slice(0, -1)));
+  for (const t of MESSAGE_TOOLS) expect(hit(t)).toBe(false);
+  for (const t of ["Bash", "Read", "SomethingNew", "mcp__cm__brain_note", "mcp__cm__peer_open", "mcp__cm__peer_send_all", "mcp__cmx__a", "mcp__other__peer_send", "_x"]) expect([t, hit(t)]).toEqual([t, true]);
+  expect(denyAllBut([])).toHaveLength(0);
+});

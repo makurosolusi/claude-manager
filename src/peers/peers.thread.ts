@@ -1,15 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isTalk, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
-import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
+import { enqueue, getReview, messageSettings, REVIEW_RATE_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
 import { stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
+import { assertMayTalk, isDirect, wakeTargets } from "./peers.settings.ts";
 import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
 
@@ -78,7 +78,7 @@ export function announce(db: Database, me: string, fromDevice: string, msg: Chat
 }
 
 /** Queues one job (a manager's wake, or a reply by the desk) for `target`; false when that message already has one for it (a second deliver or a replay adds nothing). */
-const insertWork = (db: Database, kind: "wake" | "desk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
+const insertWork = (db: Database, kind: "wake" | "desk" | "talk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
   db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT ?6, ?1, ?2, ?3, ?4, ?5
     WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = ?6 AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now, kind).changes === 1;
 
@@ -115,6 +115,18 @@ export function deliverReviewed(db: Database, me: string, fromDevice: string, ms
   const to = r.state === "redirected" ? r.toHandle : r.target;
   if (!to || deviceOfHandle(to) !== me || isHuman(to)) return false;
   return insertWork(db, "wake", fromDevice, msgId, to, r.threadId, now);
+}
+
+/** Queues a message the owner passed on by hand, as a message and not as work, for its manager here. False when that manager lives elsewhere or it is queued already. */
+export function deliverMessage(db: Database, me: string, fromDevice: string, msgId: string, now = Date.now()): boolean {
+  const r = getReview(db, fromDevice, msgId);
+  if (!r || deviceOfHandle(r.target) !== me || isHuman(r.target)) return false;
+  return db.transaction(() => {
+    // Whatever was still going to answer it is replaced: the manager itself does. One that got it before may get it again.
+    db.query("UPDATE work SET done = 1 WHERE kind IN ('desk', 'reply') AND done = 0 AND from_device = ? AND msg_id = ?").run(fromDevice, msgId);
+    db.query("DELETE FROM work WHERE kind = 'talk' AND done = 1 AND from_device = ? AND msg_id = ?").run(fromDevice, msgId);
+    return insertWork(db, "talk", fromDevice, msgId, r.target, r.threadId, now);
+  }).immediate();
 }
 
 /** Handle of a manager or person: "<device id>/<name>", one clean line. */
@@ -187,9 +199,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
       const desk: DeskState | undefined = auto ? "quiet" : !wake || !targets.length ? "off" : undefined;
       const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, desk }, now);
       if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
-      announce(db, me, fromDevice, msg, target, state, state !== "direct" ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now);
+      announce(db, me, fromDevice, msg, target, state, state !== "direct" || (!desk && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now); // the manager itself hears an answer to what it asked
     }
-  } else if (wake && !auto && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
+  } else if (wake && !auto && (remote || !isTalk(msg)) && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
     // In a thread a friend started, a manager answers that friend only: the friend, not the owner, may have put the others in it.
     // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
     for (const h of targets) insertWork(db, "wake", fromDevice, msg.id, h, t.id, now);
@@ -209,9 +221,11 @@ const leavesOwner = (db: Database, me: string, members: readonly string[]): bool
 
 /**
  * Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. Secrets are
- * taken out of what a manager or the reply desk (`auto`) sends to a friend; the owner's own words go as written.
+ * taken out of what a manager or the reply desk sends to a friend; the owner's own words go as written.
  */
-export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile, auto = false): ChatMsg {
+export type Origin = "desk" | "message-turn";
+export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile, by?: Origin): ChatMsg {
+  const auto = by === "desk", talk = by === "message-turn";
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits; see `peers read`)", 1, "not_found");
   const clean = !from.human && leavesOwner(db, deviceOfHandle(from.handle), t.members) ? redactSecrets : (s: string) => s;
@@ -224,7 +238,7 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   }
   assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
-  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: clean(t.title) } : {}), ...(file || auto ? { data: { ...(file ? { file } : {}), ...(auto ? { auto } : {}) } } : {}) };
+  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: clean(t.title) } : {}), ...(file || auto || talk ? { data: { ...(file ? { file } : {}), ...(auto ? { auto } : {}), ...(talk ? { talk } : {}) } } : {}) };
   // The relay refuses a bigger one for good ("too-large"): say so now instead of keeping a message that is never delivered.
   const size = sealedSize(JSON.stringify(msg));
   if (size > RELAY_MESSAGE_MAX) throw new CliError(`the message is too large to send: ${size} bytes once encrypted, the limit is ${RELAY_MESSAGE_MAX} (send a smaller file or a shorter text)`, 1, "invalid");
