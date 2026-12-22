@@ -48,7 +48,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   soundConfirm: { type: "text", nullable: true, summary: "Sound when Claude asks for confirmation (sound id, none = off); see `claude-manager sounds`", applies: "now" },
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },
-  soundMessage: { type: "text", nullable: true, summary: "Sound when a friend's message waits for your review in Messages (sound id, none = off)", applies: "now" },
+  soundMessage: { type: "text", nullable: true, summary: "Sound when a friend's message waits for your yes or no in Inbox (sound id, none = off)", applies: "now" },
   soundBrowserOpen: { type: "text", nullable: true, summary: "Sound when an agent opens a browser, or a browser with a known starter is detected (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
   ownerLanguage: { type: "text", nullable: true, summary: "Language managers write to you in, such as id or Indonesian (none = follow your messages)", applies: "now" },

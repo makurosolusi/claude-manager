@@ -30,7 +30,7 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers allow <device> [--directory] [--call] [--projects a,b] [--deny a,b]
                                       (owner only) Let a device see your managers (--directory), call them (--call), only for these projects;
                                       --deny keeps these projects from it (replaces the list; "" clears it). Every project is open by default.
-  peers cancel <id>                   (owner only) Cancel an open invite by its id (shown on the Contacts page).
+  peers cancel <id>                   (owner only) Cancel an open invite by its id (shown in Inbox › People).
   peers hide [project...]             (owner only) Linked devices cannot see, call or message these projects (none = show all).
   <device> is its id, the start of its id, or its name.
 ${CHAT_USAGE}
@@ -93,7 +93,7 @@ async function run(args: string[]): Promise<number> {
       }
       if (verb === "accept") {
         const c = acceptDevice(db, one(positionals, verb, "<device>"));
-        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: they see and may message your managers in every project you don't hide. They get automatic replies and can only talk; work needs your yes in Messages. \`peers allow ${showId(c.deviceId)} --deny a,b\` keeps projects from them.`), 0;
+        return out({ contact: { deviceId: c.deviceId, name: c.name, state: c.state } }, `Accepted ${c.name}: they see and may message your managers in every project you don't hide. They get automatic replies and can only talk; work needs your yes in Inbox. \`peers allow ${showId(c.deviceId)} --deny a,b\` keeps projects from them.`), 0;
       }
       if (verb === "cancel") {
         cancelInvite(db, one(positionals, verb, "<invite>"));

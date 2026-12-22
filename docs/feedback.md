@@ -38,7 +38,7 @@ The only banner is for a server address that can't be used (it must start with `
 
 ## Inbox › Feedback
 
-With a reader token, the dashboard shows a Feedback tab in Inbox (it is hidden without one). The badge counts new reports. Reports are grouped by the project folder (the folder name only, never a path), each with a chip for the manager of that folder.
+With a reader token, the dashboard shows a Feedback filter in Inbox (it is hidden without one). The badge counts new reports. Reports are grouped by the project folder (the folder name only, never a path), each with a chip for the manager of that folder.
 
 - **Ask manager** sends the report to that manager as a message: a data header, the title, the first part of the text (at most 1,900 characters in all) and the steps to follow. The manager reads the whole report with `feedback show <id>`, tells you the likely cause and its plan, and waits for your OK before any code. Asking does **not** take the report. The row then shows "Asked <manager> 2h ago" and, once the task is done, "Fixed in T-n (commit)" with a button to resolve with that note. With no manager in the folder, the row offers to start one.
 - **Take** and **Release** work as before. **Resolve** closes the report with a note.
