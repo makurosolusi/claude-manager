@@ -2,6 +2,7 @@
 
 import { arrowHead, cropOf, fitSize, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
 import { pixelate } from "@/lib/screenshot.pixelate.ts";
+import { pixelRect, type TextSize } from "@/lib/screenshot.geometry.ts";
 
 export type Source = CanvasImageSource & { width: number; height: number };
 
@@ -9,6 +10,18 @@ const MAX_SHRINKS = 6;
 
 /** Text size that scales with the image like the stroke does. */
 const fontFor = (w: number, h: number) => strokeFor(w, h) * 6;
+const fontCss = (size: number) => `600 ${size}px system-ui, sans-serif`;
+
+/** The room a text mark takes, measured with the font it is drawn in. */
+export const textSizeFor = (ctx: CanvasRenderingContext2D | null | undefined): TextSize => (text) => {
+  const size = ctx ? fontFor(ctx.canvas.width, ctx.canvas.height) : 0;
+  if (!ctx) return { w: 0, h: 0 };
+  ctx.save();
+  ctx.font = fontCss(size);
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  return { w, h: size * 1.2 };
+};
 
 function path(ctx: CanvasRenderingContext2D, pts: Pt[]) {
   ctx.beginPath();
@@ -26,12 +39,19 @@ export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readon
   ctx.lineJoin = "round";
   for (const s of shapes) {
     if (s.kind === "crop") continue;
-    if (s.kind === "blur") { const r = s.rect; const img = ctx.getImageData(r.x, r.y, r.w, r.h); pixelate(img, { x: 0, y: 0, w: r.w, h: r.h }); ctx.putImageData(img, r.x, r.y); continue; }
+    if (s.kind === "blur") {
+      const r = pixelRect(s.rect, { w, h });
+      if (r.w < 1 || r.h < 1) continue;
+      const img = ctx.getImageData(r.x, r.y, r.w, r.h);
+      pixelate(img, { x: 0, y: 0, w: r.w, h: r.h });
+      ctx.putImageData(img, r.x, r.y);
+      continue;
+    }
     ctx.strokeStyle = ctx.fillStyle = s.color;
     if (s.kind === "box") ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
     else if (s.kind === "pen") path(ctx, s.points);
     else if (s.kind === "arrow") { path(ctx, [s.from, s.to]); const [a, b] = arrowHead(s.from, s.to, lw * 5); path(ctx, [a, s.to, b]); }
-    else { ctx.font = `600 ${fontFor(w, h)}px system-ui, sans-serif`; ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
+    else { ctx.font = fontCss(fontFor(w, h)); ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
   }
 }
 

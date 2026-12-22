@@ -2,8 +2,8 @@
 
 export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Tool = "box" | "arrow" | "pen" | "text" | "crop" | "blur";
-export const TOOLS: readonly Tool[] = ["box", "arrow", "pen", "text", "crop", "blur"];
+export type Tool = "select" | "box" | "arrow" | "pen" | "text" | "crop" | "blur";
+export const TOOLS: readonly Tool[] = ["select", "box", "arrow", "pen", "text", "crop", "blur"];
 /** Presets for the colour pick (red first: the usual "look here"). */
 export const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#111827"] as const;
 
@@ -36,25 +36,35 @@ export function arrowHead(from: Pt, to: Pt, len: number): [Pt, Pt] {
 }
 
 /** Builds the shape a finished drag makes, or null when it is too small to mean anything. */
-export function shapeFromDrag(tool: Exclude<Tool, "pen" | "text">, color: string, from: Pt, to: Pt, bounds: { w: number; h: number }): Shape | null {
+export function shapeFromDrag(tool: Exclude<Tool, "select" | "pen" | "text">, color: string, from: Pt, to: Pt, bounds: { w: number; h: number }): Shape | null {
   if (tool === "arrow") return Math.hypot(to.x - from.x, to.y - from.y) < MIN_DRAG ? null : { kind: "arrow", color, from, to };
   const rect = rectBetween(from, to, bounds);
   if (rect.w < MIN_DRAG || rect.h < MIN_DRAG) return null;
   return tool === "box" ? { kind: "box", color, rect } : { kind: tool, rect };
 }
 
+export const cropIndex = (shapes: readonly Shape[]): number => shapes.findLastIndex((s) => s.kind === "crop");
+
 /** The last crop wins; null when the shot is not cropped. */
 export function cropOf(shapes: readonly Shape[]): Rect | null {
-  for (let i = shapes.length - 1; i >= 0; i--) { const s = shapes[i]!; if (s.kind === "crop") return s.rect; }
-  return null;
+  const s = shapes[cropIndex(shapes)];
+  return s?.kind === "crop" ? s.rect : null;
 }
+
+/** Appends a shape; a crop replaces the old one, so there is only ever one. */
+export const addShape = (shapes: readonly Shape[], s: Shape): Shape[] => [...(s.kind === "crop" ? shapes.filter((o) => o.kind !== "crop") : shapes), s];
+/** Swaps the shape at `i`; null removes it. */
+export const replaceAt = (shapes: readonly Shape[], i: number, s: Shape | null): Shape[] => shapes.flatMap((o, n) => (n !== i ? [o] : s ? [s] : []));
 
 /** Stroke width that stays readable on a big screenshot shown small. */
 export const strokeFor = (w: number, h: number) => Math.max(3, Math.round(Math.max(w, h) / 300));
 
 export type History = { past: Shape[][]; now: Shape[]; future: Shape[][] };
 export const emptyHistory = (): History => ({ past: [], now: [], future: [] });
-export const pushShape = (h: History, s: Shape): History => ({ past: [...h.past, h.now], now: [...h.now, s], future: [] });
+/** One finished change is one undo step; no change, no step. `merge` folds it into the last step (a held key). */
+export const commit = (h: History, now: Shape[], merge = false): History =>
+  JSON.stringify(now) === JSON.stringify(h.now) ? h : { past: merge ? h.past : [...h.past, h.now], now, future: [] };
+export const pushShape = (h: History, s: Shape): History => commit(h, addShape(h.now, s));
 export const undo = (h: History): History => (h.past.length === 0 ? h : { past: h.past.slice(0, -1), now: h.past[h.past.length - 1]!, future: [h.now, ...h.future] });
 export const redo = (h: History): History => (h.future.length === 0 ? h : { past: [...h.past, h.now], now: h.future[0]!, future: h.future.slice(1) });
 
