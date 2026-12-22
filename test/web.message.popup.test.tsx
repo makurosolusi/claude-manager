@@ -1,0 +1,166 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { cardTitle, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
+import { CARDS_MAX, offerFor, onScreen, REGION } from "../src/web/components/peer.notice.tsx";
+import { MessageNotifyView, systemState } from "../src/web/components/settings.notify.messages.tsx";
+import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
+import { addCard, addKeys, CLOSED_KEY, dropClosed, readKeys, showsThread, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
+import { DEFAULT_PREFS, INSECURE_LINE, notifySystem, parsePrefs, permissionOf, type SystemDeps } from "../src/web/lib/peer.system.ts";
+import { tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
+
+const MSG: PeerMessage = { type: "peerMessage", id: "DEV:m1", threadId: "t 1", from: "Rina, manager fox", preview: "hello", at: 1, sound: true, port: 5757, kind: "request" };
+const card = (m: Partial<PeerMessage> = {}): PopupCard => addCard([], { ...MSG, ...m })[0]!;
+const overview = { me: { deviceId: "me", tag: "ME", name: "mine", hidden: [], projects: [{ project: "p", managers: [{ handle: "me/parrot", address: "", label: "parrot", name: null, call: "parrot", animal: "parrot", status: "idle", task: null }] }] }, contacts: [], invites: [], linking: [] };
+const thread = { id: "t 1", title: "", members: 2, paused: false, unread: 1, people: [{ name: "Peacock", animal: "peacock", device: "office", project: null }], last: null };
+const review = { id: "r1", fromDevice: "DEV", msgId: "m1", threadId: "t 1", target: "me/parrot", toHandle: null, state: "waiting" as const, at: 1, expiresAt: 2, decidedAt: null, decidedBy: null, tag: "AB", name: "office", ask: null, text: "full words‮ here" };
+const details = detailsOf(MSG, { threads: [thread], reviews: [review], overview });
+
+const noop = () => undefined;
+const view = (p: Partial<MessagePopupViewProps> = {}) => renderToStaticMarkup(
+  <MessagePopupView card={card()} details={details} showText phone={false} busy={false} done={null} error={null} replying={false} draft="" left={null}
+    onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
+
+describe("the card", () => {
+  test("face, name, device, title, the stored text with hidden characters written out", () => {
+    expect(details).toMatchObject({ name: "Peacock", device: "office", animal: "peacock", hasThread: true, manager: { name: "Parrot" }, review: { id: "r1", state: "waiting" } });
+    const html = view();
+    for (const s of ["Peacock wrote to Parrot", "office · ", 'data-animal="peacock"', "line-clamp-3", "⟨U+202E⟩"]) expect(html).toContain(s);
+    expect(html).not.toContain("<a ");
+    expect(cardTitle({ ...details, review: { ...details.review!, ask: "fix it" } })).toBe("Peacock asks for work");
+    expect(view({ details: { ...details, text: "<img src=x>" } })).toContain("&lt;img src=x&gt;");
+  });
+
+  test("before the conversation is read the frame speaks; hidden text is left out", () => {
+    expect(view({ details: frameDetails(MSG) })).toContain("Rina, manager fox wrote to you");
+    const hidden = view({ showText: false });
+    expect(hidden).toContain("Message text is hidden.");
+    expect(hidden).not.toContain("full words");
+  });
+
+  test("one that needs the owner is an alertdialog with the Inbox card's buttons and no countdown; a handled one is a status", () => {
+    const needs = view();
+    for (const s of ['role="alertdialog"', "border-tone-warning", "Send to Parrot", "Yes, let Parrot do it", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
+    const calm = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7 });
+    expect(calm).toContain('role="status"');
+    expect(calm).not.toContain("alertdialog");
+    expect(calm).not.toContain("Yes, let");
+    expect(calm).toContain("Closes in 7 s");
+    expect(calm).toContain("motion-reduce:transition-none");
+    expect(waitsForDecision(MSG, { ...details.review!, state: "forwarded" })).toBe(false);
+  });
+
+  test("reply open, then what happened or why not; a count for several messages", () => {
+    const open = view({ replying: true, draft: "on my way" });
+    expect(open).toContain('aria-label="Reply to Peacock"');
+    expect(open).toContain('value="on my way"');
+    const done = view({ done: "Sent." });
+    expect(done).toContain("Sent.");
+    expect(done).not.toContain("Yes, let");
+    expect(view({ error: "Couldn&#x27;t send" })).toContain('role="alert"');
+    expect(view({ card: addCard(addCard([], MSG), { ...MSG, id: "DEV:m2" })[0]! })).toContain("2 new messages");
+    expect(view({ phone: true })).toContain("Reviewing messages works on your computer");
+    expect(view({ details: { ...details, hasThread: false } })).not.toContain(">Reply<");
+  });
+
+  test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
+    expect(view()).toContain("min-h-11");
+    for (const s of ["pointer-events-none", "top-0", "sm:right-4", "sm:w-[25rem]", "max-h-[65dvh]"]) expect(REGION).toContain(s);
+  });
+});
+
+describe("several cards", () => {
+  const many = ["a", "b", "c", "d"].reduce((all, t) => addCard(all, { ...MSG, id: `DEV:${t}`, threadId: t }), [] as readonly PopupCard[]);
+
+  test("the newest three show, and the one being replied to is never pushed out", () => {
+    expect(CARDS_MAX).toBe(3);
+    expect([...onScreen(many, null)].sort()).toEqual(["b", "c", "d"]);
+    expect([...onScreen(many, "a")].sort()).toEqual(["a", "c", "d"]);
+  });
+
+  test("closed in one tab: gone in the others and after a repeated frame", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    addKeys(CLOSED_KEY, many[0]!.keys, storage);
+    expect(readKeys(CLOSED_KEY, storage)).toEqual(["DEV:a:request"]);
+    expect(dropClosed(many, readKeys(CLOSED_KEY, storage)).map((c) => c.thread)).toEqual(["b", "c", "d"]);
+    expect(dropClosed(many, [])).toBe(many);
+  });
+
+  test("the conversation on screen is told apart", () => {
+    expect(showsThread("#/inbox?c=t%3At+1", "t 1")).toBe(true);
+    expect(showsThread("#/inbox?c=w%3At+1", "t 1")).toBe(true);
+    expect(showsThread("#/inbox", "t 1")).toBe(false);
+    expect(showsThread("#/managers?c=t%3At+1", "t 1")).toBe(false);
+  });
+});
+
+describe("the system notification", () => {
+  const deps = (o: Partial<SystemDeps> = {}) => {
+    const shown: { title: string; options: NotificationOptions; click: () => void }[] = [];
+    const store = new Map<string, string>(), went: string[] = [];
+    const d: SystemDeps = {
+      front: () => false, permission: () => "granted", prefs: () => DEFAULT_PREFS, wait: async () => undefined, icon: (a) => (a ? `face:${a}` : undefined),
+      storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+      show: (title, options, click) => void shown.push({ title, options, click }), go: (href) => void went.push(href), ...o,
+    };
+    return { d, shown, went };
+  };
+  const text = async () => ({ title: "Peacock wrote to Parrot", body: "hello", animal: "peacock" });
+
+  test("name, text, face, one tag per conversation, once per message; a click opens the conversation", async () => {
+    const h = deps();
+    expect(await notifySystem(MSG, text, h.d)).toBe(true);
+    expect(await notifySystem(MSG, text, h.d)).toBe(false);
+    expect(h.shown).toMatchObject([{ title: "Peacock wrote to Parrot", options: { body: "hello", icon: "face:peacock", tag: "cm-message-t 1", silent: true } }]);
+    h.shown[0]!.click();
+    expect(h.went).toEqual(["#/inbox?c=t%3At+1"]);
+  });
+
+  test("none while this or another tab is in front, without permission, or when turned off", async () => {
+    let front = true;
+    const h = deps({ front: () => front });
+    expect(await notifySystem(MSG, text, h.d)).toBe(false);
+    front = false; // the tab behind: the one in front has said it has this message
+    expect(await notifySystem(MSG, text, h.d)).toBe(false);
+    expect(await notifySystem(MSG, text, deps({ permission: () => "ask" }).d)).toBe(false);
+    expect(await notifySystem(MSG, text, deps({ prefs: () => ({ ...DEFAULT_PREFS, system: false }) }).d)).toBe(false);
+  });
+
+  test("the permission is read, never guessed; a plain http address says so instead of offering", () => {
+    expect(permissionOf({ isSecureContext: false, Notification: { permission: "default" } })).toBe("insecure");
+    expect(permissionOf({ isSecureContext: true })).toBe("unsupported");
+    expect(permissionOf({ Notification: { permission: "denied" } })).toBe("blocked");
+    expect(permissionOf({ Notification: { permission: "default" } })).toBe("ask");
+    expect(offerFor("ask", true, noop)?.onAsk).toBe(noop);
+    expect(offerFor("insecure", true, noop)).toEqual({ note: INSECURE_LINE });
+    for (const p of ["granted", "blocked"] as const) expect(offerFor(p, true, noop)).toBeNull();
+    expect(offerFor("ask", false, noop)).toBeNull();
+    expect(view({ offer: { onAsk: noop } })).toContain("Turn on");
+  });
+});
+
+describe("Settings › Notifications › Messages", () => {
+  const page = (permission: Parameters<typeof systemState>[0]) => renderToStaticMarkup(<MessageNotifyView prefs={DEFAULT_PREFS} permission={permission} onChange={noop} onAsk={noop} />);
+
+  test("all on by default; on, off, blocked with how to unblock, plain http", () => {
+    expect(parsePrefs(null)).toEqual({ popup: true, system: true, text: true });
+    expect(parsePrefs('{"text":false}')).toEqual({ popup: true, system: true, text: false });
+    expect(parsePrefs("not json")).toEqual(DEFAULT_PREFS);
+    expect([systemState("granted", true), systemState("granted", false), systemState("ask", true), systemState("blocked", true)]).toEqual(["On", "Off", "Off", "Blocked"]);
+    expect(page("blocked")).toContain("Allow Notifications for this site");
+    expect(page("insecure")).not.toContain("Turn on");
+    expect(page("ask")).toContain("Turn on");
+    for (const id of ["message-popup", "message-system", "message-text"]) expect(page("granted")).toContain(`id="setting-${id}"`);
+  });
+});
+
+describe("the tab's unread count", () => {
+  const none = { working: 0, approvals: 0, questions: 0, errors: 0 };
+
+  test("in the title and the icon's state while something is unread, gone once read", () => {
+    expect(titleFor(tabStatus({ ...none, unread: 2 }), "cm")).toBe("(2) cm");
+    expect(tabStatus({ ...none, unread: 2 })).toMatchObject({ mode: "unread", count: 2 });
+    expect(titleFor(tabStatus({ ...none, messages: 1, unread: 3 }), "cm")).toBe("(3) ! Needs you · cm");
+    expect(titleFor(tabStatus(none), "cm")).toBe("cm");
+  });
+});

@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { createElement } from "react";
 import { GLOBAL_FEED, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { arrivalNotices, BURST_MS, noticeText, playMessageSound, PREVIEW_MAX, type ArrivalDeps } from "../src/host/review.notice.ts";
 import { OS_NOTIFY_KINDS } from "../src/host/notify.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
-import { PeerNoticeToast } from "../src/web/components/peer.notice.tsx";
-import { addNotice, onceAcrossTabs, sameComputer, tabPlays, type PeerMessage } from "../src/web/lib/peer.notice.ts";
+import { addCard, isFrame, onceAcrossTabs,sameComputer, tabPlays, type PeerMessage } from "../src/web/lib/peer.notice.ts";
 
 const arrival = (msgId: string, o: Record<string, unknown> = {}) =>
   ({ fromDevice: "DEVICE0000000001", msgId, threadId: "thread-1", target: "me/otter", state: "waiting" as const, from: "linked device named Rina, manager fox", to: "otter", text: "hello\n\u0007‮there", muted: false, ...o });
@@ -130,27 +127,21 @@ describe("a friend's message arrives", () => {
 const EVENT: PeerMessage = { type: "peerMessage", id: "d:m1", threadId: "t", from: "Rina, manager fox", preview: "hello there", at: 1, sound: true, port: 5757 };
 
 describe("the dashboard tab", () => {
-  test("one notice for a burst, never the same message twice", () => {
-    const one = addNotice(null, EVENT);
-    expect(one?.ids).toEqual(["d:m1"]);
-    expect(addNotice(one, EVENT)).toBe(one);
-    expect(addNotice(one, { ...EVENT, id: "d:m2", preview: "again" })).toMatchObject({ ids: ["d:m1", "d:m2"], latest: { preview: "again" } });
-    expect(addNotice(null, { type: "peerMessage" })).toBeNull();
+  test("one card per conversation, a count for the next message, never the same message twice", () => {
+    const one = addCard([], EVENT);
+    expect(one).toMatchObject([{ thread: "t", ids: ["d:m1"], seq: 1 }]);
+    expect(addCard(one, EVENT)).toBe(one);
+    const two = addCard(one, { ...EVENT, id: "d:m2", preview: "again" });
+    expect(two).toMatchObject([{ ids: ["d:m1", "d:m2"], latest: { preview: "again" }, seq: 2 }]);
+    expect(addCard(two, { ...EVENT, id: "d:m3", threadId: "u" })).toMatchObject([{ thread: "t" }, { thread: "u", seq: 3 }]);
+    expect(isFrame({ type: "peerMessage" })).toBe(false);
   });
 
   test("a known message comes back only as a request; a handled one never covers one that needs the owner", () => {
-    const one = addNotice(null, { ...EVENT, kind: "answer" });
-    expect(addNotice(one, { ...EVENT, kind: "handled" })).toBe(one);
-    expect(addNotice(one, { ...EVENT, kind: "request" })).toMatchObject({ ids: ["d:m1"], latest: { kind: "request" } });
-    expect(addNotice(one, { ...EVENT, id: "d:m2", kind: "handled" })).toMatchObject({ ids: ["d:m1", "d:m2"], latest: { id: "d:m1", kind: "answer" } });
-  });
-
-  test("the notice says why it is shown; a frame without a kind reads as a request", () => {
-    const html = (kind?: PeerMessage["kind"]) => renderToStaticMarkup(createElement(PeerNoticeToast, { notice: { ids: ["a"], latest: { ...EVENT, ...(kind ? { kind } : {}) } }, onClose: () => undefined }));
-    expect(html()).toContain("needs your yes or no");
-    expect(html("answer")).toContain("A friend answered");
-    expect(html("unanswered")).toContain("got no automatic reply");
-    expect(html("handled")).toContain("New message from a friend");
+    const one = addCard([], { ...EVENT, kind: "answer" });
+    expect(addCard(one, { ...EVENT, kind: "handled" })).toBe(one);
+    expect(addCard(one, { ...EVENT, kind: "request" })).toMatchObject([{ ids: ["d:m1"], latest: { kind: "request" }, keys: ["d:m1", "d:m1:request"] }]);
+    expect(addCard(one, { ...EVENT, id: "d:m2", kind: "handled" })).toMatchObject([{ ids: ["d:m1", "d:m2"], latest: { id: "d:m1", kind: "answer" } }]);
   });
 
   test("the tab plays only on another computer than the host's, and only once unlocked", () => {
@@ -176,37 +167,6 @@ describe("the dashboard tab", () => {
     expect(played).toBe(2);
   });
 
-  test("the notice says who and shows the preview as plain text, with a button to open it", () => {
-    const html = renderToStaticMarkup(createElement(PeerNoticeToast, { notice: { ids: ["a", "b"], latest: { ...EVENT, preview: "<img src=x>" } }, onClose: () => undefined }));
-    expect(html).toContain("2 new messages");
-    expect(html).toContain("Rina, manager fox");
-    expect(html).toContain("&lt;img src=x&gt;");
-    expect(html).toContain("Open message");
-  });
-
-  test("Open message goes to that very conversation, whatever kind of message it is", () => {
-    const before = Object.getOwnPropertyDescriptor(globalThis, "location");
-    const at = { hash: "" };
-    Object.defineProperty(globalThis, "location", { configurable: true, value: at });
-    /** The notice's button, found in the element tree the hook-free component returns. */
-    const button = (node: unknown): { onClick: () => void } | null => {
-      if (Array.isArray(node)) return node.map(button).find(Boolean) ?? null;
-      const props = (node as { props?: { children?: unknown; onClick?: () => void } } | null)?.props;
-      if (!props) return null;
-      return props.onClick && props.children === "Open message" ? { onClick: props.onClick } : button(props.children);
-    };
-    try {
-      for (const kind of ["request", "answer", "unanswered", "handled", undefined] as const) {
-        let closed = 0;
-        at.hash = "";
-        button(PeerNoticeToast({ notice: { ids: ["a"], latest: { ...EVENT, threadId: "T 1", kind } }, onClose: () => void closed++ }))!.onClick();
-        expect([kind, at.hash, closed]).toEqual([kind, "#/inbox?c=t%3AT+1", 1]);
-      }
-    } finally {
-      if (before) Object.defineProperty(globalThis, "location", before);
-      else Reflect.deleteProperty(globalThis, "location");
-    }
-  });
 });
 
 describe("the dashboard server", () => {

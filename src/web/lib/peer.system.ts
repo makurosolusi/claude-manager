@@ -1,0 +1,142 @@
+import { useSyncExternalStore } from "react";
+import { animalOf } from "@/components/manager.avatar.tsx";
+import { conversationHref } from "./inbox.conversations.ts";
+import { addKeys, frameKey, readKeys, type PeerMessage } from "./peer.notice.ts";
+
+// The browser's own notification for a message from another device, and how the owner wants to hear of messages (this browser only).
+
+export interface MessagePrefs { popup: boolean; system: boolean; text: boolean }
+export const DEFAULT_PREFS: MessagePrefs = { popup: true, system: true, text: true };
+const PREFS_KEY = "cm.messages.notify";
+/** Set by the tab in front, so a tab behind it stays quiet. */
+const FRONT_KEY = "cm.peer.front";
+const NOTIFIED_KEY = "cm.peer.notified";
+/** How long a tab behind waits for the one in front to speak up. */
+export const FRONT_WAIT_MS = 600;
+const ICON_PX = 96;
+
+export function parsePrefs(raw: string | null): MessagePrefs {
+  try {
+    const v = JSON.parse(raw ?? "{}") as Partial<MessagePrefs> | null;
+    return { popup: v?.popup !== false, system: v?.system !== false, text: v?.text !== false };
+  } catch {
+    return DEFAULT_PREFS; // a corrupt entry reads as the defaults
+  }
+}
+
+const read = (): string | null => { try { return localStorage.getItem(PREFS_KEY); } catch { return null; } };
+const listeners = new Set<() => void>();
+let cached: { raw: string | null; prefs: MessagePrefs } | null = null;
+export function getPrefs(): MessagePrefs {
+  const raw = read();
+  if (cached?.raw !== raw) cached = { raw, prefs: parsePrefs(raw) };
+  return cached.prefs;
+}
+export function setPrefs(patch: Partial<MessagePrefs>): void {
+  const next = { ...getPrefs(), ...patch };
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+  } catch (err) {
+    console.warn(`messages: could not save the notification settings: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  listeners.forEach((l) => l());
+}
+function subscribe(l: () => void) {
+  listeners.add(l);
+  globalThis.addEventListener?.("storage", l);
+  return () => { listeners.delete(l); globalThis.removeEventListener?.("storage", l); };
+}
+export const usePrefs = (): MessagePrefs => useSyncExternalStore(subscribe, getPrefs, () => DEFAULT_PREFS);
+
+/** "insecure": the browser allows none on this address (plain http that is not this computer). */
+export type Permission = "granted" | "ask" | "blocked" | "insecure" | "unsupported";
+interface Win { isSecureContext?: boolean; Notification?: { permission: NotificationPermission } }
+export function permissionOf(w: Win = globalThis as Win): Permission {
+  if (w.isSecureContext === false) return "insecure";
+  if (!w.Notification) return "unsupported";
+  return w.Notification.permission === "granted" ? "granted" : w.Notification.permission === "denied" ? "blocked" : "ask";
+}
+export const INSECURE_LINE = "This browser allows no system notifications on a plain http address. Open the dashboard over https, or on the computer running it.";
+export const BLOCKED_LINE = "Blocked by the browser. Allow Notifications for this site (the icon left of the address), then reload.";
+export const UNSUPPORTED_LINE = "This browser has no system notifications.";
+export const OFFER_LINE = "Show these also when this tab is in the background?";
+
+/** Call from a click only. */
+export async function askPermission(): Promise<Permission> {
+  try {
+    await Notification.requestPermission();
+  } catch (err) {
+    console.warn(`messages: could not ask to show notifications: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  listeners.forEach((l) => l());
+  return permissionOf();
+}
+export const usePermission = (): Permission => useSyncExternalStore(subscribe, () => permissionOf(), () => "ask" as const);
+
+/** The animal's face as the notification's icon; undefined draws none. */
+export function faceIcon(animal: string | null): string | undefined {
+  const a = animalOf(animal);
+  if (!a) return undefined;
+  const canvas = Object.assign(document.createElement("canvas"), { width: ICON_PX, height: ICON_PX });
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+  ctx.fillStyle = `hsl(${a.hue} 65% 88%)`;
+  ctx.beginPath();
+  ctx.arc(ICON_PX / 2, ICON_PX / 2, ICON_PX / 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = `${ICON_PX * 0.6}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(a.emoji, ICON_PX / 2, ICON_PX / 2 + 4);
+  return canvas.toDataURL("image/png");
+}
+
+export interface SystemText { title: string; body: string; animal: string | null }
+
+export interface SystemDeps {
+  front: () => boolean;
+  permission: () => Permission;
+  prefs: () => MessagePrefs;
+  storage?: Pick<Storage, "getItem" | "setItem">;
+  wait: (ms: number) => Promise<unknown>;
+  show: (title: string, options: NotificationOptions, onClick: () => void) => void;
+  icon: (animal: string | null) => string | undefined;
+  go: (href: string) => void;
+}
+
+const browserDeps: SystemDeps = {
+  front: () => document.visibilityState === "visible" && document.hasFocus(),
+  permission: () => permissionOf(),
+  prefs: getPrefs,
+  wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  show: (title, options, onClick) => {
+    const n = new Notification(title, options);
+    n.onclick = () => { n.close(); onClick(); };
+  },
+  icon: faceIcon,
+  go: (href) => { window.focus(); location.hash = href; },
+};
+
+/**
+ * Shows the message as a system notification, once per message in this browser and only while no tab is in front. One tag per
+ * conversation, so a second message replaces the first. Silent: the dashboard or the host already makes the sound.
+ */
+export async function notifySystem(m: PeerMessage, text: () => Promise<SystemText>, d: SystemDeps = browserDeps): Promise<boolean> {
+  const key = frameKey(m);
+  if (d.front()) {
+    addKeys(FRONT_KEY, [key], d.storage);
+    return false;
+  }
+  if (!d.prefs().system || d.permission() !== "granted") return false;
+  await d.wait(FRONT_WAIT_MS);
+  const { title, body, animal } = await text();
+  if (d.front() || readKeys(FRONT_KEY, d.storage).includes(key) || readKeys(NOTIFIED_KEY, d.storage).includes(key)) return false;
+  addKeys(NOTIFIED_KEY, [key], d.storage);
+  try {
+    d.show(title, { body, icon: d.icon(animal), tag: `cm-message-${m.threadId}`, silent: true }, () => d.go(conversationHref(`t:${m.threadId}`)));
+    return true;
+  } catch (err) {
+    console.warn(`messages: the system notification for message ${m.id} did not show: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}

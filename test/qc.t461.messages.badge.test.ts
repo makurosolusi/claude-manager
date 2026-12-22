@@ -22,5 +22,6 @@ test("the badge's count is read with the session token the peers routes require"
   expect(seen.map(([url]) => url).sort()).toEqual(["/api/peers/review?state=waiting", "/api/peers/threads"]);
   expect(seen.every(([, token]) => token === "page-tok")).toBe(true);
   const nav = readFileSync(new URL("../src/web/lib/use.nav.live.ts", import.meta.url), "utf8");
-  expect(nav).toMatch(/useWaitingMessages[\s\S]*loadNeeds\(\)/);
+  // the hook reads through loadCounts, which loadNeeds is the count of
+  expect(nav).toMatch(/loadCounts\(\)[\s\S]*useWaitingMessages[\s\S]*refreshCounts\(/);
 });
