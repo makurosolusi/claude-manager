@@ -1,0 +1,81 @@
+import type { Database } from "bun:sqlite";
+import { readdirSync } from "node:fs";
+import { appDir } from "../app.paths.ts";
+import { FILE_ID_RE } from "./people.crypto.ts";
+import { pruneOwnKeys, refuseLink } from "./people.db.ts";
+import { fileRow, filesDir, removeBytes } from "./people.files.ts";
+import { noMessage, queueControl, type MessageRow } from "./people.store.ts";
+
+// What goes away: messages and chats the owner or the other side deletes, messages past the chat's keep days, uploads nobody sent,
+// old private keys, and files without a row. A deleted message leaves its empty row with its id: that is the mark against replays.
+
+const DAY_MS = 86_400_000;
+/** An upload that no message took, or that a crash cut off. */
+const STAGED_KEEP_MS = DAY_MS;
+
+/** Empties a message, deletes its file's row and takes it out of the queue; a file on its way is cancelled over there. Returns the file ids whose bytes must go. */
+function wipe(db: Database, m: MessageRow, gone: 1 | 2): string[] {
+  const f = m.file ? fileRow(db, m.file) : null;
+  if (f?.state === "moving" || f?.state === "nospace") queueControl(db, m.device, { t: "cancel", id: f.wire });
+  if (f) db.query("DELETE FROM files WHERE id = ?").run(f.id);
+  if (m.mine) db.query("DELETE FROM out WHERE device = ? AND id = ? AND kind = 'msg'").run(m.device, m.id);
+  db.query("UPDATE messages SET kind = 'msg', text = '', re = NULL, file = NULL, gone = ?1, at = CASE WHEN ?1 = 2 THEN 0 ELSE at END WHERE seq = ?2").run(gone, m.seq);
+  return f ? [f.id] : [];
+}
+
+/** Wipes the messages `sql` selects in one transaction, then removes their files; a crash in between leaves files for `sweepFiles`. */
+function wipeAll(db: Database, gone: 1 | 2, dir: string, sql: string, args: (string | number)[], also: (rows: MessageRow[]) => void = () => undefined): number {
+  const { rows, files } = db.transaction(() => {
+    const rows = db.query(sql).all(...args) as MessageRow[];
+    const files = rows.flatMap((m) => wipe(db, m, gone));
+    also(rows);
+    return { rows, files };
+  }).immediate();
+  removeBytes(files, dir);
+  return rows.length;
+}
+const ONE = "SELECT * FROM messages WHERE device = ? AND mine = ? AND id = ? AND gone = 0";
+
+/** The owner deletes a message here; an own one also goes over there. Throws no-message. */
+export function deleteMessage(db: Database, device: string, id: string, mine: boolean, dir = appDir()): { both: boolean } {
+  const n = wipeAll(db, 1, dir, ONE, [device, mine ? 1 : 0, id], (rows) => { if (mine && rows.length) queueControl(db, device, { t: "delete", id }); });
+  if (n === 0) throw noMessage();
+  return { both: mine };
+}
+
+/** The other side deleted its message `id`. When it never arrived, an empty row keeps it from showing up later. */
+export function applyDelete(db: Database, device: string, id: string, now: number, dir = appDir()): void {
+  wipeAll(db, 1, dir, ONE, [device, 0, id], () =>
+    void db.query("INSERT OR IGNORE INTO messages (device, mine, id, at, kind, told, read_at, gone) VALUES (?, 0, ?, 0, 'msg', 'read', ?, 2)").run(device, id, now));
+}
+
+/** Deletes everything of a chat here: messages, files and names. Only the empty rows with their ids stay, and the mute and keep choices for what comes later. */
+export function deleteChat(db: Database, device: string, dir = appDir()): void {
+  wipeAll(db, 2, dir, "SELECT * FROM messages WHERE device = ? AND gone < 2", [device], () => void db.query("UPDATE chats SET name = NULL, nickname = NULL WHERE device = ?").run(device));
+}
+
+/** Deletes messages older than their chat's keep days, here only. One that still waits to be sent stays. */
+function expireMessages(db: Database, now: number, dir: string): number {
+  return wipeAll(db, 2, dir, `SELECT m.* FROM messages m JOIN chats c ON c.device = m.device
+    WHERE c.keep > 0 AND m.gone < 2 AND m.at < ? - c.keep * ${DAY_MS} AND (m.state IS NULL OR m.state <> 'waiting')`, [now]);
+}
+
+/** Removes files a crash left behind: without a row (it is always written before its file), or received ones that were given up. */
+export function sweepFiles(db: Database, dir = appDir()): number {
+  const folder = filesDir(dir);
+  if (!refuseLink(folder)) return 0;
+  const left = readdirSync(folder).filter((name) => {
+    const r = FILE_ID_RE.test(name) ? fileRow(db, name) : undefined;
+    return r === null || (r?.mine === 0 && (r.state === "broken" || r.state === "cancelled"));
+  });
+  removeBytes(left, dir);
+  return left.length;
+}
+
+/** Run at the start and once an hour, after the inbox was read: a waiting message may still need an old key. */
+export function prunePeople(db: Database, now: number, dir = appDir()): { messages: number; files: number; keys: number } {
+  const messages = expireMessages(db, now, dir);
+  db.query("DELETE FROM files WHERE state IN ('staged', 'uploading') AND at <= ?").run(now - STAGED_KEEP_MS);
+  db.query("DELETE FROM sent WHERE at <= ?").run(now - DAY_MS);
+  return { messages, files: sweepFiles(db, dir), keys: pruneOwnKeys(db, now) };
+}
