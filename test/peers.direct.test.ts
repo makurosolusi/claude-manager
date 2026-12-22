@@ -13,7 +13,7 @@ import { managerHandle } from "../src/peers/peers.directory.ts";
 import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
 import type { Perms } from "../src/peers/peers.perms.ts";
 import { changeSettings, reviewAct } from "../src/peers/peers.review.command.ts";
-import { getReview, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { DIRECT_TURNS_PER_HOUR, getReview, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { newId, onReviewArrival, openThread, recordLocal, composeMessage, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -27,11 +27,11 @@ const offs: (() => void)[] = [];
 afterEach(() => { for (const off of offs.splice(0)) off(); cleanDirs(dirs); });
 const NOWHERE = "http://127.0.0.1:1";
 
-async function setup(o: { trust?: "mine" | "contact"; perms?: Perms } = {}) {
+async function setup(o: { trust?: "mine" | "contact"; perms?: Perms; central?: boolean } = {}) {
   const dev = await makeDevice("home", NOWHERE, dirs), pal = await makeDevice("pal", NOWHERE, dirs);
   const me = await ensureIdentity(dev.dir), friend = await ensureIdentity(pal.dir);
   saveContact(dev.db, { deviceId: friend.deviceId, name: "nabila", signPub: friend.signPub, boxPub: friend.boxPub, trust: o.trust ?? "contact", perms: o.perms ?? null });
-  const managers: LocalManager[] = [{ id: "m1", label: "home · web", project: "web", call: "baru", status: "waiting" }, { id: "m2", label: "home · api", project: "api", status: "waiting" }];
+  const managers: LocalManager[] = [{ id: "m1", label: "home · web", project: "web", call: "baru", status: "waiting", ...(o.central ? { central: true as const } : {}) }, { id: "m2", label: "home · api", project: "api", status: "waiting" }];
   const web = managerHandle(me.deviceId, "home · web"), api = managerHandle(me.deviceId, "home · api"), fox = `${friend.deviceId}/fox`;
   const wakes: [string, string][] = [], turns: { id: string; m: MessageTurn }[] = [], kinds: (string | null)[] = [], runs: unknown[] = [];
   offs.push(onReviewArrival((a) => kinds.push(a.kind ?? null)));
@@ -141,6 +141,26 @@ describe("by default a message goes to the manager", () => {
     expect(s.turns.map((t) => t.m.msgs.length)).toEqual([2]);
     await s.tick();
     expect(s.turns.map((t) => t.m.msgs.length)).toEqual([2, 1]);
+  });
+
+  test("Central: a friend's message waits for the owner, no turn and no reply; an own device's reaches it (T-954)", async () => {
+    const f = await setup({ central: true });
+    const m = f.send({ text: "what are you working on?" });
+    await f.tick();
+    expect([f.turns.length, f.runs.length, f.wakes.length]).toEqual([0, 0, 0]);
+    expect(f.row(m)).toMatchObject({ state: "waiting", desk: "off" });
+    const own = await setup({ trust: "mine", central: true });
+    own.send();
+    await own.tick();
+    expect(own.turns).toHaveLength(1);
+  });
+
+  test("the direct-turn cap: ten automatic turns, then it waits for the owner (T-954)", async () => {
+    const s = await setup();
+    const thread = newId();
+    const msgs = Array.from({ length: DIRECT_TURNS_PER_HOUR + 1 }, () => s.send({ thread }));
+    expect(msgs.slice(0, DIRECT_TURNS_PER_HOUR).map((m) => s.row(m)?.state)).toEqual(Array(DIRECT_TURNS_PER_HOUR).fill("direct"));
+    expect(s.row(msgs.at(-1)!)).toMatchObject({ state: "waiting" });
   });
 });
 

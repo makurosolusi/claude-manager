@@ -141,7 +141,7 @@ export class ManagerRegistry extends RegistryMessage {
       const midTurn = this.live.get(id)?.turnOpen || this.terms.get(id)?.working ||
         this.workerList(id).some((w) => w.status === "running" || w.status === "stopping");
       if (midTurn && !force) throw new CliError(MID_TURN_MESSAGE, 1, "conflict");
-      if (midTurn) r.note = appendNote(r.note, MODE_SWITCH_NOTE);
+      if (midTurn && !this.inMessageTurn(id)) r.note = appendNote(r.note, MODE_SWITCH_NOTE);
       for (const a of this.pendingFor(id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: SWITCHING_MODE_MESSAGE });
       const wasLive = this.live.has(id) || this.terms.has(id);
       await this.stopLocked(id, "restart");

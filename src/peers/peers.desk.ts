@@ -16,7 +16,7 @@ import { labelTail } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { mayReach } from "./peers.perms.ts";
 import { ctxDir } from "./peers.relay.ts";
-import { getReview, raiseAsk, setDesk } from "./peers.review.ts";
+import { getReview, holdForOwner, raiseAsk, setDesk } from "./peers.review.ts";
 import { fileOf } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
 
@@ -103,7 +103,14 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
   };
   try {
     const before = gate(ctx, db, me, first);
-    if (!before.ok) return off(before);
+    if (!before.ok) {
+      if (before.owner) { // Central or another owner-only rule: it waits for the owner, no automatic reply.
+        const held = mine.filter((j) => holdForOwner(db, j.from_device, j.msg_id) !== null);
+        if (held.length) finish(db, me.deviceId, held, "off", "request");
+        return;
+      }
+      return off(before);
+    }
     const m = before.manager;
     const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({

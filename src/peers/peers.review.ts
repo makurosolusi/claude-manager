@@ -22,6 +22,8 @@ export interface ReviewRow { fromDevice: string; msgId: string; threadId: string
 export const DAY_MS = 86_400_000;
 /** Messages one friend's device may send per hour before they are turned away as "limited". */
 export const REVIEW_RATE_PER_HOUR = 30;
+/** Direct turns one friend's device may cause per hour; beyond that the message waits for the owner (T-954). */
+export const DIRECT_TURNS_PER_HOUR = 10;
 /** At most one audit row for "limited" arrivals per device in this time. */
 export const LIMITED_AUDIT_GAP_MS = 3_600_000;
 export const SETTINGS_KEY = "messages:settings";
@@ -56,12 +58,13 @@ export function saveMessageSettings(db: Database, patch: Partial<MessageSettings
   return next;
 }
 
-export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean }
+export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean; /** The device used up its direct-turn cap: it waits for the owner, no automatic turn. */ directOver?: boolean }
 
-/** Where a friend's message starts. First match wins: limited, thread rejected, else direct. Nothing reaches a manager without the owner. */
+/** Where a friend's message starts. First match wins: limited, thread rejected, over the direct-turn cap (waits for the owner), else direct. Nothing reaches a manager without the owner. */
 export function decideArrival(f: ArrivalFacts): { state: ReviewState; by: AuditActor; reason: string } {
   if (f.overLimit) return { state: "limited", by: "system", reason: "rate-limit" };
   if (f.threadRejected) return { state: "rejected", by: "system", reason: "thread-rejected" };
+  if (f.directOver) return { state: "waiting", by: "system", reason: "direct-limit" };
   return { state: "direct", by: "system", reason: "new" };
 }
 
@@ -93,7 +96,7 @@ export const listReview = (db: Database, state: ReviewState = "waiting"): Review
   (db.query("SELECT * FROM review WHERE state = ? ORDER BY at, msg_id").all(state) as Row[]).map(toRow);
 
 /** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). `desk` is set when it is known on arrival that no automatic reply will be tried. */
-export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; desk?: DeskState }
+export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; directOver?: boolean; desk?: DeskState }
 
 /**
  * Records a friend's message and decides its arrival state. A message seen before returns its stored state and writes nothing
@@ -104,7 +107,7 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
     const seen = getReview(db, a.from, a.id);
     if (seen) return seen.state;
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
-    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null });
+    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, directOver: a.directOver === true });
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
     // decided_at is also what pruning counts from, so a direct message has it too; only the owner's own decision lets one through (ownerSentTo).
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by, desk) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -133,6 +136,16 @@ function decide(db: Database, from: string, id: string, action: ReviewAction, by
     writeAudit(db, { actor: by, action: `${action}${extra.detail === "block" ? "-block" : ""}`, device: from, thread: cur.threadId, msg: id, detail: extra.detail ?? extra.toHandle }, now);
     return getReview(db, from, id);
   })();
+}
+
+/** A direct message must wait for the owner with no automatic turn or reply (the direct-turn cap, or Central): it moves to "waiting" with a new expiry. Null when the owner decided already. */
+export function holdForOwner(db: Database, from: string, id: string, now = Date.now()): ReviewRow | null {
+  const cur = getReview(db, from, id);
+  if (cur?.state !== "direct") return null;
+  db.query("UPDATE review SET state = 'waiting', expires_at = ?, decided_at = NULL, decided_by = NULL WHERE from_device = ? AND msg_id = ?")
+    .run(now + messageSettings(db).expiryDays * DAY_MS, from, id);
+  writeAudit(db, { actor: "system", action: "hold", device: from, thread: cur.threadId, msg: id }, now);
+  return getReview(db, from, id);
 }
 
 /** The reply desk says a direct message asks for work: it now waits for the owner, with `ask` as its one line and a new expiry. Null when the owner decided already. */

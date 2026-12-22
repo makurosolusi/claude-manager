@@ -12,7 +12,7 @@ import { managerHandle, quoted, quotedWhole, senderLabel } from "./peers.directo
 import { attachmentNote } from "./peers.files.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
-import { admit, getReview, messageSettings, ownerSentTo, raiseAsk, setDesk } from "./peers.review.ts";
+import { admit, getReview, holdForOwner, messageSettings, ownerSentTo, raiseAsk, setDesk } from "./peers.review.ts";
 import { isDirect } from "./peers.settings.ts";
 import { fileOf } from "./peers.thread.ts";
 import { MESSAGE_NOTE } from "./peers.thread.gate.ts";
@@ -158,6 +158,12 @@ export async function directTick(ctx: ChatCtx, db: Database, running: Set<string
       if (!g.ok) {
         const own = f.kind === "wake";
         if (own && g.hold) continue; // held until the owner resumes, as an own device's message always was
+        if (g.owner) { // Central or another owner-only rule: it waits for the owner, no automatic turn or reply.
+          holdForOwner(db, f.from_device, f.msg_id);
+          db.query("UPDATE work SET done = 1 WHERE seq = ?").run(f.seq);
+          finish(db, me.deviceId, [f], "off", "request");
+          continue;
+        }
         if (f.kind === "desk") db.query("UPDATE work SET kind = 'reply' WHERE seq = ?").run(f.seq); // the desk states why nothing goes out
         else {
           db.query("UPDATE work SET done = 1 WHERE seq = ?").run(f.seq);

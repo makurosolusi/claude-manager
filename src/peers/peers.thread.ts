@@ -6,7 +6,7 @@ import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./p
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
-import { enqueue, getReview, messageSettings, REVIEW_RATE_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
+import { enqueue, getReview, messageSettings, REVIEW_RATE_PER_HOUR, DIRECT_TURNS_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
 import { stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { assertMayTalk, isDirect, wakeTargets } from "./peers.settings.ts";
@@ -197,7 +197,9 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     if (target) {
       const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
       const desk: DeskState | undefined = auto ? "quiet" : !wake || !targets.length ? "off" : undefined;
-      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, desk }, now);
+      const direct = isDirect(messageSettings(db), contact);
+      const overDirect = direct && !desk && !allow(db, `direct:${fromDevice}`, DIRECT_TURNS_PER_HOUR, now);
+      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, directOver: overDirect, desk }, now);
       if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
       announce(db, me, fromDevice, msg, target, state, state !== "direct" || (!desk && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now); // the manager itself hears an answer to what it asked
     }

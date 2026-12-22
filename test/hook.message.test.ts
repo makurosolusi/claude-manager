@@ -50,6 +50,21 @@ describe("while the lock stands", () => {
     expect(decision(await hook("pre-tool-use", call("Bash", { command: "ls" })))).toBe("none");
   }, 20_000);
 
+  test("message-lock: no lock prints nothing for every tool; with a lock it is the same deny/allow as the full hook", async () => {
+    // No lock: the cheap path the match-all group runs for every tool call.
+    for (const tool of ["Workflow", "Skill", "ToolSearch", "EnterWorktree", "Bash", "mcp__cm__peer_send"]) {
+      expect(await hook("message-lock", call(tool, { thread: THREAD }))).toBe("");
+    }
+    // With a lock: unknown and future tools are denied, the three peer tools allowed for their thread only.
+    writeMessageLock(ID, lock);
+    for (const tool of ["Workflow", "Skill", "ToolSearch", "EnterWorktree", "Bash", "TodoWrite"]) {
+      expect(decision(await hook("message-lock", call(tool, { thread: THREAD })))).toBe("deny");
+    }
+    expect(decision(await hook("message-lock", call("mcp__cm__peer_send", { thread: THREAD })))).toBe("allow");
+    expect(decision(await hook("message-lock", call("mcp__cm__peer_read", { thread: THREAD }), "other"))).toBe("none");
+    dropMessageLock(ID);
+  }, 20_000);
+
   test("a damaged, half-written or unreadable lock file means deny", async () => {
     const dir = join(home.app, "host", "message-turn");
     mkdirSync(dir, { recursive: true });

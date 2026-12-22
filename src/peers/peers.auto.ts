@@ -21,7 +21,7 @@ export const bodyOf = (db: Database, device: string, id: string): ChatMsg | null
   return m?.k === "msg" ? m : null;
 };
 
-export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: boolean } | { ok: false; why: string; silent?: boolean; /** Until the owner resumes it: the stop-all switch, or a paused budget. */ hold?: boolean };
+export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: boolean } | { ok: false; why: string; silent?: boolean; /** Until the owner resumes it: the stop-all switch, or a paused budget. */ hold?: boolean; /** The message waits for the owner (the caller puts it in review state "waiting"), not a desk answer. */ owner?: boolean };
 
 /**
  * Whether an answer to this message may go out now. Asked before a run and again before its reply is sent. `silent`: a blocked or gone
@@ -36,6 +36,8 @@ export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job): Gate {
   const no = (why: string): Gate => ({ ok: false, why });
   // An answer goes to every member device, so in a friend's conversation a third one (a friend's friend, or the owner's other computer) would get it too.
   if (contact.trust !== "mine" && !thread.members.every((h) => [me.deviceId, j.from_device].includes(deviceOfHandle(h)))) return no("another device is in the conversation");
+  // A friend never gets Central in a message turn or an automatic reply; the owner's own devices keep reaching it (T-954).
+  if (manager.central && contact.trust !== "mine" && j.kind !== "talk") return { ok: false, why: "Central only works with the owner; it waits for him in Inbox", owner: true };
   const talk = talkRefusal(db, managerSender(me, manager), thread.members);
   if (talk) return { ok: false, why: talk, hold: messageSettings(db).stopAll };
   const hidden = me.hiddenProjects.includes(manager.project);

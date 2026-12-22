@@ -16,7 +16,7 @@ import { governorResult } from "../policy/worker.governor.ts";
 import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { BASELINE_SNAPSHOT, loadSnapshot } from "./hook.snapshot.blocks.ts";
-import { lockDecision, messageLock } from "./hook.message.ts";
+import { lockDecision, messageLock, runMessageLock } from "./hook.message.ts";
 import { readStdin } from "./hook.stdin.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
@@ -129,6 +129,7 @@ const MESSAGE_QUIET: ReadonlySet<string> = new Set(["stop", "verify-stop", "slee
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
+  if (args[0] === "message-lock") return runMessageLock();
   // A message turn is nothing to continue, judge or learn from: these hooks could keep it going or hand it queued work.
   if (MESSAGE_QUIET.has(args[0] ?? "") && messageLock(process.env)) return 0;
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
@@ -143,5 +144,5 @@ export async function runHook(args: string[]): Promise<number> {
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (RETIRED.includes(args[0] ?? "")) return 0;
-  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, sound, subagent-beat, subagent-stop, verify-subagent, verify-post, verify-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, message-lock, sleep, term, sound, subagent-beat, subagent-stop, verify-subagent, verify-post, verify-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
 }

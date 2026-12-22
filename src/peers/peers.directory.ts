@@ -36,7 +36,7 @@ export const deviceOfHandle = (handle: string): string => handle.slice(0, handle
 export function localManagers(records: readonly ManagerRecord[], machine = machineName()): LocalManager[] {
   const list = records.filter((m) => !!m && typeof m.cwd === "string");
   backfillLabels(list as ManagerRecord[], machine);
-  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}) }));
+  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}), ...(m.central ? { central: true as const } : {}) }));
 }
 
 /** Managers read from the host's state file (for the CLI and the MCP server, which are not the host). */
@@ -49,6 +49,8 @@ export const stateManagers = (): LocalManager[] => localManagers(loadState().man
 export function buildDirectory(me: Identity, managers: readonly LocalManager[], forRemote: boolean, shown: (project: string) => boolean = () => true): DirData {
   const by = new Map<string, DirManager[]>();
   for (const m of managers) {
+    // Central is never in a remote directory (T-954): a friend must not be able to name it and get a message turn.
+    if (forRemote && m.central) continue;
     if (forRemote && (me.hiddenProjects.includes(m.project) || !shown(m.project))) continue;
     const row: DirManager = { handle: managerHandle(me.deviceId, m.label), label: labelTail(m.label), ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}) };
     by.set(m.project, [...(by.get(m.project) ?? []), row]);
