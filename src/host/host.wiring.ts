@@ -56,10 +56,10 @@ import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
 import { hostChat } from "../peers/peers.wake.ts";
 import { onReviewArrival } from "../peers/peers.thread.ts";
-import { arrivalNotice } from "./review.notice.ts";
+import { arrivalNotices, DASHBOARD_PORT, playMessageSound, tabVisibility } from "./review.notice.ts";
+import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
-import { previewSound } from "../sounds/sounds.preview.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
@@ -302,20 +302,30 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       return log(`peers: sleep mode unreadable, notices go out as usual: ${msg(err)}`), false;
     }
   };
-  // A friend's message that waits for review: a Telegram notice and the "message" sound, neither while the owner muted it. During
-  // sleep mode there is no sound and the notice waits for the digest (telegram.notify.ts).
-  const offArrival = onReviewArrival((a) => {
-    const soundOn = () => {
+  // A friend's message that waits for review (review.notice.ts): a notice on every dashboard page, Telegram, the "message" sound and an
+  // OS notice when no tab is on screen; nothing while muted, silent during sleep mode and quiet hours.
+  const tabs = tabVisibility();
+  const offArrival = onReviewArrival(arrivalNotices({
+    asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible,
+    quiet: () => {
+      try {
+        return inQuietHours(telegramSettings(loadConfigSync()), new Date());
+      } catch (err) {
+        return log(`peers: quiet hours unreadable, notices go out as usual: ${msg(err)}`), false;
+      }
+    },
+    soundOn: () => {
       try {
         return !!soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, "message");
       } catch (err) {
-        return log(`peers: no message sound for ${a.fromDevice}:${a.msgId}, config unreadable: ${msg(err)}`), false; // a listener must not throw
+        return log(`peers: no message sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
       }
-    };
-    const n = arrivalNotice(a, { asleep: sleeping, soundOn });
-    if (n.telegram) tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text });
-    if (n.sound) void previewSound({ event: "message" }).catch((err: unknown) => log(`peers: the message sound for ${a.fromDevice}:${a.msgId} did not play: ${msg(err)}`));
-  });
+    },
+    emit: (e) => subscribers.emit(e),
+    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text }),
+    play: async () => playMessageSound((await loadConfig()) as unknown as Record<string, unknown>),
+    osNotify: (title) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
+  }));
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
@@ -327,7 +337,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...tabs.verb(voice?.handlers), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

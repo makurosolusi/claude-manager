@@ -6,14 +6,14 @@ import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
-import { maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
+import { isPrivacy, maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
 
 /** Frames for owner tabs (a drive op for one of them), not for the watchers of one manager. */
-type Announced = Extract<HostEvent, { type: "voice" | "show" | "drive" }> | VoiceModeEvent;
-const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "drive" || e.type === "voiceMode";
+type Announced = Extract<HostEvent, { type: "voice" | "show" | "drive" | "peerMessage" }> | VoiceModeEvent;
+const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "drive" || e.type === "voiceMode" || e.type === "peerMessage";
 
 export const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** First delay before re-subscribing after the host connection ended (host restart); doubles per failure. */
@@ -81,7 +81,8 @@ export function createFeeds(opts: FeedOptions = {}) {
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
     const shown = frame.type === "status" ? { ...frame, manager: privateRecord(frame.manager) } : frame.type === "approval" ? { ...frame, approval: privateApproval(frame.approval) }
-      : frame.type === "show" ? { ...frame, label: maskPaths(frame.label) } : frame;
+      : frame.type === "show" ? { ...frame, label: maskPaths(frame.label) }
+      : frame.type === "peerMessage" && isPrivacy() ? { ...frame, from: maskPaths(frame.from), preview: "" } : frame;
     ws.send(JSON.stringify(shown));
     if (ws.getBufferedAmount() > o.maxBuffered) ws.close(WS_CLOSE.tooSlow, `send buffer over ${o.maxBuffered} bytes; reconnect to re-sync`);
   }
