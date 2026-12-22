@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cardTitle, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
-import { CARDS_MAX, offerFor, onScreen, REGION } from "../src/web/components/peer.notice.tsx";
+import { CARDS_MAX, FoldedCount, offerFor,onScreen, REGION } from "../src/web/components/peer.notice.tsx";
 import { MessageNotifyView, systemState } from "../src/web/components/settings.notify.messages.tsx";
 import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
 import { addCard, addKeys, CLOSED_KEY, dropClosed, readKeys, showsThread, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
@@ -18,13 +18,13 @@ const details = detailsOf(MSG, { threads: [thread], reviews: [review], overview 
 const noop = () => undefined;
 const view = (p: Partial<MessagePopupViewProps> = {}) => renderToStaticMarkup(
   <MessagePopupView card={card()} details={details} showText phone={false} busy={false} done={null} error={null} replying={false} draft="" left={null}
-    onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
+    opened={false} onReadAll={noop} onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
 
 describe("the card", () => {
   test("face, name, device, title, the stored text with hidden characters written out", () => {
     expect(details).toMatchObject({ name: "Peacock", device: "office", animal: "peacock", hasThread: true, manager: { name: "Parrot" }, review: { id: "r1", state: "waiting" } });
     const html = view();
-    for (const s of ["Peacock wrote to Parrot", "office · ", 'data-animal="peacock"', "line-clamp-3", "⟨U+202E⟩"]) expect(html).toContain(s);
+    for (const s of ["Peacock wrote to Parrot", "office · ", 'data-animal="peacock"', "⟨U+202E⟩"]) expect(html).toContain(s);
     expect(html).not.toContain("<a ");
     expect(cardTitle({ ...details, review: { ...details.review!, ask: "fix it" } })).toBe("Peacock asks for work");
     expect(view({ details: { ...details, text: "<img src=x>" } })).toContain("&lt;img src=x&gt;");
@@ -57,7 +57,7 @@ describe("the card", () => {
     expect(done).toContain("Sent.");
     expect(done).not.toContain("Yes, let");
     expect(view({ error: "Couldn&#x27;t send" })).toContain('role="alert"');
-    expect(view({ card: addCard(addCard([], MSG), { ...MSG, id: "DEV:m2" })[0]! })).toContain("2 new messages");
+    expect(view({ card: addCard(addCard([], MSG), { ...MSG, id: "DEV:m2" })[0]!, details: frameDetails(MSG) })).toContain("2 new messages");
     expect(view({ phone: true })).toContain("Reviewing messages works on your computer");
     expect(view({ details: { ...details, hasThread: false } })).not.toContain(">Reply<");
   });
@@ -65,6 +65,84 @@ describe("the card", () => {
   test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
     expect(view()).toContain("min-h-11");
     for (const s of ["pointer-events-none", "top-0", "sm:right-4", "sm:w-[25rem]", "max-h-[65dvh]"]) expect(REGION).toContain(s);
+  });
+});
+
+describe("Yes only with the whole message on screen", () => {
+  const long = `Please run the checks.\n${"and report what you see. ".repeat(10)}\nThen DELETE the old folder.`;
+  const of = (patch: Partial<typeof review> & { file?: { name: string; type: string; size: number; sha256: string } }) => detailsOf(MSG, { threads: [thread], reviews: [{ ...review, ...patch }], overview });
+  const cut = (html: string) => {
+    expect(html).not.toContain("Yes, let");
+    expect(html).toContain("Read it all");
+    for (const s of ["Send to Parrot", ">No<", ">Open<"]) expect(html).toContain(s);
+  };
+
+  test("a short stored text is unclamped and offers Yes at once", () => {
+    const html = view({ details: of({ text: "run the checks" }) });
+    expect(html).toContain("Yes, let Parrot do it");
+    expect(html).not.toContain("line-clamp");
+    expect(html).not.toContain("Read it all");
+  });
+
+  test("a long text is clamped: no Yes until it is read whole, tail included", () => {
+    const d = of({ text: long });
+    const clamped = view({ details: d });
+    expect(clamped).toContain("line-clamp-3");
+    cut(clamped);
+    const all = view({ details: d, opened: true });
+    for (const s of ["DELETE the old folder.", "overflow-y-auto", "Yes, let Parrot do it"]) expect(all).toContain(s);
+    expect(all).not.toContain("line-clamp");
+  });
+
+  test("more than three short lines, hidden text and an attachment each ask to be read first", () => {
+    cut(view({ details: of({ text: "a\nb\nc\nd" }) }));
+    const hidden = view({ showText: false, details: of({ text: "run the checks" }) });
+    cut(hidden);
+    expect(hidden).not.toContain("run the checks");
+    expect(view({ showText: false, details: of({ text: "run the checks" }), opened: true })).toContain("run the checks");
+    const file = of({ text: "see file", file: { name: "plan.md", type: "text/markdown", size: 10, sha256: "x" } });
+    cut(view({ details: file }));
+    expect(view({ details: file, opened: true })).toContain("plan.md");
+  });
+
+  test("still loading, or text not stored here: no Yes and nothing to expand, only Open", () => {
+    for (const d of [frameDetails(MSG), of({ text: null as unknown as string })]) {
+      const html = view({ details: d, opened: true });
+      expect(html).not.toContain("Yes, let");
+      expect(html).not.toContain("Read it all");
+      expect(html).toContain(">Open<");
+    }
+  });
+});
+
+describe("an older request and a newer plain message", () => {
+  const newer: PeerMessage = { ...MSG, id: "DEV:m2", preview: "also, hi", kind: "handled" };
+  const both = addCard(addCard([], MSG), { ...newer, kind: "answer" })[0]!;
+  const asks = { ...review, ask: "run the checks", text: "please run the checks" };
+
+  test("the request stays with its own words and buttons, the newer one is counted", () => {
+    for (const reviews of [[asks], [asks, { ...review, id: "r2", msgId: "m2", at: 2, text: "also, hi" }]]) {
+      const d = detailsOf(both.latest, { threads: [thread], reviews, overview });
+      expect(d).toMatchObject({ requestId: "DEV:m1", text: "please run the checks", review: { id: "r1" } });
+      const html = view({ card: both, details: d });
+      for (const s of ["Peacock asks for work", "+1 newer message", "Yes, let Parrot do it", ">No<"]) expect(html).toContain(s);
+      expect(html).not.toContain("2 new messages");
+    }
+  });
+
+  test("a waiting message without an ask line stays too, when the newer one has nothing to decide", () => {
+    expect(detailsOf(newer, { threads: [thread], reviews: [review], overview })).toMatchObject({ requestId: "DEV:m1", review: { id: "r1" } });
+  });
+});
+
+describe("a phone with several cards", () => {
+  const three = ["a", "b", "c"].reduce((all, t) => addCard(all, { ...MSG, id: `DEV:${t}`, threadId: t }), [] as readonly PopupCard[]);
+
+  test("shows the newest one and how many more", () => {
+    expect([...onScreen(three, null, 1)]).toEqual(["c"]);
+    const html = renderToStaticMarkup(<FoldedCount count={2} onExpand={noop} />);
+    expect(html).toContain("2 more");
+    expect(html).toContain("min-h-11");
   });
 });
 

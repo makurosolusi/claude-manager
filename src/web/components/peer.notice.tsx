@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cardTitle, MessagePopup } from "@/components/message.popup.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
@@ -21,9 +21,28 @@ const READ_SETTLE_MS = 1_000;
 export const REGION = `pointer-events-none fixed inset-x-0 top-0 bottom-auto m-0 flex h-auto max-h-[65dvh] w-auto max-w-none flex-col gap-2 overflow-y-auto border-0 bg-transparent p-2 ${Z.toast} sm:top-14 sm:right-4 sm:left-auto sm:max-h-[calc(100dvh-13rem)] sm:w-[25rem] sm:p-1`;
 
 /** Ids of the cards to show: the newest CARDS_MAX, and always the one being replied to. */
-export function onScreen(cards: readonly PopupCard[], replying: string | null): Set<string> {
+export function onScreen(cards: readonly PopupCard[], replying: string | null, max = CARDS_MAX): Set<string> {
   const newest = [...cards].sort((a, b) => Number(b.thread === replying) - Number(a.thread === replying) || b.seq - a.seq);
-  return new Set(newest.slice(0, CARDS_MAX).map((c) => c.thread));
+  return new Set(newest.slice(0, max).map((c) => c.thread));
+}
+
+/** Below the `sm` breakpoint, where the box is a sheet over the page. */
+const PHONE_QUERY = "(max-width: 639px)";
+const onPhoneWidth = (changed: () => void) => {
+  const mq = matchMedia(PHONE_QUERY);
+  mq.addEventListener("change", changed);
+  return () => mq.removeEventListener("change", changed);
+};
+const usePhoneWidth = (): boolean => useSyncExternalStore(onPhoneWidth, () => matchMedia(PHONE_QUERY).matches, () => false);
+
+/** A phone shows one card; the others wait behind this. */
+export function FoldedCount({ count, onExpand }: { count: number; onExpand: () => void }) {
+  return (
+    <button type="button" style={{ order: 1 }} onClick={onExpand}
+      className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
+      {count} more
+    </button>
+  );
 }
 
 /**
@@ -75,7 +94,9 @@ export function PeerNotices() {
     refreshCounts();
     void notifySystem(m, async () => {
       const d = await loadDetails(m);
-      const text = getPrefs().text && hideRef.current ? revealHidden(d.text).text : "";
+      // The card may be about an older request; the notification tells of the message that just came.
+      const latest = d.requestId && d.requestId !== m.id ? m.preview : d.text;
+      const text = getPrefs().text && hideRef.current ? revealHidden(latest).text : "";
       return { title: cardTitle(d), body: text, animal: d.animal };
     });
   };
@@ -87,8 +108,14 @@ export function PeerNotices() {
     return () => { clearTimeout(timer); removeEventListener("hashchange", reread); };
   }, []);
 
+  const small = usePhoneWidth();
+  const [all, setAll] = useState(false);
+  const several = cards.length > 1;
+  useEffect(() => { if (!several) setAll(false); }, [several]);
+
   if (!prefs.popup || !cards.length) return null;
-  const visible = onScreen(cards, replying);
+  const folded = small && !all && several;
+  const visible = onScreen(cards, replying, folded ? 1 : CARDS_MAX);
   const top = cards.reduce((a, b) => (b.seq > a.seq ? b : a));
   const offer = offerFor(permission, prefs.system, () => void askPermission());
   return (
@@ -98,7 +125,8 @@ export function PeerNotices() {
           replying={replying === c.thread} offer={c.thread === top.thread ? offer : null} onReply={() => setReplying((t) => (t === c.thread ? null : c.thread))}
           onClose={(card) => { setReplying((t) => (t === card.thread ? null : t)); close(card); }} />
       ))}
-      {cards.length > CARDS_MAX && (
+      {folded && <FoldedCount count={cards.length - 1} onExpand={() => setAll(true)} />}
+      {!folded && cards.length > CARDS_MAX && (
         <a href={conversationHref()} style={{ order: 1 }} onClick={() => addKeys(CLOSED_KEY, cards.flatMap((c) => c.keys))}
           className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
           {cards.length - CARDS_MAX} more in Inbox

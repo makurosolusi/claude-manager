@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SendHorizontal, X } from "lucide-react";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { fileLine } from "@/components/peers.chat.file.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
@@ -19,6 +20,9 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 export const CARD_SECONDS = 10;
 /** How long a card says what happened before it closes. */
 const DONE_MS = 3_000;
+/** A text this short, in this few lines, is shown unclamped. */
+const WHOLE_MAX = 100;
+const WHOLE_LINES = 3;
 const TAP = "min-h-11 sm:min-h-8";
 const WIDE = `${TAP} h-auto max-w-full whitespace-normal`;
 
@@ -38,6 +42,9 @@ export interface MessagePopupViewProps {
   error: string | null;
   replying: boolean;
   draft: string;
+  /** "Read it all" was pressed: the whole message is shown, also when text is otherwise hidden. */
+  opened: boolean;
+  onReadAll: () => void;
   /** Seconds left before the card closes by itself; null while it stays. */
   left: number | null;
   /** The line about background notifications, on one card only. */
@@ -56,6 +63,11 @@ export function MessagePopupView(p: MessagePopupViewProps) {
   const needs = needsOwner(card.latest) || waits;
   const title = cardTitle(d);
   const words = revealHidden(d.text);
+  const short = words.text.length <= WHOLE_MAX && words.text.split("\n").length <= WHOLE_LINES;
+  const expanded = p.opened && d.stored;
+  // Yes covers the whole message and its file, so it is offered only once all of it is on screen.
+  const seen = d.stored && (expanded || (p.showText && short && !d.file));
+  const newer = d.requestId && d.requestId !== card.latest.id ? card.ids.length - 1 - card.ids.indexOf(d.requestId) : 0;
   const manager = d.manager?.name ?? null;
   const off = p.busy || p.phone;
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -64,7 +76,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
     p.onSend();
   };
   const yes = (action: ReviewAction, label: string, variant?: "outline") => (
-    <Button type="button" size="sm" variant={variant} className={WIDE} disabled={off || (action !== "reject" && !d.review)} onClick={() => p.onDecide(action)}>{label}</Button>
+    <Button type="button" size="sm" variant={variant} className={WIDE} disabled={off || !d.review || (action !== "reject" && !d.stored)} onClick={() => p.onDecide(action)}>{label}</Button>
   );
   return (
     <section role={needs ? "alertdialog" : "status"} aria-label={title} data-companion-row="never"
@@ -75,19 +87,27 @@ export function MessagePopupView(p: MessagePopupViewProps) {
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {d.device && d.device !== d.name ? `${d.device} · ` : ""}{clock(card.latest.at)}{card.ids.length > 1 ? ` · ${card.ids.length} new messages` : ""}
+            {d.device && d.device !== d.name ? `${d.device} · ` : ""}{clock(card.latest.at)}{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
           </p>
         </div>
         <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>
       </header>
-      {!p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
-        : words.text && <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{words.text}</p>}
-      {p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
+      {expanded ? (
+        <div tabIndex={0} aria-label={`${d.name}'s whole message`} className="focus-ring max-h-[30dvh] overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {words.text || "No text, only a file."}
+        </div>
+      ) : !p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
+        // A short text is never clamped, so it cannot be cut at any width.
+        : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !short && "line-clamp-3")}>{words.text}</p>}
+      {(expanded || p.showText) && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
+      {expanded && d.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(d.file)} (the manager only learns the file exists)</p>}
+      {newer > 0 && <p className="text-xs font-medium">+{newer} newer {newer === 1 ? "message" : "messages"}</p>}
       {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
         <>
           <div className="flex flex-wrap gap-2">
+            {waits && d.stored && !seen && <Button type="button" size="sm" className={TAP} onClick={p.onReadAll}>Read it all</Button>}
             {waits && manager && !d.handled && yes("message", `Send to ${manager}`)}
-            {waits && manager && yes("forward", `Yes, let ${manager} do it`, "outline")}
+            {waits && manager && seen && yes("forward", `Yes, let ${manager} do it`, "outline")}
             {waits && yes("reject", "No", "outline")}
             {d.hasThread && <Button type="button" size="sm" variant={waits ? "ghost" : "default"} className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
             <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>Open</Button>
@@ -150,8 +170,9 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
   const [once] = useState(oneAtATime);
   const box = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLElement | null>(null);
-  // Until this message is read, the frame says what it can; the earlier message's face and names stay.
-  const details = loaded?.id === m.id ? loaded.details : loaded ? { ...loaded.details, text: m.preview, review: null } : frameDetails(m);
+  const [opened, setOpened] = useState<string | null>(null);
+  // Until this message is read, a request already on the card stays with its own words; else the frame says what it can.
+  const details = !loaded ? frameDetails(m) : loaded.id === m.id || loaded.details.review ? loaded.details : { ...loaded.details, text: m.preview, stored: false };
 
   useEffect(() => {
     let live = true;
@@ -227,7 +248,7 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
         close();
       }}>
       <MessagePopupView card={card} details={details} showText={showText} phone={phone} busy={busy} done={done} error={error} replying={replying} draft={draft}
-        left={counting ? left : null} offer={offer} onDraft={write} onReply={onReply} onSend={send} onDecide={onDecide}
+        opened={opened !== null && opened === details.requestId} onReadAll={() => setOpened(details.requestId)} left={counting ? left : null} offer={offer} onDraft={write} onReply={onReply} onSend={send} onDecide={onDecide}
         onOpen={() => { location.hash = conversationHref(`${details.hasThread ? "t" : "w"}:${card.thread}`); onClose(card); }} onClose={close} />
     </div>
   );

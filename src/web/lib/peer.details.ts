@@ -1,5 +1,5 @@
 import { findManager, shown, type ThreadManager } from "./inbox.thread.view.ts";
-import { fetchReview, type MessageReview, type ReviewItem } from "./messages.client.ts";
+import { fetchReview, type MessageReview, type ReviewFile, type ReviewItem }from "./messages.client.ts";
 import type { PeerMessage } from "./peer.notice.ts";
 import { fetchPeers, fetchThreads, type PeerThread, type PeersOverview } from "./peers.client.ts";
 
@@ -11,8 +11,13 @@ export interface CardDetails {
   name: string; device: string | null; animal: string | null;
   /** The message as stored; the frame's preview until it is known. */
   text: string;
+  /** `text` is the whole message as stored on this device, not a preview. */
+  stored: boolean;
+  file: ReviewFile | null;
   manager: ThreadManager | null;
   review: MessageReview | null;
+  /** The frame id of the message `review` is about, which may be older than the newest one. */
+  requestId: string | null;
   /** The manager already has it as a message. */
   handled: boolean;
   /** False for waiting messages with no conversation here: nothing to reply into. */
@@ -20,12 +25,23 @@ export interface CardDetails {
 }
 
 export const frameDetails = (m: PeerMessage): CardDetails => ({
-  name: shown(m.from), device: null, animal: null, text: m.preview, manager: null, review: null, handled: false, hasThread: true,
+  name: shown(m.from), device: null, animal: null, text: m.preview, stored: false, file: null, manager: null, review: null, requestId: null, handled: false, hasThread: true,
 });
+
+const idOf = (r: ReviewItem): string => `${r.fromDevice}:${r.msgId}`;
+
+/** What the card decides on: a waiting request for work stays, whatever came after it; else the newest message, else one still waiting. */
+function itemFor(m: PeerMessage, reviews: readonly ReviewItem[]): ReviewItem | undefined {
+  const here = reviews.filter((r) => r.threadId === m.threadId).sort((a, b) => b.at - a.at);
+  const newest = here.find((r) => idOf(r) === m.id);
+  const waiting = here.filter((r) => r.state === "waiting");
+  return waiting.find((r) => r.ask) ?? (newest?.state === "waiting" || (newest && m.kind === "unanswered") ? newest : waiting[0] ?? newest);
+}
 
 export function detailsOf(m: PeerMessage, d: { threads: readonly PeerThread[]; reviews: readonly ReviewItem[]; overview: PeersOverview | null }): CardDetails {
   const thread = d.threads.find((t) => t.id === m.threadId);
-  const item = d.reviews.find((r) => `${r.fromDevice}:${r.msgId}` === m.id);
+  const item = itemFor(m, d.reviews);
+  const older = !!item && idOf(item) !== m.id;
   const person = thread?.people?.[0];
   const last = thread?.last && !thread.last.mine ? thread.last.text : null;
   const handle = item ? item.toHandle ?? item.target : null;
@@ -33,7 +49,11 @@ export function detailsOf(m: PeerMessage, d: { threads: readonly PeerThread[]; r
     name: shown(person?.name ?? item?.name ?? m.from),
     device: person ? shown(person.device) : item?.name ? shown(item.name) : null,
     animal: person?.animal ?? null,
-    text: item?.text ?? last ?? m.preview,
+    // Never a newer message's words under an older request's buttons.
+    text: item?.text ?? (older ? "" : last ?? m.preview),
+    stored: item?.text != null,
+    file: item?.file ?? null,
+    requestId: item ? idOf(item) : null,
     manager: handle && d.overview ? findManager(d.overview, handle) : null,
     review: item ? { id: item.id, state: item.state, ask: item.ask ?? null, expiresAt: item.expiresAt } : null,
     handled: item?.desk === "manager" || item?.desk === "manager-running",
