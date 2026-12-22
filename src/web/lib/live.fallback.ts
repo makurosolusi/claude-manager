@@ -1,4 +1,5 @@
 import type { Live } from "@/lib/live.transcript.ts";
+import { liveWordsNote, type LiveWords, type VadNow } from "@/lib/live.words.ts";
 
 // Live words that work in any browser: the browser's own recognition first; when it is missing, fails (a Chromium browser without Google's
 // speech service answers "network") or hears nothing for LIVE_FALLBACK.graceMs, the audio recorded so far is sent to the listening provider
@@ -91,8 +92,12 @@ export interface LivePreview {
   speech(): void;
   /** The recorder started a new file: the server preview forgets the old chunks. */
   reset(): void;
-  /** "browser", "server", or "none" (neither works; `onReason` said why). */
-  readonly mode: "browser" | "server" | "none";
+  /** After each reading of the voice detector: OpenAI's live words send audio only while the owner speaks. */
+  hear(vad: VadNow): void;
+  /** After `stop`: the message's final text when OpenAI's live words gave all of it, else null (the recording is written down as usual). */
+  final(): Promise<string | null>;
+  /** "live" (OpenAI's), "browser", "server", or "none" (none works; `onReason` said why). */
+  readonly mode: "live" | "browser" | "server" | "none";
 }
 
 /** Plain words for the mic status when no live words can show. */
@@ -102,7 +107,9 @@ export const liveReason = (why: string): string => `Live words are off for this 
  * chunks from the start and takes over when the browser fails or hears nothing for `graceMs`. `onText` gets the words so far;
  * `onReason` gets one line when neither path works. With `gated` (conversation mode) nothing goes to the server and the grace does not
  * run until `speech()`, so silence before the owner speaks is never billed; the first server preview comes `firstMs` after it. */
-export function startLivePreview({ browser, server, onText, onReason, graceMs = LIVE_FALLBACK.graceMs, everyMs = LIVE_FALLBACK.everyMs, firstMs = LIVE_FALLBACK.firstMs, gated = false, timers = realTimers }: {
+export function startLivePreview({ live = null, browser, server, onText, onReason, graceMs = LIVE_FALLBACK.graceMs, everyMs = LIVE_FALLBACK.everyMs, firstMs = LIVE_FALLBACK.firstMs, gated = false, timers = realTimers }: {
+  /** OpenAI's live transcription (live.words.ts), when the owner chose it: goes before both, and hands over to them when it fails. */
+  live?: LiveWords | null;
   browser: Live | null;
   server: ((cb: { onText: (text: string) => void; onFail: (reason: string) => void }) => ServerPreview) | null;
   onText: (text: string) => void;
@@ -113,7 +120,7 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
   gated?: boolean;
   timers?: Timers;
 }): LivePreview {
-  let mode: LivePreview["mode"] = "browser";
+  let mode: LivePreview["mode"] = live ? "live" : "browser";
   let words = "";
   let heard = false;
   let done = false;
@@ -154,18 +161,34 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
   }
   const startGrace = () => { grace = timers.setTimeout(() => { grace = null; if (!heard) fallback("the browser heard no words"); }, graceMs); };
 
-  if (!browser) fallback("this browser has no speech recognition");
-  else {
+  let before = ""; // OpenAI's words before it failed: the browser's recognition only hears what comes after
+  const whole = (t: string) => (before && t ? `${before} ${t}` : before || t);
+
+  function startBrowser(): void {
+    if (!browser) return fallback("this browser has no speech recognition");
     browser.start((t) => {
       if (done || mode !== "browser") return;
       if (t.trim()) heard = true;
-      words = t;
-      onText(t);
+      words = whole(t);
+      onText(words);
     }, (why) => fallback(why));
     if (mode === "browser" && spoke) startGrace();
   }
+  if (!live) startBrowser();
+  else {
+    live.start((t) => { if (done) return; words = t; onText(t); }, (why) => {
+      if (done) return;
+      mode = "browser";
+      before = words;
+      const note = liveWordsNote(why);
+      if (note) onReason(note);
+      startBrowser();
+    });
+  }
 
   return {
+    hear(vad) { if (mode === "live") live?.hear(vad); },
+    final: () => live?.final() ?? Promise.resolve(null),
     add(chunk) { srv?.add(chunk); },
     speech() {
       if (done || spoke) return;
@@ -180,9 +203,10 @@ export function startLivePreview({ browser, server, onText, onReason, graceMs = 
       if (grace !== null) timers.clearTimeout(grace as never);
       if (poll !== null) timers.clearInterval(poll as never);
       if (kick !== null) timers.clearTimeout(kick as never);
+      live?.stop();
       const b = browser?.stop() ?? "";
       srv?.stop();
-      return mode === "browser" ? b || words : words;
+      return mode === "browser" && b ? whole(b) : words;
     },
     get mode() { return mode; },
   };

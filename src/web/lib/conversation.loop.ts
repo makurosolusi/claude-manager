@@ -1,4 +1,4 @@
-import { keepStream, MIC_SAY, micError, previewSend, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
+import { keepStream, MIC_SAY, micError, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, countdownOf, endWords, type ConvState } from "@/lib/conversation.vad.ts";
@@ -12,10 +12,10 @@ import type { CueName } from "@/lib/cue.sets.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
 import { createBarge } from "@/lib/conversation.barge.loop.ts";
 import { ClipQueue } from "@/lib/voice.queue.ts";
-import { liveFromSettings } from "@/lib/live.options.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
 import { startConvLive } from "@/lib/conversation.live.ts";
+import { setAudioSession, watchPage } from "@/lib/conversation.page.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, stopAllSpeech } from "@/lib/voice.stop.ts";
@@ -54,10 +54,6 @@ export const SEND_FAILED = "Not sent, your words are kept in the chat box.";
 /** Clip words remembered for the echo check. */
 const SAID_MAX = 16;
 
-type AudioSessionNav = Navigator & { audioSession?: { type: string } };
-/** Safari's audio session (not in every browser; not verified on iOS). */
-const setAudioSession = (type: string) => { const a = (navigator as AudioSessionNav).audioSession; if (a) a.type = type; };
-
 /** One conversation for one manager. `start()` must run inside the click; `stop(note)` ends it from any state; `sendNow()` ends a pause
  *  in speech; `pause()` stops sending like "manager jeda", `resume()` listens again. */
 export function createConversation(d: ConvDeps) {
@@ -67,7 +63,7 @@ export function createConversation(d: ConvDeps) {
   let ctx: AudioContext | null = null;
   let mic: Mic | null = null;
   let preview: LivePreview | null = null; // the live preview of this listening turn (browser, else the server once speech starts)
-  let liveWords = ""; // its words when the mic closed
+  let liveWords = "", liveFinal: Promise<string | null> | undefined; // its words when the mic closed
   let heard = "", heardAt: number | null = null; // the latest live words of this turn and when they came (conversation.endpoint.ts)
   let timer: ReturnType<typeof setInterval> | null = null;
   let barge = true; // "Interrupt by talking" (read at start)
@@ -104,6 +100,7 @@ export function createConversation(d: ConvDeps) {
     turn++;
     countdown(null);
     liveWords = preview?.stop() ?? "";
+    liveFinal = preview?.final();
     preview = null;
     if (!keep) d.onLive?.("");
     const m = mic;
@@ -146,11 +143,12 @@ export function createConversation(d: ConvDeps) {
 
   /** Starts the live words of listening turn `my` on the open mic (not while paused, nor when the owner turned them off). */
   async function startPreview(my: number): Promise<void> {
-    const l = d.onLive && !paused.on ? await liveFromSettings() : null;
-    const m = mic;
-    if (!l || my !== turn || !m) return; // the mic may have closed meanwhile: then nothing starts
-    preview = startConvLive({ browser: l, chunks: m.chunks, type: m.rec.mimeType || "audio/webm", recAt: () => m.recAt, send: previewSend,
+    if (!d.onLive || paused.on) return;
+    const p = await startConvLive({ mic: () => (my === turn ? mic : null), // the mic may have closed meanwhile: then nothing starts
       onText: (t) => { if (my === turn) { heard = t; heardAt = Date.now(); } d.onLive?.(t); }, onReason: (line) => d.onNote(line, null) });
+    if (my !== turn) p?.stop();
+    if (!p || my !== turn) return;
+    preview = p;
     if ((state as ConvState) === "hearing") preview.speech(); // speech began while the settings were read
   }
 
@@ -166,7 +164,8 @@ export function createConversation(d: ConvDeps) {
     const again = (): Promise<void> => (r.held ? b.resumeReply() : listen());
     if (!clip || clip.heard < CONV.MIN_SPEECH_MS) { d.onLive?.(""); return again(); }
     if (!r.held && !pauseWords(words)) void cue("sent"); // a real turn: the mic is closed, so the tone is not recorded
-    const out = await transcribe(clip);
+    const spoken = await liveFinal; // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
+    const out = spoken ? { text: spoken } : await transcribe(clip);
     if (stale(g)) return;
     go("sending"); // written down (or failed): from here the words go out, or the turn listens again
     if ("error" in out) {
@@ -230,22 +229,6 @@ export function createConversation(d: ConvDeps) {
   let offStop: (() => void) | null = null;
   let offWake: (() => void) | null = null;
 
-  /** A hidden tab keeps talking and listening (T-913): Chrome keeps a running AudioContext and a live mic going there, and throttles
-   *  the tick to once a second, which the detector tolerates (its times are clock times, the neural probe keeps the loudest frame since
-   *  the last read). Back from a frozen page ("resume") or a shown tab, the audio is resumed if the browser suspended it, and a freeze
-   *  does not count as the owner's quiet. */
-  function wake(e: Event): void {
-    if (!live() || !ctx) return;
-    if (e.type === "resume") quietSince = Date.now();
-    if (ctx.state !== "running") ctx.resume().catch(warn("the audio could not resume"));
-  }
-  function watchPage(): void {
-    if (offWake || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
-    document.addEventListener("resume", wake);
-    document.addEventListener("visibilitychange", wake);
-    offWake = () => { document.removeEventListener("resume", wake); document.removeEventListener("visibilitychange", wake); offWake = null; };
-  }
-
   /** Space, Esc or a tap while a reply plays: every player in the tab stops (this reply too) and the owner's turn starts. False when
    *  nothing was playing. */
   function interrupt(): boolean {
@@ -275,6 +258,7 @@ export function createConversation(d: ConvDeps) {
     const q = m.vad.quiet(now);
     const endMs = q === null ? CONV.END_SILENCE_MS : endSilenceOf(heard, heardAt, now - q);
     const r = m.vad.feed(hear(m), now, endMs);
+    preview?.hear(m.vad);
     if (r === "speech" && state !== "hearing") { go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
@@ -337,6 +321,7 @@ export function createConversation(d: ConvDeps) {
     offStop?.();
     offStop = null;
     offWake?.();
+    offWake = null;
     setAudioSession("auto");
     setConversationOn(false);
     if (wasOn === false) putReplies(d.managerId, false).catch(warn(`voice replies of ${d.managerId} could not be turned off`));
@@ -361,7 +346,7 @@ export function createConversation(d: ConvDeps) {
     go("starting");
     setConversationOn(true);
     setAudioSession("play-and-record");
-    watchPage();
+    offWake ??= watchPage(() => ctx, () => { quietSince = Date.now(); });
     void (async () => {
       const p = await prepare(d.managerId, (note) => d.onNote(note, null), () => g === gen && state === "starting");
       if (!p) return;

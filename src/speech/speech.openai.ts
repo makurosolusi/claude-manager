@@ -80,6 +80,17 @@ export function openAiPreferred(models: readonly SpeechModel[], role: SpeechRole
   return best ? [best] : [...models];
 }
 
+/**
+ * The model of a live session: the first one listed that takes live audio, writes while it comes in and has a price to count
+ * the cap with. gpt-transcribe takes live audio too, but writes only after a turn is committed, so it shows no words meanwhile.
+ */
+export const openAiLiveModel = (models: readonly ListedModel[]): (ListedModel & { price: ModelPrice }) | undefined =>
+  models.find((m): m is ListedModel & { price: ModelPrice } => !!m.uses?.includes("live") && m.price?.unit === "audio-hour" && !id("gpt-transcribe").test(m.id));
+
+/** The language field of a live session: gpt-live-transcribe takes `languages`, the older models `language`; none = detected. */
+export const liveLanguage = (model: string, lang: string): { languages?: string[]; language?: string } =>
+  !lang ? {} : model.startsWith("gpt-live-transcribe") ? { languages: [lang] } : { language: lang };
+
 /** The language and answer-format fields of a transcription: OpenAI's newer models take only `json`, and gpt-transcribe `languages[]` instead of `language`. */
 export function listenFields(provider: SpeechProviderId, model: string, lang: string): [name: string, value: string][] {
   const newer = provider === "openai" && !model.startsWith("whisper");
