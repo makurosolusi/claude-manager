@@ -57,6 +57,7 @@ import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from 
 import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
 import { notesModule } from "./notes.api.ts";
+import { recordingsModule } from "./recordings.api.ts";
 import { boardModule } from "./board.api.ts";
 import { browserModule } from "./browser.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
@@ -133,6 +134,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
+  recordingsModule, // /api/recordings[/active|/:note[/parts|/state|/retry|/audio[/:n]]] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
   centralModule, // /api/central (exact path, POST only)
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)

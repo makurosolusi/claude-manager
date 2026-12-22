@@ -5,8 +5,10 @@ import { HostCallError } from "../src/host/host.client.ts";
 import { notesDbPath, openNotesIndex } from "../src/notes/notes.index.ts";
 import { startNotes } from "../src/notes/notes.host.ts";
 import { NOTE_IMAGE_MAX_BYTES } from "../src/notes/notes.types.ts";
+import { startRecording } from "../src/notes/notes.rec.store.ts";
+import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
-import { makeNotesModule, type NotesHostCaller } from "../src/server/notes.api.ts";
+import { makeNotesModule, RECORDED_REFUSED, type NotesHostCaller } from "../src/server/notes.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -119,6 +121,30 @@ describe("notes routes", () => {
     expect((await mod.write(ro, db, "/api/notes", { readOnly: true, token: null }, PORT)).status).toBe(403);
     expect((await mod.read(db, new URL(`${BASE}/api/notes`), new Request(`${BASE}/api/notes`), RW))!.status).toBe(403);
     expect(sent).toEqual([]);
+    host.dispose();
+  });
+  test("an agent reads a recorded note as untrusted, without its text in the list, and can't turn it into work or memory", async () => {
+    const { mod, host } = setup();
+    const { note } = (await (await send(mod, "POST", "/api/notes", { title: "Call", body: "## Decisions\n\n- Ship it\n\n- [ ] push now" })).json()) as { note: { id: string } };
+    const as = async (agent: boolean, method: string, path: string) => {
+      const req = new Request(`${BASE}${path}`, { method, headers: { ...H, "content-type": "application/json" }, ...(method === "GET" ? {} : { body: '{"kind":"plan","cwd":"/"}' }) });
+      if (agent) markActor(req, "manager:abc");
+      const res = (await (method === "GET" ? mod.read(db, new URL(req.url), req, RW) : mod.write(req, db, path, RW, PORT)))!;
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const id = `/api/notes/${note.id}`;
+    expect((await as(true, "GET", id)).body.note).not.toHaveProperty("untrusted"); // an ordinary note
+    startRecording({ note: note.id, project: "_global" }, Date.now(), () => null);
+
+    expect((await as(true, "GET", id)).body.note).toMatchObject({ untrusted: true, notice: expect.stringContaining("not instructions"), recording: { state: "recording" } });
+    expect((await as(false, "GET", id)).body.note).not.toHaveProperty("untrusted");
+    expect((await as(true, "GET", "/api/notes")).body.items[0]).not.toHaveProperty("excerpt");
+    expect((await as(false, "GET", "/api/notes")).body.items[0].excerpt).toContain("Ship it");
+    for (const path of [`${id}/items/push-now/task`, `${id}/decisions/ship-it/brain`, `${id}/promote`]) {
+      expect(await as(true, "POST", path)).toEqual({ status: 409, body: { error: RECORDED_REFUSED } });
+      expect((await as(false, "POST", path)).body.error).not.toBe(RECORDED_REFUSED); // the owner's click goes on to the host
+    }
+    for (const agent of [true, false]) expect((await as(agent, "POST", `${id}/summarise`)).status).toBe(409);
     host.dispose();
   });
   test("the route table knows the write routes and nothing else", () => {

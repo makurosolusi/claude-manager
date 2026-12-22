@@ -1,13 +1,13 @@
-import { closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, type Stats, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, type Stats, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { ensureDir, fsyncDir, fsyncFile } from "../host/vault.files.ts";
 import { freeDiskBytes } from "../nodes/nodes.disk.ts";
-import { stagingDir, UUID_RE } from "./notes.assets.ts";
-import { NOTE_ID_RE, NOTES_DIR_MODE, NOTES_FILE_MODE } from "./notes.paths.ts";
+import { UUID_RE } from "./notes.assets.ts";
+import { NOTE_ID_RE, NOTES_FILE_MODE } from "./notes.paths.ts";
 import {
-  REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_SEGMENTS_MAX, REC_START_FREE_BYTES,
+  REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_SEGMENTS_MAX, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES,
   type RecBrief, type RecEnd, type RecErrorCode, type Recording, type RecordingVerbs, type RecPartResult, type RecSegment, type RecState,
 } from "./notes.rec.types.ts";
 
@@ -18,9 +18,11 @@ import {
 
 /** Where a recording goes when it ends: `held` for a private or hidden project (nothing is sent before the owner's click), else `writing`. */
 export type RecNext = "held" | "writing";
-type AfterEnd = Exclude<RecState, "recording" | "paused">;
+/** Asked with the recording's project at the moment it ends. */
+export type NextOf = (project: string) => RecNext;
+export type AfterEnd = Exclude<RecState, "recording" | "paused">;
 /** Test seam: free bytes on the disk of a folder, null when unknown. */
-type FreeBytes = (dir: string) => number | null;
+export type FreeBytes = (dir: string) => number | null;
 
 const REC_FILE = "rec.json";
 const AUDIO_RE = /^\d{4}\.(?:webm|mp4)$/;
@@ -33,6 +35,8 @@ const refused = (msg: string, code: RecErrorCode) => new CliError(msg, 1, "confl
 const isGone = (err: unknown) => (err as NodeJS.ErrnoException).code === "ENOENT";
 
 export const recordingsRoot = (): string => join(appDir(), "recordings");
+/** Parts on their way from the server to the host, inside the protected folder. */
+export const recStagingDir = (): string => join(recordingsRoot(), ".staging");
 export const isActive = (state: RecState): state is "recording" | "paused" => state === "recording" || state === "paused";
 const msOf = (rec: Recording): number => rec.segs.reduce((sum, s) => sum + s.ms, 0);
 export const secondsOf = (rec: Recording): number => Math.round(msOf(rec) / 1000);
@@ -61,6 +65,9 @@ function dirOf(note: string): string {
 
 const segPath = (note: string, seg: Pick<RecSegment, "n" | "mime">): string =>
   join(dirOf(note), `${String(seg.n).padStart(4, "0")}.${MIME_RE.exec(seg.mime)![1]}`);
+
+/** True when `note` has a recording (the server asks this too; it reads no content). */
+export const hasRecording = (note: string): boolean => NOTE_ID_RE.test(note) && statNoLink(join(dirOf(note), REC_FILE)) !== null;
 
 /** The recording of `note`; 404 when it has none. */
 export function readRecording(note: string): Recording {
@@ -140,20 +147,26 @@ const otherActive = (note: string): boolean => {
   return active !== null && active.note !== note;
 };
 
-/** Starts the recording of the (new) note `note`. 409 rec-active while another one runs, rec-disk with too little free space. */
-export function startRecording(a: { note: string; project: string }, now: number, free: FreeBytes = freeDiskBytes): Recording {
-  const dir = dirOf(a.note);
-  if (otherActive(a.note)) throw refused("Another recording is running. Finish it first.", "rec-active");
-  if (statNoLink(join(dir, REC_FILE))) throw new CliError(`note ${a.note} already has a recording`, 1, "conflict");
+/** Throws what would refuse a start, before a note is made for it: 409 rec-active while a recording runs, rec-disk with too little free space. */
+export function assertCanStart(free: FreeBytes = freeDiskBytes): void {
+  if (activeRecording(() => undefined)) throw refused("Another recording is running. Finish it first.", "rec-active");
+  statNoLink(recordingsRoot());
   ensureDir(recordingsRoot());
   const left = free(recordingsRoot());
   if (left !== null && left < REC_START_FREE_BYTES) throw refused("Less than 1 GB of disk space is free. Make some room, then start again.", "rec-disk");
+}
+
+/** Starts the recording of the (new) note `note`; refused as `assertCanStart` says, or when the note has one. */
+export function startRecording(a: { note: string; project: string }, now: number, free: FreeBytes = freeDiskBytes): Recording {
+  const dir = dirOf(a.note);
+  assertCanStart(free);
+  if (statNoLink(join(dir, REC_FILE))) throw new CliError(`note ${a.note} already has a recording`, 1, "conflict");
   ensureDir(dir);
   fsyncDir(recordingsRoot());
   const at = new Date(now).toISOString();
   const rec: Recording = {
     v: 1, note: a.note, project: a.project, state: "recording", startedAt: at, lastAt: at, endedAt: null, ended: null,
-    segs: [], why: null, audio: "kept", overCap: false, summary: { state: "none", hash: null, usd: null },
+    segs: [], why: null, audio: "kept", overCap: false, trashedAt: null, summary: { state: "none", hash: null, usd: null },
   };
   save(rec);
   return rec;
@@ -163,14 +176,39 @@ export function startRecording(a: { note: string; project: string }, now: number
 export function stagePart(bytes: Uint8Array): string {
   if (bytes.byteLength > REC_PART_MAX_BYTES) throw invalid(`part: over ${REC_PART_MAX_BYTES} bytes`);
   const id = crypto.randomUUID();
-  mkdirSync(stagingDir(), { recursive: true, mode: NOTES_DIR_MODE });
-  writeFileSync(join(stagingDir(), id), bytes, { mode: NOTES_FILE_MODE });
+  const path = join(recStagingDir(), id);
+  for (const dir of [recordingsRoot(), recStagingDir()]) {
+    statNoLink(dir);
+    ensureDir(dir);
+  }
+  try {
+    writeFileSync(path, bytes, { flag: "wx", mode: NOTES_FILE_MODE });
+  } catch (err) {
+    rmSync(path, { force: true }); // half a part on a full disk
+    throw diskError(`stage ${path}`, err);
+  }
   return id;
+}
+
+/** Removes staged parts older than REC_STAGED_KEEP_MS; returns how many went. */
+export function sweepStagedParts(now: number): number {
+  let names: string[];
+  try {
+    for (const dir of [recordingsRoot(), recStagingDir()]) statNoLink(dir);
+    names = readdirSync(recStagingDir());
+  } catch (err) {
+    if (isGone(err)) return 0;
+    throw err;
+  }
+  const old = names.filter((x) => UUID_RE.test(x) && now - (lstatSync(join(recStagingDir(), x), { throwIfNoEntry: false })?.mtimeMs ?? now) > REC_STAGED_KEEP_MS);
+  for (const name of old) rmSync(join(recStagingDir(), name), { force: true });
+  return old.length;
 }
 
 /** The staged bytes, checked again: the host does not trust the staging folder. */
 function stagedBytes(id: string): Uint8Array {
-  const path = join(stagingDir(), id);
+  statNoLink(recStagingDir());
+  const path = join(recStagingDir(), id);
   const st = statNoLink(path);
   if (!st) throw new CliError(`no staged part ${id}`, 1, "not_found");
   if (!st.isFile() || st.size > REC_PART_MAX_BYTES) throw invalid(`part: expected a file of at most ${REC_PART_MAX_BYTES} bytes`);
@@ -234,9 +272,9 @@ function reopen(rec: Recording): void {
 
 /**
  * Adds one part. A part the host has already is ignored; a hole is refused with the part it expects. The part that reaches the time
- * limit, or leaves too little free disk, is stored and then ends the recording (`next`: where it goes from there).
+ * limit, or leaves too little free disk, is stored and then ends the recording (`nextOf`: where it goes from there).
  */
-export function appendPart(p: PartArgs, next: RecNext, now: number, free: FreeBytes = freeDiskBytes): RecPartResult {
+export function appendPart(p: PartArgs, nextOf: NextOf, now: number, free: FreeBytes = freeDiskBytes): RecPartResult {
   if (typeof p.staged !== "string" || !UUID_RE.test(p.staged)) throw invalid("staged: expected the id of a staged part");
   try {
     checkPart(p);
@@ -265,12 +303,12 @@ export function appendPart(p: PartArgs, next: RecNext, now: number, free: FreeBy
     if (!active) reopen(rec);
     rec.lastAt = new Date(now).toISOString();
     const left = free(recordingsRoot());
-    if (msOf(rec) >= REC_MAX_MS) end(rec, "limit", next, rec.lastAt);
-    else if (left !== null && left < REC_KEEP_FREE_BYTES) end(rec, "disk", next, rec.lastAt);
+    if (msOf(rec) >= REC_MAX_MS) end(rec, "limit", nextOf(rec.project), rec.lastAt);
+    else if (left !== null && left < REC_KEEP_FREE_BYTES) end(rec, "disk", nextOf(rec.project), rec.lastAt);
     save(rec);
     return done(false);
   } finally {
-    rmSync(join(stagingDir(), p.staged), { force: true });
+    rmSync(join(recStagingDir(), p.staged), { force: true });
   }
 }
 
@@ -288,19 +326,22 @@ export function setPaused(note: string, paused: boolean, now: number): Recording
 }
 
 /** The owner's Stop. Doing it twice changes nothing. */
-export function finishRecording(note: string, next: RecNext, now: number): Recording {
+export function finishRecording(note: string, nextOf: NextOf, now: number): Recording {
   const rec = readRecording(note);
   if (!isActive(rec.state)) return rec;
-  end(rec, "owner", next, new Date(now).toISOString());
+  end(rec, "owner", nextOf(rec.project),new Date(now).toISOString());
   save(rec);
   return rec;
 }
 
-/** Ends the active recording when its browser has been silent for REC_IDLE_MS (paused: REC_PAUSE_MAX_MS); returns it then, else null. */
-export function finishStale(nextOf: (rec: Recording) => RecNext, now: number, onBad: (note: string, err: Error) => void): Recording | null {
+/**
+ * Ends the active recording when its browser has been silent for REC_IDLE_MS (paused: REC_PAUSE_MAX_MS); returns it then, else null.
+ * `upSince`: when this host started. While no host ran, the browser could not reach one, so that time does not count.
+ */
+export function finishStale(nextOf: NextOf, now: number, upSince: number, onBad: (note: string, err: Error) => void): Recording | null {
   const rec = activeRecording(onBad);
-  if (!rec || now - Date.parse(rec.lastAt) < (rec.state === "paused" ? REC_PAUSE_MAX_MS : REC_IDLE_MS)) return null;
-  end(rec, "idle", nextOf(rec), rec.lastAt);
+  if (!rec || now - Math.max(Date.parse(rec.lastAt), upSince) < (rec.state === "paused" ? REC_PAUSE_MAX_MS : REC_IDLE_MS)) return null;
+  end(rec, "idle", nextOf(rec.project), rec.lastAt);
   save(rec);
   return rec;
 }

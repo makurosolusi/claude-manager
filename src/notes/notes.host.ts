@@ -8,8 +8,11 @@ import { cleanAuthor } from "./notes.author.ts";
 import { dropNote, locate, openNotesIndex, putNote, queryNotes, refresh, type NotesIndex } from "./notes.index.ts";
 import { decisionToBrain, itemToTask, notesWithItems, promoteNote, summaryOf, syncNote } from "./notes.links.ts";
 import { NOTE_ID_RE, projectOf } from "./notes.paths.ts";
+import { startRecordings, type RecSteps } from "./notes.rec.host.ts";
+import { hasRecording } from "./notes.rec.store.ts";
+import { REC_VERBS } from "./notes.rec.types.ts";
 import { createNote, projectsOnDisk, readNote, restoreNote, restoreVersion, saveNote, statOf, trashedIn, trashNote, trashOf, versionsOf, type Loc } from "./notes.store.ts";
-import { NOTES_PAGE_DEFAULT, type Note, type NotesVerbs } from "./notes.types.ts";
+import { NOTES_PAGE_DEFAULT, type Note, type NoteMeta, type NotesVerbs } from "./notes.types.ts";
 
 // The notes verbs of the host, the only writer of note files. The index (notes.db) follows every write at once and the files that
 // changed outside (another editor) on each list, search and lookup miss. A ticker moves item tasks and their boxes in step.
@@ -18,6 +21,8 @@ export interface NotesDeps {
   log: (line: string) => void;
   /** The tasks database; null when the task system is off (the item verbs then answer 503). */
   tasks: Database | null;
+  /** The steps after a recording ends, and its price (notes.rec.host.ts). */
+  recordings?: RecSteps;
   now?: () => number;
   /** Test seams: the index and the tick interval. */
   index?: NotesIndex;
@@ -28,8 +33,8 @@ const UNAVAILABLE = 503;
 const NOTE_VERBS = ["notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote"] as const satisfies readonly (keyof NotesVerbs)[];
 
-/** Starts the notes verbs and the item-task ticker; `dispose` stops the ticker. When the index cannot open every verb is 503. */
-export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): void; tick(): number } {
+/** Starts the notes and recording verbs and the item-task ticker; `dispose` stops the ticker. When the index cannot open every verb is 503. */
+export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): void; tick(): number; isRecording(): boolean } {
   let ix: NotesIndex;
   try {
     ix = d.index ?? openNotesIndex();
@@ -37,7 +42,7 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
     const why = `notes unavailable: ${(err as Error).message}`;
     d.log(`notes: the notes are off, the host runs without them (${why})`);
     const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
-    return { handlers: Object.fromEntries(NOTE_VERBS.map((v) => [v, down])) as HostHandlers, dispose: () => undefined, tick: () => 0 };
+    return { handlers: Object.fromEntries([...NOTE_VERBS, ...REC_VERBS].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, tick: () => 0, isRecording: () => false };
   }
   const now = d.now ?? Date.now;
   /** The index is rebuilt from the files when it is empty or its file was lost; afterwards `refresh` is a cheap stat scan. */
@@ -90,6 +95,32 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
   const timer = setInterval(() => { try { fresh(); sweepStaging(now()); tick(); } catch (err) { d.log(`notes: tick failed: ${(err as Error).message}`); } }, d.everyMs ?? TASKS_TICK_MS);
   timer.unref();
 
+  const toTrash = (loc: Loc, id: string) => {
+    trashNote(loc, id);
+    dropNote(ix, id);
+  };
+  const rec = startRecordings({
+    ...d.recordings, log: d.log, now,
+    notes: {
+      create: (a) => indexed(createNote({ ...a, body: "", by: cleanAuthor(a.by) }, new Date(now()))),
+      find: (id) => {
+        try {
+          return read(id).note;
+        } catch (err) {
+          if (err instanceof CliError && err.reason === "not_found") return null;
+          throw err;
+        }
+      },
+      save: (id, patch) => void afterWrite(saveNote(where(id), patch, { now: now(), force: true })), // the text before it stays in the history
+      trash: (id) => toTrash(where(id), id),
+    },
+  });
+  /** Rows with the state and length of their recording. */
+  const withRecordings = <T extends NoteMeta>(items: T[]): T[] => {
+    const briefs = rec.briefs();
+    return briefs.size ? items.map((n) => (briefs.has(n.id) ? { ...n, recording: briefs.get(n.id)! } : n)) : items;
+  };
+
   const verbs: { [V in keyof NotesVerbs]: (a: NotesVerbs[V]["args"]) => NotesVerbs[V]["result"] | Promise<NotesVerbs[V]["result"]> } = {
     "notes.list": (a) => {
       const args = a ?? {};
@@ -97,12 +128,13 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       if (args.trashed) {
         const all = (args.project ? [args.project] : projectsOnDisk()).flatMap((p) => trashOf(p).map(({ body: _body, etag: _etag, ...meta }) => meta));
         const items = all.slice(args.offset ?? 0, (args.offset ?? 0) + (args.limit ?? NOTES_PAGE_DEFAULT));
-        return { items, total: all.length, search: null };
+        return { items: withRecordings(items), total: all.length, search: null };
       }
       fresh();
-      return queryNotes(ix, args);
+      const page = queryNotes(ix, args);
+      return { ...page, items: withRecordings(page.items) };
     },
-    "notes.get": (a) => ({ note: read(a?.id).note }),
+    "notes.get": (a) => ({ note: withRecordings([read(a?.id).note])[0]! }),
     "notes.create": (a) => ({ note: indexed(createNote({ ...a, by: cleanAuthor(a?.by) }, new Date(now()))) }),
     "notes.update": (a) => {
       const { loc } = read(a?.id);
@@ -110,15 +142,18 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
     },
     "notes.trash": (a) => {
       const { loc, note } = read(a?.id);
-      trashNote(loc, note.id);
-      dropNote(ix, note.id);
+      rec.assertTrashable(note.id);
+      toTrash(loc, note.id);
+      rec.onTrash(note.id);
       return { ok: true };
     },
     "notes.restore": (a) => {
       if (typeof a?.id !== "string") throw new CliError("id must be a note id");
       const project = trashedIn(a.id);
       if (!project) throw new CliError(`no trashed note ${a.id.slice(0, 20)}`, 1, "not_found");
-      return { note: indexed(restoreNote(project, a.id)) };
+      const note = indexed(restoreNote(project, a.id));
+      rec.onRestore(note.id);
+      return { note };
     },
     "notes.versions": (a) => {
       const { loc, note } = read(a?.id);
@@ -138,11 +173,16 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       return { task };
     },
     "notes.decision.brain": (a) => decisionToBrain(read(a?.id).note, String(a.key)),
-    "notes.summarise": (a) => summaryOf(read(a?.id).note),
+    "notes.summarise": (a) => {
+      const { note } = read(a?.id);
+      // The page sends this text on as the owner's own words; what strangers said must not reach a manager that way.
+      if (hasRecording(note.id)) throw new CliError("This note is a recording: use “Write the summary again” instead of sending it to a manager.", 1, "conflict");
+      return summaryOf(note);
+    },
     "notes.promote": (a) => {
       if (a.kind !== "research" && a.kind !== "plan") throw new CliError('kind must be "research" or "plan"');
       return promoteNote(linkDeps(), read(a.id).note, { kind: a.kind, cwd: a.cwd }, d.log);
     },
   };
-  return { handlers: verbs as HostHandlers, dispose: () => clearInterval(timer), tick };
+  return { handlers: { ...verbs, ...rec.handlers } as HostHandlers, dispose: () => { clearInterval(timer); rec.dispose(); }, tick, isRecording: rec.isRecording };
 }
