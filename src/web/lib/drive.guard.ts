@@ -17,7 +17,7 @@ export const OWNER_ONLY_KEYS: readonly string[] = [
   "logDetail", "autoUpdate", "claudePath", "notifyCommand", "managerApprovals", "managerApprovalGraceMin", "nodes.escalateAfterMin", "feedbackUrl",
   "telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots",
   "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders", "voice.enabled", "voice.baseUrl", "voice.model",
-  "speech.auto", "speech.listen", "speech.speak", "speech.primary.listen", "speech.primary.speak", "speech.models.listen.openai",
+  "speech.auto", "speech.listen", "speech.speak", "speech.live", "speech.monthlyCapUsd","speech.primary.listen", "speech.primary.speak", "speech.models.listen.openai",
   "speech.models.listen.openrouter", "speech.models.listen.server", "speech.models.speak.openai", "speech.models.speak.openrouter",
   "speech.voices.openai", "speech.voices.openrouter", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "speech.customOpen",
 ];
@@ -45,8 +45,16 @@ export function ownerSettingRow(id: string): boolean {
 
 export const ownerRoute = (route: string): boolean => OWNER_ROUTES.some((r) => route === r || route.startsWith(`${r}/`));
 
+/** `data-drive` of a region no manager may see at all, not even its labels (the chat between people); "owner" is seen but not clicked. */
+export const PRIVATE_DRIVE = "private";
+export const PRIVATE_SELECTOR = `[data-drive="${PRIVATE_DRIVE}"]`;
+/** Never says what is in there. */
+const PRIVATE_REFUSAL = "a private part of the page";
+export const inPrivate = (chain: readonly GuardNode[]): boolean => chain.some((n) => n.drive === PRIVATE_DRIVE);
+
 /** Why a manager may not click or set this element (said to the manager), or null when it may. */
 export function refusal({ route, name, chain }: GuardInput): string | null {
+  if (inPrivate(chain)) return PRIVATE_REFUSAL;
   if (ownerRoute(route)) return `${route} is the owner's page`;
   const [self] = chain;
   if (self?.variant === "destructive") return "a destructive button";
@@ -65,6 +73,7 @@ export const SECRET_FIELD = /key|token|secret|password|passwd|passphrase|one-tim
 
 /** Why a manager may not type into this field (said to the manager), or null when it may (T-857). */
 export function typeRefusal({ route, name, chain }: GuardInput): string | null {
+  if (inPrivate(chain)) return PRIVATE_REFUSAL;
   if (ownerRoute(route)) return `${route} is the owner's page`;
   const [self] = chain;
   if (self?.type === "password") return "a password field";

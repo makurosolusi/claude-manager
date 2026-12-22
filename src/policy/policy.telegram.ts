@@ -22,11 +22,13 @@ import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 // `nodes feedback-token` and `nodes feedback-url` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. The owner-only
 // remote verb `nodes claude-update` (it installs software on a node and runs there without the agent guard) is held the same way. Runtime code
 // that names a secret-reading module or helper (SECRET_CODE_NAMES) is denied too, inline or in a script file it names.
+// The private chat between people (/api/people-chat, ~/.claude-manager/people-chat) and this device's identity keys
+// (peers/identity.json, and the peers folder taken whole) are held the same way (T-985).
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
-/** The owner-only dashboard APIs: the Telegram channel, the feedback tokens and Claude Code's update on the remotes. */
-const API_RE = /\/api\/(?:telegram|feedback|claude\/remotes)(?![\w-])/i;
+/** The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens and Claude Code's update on the remotes. */
+const API_RE = /\/api\/(?:telegram|people-chat|feedback|claude\/remotes)(?![\w-])/i;
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
 const NET_RE = /(?<![\w-])(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|fetch|requests|urllib\d?|httpx|aiohttp|nc|ncat|socat|telnet|openssl|bun|deno|node|python[\d.]*|ruby|perl|php)(?![\w-])/i;
 const RUNTIMES = /^(?:bun|bunx|deno|node|npx|tsx|python[\d.]*|ruby|perl|php|osascript)$/i;
@@ -40,8 +42,10 @@ const DIRS = new Set(["cd", "pushd", "set-location", "sl", "chdir"]);
 const FILE_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\})(?=$|[\\/])/;
-/** The folder named as written anywhere in a word: `…/.claude-manager/telegram`, `--db=~/.claude-manager/telegram/x`, code. */
-const NAMED_RE = /(?:^|[\\/])\.claude-manager[\\/]+telegram(?:[\\/]|$|['"`)])/i;
+/** A folder named as written anywhere in a word: `…/.claude-manager/telegram`, `--db=~/.claude-manager/telegram/x`, code. */
+const NAMED_RE = /(?:^|[\\/])\.claude-manager[\\/]+(?:(?:telegram|people-chat)(?:[\\/]|$|['"`)])|peers[\\/]*(?:$|['"`)])|peers[\\/]+identity\.json)/i;
+/** What of the state folder is the owner's alone, as a path under it; `peers` itself counts because whoever copies it has the keys. */
+const OWNED_RE = /^(?:telegram|people-chat)(?:[\\/]|$)|^peers(?:$|[\\/]identity\.json)/i;
 
 /** Text as a server or the OS reads its paths: %2e, %2f, %5c (also double-encoded) decoded, `\\` as `/`, `//` single, dot segments resolved. */
 export function normalisePaths(text: string): string {
@@ -55,8 +59,11 @@ export function normalisePaths(text: string): string {
 /** More URLs than this from one curl glob word are not listed; such a word counts as a match if it names /api at all. */
 const MAX_VARIANTS = 256;
 const GLOB_CHARS_RE = /[*?[{]/;
-/** Files a glob could reach in the state folder: the folder itself and what lives there (telegram.db, the dashboard key, the history). */
-const STATE_FILES = ["", "telegram.db", "telegram.db-wal", "telegram.db-shm", "dashboard.key", "history.db", "history.db-wal", "history.db-shm", "media"];
+/** What a glob could reach there: the folders themselves and what lives in them (telegram.db, the dashboard key, the chat, the identity). */
+const STATE_FILES = [
+  "telegram", ...["telegram.db", "telegram.db-wal", "telegram.db-shm", "dashboard.key", "history.db", "history.db-wal", "history.db-shm", "media"].map((f) => `telegram/${f}`),
+  "people-chat", ...["chat.db", "chat.db-wal", "chat.db-shm", "files"].map((f) => `people-chat/${f}`), "peers", "peers/identity.json",
+];
 
 /** The values one `[…]` of a curl or shell glob stands for: a range (`a-z`, `1-9`, with curl's `:step`) or a set (`gG`). */
 function bracketValues(inner: string): string[] | null {
@@ -92,28 +99,27 @@ export function urlVariants(word: string): string[] | null {
   return out;
 }
 
-/** True when a de-quoted word, as curl expands it, is a path under /api/telegram or /api/feedback. */
+/** True when a de-quoted word, as curl expands it, is a path under one of the APIs of API_RE. */
 function namesApi(word: string): boolean {
   const all = urlVariants(word);
   return all === null ? /\/api/i.test(word) : all.some((v) => API_RE.test(normalisePaths(v)));
 }
 
-/** True when the glob `pattern` (absolute) can match the state folder or a file in it. */
+/** True when the glob `pattern` (absolute) can match an owner-only folder or a file in it. */
 function globReachesState(pattern: string): boolean {
-  const dir = join(appDir(), "telegram").toLowerCase();
+  const dir = appDir().toLowerCase();
   const glob = new Bun.Glob(pattern.replace(/\/+$/, "").toLowerCase());
-  return STATE_FILES.some((f) => glob.match(f ? `${dir}/${f}` : dir));
+  return STATE_FILES.some((f) => glob.match(`${dir}/${f}`));
 }
 
-/** True when `word` names the Telegram state folder or a file in it, as written or resolved against `cwd`; a glob that can match counts. */
+/** True when `word` names an owner-only folder (Telegram, the chat between people, the identity keys) or a file in it, as written or resolved against `cwd`; a glob that can match counts. */
 export function inTelegramState(word: string, cwd: string | undefined, home = process.env.HOME || homedir()): boolean {
   const w = normalisePaths(word.replace(/^(?:[\w-]+=|-\w+:)(?=.)/, "").replace(HOME_RE, home));
   if (NAMED_RE.test(w)) return true;
   const abs = isAbsolute(w) ? resolve(w) : cwd ? join(cwd, w) : null;
   if (!abs) return false;
   if (GLOB_CHARS_RE.test(abs) && globReachesState(abs)) return true;
-  const rel = relative(join(appDir(), "telegram").toLowerCase(), abs.toLowerCase()); // macOS and Windows disks ignore case
-  return !rel.startsWith("..") && !isAbsolute(rel);
+  return OWNED_RE.test(relative(appDir().toLowerCase(), abs.toLowerCase())); // macOS and Windows disks ignore case
 }
 
 /** Owner-only `nodes` verbs that run on a remote without the CLAUDECODE guard (nodes.ssh.ts OWNER_REMOTE). */
@@ -204,7 +210,7 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
 
 /**
  * True when the tool call would drive the Telegram owner channel, touch its state folder or read its token, reach the
- * feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot or a text
+ * chat between people, this device's identity keys or the feedback tokens, or update Claude Code on a remote. `photo` (the main manager session): sending a screenshot or a text
  * (`telegram photo|send`, the MCP `telegram_photo|telegram_send`) is not counted; everything else still is.
  * `callsOnly`: a shell command is read call by call only (its commands, redirects and scripts), not over its whole text (a heredoc body).
  */
@@ -226,5 +232,5 @@ export function usesOwnerChannel(input: HookInput, o: { photo?: boolean; callsOn
 /** The deny for `usesOwnerChannel`, on every protection level; nothing lifts it. */
 export const ownerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:owner-channel",
-  reason: "claude-manager: this is the owner's alone (the Telegram channel, the feedback tokens and their settings, and updating Claude Code on the remotes); only the owner does these, on the Settings page. Stop this step and report it to your manager or the owner.",
+  reason: "claude-manager: this is the owner's alone (the Telegram channel, the private chat between people, this device's identity keys, the feedback tokens and their settings, and updating Claude Code on the remotes); only the owner does these, in the dashboard. Stop this step and report it to your manager or the owner.",
 });

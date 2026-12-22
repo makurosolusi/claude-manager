@@ -14,6 +14,8 @@ const before = { Node: g.Node, location: g.location, getSelection: g.getSelectio
 const save = el("BUTTON", {}, "Save");
 const para = el("P", { "data-spot": "intro" }, "Spend this month");
 let selected: { on: FakeEl; text: string } | null = null;
+/** A private region the selection runs into, or null. */
+let spans: FakeEl | null = null;
 const docEvents = new EventTarget();
 const doc = Object.assign(new FakeDoc(el("BODY").add(save, para)), {
   addEventListener: docEvents.addEventListener.bind(docEvents),
@@ -28,7 +30,7 @@ beforeAll(() => {
   g.document = doc;
   g.getSelection = () => selected && {
     isCollapsed: false, rangeCount: 1, anchorNode: selected.on, focusNode: selected.on,
-    toString: () => selected!.text, getRangeAt: () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, width: 0 }) }),
+    containsNode: (n: unknown) => n === spans, toString: () => selected!.text, getRangeAt: () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, width: 0 }) }),
   };
 });
 afterAll(() => Object.assign(g, before));
@@ -61,6 +63,13 @@ test("a text selection goes with the next message, also after focus moved to the
   selected = null; // the textarea took the focus
   fire("selectionchange", null);
   expect(takeFocusLine("what about it", false)).toBe('Owner is pointing at: text "this month" on /x (ref intro)');
+});
+
+test("a selection that runs into a private region (a chat) is not sent", () => {
+  spans = save; // the fake document lists every element for any selector
+  select(para, "this month and what a friend wrote");
+  spans = null;
+  expect(takeFocusLine("what about it", false)).toBeUndefined();
 });
 
 test("a selection he clicked away from is dropped", () => {

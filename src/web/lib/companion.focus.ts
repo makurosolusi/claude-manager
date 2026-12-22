@@ -1,6 +1,6 @@
 import { maskText } from "../../claude/secret.mask.ts";
-import { SECRET_FIELD } from "./drive.guard.ts";
-import { chainOf, type DocLike, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } from "./drive.target.ts";
+import { PRIVATE_SELECTOR, SECRET_FIELD } from "./drive.guard.ts";
+import { chainOf, type DocLike, isPrivate, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } from "./drive.target.ts";
 import { EXCLUDED_SELECTOR } from "./selection.filter.ts";
 import { readSelection } from "./selection.use.ts";
 
@@ -37,8 +37,8 @@ const mask = (s: string): string => maskText(s, { prose: true }).text;
 const clip = (s: string): string => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s);
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
-/** Whether el sits in a part the owner keeps to himself, or in a control marked as not pointing. */
-const skipped = (el: El): boolean => chainOf(el).some((n) => n.drive === "owner") || hasSkip(el);
+/** Whether el sits in a part the owner keeps to himself (or a private one), or in a control marked as not pointing. */
+const skipped = (el: El): boolean => isPrivate(el) || chainOf(el).some((n) => n.drive === "owner") || hasSkip(el);
 /** Inside a control for talking to the manager: marked to skip, the companion, the composer, or a mic or send button. */
 function hasSkip(el: El): boolean {
   for (let p: El | null = el; p; p = p.parentElement) {
@@ -125,10 +125,14 @@ const modeSubs = new Set<(m: PointMode | null) => void>();
 const routeNow = (): string => location.hash.replace(/^#/, "").split("?")[0] || "/";
 const elementOf = (n: Node | null): El | null => (n ? (n.nodeType === Node.ELEMENT_NODE ? (n as El) : n.parentElement) : null);
 
-/** The page's text selection outside fields: readSelection's when it accepts it, else any selection outside an input. */
+/** Whether a selection holds any part of a private region, also when it only starts or ends there or spans it. */
+export const reachesPrivate = (sel: Pick<Selection, "containsNode">, doc: Pick<Document, "querySelectorAll">): boolean =>
+  Array.from(doc.querySelectorAll(PRIVATE_SELECTOR)).some((el) => sel.containsNode(el, true));
+
+/** The page's text selection outside fields and private regions: readSelection's when it accepts it, else any selection outside an input. */
 function selectionNow(): { el: El; text: string } | null {
   const sel = getSelection();
-  if (!sel || sel.isCollapsed) return null;
+  if (!sel || sel.isCollapsed || reachesPrivate(sel, document)) return null;
   const el = elementOf(sel.anchorNode);
   const text = readSelection()?.text ?? (el && !el.closest(EXCLUDED_SELECTOR) ? sel.toString().trim() : "");
   return el && text ? { el, text } : null;

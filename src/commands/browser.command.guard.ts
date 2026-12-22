@@ -2,7 +2,8 @@ import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { parseVerb } from "../browser/browser.verb.ts";
 import { auditBrowser } from "../browser/browser.audit.ts";
-import { claimAttach, isOwnerStarted } from "../browser/browser.owner.ts";
+import { DASHBOARD_NOTE, DASHBOARD_REFUSED, isDashboardAddress, namesDashboard } from "../browser/browser.dashboard.ts";
+import { claimAttach,isOwnerStarted } from "../browser/browser.owner.ts";
 import { readSession } from "../browser/browser.registry.ts";
 
 /** Verbs that load a page: their address must be http or https (amendment 11). */
@@ -61,7 +62,13 @@ const badScheme = (url: string): boolean => {
   return !hostWithPort;
 };
 
-/** Throws when a passthrough command line would load a non-http(s) page, touch the stream or reach Chrome's debugging port. */
+/** Verbs whose words are code or commands of their own: an address inside them is looked for. */
+const TEXT_VERBS = ["batch", "eval"];
+/** True when the words after the verb would take the page to the owner's dashboard (browser.dashboard.ts; what a page does by itself is seen by execVerb). */
+const goesToDashboard = (verb: string, words: string[]): boolean =>
+  TEXT_VERBS.includes(verb) ? words.some(namesDashboard) : [...NAVIGATE_VERBS, "tab", "record"].includes(verb) && words.some(isDashboardAddress);
+
+/** Throws when a passthrough command line would load a non-http(s) page or (an agent's) the owner's dashboard, touch the stream or reach Chrome's debugging port. */
 export function guardVerb(args: string[], caller: Caller): void {
   const p = parseVerb(args);
   const words = args.filter((a) => !a.startsWith("-"));
@@ -75,4 +82,5 @@ export function guardVerb(args: string[], caller: Caller): void {
   if (p.verb === "get" && after[0] === "cdp-url") throw deny(caller, "get", "blocked", refused("browser get cdp-url is not available: the browser's debugging port is never handed out."));
   const url = NAVIGATE_VERBS.includes(p.verb) ? after[0] : p.verb === "tab" && after[0] === "new" ? after[1] : undefined;
   if (url !== undefined && badScheme(url)) throw deny(caller, p.verb, `scheme:${SCHEME_RE.exec(url.trim())?.[1]?.toLowerCase() ?? "none"}`, new CliError(`only http and https pages can be opened, not ${JSON.stringify(url.slice(0, 40))}`));
+  if (caller.agent && goesToDashboard(p.verb, p.rest.slice(at + 1))) throw deny(caller, p.verb, DASHBOARD_NOTE, refused(DASHBOARD_REFUSED));
 }

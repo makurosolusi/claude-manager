@@ -9,6 +9,7 @@ import { closeSession, keepRelease } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
+import { DASHBOARD_REFUSED, showsDashboard } from "./browser.dashboard.ts";
 import { openedTitle } from "./browser.observe.ts";
 import { freshSeen } from "./browser.seen.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
@@ -125,6 +126,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
     title = openedTitle(opened.out);
+    // A redirect can lead an agent's page to the owner's dashboard: close it before a thumbnail of it is kept.
+    if (caller.agent && (await showsDashboard(sid, href, deps))) throw new CliError(DASHBOARD_REFUSED, 1, "conflict", "forbidden");
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.
     const off = await deps.run(["--session", sid, "stream", "disable"]);
     if (off.code !== 0) throw new CliError(`could not turn off the live stream of ${sid}: ${failText(off)}`);
