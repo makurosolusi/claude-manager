@@ -120,7 +120,7 @@ describe("Settings › Messages", () => {
     devices: [{ deviceId: "A", name: "budi-mbp" }], managers: Array.from({ length: 9 }, (_, i) => ({ handle: `d/${i}`, label: `m${i}` })),
     friends: [contact({ perms: { directory: true, call: false, projects: null } })],
   };
-  const view = (d: MessagesData | null) => renderToStaticMarkup(<MessagesSettingsView data={d} busy={false} dataVersion={0} onSave={noop} onReply={noop} />);
+  const view = (d: MessagesData | null) => renderToStaticMarkup(<MessagesSettingsView data={d} busy={false} dataVersion={0} onSave={noop} onReply={noop} onDirect={noop} />);
 
   test("has every setting, the switches folded with a search when many, and the audit fold", () => {
     const html = view(data);

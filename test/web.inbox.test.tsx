@@ -64,7 +64,7 @@ describe("InboxList", () => {
     expect(html).toContain(`href="${conversationHref("t:T1")}" data-inbox-row="true" data-companion-row="" aria-current="true"`);
     expect(html).toContain(`href="${conversationHref("t:T2")}"`);
     expect(html).toContain('aria-label="2 unread"');
-    expect(html).toContain("Needs your yes");
+    expect(html).toContain('title="Waiting"');
     expect(html).toContain('aria-label="Muted"');
     expect(html).toContain("Paused");
     expect(html).toMatch(/font-bold">Thread T1</); // unread

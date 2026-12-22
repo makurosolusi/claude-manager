@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { DirectSwitch } from "@/components/messages.direct.tsx";
 import { MuteControl } from "@/components/messages.mute.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
@@ -67,9 +68,14 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
         )}
         <Section title="Permissions">
           <Toggle label="Chat with me (always)" checked disabled />
+          {c.direct !== undefined && !c.blocked && !pending && <>
+            <DirectSwitch label="Goes straight to your managers" checked={c.direct} hint={manageHint} onChange={(on) => perm({ direct: on })} />
+            <p className="text-xs text-muted-foreground">{c.direct ? "Messages go straight to your managers; they start no work" : "Their messages wait for you"}</p>
+          </>}
           <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
           <Toggle label={c.trust === "mine" ? "Message my managers (uses your tokens)" : "Reply to them automatically (message only)"}
             checked={c.perms.call} hint={manageHint} onChange={(on) => perm({ call: on })} />
+          {c.trust !== "mine" && c.direct !== undefined && <p className="text-xs text-muted-foreground">Automatic replies answer only when a message does not go straight to the manager.</p>}
         </Section>
         <Section title="Notifications">
           <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}

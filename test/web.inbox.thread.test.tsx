@@ -96,14 +96,11 @@ describe("request card", () => {
     expect(outcomeText(review({ state: "limited" }), "Baru")).toContain("Held back");
     expect(card({ review: review({ state: "rejected" }) })).not.toContain("<button");
   });
-  test("an answer to our question has one button; other messages keep it in the menu", () => {
-    const answer = card({ review: review({ state: "direct", answer: true }) });
-    expect(answer.match(/<button/g)).toHaveLength(1);
-    expect(answer).toContain("Give to Baru");
-    const plain = card({ review: review({ state: "direct" }) });
-    expect(plain).toContain('aria-label="Message options"');
-    expect(plain).toContain("Give to Baru");
-    expect(plain).not.toContain("asks for work");
+  test("a message already dealt with keeps everything in the menu", () => {
+    const out = card({ review: review({ state: "direct", ask: null }) });
+    expect(out).toContain('aria-label="Message options"');
+    for (const label of ["Send to Baru", "Yes, let Baru do it", ">No<", ">Block<"]) expect(out).toContain(label);
+    expect(out).not.toContain("<section");
   });
 });
 
@@ -142,7 +139,7 @@ describe("deciding", () => {
 
 describe("conversation", () => {
   test("header: who and where, presence, the badge with its tooltip, and the menu", () => {
-    const out = html(createElement(ThreadHeader, { data: data([msg()]), meta: meta(), now: NOW, phone: false, busy: false, onBack: () => {}, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onBlock: () => {} }));
+    const out = html(createElement(ThreadHeader, { data: data([msg()]), meta: meta(), now: NOW, phone: false, busy: false, onBack: () => {}, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onDirect: () => {}, onBlock: () => {} }));
     expect(out).toContain("Rusa · Nabila&#x27;s computer");
     expect(out).toContain("Seen 5m ago");
     expect(out).toContain("Message only");
@@ -165,15 +162,15 @@ describe("conversation", () => {
     expect(body([msg({ desk: "running" })])).toContain("Baru is replying…");
     expect(body([msg()], { data: data([msg()], true) })).toContain("Automatic replies paused after 20 messages. Write something to continue.");
     const failed = body([msg({ desk: "failed", review: review({ state: "direct" }) })]);
-    expect(failed).toContain("Baru couldn&#x27;t reply. Write back yourself, or give it to Baru.");
-    expect(failed).toContain("Give to Baru");
+    expect(failed).toContain("Baru couldn&#x27;t reply. Write back yourself, or send it to Baru.");
+    expect(failed).toContain("Send to Baru");
     expect(body([msg({ desk: "failed" }), msg({ id: "2", mine: true })])).not.toContain("couldn&#x27;t reply");
     expect(body([msg({ desk: "failed", review: review({ state: "forwarded" }) })])).not.toContain("couldn&#x27;t reply");
   });
-  test("with automatic replies off, an open message says so and can be given to the manager in one tap", () => {
+  test("with automatic replies off, an open message says so and can be sent to the manager in one tap", () => {
     const out = body([msg({ desk: "off", review: review({ state: "direct" }) })]);
-    expect(out).toContain("Automatic replies are off here. Write back yourself, or give it to Baru.");
-    expect(out).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Give to Baru<\/button><\/div><\/div>$/);
+    expect(out).toContain("Automatic replies are off here. Write back yourself, or send it to Baru.");
+    expect(out).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Send to Baru<\/button>/);
     expect(body([msg({ desk: "off", review: review({ state: "rejected" }) })])).not.toContain("Automatic replies are off");
   });
   test("working after Yes comes from the manager's status, the desk's reply notwithstanding", () => {
@@ -195,5 +192,63 @@ describe("conversation", () => {
     expect(out).toContain('aria-label="Send"');
     expect(out).toContain("Attach a file");
     expect(html(createElement(InboxThread, { id: "t:T1", onChanged: () => {} }))).toContain("Loading…");
+  });
+});
+
+describe("straight to the manager", () => {
+  const header = (m: ThreadMeta, phone = false) => html(createElement(ThreadHeader, { data: data([msg()]), meta: m, now: NOW, phone, busy: false, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onDirect: () => {}, onBlock: () => {} }));
+  const withDirect = (direct?: boolean): ThreadMeta => {
+    const m = meta();
+    m.overview.contacts[0]!.direct = direct;
+    return m;
+  };
+  const greeting = (over: Partial<ThreadMessageView> = {}) => msg({ text: "Hello there", desk: "off", review: review({ state: "direct", ask: null }), ...over });
+
+  test("a greeting that waits shows Send to and No first, the rest in the menu, and says who it was written to", () => {
+    const out = body([greeting()]);
+    expect(out).toContain("Rusa wrote to Baru");
+    expect(out).not.toContain("asks for work");
+    expect(out).toContain("It can answer, but it starts no work.");
+    const before = out.slice(0, out.indexOf('aria-label="Message options"'));
+    expect(before).toContain(">Send to Baru</button>");
+    expect(before).toContain(">No</button>");
+    for (const label of ["Yes, let Baru do it", "Another manager…", ">Block<"]) {
+      expect(before).not.toContain(label);
+      expect(out).toContain(label);
+    }
+  });
+  test("a work request puts Send to first, then Yes, No, Another manager and Block", () => {
+    const out = card();
+    const at = [">Send to Baru<", "Yes, let Baru do it", ">No<", "Another manager…", ">Block<"].map((l) => out.indexOf(l));
+    expect(at.every((n, i) => n > (at[i - 1] ?? -1))).toBe(true);
+    expect(out).not.toContain('aria-label="Message options"');
+  });
+  test("decisions are off on a phone, Send to too", () => expect(disabled(card({ phone: true }), "Send to Baru")).toBe(true));
+  test("after Send to, or while the manager has it, it cannot be sent twice", () => {
+    const sent = card({ sent: true });
+    expect(sent).toContain("Sent to Baru as a message.");
+    expect(sent).not.toContain(">Send to Baru<");
+    expect(card({ handled: true })).not.toContain(">Send to Baru<");
+    expect(body([greeting({ desk: "manager-running" })])).not.toContain(">Send to Baru<");
+  });
+  test("decide: Send to is one message call, and says when the manager is not running", async () => {
+    const calls: string[] = [];
+    const d = { action: "message" as const, id: "THEM:1", manager: "Baru" };
+    expect(await decide(async (a) => { calls.push(a); return { delivered: true }; }, d)).toBeNull();
+    expect(calls).toEqual(["message"]);
+    expect(await decide(async () => ({ delivered: false }), d)).toContain("Baru isn't running here");
+  });
+  test("the header switch shows the contact's state, and hides for an older server", () => {
+    const on = header(withDirect(true));
+    expect(on).toContain('role="switch" aria-checked="true"');
+    expect(on).toContain("Goes straight to Baru");
+    expect(on).toContain("starts no work. Off: their messages wait for you.");
+    expect(header(withDirect(false))).toContain('aria-checked="false"');
+    expect(header(withDirect(undefined))).not.toContain('role="switch"');
+    expect(header(withDirect(true), true)).toMatch(/role="switch"[^>]*disabled=""/);
+  });
+  test("the manager reading is said in words, and its own answer has no automatic tag", () => {
+    expect(body([greeting({ desk: "manager-running" })])).toContain("Baru is reading it…");
+    expect(body([msg({ id: "2", mine: true, auto: true, desk: "manager", text: "Hi" })])).not.toContain("Automatic reply");
   });
 });

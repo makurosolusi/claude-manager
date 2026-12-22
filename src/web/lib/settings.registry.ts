@@ -1,3 +1,4 @@
+import { DIRECT_HINT } from "@/lib/inbox.thread.view.ts";
 import { TIER_ORDER } from "@/lib/model.tier.ts";
 
 // Settings hub (PLAN/plan.settings.md, docs/plans/settings-cleanup-t654.md): its sections and every entry in them. Type, range and default of a config.json key
@@ -84,9 +85,10 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("notifications", "notifyCommand", "Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 
+  { id: "messages-direct", section: "messages", label: "Messages from other devices go straight to the manager", help: DIRECT_HINT, keywords: ["message", "direct", "straight", "manager", "device", "friend", "wait"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-stop", section: "messages", label: "Stop all messages", help: "Stop every manager message at once, or let them flow again.", keywords: ["message", "stop", "pause", "resume", "halt"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-wait", section: "messages", label: "Days a request waits", help: "How many days a friend's request waits for your yes before it expires.", keywords: ["message", "expire", "expiry", "days", "request"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "messages-replies", section: "messages", label: "Automatic replies", help: "Which friends get an automatic reply. Work they ask for still needs your yes.", keywords: ["message", "friend", "auto", "reply", "answer"], store: "dashboard", scope: "machine", gate: "local" },
+  { id: "messages-replies", section: "messages", label: "Automatic replies", help: "Answers only when a message does not go straight to the manager. Work they ask for still needs your yes.", keywords: ["message", "friend", "auto", "reply", "answer"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-talk", section: "messages", label: "Managers may message each other", help: "The one switch for managers messaging other managers.", keywords: ["message", "allow"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-switches", section: "messages", label: "Messaging per device and manager", help: "Turn messaging off for one device or one manager.", keywords: ["message", "device", "manager", "switch"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-audit", section: "messages", label: "Message audit log", help: "Who let which message through or turned it away.", keywords: ["message", "audit", "log", "history", "review"], store: "dashboard", scope: "machine", gate: "none" },

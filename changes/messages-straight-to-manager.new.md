@@ -1,0 +1,1 @@
+Messages from other devices can go straight to your manager, which answers but starts no work; switch it in the conversation, People or [Settings](#/settings?focus=messages-direct), and pass a waiting message on with Send to.

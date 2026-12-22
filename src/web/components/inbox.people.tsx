@@ -27,6 +27,9 @@ const PEOPLE_POLL_MS = 15_000;
 const CONNECT_POLL_MS = 3_000;
 export const TALK_ONLY_HINT = "They can only talk. Nothing runs on your computer unless you say Yes.";
 
+export const DIRECT_ON_LINE = "Messages go straight to your managers; they start no work";
+export const DIRECT_OFF_LINE = "Their messages wait for you";
+
 /** A conversation to continue, or a manager to start one with. */
 export interface WriteTarget { threadId?: string; handle?: string }
 
@@ -43,6 +46,7 @@ export function writeTarget(c: PeerContact, threads: readonly PeerThread[]): Wri
 export function mayText(c: PeerContact): string {
   if (c.blocked) return "Blocked";
   if (c.state === "pending") return "Waits for your Accept";
+  if (c.direct !== undefined) return c.direct ? DIRECT_ON_LINE : DIRECT_OFF_LINE;
   if (c.trust !== "mine") return "They can only talk";
   return c.perms.call ? "Your device: may message your managers" : "Your device: chat only";
 }

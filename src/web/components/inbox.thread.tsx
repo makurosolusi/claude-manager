@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ThreadComposer } from "@/components/inbox.composer.tsx";
 import { InboxRequest } from "@/components/inbox.request.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { DirectSwitch } from "@/components/messages.direct.tsx";
 import { MuteControl } from "@/components/messages.mute.tsx";
 import { PeerFileBlock, postWithFile, type PeerFileView } from "@/components/peers.chat.file.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, failedLine, findManager, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, shown, THREAD_PAGE, tickText, type DeliveryView, type ThreadManager,
+  decide, failedLine, findManager, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, shown, THREAD_PAGE, tickText, type DeliveryView, type ThreadManager,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
 import {
@@ -110,6 +111,8 @@ export interface ThreadBodyProps {
   notes: Readonly<Record<string, string>>;
   /** Handle each redirected message went to, by review id. */
   redirected: Readonly<Record<string, string>>;
+  /** Review ids the owner just sent to the manager as a message. */
+  sent?: ReadonlySet<string>;
   older: boolean;
   onOlder: () => void;
   onDecide: (message: ThreadMessageView, action: ReviewAction, to?: string) => void;
@@ -128,6 +131,7 @@ export function ThreadBody(p: ThreadBodyProps) {
   // The reply desk's own messages don't end the manager's work on a Yes.
   const sinceManager = data.messages.slice(data.messages.reduce((n, m, i) => (m.mine && !m.auto ? i : n), -1) + 1);
   const replying = data.messages.some((m) => m.desk === "running") || meta.thread?.desk === "running";
+  const reading = data.messages.some((m) => m.desk === "manager-running") || meta.thread?.desk === "manager-running";
   const choices = managerChoices(meta.overview);
   const givenTo = (m: ThreadMessageView): ThreadManager | null =>
     m.review?.state === "redirected" ? findManager(meta.overview, p.redirected[m.review.id] ?? "") : manager;
@@ -139,7 +143,9 @@ export function ThreadBody(p: ThreadBodyProps) {
     return (
       <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} manager={manager}
         givenTo={target} working={yes && target?.status === "working" && sinceManager.includes(m)} choices={choices} phone={p.phone}
-        busy={p.busy === m.review.id} note={p.notes[m.review.id]} onDecide={(action, to) => p.onDecide(m, action, to)} />
+        busy={p.busy === m.review.id} note={p.notes[m.review.id]} onDecide={(action, to) => p.onDecide(m, action, to)}
+        handled={m.desk === "manager" || m.desk === "manager-running"} sent={p.sent?.has(m.review.id)}
+        waits={unanswered.includes(m) && (!m.desk || m.desk === "off" || m.desk === "failed")} />
     );
   };
 
@@ -153,7 +159,7 @@ export function ThreadBody(p: ThreadBodyProps) {
           const mine = m.mine && (meta.thread?.kind !== "local" || speaker === "You");
           return (
             <ChatBubble key={row.id} id={row.id} side={mine ? "mine" : "theirs"} text={shown(m.text)} at={row.at} tight={run.tight} tail={run.tail} flash={run.flash}
-              name={speaker === "You" ? undefined : shown(speaker)} animal={m.who?.animal} automatic={m.auto}
+              name={speaker === "You" ? undefined : shown(speaker)} animal={m.who?.animal} automatic={m.auto && m.desk !== "manager"}
               footer={m.mine && m.delivery ? <Tick delivery={m.delivery} at={m.at} now={p.now} /> : undefined} action={card(m)}>
               {m.file && <PeerFileBlock file={m.file} />}
             </ChatBubble>
@@ -161,15 +167,9 @@ export function ThreadBody(p: ThreadBodyProps) {
         }} />
       <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 text-xs max-sm:px-2")}>
         {replying && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{who} is replying…</p>}
+        {reading && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{readingLine(who)}</p>}
         {friend && data.thread.paused && <p role="status" className="py-1 text-tone-warning-fg">{PAUSED_LINE}</p>}
-        {open && (
-          <div className="flex flex-wrap items-center gap-2 py-1">
-            <p role="status" className={cn("min-w-0 flex-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who) : offLine(who)}</p>
-            {manager && open.review?.state === "direct" && !open.review.answer && (
-              <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={p.phone || p.busy !== null} onClick={() => p.onDecide(open, "forward")}>Give to {who}</Button>
-            )}
-          </div>
-        )}
+        {open && <p role="status" className={cn("py-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who) : offLine(who)}</p>}
       </div>
     </>
   );
@@ -185,12 +185,13 @@ export interface ThreadHeaderProps {
   onMute: (span: Parameters<typeof muteTarget>[1]) => void;
   onNewTopic: () => void;
   onReplies: (on: boolean) => void;
+  onDirect: (on: boolean) => void;
   onBlock: () => void;
 }
 
 /** Face, who it is, whether they are around, and the conversation's menu. */
 export function ThreadHeader(p: ThreadHeaderProps) {
-  const { friend, contact, theirs, name, title, animal } = threadParts(p.data, p.meta);
+  const { manager, friend, contact, theirs, name, title, animal } = threadParts(p.data, p.meta);
   const off = p.busy || p.phone;
   const replies = contact?.perms.call === true;
   return (
@@ -203,6 +204,9 @@ export function ThreadHeader(p: ThreadHeaderProps) {
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           {contact && <span>{presenceText(contact, p.now)}</span>}
           {friend && <Tooltip focusable side="bottom" content={MESSAGE_ONLY_HINT}><Badge variant="outline">{MESSAGE_ONLY}</Badge></Tooltip>}
+          {contact?.direct !== undefined && !contact.blocked && (
+            <DirectSwitch label={`Goes straight to ${manager?.name ?? "your manager"}`} checked={contact.direct} busy={p.busy} hint={p.phone ? PHONE_DECIDE_HINT : undefined} onChange={p.onDirect} />
+          )}
         </div>
       </div>
       {!p.data.orphan && (
@@ -235,6 +239,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   const [actionError, setActionError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const [topic, setTopic] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [limit, setLimit] = useState(THREAD_PAGE);
@@ -296,6 +301,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
     const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager" });
     setNotes((n) => ({ ...n, [review.id]: note ?? "" }));
+    if (action === "message" && note === null) setSent((ids) => new Set(ids).add(review.id));
     await refresh();
     setBusy(null);
   });
@@ -306,9 +312,10 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
         onMute={(span) => void change("change the mute", () => muteTarget({ thread: data.thread.id }, span))}
         onNewTopic={() => setTopic(true)}
         onReplies={(on) => void change("change automatic replies", () => setPerms(parts.contact!.deviceId, { call: on }))}
+        onDirect={(on) => void change("change where their messages go", () => setPerms(parts.contact!.deviceId, { direct: on }))}
         onBlock={() => setBlocking(true)} />
       {(error || actionError) && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{actionError ?? error}</p>}
-      <ThreadBody data={data} meta={meta} now={Date.now()} phone={phone} busy={busy} notes={notes} redirected={redirected}
+      <ThreadBody data={data} meta={meta} now={Date.now()} phone={phone} busy={busy} notes={notes} redirected={redirected} sent={sent}
         older={data.more === true && data.messages.length < limit - THREAD_PAGE + 1} onOlder={() => setLimit((n) => n + THREAD_PAGE)} onDecide={onDecide} />
       {!data.orphan && (
         <ThreadComposer id={id} to={parts.name} topic={topic} onCancelTopic={() => setTopic(false)}

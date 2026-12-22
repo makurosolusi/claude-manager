@@ -25,10 +25,10 @@ export const listHref = (show: InboxFilter, c?: string): string => hashHref("/in
 export function rowState(c: Conversation): { tone: ToneKey; label: string } | null {
   if (c.ask) return null;
   const text = rowText(c);
-  if (text === "Replying…") return { tone: "info", label: text };
+  if (text === "Replying…" || text === "Reading…") return { tone: "info", label: text };
   if (text === "Paused") return { tone: "warning", label: text };
   if (text === "Not answered") return { tone: "danger", label: text };
-  return c.waiting > 0 ? { tone: "warning", label: "Needs your yes" } : null;
+  return c.waiting > 0 ? { tone: "warning", label: "Waiting" } : null;
 }
 
 /** The second line of a row: who said what when the chip already says the state, and never a member count. */
