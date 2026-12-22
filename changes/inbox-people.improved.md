@@ -1,1 +1,0 @@
-**Connecting a friend's computer is a short guided path.** People shows everyone once, with their managers under the name, and walks you from the code to the first hello; the message switches and the audit log are now in Settings › Messages. [Open People](#/inbox?people=1)

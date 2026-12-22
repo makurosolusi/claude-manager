@@ -1,1 +1,0 @@
-**More outside text is made harmless.** Reports from your other machines and forwarded Telegram messages can no longer attach your files, saying no to several requests in one conversation tells the friend once, and addresses and code stay as written in summaries and voice.

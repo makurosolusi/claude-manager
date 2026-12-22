@@ -1,1 +1,0 @@
-**Open the dashboard from your phone or another computer.** Press Add a device, scan the QR code or type the code on the other device, and it is in; a device that is not added yet now gets one clear page instead of errors everywhere. [Open Other devices](#/settings/system?focus=devices)

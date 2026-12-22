@@ -1,1 +1,0 @@
-**Record a conversation into a note.** Press Record in Notes and talk for up to 3 hours while you use other pages. After Stop the note has the audio, a summary with decisions and action items, and the full text with times to click; an action item becomes a task only when you press Make task. [Open Notes](#/notes) <!-- highlight -->

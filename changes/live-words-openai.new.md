@@ -1,1 +1,0 @@
-**See your words as you say them, written by OpenAI.** An optional, paid way to show your words while you talk to the mic, for browsers that hear poorly or not at all. It is off until you choose OpenAI under Live words, sends only your speech, and stops at a monthly limit you set there ($10 to start). [Open Live words](#/settings/voice?focus=speech-live)

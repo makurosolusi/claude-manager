@@ -1,1 +1,0 @@
-**Messages from other devices stay locked down.** A friend's device can no longer reach Central, every tool is denied during a message turn (also new and future tools), and a device is limited to 10 automatic turns an hour before its message waits for you in Inbox.

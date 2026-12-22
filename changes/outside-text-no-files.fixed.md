@@ -1,1 +1,0 @@
-**Messages can't pull in your files.** A path like @/folder/file in a message, a notice or a note no longer makes Claude Code attach that file on its own, and invisible characters are removed before you or a manager read a friend's message.

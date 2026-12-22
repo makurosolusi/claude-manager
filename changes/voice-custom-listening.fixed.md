@@ -1,1 +1,0 @@
-**Choosing Custom for listening changes the model.** Picking Custom under Listening now uses its listening model; when its server lists none, the page says so, and Try it uses the model you type instead of the old provider.

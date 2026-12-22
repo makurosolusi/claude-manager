@@ -6,6 +6,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.31.0] - 2026-12-22
+
+### Added
+- **Ask your manager what came in.** Say "any messages?" or "read what Peacock wrote" and it reads you every message sent to it from other devices, also ones you never passed on. Reading decides nothing.
+- **Sites in the Browser page can ask for the camera, microphone, location, notifications and clipboard.** You get a question with Allow, Allow once and Block that says which computer's camera it is; only you can answer, never an agent. Your answers are kept per profile under Site permissions, and when macOS itself refuses, the page says where to allow it. [Open Browser](#/browser)
+- **Messages from other devices reach your manager.** A friend or your other computer writes, and the manager itself answers, in its own chat. It is only a message: the manager can answer or ask you, and a request for work waits for your yes or no. This is on by default; turned off, friends get a short automatic reply instead. [Open Settings › Messages](#/settings/messages) <!-- highlight -->
+- **One Inbox for every conversation.** Friends, your managers, Telegram and feedback are on one page that reads like a messaging app: what needs you is on top, you say Yes or No to a friend's request right under the message, and search looks through all of it. The old Messages, Contacts and Telegram pages lead there. [Open Inbox](#/inbox) <!-- highlight -->
+- **See your words as you say them, written by OpenAI.** An optional, paid way to show your words while you talk to the mic, for browsers that hear poorly or not at all. It is off until you choose OpenAI under Live words, sends only your speech, and stops at a monthly limit you set there ($10 to start). [Open Live words](#/settings/voice?focus=speech-live)
+- **Pass a message on without a yes.** You can give a message to its manager to read and answer, without letting it start the work: `claude-manager peers message <device>/<id>`.
+- A message from another device now pops up as a card you can answer from any page, with a browser notification while the tab is behind and an unread count in the tab; [Open notification settings](#/settings/notifications).
+- Messages from other devices can go straight to your manager, which answers but starts no work; switch it in the conversation, People or [Settings](#/settings?focus=messages-direct), and pass a waiting message on with Send to.
+- **Open the dashboard from your phone or another computer.** Press Add a device, scan the QR code or type the code on the other device, and it is in; a device that is not added yet now gets one clear page instead of errors everywhere. [Open Other devices](#/settings/system?focus=devices)
+- **Chat with the people you are connected to.** Write to each other, send pictures and files up to 10 MB, reply to a message and see when it was read, from the new Chat button in the top row (Alt+Shift+C) or in Inbox. It is encrypted between your computers and private: your managers don't see it. Both sides need this version. [Open Chat](#/inbox?show=chat) <!-- highlight -->
+- **Record a conversation into a note.** Press Record in Notes and talk for up to 3 hours while you use other pages. After Stop the note has the audio, a summary with decisions and action items, and the full text with times to click; an action item becomes a task only when you press Make task. [Open Notes](#/notes) <!-- highlight -->
+- **Try OpenAI's realtime voice.** Under Try it, choose Realtime: type a sentence, hear it, and see whether it was read word for word, or let it check 20 sentences for you. The price is shown first, and it is only a trial: your manager keeps the voice it has now. [Open Try it](#/settings/voice)
+
+### Changed
+- **Agents' browsers no longer open your dashboard.** An agent that tests the dashboard uses its own copy instead; your own Browser page works as before. This computer's identity keys for connected people are now closed to agents too, and reading other files of those connections asks you when protection is on. [Open Browser](#/browser)
+- **Secrets stay home.** Keys, tokens and passwords are removed from everything your managers send to a friend's device.
+- **Connecting a friend's computer is a short guided path.** People shows everyone once, with their managers under the name, and walks you from the code to the first hello; the message switches and the audit log are now in Settings › Messages. [Open People](#/inbox?people=1)
+- **Pick a language from a list.** The voice's language and the language managers write to you in are now chosen by name from a list you can search, so a typing mistake can't happen, and the voice really reads in the language you pick. [Open Language](#/settings/voice?focus=voice-lang)
+- Tell a manager to message a manager in another project or on another computer by naming it, and it does so at once; managers no longer see the task titles of friends' managers.
+- **Change a screenshot crop and marks after drawing them.** Drag or resize the crop, pick a shape (1:1, 4:3, 16:9) or remove it, and use the new Select tool to move, resize, recolour or delete marks. The editor now opens on Crop, so you can drag a crop at once.
+- **Breaking:** **OpenAI replaces Groq for voice.** Add an OpenAI or OpenRouter key to keep talking to your managers; with an OpenRouter key nothing changes. Your old Groq key is never sent to anyone else. [Open Voice](#/settings/voice?focus=speech-providers)
+- **Voice settings in three steps: connect, try, use.** Add a key and see at once how many models it brings, hear any model with its price first, then choose who listens and who speaks; everything else sits under More voice settings. [Open Voice](#/settings/voice)
+
+### Fixed
+- **Connected people stay "online" while they are.** The sign went out minutes after each check although their computer was still on. [Open People](#/inbox?people=1)
+- **Messages from other devices stay locked down.** A friend's device can no longer reach Central, every tool is denied during a message turn (also new and future tools), and a device is limited to 10 automatic turns an hour before its message waits for you in Inbox.
+- **The counts on the Workspace's header buttons are whole again.** Their tops were cut off, on phones too, and the floating robot now steps aside for chat messages. [Open Workspace](#/workspace)
+- **Messages and Drive.** Your own devices see Central again (friends never do), a word like "already" no longer counts as asking to read messages, and Drive stays stopped after you stop a manager, also when messages arrive.
+- **A long note sent to a chat says that it was shortened.** The line that names the full note was cut off; now it always comes along.
+- **More outside text is made harmless.** Reports from your other machines and forwarded Telegram messages can no longer attach your files, saying no to several requests in one conversation tells the friend once, and addresses and code stay as written in summaries and voice.
+- **Messages can't pull in your files.** A path like @/folder/file in a message, a notice or a note no longer makes Claude Code attach that file on its own, and invisible characters are removed before you or a manager read a friend's message.
+- Managers are no longer told their reply was not in your language when it was: app notices are not mistaken for your words, and your language setting is followed.
+- **Plain http address, clear refusal.** When the microphone, screen capture or browser notifications are refused because the dashboard is open on a LAN address, the dashboard now names the cause and what works: http://127.0.0.1:5757 on the computer that runs claude-manager, a remote added under [Remotes](#/remotes) from another computer, or https.
+- **Correcting a voice provider's address or key works at once.** After a refused key, spoken replies and Telegram voice notes used to stay off until a restart, even with the address put right. [Open Voice](#/settings/voice?focus=speech-providers)
+- **Choosing Custom for listening changes the model.** Picking Custom under Listening now uses its listening model; when its server lists none, the page says so, and Try it uses the model you type instead of the old provider.
+- **OpenAI's voice models work behind your own server.** With a proxy under Custom, listening, speaking, live and realtime models are known by name and work without picking a voice first, old failures at an earlier address no longer count, and a server without voice models tells you what to turn on. [Open Voice](#/settings/voice?focus=speech-server)
+- A worker's message to its manager no longer looks like something you typed: the chat shows a small line such as "Coder wrote to the manager" that opens with a click.
+
 ## [3.30.1] - 2026-12-22
 
 ### Changed

@@ -1,1 +1,0 @@
-**One Inbox for every conversation.** Friends, your managers, Telegram and feedback are on one page that reads like a messaging app: what needs you is on top, you say Yes or No to a friend's request right under the message, and search looks through all of it. The old Messages, Contacts and Telegram pages lead there. [Open Inbox](#/inbox) <!-- highlight -->

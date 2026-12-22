@@ -1,1 +1,0 @@
-**Messages and Drive.** Your own devices see Central again (friends never do), a word like "already" no longer counts as asking to read messages, and Drive stays stopped after you stop a manager, also when messages arrive.
