@@ -40,7 +40,7 @@ describe("VoiceGallery", () => {
   test("toolbar chips are 44 px on phones, the count line, and the in-use group open with In use and Recommended cards", () => {
     const html = render();
     expect(html).toContain('aria-label="Search voices"');
-    for (const word of ["Any", "Female", "Male", "Indonesian", "Any language", "All", "OpenRouter", "OpenAI", "Any price", "Up to $1 per hour of speech", "Free tier"]) {
+    for (const word of ["Any", "Female", "Male", "Indonesian", "Any language", "Any price", "Up to $1 per hour of speech", "Free tier"]) {
       expect(html).toMatch(new RegExp(`<label class="[^"]*min-h-11[^"]*"><input type="radio"[^>]*/>(<svg[^>]*>.*?</svg>)?${word.replace(/\$/g, "\\$")}</label>`));
     }
     expect(html).toContain("2 voices in 1 model"); // Orpheus speaks only English
@@ -79,9 +79,9 @@ describe("VoiceGallery", () => {
     expect(off(render(), "Play a sample of Harper")).toBe(false);
   });
 
-  test("a provider without a key: a locked chip, and its cards are dimmed with Add a key instead of play", () => {
+  test("a provider without a key: a badge, and its cards are dimmed with Add a key instead of play", () => {
     const html = render({ answer: { ...A, lang: "" } });
-    expect(html).toContain('aria-label="No key yet"');
+    expect(html).not.toContain(">Provider<"); // chosen once, above the gallery
     expect(html).toContain("Needs a key");
     // The Orpheus group starts closed (neither in use nor recommended): its header lists the voices.
     expect(html).toContain("OpenAI · ≈ $1.19 per hour of speech · 1 voice · Autumn");

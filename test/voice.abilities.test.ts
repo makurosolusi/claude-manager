@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import {
-  abilitiesOf, AUTO_CHECK_GAP_MS, AUTO_CHECK_KEY, checkLines, claimAutoCheck, factsOf, heardLine, heroHoldsKey, heroLine, keyFixes, LISTEN_KEY_SPOT, NOT_HEARD, runChecks,
+  abilitiesOf, AUTO_CHECK_GAP_MS, AUTO_CHECK_KEY, checkLines, claimAutoCheck, factsOf, heardLine, heroFix, heroLine, keyFixes, LISTEN_KEY_SPOT, NOT_HEARD, runChecks,
   secondsLeft, SPEAK_KEY_SPOT, TELEGRAM_HREF, type AbilityContext, type CheckDeps, type CheckLine,
 } from "../src/web/lib/voice.abilities.ts";
 import type { VoiceView } from "../src/web/lib/voice.client.ts";
@@ -30,8 +30,18 @@ describe("heroLine", () => {
     expect(heroLine(view([openai(KEY)], true, false)).text).toBe("You can talk to your managers. Add a key that speaks so they can talk back.");
     expect(heroLine(view([server(KEY)], false, true)).text).toBe("Your managers can talk to you. Add an OpenAI or OpenRouter key so you can talk to them.");
     const gone = "Groq is no longer supported. Add an OpenAI or OpenRouter key.";
-    expect(heroLine(view([server(KEY)], false, true, { notice: gone }))).toEqual({ state: "speak", text: gone, tone: "warning" });
-    expect(heroLine(view([openai(), server()], false, false))).toMatchObject({ state: "none", text: "Voice needs a key first. One OpenRouter key listens and speaks: paste it below." });
+    expect(heroLine(view([server(KEY)], false, true, { notice: gone })).text).toBe(heroLine(view([server(KEY)], false, true)).text); // the notice has a line of its own
+    expect(heroLine(view([openai(), server()], false, false))).toMatchObject({ state: "none", text: "Voice needs a key first. One OpenRouter key does both listening and speaking." });
+    expect(heroLine(view([openai({ keySaved: true, status: "refused" })], false, false))).toEqual({ state: "none", text: "OpenAI refused its key, so voice doesn't work. Paste a new one.", tone: "danger" });
+  });
+  test("heroFix: one button to where the missing thing is, none when all works", () => {
+    expect(heroFix(ALL)).toBeNull();
+    expect(heroFix(view([openai(), openrouter()], false, false))).toEqual({ label: "Add a key", spot: "speech-openrouter" });
+    expect(heroFix(view([openai({ keySaved: true, status: "refused" })], false, false))).toEqual({ label: "Fix the OpenAI key", spot: "speech-openai" });
+    expect(heroFix(view([openai(KEY)], true, false))?.spot).toBe(SPEAK_KEY_SPOT);
+    expect(heroFix(view([server(KEY)], false, true))?.spot).toBe(LISTEN_KEY_SPOT);
+    expect(heroFix(view([server({ keySaved: true, status: "refused" }), openai(KEY), openrouter(KEY)], true, true))).toEqual({ label: "Fix Speech server", spot: "speech-server" });
+    expect(heroFix(view([server(KEY), openai({ keySaved: true, status: "limit" }), openrouter(KEY)], true, true))?.label).toBe("Check OpenAI");
   });
   test("a first provider that is down, at its limit or refused names who covers", () => {
     const down = view([server({ keySaved: true, status: "down" }), openai(KEY), openrouter(KEY)], true, true);
@@ -89,13 +99,11 @@ describe("abilitiesOf", () => {
     expect(a.updates!.note).toBeUndefined();
     expect(keyFixes(v)?.fixes).toEqual([{ label: "Add a key that speaks", spot: SPEAK_KEY_SPOT }]);
   });
-  test("no key at all: badges only, no buttons; the line points at the hero's key field. All ready: nothing to add", () => {
+  test("no key at all: badges only, no buttons; the line points at step 1. All ready: nothing to add", () => {
     const empty = view([server(), openai(), openrouter()], false, false);
-    expect(heroHoldsKey(empty)).toBe(true);
     for (const x of abilitiesOf(empty, VOICE, CTX)) expect(x.fix).toBeUndefined();
-    expect(keyFixes(empty)).toEqual({ text: "Paste the OpenRouter key above to start; each row says what it still needs.", fixes: [] });
+    expect(keyFixes(empty)).toEqual({ text: "Add a key in step 1 to start; each row says what it still needs.", fixes: [] });
     expect(keyFixes(ALL)).toBeNull();
-    expect(heroHoldsKey(ALL)).toBe(false);
   });
   test("Telegram on by default but no bot paired: says it isn't set up and links to Settings › Notifications › Telegram", () => {
     const a = byId(view([server(), openai(), openrouter()], false, false), VOICE, { ...CTX, telegramSetUp: false });
@@ -147,7 +155,7 @@ describe("runChecks", () => {
   });
   test("the last line is the next step: no key saved asks for one; a key that only speaks gives no mic hint", async () => {
     const none: CheckDeps = { check: async () => ({ results: [] }), speak: async () => ({ ok: true }), reload: async () => ALL };
-    expect((await runChecks(view([server(), openai()], false, false), false, none)).lines.map((l) => l.text)).toEqual(["No keys yet: paste an OpenRouter key above."]);
+    expect((await runChecks(view([server(), openai()], false, false), false, none)).lines.map((l) => l.text)).toEqual(["No keys yet: add one in step 1."]);
     expect((await runChecks(view([server(KEY), openai()], false, true), false, none)).lines).toEqual([]);
   });
 });

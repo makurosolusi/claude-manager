@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Config } from "../src/config/config.store.ts";
 import { speechView } from "../src/speech/speech.view.ts";
-import { failWords, RoleView } from "../src/web/components/speech.role.tsx";
+import { failWords, ListenView } from "../src/web/components/speech.role.tsx";
 import { SpeakView } from "../src/web/components/speech.speak.tsx";
 import { SHOW_GROUPS } from "../src/web/lib/speech.gallery.ts";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
@@ -36,7 +36,7 @@ const ANSWER: ModelsAnswer = {
 };
 /** Settings › Voice › Speaking as the page draws it (voice first, speech.speak.tsx). */
 const speak = (data: ModelsAnswer) => renderToStaticMarkup(
-  <SpeakView view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} title="Speaking · text to speech" month="" providerPick={() => null}
+  <SpeakView view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}}
     models={{ data, error: undefined, loading: false }} onRefresh={() => {}} />,
 );
 const render = () => speak(ANSWER);
@@ -81,20 +81,20 @@ test("with no key, Automatic still suggests one voice on top, ranked before a to
   const html = speak({ ...ANSWER, models: [MIXED[0]!, MIXED[3]!] });
   expect(html).toContain("Suggested voice");
   expect(html).toContain("cheap via OpenRouter · ≈ $0.81 per hour of speech");
-  expect(html).toContain("Add an OpenRouter key in Providers to use it.");
+  expect(html).toContain("Add an OpenRouter key in step 1 to use it.");
   expect(html.indexOf(">cheap<")).toBeLessThan(html.indexOf(">seed-audio<")); // ranked after the known price
 });
 
 test("listening still flags an implausible price in its model list", () => {
   const listen: ModelsAnswer = { ...ANSWER, role: "listen", models: [MIXED[0]!, MIXED[3]!].map((m) => ({ ...m, role: "listen" as const })) };
   const html = renderToStaticMarkup(
-    <RoleView role="listen" view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} models={{ data: listen, error: undefined, loading: false }} onRefresh={() => {}} />,
+    <ListenView view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} models={{ data: listen, error: undefined, loading: false }} onRefresh={() => {}} />,
   );
   expect(html).toContain(">Check price<");
-  expect(html.match(/>Suggested</g)).toHaveLength(2); // the line on top and the row's badge
+  expect(html.match(/>Suggested</g)).toHaveLength(1);
 });
 
 test("a refused model list reads plainly, not as a status code", () => {
-  expect(failWords({ id: "server", name: "Custom" }, "answered 401")).toBe("Custom server didn't accept the request — check its address or key in Providers.");
+  expect(failWords({ id: "server", name: "Custom" }, "answered 401")).toBe("Custom server didn't accept the request. Check its address or key in step 1.");
   expect(failWords({ id: "openrouter", name: "OpenRouter" }, "timeout")).toBe("Couldn't get OpenRouter's models right now.");
 });

@@ -31,8 +31,7 @@ const A: ModelsAnswer = {
 };
 const noop = async () => {};
 const render = (over: { view?: SpeechView; a?: ModelsAnswer; write?: boolean } = {}) => renderToStaticMarkup(
-  <SpeakView view={over.view ?? VIEW} write={over.write ?? true} now={0} onChoice={noop} title="Speaking · text to speech" month="This month $0.01"
-    providerPick={() => <span>PICK</span>} models={{ data: over.a ?? A, error: undefined, loading: false }} onRefresh={() => {}} />,
+  <SpeakView view={over.view ?? VIEW} write={over.write ?? true} now={0} onChoice={noop} models={{ data: over.a ?? A, error: undefined, loading: false }} onRefresh={() => {}} />,
 );
 const cards = (): VoiceCard[] => galleryOf({ ...A, lang: "" }, startFilters(""), () => true).groups.flatMap((g) => g.cards);
 const card = (name: string) => cards().find((c) => c.name === name)!;
@@ -41,30 +40,33 @@ const player = (over: Partial<MiniPlayerProps> = {}) => renderToStaticMarkup(
   <MiniPlayer preview={IDLE} compare={[]} onUse={() => {}} usingKey={null} write={true} lang="id" onRemove={() => {}} {...over} />,
 );
 
-describe("SpeakSection", () => {
-  test("reads hero, gallery, then the folds; the hero says who speaks, the price, why and what takes over", () => {
-    const html = render();
-    expect(html).toContain("Speaking · text to speech");
-    expect(html).toContain("This month $0.01");
+describe("Use › Text to speech", () => {
+  test("a closed line says who speaks; open: provider, hero, gallery; the hero says the price, why and what takes over", () => {
+    const html = render({ view: { ...VIEW, monthByRole: { listen: { usd: 0, seconds: 0 }, speak: { usd: 0.01, chars: 3100 } } } });
+    expect(html).toContain("Text to speech (speaks to you)");
+    expect(html.slice(0, html.indexOf("</summary>"))).toContain("OpenRouter · MAI Voice 2.1 Flash · Harper (female) · ≈ $0.81 per hour of speech");
+    expect(html).toContain("This month $0.01 · 3,100 characters");
     for (const t of ["Your voice", ">Harper<", "Female · Indonesian · Bright", "MAI Voice 2.1 Flash via OpenRouter · ≈ $0.81 per hour of speech",
       "Picked for you:", ">Speaks Indonesian<", ">Cheapest with your keys<", "If it fails: OpenAI."]) expect(html).toContain(t);
     const hero = html.slice(html.indexOf('data-spot="speech-voice"'), html.indexOf('data-spot="speech-model-speak"'));
     expect(hero).toMatch(/In use<\/span>.*Recommended<\/span>/s); // in use, and also the recommended one
     expect(hero).not.toContain("Recommended voice");
     expect(html).toMatch(/<button[^>]*class="[^"]*size-14[^"]*"[^>]*aria-label="Play a sample of Harper"/);
-    const at = ['data-spot="speech-voice"', 'data-spot="speech-model-speak"', 'data-spot="speech-gallery"', "Try your own sentence", "Advanced"].map((s) => html.indexOf(s));
+    const at = ["</summary>", 'role="radiogroup"', 'data-spot="speech-voice"', 'data-spot="speech-model-speak"', 'data-spot="speech-gallery"'].map((s) => html.indexOf(s));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
     expect(html).not.toContain("Let it pick for me");
     expect(html).not.toContain('aria-label="Voice player"'); // nothing played yet
   });
 
-  test("the folds are native details (search opens them) holding Try speaking, Choose with and the language row", () => {
+  test("the row is one native details (search opens it) with a tall summary; a Custom server that lists no voices takes typed names", () => {
     const html = render();
-    expect(html.match(/<details/g)).toHaveLength(2);
-    expect(html).toMatch(/<details[^>]*>.*Try your own sentence.*data-spot="speech-try-speak"/s);
-    expect(html).toContain("PICK");
-    expect(html).toMatch(/<summary class="[^"]*min-h-11/);
+    expect(html.match(/<details/g)).toHaveLength(1);
+    expect(html).toMatch(/<summary class="[^"]*min-h-14/);
+    const open = { baseUrl: "https://example.invalid/v1", addressProblem: null, open: true };
+    const chosen = (primary: "server" | "openai") => render({ view: { ...VIEW, custom: open, choice: { ...AUTO_CHOICE, speak: { primary, models: {}, voices: {} } } } });
+    expect(chosen("server")).toContain("Your Custom server lists no voices.");
+    expect(chosen("openai")).not.toContain("Your Custom server lists no voices."); // another provider is looked at
   });
 
   test("a voice the owner chose reads Your choice with Let it pick for me; Custom's own setup is not a pick", () => {
@@ -108,10 +110,10 @@ describe("SpeakSection", () => {
     const view = { ...VIEW, providers: VIEW.providers.map((x) => ({ ...x, keySaved: false })) };
     const html = render({ view, a: { ...A, using: null, recommended: null, then: [], why: undefined } });
     expect(html).toContain("Suggested voice");
-    expect(html).toContain("Add an OpenRouter key in Providers to use it.");
+    expect(html).toContain("Add an OpenRouter key in step 1 to use it.");
     expect(heroPick({ ...A, using: null, recommended: null, models: [] }, VIEW)).toBeNull();
     expect(whoWords(card("Autumn"), "id")).toBe("Female · English");
-    const failed = renderToStaticMarkup(<SpeakView view={VIEW} write={true} now={0} onChoice={noop} title="T" month="" providerPick={() => null}
+    const failed = renderToStaticMarkup(<SpeakView view={VIEW} write={true} now={0} onChoice={noop}
       models={{ data: undefined, error: new Error("GET failed (500)"), loading: false }} onRefresh={() => {}} />);
     expect(failed).toContain("Couldn&#x27;t get the voices: GET failed (500).");
     expect(failed).toContain(">Try again</button>");

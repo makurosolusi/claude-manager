@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState } from "react";
 import { ChevronRight, Lock, Search } from "lucide-react";
 import { VoiceCardView } from "@/components/speech.voice.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -13,9 +13,9 @@ import {
 import { estimateWords, langName, priceWords, type ModelsAnswer } from "@/lib/speech.models.client.ts";
 import type { Preview } from "@/lib/speech.preview.play.ts";
 
-// Settings › Voice › Speaking › Voice gallery: a toolbar (search, gender, language, provider, price), a count line, and the
-// voices grouped by model, best first, each playable in place. The section (speech.speak.tsx) owns the player, the compare
-// tray and the writes.
+// Settings › Voice › step 3 › Text to speech › voice gallery: a toolbar (search, gender, language, price), a count line, and
+// the voices grouped by model, best first, each playable in place. The provider is chosen above it, once. The row
+// (speech.speak.tsx) owns the player, the compare tray and the writes.
 
 export interface VoiceGalleryProps {
   answer: ModelsAnswer;
@@ -30,7 +30,7 @@ export interface VoiceGalleryProps {
   onCompare: (card: VoiceCard) => void;
 }
 
-interface Chip<T extends string> { value: T; label: string; icon?: ReactNode }
+interface Chip<T extends string> { value: T; label: string }
 
 /** A row of chips as a native radio group (arrow keys move); it scrolls sideways on phones. */
 function Chips<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly Chip<T>[]; onPick: (v: T) => void }) {
@@ -42,7 +42,7 @@ function Chips<T extends string>({ label, value, options, onPick }: { label: str
         {options.map((o) => (
           <label key={o.value} className={cn("inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border bg-background px-3 text-sm text-muted-foreground transition-colors sm:min-h-8",
             "hover:border-foreground/25 hover:text-foreground has-[:checked]:border-tone-info-border has-[:checked]:bg-tone-info-bg has-[:checked]:font-medium has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>
-            <input type="radio" className="sr-only" name={name} checked={value === o.value} onChange={() => onPick(o.value)} />{o.icon}{o.label}
+            <input type="radio" className="sr-only" name={name} checked={value === o.value} onChange={() => onPick(o.value)} />{o.label}
           </label>
         ))}
       </div>
@@ -98,14 +98,10 @@ export function VoiceGallery(props: VoiceGalleryProps) {
   const [filters, setFilters] = useState<GalleryFilters>(() => startFilters(a.lang));
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [more, setMore] = useState(false);
-  const usable = (id: SpeechProviderId) => usableIn(view, id);
   const { groups, count } = useMemo(() => galleryOf(a, filters, (id) => usableIn(view, id)), [a, filters, view]);
   const name = (id: SpeechProviderId) => view.providers.find((p) => p.id === id)?.name ?? id;
   // A new filter starts from each group's own open state (a search or gender filter opens every group with a match).
   const filter = (next: Partial<GalleryFilters>) => { setFilters((f) => ({ ...f, ...next })); setOpened({}); };
-  const speakers = [...new Set(a.models.filter((m) => m.role === "speak" && m.voices.length).map((m) => m.provider))];
-  const providers: Chip<SpeechProviderId | "all">[] = [{ value: "all", label: "All" },
-    ...speakers.map((id) => ({ value: id, label: name(id), icon: usable(id) ? undefined : <Lock aria-label="No key yet" className="size-3.5" /> }))];
   const langs: Chip<string>[] = a.lang ? [{ value: a.lang, label: langName(a.lang) }, { value: ANY_LANG, label: "Any language" }] : [];
   const shown = more ? groups : groups.slice(0, SHOW_GROUPS);
   const clean = JSON.stringify(filters) === JSON.stringify(startFilters(a.lang));
@@ -119,7 +115,6 @@ export function VoiceGallery(props: VoiceGalleryProps) {
         </div>
         <Chips label="Gender" value={filters.gender} options={GENDERS} onPick={(gender) => filter({ gender })} />
         {langs.length > 0 && <Chips label="Language" value={filters.lang || ANY_LANG} options={langs} onPick={(l) => filter({ lang: l === ANY_LANG ? "" : l })} />}
-        {speakers.length > 1 && <Chips label="Provider" value={filters.provider} options={providers} onPick={(provider) => filter({ provider })} />}
         <Chips label="Price" value={filters.price} options={PRICES} onPick={(price) => filter({ price })} />
         <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span className="tabular-nums">{count ? countWords(count, groups.length) : "No voice matches these filters."}</span>

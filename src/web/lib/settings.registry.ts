@@ -100,34 +100,41 @@ export const ENTRIES: readonly SettingEntry[] = [
     spots: [
       { id: "voice-present", label: "Also speak while I'm at the screen", keywords: ["present", "screen", "active"] },
     ] },
-  // The status hero at the top of Voice (voice.status.tsx); its buttons are filed under it, not under Spoken updates.
-  { id: "voice-status", section: "voice", label: "Voice status", help: "Whether voice works now: who hears you, who speaks, this month's cost; test it all or try the mic.", keywords: ["status", "ready", "working", "health"], store: "dashboard", scope: "machine", gate: "local",
+  // The status line at the top of Voice and its checks under More voice settings (voice.status.tsx), not under Spoken updates.
+  { id: "voice-status", section: "voice", label: "Voice status", help: "Whether voice works now and what is missing; who hears you, who speaks, this month's cost; test it all or try the mic.", keywords: ["status", "ready", "working", "health"], store: "dashboard", scope: "machine", gate: "local",
     spots: [
       { id: "voice-test", label: "Test everything", keywords: ["test", "check", "try", "play", "speak", "test voice"] },
       { id: "voice-try-mic", label: "Try the mic", keywords: ["mic", "microphone", "record", "hear", "test mic"] },
     ] },
-  { id: "speech-providers", section: "voice", label: "Providers", help: "Which services turn your voice into text and speak updates, and in what order; the next one takes over when one fails.", keywords: ["speech providers", "speech", "stt", "tts", "openai", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto", "speech.customOpen", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "voice.baseUrl"], group: "Speech providers",
+  // Voice step 1 Connect: a tab per provider (voice.step.connect.tsx); a link to a spot opens its tab.
+  { id: "speech-providers", section: "voice", label: "Providers", help: "Connect the services that turn your voice into text and speak updates: key, address and a free connection test.", keywords: ["speech providers", "speech", "stt", "tts", "openai", "openrouter", "listen", "mic", "microphone", "talk", "conversation", "transcribe", "connect", "test connection"], store: "config", scope: "machine", gate: "local", covers: ["speech.customOpen", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "voice.baseUrl"], group: "Speech providers",
     spots: [
-      { id: "speech-auto", label: "Fallback order", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first"] },
-      { id: "speech-openai", label: "OpenAI key (listening and speaking)", keywords: ["openai", "key", "whisper", "listen", "speak", "mic", "microphone", "talk", "conversation", "voice note"] },
-      { id: "speech-openrouter", label: "OpenRouter key (listening and speaking)", keywords: ["openrouter", "key", "fallback", "listen", "speak"] },
+      { id: "speech-openai", label: "OpenAI key (listening and speaking)", keywords: ["openai", "key", "address", "test connection", "whisper", "listen", "speak", "mic", "microphone", "talk", "conversation", "voice note"] },
+      { id: "speech-openrouter", label: "OpenRouter key (listening and speaking)", keywords: ["openrouter", "key", "address", "test connection", "fallback", "listen", "speak"] },
       { id: "speech-server", label: "Custom server key", keywords: ["custom", "server", "key", "token", "secret", "api", "tts", "speak", "nguomong", "speech server"] },
       { id: "voice-server", label: "Custom server address", keywords: ["custom", "server", "address", "url", "no key", "openai", "nguomong", "speech server"] },
     ] },
-  { id: "speech-listen", section: "voice", label: "Listening · speech to text", help: "The provider and model that write down what you say, with their prices; try any model on a short recording.", keywords: ["stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
+  // Step 2 Try (voice.step.try.tsx); a link to a spot switches to its use.
+  { id: "voice-try", section: "voice", label: "Try a voice model", help: "Record a few seconds or type a sentence with any provider's model and voice, with the price first. Trying changes nothing.", keywords: ["try", "compare"], store: "dashboard", scope: "machine", gate: "local", group: "Speech providers",
+    spots: [
+      { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "compare", "stt"] },
+      { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
+    ] },
+  // Step 3 Use (voice.step.use.tsx): one line each; a link opens it.
+  { id: "speech-listen", section: "voice", label: "Speech to text (listens to you)", help: "The provider and model that write down what you say, with their prices.", keywords: ["listening", "stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
     covers: ["speech.livePreview", "speech.primary.listen", "speech.models.listen.openai", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
     spots: [
       { id: "speech-live", label: "Show words while I speak", keywords: ["live", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
       { id: "speech-model-listen", label: "Listening model and price", keywords: ["stt", "whisper", "model", "price", "cost"] },
-      { id: "speech-try-listen", label: "Try listening", keywords: ["try", "record", "upload", "transcript", "compare", "stt"] },
     ] },
-  { id: "speech-speak", section: "voice", label: "Speaking · text to speech", help: "The provider, model and voice that speak to you, with their prices and languages; hear any model say a sentence.", keywords: ["tts", "model", "price", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",
+  { id: "speech-speak", section: "voice", label: "Text to speech (speaks to you)", help: "The provider, model and voice that speak to you, with their prices and languages.", keywords: ["speaking", "tts", "model", "price", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",
     covers: ["speech.primary.speak", "speech.models.speak.openai", "speech.models.speak.openrouter", "speech.voices.openai", "speech.voices.openrouter", "voice.model", "voice.voice", "voice.lang"], group: "Speech providers",
     spots: [
       { id: "speech-model-speak", label: "Speaking model and price", keywords: ["tts", "model", "price", "cost"] },
       { id: "speech-voice", label: "Voice (female, male)", keywords: ["voice", "female", "male", "sample", "preview", "tts"] },
-      { id: "speech-try-speak", label: "Try speaking", keywords: ["try", "speak", "hear", "sentence", "tts", "play"] },
+      { id: "voice-lang", label: "Spoken language", keywords: ["language", "indonesian", "english", "speak"] },
     ] },
+  { id: "speech-auto", section: "voice", label: "Fallback order", help: "Which provider takes over when one fails: automatic, or your own order for listening and speaking.", keywords: ["automatic", "auto", "order", "my order", "priority", "fallback", "first", "if one fails"], store: "config", scope: "machine", gate: "local", covers: ["speech.listen", "speech.speak", "speech.auto"], group: "Speech providers" },
   { id: "voice-cues", section: "voice", label: "Sound cues", help: "The short sounds of conversation mode (your turn, sent, paused, listening again): robot bleeps, soft tones or off, for all or one by one.", keywords: ["cue", "beep", "bleep", "ting", "tone", "robot", "soft", "sound", "conversation", "pause", "resume"], store: "config", scope: "machine", gate: "local",
     covers: ["speech.cues.set", "speech.cues.turn", "speech.cues.sent", "speech.cues.pause", "speech.cues.resume"], group: "Speech providers",
     spots: [

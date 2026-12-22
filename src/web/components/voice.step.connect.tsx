@@ -1,0 +1,91 @@
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { ProviderPanel, TONE_ICON } from "@/components/speech.providers.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Step, useReveal } from "@/components/voice.step.tsx";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { cn } from "@/lib/cn.ts";
+import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
+import { START_PROVIDER } from "@/lib/voice.abilities.ts";
+
+// Settings › Voice › step 1 Connect: a tab per provider with its state. Every panel stays in the page (hidden), so a link to a
+// key or an address inside one opens its tab.
+
+/** A provider's state in the few words a tab has room for. */
+export function tabWords(p: ProviderView, now: number, checking: boolean): { tone: ReturnType<typeof healthWords>["tone"]; text: string } {
+  const w = healthWords(p, now, checking);
+  return { tone: w.tone, text: p.status === "needs-key" ? "No key" : p.status === "limit" ? "At its limit" : w.badge };
+}
+
+/** The tab open at first: the first provider that needs a look, else the first one with a key, else the one to start with. */
+export function firstTab(view: SpeechView): SpeechProviderId {
+  const list = inOrder(view.providers);
+  return (list.find((p) => p.status === "refused") ?? list.find((p) => p.keySaved))?.id ?? START_PROVIDER;
+}
+
+/** The old key of a provider that is gone: unused, and the owner may remove it. */
+function RetiredKey({ retired, disabled, onReload }: { retired: NonNullable<SpeechView["retired"]>; disabled: boolean; onReload: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = () => {
+    setBusy(true); setError(null);
+    removeSpeechKey(retired.id).then(onReload, (e: unknown) => setError(speechError(e))).finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-spot="voice-retired">
+      <p className="min-w-0 text-sm text-muted-foreground">Your old {retired.name} key is still saved here. Nothing uses it any more.
+        {error && <span role="alert" className="block text-tone-danger-fg">{error}</span>}</p>
+      <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" disabled={disabled || busy} onClick={remove}>{busy ? "Removing…" : `Remove the ${retired.name} key`}</Button>
+    </div>
+  );
+}
+
+export function ConnectStep({ view, write, checking, now, onView, onReload }: {
+  view: SpeechView; write: boolean; checking: boolean; now: number; onView: (v: SpeechView) => void; onReload: () => void;
+}) {
+  const base = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<SpeechProviderId>(() => firstTab(view));
+  const list = inOrder(view.providers);
+  useReveal(box, (target) => {
+    const at = target.closest<HTMLElement>("[data-provider]")?.dataset.provider;
+    const p = list.find((x) => x.id === at);
+    if (p) setTab(p.id);
+  });
+  const onKey = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = list[(list.findIndex((p) => p.id === tab) + step + list.length) % list.length]!;
+    setTab(next.id);
+    document.getElementById(`${base}-tab-${next.id}`)?.focus();
+  };
+  return (
+    <Step n={1} title="Connect a provider" hint="A provider is the service that turns your voice into text and reads answers aloud. One is enough to start.">
+      <div ref={box} className="flex flex-col">
+        <div role="tablist" aria-label="Providers" className="grid grid-cols-3 border-b" onKeyDown={onKey}>
+          {list.map((p) => {
+            const w = tabWords(p, now, checking);
+            const Icon = TONE_ICON[w.tone];
+            const on = p.id === tab;
+            return (
+              <button key={p.id} id={`${base}-tab-${p.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${base}-panel-${p.id}`} tabIndex={on ? 0 : -1} onClick={() => setTab(p.id)}
+                className={cn("-mb-px flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 px-1 py-2 transition-colors focus-ring-inset sm:items-start sm:px-4",
+                  on ? "border-tone-info-fg bg-tone-info-bg/40" : "border-transparent hover:bg-muted/50")}>
+                <span className={cn("max-w-full truncate text-sm font-medium", on ? "text-foreground" : "text-muted-foreground")}>{p.name}</span>
+                <span className={cn("flex max-w-full items-center gap-1 text-xs", w.tone === "neutral" || w.tone === "info" ? "text-muted-foreground" : TONE_CLASSES[w.tone].text)}>
+                  <Icon aria-hidden className={cn("size-3 shrink-0", w.tone === "info" && "motion-safe:animate-spin")} /><span className="truncate">{w.text}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {list.map((p) => (
+          <div key={p.id} id={`${base}-panel-${p.id}`} role="tabpanel" aria-labelledby={`${base}-tab-${p.id}`} hidden={p.id !== tab} data-provider={p.id} data-spot={`speech-${p.id}`}>
+            <ProviderPanel p={p} view={view} now={now} disabled={!write} checking={checking} onView={onView} onReload={onReload} />
+          </div>
+        ))}
+      </div>
+      {view.retired && <RetiredKey retired={view.retired}disabled={!write} onReload={onReload} />}
+    </Step>
+  );
+}
