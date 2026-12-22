@@ -25,11 +25,11 @@ export interface DevicesViewProps {
   onAccept: (device: string) => void;
   onDecline: (device: string) => void;
   onCancelInvite: (id: string) => void;
-  onAddFriend: () => void;
+  onAddDevice: () => void;
 }
 
 /** The Devices tab: My devices (this one first, then nodes still linking), Friends, Requests and Pending invites. */
-export function DevicesView({ data, now, manageHint, links, onOpen, onAccept, onDecline, onCancelInvite, onAddFriend }: DevicesViewProps) {
+export function DevicesView({ data, now, manageHint, links, onOpen, onAccept, onDecline, onCancelInvite, onAddDevice }: DevicesViewProps) {
   const { mine, friends, requests } = groupContacts(data.contacts);
   const empty = data.contacts.length === 0 && data.linking.length === 0 && data.invites.length === 0;
   return (
@@ -40,8 +40,8 @@ export function DevicesView({ data, now, manageHint, links, onOpen, onAccept, on
         {data.linking.map((l) => <LinkingRow key={l.node} linking={l} />)}
       </Group>
       {empty && (
-        <EmptyState icon={Users} size="compact" title="No devices yet" line="Your remotes link by themselves."
-          action={manageHint ? undefined : { label: "Add a friend", onClick: onAddFriend }} />
+        <EmptyState icon={Users} size="compact" title="No devices yet" line="Link another computer running claude-manager and your managers can message each other. No SSH needed."
+          action={manageHint ? undefined : { label: "Add device", onClick: onAddDevice }} />
       )}
       {friends.length > 0 && (
         <Group id="friends" title="Friends" count={friends.length}>

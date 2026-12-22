@@ -84,9 +84,9 @@ describe("page and nav", () => {
     expect(html).toContain("Loading the inbox");
   });
 
-  test("the Inbox item hides only when peers and Telegram are both known empty", () => {
+  test("the Inbox item never hides: Contacts is how a first device gets linked", () => {
     const inbox = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Inbox")!;
-    expect(itemShown(inbox, { peers: false, telegram: false }, "/")).toBe(false);
+    expect(itemShown(inbox, { peers: false, telegram: false }, "/")).toBe(true);
     expect(itemShown(inbox, {}, "/")).toBe(true);
     expect(itemShown(inbox, { peers: false }, "/")).toBe(true);
     expect(itemShown(inbox, { telegram: false }, "/")).toBe(true);

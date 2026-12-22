@@ -27,6 +27,10 @@ test("a section row is found by its tab names", () => {
     expect(pages(q).map((p) => p.label)).toContain(label);
 });
 
+test("words for linking another computer lead to Contacts", () => {
+  for (const q of ["connect device", "link device", "pair computer", "friend"]) expect([q, top(q)?.href]).toEqual([q, "#/contacts"]);
+});
+
 test("old names still find their page", () => {
   expect(top("logs")).toMatchObject({ label: "Activity", href: "#/logs" });
   expect(top("home")).toMatchObject({ label: "Workspace" });

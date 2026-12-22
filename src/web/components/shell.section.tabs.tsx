@@ -28,7 +28,7 @@ function TabBadge({ item, tick }: { item: NavItem; tick: number }) {
 
 /**
  * The section strip above a page: links to the sibling pages of its sidebar item (Team: Managers, Agents, Divisions), plus the item's
- * action (Hire). A `<nav>` of links with `aria-current`, not a tablist, so it never nests in a page's own tabs. Nothing on record
+ * action (Hire, Connect a device). A `<nav>` of links with `aria-current`, not a tablist, so it never nests in a page's own tabs. Nothing on record
  * pages and on untabbed items; one shown tab and no action also shows nothing.
  */
 export function SectionTabs({ path, range, tick }: { path: string; range: Range; tick: number }) {
@@ -55,7 +55,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
         );
       })}
       {action && (
-        <a href={hashHref(action.path, params)} aria-current={place?.item === item && !place.tab ? "page" : undefined}
+        <a href={hashHref(action.path, { ...params, ...action.params })} aria-current={place?.item === item && !place.tab ? "page" : undefined}
           className={cn(LINK, "ml-auto rounded-t-md", place?.item === item && !place.tab ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
           {action.label}
         </a>
