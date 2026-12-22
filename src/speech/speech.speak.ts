@@ -5,6 +5,7 @@ import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
 import { speakConfig } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
+import { noteAccess } from "./speech.rank.ts";
 import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Speaking with automatic fallback down speech.speak: `server` with today's voice settings, then OpenRouter through the
@@ -15,7 +16,7 @@ import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speec
 export const VOICE_CACHE_MS = 24 * 3_600_000;
 /** Language names a model list may use instead of a code. */
 const LANG_WORD: Readonly<Record<string, string>> = { id: "indonesian", en: "english" };
-const LANG_NAME: Readonly<Record<string, string>> = { id: "Indonesian", en: "English" };
+const LANG_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
 
 export interface SpeakDeps {
   /** speech.speak, in order (speechSettings(c).speak). */
@@ -138,6 +139,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
     const keys = new Map<SpeechProviderId, string | null>();
     for (const id of ids) keys.set(id, id === "server" ? server.token || null : await d.key(id));
     const bases = new Map(ids.map((id) => [id, id === "server" ? server.baseUrl : baseOf(id)]));
+    for (const id of ids) noteAccess(id, keys.get(id), bases.get(id)!);
     return { keys, bases, print: (id: SpeechProviderId) => (keys.get(id) ? accessPrint(id, keys.get(id)!, bases.get(id)!) : null) };
   }
 
@@ -148,15 +150,15 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       return ids.map((id) => `${id}:${print(id) ?? ""}`).join(" ");
     },
     async speak(server, input, o = {}) {
-      const ids = order();
-      const { keys, bases, print } = await accessOf(ids, server);
+      const { keys, bases, print } = await accessOf(order(), server);
+      const ids = order().filter((id) => keys.has(id)); // asked again: the automatic order now knows the keys in use
       const first = ids[0];
       let last: TtsError | null = null;
       let noVoice: SpeechProviderId | null = null;
       for (const id of health.plan(ids, print)) {
         const key = keys.get(id)!;
         const fallback = id !== first ? { fallback: true as const } : {};
-        let cfg = server;
+        let cfg = speakConfig("server", server);
         let price: ModelPrice | null = null;
         try {
           if (id !== "server") {
@@ -181,7 +183,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           const started = now();
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
-          await record({ id, ok: true, chars: input.length, usd: priceUsd(price, { chars: input.length }), ...fallback, ms: now() - started, model: cfg.model });
+          await record({ id, ok: true, chars: input.length, usd: priceUsd(price, { chars: input.length }), print: print(id) ?? "", ...fallback, ms: now() - started, model: cfg.model });
           note = id === first ? null : fellBack(first!, id, print(first!));
           return audio;
         } catch (err) {
@@ -191,12 +193,13 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
           const alone = !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
-          await record({ id, ok: false, cls, usd: null, ...(cls === "auth" || until !== null ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
+          await record({ id, ok: false, cls, usd: null, print: print(id) ?? "", ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }
-      note = noVoice ? `${nameOf(noVoice)} has no ${LANG_NAME[server.lang] ?? server.lang} voice, so it can't speak instead.` : null;
-      throw last ?? new TtsError(noVoice ? "server" : "auth", noVoice ? "no provider could speak" : "every speaking key was refused");
+      const lacks = noVoice && `${nameOf(noVoice)} has no ${server.lang ? LANG_NAMES.of(server.lang) : "matching"} voice`;
+      note = lacks && `${lacks}, so it can't speak instead.`;
+      throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
     },
     async hasFallback() {
       for (const id of order()) if (id !== "server" && (await d.key(id))) return true;

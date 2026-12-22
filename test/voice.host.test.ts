@@ -427,7 +427,7 @@ describe("picking the model and previewing voices (T-696)", () => {
     expect(s).toMatchObject({ running: true, voices: ["F1", "M2"], models: ["whisper-1", "tts-x"], model: "tts-x" });
     expect((await h.host.handlers["voice.test"]({ where: "computer" })).ok).toBe(true);
     expect(h.spoke.every((x) => x.model === "tts-x")).toBe(true);
-    expect(h.asked.filter((a) => a.endsWith("/models"))).toHaveLength(1); // cached
+    for (const list of ["/v1/models", "/v1/audio/speech/models"]) expect(h.asked.filter((a) => a.endsWith(` ${list}`))).toHaveLength(1); // cached
   });
 
   test("a model the owner named is used as is; a server without a model list falls back to the default", async () => {

@@ -5,6 +5,7 @@ import { listenTimeoutMs, readJsonCapped, SpeechCallError, speechCall } from "./
 import { cleanTranscript } from "./speech.clean.ts";
 import { listenFields } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
+import { noteAccess } from "./speech.rank.ts";
 import type { Heard, HeardFail, ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speech.types.ts";
 
 // Listening: audio to text with automatic fallback down speech.listen. Audio stays in memory; logs and usage rows keep
@@ -152,9 +153,10 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
   if (!first || !withKey) {
     return { why: ADD_KEY, notice: d.health.firstChanged("listen", "no-key") ? ADD_KEY : null };
   }
-  const record = async (row: Omit<UsageRow, "at" | "role">) => {
+  for (const id of order) noteAccess(id, keys.get(id), baseOf(id, d));
+  const record = async (row: Omit<UsageRow, "at" | "role" | "print">) => {
     try {
-      await d.usage?.({ at: new Date(now()).toISOString(), role: "listen", ...row });
+      await d.usage?.({ at: new Date(now()).toISOString(), role: "listen", ...row, print: print(row.id) ?? "" });
     } catch (err) {
       d.log?.(`speech: usage row not written: ${(err as Error).message}`);
     }
@@ -195,7 +197,7 @@ export async function transcribe(audio: Uint8Array, mime: string, hint: { second
       const e = err instanceof SpeechCallError ? err : new SpeechCallError("network", (err as Error).message);
       last = e.cls;
       const until = d.health.fail(id, e.cls, { retryAfterS: e.retryAfterS, keyPrint: print(id) ?? "" });
-      await record({ id, ok: false, cls: e.cls, usd: null, ...(e.cls === "auth" || until !== null ? { print: print(id) ?? "" } : {}), ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
+      await record({ id, ok: false, cls: e.cls, usd: null, ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...(id !== first ? { fallback: true } : {}), ms: now() - started, ...(model ? { model } : {}) });
       d.log?.(`speech: listen ${id} failed (${e.cls}): ${e.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
       if (e.cls === "input") tries = Math.min(tries, 1);
     }

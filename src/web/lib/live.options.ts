@@ -5,16 +5,16 @@ import { CONFIG_PATH, type ConfigView } from "@/lib/settings.client.ts";
 // The live preview's settings (speech.livePreview, speech.live, ownerLanguage), read from GET /api/config and kept a short while.
 
 const TTL_MS = 10_000;
-interface LiveOptions { on: boolean; lang: string; /** speech.live: the owner chose OpenAI's paid live transcription. */ openai: boolean }
+interface LiveOptions { on: boolean; lang: string; /** speech.live: the owner chose live transcription by OpenAI or his own server, through our host. */ relayed: boolean }
 let cached: ({ at: number } & LiveOptions) | null = null;
 
 /** Forget the answer (a test starts, or the switch was just changed). */
 export const resetLiveOptions = (): void => { cached = null; };
 
-/** True when the owner chose OpenAI for the live words (and has them on). */
-export async function openAiLiveWanted(now: number = Date.now()): Promise<boolean> {
+/** True when the owner chose OpenAI or his own server for the live words (and has them on). */
+export async function relayedLiveWanted(now: number = Date.now()): Promise<boolean> {
   const o = await options(now);
-  return o.on && o.openai;
+  return o.on && o.relayed;
 }
 
 async function options(now: number): Promise<LiveOptions> {
@@ -22,10 +22,11 @@ async function options(now: number): Promise<LiveOptions> {
   try {
     const rows = (await getJson<ConfigView>(CONFIG_PATH)).settings;
     const lang = rows.find((r) => r.key === "ownerLanguage")?.value;
-    cached = { at: now, on: rows.find((r) => r.key === "speech.livePreview")?.value !== false, lang: langTag(typeof lang === "string" ? lang : null), openai: rows.find((r) => r.key === "speech.live")?.value === "openai" };
+    const source = rows.find((r) => r.key === "speech.live")?.value;
+    cached = { at: now, on: rows.find((r) => r.key === "speech.livePreview")?.value !== false, lang: langTag(typeof lang === "string" ? lang : null), relayed: source === "openai" || source === "server" };
   } catch (err) {
     console.warn(`live transcript: settings could not be read, using the defaults: ${err instanceof Error ? err.message : String(err)}`);
-    cached = { at: now - TTL_MS + 1000, on: true, lang: langTag(null), openai: false }; // asked again in a second
+    cached = { at: now - TTL_MS + 1000, on: true, lang: langTag(null), relayed: false }; // asked again in a second
   }
   return cached;
 }

@@ -3,10 +3,10 @@ import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { ClipStore } from "./voice.clips.ts";
 import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
 import { ReplyFloor } from "./voice.floor.ts";
-import { plainLang } from "./voice.plain.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
 import { openReplyStream, type ReplyOptions, type ReplyStream } from "./voice.reply.stream.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
+import { speakConfig } from "../speech/speech.openai.ts";
 import { listVoiceInfo, synthesize, TtsError, type TtsConfig, type TtsOptions } from "./voice.tts.ts";
 import type { Timings } from "./voice.timing.ts";
 import type { SamplesResult, SpeakResult, VoiceInfo, VoiceLang, VoiceRoute, VoiceSample, VoiceScope } from "./voice.types.ts";
@@ -68,8 +68,13 @@ export interface ExplicitCore {
   settings: () => VoiceSettings;
   /** The server token; "" when only another provider has a key (speech.speak); null when nothing can speak. */
   token: () => Promise<string | null>;
+  /** The language of our own sentences (test, preview, samples, bridge). */
   langOf: (s: VoiceSettings) => VoiceLang;
-  ttsCfg: (s: VoiceSettings, token: string, lang: VoiceLang, voice?: string) => Promise<TtsConfig>;
+  /** The code sent with `text` a manager wrote. */
+  textLang: (s: VoiceSettings, text: string) => string;
+  /** The voices the speaking model is known to have; empty = not known. */
+  voicesOf: (s: VoiceSettings, token: string) => Promise<VoiceInfo[]>;
+  ttsCfg: (s: VoiceSettings, token: string, lang: string, voice?: string) => Promise<TtsConfig>;
   /** One delivery with the engine's failure rules; true when it was spoken. */
   guarded: (where: Where, cfg: TtsConfig, text: string, o?: DeliverOptions) => Promise<boolean>;
   /** Runs `fn` after what the engine is speaking now. */
@@ -151,7 +156,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     hits.push(c.now());
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const masked = createRedactor(() => secrets)(text);
-    const lang = r.s.lang ? c.langOf(r.s) : plainLang(masked);
+    const lang = c.textLang(r.s, masked);
     const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no("nothing in the text can be read out");
     const cfg = await c.ttsCfg(r.s, r.token, lang);
@@ -168,7 +173,9 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const s = c.settings();
     const token = s.addressProblem ? null : await c.token();
     if (!token) return [];
-    return listVoiceInfo({ baseUrl: s.baseUrl, token, model: "", voice: "", lang: "" }, c.ttsOptions());
+    const listed = await listVoiceInfo({ baseUrl: s.baseUrl, token, model: "", voice: "", lang: "" }, c.ttsOptions());
+    const known = await c.voicesOf(s, token);
+    return known.length && !listed.some((v) => known.some((k) => k.id === v.id)) ? known : listed; // the built-in names mean nothing to a model with its own
   }
 
   async function samples(scope: VoiceScope, match?: string): Promise<SamplesResult> {
@@ -231,7 +238,7 @@ export function createExplicit(c: ExplicitCore): Explicit {
     lastPreview = t0;
     const lang = c.langOf(s);
     try {
-      const audio = await synthesize(await c.ttsCfg(s, token, lang, voice), PREVIEW_SPEECH[lang], c.ttsOptions());
+      const audio = await synthesize(speakConfig("server", await c.ttsCfg(s, token, lang, voice)), PREVIEW_SPEECH[lang], c.ttsOptions());
       return { ok: true, ms: c.now() - t0, id: c.clips.put(audio) };
     } catch (err) {
       return { ok: false, ms: c.now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : "The preview did not play", ...(err instanceof TtsError ? { kind: err.code } : {}) };

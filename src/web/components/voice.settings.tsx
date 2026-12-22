@@ -25,21 +25,6 @@ function Row({ label, hint, spot, children }: { label: string; hint?: ReactNode;
   );
 }
 
-/** A text field saved when it loses focus and only if it changed. */
-export function TextRow({ label, hint, value, disabled, placeholder, onSave }: { label: string; hint?: string; value: string; disabled: boolean; placeholder?: string; onSave: (v: string) => void }) {
-  const id = useId();
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  if (value !== seen) { setSeen(value); setText(value); }
-  return (
-    <div className={ROW}>
-      <div className="flex min-w-0 flex-col gap-0.5"><label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</div>
-      <Input id={id} value={text} disabled={disabled} placeholder={placeholder} className="max-sm:min-h-11 sm:w-72" onChange={(e) => setText(e.target.value)}
-        onBlur={() => { if (text !== value) onSave(text); }} />
-    </div>
-  );
-}
-
 /** A switch with its On/Off word; the button is a 44 px tap area on phones. */
 function SwitchRow({ on, label, disabled, onToggle }: { on: boolean; label: string; disabled: boolean; onToggle: () => void }) {
   return (

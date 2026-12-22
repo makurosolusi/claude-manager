@@ -10,13 +10,15 @@ const cfg = (speech: unknown) => ({ speech }) as unknown as Config;
 const at = (agoMs: number) => new Date(NOW - agoMs).toISOString();
 const keyed = () => "print";
 
-const ROWS: UsageRow[] = [
+/** Rows as calls with the key and address in use write them. */
+const marked = (rows: UsageRow[]): UsageRow[] => rows.map((r) => ({ ...r, print: keyed() }));
+const ROWS = marked([
   { at: new Date(2026, 10, 30).toISOString(), id: "openai", role: "listen", ok: true, seconds: 600, usd: 1, ms: 300 }, // last month
   { at: at(3 * DAY), id: "openai", role: "listen", ok: true, seconds: 60, usd: 0.01, ms: 400 },
   { at: at(2 * DAY), id: "openai", role: "listen", ok: false, cls: "server", usd: null },
   { at: at(DAY), id: "openai", role: "listen", ok: true, seconds: 30, usd: 0.02, ms: 800 },
   { at: at(5000), id: "openrouter", role: "speak", ok: true, chars: 120, usd: null, fallback: true, ms: 1300 },
-];
+]);
 
 describe("speechView", () => {
   test("health: 7-day record across roles and this month's use", () => {
@@ -45,17 +47,17 @@ describe("speechView", () => {
   });
 
   test("auto on: a speech server failing 3 of 3 calls goes after OpenRouter", () => {
-    const down: UsageRow[] = [1, 2, 3].map((i) => ({ at: at(i * 1000), id: "server", role: "speak", ok: false, cls: "network", usd: null }));
+    const down = marked([1, 2, 3].map((i) => ({ at: at(i * 1000), id: "server", role: "speak", ok: false, cls: "network", usd: null })));
     expect(speechView(cfg(undefined), keyed, down, NOW).providers.find((p) => p.id === "openrouter")!.speak).toBe(0);
     expect(speechView(cfg({ auto: false }), keyed, down, NOW).providers.find((p) => p.id === "openrouter")!.speak).toBe(1);
   });
 
   test("Settings tries count in the month per role, never in status, health or last; last carries the model", () => {
-    const rows: UsageRow[] = [
+    const rows = marked([
       { at: at(3000), id: "openai", role: "listen", ok: true, seconds: 4, usd: 0.001, model: "whisper-large-v3-turbo" },
       { at: at(2000), id: "openai", role: "listen", ok: false, cls: "auth", usd: null, try: true },
       { at: at(1000), id: "openrouter", role: "speak", ok: true, chars: 50, usd: 0.00075, try: true, model: "microsoft/mai-voice-2.1-flash" },
-    ];
+    ]);
     const v = speechView(cfg(undefined), keyed, rows, NOW);
     expect(v.providers.find((p) => p.id === "openai")!).toMatchObject({ status: "ready", health: { calls7d: 1 } });
     expect(v.last).toEqual({ listen: { id: "openai", at: at(3000), fallback: false, ms: null, model: "whisper-large-v3-turbo" }, speak: null });

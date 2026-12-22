@@ -93,22 +93,36 @@ describe("a provider's panel", () => {
 
 describe("the connection test's answer", () => {
   const counts = { listen: 4, speak: 3, live: 2, realtime: 5, other: 1, unknown: 0 };
-  const result = (r: ProviderTest) => renderToStaticMarkup(createElement(TestResult, { p: VIEW.providers[0]!, result: r }));
+  const result = (r: ProviderTest, id: "server" | "openai" = "server") => renderToStaticMarkup(createElement(TestResult, { p: VIEW.providers.find((p) => p.id === id)!, result: r }));
   const cells = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<span[^>]*>[^<]*<\/span><\/dt><dd[^>]*>(\d+)</g)].map((m) => `${m[1]} ${m[2]}`);
 
   test("counts the models per use; Unknown only when there are some", () => {
     const html = result({ ok: true, counts, ms: 420 });
     expect(html).toContain("Connected in 0.4 s. Models found:");
     expect(cells(html)).toEqual(["Speech to text 4", "Text to speech 3", "Live 2", "Realtime 5", "Other 1"]);
-    expect(cells(result({ ok: true, counts: { ...counts, unknown: 2 }, ms: 420 })).at(-1)).toBe("Unknown 2");
+    const some = result({ ok: true, counts: { ...counts, unknown: 2 }, ms: 420 });
+    expect(cells(some).at(-1)).toBe("Unknown 2");
+    expect(some).toContain("names claude-manager doesn&#x27;t know");
+    expect(some).not.toContain("the provider doesn&#x27;t say");
   });
 
-  test("a failure says the plain reason and shows no counts; no voice models at all says so", () => {
-    const zero = { listen: 0, speak: 0, live: 0, realtime: 0, other: 0, unknown: 0 };
+  const zero = { listen: 0, speak: 0, live: 0, realtime: 0, other: 0, unknown: 0 };
+  test("no voice model: how many the server lists, what to do at a proxy, and the names behind a fold", () => {
+    const html = result({ ok: true, counts: zero, ms: 1100, none: { listed: 24, names: ["gpt-5", "gpt-5-mini"] } });
+    expect(html).toContain("Connected in 1.1 s. Your server lists 24 models, but none of them is for voice.");
+    expect(html).toContain("If you use a proxy, turn its voice models on there (for example gpt-transcribe, tts-1, gpt-realtime-2.1-mini), then test again.");
+    expect(html).toMatch(/<details><summary[^>]*>Show the names<\/summary>.*gpt-5-mini.*<\/details>/s);
+    expect(cells(html)).toEqual([]);
+    // A name nobody knows may still be a voice model: nothing is claimed about it.
+    expect(result({ ok: true, counts: { ...zero, unknown: 1 }, ms: 90, none: { listed: 2, names: ["gpt-5", "house"] } })).toContain("claude-manager knows none of them as a voice model");
+    expect(result({ ok: true, counts: zero, ms: 90, none: { listed: 0, names: [] } })).toContain("Your server lists no models.");
+    expect(result({ ok: true, counts: zero, ms: 90, none: { listed: 3, names: ["a", "b", "c"] } }, "openai")).not.toContain("proxy");
+  });
+
+  test("a failure says the plain reason and shows no counts", () => {
     const html = result({ ok: false, reason: "Speech server refused this key.", counts: zero, ms: 90 });
     expect(html).toContain("Speech server refused this key.");
     expect(cells(html)).toEqual([]);
-    expect(result({ ok: true, counts: zero, ms: 90 })).toContain("lists no voice models. If you know a model&#x27;s name, type it in step 2 or 3.");
   });
 });
 

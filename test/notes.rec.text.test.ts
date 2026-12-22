@@ -287,7 +287,7 @@ test("usage rows carry the real cost and don't rank ordinary listening; logs hol
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ role: "listen", ok: true, rec: true, model: "gpt-transcribe", seconds: SEG_MS / 1000 });
   expect(rows[0]!.usd).toBeCloseTo(SEG_USD, 9);
-  expect(statsOf(rows, "openai", "listen", t).calls).toBe(0);
+  expect(statsOf(rows, "openai", "listen", t, rows[0]!.print).calls).toBe(0);
   expect(logs.join("\n")).not.toContain("Kata");
 });
 

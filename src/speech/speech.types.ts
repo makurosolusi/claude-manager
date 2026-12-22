@@ -38,7 +38,7 @@ export interface UsageRow {
   usd: number | null;
   /** ISO time the provider cools down until, when this failure started a cooldown. */
   until?: string;
-  /** Fingerprint of the key and address (`accessPrint`) a refusal or cooldown holds for, so a new key or address is not shown as refused. Older rows: the key's alone, and only on refusals. */
+  /** Fingerprint of the key and address (`accessPrint`) of a listening or speaking call: health and the automatic order count only the ones in use now. Older rows have it only on refusals and cooldowns; without it a row counts for costs alone. */
   print?: string;
   /** True when an earlier provider in the list was skipped or failed. */
   fallback?: boolean;
@@ -83,6 +83,8 @@ export interface SpeechModel {
   languages: string[] | null;
   voices: SpeechVoice[];
   price: ModelPrice | null;
+  /** A live model of a Custom server: OpenAI's price, which only the monthly cap counts. What the server really charges is not known. */
+  countedAt?: ModelPrice;
   source: "live" | "builtin";
   format?: "mp3" | "wav";
   /** Most characters one speaking call takes. */
@@ -110,6 +112,8 @@ export interface ProviderTest {
   /** Why not, in plain words. */
   reason?: string;
   counts: UseCounts;
+  /** Connected, but no listed model is known to be for voice: how many models there are, and their names (LIST_CAPS.models at most). */
+  none?: { listed: number; names: string[] };
   ms: number;
 }
 export interface ProviderList {
@@ -222,7 +226,7 @@ export interface SpeechView {
 }
 export interface LiveUseView {
   /** Who writes the words while the owner speaks. */
-  source: "browser" | "openai";
+  source: "browser" | "openai" | "server";
   usedUsd: number;
   capUsd: number;
   /** No live session starts until next month or a higher cap. */
@@ -236,7 +240,7 @@ export type LiveEndCode = "idle" | "max" | "off" | "no-key" | "no-model" | "cap"
 export type LiveClientFrame = { type: "hello"; token: string } | { type: "commit" };
 /** What the page gets. `final`: the text of one committed turn and how many audio bytes it covers. */
 export type LiveServerFrame =
-  | { type: "ready"; model: string }
+  | { type: "ready"; model: string; /** Who writes the words; absent from an older host = OpenAI. */ by?: "openai" | "server" }
   | { type: "delta"; text: string }
   | { type: "final"; text: string; bytes: number }
   | { type: "end"; code: LiveEndCode; why: string };

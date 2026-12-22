@@ -5,6 +5,7 @@ import { pickLang } from "../telegram/telegram.lang.ts";
 import { voiceSettings } from "../voice/voice.config.ts";
 import { ADDRESS_SETTINGS } from "./speech.address.ts";
 import { canDo, isProviderId, RETIRED_PROVIDER, SPEECH_PROVIDER_IDS, SPEECH_PROVIDERS } from "./speech.catalog.ts";
+import { otherLanguage } from "./speech.languages.ts";
 import { LIVE_SETTINGS } from "./speech.live.config.ts";
 import { cachedStats, type RoleStats, rankOrder } from "./speech.rank.ts";
 import type { SpeechChoice, SpeechProviderId, SpeechRole } from "./speech.types.ts";
@@ -90,7 +91,8 @@ export function choiceOf(c: Config, role: SpeechRole): SpeechChoice {
 /** The spoken language: voice.lang's primary tag, else the owner's language. */
 export function speakLang(c: Config): string {
   const tag = voiceSettings(c).lang?.trim().toLowerCase().split(/[-_]/)[0] ?? "";
-  return /^[a-z]{2,3}$/.test(tag) ? tag : pickLang(managersSettings(c).settings.ownerLanguage, "");
+  const owner = managersSettings(c).settings.ownerLanguage;
+  return /^[a-z]{2,3}$/.test(tag) ? tag : otherLanguage(owner) ?? pickLang(owner, "");
 }
 
 /** Whether `id` may stay in `role`'s list: Custom listens with a chosen model or as the owner's first choice (it still needs a listening model to pick one). */
@@ -126,7 +128,7 @@ export function speechSettings(c: Config, stats?: (id: SpeechProviderId, role: S
     const saved = savedOrder(c);
     return { listen: effective(c, "listen", saved.listen), speak: effective(c, "speak", saved.speak), auto: false };
   }
-  const of = stats ?? cachedStats();
+  const of = stats ?? cachedStats(c);
   const ranked = (role: SpeechRole) => effective(c, role, rankOrder(role, (id) => of(id, role)));
   return { listen: ranked("listen"), speak: ranked("speak"), auto: true };
 }

@@ -15,7 +15,7 @@ export interface FakeProvider {
   commits: number;
   open: () => number;
   /** Refuse the upgrade, never take the session, answer an error event to the update, or cut the line at the n-th chunk. */
-  mode: { refuse?: number; mute?: boolean; error?: string; dropAt?: number; failItem?: boolean; noFinal?: boolean; finalAfterMs?: number; reversed?: boolean };
+  mode: { refuse?: number; /** Takes the upgrade and says nothing, or closes at once: a proxy that doesn't pass sockets on. */ dead?: "silent" | "closes"; mute?: boolean; error?: string; dropAt?: number; failItem?: boolean; noFinal?: boolean; finalAfterMs?: number; reversed?: boolean };
   models: string[];
   words: string[];
   stop: () => void;
@@ -40,7 +40,11 @@ export function fakeProvider(): FakeProvider {
       return srv.upgrade(req) ? undefined : new Response("no", { status: 400 });
     },
     websocket: {
-      open(ws) { live.add(ws); turn = []; held = []; ws.send(JSON.stringify({ type: "session.created", session: { type: "transcription" } })); },
+      open(ws) {
+        live.add(ws); turn = []; held = [];
+        if (f.mode.dead) return void (f.mode.dead === "closes" && ws.close());
+ ws.send(JSON.stringify({ type: "session.created", session: { type: "transcription" } }));
+      },
       close(ws) { live.delete(ws); },
       message(ws, raw) {
         const say = (o: object): void => { ws.send(JSON.stringify(o)); };

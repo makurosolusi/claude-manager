@@ -6,6 +6,7 @@ import { markActor } from "../src/server/access.guard.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { makeSpeechRealtimeModule, type SpeechRealtimeDeps } from "../src/server/speech.realtime.api.ts";
 import { READ_MAX_CHARS, TRIAL_SENTENCES, type TrialLine } from "../src/speech/speech.reader.trial.ts";
+import { resetModelCache } from "../src/speech/speech.models.fetch.ts";
 import { REALTIME_MODEL } from "../src/speech/speech.openai.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { until } from "./speech.live.fake.ts";
@@ -68,6 +69,48 @@ describe("who may call", () => {
       const m = API_MODULES.find((x) => x.matches(path))!;
       expect([m.isWrite("POST", path), m.isWrite("PUT", path)]).toEqual([true, false]);
     }
+  });
+});
+
+describe("the owner's own server (Custom)", () => {
+  const OWN = "w".repeat(24); // test-only
+  const body = { voice: "marin", text: TEXT, provider: "server" };
+  beforeEach(() => {
+    resetModelCache();
+    cfg = { voice: { baseUrl: fake.base } } as unknown as Config; // the saved address, as in the app
+    make({ base: undefined, key: async (id) => (id === "server" ? OWN : null) });
+  });
+
+  test("reads with the realtime model it lists, at its address with its key, counted at OpenAI's price", async () => {
+    fake.models = ["gpt-5", "openai/gpt-realtime-2.1"];
+    const r = await json(await send(ONE, body));
+    expect(r.body).toMatchObject({ same: true, transcript: TEXT });
+    expect(fake.calls).toEqual([{ url: "/v1/realtime?model=openai%2Fgpt-realtime-2.1", auth: `Bearer ${OWN}` }]);
+    expect(rows).toEqual([expect.objectContaining({ id: "server", role: "live", try: true, model: "openai/gpt-realtime-2.1", usd: r.body.usd })]);
+    expect(r.body.usd).toBeCloseTo((100 * 32 + 70 * 64) / 1e6, 10); // the full model's audio price for every token: never too little
+    const before = r.body.usd;
+    clock += 5_000;
+    resetModelCache();
+    fake.models = ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"]; // the cheaper one is preferred
+    expect((await json(await send(ONE, body))).body.usd).toBeLessThan(before);
+  });
+
+  test("a proxy that doesn't pass sockets, one without a model for it, and no key: each in its own words, never the key", async () => {
+    fake.models = ["gpt-realtime-2.1"];
+    fake.mode = { refuse: 404 };
+    const r = await json(await send(ONE, body));
+    expect(r).toEqual({ status: 422, body: { error: "Your server has gpt-realtime-2.1 but doesn't pass live connections.", code: "provider" } });
+    clock += 5_000;
+    expect((await lines(await send(CHECK, body))).at(-1)).toEqual({ type: "end", why: "Your server has gpt-realtime-2.1 but doesn't pass live connections." });
+    clock += 5_000;
+    resetModelCache();
+    fake.models = ["gpt-5"];
+    expect((await json(await send(ONE, body))).body).toEqual({ error: "Your server lists no realtime model that can be tried here.", code: "no-model" });
+    make({ base: undefined, key: async () => null });
+    expect((await json(await send(ONE, body))).body.code).toBe("no-key");
+    expect((await send(ONE, { ...body, provider: "openrouter" })).status).toBe(400);
+    expect(JSON.stringify(r)).not.toContain(OWN);
+    expect(rows).toEqual([]);
   });
 });
 

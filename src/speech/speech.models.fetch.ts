@@ -76,11 +76,19 @@ async function fetchOpenRouter(role: SpeechRole, base: string, key: string, d: M
   return fromOpenRouter(role, catalog, priced);
 }
 
-const fetchOpenAi = async (base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> =>
-  fromOpenAi(listOf(asList(await getJson(`${base}/models`, key, d))).map((m) => ({ id: m.id as string, uses: saidUses(m) })));
+/** A provider's voice models, whatever their use, and the ids of every model it lists. */
+export interface AllModels {
+  models: ListedModel[];
+  ids: string[];
+}
+const idsOf = (list: readonly { id?: unknown }[]): string[] => list.map((m) => m.id as string);
 
-/** Every voice model of a provider, whatever its use. */
-async function fetchAll(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
+async function fetchOpenAi(base: string, key: string, d: ModelsDeps): Promise<AllModels> {
+  const list = listOf(asList(await getJson(`${base}/models`, key, d)));
+  return { models: fromOpenAi(list.map((m) => ({ id: m.id as string, uses: saidUses(m) }))), ids: idsOf(list) };
+}
+
+async function fetchAll(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<AllModels> {
   if (id === "openai") return fetchOpenAi(base, key, d);
   if (id === "openrouter") {
     const [listen, speak, audio] = await Promise.all([
@@ -88,15 +96,17 @@ async function fetchAll(id: SpeechProviderId, base: string, key: string, d: Mode
       getJson(`${base}/models?output_modalities=audio`, key, d).catch(optional("OpenRouter's audio models", d)),
     ]);
     const known = new Set([...listen, ...speak].map((m) => m.id));
-    return [...listen, ...speak, ...fromOpenRouterAudio(audio).filter((m) => !known.has(m.id))];
+    const models = [...listen, ...speak, ...fromOpenRouterAudio(audio).filter((m) => !known.has(m.id))];
+    return { models, ids: idsOf(models) };
   }
-  const models = asList(await getJson(`${base}/models`, key, d));
-  return customAll(models, await getJson(`${base}/audio/speech/models`, key, d).catch(optional("Custom's speech model list", d)));
+  const list = asList(await getJson(`${base}/models`, key, d));
+  const speech = await getJson(`${base}/audio/speech/models`, key, d).catch(optional("Custom's speech model list", d));
+  return { models: customAll(list, speech), ids: idsOf(listOf(list)) };
 }
 
 async function fetchModels(id: SpeechProviderId, role: SpeechRole, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
   if (id === "openrouter") return fetchOpenRouter(role, base, key, d);
-  if (id === "openai") return (await fetchOpenAi(base, key, d)).filter((m) => m.uses?.includes(role)).map((m) => ({ ...m, role }));
+  if (id === "openai") return (await fetchOpenAi(base, key, d)).models.filter((m) => m.uses?.includes(role)).map((m) => ({ ...m, role }));
   const models = await getJson(`${base}/models`, key, d);
   if (role === "listen") return fromCustom(role, models, null, null);
   const speech = await getJson(`${base}/audio/speech/models`, key, d).catch(() => null); // optional: most servers have none
@@ -115,12 +125,12 @@ export async function accessOf(id: SpeechProviderId, d: ModelsDeps): Promise<{ b
 type Kind = SpeechRole | "all";
 const cacheKeyOf = (id: SpeechProviderId, kind: Kind, base: string, key: string): string => `${id}|${kind}|${base}|${sendsKey(key) ? keyPrint(key) : ""}|${key ? "" : "anon"}`;
 
-/** Every voice model of `id`, asked now (never from the cache) and kept for the lists; throws `SpeechCallError`. */
-export async function readAllModels(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<ListedModel[]> {
+/** Every model of `id`, asked now (never from the cache), the voice models kept for the lists; throws `SpeechCallError`. */
+export async function readAllModels(id: SpeechProviderId, base: string, key: string, d: ModelsDeps): Promise<AllModels> {
   const now = (d.now ?? Date.now)();
-  const models = await fetchAll(id, base, key, d);
-  remember(cacheKeyOf(id, "all", base, key), { models, at: now, tried: now });
-  return models;
+  const all = await fetchAll(id, base, key, d);
+  remember(cacheKeyOf(id, "all", base, key), { models: all.models, at: now, tried: now });
+  return all;
 }
 
 const isRole = (role: SpeechRole) => (m: ListedModel): m is SpeechModel => m.role === role;
@@ -146,7 +156,7 @@ export async function listModels(id: SpeechProviderId, role: Kind, d: ModelsDeps
   const state = (s: ProviderList["state"]) => (needsKey ? "needs-key" : s);
   if (hit && now - hit.at < MODELS_FRESH_MS && (!o.refresh || now - hit.tried < MODELS_REFRESH_MS)) return { models: hit.models, list: { id, state: state("ok"), fetchedAt: at(hit.at) } };
   try {
-    const models = await (role === "all" ? fetchAll(id, base, key, d) : fetchModels(id, role, base, key, d));
+    const models = role === "all" ? (await fetchAll(id, base, key, d)).models : await fetchModels(id, role, base, key, d);
     remember(cacheKey, { models, at: now, tried: now });
     return { models, list: { id, state: state("ok"), fetchedAt: at(now) } };
   } catch (err) {

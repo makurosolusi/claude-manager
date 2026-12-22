@@ -3,12 +3,12 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { managersSettings } from "../config/config.managers.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import { SPEECH_KEY_OPENAI } from "../speech/speech.catalog.ts";
-import { sendsKey } from "../speech/speech.http.ts";
+import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
+import type { LiveProviderId } from "../speech/speech.line.ts";
 import { capWhy, type LiveLimits, liveUrl, type LiveSession, openLiveSession } from "../speech/speech.live.ts";
 import { createLiveMeter, LIVE_BYTES_PER_S, liveUse } from "../speech/speech.live.meter.ts";
 import { accessOf, listModels, type ModelsDeps } from "../speech/speech.models.fetch.ts";
-import { openAiLiveModel } from "../speech/speech.openai.ts";
+import { liveModel, livePrice } from "../speech/speech.openai.ts";
 import type { LiveClientFrame, LiveEndCode, LiveServerFrame, UsageRow } from "../speech/speech.types.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
@@ -16,11 +16,11 @@ import { callerOfRequest, hostOf } from "./access.guard.ts";
 import { localOnly, ownerPlace } from "./telegram.api.guard.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
-// GET /api/speech/live (WebSocket): the owner's microphone to OpenAI's live transcription, relayed by this host, so the key never
-// leaves it and every second is metered. The frames are LiveClientFrame, LiveServerFrame and binary audio (speech.types.ts):
+// GET /api/speech/live (WebSocket): the owner's microphone to live transcription at OpenAI or at his own server (Custom), relayed by
+// this host, so the key goes only to that provider's saved address and every second is metered (Custom's at OpenAI's price). The frames are LiveClientFrame, LiveServerFrame and binary audio (speech.types.ts):
 //   page: { hello, token }  -> ready | end      then audio frames while the owner speaks -> delta...      { commit } -> final
 // Owner only, from this computer or his own ssh tunnel, with this dashboard's session token. One session at a time: a new one
-// replaces the old. Nothing is sent to OpenAI unless speech.live is "openai" and the month's cap is not reached.
+// replaces the old. Nothing is sent to a provider unless speech.live names it and the month's cap is not reached.
 
 export const SPEECH_LIVE_PATH = "/api/speech/live";
 /** The page must say hello within this. */
@@ -37,16 +37,21 @@ export interface LiveData { live: { hello: boolean; closed: boolean; session: Li
 type Ws = ServerWebSocket<LiveData>;
 export interface LiveDeps {
   config: () => Promise<Config>;
-  key: () => Promise<string | null>;
+  key: (id: LiveProviderId) => Promise<string | null>;
   rows: () => Promise<UsageRow[]>;
   usage: (row: UsageRow) => Promise<void>;
-  /** OpenAI's address instead of the saved one (tests: a local fake). */
+  /** The provider's address instead of the saved one (tests: a local fake). */
   base?: string;
   limits?: Partial<LiveLimits>;
   helloMs?: number;
   now: () => number;
 }
-const DEPS: LiveDeps = { config: loadConfig, key: () => readVaultValue(SPEECH_KEY_OPENAI), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+const DEPS: LiveDeps = { config: loadConfig, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), rows: () => readUsage(0), usage: (row) => appendUsage(row), now: Date.now };
+/** Why no session starts, per provider. */
+const NO: Readonly<Record<LiveProviderId, { address: string; key: string; model: string; list: string }>> = {
+  openai: { address: "OpenAI's saved address can't be used", key: "there is no OpenAI key", model: "your OpenAI key has no live model", list: "OpenAI's models could not be read" },
+  server: { address: "your server's saved address can't be used", key: "there is no key for your server", model: "your server lists no model for live words", list: "your server's models could not be read" },
+};
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 const sameToken = (given: unknown, token: string): boolean => {
@@ -100,19 +105,21 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
       const [c, rows] = await Promise.all([d.config(), d.rows()]);
       const no = (code: LiveEndCode, why: string) => tell(ws, { type: "end", code, why });
       const use = liveUse(rows, c, d.now());
-      if (use.source !== "openai") return no("off", "live transcription by OpenAI is off");
+      if (use.source === "browser") return no("off", "live transcription by OpenAI is off");
       if (use.reached) return no("cap", capWhy(use.capUsd));
-      const models: ModelsDeps = { config: c, key: () => d.key(), ...(d.base ? { base: { openai: d.base } } : {}) };
-      const { base, key } = await accessOf("openai", models);
-      if (!base) return no("provider", "OpenAI's saved address can't be used");
-      if (!sendsKey(key)) return no("no-key", "there is no OpenAI key");
-      const listed = await listModels("openai", "all", models);
-      const model = openAiLiveModel(listed.models);
-      if (!model) return no("no-model", listed.list.state === "failed" ? `OpenAI's models could not be read (${listed.list.why})` : "your OpenAI key has no live model");
+      const id = use.source;
+      const models: ModelsDeps = { config: c, key: () => d.key(id), ...(d.base ? { base: { [id]: d.base } } : {}) };
+      const { base, key } = await accessOf(id, models);
+      if (!base) return no("provider", NO[id].address);
+      if (!key) return no("no-key", NO[id].key);
+      const listed = await listModels(id, "all", models);
+      const model = liveModel(listed.models);
+      const price = model && livePrice(model);
+      if (!model || !price) return no("no-model", listed.list.state === "failed" ? `${NO[id].list} (${listed.list.why})` : NO[id].model);
       if (ws.data.live.closed) return; // the page left meanwhile
       ws.data.live.session = openLiveSession({
-        url: liveUrl(base), key, model: model.id, lang: listenLang(managersSettings(c).settings.ownerLanguage), capUsd: use.capUsd, limits: d.limits, sink: (f) => tell(ws, f),
-        meter: createLiveMeter({ id: "openai", model: model.id, usdPerHour: model.price.usd, usedUsd: use.usedUsd, capUsd: use.capUsd, write: d.usage, now: d.now }),
+        provider: id, url: liveUrl(base), key, model: model.id, lang: listenLang(managersSettings(c).settings.ownerLanguage), capUsd: use.capUsd, limits: d.limits, sink: (f) => tell(ws, f),
+        meter: createLiveMeter({ id, model: model.id, usdPerHour: price.usd, usedUsd: use.usedUsd, capUsd: use.capUsd, write: d.usage, now: d.now }),
       });
     } catch (err) {
       console.error(`speech: a live session could not start: ${(err as Error).message}`);

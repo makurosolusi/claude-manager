@@ -2,7 +2,6 @@ import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { VoiceSettings } from "./voice.config.ts";
 import type { ExplicitCore } from "./voice.explicit.ts";
 import { BRIDGE, type ReplyFloor } from "./voice.floor.ts";
-import { plainLang } from "./voice.plain.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import type { TurnTiming } from "./voice.timing.ts";
 import { TtsError, type TtsConfig } from "./voice.tts.ts";
@@ -49,7 +48,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   const { c } = d;
   const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
   const turn = crypto.randomUUID();
-  type Ctx = { where: Where; cfg: TtsConfig; redact: (t: string) => string; lead: string };
+  type Ctx = { where: Where; cfg: TtsConfig; redact: (t: string) => string; lead: string; leadCfg: TtsConfig | null };
   let ctx: Ctx | null | undefined; // undefined = not opened yet; null = it cannot speak
   let dead = false;
   let cut = false; // a newer reply took the floor: its clips retire this turn in the tab, so no `end` frame goes out for it
@@ -69,13 +68,13 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     while (active < limit && waiting.length) waiting.shift()!();
   };
   /** The audio of chunk `n`, made when a slot is free; null when the turn died before it started. */
-  function synthAhead(n: number, text: string): Promise<Uint8Array | null> {
+  function synthAhead(n: number, text: string, cfg: TtsConfig): Promise<Uint8Array | null> {
     return new Promise((resolve, reject) => {
       waiting.push(() => {
         if (dead) return resolve(null);
         active++;
         const t0 = c.now();
-        c.synth(ctx!.cfg, text).then(
+        c.synth(cfg, text).then(
           (audio) => {
             timing.ttsMs[n] = c.now() - t0;
             if (n === 0) timing.firstClipReadyAt = c.now();
@@ -91,10 +90,10 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     });
   }
   /** Delivers chunk `n` in the engine's queue, after its audio is made; skipped once the turn is dead (it does not wait for the audio then). */
-  async function deliverChunk(n: number, text: string, audio: Promise<Uint8Array | null> | null): Promise<void> {
+  async function deliverChunk(n: number, text: string, cfg: TtsConfig, audio:Promise<Uint8Array | null> | null): Promise<void> {
     if (!dead) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
     if (dead || !ctx) return;
-    const ok = await c.guarded(ctx.where, ctx.cfg, text, { ...tag, seq: n, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
+    const ok = await c.guarded(ctx.where, cfg, text, { ...tag, seq: n, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
     if (!ok) return void ((why = c.problem().error ?? "it did not play"), (dead = true)); // a failed chunk stops the rest of the turn
     spoken = true;
     if (ctx.where !== "browser") return;
@@ -110,10 +109,21 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     d.hit();
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const redact = createRedactor(() => secrets);
-    const lang = r.s.lang ? c.langOf(r.s) : plainLang(redact(first));
+    const lang = c.textLang(r.s, redact(first));
     const cutOther = d.floor.take(turn, () => void ((dead = true), (cut = true)));
-    const lead = cutOther && o.bridge ? `${BRIDGE[c.langOf(r.s)]} ` : ""; // in the owner's language (voice.lang, else ownerLanguage)
-    return { where: r.where, cfg: await c.ttsCfg(r.s, r.token, lang), redact, lead };
+    const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
+    const lead = cutOther && o.bridge ? `${BRIDGE[ours]} ` : "";
+    // A reply in a language the bridge doesn't exist in: the bridge is spoken on its own, in its own language.
+    const leadCfg = lead && lang !== "id" && lang !== "en" ? await c.ttsCfg(r.s, r.token, ours) : null;
+    return { where: r.where, cfg: await c.ttsCfg(r.s, r.token, lang), redact, lead, leadCfg };
+  }
+  /** Queues one clip of the turn. This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead. */
+  function queue(text: string, cfg: TtsConfig): void {
+    const n = seq++;
+    timing.chunks++;
+    const audio = ctx!.where === "browser" ? synthAhead(n, text, cfg) : null;
+    audio?.catch(() => {}); // reported where it is delivered
+    void c.serial(() => deliverChunk(n, text, cfg, audio)).catch(fail);
   }
   async function speakChunk(chunk: string): Promise<void> {
     if (dead) return;
@@ -126,13 +136,9 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     }
     if (!text) return;
     chars += text.length;
-    if (seq === 0) text = ctx.lead + text; // the bridge rides in the first chunk's own speech request
-    const n = seq++;
-    timing.chunks++;
-    // This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead.
-    const audio = ctx.where === "browser" ? synthAhead(n, text) : null;
-    audio?.catch(() => {}); // reported where it is delivered
-    void c.serial(() => deliverChunk(n, text, audio)).catch(fail);
+    if (seq === 0 && ctx.leadCfg) queue(ctx.lead.trim(), ctx.leadCfg);
+    else if (seq === 0) text = ctx.lead + text; // the bridge rides in the first chunk's own speech request
+    queue(text, ctx.cfg);
   }
   const fail = (err: unknown) => void ((dead = true), (why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
   function close(): void {

@@ -11,6 +11,7 @@ import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
+import { noteAccess } from "../speech/speech.rank.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
@@ -91,10 +92,12 @@ export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, w
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
 
-/** The saved keys of `ids`; Custom with speech.customOpen and no key reads NO_KEY (called with no Authorization header). */
+/** The saved keys of `ids`; with `c`, Custom with speech.customOpen and no key reads NO_KEY (called with no Authorization header), and the automatic order learns which keys are in use. */
 export async function speechKeys(d: SpeechApiDeps, ids: readonly SpeechProviderId[], c?: Config): Promise<Map<SpeechProviderId, string | null>> {
   const open = c ? customOpen(c) : false;
-  return new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
+  const keys = new Map(await Promise.all(ids.map(async (id) => [id, (await d.vault.read(SPEECH_PROVIDERS[id].keyName).catch(() => null)) || (id === "server" && open ? NO_KEY : null)] as const)));
+  if (c) for (const [id, key] of keys) noteAccess(id, key, baseFor(d, id, c));
+  return keys;
 }
 
 /** The address `id` is called at, without a trailing slash. */
@@ -223,8 +226,8 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
 
   async function heard(audio: Uint8Array, mime: string, seconds: number | undefined): Promise<Response> {
     const c = await d.config();
+    const saved = await speechKeys(d, SPEECH_PROVIDER_IDS, c); // before the order, which counts only calls with these keys
     const order = speechSettings(c).listen;
-    const saved = await speechKeys(d, order, c);
     const lang = listenLang(managersSettings(c).settings.ownerLanguage);
     const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, {
       order, key: (id) => saved.get(id) ?? null, lang, health: d.health, base: { ...basesOf(order, c), ...d.base }, fetch: d.fetch, usage: d.usage,

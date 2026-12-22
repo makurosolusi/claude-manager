@@ -1,11 +1,12 @@
+import type { LiveProviderId } from "../../speech/speech.line.ts";
 import type { LiveServerFrame } from "../../speech/speech.types.ts";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { Vad } from "@/lib/conversation.vad.ts";
-import { openAiLiveWanted } from "@/lib/live.options.ts";
+import { relayedLiveWanted } from "@/lib/live.options.ts";
 import { PCM_RATE, tapOf, type Tap } from "@/lib/live.words.tap.ts";
 
-// The owner's words while he speaks, written by OpenAI's live transcription through our own host (src/server/speech.live.ts), when
-// he chose it (speech.live). Only speech is sent: the voice detector opens and closes the gate, with a moment of the audio before
+// The owner's words while he speaks, written by OpenAI's live transcription, or his own server's (Custom), through our own host
+// (src/server/speech.live.ts), when he chose it (speech.live). Only speech is sent: the voice detector opens and closes the gate, with a moment of the audio before
 // it, so the first word is whole and a quiet room costs nothing. The connection opens with the first speech; the host ends it
 // after a minute of quiet or ten minutes, and the next speech opens a new one.
 //
@@ -42,6 +43,8 @@ export interface LiveWords {
   stop(): string;
   /** After `stop`: the whole final text, or null when the recording must be written down the usual way. */
   final(): Promise<string | null>;
+  /** Who writes the words, as the host says once it is ready. */
+  readonly by: LiveProviderId;
 }
 /** The part of WebSocket used here (faked in tests). */
 export interface LiveWire {
@@ -62,7 +65,7 @@ export const resetLiveWords = (): void => { restUntil = 0; said = ""; };
 export function liveWordsNote(why: string): string | null {
   if (why === said) return null;
   said = why;
-  return `Live words by OpenAI are off: ${why}. Talking goes on the usual way.`;
+  return `Live words are off: ${why}. Talking goes on the usual way.`;
 }
 
 const openWire = (): LiveWire => new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${LIVE_WORDS_PATH}`) as unknown as LiveWire;
@@ -78,6 +81,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
   let open = false; // the gate
   let ws: LiveWire | null = null;
   let ready = false;
+  let by: LiveProviderId = "openai";
   let waiting: Uint8Array<ArrayBuffer>[] = [];
   let waitingBytes = 0;
   let sent = 0, covered = 0; // bytes of speech: given to the connection, and written down in a final text
@@ -123,6 +127,7 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
       if (opening) clearTimeout(opening);
       opening = null;
       ready = true;
+      by = f.by ?? by;
       said = "";
       for (const pcm of waiting) ws?.send(pcm);
       waiting = [];
@@ -217,10 +222,11 @@ export function createLiveWords({ tap, wire = openWire, token = pageToken }: { t
       return words();
     },
     final: () => result,
+    get by() { return by; },
   };
 }
 
-/** The owner chose OpenAI for the live words, and they did not fail just now. */
-export const liveWordsWanted = async (): Promise<boolean> => (await openAiLiveWanted()) && Date.now() >= restUntil;
+/** The owner chose OpenAI or his own server for the live words, and they did not fail just now. */
+export const liveWordsWanted = async (): Promise<boolean> => (await relayedLiveWanted()) && Date.now() >= restUntil;
 /** Live words on the open mic's node. */
 export const liveWordsOn = (source: AudioNode): LiveWords => createLiveWords({ tap: tapOf(source) });

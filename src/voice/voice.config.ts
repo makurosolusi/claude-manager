@@ -1,6 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
+import { otherLanguage } from "../speech/speech.languages.ts";
 
 // Manager voice settings (config.json `voice`): a spoken summary of owner notices, in a dashboard tab or on this Mac, never on Telegram.
 // A `voice.telegram` or `where: "telegram"` saved by an older version is ignored (that `where` reads as auto).
@@ -22,6 +23,8 @@ export interface VoiceSettings {
   voice: string;
   /** Language of the spoken text; null = the owner's language. */
   lang: string | null;
+  /** The code of the managers' own language (`ownerLanguage`) when it is neither Indonesian nor English: what `lang` null follows. */
+  ownerLang?: string;
   /** Set when a saved speech server address can't be used; the engine then contacts no server, so the key never goes to a default the owner did not pick. */
   addressProblem: string | null;
 }
@@ -72,6 +75,7 @@ export function voiceSettings(c: Config): VoiceSettings {
   const D = VOICE_DEFAULTS;
   const base = typeof raw.baseUrl === "string" ? normalizeBase(raw.baseUrl) : "";
   const unusable = base !== "" && addressRefusal(base) !== null;
+  const ownerLang = typeof c.ownerLanguage === "string" ? otherLanguage(c.ownerLanguage) : null;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : D.enabled,
     where: (VOICE_WHERE as readonly unknown[]).includes(raw.where) ? (raw.where as VoiceWhere) : D.where,
@@ -82,6 +86,7 @@ export function voiceSettings(c: Config): VoiceSettings {
     model: text(raw.model, D.model),
     voice: text(raw.voice, D.voice),
     lang: typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : D.lang,
+    ...(ownerLang ? { ownerLang } : {}),
     addressProblem: unusable ? ADDRESS_PROBLEM_TEXT : null,
   };
 }

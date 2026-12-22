@@ -48,8 +48,12 @@ export function CheckResult({ reads, state }: { reads: readonly TrialRead[]; sta
   );
 }
 
-export function TryRealtime({ saved, lang, disabled }: { /** The owner's OpenAI voice. */ saved: string | undefined; lang: string; disabled: boolean }) {
+export function TryRealtime({ saved, lang, disabled, own }: {
+  /** The owner's voice at this provider. */ saved: string | undefined; lang: string; disabled: boolean;
+  /** His own server (Custom) reads: with which of its models, and where the text goes. Absent = OpenAI. */ own?: { model: string; address: string };
+}) {
   const id = useId();
+  const provider = own ? "server" : undefined;
   const [voice, setVoice] = useState<RealtimeVoice>(() => realtimeVoice(saved));
   const [text, setText] = useState(() => sampleText(lang));
   const [langSeen, setLangSeen] = useState(lang);
@@ -66,7 +70,7 @@ export function TryRealtime({ saved, lang, disabled }: { /** The owner's OpenAI 
   const forget = () => { if (url.current) URL.revokeObjectURL(url.current); url.current = null; setHeard(null); };
   const one = () => {
     setBusy("one"); setError(null); forget();
-    readAloud(voice, text.trim()).then((r) => {
+    readAloud(voice, text.trim(), provider).then((r) => {
       if ("error" in r) return setError(r.error);
       url.current = r.url;
       setHeard(r);
@@ -76,14 +80,14 @@ export function TryRealtime({ saved, lang, disabled }: { /** The owner's OpenAI 
   const check = () => {
     const ctrl = (run.current = new AbortController());
     setBusy("check"); setError(null); setReads([]);
-    runCheck(voice, (r) => setReads((all) => [...all, r]), ctrl.signal)
+    runCheck(voice, (r) => setReads((all) => [...all, r]), ctrl.signal, provider)
       .then((why) => { setEnded(ctrl.signal.aborted ? "stopped" : "over"); setError(why); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(null));
   };
   const off = disabled || busy !== null;
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">This is only a trial of the voice.</span> OpenAI's realtime model reads a sentence, and claude-manager checks that it said exactly that. Your manager keeps the voice it has now.</p>
+      <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">This is only a trial of the voice.</span> {own ? <span className="[overflow-wrap:anywhere]">{own.model} on your server ({own.address})</span> : "OpenAI's realtime model"} reads a sentence, and claude-manager checks that it said exactly that. Your manager keeps the voice it has now.</p>
       <Field label="Voice" htmlFor={`${id}-voice`}>
         <select id={`${id}-voice`} className={cn(SELECT, "w-full max-w-full")} value={voice} disabled={off} onChange={(e) => { forget(); setReads([]); setVoice(e.target.value as RealtimeVoice); }}>
           {REALTIME_VOICES.map((v) => <option key={v} value={v}>{cap(v)}</option>)}
@@ -94,7 +98,7 @@ export function TryRealtime({ saved, lang, disabled }: { /** The owner's OpenAI 
         <textarea id={`${id}-text`} rows={2} maxLength={READ_MAX_CHARS} value={text} disabled={off} onChange={(e) => setText(e.target.value)}
           className="min-h-11 w-full min-w-0 resize-y rounded-md border bg-background px-3 py-2 text-sm shadow-xs focus-ring disabled:opacity-50" />
       </div>
-      <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{readPrice(text.trim())}</span></p>
+      <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{readPrice(text.trim(), own?.model)}</span>{own && ", counted at OpenAI's price. Your server may charge something else."}</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Button type="button" className={ACTION} disabled={off || !text.trim()} onClick={one}>
           {busy === "one" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Volume2 aria-hidden />}{busy === "one" ? "Reading…" : "Read it aloud"}
@@ -113,7 +117,7 @@ export function TryRealtime({ saved, lang, disabled }: { /** The owner's OpenAI 
           <h3 className="text-sm font-medium text-foreground">Check {TRIAL_SENTENCES.length} sentences</h3>
           <p className="text-sm text-muted-foreground">Fixed sentences in Indonesian and English with numbers, names, and words like "belum", "jangan" and "approved". You see how many were read word for word; nothing is played.</p>
         </div>
-        <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{checkAllPrice()}</span></p>
+        <p className="text-sm text-muted-foreground">Price: <span className="tabular-nums text-foreground">{checkAllPrice(own?.model)}</span></p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Button type="button" variant="outline" className={ACTION} disabled={off} onClick={check}>
             {busy === "check" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <ListChecks aria-hidden />}{busy === "check" ? `Checking ${Math.min(reads.length + 1, TRIAL_SENTENCES.length)} of ${TRIAL_SENTENCES.length}…` : `Check ${TRIAL_SENTENCES.length} sentences`}

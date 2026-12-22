@@ -112,6 +112,8 @@ export const PROVIDER_ORDER: readonly SpeechProviderId[] = ["openrouter", "opena
 export const inOrder = (providers: readonly ProviderView[]): ProviderView[] => [...providers].sort((a, b) => PROVIDER_ORDER.indexOf(a.id) - PROVIDER_ORDER.indexOf(b.id));
 
 export const nameOf = (view: SpeechView, id: SpeechProviderId): string => view.providers.find((p) => p.id === id)?.name ?? id;
+/** Where `id` is called: what its audio and key are sent to. */
+export const addressOf = (view: SpeechView, id: SpeechProviderId): string => view.providers.find((p) => p.id === id)?.address?.baseUrl || (id === "server" ? view.custom?.baseUrl : "") || "its saved address";
 /** The order line of each role, as names with a key ("OpenRouter → OpenAI"); no key is skipped when called, so it is left out. */
 export function orderLine(view: SpeechView): Record<SpeechRole, string> {
   const line = (role: SpeechRole) => {

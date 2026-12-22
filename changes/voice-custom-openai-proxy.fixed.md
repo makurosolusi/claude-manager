@@ -1,0 +1,1 @@
+**OpenAI's voice models work behind your own server.** With a proxy under Custom, listening, speaking, live and realtime models are known by name and work without picking a voice first, old failures at an earlier address no longer count, and a server without voice models tells you what to turn on. [Open Voice](#/settings/voice?focus=speech-server)

@@ -47,6 +47,8 @@ export interface SettingEntry {
   gate: "none" | "write" | "local";
   /** A plain config.json key shown with the generic row. */
   configKey?: string;
+  /** The generic row shows this instead of the control for the key's type: `language` = a list of languages to search. */
+  control?: "language";
   /** config.json keys an existing component changes. */
   covers?: readonly string[];
   /** Sub-heading inside the section. */
@@ -72,7 +74,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "theme", section: "general", label: "Theme", help: "Light, dark, or follow the system.", keywords: ["dark", "light", "appearance", "mode"], store: "browser", scope: "browser", gate: "none" },
   { id: "copy-select", section: "general", label: "Copy selected text", help: "Selecting text in a chat or a document copies it and shows quick actions. Saved in this browser only.", keywords: ["clipboard", "selection", "select", "copy"], store: "browser", scope: "browser", gate: "none" },
   { id: "manager-drive", section: "general", label: "Manager can drive this dashboard", help: "A manager may open pages, point at things and click for you here; you see its cursor and can Undo or Stop. Saved in this browser only.", keywords: ["drive", "control", "click", "open", "show", "point", "manager", "cursor", "hands"], store: "browser", scope: "browser", gate: "none" },
-  cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and worker writes to you in, such as id or Indonesian. None follows your messages.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language" }),
+  cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and worker writes to you in. Follow my messages answers in the language you write.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language", control: "language" }),
   cfg("general", "nameStyle", "Name style", "Language of new generated names, such as manager call names and terminal names: English (default) or Indonesian. Names already given stay.", ["name", "names", "english", "indonesian", "animal", "fruit", "language"], { group: "Language" }),
   { id: "privacy", section: "general", label: "Privacy mode", help: "Hide machine details now, for screenshots. Ends when the dashboard restarts.", keywords: ["screenshot", "hide"], store: "dashboard", scope: "machine", gate: "write" },
   cfg("general", "dashboardPrivacy", "Always start in privacy mode", "Turn privacy mode on every time the dashboard starts.", ["screenshot", "hide", "start"]),
