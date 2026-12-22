@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { MANAGER_BY_PREFIX, type Overlay, writeOverlays } from "../src/policy/policy.overlays.ts";
 import { isSecretPath } from "../src/policy/policy.eval.paths.ts";
@@ -15,6 +17,33 @@ const SID = "s-1";
 const later = (min = 30) => new Date(Date.now() + min * 60_000).toISOString();
 const main = (snap: PolicySnapshot, command: string, more: HookInput = {}) =>
   decide({ tool_name: "Bash", tool_input: { command }, cwd: ctx.project, session_id: SID, ...more }, snap, nodePolicyFs, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
+
+describe("the sites' camera and microphone answers (browser/permissions.json)", () => {
+  const dir = () => join(appDir(), "browser");
+  const file = () => join(dir(), "permissions.json");
+
+  test("an agent's edit or shell write waits for the owner's yes, on both protection levels; lock and temp file too", () => {
+    const paths = [file(), `${file()}.lock`, `${file()}.123.tmp`, join(dir(), "PERMISSIONS.json")];
+    const commands = [`echo x > ${file()}`, `cp x ${file()}`, `mv x ${file()}`, `tee ${file()}`, `sed -i s/block/allow/ ${file()}`, `rm ${file()}.lock`, `mv ${dir()} /tmp/b`, `cp -R x ${dir()}`];
+    for (const path of paths) {
+      for (const tool of ["Edit", "Write"]) {
+        for (const protect of ["ask", "manager"] as const) expect([path, call(snapshotFor(protect), "coder", tool, { file_path: path })]).toMatchObject([path, { decision: "ask", cap: "control" }]);
+      }
+    }
+    for (const c of commands) {
+      expect(["ask", "deny"]).toContain(bash(snapshotFor("ask"), "coder", c).decision); // a worker's shell writes may be refused outright (worker:shell-write)
+      expect([c, main(snapshotFor("ask"), c)]).toMatchObject([c, { decision: "ask", cap: "control" }]);
+    }
+  });
+
+  test("reading it, and the rest of the browser folder, stay free; with protection off nothing asks", () => {
+    const on = snapshotFor("ask");
+    expect(call(on, "coder", "Read", { file_path: file() }).decision).toBe("default");
+    for (const c of [`cat ${file()}`, `jq . ${file()}`, `ls ${dir()}`, `cp ${file()} /tmp/x`, `cp x ${dir()}/shots/a.png`, `rm ${dir()}/permissions.txt`]) expect([c, bash(on, "coder", c).decision]).toEqual([c, "default"]);
+    expect(call(on, "coder", "Write", { file_path: join(dir(), "shots", "permissions.json") }).decision).toBe("default");
+    expect(call(snapshotFor("off"), "coder", "Write", { file_path: file() }).decision).toBe("default");
+  });
+});
 
 describe("cells the owner set", () => {
   for (const protect of ["off", "ask", "manager"] as const) {

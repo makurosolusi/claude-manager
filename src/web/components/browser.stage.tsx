@@ -6,6 +6,7 @@ import type { NavShortcut } from "@/lib/browser.keys.ts";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { FileChooser } from "@/components/browser.chooser.tsx";
 import { DownloadsButton } from "@/components/browser.downloads.tsx";
+import { DeviceNote, PermissionPrompt, SitePermissionsButton } from "@/components/browser.permission.tsx";
 import { RecordButton } from "@/components/browser.record.tsx";
 import { DialogPrompt } from "@/components/browser.dialog.tsx";
 import { TabStrip } from "@/components/browser.tabs.tsx";
@@ -82,6 +83,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <span className="min-w-0 flex-1" />
         {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={() => setPointing((v) => !v)} title="Click something on the page to show it to the manager (or Alt-click any time)" className="max-sm:min-h-11"><Crosshair aria-hidden /><span className="max-sm:sr-only">Point</span></Button>}
         {mode !== "login" && <RecordButton id={s.id} />}
+        <SitePermissionsButton session={s} />
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />
         {countdown &&<span role="status" className="text-xs text-muted-foreground">Hands back to the agent in {countdown}</span>}
         {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Done</Button>}
@@ -94,11 +96,13 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
       </div>
       <TabStrip feed={feed} id={s.id} enabled={driving} />
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
-      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
+      <DeviceNote note={s.deviceNote} />
+      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine && !s.ask ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
-        {s.gate && <GatePromptView name={s.gate.name} busy={hands.busy} error={hands.gateError} onAnswer={hands.answer} />}
+        <PermissionPrompt session={s} />
+        {s.gate && !s.ask && <GatePromptView name={s.gate.name} busy={hands.busy} error={hands.gateError} onAnswer={hands.answer} />}
         <DialogPrompt feed={feed} id={s.id} enabled={driving} onClosed={() => area.current?.querySelector("textarea")?.focus({ preventScroll: true })} />
         <FileChooser feed={feed} id={s.id} enabled={driving} />
         <BrowserCanvas

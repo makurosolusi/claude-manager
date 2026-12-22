@@ -77,6 +77,8 @@ export const touchesSecret = (call: Call): boolean => fileOperands(call).some(is
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
+/** Which sites may use the camera and microphone, its lock and temp file, and the folder itself (moved or replaced whole); the rest of `browser/` is free. */
+const SITE_PERMISSIONS_RE = /^browser(?:[\\/]permissions\.json(?:\.[^\\/]*)?)?$/i;
 /** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
 
@@ -101,7 +103,7 @@ export function isProtectionFile(path: string, cwd: string | undefined, home = p
   const fromHome = p.relative(home, full);
   if (p.sep === "\\" && !fromHome.startsWith("..") && !p.isAbsolute(fromHome) && fromHome.split(/[\\/]/).some((s) => /~\d/.test(s))) return true;
   const rel = p.relative(dir, full);
-  return rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase());
+  return rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase()) || SITE_PERMISSIONS_RE.test(rel);
 }
 
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
