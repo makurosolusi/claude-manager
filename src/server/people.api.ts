@@ -1,22 +1,23 @@
 import type { Database } from "bun:sqlite";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
+import { hostCall, HostDownError } from "../host/host.client.ts";
 import { freeDiskBytes } from "../nodes/nodes.disk.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
-import { forgetKeys, openPeopleDb } from "../people/people.db.ts";
+import { openPeopleDb } from "../people/people.db.ts";
 import { openFile, refuse, stageFile, type FreeBytes } from "../people/people.files.ts";
 import { deleteChat, deleteMessage } from "../people/people.prune.ts";
+import { pausesOf, SEEN_RECENTLY_MS } from "../people/people.send.ts";
 import { addOutgoing, chatDevices, chatList, chatPage, chatSummary, markRead, noteName, patchChat, saveSettings, sentView, type ChatContact } from "../people/people.store.ts";
 import {
   FILE_MAX_BYTES, FILE_NAME_HEADER,
-  type ChatAnswer, type ChatPatchAnswer, type DeleteAnswer, type FilePause, type PeopleError, type PeopleErrorCode, type ReadAnswer, type SendAnswer, type SendBody, type SettingsAnswer, type UploadAnswer,
+  type ChatAnswer, type ChatPatchAnswer, type DeleteAnswer, type PeopleError, type PeopleErrorCode, type ReadAnswer, type SendAnswer, type SendBody, type SettingsAnswer, type UploadAnswer,
 } from "../people/people.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { rfc5987 } from "./browser.downloads.api.ts";
 import { refuseWhileAgentWatches } from "./browser.permissions.api.ts";
-import { ONLINE_MS, refusePeers } from "./peers.api.ts";
-import { chatAsText, dayOf } from "./people.api.export.ts";
+import { refusePeers } from "./peers.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 import { isObject } from "./tasks.api.write.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
@@ -24,11 +25,11 @@ import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 // /api/people-chat: the private chat between people (docs/plans/people-chat.md); shapes and codes are in people.types.ts. The owner's
 // page and paired devices only: every route, GET included, passes `refusal` before a body is read or a database is opened.
 //   GET    /                          chats and contacts        GET    /:device?before=&limit=     one page of a chat
-//   GET    /files/:id                 a file, as a download     GET    /:device/export             the whole chat as a text file
+//   GET    /files/:id                 a file, as a download
 //   POST   /files                     raw bytes, x-file-name    POST   /:device/send | /read
 //   PATCH  /:device                   nickname, muted, keep     PATCH  /settings                   read receipts
 //   DELETE /:device                   the chat, here only       DELETE /:device/messages/:id?mine=1|0&both=1|0
-// A file or an export needs the token header like every GET here, so the page fetches it and saves the blob; no link opens it.
+// A file needs the token header like every GET here, so the page fetches it and saves the blob; no link opens it.
 // Nothing here sends: the host does (people.host.ts). No log line holds a device, a text, a name or a key.
 
 const BASE = "/api/people-chat";
@@ -36,45 +37,20 @@ const FILES = `${BASE}/files`;
 const SETTINGS = `${BASE}/settings`;
 const FILE = /^\/api\/people-chat\/files\/([^/]+)$/;
 const CHAT = /^\/api\/people-chat\/([^/]+)$/;
-const EXPORT = /^\/api\/people-chat\/([^/]+)\/export$/;
 const ACTION = /^\/api\/people-chat\/([^/]+)\/(send|read)$/;
 const MESSAGE = /^\/api\/people-chat\/([^/]+)\/messages\/([^/]+)$/;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, tooLarge: 413, unsupported: 415, internal: 500 } as const;
-/** The page's own mark of a new message: sent twice, it is stored once. */
-const SEND_KEY = /^[\w-]{8,64}$/;
-/** A send body:the longest text as JSON plus a preview picture. */
+/** A send body: the longest text as JSON plus a preview picture. */
 const SEND_MAX_BYTES = 96 * 1024;
 const MB = 1024 ** 2;
 const DOWNLOAD_HEADERS = { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'" };
 const BROKEN = "The chat could not be opened or saved on this computer. Try again.";
 
-/**
- * `deleteMessage` as the store has it now always tells the other side; with `both` false that notice is taken back before anyone can send it.
- * TODO(T-985, when deleteMessage takes `both` on main): use that one below and remove this.
- */
-function deleteHere(db: Database, device: string, id: string, mine: boolean, both: boolean): { both: boolean } {
-  return db.transaction(() => {
-    const done = deleteMessage(db, device, id, mine);
-    if (!both) db.query("DELETE FROM out WHERE device = ? AND kind = 'control' AND body = ?").run(device, JSON.stringify({ t: "delete", id }));
-    return { both: both && done.both };
-  }).immediate();
-}
-
-/**
- * What the store and the host's sender give this file, and the disk; tests replace them.
- * TODO(T-985, when people.send.ts and the `people.kick` verb are on main): kick = hostCall({ verb: "people.kick", args: {} }), pausesOf = the one of people.send.ts.
- */
-export const peopleApiDeps: {
-  /** Stores a new message; with a `key` it stored before it returns that message's id. */
-  add: (db: Database, device: string, body: SendBody & { key?: string }, now: number) => string;
-  /** `both`: an own message goes over there too. */
-  deleteMessage: (db: Database, device: string, id: string, mine: boolean, both: boolean) => { both: boolean };
-  /** Tells the host that something waits to go out; without it the host finds it on its next round. */
-  kick: () => unknown;
-  /** Why a moving file of this contact stands still. */
-  pausesOf: (db: Database, c: ChatContact, now: number) => (fileId: string) => FilePause | null;
-  free: FreeBytes;
-} = { add: addOutgoing, deleteMessage: deleteHere, kick: () => undefined,pausesOf: () => () => null, free: freeDiskBytes };
+/** Seams for tests. `kick` tells the host that something waits to go out; without it the host finds it on its next round. */
+export const peopleApiDeps: { kick: () => Promise<unknown>; free: FreeBytes } = {
+  kick: () => hostCall({ verb: "people.kick", args: {} }, { gapRetry: false }),
+  free: freeDiskBytes,
+};
 
 const clean = (p: string): string => p.replace(/\/+$/, "") || "/";
 const problem = (code: PeopleErrorCode, error: string, status: number): Response => Response.json({ error, code } satisfies PeopleError, { status });
@@ -126,13 +102,11 @@ function withDb<T>(open: () => Database, fn: (db: Database) => T): T {
 }
 const people = <T>(fn: (db: Database) => T): T => withDb(() => openPeopleDb(), fn);
 
-/** Best effort: without the host running the message waits here and goes out when it is. */
-async function kick(): Promise<void> {
-  try {
-    await peopleApiDeps.kick();
-  } catch (err) {
-    console.error(`people chat: wake the sender: ${(err as Error).message}`);
-  }
+/** Best effort, and the answer never waits for it: without the host running the message stays here and goes out when it is. */
+function kick(): void {
+  peopleApiDeps.kick().catch((err: unknown) => {
+    if (!(err instanceof HostDownError)) console.error(`people chat: wake the sender: ${(err as Error).message}`);
+  });
 }
 
 // ---------------------------------------------------------------- the contacts
@@ -141,7 +115,7 @@ async function kick(): Promise<void> {
 function everyone(db: Database, now: number): ChatContact[] {
   const known = withDb(() => openPeersDb(), listContacts);
   const linked = known.filter((c) => c.state === "active").map((c): ChatContact => ({
-    device: c.deviceId, name: c.name, link: c.blocked ? "blocked" : "linked", online: !c.blocked && c.lastSeen !== null && now - c.lastSeen < ONLINE_MS, lastSeen: c.lastSeen,
+    device: c.deviceId, name: c.name, link: c.blocked ? "blocked" : "linked", online: !c.blocked && c.lastSeen !== null && now - c.lastSeen < SEEN_RECENTLY_MS, lastSeen: c.lastSeen,
   }));
   const old = chatDevices(db).filter((d) => !linked.some((c) => c.device === d.device)).map((d): ChatContact => ({
     device: d.device, name: known.find((c) => c.deviceId === d.device)?.name ?? d.name ?? d.device.slice(0, 8), link: "unlinked", online: false, lastSeen: null,
@@ -174,7 +148,7 @@ function chat(device: string, q: URLSearchParams): ChatAnswer {
   const page = { before: numberOf(q, "before"), limit: numberOf(q, "limit") };
   return people((db) => {
     const c = contactOf(db, device);
-    return { chat: chatSummary(db, c), ...chatPage(db, device, page, peopleApiDeps.pausesOf(db, c, Date.now())) };
+    return { chat: chatSummary(db, c), ...chatPage(db, device, page, pausesOf(db, c, Date.now())) };
   });
 }
 
@@ -184,16 +158,6 @@ const attachment = (name: string): string => `attachment; filename*=UTF-8''${rfc
 function file(id: string): Response {
   const f = people((db) => openFile(db, id));
   return new Response(f.bytes, { headers: { ...DOWNLOAD_HEADERS, "Content-Type": f.picture ?? "application/octet-stream", "Content-Disposition": attachment(f.name) } });
-}
-
-function exported(device: string): Response {
-  const now = Date.now();
-  const { name, text } = people((db) => {
-    const c = contactOf(db, device);
-    const name = shownName(db, c);
-    return { name, text: chatAsText(db, device, name, now) };
-  });
-  return new Response(text, { headers: { ...DOWNLOAD_HEADERS, "Content-Type": "text/plain;charset=utf-8", "Content-Disposition": attachment(`Chat with ${name} ${dayOf(now)}.txt`) } });
 }
 
 // ---------------------------------------------------------------- writing
@@ -218,7 +182,6 @@ function fileNameOf(req: Request): string {
 }
 
 function send(device: string, body: Record<string, unknown>): SendAnswer {
-  if (body.key !== undefined && !(typeof body.key === "string" && SEND_KEY.test(body.key))) throw badRequest("key: expected 8 to 64 letters, digits, _ or -");
   return people((db) => {
     const c = contactOf(db, device);
     mustBeLinked(db, c);
@@ -227,38 +190,30 @@ function send(device: string, body: Record<string, unknown>): SendAnswer {
     const { ready, caps } = chatSummary(db, c); // before their hello nobody knows: the message waits
     const need = body.file === undefined ? "text" : "file";
     if (ready === "ready" && !caps.includes(need)) throw refuse("no-cap", `${who}'s claude-manager is too old for ${need === "file" ? "files" : "chat"}. Ask them to update it.`, "conflict");
-    const id = peopleApiDeps.add(db, device, body as unknown as SendBody, Date.now()); // checks the other fields itself
+    const id = addOutgoing(db, device, body as unknown as SendBody, Date.now()); // checks every field itself
     noteName(db, device, c.name);
     return { message: sentView(db, device, id) };
   });
 }
 
-/** Deletes with `fn`. A device that is not linked gets nothing: what would tell it about the deletion is dropped with its keys. */
-function remove(device: string, fn: (db: Database) => boolean): DeleteAnswer {
-  return people((db) => {
-    const { link } = contactOf(db, device);
-    const both = fn(db);
-    if (link === "unlinked") forgetKeys(db, device);
-    return { ok: true, both: both && link === "linked" };
-  });
-}
-
-/** A whole chat (here only), or one message: `mine` says whose; `both` also takes it away over there, not given means only here. */
+/** A whole chat (here only), or one message: `mine` says whose; `both` also takes it away over there, while linked. Not given: only here. */
 function removal(path: string, q: URLSearchParams): DeleteAnswer {
   const m = MESSAGE.exec(path);
-  if (!m) {
-    const device = CHAT.exec(path)![1]!;
-    return remove(device, (db) => (deleteChat(db, device), false));
-  }
   const [mine, both] = [q.get("mine"), q.get("both") ?? "0"];
-  if ((mine !== "1" && mine !== "0") || (both !== "1" && both !== "0")) throw badRequest("mine and both: expected 1 or 0");
-  return remove(m[1]!, (db) => peopleApiDeps.deleteMessage(db, m[1]!, m[2]!, mine === "1", both === "1").both);
+  if (m && ((mine !== "1" && mine !== "0") || (both !== "1" && both !== "0"))) throw badRequest("mine and both: expected 1 or 0");
+  const device = (m ?? CHAT.exec(path)!)[1]!;
+  return people((db) => {
+    const { link } = contactOf(db, device);
+    if (m) return { ok: true, ...deleteMessage(db, device, m[2]!, { mine: mine === "1", both: both === "1" && link === "linked" }) };
+    deleteChat(db, device);
+    return { ok: true, both: false };
+  });
 }
 
 async function change(req: Request, path: string, given: unknown): Promise<Response> {
   if (req.method === "DELETE") {
     const answer = removal(path, new URL(req.url).searchParams);
-    await kick();
+    kick();
     return Response.json(answer);
   }
   if (!isObject(given)) throw badRequest("Expected a JSON object.");
@@ -280,7 +235,7 @@ async function change(req: Request, path: string, given: unknown): Promise<Respo
     if (!Number.isSafeInteger(upTo) || (upTo as number) < 0) throw badRequest("upTo: expected a whole number");
     answer = people((db) => ({ unread: markRead(db, contactOf(db, device).device, upTo as number, Date.now()) }));
   }
-  await kick();
+  kick();
   return Response.json(answer);
 }
 
@@ -295,9 +250,8 @@ export const peopleModule: ApiModule = {
     const path = clean(url.pathname);
     return guarded(patternOf("GET", path), req, session, port ?? 0, () => {
       if (path === BASE) return Response.json(people((db) => chatList(db, everyone(db, Date.now()))));
-      const [one, asText, stored] = [CHAT.exec(path), EXPORT.exec(path), FILE.exec(path)];
+      const [one, stored] = [CHAT.exec(path), FILE.exec(path)];
       if (stored) return file(stored[1]!);
-      if (asText) return exported(asText[1]!);
       return one ? Response.json(chat(one[1]!, url.searchParams)) : notFound();
     });
   },

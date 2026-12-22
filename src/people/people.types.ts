@@ -140,7 +140,8 @@ export interface ChatSummary {
   /** Days messages are kept here; 0: until deleted. */
   keep: KeepDays;
   unread: number;
-  last: { at: number; mine: boolean; kind: MessageView["kind"]; text: string; fileName: string | null; state: SendState | null } | null;
+  /** `seq` grows as messages arrive here, so it tells what is new; `at` is the writer's clock. */
+  last: { seq: number; at: number; mine: boolean; kind: MessageView["kind"]; text: string; fileName: string | null; state: SendState | null } | null;
 }
 
 // ---------------------------------------------------------------- routes under /api/people-chat

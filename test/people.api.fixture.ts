@@ -35,14 +35,14 @@ function withDb<T>(open: () => Database, fn: (db: Database) => T): T {
 export const people = <T>(fn: (db: Database) => T): T => withDb(() => openPeopleDb(), fn);
 export const peers = <T>(fn: (db: Database) => T): T => withDb(() => openPeersDb(), fn);
 export const link = (deviceId: string, name: string, over: object = {}) => peers((db) => saveContact(db, { deviceId, name, signPub: "s", boxPub: "b", trust: "contact", ...over }));
-export const arrive = (device: string, id: string, text: string, at = Date.now()) => people((db) => storeIncoming(db, device, { id, at, opk: 0, content: { t: "msg", text } }, Date.now()));
+export const arrive = (device: string, id: string, text: string, at = Date.now()) => people((db) => storeIncoming(db, device, { id, opk: 0, content: { t: "msg", at, n: 0, text } }, Date.now()));
 
 /** Call once per test file, after `useTempHome`: Nabila is linked and online. */
 export function usePeopleApi(): void {
   const real = { ...peopleApiDeps };
   beforeEach(() => {
     seen.kicks = 0;
-    Object.assign(peopleApiDeps, { free: () => 100 * 1024 ** 3, kick: () => void seen.kicks++ });
+    Object.assign(peopleApiDeps, { free: () => 100 * 1024 ** 3, kick: async () => void seen.kicks++ });
     link(NABILA, "Nabila", { lastSeen: Date.now() });
   });
   afterEach(() => {

@@ -178,7 +178,7 @@ export function chatSummary(db: Database, c: ChatContact): ChatSummary {
   const caps = helloRow(db, c.device)?.caps;
   return {
     ...c, nickname: row?.nickname ?? null, ready: readyOf(db, c), caps: caps ? (JSON.parse(caps) as Cap[]) : [], muted: row?.muted === 1, keep: row?.keep ?? 0, unread: unreadOf(db, c.device),
-    last: m && { at: m.at, mine: m.mine === 1, kind: kindOf(m), text: oneLine(m.text), fileName: fileOf(db, m)?.name ?? null, state: stateOf(m, getSettings(db).receipts) },
+    last: m && { seq: m.seq, at: m.at, mine: m.mine === 1, kind: kindOf(m), text: oneLine(m.text), fileName: fileOf(db, m)?.name ?? null, state: stateOf(m, getSettings(db).receipts) },
   };
 }
 

@@ -14,7 +14,7 @@ import { chatFrame } from "../src/web/lib/people.use.ts";
 
 const NOW = new Date(2026, 11, 22, 18, 0).getTime();
 const chat = (o: Partial<ChatSummary> = {}): ChatSummary => ({ device: "d1", name: "Nabila", nickname: null, link: "linked", ready: "ready", caps: ["text", "file"], online: false, lastSeen: null, muted: false, keep: 0, unread: 0, last: null, ...o });
-const said = (text: string, at = NOW, o: Partial<NonNullable<ChatSummary["last"]>> = {}): NonNullable<ChatSummary["last"]> => ({ at, mine: false, kind: "msg", text, fileName: null, state: null, ...o });
+const said = (text: string, at = NOW, o: Partial<NonNullable<ChatSummary["last"]>> = {}): NonNullable<ChatSummary["last"]> => ({ seq: at, at, mine: false, kind: "msg", text, fileName: null, state: null, ...o });
 
 describe("Inbox", () => {
   const rows = peopleRows([chat({ unread: 2, last: said("<b>hi</b>") }), chat({ device: "d2", name: "Budi" })]);
@@ -49,6 +49,12 @@ describe("a new message", () => {
     expect(freshChats([old], [chat({ unread: 2, muted: true, last: said("b", 2) })])).toEqual([]);
     expect(freshChats([old], [chat({ unread: 0, last: said("b", 2) })])).toEqual([]);
     expect(freshChats([old], [chat({ unread: 1, last: said("", 2, { kind: "deleted" }) })])).toEqual([]);
+  });
+  test("the order of arrival counts, not the writer's clock: one that runs behind, or a late message, gets its card", () => {
+    const mine = chat({ last: said("mine", 1000, { seq: 7, mine: true }) });
+    expect(freshChats([mine], [chat({ unread: 1, last: said("their clock is behind", 400, { seq: 8 }) })])).toHaveLength(1);
+    expect(freshChats([mine], [chat({ unread: 1, last: said("same moment", 1000, { seq: 8 }) })])).toHaveLength(1);
+    expect(freshChats([chat({ unread: 2, last: said("b", 400, { seq: 8 }) })], [chat({ unread: 1, last: said("a", 1000, { seq: 7 }) })])).toEqual([]); // the newer one was deleted
   });
   const card: PeopleCard = { chat: chat({ unread: 3, last: said("see you <i>there</i>") }), seq: 1 };
   const view = (showText: boolean, o = {}) => renderToStaticMarkup(h(PeopleCardView, { card, showText, now: NOW, replying: false, draft: "", busy: false, done: false, error: null, onReply() {}, onDraft() {}, onSend() {}, onOpen() {}, onClose() {}, ...o }));

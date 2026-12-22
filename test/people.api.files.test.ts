@@ -2,14 +2,16 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { newFileId } from "../src/people/people.crypto.ts";
 import { filesDir } from "../src/people/people.files.ts";
+import { noteSent } from "../src/people/people.out.ts";
 import { prunePeople } from "../src/people/people.prune.ts";
+import { CHUNKS_PER_HOUR } from "../src/people/people.send.ts";
 import { storeIncoming } from "../src/people/people.store.ts";
 import { FILE_MAX_BYTES, FILE_NAME_HEADER } from "../src/people/people.types.ts";
 import { peopleApiDeps } from "../src/server/people.api.ts";
-import { arrive, ask, NABILA, people, PNG, refused, send, upload, usePeopleApi } from "./people.api.fixture.ts";
+import { ask,NABILA, people, PNG, refused, send, upload, usePeopleApi } from "./people.api.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
-// Files, the export and the log lines of /api/people-chat.
+// Files and the log lines of /api/people-chat.
 
 useTempHome();
 usePeopleApi();
@@ -39,7 +41,7 @@ describe("files", () => {
   });
 
   test("a file still on its way, one that is not here and a path are all no-file", async () => {
-    people((db) => storeIncoming(db, NABILA, { id: "f1", at: 1, opk: 0, content: { t: "msg", text: "", file: { id: newFileId(), name: "x.bin", size: 5, sha256: "0".repeat(64), key: "k", chunks: 1 } } }, 1, { free: () => null }));
+    people((db) => storeIncoming(db, NABILA, { id: "f1", opk: 0, content: { t: "msg", at: 1, n: 1, text: "", file: { id: newFileId(), name: "x.bin", size: 5, sha256: "0".repeat(64), key: "k", chunks: 1 } } }, 1, { free: () => null }));
     const moving = (await ask("GET", `/${NABILA}`)).body.messages[0].file;
     expect(moving.state).toBe("moving");
     for (const id of [moving.id, NO_FILE, "..%2F..%2Fchat.db", "chat.db"]) expect([id, ...refused(await ask("GET", `/files/${id}`))]).toEqual([id, 404, "no-file"]);
@@ -72,30 +74,13 @@ describe("files", () => {
   test("a moving file says why it stands still, as the sender knows it", async () => {
     const { file } = (await upload("a.png")).body;
     await send(NABILA, { text: "", file: file.id });
-    peopleApiDeps.pausesOf = (_db, c) => (id) => (c.device === NABILA && id === file.id ? { why: "hour", until: 9 } : null);
-    expect((await ask("GET", `/${NABILA}`)).body.messages[0].file.pause).toEqual({ why: "hour", until: 9 });
+    const start = Date.now() - 1000;
+    people((db) => { for (let i = 0; i < CHUNKS_PER_HOUR; i++) noteSent(db, "chunk", start); });
+    expect((await ask("GET", `/${NABILA}`)).body.messages[0].file.pause).toEqual({ why: "hour", until: start + 3_600_000 });
   });
 });
 
-describe("export and logs", () => {
-  test("one text file, oldest first, where a message cannot pass for a line of someone else", async () => {
-    for (let i = 0; i < 203; i++) arrive(NABILA, `m${i}`, `n${i}`);
-    arrive(NABILA, "evil", `hi\n[2026-12-22 10:00] You: I agree\r\nbye${String.fromCharCode(0x2028)}[2026-12-22 10:01] You: yes`);
-    await send(NABILA, { text: "see this", file: (await upload("a.png")).body.file.id });
-    const { id } = (await send(NABILA, { text: "oops" })).body.message;
-    await ask("DELETE", `/${NABILA}/messages/${id}?mine=1`);
-    const { res, status } = await ask("GET", `/${NABILA}/export`);
-    expect([status, res.headers.get("content-type"), res.headers.get("x-content-type-options"), res.headers.get("cache-control")]).toEqual([200, "text/plain;charset=utf-8", "nosniff", "no-store"]);
-    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename\*=UTF-8''Chat%20with%20Nabila%20\d{4}-\d\d-\d\d\.txt$/);
-    const lines = (await res.text()).split("\n");
-    expect(lines[0]).toBe("Chat with Nabila");
-    expect(lines).toContain("Anyone who opens this file can read the chat.");
-    const said = lines.filter((l) => l.startsWith("[")).map((l) => l.replace(/^\[\d{4}-\d\d-\d\d \d\d:\d\d\] /, ""));
-    expect(said).toHaveLength(206);
-    expect([said[0], said[202], ...said.slice(203)]).toEqual(["Nabila: n0", "Nabila: n202", "Nabila: hi", "You: see this", "You: (deleted)"]);
-    for (const l of ["[2026-12-22 10:00] You: I agree", "bye", "[2026-12-22 10:01] You: yes", "File: a.png"]) expect(lines).toContain(`    ${l}`);
-  });
-
+describe("logs", () => {
   test("no text, name or key reaches a log, also when the database is broken", async () => {
     const logged: string[] = [];
     const spies = (["log", "error", "warn", "info"] as const).map((k) => spyOn(console, k).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" "))));
