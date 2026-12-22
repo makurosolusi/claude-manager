@@ -25,12 +25,8 @@ export const TRY_SAY = {
   network: "The try did not reach the dashboard. Try again.",
 } as const;
 
-/** The default Try speaking sentence per language; English for any other. */
-export const SAMPLE_TEXT: Readonly<Record<string, string>> = {
-  id: "Halo, ini suara manajermu. Tugasmu sudah selesai dan siap dicek.",
-  en: "Hi, this is your manager. Your task is done and ready to check.",
-};
-export const sampleText = (lang: string): string => SAMPLE_TEXT[lang] ?? SAMPLE_TEXT.en!;
+/** The default Try speaking sentence per language (shared with the server's preview). */
+export { SAMPLE_TEXT, sampleText } from "../../speech/speech.voices.known.ts";
 
 const pageToken = async () => (getSession() ?? (await loadSession())).token ?? "";
 /** A fetch with the page token, asked once more after a 403 (the dashboard restarted with a new token). */
