@@ -5,15 +5,18 @@ import { applyConfig } from "../config/config.apply.ts";
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
-import type { RecPrice } from "../notes/notes.rec.types.ts";
+import type { RecSteps } from "../notes/notes.rec.host.ts";
+import { writeSummary } from "../notes/notes.rec.summary.ts";
+import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { speechSettings } from "../speech/speech.config.ts";
-import { accessOf, type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
-import { pickFor, priceUsd } from "../speech/speech.pick.ts";
+import { SpeechHealth } from "../speech/speech.health.ts";
+import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
+import { pickFor } from "../speech/speech.pick.ts";
 import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
 import type { SpeechProviderId } from "../speech/speech.types.ts";
-import { appendUsage } from "../speech/speech.usage.ts";
+import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
@@ -76,18 +79,16 @@ export async function speakPickOf(c: Config, id: SpeechProviderId, lang: string,
   return { model: p.model, voice: p.voice, price: p.price, ...(p.format ? { format: p.format } : {}), ...(p.maxChars ? { maxChars: p.maxChars } : {}) };
 }
 
-/** An hour of listening with the provider that would be used now: the first in the order with an address, a key and a model. Null = none. */
-export async function listenPrice(log?: (line: string) => void, o: Pick<ModelsDeps, "base" | "fetch"> & { config?: Config; vault?: (name: string) => Promise<string | null> } = {}): Promise<RecPrice | null> {
-  const c = o.config ?? loadConfigSync();
-  const deps: ModelsDeps = { config: c, key: (id) => (o.vault ?? readVaultValue)(SPEECH_PROVIDERS[id].keyName), log, ...(o.base ? { base: o.base } : {}), ...(o.fetch ? { fetch: o.fetch } : {}) };
-  for (const id of speechSettings(c).listen) {
-    const access = await accessOf(id, deps);
-    if (!access.base || !access.key) continue;
-    const { models } = await providerModels(id, "listen", deps);
-    const pick = pickFor(c, id, "listen", pickLang(managersSettings(c).settings.ownerLanguage, ""), models.length ? models : null);
-    if (pick) return { provider: SPEECH_PROVIDERS[id].name, usdPerHour: priceUsd(pick.price, { seconds: 3600 }) };
-  }
-  return null;
+/** The text, the summary and the price of a recording (notes.rec.host.ts), with the owner's config, keys, usage ledger and Claude Code. */
+export function recordingSteps(o: { claudeBin: string; log: (line: string) => void }): Required<Pick<RecSteps, "writeText" | "writeSummary" | "price">> {
+  const text: RecTextDeps = {
+    config: loadConfigSync, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), health: new SpeechHealth(), usage: (row) => appendUsage(row), rows: (since) => readUsage(since), log: o.log,
+  };
+  return {
+    writeText: (rec, signal) => writeText(rec, { ...text, signal }),
+    writeSummary: (rec, signal) => writeSummary(rec, { config: loadConfigSync, claudeBin: o.claudeBin, log: o.log, signal }),
+    price: () => priceNow(text),
+  };
 }
 
 /** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */

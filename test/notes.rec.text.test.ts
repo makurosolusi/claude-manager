@@ -57,12 +57,12 @@ const deps = (o: Partial<RecTextDeps> = {}): RecTextDeps => ({
 });
 
 const send = (seg: number, part: number, text: string, cut?: RecCut) =>
-  appendPart({ note: NOTE, seg, part, at: T0 + (seg - 1) * SEG_MS, ms: SEG_MS, mime: MIME, staged: stagePart(Buffer.from(text)), cut }, "writing", t, plenty);
+  appendPart({ note: NOTE, seg, part, at: T0 + (seg - 1) * SEG_MS, ms: SEG_MS, mime: MIME, staged: stagePart(Buffer.from(text)), cut }, () => "writing", t, plenty);
 /** An ended recording whose segments hold these bytes. */
 function recorded(...audio: string[]) {
   startRecording({ note: NOTE, project: "_global" }, t, plenty);
   audio.forEach((a, i) => send(i + 1, 1, a, "pause"));
-  return finishRecording(NOTE, "writing", t);
+  return finishRecording(NOTE, () => "writing", t);
 }
 const segs = () => readRecording(NOTE).segs;
 const texts = () => segs().map((s) => s.text);
@@ -150,7 +150,7 @@ describe("a recording that goes on", () => {
     startRecording({ note: NOTE, project: "_global" }, t, plenty);
     audio.forEach((a, i) => send(i + 1, 1, a, i < audio.length - 1 ? "pause" : undefined));
     t += REC_IDLE_MS;
-    return finishStale(() => "writing", t, () => undefined)!;
+    return finishStale(() => "writing", t, 0, () => undefined)!;
   }
 
   test("stops the work; what was heard of finished segments stays, the grown one is written again", async () => {
@@ -168,7 +168,7 @@ describe("a recording that goes on", () => {
     expect(sent.toSorted()).toEqual(["s1", "s2"]);
     expect(readRecording(NOTE)).toMatchObject({ state: "recording", why: null });
     expect(texts()).toEqual(["Kata s1", "Kata s2", null]);
-    finishRecording(NOTE, "writing", t);
+    finishRecording(NOTE, () => "writing", t);
     expect(await writeText(rec, deps())).toEqual({ state: "done" });
     expect(sent.toSorted()).toEqual(["s1", "s2", "s3+more"]);
   });
@@ -178,7 +178,7 @@ describe("a recording that goes on", () => {
     answer = (a) => {
       if (a === "s1") {
         send(1, 2, "+more", "end");
-        finishRecording(NOTE, "writing", t);
+        finishRecording(NOTE, () => "writing", t);
       }
       return heard(`Kata ${a}`);
     };

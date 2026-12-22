@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { listenPrice, startRepliesFor, startVoiceFor } from "../src/host/host.voice.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
-import type { Config } from "../src/config/config.store.ts";
+import type { OneshotRun } from "../src/claude/claude.oneshot.ts";
+import { type Config, loadConfigSync } from "../src/config/config.store.ts";
 import { startNotes } from "../src/notes/notes.host.ts";
 import { openNotesIndex } from "../src/notes/notes.index.ts";
 import { blockHash, isPrivateProject, placeBlock, startRecordings, summaryBlock, type RecSteps, type SummaryResult, type TextResult } from "../src/notes/notes.rec.host.ts";
 import { appendPart, finishRecording, readRecording, saveSegmentText, segmentAudio, stagePart, startRecording, updateRecording } from "../src/notes/notes.rec.store.ts";
 import { REC_IDLE_MS, REC_RETRY_EVERY_MS, REC_TRASH_KEEP_MS, type RecActive, type Recording, type RecordingVerbs, type RecSummary } from "../src/notes/notes.rec.types.ts";
+import { writeSummary } from "../src/notes/notes.rec.summary.ts";
+import { priceNow, type RecTextDeps, writeText } from "../src/notes/notes.rec.text.ts";
 import type { Note, NotesVerbs } from "../src/notes/notes.types.ts";
-import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
+import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -314,40 +315,28 @@ test("a recorded note is not handed to a manager as the owner's own words", asyn
   expect(await reasonOf(() => h.call("notes.summarise", { id: note }))).toBe("conflict:");
 });
 
-describe("spoken replies", () => {
-  test("are quiet while it records, and speak again while it is paused", () => {
-    let recording = true;
-    let deps: VoiceDeps | undefined;
-    const said: string[] = [];
-    const voice = { explicit: { openReply: () => (said.push("open"), { say: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
-    startVoiceFor({ list: () => [], telegram: () => undefined, sleeping: () => false, recording: () => recording, claudeBin: "claude", notice: () => {}, withdraw: () => {}, toBrowser: () => {}, log: () => {}, start: (d) => ((deps = d), voice) });
-    expect(deps!.quiet()).toBe(true);
-    const replies = startRepliesFor({ voice: () => voice, list: () => [{ id: "m1" } as ManagerRecord], sleeping: () => false, recording: () => recording, emit: () => {}, log: () => {}, token: async () => "k", file: join(ctx.app, "voice", "replies.json") })!;
-    try {
-      const turn = () => {
-        replies.ownerText("m1", "bacakan", "web");
-        replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "user", text: "bacakan" } } as never);
-        replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "delta", kind: "text", msgId: "x", text: "Hello there. " } } as never);
-      };
-      turn();
-      expect(said).toEqual([]);
-      recording = false;
-      expect(deps!.quiet()).toBe(false);
-      turn();
-      expect(said).toEqual(["open"]);
-    } finally {
-      replies.dispose();
-    }
+test("the real text and summary steps, over fakes for the provider and Claude: what was said ends up in the note", async () => {
+  const provider = (async (url: string) => Response.json(url.endsWith("/audio/transcriptions") ? { text: "We ship on Friday" } : { data: [{ id: "gpt-transcribe" }] })) as unknown as typeof fetch;
+  const text: RecTextDeps = {
+    // a local address: the test guard refuses any other, also with a fake fetch
+    config: () => ({ ...loadConfigSync(), speech: { auto: false, listen: ["openai"], baseUrls: { openai: "http://127.0.0.1:9/v1" } } }) as unknown as Config, key: async (id) => (id === "openai" ? "test-only-key" : null),
+    health: new SpeechHealth(), usage: () => {}, rows: async () => [], log: () => {}, fetch: provider,
+  };
+  let prompt = "";
+  const run: OneshotRun = async (_argv, o) => {
+    prompt = o.stdin;
+    return { code: 0, stdout: JSON.stringify({ result: "", structured_output: SUMMARY, total_cost_usd: 0.02 }), stderr: "" };
+  };
+  const h = host({
+    price: () => priceNow(text), writeText: (rec, signal) => writeText(rec, { ...text, signal }),
+    writeSummary: (rec, signal) => writeSummary(rec, { config: loadConfigSync, claudeBin: "claude", log: (l) => h.logs.push(l), signal, run }),
   });
-});
-
-test("the price names the provider that would be used, and says when it is unknown", async () => {
-  const config = { speech: { auto: false, listen: ["openrouter", "openai"] } } as unknown as Config;
-  const down = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
-  const vault = (keys: string[]) => async (name: string) => (keys.includes(name) ? "test-only-key" : null);
-  expect(await listenPrice(undefined, { config, vault: vault([]), fetch: down })).toBeNull();
-  expect(await listenPrice(undefined, { config, vault: vault(["speech-key-openai"]), fetch: down })).toMatchObject({ provider: "OpenAI" });
-  expect(await listenPrice(undefined, { config, vault: vault(["speech-key-openai", "speech-key-openrouter"]), fetch: down })).toEqual({ provider: "OpenRouter", usdPerHour: null });
+  expect((await h.call("notes.rec.active", {})).price).toMatchObject({ provider: "OpenAI" });
+  const note = await begin(h);
+  await finish(h, note);
+  expect(await until(note, "ready")).toMatchObject({ segs: [{ state: "done", text: "We ship on Friday" }], summary: { state: "done", usd: 0.02 } });
+  expect(prompt).toContain("We ship on Friday");
+  expect(await bodyOf(h, note)).toStartWith("## Summary\n\n- The budget");
 });
 
 test("the block is found by its hash, wherever it stands", () => {
