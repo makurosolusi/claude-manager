@@ -114,8 +114,11 @@ export interface MessageView {
 
 /** linked; blocked by the owner; unlinked: old messages stay, nothing can be sent. */
 export type ChatLink = "linked" | "blocked" | "unlinked";
-/** ready; waiting: no hello from them yet; old: they were online but their claude-manager has no people chat. */
-export type ChatReady = "ready" | "waiting" | "old";
+/**
+ * ready; waiting: no hello from them yet; old: they were online but their claude-manager has no people chat; clock: their hello was
+ * refused because its time is far ahead ("The clock of one of the two computers is wrong").
+ */
+export type ChatReady = "ready" | "waiting" | "old" | "clock";
 
 export interface ChatSummary {
   device: string;
