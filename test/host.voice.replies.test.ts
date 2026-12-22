@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { startRepliesFor } from "../src/host/host.voice.ts";
+import { startRepliesFor, startVoiceFor } from "../src/host/host.voice.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
 import { REPLIES_IDLE_MS } from "../src/voice/voice.replies.ts";
 import type { VoiceModeEvent } from "../src/voice/voice.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -9,6 +10,31 @@ import { useTempHome } from "./test.home.ts";
 // The host's voice replies wiring: owner words flip the mode on the dashboard, events go out, and Telegram stays text.
 
 const ctx = useTempHome();
+
+test("nothing is spoken while a conversation is being recorded, not even the reply to the owner's own words", () => {
+  let recording = true;
+  let deps: VoiceDeps | undefined;
+  const said: string[] = [];
+  const voice = { explicit: { openReply: () => (said.push("open"), { say: () => {}, end: () => {}, cancel: () => {}, done: Promise.resolve({ spoken: true }) }) } } as unknown as VoiceHost;
+  startVoiceFor({ list: () => [], telegram: () => undefined, sleeping: () => false, recording: () => recording, claudeBin: "claude", notice: () => {}, withdraw: () => {}, toBrowser: () => {}, log: () => {}, start: (d) => ((deps = d), voice) });
+  expect(deps!.quiet()).toBe(true);
+  const replies = startRepliesFor({ voice: () => voice, list: () => [{ id: "m1" } as ManagerRecord], sleeping: () => false, recording: () => recording, emit: () => {}, log: () => {}, token: async () => "k", file: join(ctx.app, "voice", "replies.json") })!;
+  try {
+    const turn = () => {
+      replies.ownerText("m1", "bacakan", "web");
+      replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "user", text: "bacakan" } } as never);
+      replies.onEvent({ type: "ev", managerId: "m1", ev: { type: "delta", kind: "text", msgId: "x", text: "Hello there. " } } as never);
+    };
+    turn();
+    expect(said).toEqual([]);
+    recording = false;
+    expect(deps!.quiet()).toBe(false);
+    turn();
+    expect(said).toEqual(["open"]);
+  } finally {
+    replies.dispose();
+  }
+});
 
 describe("startRepliesFor", () => {
   test("dashboard voice replies on by his words, off after 6 h idle; his words on Telegram switch nothing", async () => {

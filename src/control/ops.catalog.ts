@@ -94,7 +94,8 @@ export const ELSEWHERE: readonly Elsewhere[] = [
 /** A write no command offers, and why. */
 export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
-const IMAGE_DELETE = "dashboard only: the owner deletes stored chat images; the route refuses agent callers";
+const VOICES = "owner only, dashboard only: people's voices; the route refuses agent callers";
+const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/peers/open", reason: "dashboard only: the owner's Call in Inbox › People opens a thread as a person; a manager opens one with its peer_open tool, and no command can tell which manager runs it" },
@@ -138,6 +139,11 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/dashboard/rebind/confirm", reason: "dashboard only: the page that opened the new address proves it arrived, with the one-time code of that change; without it the old address comes back" },
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
   { method: "POST", path: "/api/notes/assets", reason: "dashboard only: the notes editor sends raw image bytes (a pasted or dropped picture); an agent writes files with its own tools" },
+  { method: "POST", path: "/api/recordings", reason: VOICES },
+  { method: "POST", path: "/api/recordings/:note/parts", reason: VOICES },
+  { method: "POST", path: "/api/recordings/:note/state", reason: VOICES },
+  { method: "POST", path: "/api/recordings/:note/retry", reason: VOICES },
+  { method: "DELETE", path: "/api/recordings/:note/audio", reason: VOICES },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
   { method: "POST", path: "/api/workspace/files/chmod", reason: "dashboard only: the Info panel changes permission bits with the owner's click; agents are refused and use their own tools" },

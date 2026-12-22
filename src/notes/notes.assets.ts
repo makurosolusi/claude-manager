@@ -13,8 +13,7 @@ import { NOTE_IMAGE_MAX_BYTES, type NoteImage } from "./notes.types.ts";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXTS = ["png", "jpg", "gif", "webp"] as const;
-/** Also holds the parts of a recording on their way to the host (notes.rec.store.ts); `sweepStaging` clears both. */
-export const stagingDir = () => join(notesRoot(), ".staging");
+const stagingDir = () => join(notesRoot(), ".staging");
 
 /** The image type of `bytes`, or a 400 saying why not (empty, too big, not png/jpeg/webp/gif). */
 export function checkImage(bytes: Uint8Array): { ext: (typeof EXTS)[number] } {

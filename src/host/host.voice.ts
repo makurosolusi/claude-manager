@@ -5,14 +5,18 @@ import { applyConfig } from "../config/config.apply.ts";
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
+import type { RecSteps } from "../notes/notes.rec.host.ts";
+import { writeSummary } from "../notes/notes.rec.summary.ts";
+import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { speechSettings } from "../speech/speech.config.ts";
+import { SpeechHealth } from "../speech/speech.health.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor } from "../speech/speech.pick.ts";
 import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
 import type { SpeechProviderId } from "../speech/speech.types.ts";
-import { appendUsage } from "../speech/speech.usage.ts";
+import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
@@ -28,6 +32,8 @@ export interface StartVoiceFor {
   /** When the owner last wrote on Telegram (he is reading there); late-bound, because Telegram starts before the voice but may be off. */
   telegram: () => VoiceTelegram | undefined;
   sleeping: () => boolean;
+  /** True while a conversation is being recorded (notes.rec.host.ts): nothing may be spoken into it. */
+  recording?: () => boolean;
   claudeBin: string;
   notice: (code: string, message: string) => void;
   withdraw: (code: string) => void;
@@ -73,6 +79,18 @@ export async function speakPickOf(c: Config, id: SpeechProviderId, lang: string,
   return { model: p.model, voice: p.voice, price: p.price, ...(p.format ? { format: p.format } : {}), ...(p.maxChars ? { maxChars: p.maxChars } : {}) };
 }
 
+/** The text, the summary and the price of a recording (notes.rec.host.ts), with the owner's config, keys, usage ledger and Claude Code. */
+export function recordingSteps(o: { claudeBin: string; log: (line: string) => void }): Required<Pick<RecSteps, "writeText" | "writeSummary" | "price">> {
+  const text: RecTextDeps = {
+    config: loadConfigSync, key: (id) => readVaultValue(SPEECH_PROVIDERS[id].keyName), health: new SpeechHealth(), usage: (row) => appendUsage(row), rows: (since) => readUsage(since), log: o.log,
+  };
+  return {
+    writeText: (rec, signal) => writeText(rec, { ...text, signal }),
+    writeSummary: (rec, signal) => writeSummary(rec, { config: loadConfigSync, claudeBin: o.claudeBin, log: o.log, signal }),
+    price: () => priceNow(text),
+  };
+}
+
 /** The voice, on every machine (a node too: the owner sits at whichever one he uses). When starting fails (logged), a stand-in whose status says why. */
 export function startVoiceFor(o: StartVoiceFor): VoiceHost {
   try {
@@ -86,7 +104,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       settings: () => voiceSettings(config()),
       token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
       lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
-      quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
+      quiet: () => o.sleeping() || o.recording?.() === true || inQuietHours(telegramSettings(config()), new Date()),
       telegram: { ownerActiveAt: () => o.telegram()?.ownerActiveAt() ?? null },
       toBrowser: o.toBrowser,
       nameOf,
@@ -113,6 +131,8 @@ export interface StartRepliesFor {
   voice: () => VoiceHost | undefined;
   list: () => ManagerRecord[];
   sleeping: () => boolean;
+  /** As in StartVoiceFor; it silences the replies to the owner's own turns too, which quiet hours do not. */
+  recording?: () => boolean;
   /** Sends a `voiceMode` event to every tab. */
   emit: (e: VoiceModeEvent) => void;
   log: (line: string) => void;
@@ -130,7 +150,7 @@ export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
   try {
     const config = () => loadConfigSync();
     const d: RepliesDeps = {
-      explicit: () => o.voice()?.explicit,
+      explicit: () => (o.recording?.() ? undefined : o.voice()?.explicit),
       settings: () => voiceSettings(config()),
       token: o.token ?? (() => anySpeakKey(speechSettings(config()).speak, readVaultValue)), // ready when any speaking provider has a key
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),

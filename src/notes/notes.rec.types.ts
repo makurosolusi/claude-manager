@@ -22,6 +22,8 @@ export const REC_RETRY_MAX = 12;
 export const REC_TEXT_MAX_CHARS = 400_000;
 /** Audio of a trashed note goes after this long. */
 export const REC_TRASH_KEEP_MS = 30 * 24 * 60 * 60_000;
+/** A staged part the host never took (it was down) goes after this long; the browser stages it anew when it sends it again. */
+export const REC_STAGED_KEEP_MS = 10 * 60_000;
 
 /**
  * `recording` and `paused` are the active states; at most one recording is in them. After the end: `held` (nothing is sent until the
@@ -76,6 +78,8 @@ export interface Recording {
   audio: "kept" | "deleted";
   /** The owner chose "Write it anyway" over the monthly cap. */
   overCap: boolean;
+  /** Since when the host has seen the note in the trash (REC_TRASH_KEEP_MS counts from it); null while the note is there. */
+  trashedAt: string | null;
   /** `hash`: of the block last written into the note, to see whether the owner changed it. */
   summary: { state: "none" | "done" | "failed"; hash: string | null; usd: number | null };
 }

@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stagingDir } from "../src/notes/notes.assets.ts";
 import {
-  activeRecording, appendPart, deleteAudio, finishRecording, finishStale, listBriefs, readRecording, recordingsRoot, saveSegmentText, segmentAudio,
-  setPaused, stagePart, startRecording, updateRecording,
+  activeRecording, appendPart, deleteAudio, finishRecording, finishStale, listBriefs, readRecording, recordingsRoot, recStagingDir, saveSegmentText, segmentAudio,
+  setPaused, stagePart, startRecording, sweepStagedParts, updateRecording,
 } from "../src/notes/notes.rec.store.ts";
-import { REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_START_FREE_BYTES, type RecPartQuery } from "../src/notes/notes.rec.types.ts";
+import { REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES, type RecPartQuery } from "../src/notes/notes.rec.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode, posixOnly } from "./test.platform.ts";
 
@@ -15,7 +14,8 @@ const NOTE = "0a1b2c3d4e5f";
 const OTHER = "ffffffffffff";
 const T0 = Date.parse("2026-12-22T14:00:00.000Z");
 const MIME = "audio/webm;codecs=opus";
-const plenty = () => REC_START_FREE_BYTES * 10;
+const WRITING = () => "writing" as const;
+const plenty =() => REC_START_FREE_BYTES * 10;
 const never = (note: string, err: Error) => { throw new Error(`${note}: ${err.message}`); };
 
 const dir = (note = NOTE) => join(recordingsRoot(), note);
@@ -25,7 +25,7 @@ const start = (note = NOTE, now = T0) => startRecording({ note, project: "_globa
 /** Sends `text` as one part; segment n starts at second n unless told otherwise. */
 const send = (seg: number, part: number, text: string, o: Partial<RecPartQuery> & { note?: string; mime?: string; now?: number; free?: () => number | null } = {}) => {
   const { note = NOTE, mime = MIME, now = T0, free = plenty, ...q } = o;
-  return appendPart({ note, seg, part, at: T0 + seg * 1000, ms: part * 3000, mime, staged: stagePart(Buffer.from(text)), ...q }, "writing", now, free);
+  return appendPart({ note, seg, part, at: T0 + seg * 1000, ms: part * 3000, mime, staged: stagePart(Buffer.from(text)), ...q }, WRITING, now, free);
 };
 const reasonOf = (fn: () => unknown): string => {
   try { fn(); } catch (err) { return `${(err as { reason?: string }).reason}:${(err as { code?: string }).code ?? ""}`; }
@@ -54,7 +54,7 @@ describe("parts", () => {
     expect(send(1, 2, "bb")).toMatchObject({ ok: true, repeated: true });
     expect(audio()).toBe("aabb");
     expect(readFileSync(file("rec.json"), "utf8")).toBe(before);
-    finishRecording(NOTE, "writing", T0);
+    finishRecording(NOTE, WRITING, T0);
     expect(send(1, 2, "bb")).toMatchObject({ ok: true, repeated: true, state: "writing", ended: "owner" });
   });
 
@@ -96,7 +96,7 @@ describe("parts", () => {
     send(1, 1, "aa");
     send(1, 5, "ee");
     expect(reasonOf(() => send(1, 2, "bb", { ms: -1 }))).toBe("invalid:");
-    expect(readdirSync(stagingDir())).toEqual([]);
+    expect(readdirSync(recStagingDir())).toEqual([]);
   });
 });
 
@@ -164,7 +164,7 @@ describe("paths", () => {
     for (const note of ["", "..", "../../etc", "0a1b2c3d/../x", "0A1B2C3D4E5F", "a", `${NOTE}\0`]) {
       for (const fn of [() => start(note), () => readRecording(note), () => send(1, 1, "a", { note }), () => segmentAudio(note, 1), () => deleteAudio(note)]) expect(reasonOf(fn)).toBe("invalid:");
     }
-    expect(existsSync(recordingsRoot())).toBe(false);
+    expect(readdirSync(recordingsRoot())).toEqual([".staging"]);
     expect(reasonOf(() => readRecording(OTHER))).toBe("not_found:");
   });
 
@@ -174,8 +174,8 @@ describe("paths", () => {
       expect(reasonOf(() => send(1, 1, "a", bad))).toBe("invalid:");
     }
     const part = { note: NOTE, seg: 1, part: 1, at: T0, ms: 1, mime: MIME };
-    expect(reasonOf(() => appendPart({ ...part, staged: "../../config.json" }, "writing", T0, plenty))).toBe("invalid:");
-    expect(reasonOf(() => appendPart({ ...part, staged: crypto.randomUUID() }, "writing", T0, plenty))).toBe("not_found:");
+    expect(reasonOf(() => appendPart({ ...part, staged: "../../config.json" }, WRITING, T0, plenty))).toBe("invalid:");
+    expect(reasonOf(() => appendPart({ ...part, staged: crypto.randomUUID() }, WRITING, T0, plenty))).toBe("not_found:");
     expect(readRecording(NOTE).segs).toEqual([]);
   });
 
@@ -200,8 +200,8 @@ describe("paths", () => {
     rmSync(file());
 
     const id = crypto.randomUUID();
-    symlinkSync(join(out, "victim"), join(stagingDir(), id));
-    expect(reasonOf(() => appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 1, mime: MIME, staged: id }, "writing", T0, plenty))).toBe("invalid:");
+    symlinkSync(join(out, "victim"), join(recStagingDir(), id));
+    expect(reasonOf(() => appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 1, mime: MIME, staged: id }, WRITING, T0, plenty))).toBe("invalid:");
     expect(existsSync(join(out, "victim"))).toBe(true);
 
     renameSync(file("rec.json"), join(out, "rec.json"));
@@ -212,7 +212,11 @@ describe("paths", () => {
   test("folders are 0700 and files 0600", () => {
     start();
     const id = stagePart(Buffer.from("aa"));
-    expectMode(join(stagingDir(), id), 0o600);
+    expect(recStagingDir()).toBe(join(ctx.app, "recordings", ".staging")); // inside the folder agents can't open
+    expectMode(recStagingDir(), 0o700);
+    expectMode(join(recStagingDir(), id), 0o600);
+    expect(sweepStagedParts(Date.now())).toBe(0);
+    expect(sweepStagedParts(Date.now() + REC_STAGED_KEEP_MS + 5000)).toBe(1);
     send(1, 1, "aa");
     for (const d of [recordingsRoot(), dir()]) expectMode(d, 0o700);
     for (const f of ["rec.json", "0001.webm"]) expectMode(file(f), 0o600);
@@ -224,8 +228,8 @@ describe("limits", () => {
     start();
     expect(reasonOf(() => stagePart(new Uint8Array(REC_PART_MAX_BYTES + 1)))).toBe("invalid:");
     const id = stagePart(Buffer.from("x"));
-    writeFileSync(join(stagingDir(), id), new Uint8Array(REC_PART_MAX_BYTES + 1));
-    expect(reasonOf(() => appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 1, mime: MIME, staged: id }, "writing", T0, plenty))).toBe("invalid:");
+    writeFileSync(join(recStagingDir(), id), new Uint8Array(REC_PART_MAX_BYTES + 1));
+    expect(reasonOf(() => appendPart({ note: NOTE, seg: 1, part: 1, at: T0, ms: 1, mime: MIME, staged: id }, WRITING, T0, plenty))).toBe("invalid:");
   });
 
   test("no start below 1 GB free; an unknown figure does not stop it", () => {
@@ -255,11 +259,11 @@ describe("one active recording, and its end", () => {
     expect(reasonOf(() => start(OTHER))).toBe("conflict:rec-active");
     setPaused(NOTE, true, T0);
     expect(reasonOf(() => start(OTHER))).toBe("conflict:rec-active");
-    finishRecording(NOTE, "writing", T0);
+    finishRecording(NOTE, WRITING, T0);
     expect(start(OTHER).note).toBe(OTHER);
     expect(activeRecording(never)?.note).toBe(OTHER);
     expect(reasonOf(() => start(NOTE))).toBe("conflict:rec-active");
-    finishRecording(OTHER, "writing", T0);
+    finishRecording(OTHER, WRITING, T0);
     expect(reasonOf(() => start(NOTE))).toBe("conflict:"); // it has one already
   });
 
@@ -267,12 +271,12 @@ describe("one active recording, and its end", () => {
     start();
     send(1, 1, "aa");
     send(2, 1, "", { cut: "end" });
-    const rec = finishRecording(NOTE, "held", T0 + 9000);
+    const rec = finishRecording(NOTE, () => "held", T0 + 9000);
     expect(rec).toMatchObject({ state: "held", why: "private", ended: "owner", endedAt: new Date(T0 + 9000).toISOString() });
     expect(rec.segs).toMatchObject([{ closed: true, cut: "end", state: "new" }, { closed: true, state: "silent" }]);
-    expect(finishRecording(NOTE, "writing", T0 + 10_000)).toEqual(rec); // a second Stop changes nothing
+    expect(finishRecording(NOTE, WRITING, T0 + 10_000)).toEqual(rec); // a second Stop changes nothing
     start(OTHER);
-    expect(finishRecording(OTHER, "writing", T0)).toMatchObject({ state: "ready", why: null });
+    expect(finishRecording(OTHER, WRITING, T0)).toMatchObject({ state: "ready", why: null });
   });
 
   test("pause, late parts, resume; not after the owner's Stop", () => {
@@ -281,24 +285,32 @@ describe("one active recording, and its end", () => {
     expect(setPaused(NOTE, true, T0).state).toBe("paused");
     expect(send(1, 2, "bb", { cut: "end" })).toMatchObject({ ok: true, state: "paused" });
     expect(setPaused(NOTE, false, T0).state).toBe("recording");
-    finishRecording(NOTE, "writing", T0);
+    finishRecording(NOTE, WRITING, T0);
     for (const paused of [true, false]) expect(reasonOf(() => setPaused(NOTE, paused, T0))).toBe("conflict:rec-over");
   });
 
   test("a silent browser ends it after 10 min, a pause after 2 h, counted from the last sign of life", () => {
     start();
     send(1, 1, "aa", { now: T0 + 60_000 });
-    expect(finishStale(() => "writing", T0 + 60_000 + REC_IDLE_MS - 1, never)).toBeNull();
+    expect(finishStale(WRITING,T0 + 60_000 + REC_IDLE_MS - 1, 0, never)).toBeNull();
     setPaused(NOTE, true, T0 + 60_000);
-    expect(finishStale(() => "writing", T0 + 60_000 + REC_IDLE_MS, never)).toBeNull();
-    expect(finishStale(() => "held", T0 + 60_000 + REC_PAUSE_MAX_MS, never)).toMatchObject({ state: "held", ended: "idle", endedAt: new Date(T0 + 60_000).toISOString() });
-    expect(finishStale(() => "writing", T0 + 9 * REC_PAUSE_MAX_MS, never)).toBeNull();
+    expect(finishStale(WRITING,T0 + 60_000 + REC_IDLE_MS, 0, never)).toBeNull();
+    expect(finishStale(() => "held", T0 + 60_000 + REC_PAUSE_MAX_MS, 0, never)).toMatchObject({ state: "held", ended: "idle", endedAt: new Date(T0 + 60_000).toISOString() });
+    expect(finishStale(WRITING,T0 + 9 * REC_PAUSE_MAX_MS, 0, never)).toBeNull();
+  });
+
+  test("the time no host was running does not count as silence", () => {
+    start();
+    send(1, 1, "aa");
+    const up = T0 + 3 * REC_PAUSE_MAX_MS; // the computer was off for hours
+    expect(finishStale(WRITING, up + REC_IDLE_MS - 1, up, never)).toBeNull();
+    expect(finishStale(WRITING, up + REC_IDLE_MS, up, never)).toMatchObject({ ended: "idle", endedAt: new Date(T0).toISOString() });
   });
 
   test("parts a browser kept while offline for longer are still taken, and the text of that segment is written again", () => {
     start();
     send(1, 1, "aa");
-    finishStale(() => "writing", T0 + REC_IDLE_MS, never);
+    finishStale(WRITING,T0 + REC_IDLE_MS, 0, never);
     saveSegmentText(NOTE, 1, 2, { state: "done", tries: 1, text: "half", usd: 0.1 });
     updateRecording(NOTE, ["writing"], (r) => { r.state = "ready"; r.summary = { state: "done", hash: "h", usd: 0.2 }; });
     expect(send(1, 2, "bb", { now: T0 + REC_IDLE_MS + 5 })).toMatchObject({ ok: true, repeated: false, state: "recording", ended: null });
@@ -311,7 +323,7 @@ describe("one active recording, and its end", () => {
   test("but not while another recording runs", () => {
     start();
     send(1, 1, "aa");
-    finishStale(() => "writing", T0 + REC_IDLE_MS, never);
+    finishStale(WRITING,T0 + REC_IDLE_MS, 0, never);
     start(OTHER);
     expect(send(1, 2, "bb")).toEqual({ ok: false, why: "over" });
     expect(reasonOf(() => setPaused(NOTE, false, T0))).toBe("conflict:rec-over");
@@ -323,7 +335,7 @@ describe("text, list and deleting", () => {
     start();
     send(1, 1, "aaaa", { cut: "pause" });
     send(2, 1, "bb");
-    finishRecording(NOTE, "writing", T0);
+    finishRecording(NOTE, WRITING, T0);
   };
 
   test("text made from a shorter segment is not stored; a step in the wrong state does nothing", () => {
@@ -338,7 +350,7 @@ describe("text, list and deleting", () => {
     start();
     send(1, 1, "aaaa");
     expect(reasonOf(() => deleteAudio(NOTE))).toBe("conflict:rec-active");
-    finishRecording(NOTE, "writing", T0);
+    finishRecording(NOTE, WRITING, T0);
     saveSegmentText(NOTE, 1, 4, { state: "done", tries: 1, text: "hello", usd: 0.01 });
     updateRecording(NOTE, ["writing"], (r) => { r.state = "ready"; r.summary = { state: "done", hash: "h", usd: 0.2 }; });
     writeFileSync(file("0002.mp4"), "xx"); // left by a crash, unknown to rec.json
