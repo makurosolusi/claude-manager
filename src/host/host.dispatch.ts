@@ -25,6 +25,7 @@ import { managerAnswer } from "./approvals.manager.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { switchNote, switchTarget } from "./manager.switch.ts";
 import { kickJobTick } from "./job.tick.ts";
+import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
@@ -167,6 +168,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),
     busy: () => ({ chats: reg.busyChats() }),
     "jobs.kick": async () => ({ ran: await kickJobTick() }),
+    "people.kick": () => ({ ran: kickPeople() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
       const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}), ownerTry: ownerArg(a) };

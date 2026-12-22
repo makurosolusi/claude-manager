@@ -17,7 +17,7 @@ export async function sendFile(name = "report.pdf", free: () => number = plenty)
   if (got !== "new") throw new Error(`the file's message was not stored: ${got}`);
   const row = fileRow(a.db, staged.id)!;
   const chunk = (i: number) => readChunk(row, i, a.dir);
-  const put = (i: number, data = chunk(i)) => receiveChunk(b.db, id(a), row.wire, i, data, b.dir);
+  const put = (i: number, data = chunk(i), disk: () => number = plenty) => receiveChunk(b.db, id(a), row.wire, i, data, b.dir, disk);
   const theirs = () => fileOnWire(b.db, id(a), false, row.wire)!;
-  return { bytes, row, put, chunk, theirs, path: () => join(filesDir(b.dir), theirs().id) };
+  return { bytes, row, msgId: env.id, put, chunk, theirs, path: () => join(filesDir(b.dir), theirs().id) };
 }

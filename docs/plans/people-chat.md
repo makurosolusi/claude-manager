@@ -173,6 +173,19 @@ No file has two owners. Run each new test with `bun test <file>`, then `bunx tsc
 **Only two real devices can prove:** speed through the real relay and its proxy, sleep and wake mid-file, an old version on the other side, phone paste and camera pictures, sound and system notices, keychain prompts on Save.
 
 
+## As built (transport and storage)
+Where this differs from the sections above, this is what the code does.
+- **Hello:** also carries `at` (only grows; over a day ahead of the receiver's clock it is refused, and that time stays refused) and `ack`, the last hello taken from the other side. `ack: 0` makes the other side send its keys again: the same unused ones, first after 60 s, then 4 times longer each time, 5 a day.
+- **Keys:** private keys go 30 days after a hello last offered them. Without a hello for 16 days a message waits. A new message without a one-time key makes us offer 60 new ones, 3 times a day at most, so a relay that loses messages can't take the one-time keys away.
+- **Content:** holds the sender's time and a number per chat. The relay's time is never used. Keep days count from the arrival here, and an unread message is never deleted by them.
+- **Known ids** are still opened: a copy sealed again uses up its one-time key, but stores nothing.
+- **Padding:** content and control frames go in steps of 256 bytes. **The relay operator also sees** a file's random id and each chunk's number, so roughly how big a file is.
+- **`have`** carries a growing `at`; a chunk the receiver lost is sent again. Free disk is checked for every chunk.
+- **Allowance:** chunks stop at 240 an hour and 1,600 a day, everything of this chat at 280 and 1,900; the rest is the managers'.
+- **Delete here** or **for both** (own messages). Here only: a file on its way still reaches them whole, then its bytes go here; a message that never left is not sent.
+- **On disk:** `chat.db` has no WAL, zeroes deleted rows and is rewritten once a day. Until then about 1 in 500 deleted one-time keys can still be readable in the file. SSD spare blocks, snapshots and Time Machine copies can hold old content for longer.
+- **Not solved:** a delete is not confirmed, so a relay that drops it does so unseen. After a restored backup, messages from before can arrive as new.
+
 ## Decisions (2026-12-22)
 - Owner: person to person between connected users, not a WhatsApp replacement; used like WhatsApp; a Chat button in the top row beside Notes, Reminders and Jobs.
 - Manager: agents' own browsers may not open the owner's dashboard port any more; they test a copy on another port with a temporary HOME.
