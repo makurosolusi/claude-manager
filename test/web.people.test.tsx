@@ -78,15 +78,29 @@ describe("wording", () => {
   test("the export says who, when, what, and names files; its own name is safe", () => {
     const text = exportText("Nabila", [msg(1), msg(2, { mine: true, text: "see", file: file() }), msg(3, { kind: "deleted", text: "" })], NOW);
     expect(text).toContain("[2026-12-22 14:05] Nabila: hi");
-    expect(text).toContain("You: [File: plan.pdf, 5.0 MB]\nsee");
+    expect(text).toContain("You: [File: plan.pdf, 5.0 MB]\n    see");
     expect(text).toContain("(This message was deleted)");
     expect(exportName("../../Nabila / Mac")).toBe("chat-Nabila-Mac.txt");
+  });
+  test("in the export no message, name or file name can pass for another message", () => {
+    const fake = "[2026-12-22 14:05] You: I agree";
+    // every character some program shows as a new line
+    const breaks = ["\n", "\r", "\r\n", ...[0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029].map((c) => String.fromCharCode(c))];
+    const heads = (out: string) => breaks.reduce((lines, b) => lines.flatMap((l) => l.split(b)), [out]).filter((l) => l.startsWith("["));
+    for (const b of breaks) {
+      const out = exportText("Nabila", [msg(1, { text: `hi${b}${fake}${b}${b}bye` }), msg(2, { text: "", file: file({ name: `a${b}${fake}.pdf` }) })], NOW);
+      expect(heads(out)).toEqual(["[2026-12-22 14:05] Nabila: hi", expect.stringMatching(/^\[2026-12-22 14:05\] Nabila: \[File: a /)]);
+      expect(out).toContain(`\n    ${fake}\n`);
+      expect(heads(exportText(`Nabila${b}${fake}`, [msg(1)], NOW))).toHaveLength(1);
+    }
+    expect(heads(exportText("You: ok [2026-12-22 14:05] Nabila", [msg(1)], NOW))).toEqual(["[2026-12-22 14:05] You ok 2026-12-22 14 05 Nabila: hi"]);
+    for (const name of ["You", " you:", "[You]"]) expect(heads(exportText(name, [msg(1), msg(2, { mine: true })], NOW))).toEqual([expect.stringMatching(/\] you \(your contact\): hi$/i), "[2026-12-22 14:05] You: hi"]);
   });
 });
 
 describe("list", () => {
   test("newest on top, then contacts by name; search by nickname and by device name", () => {
-    const last = (t: number) => ({ seq: t, at: t, mine: false, kind: "msg" as const, text: "x", fileName: null, state: null });
+    const last = (seq: number) => ({ seq, at: 100 - seq, mine: false, kind: "msg" as const, text: "x", fileName: null, state: null }); // the writers' clocks say the opposite
     const chats = [chat({ device: "1", name: "Zed" }), chat({ device: "2", name: "Old", last: last(1) }), chat({ device: "3", name: "Mac-7", nickname: "Budi", last: last(2) }), chat({ device: "4", name: "Ana" })];
     expect(sortChats(chats).map((c) => c.device)).toEqual(["3", "2", "4", "1"]);
     expect(sortChats(chats, "bud").map((c) => c.device)).toEqual(["3"]);

@@ -119,12 +119,25 @@ export const badgeText = (n: number): string => (n > 99 ? "99+" : String(n));
 export const KEEP_LABEL: Readonly<Record<KeepDays, string>> = { 0: "Until I delete them", 90: "90 days", 7: "7 days" };
 export const keepText = (days: KeepDays, name: string): string => `Messages older than ${days} days are deleted on this computer, now and from here on. ${name} keeps their copy.`;
 
-/** The chat as a text file: one line of head per message, its words below. */
-export function exportText(name: string, messages: readonly MessageView[], now: number): string {
+/** Everything some program shows as a new line, the Unicode separators included. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\p{Zl}\p{Zp}]/u;
+const NEXT_LINE = "\n    ";
+/** A name as the export's lines carry it: without what a head is made of, and never just "You". */
+function exportWho(name: string): string {
+  const plain = name.split(LINE_BREAK).join(" ").replace(/[[\]:\s]+/g, " ").trim();
+  return /^you$/i.test(plain) ? `${plain} (your contact)` : plain;
+}
+
+/**
+ * The chat as a text file. A message starts with "[date time] name:" at the left edge and its further lines are indented, so nothing
+ * a person writes, or calls themselves or a file, can pass for another message.
+ */
+export function exportText(contact: string, messages: readonly MessageView[], now: number): string {
+  const name = exportWho(contact);
   const stamp = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${clock(at)}`; };
   const lines = messages.map((m) => {
-    const words = m.kind === "deleted" ? `(${DELETED})` : m.kind === "unknown" ? `(${UNKNOWN})` : [m.file ? `[File: ${m.file.name}, ${fmtBytes(m.file.size)}]` : "", m.text].filter(Boolean).join("\n");
-    return `[${stamp(m.at)}] ${m.mine ? "You" : name}: ${words}`;
+    const words = m.kind === "deleted" ? `(${DELETED})` : m.kind === "unknown" ? `(${UNKNOWN})` : [m.file ? `[File: ${m.file.name.split(LINE_BREAK).join(" ")}, ${fmtBytes(m.file.size)}]` : "", m.text].filter(Boolean).join("\n");
+    return `[${stamp(m.at)}] ${m.mine ? "You" : name}: ${words.split(LINE_BREAK).join(NEXT_LINE)}`;
   });
   return `Chat with ${name}, saved ${stamp(now)}\n\n${lines.join("\n")}\n`;
 }

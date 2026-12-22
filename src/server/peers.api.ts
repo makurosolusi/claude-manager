@@ -14,6 +14,7 @@ import { serveFile } from "../peers/peers.files.ts";
 import { deliveryOf } from "../peers/peers.receipts.ts";
 import { ctxDir, RelayError, type PeersCtx } from "../peers/peers.relay.ts";
 import { getThread, listThreads, readThread } from "../peers/peers.thread.ts";
+import { SEEN_RECENTLY_MS } from "../people/people.send.ts"; // "online", the same here and in the chat: longer than the host's 10 minutes between two looks
 import { callerOfRequest } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -45,8 +46,6 @@ const ROUTE = /^\/api\/peers(?:\/(threads)(?:\/([^/]+))?|\/(post|open|name|hide|
 const FILE_ROUTE = /^\/api\/peers\/files\/([0-9a-f]{64})$/;
 /** The owner verbs, one POST route each (kept in step with ROUTE; control.parity.test.ts reads the words from here). */
 export const PEERS_VERBS = ["post", "open", "name", "hide", "block", "unblock", "unlink", "invite", "join", "refresh", "accept", "perms", "cancel", "mute"] as const;
-/** A device counts as online when the relay saw it this recently. */
-export const ONLINE_MS = 3 * 60_000;
 /** Longest manager or device name in a thread's pair line. */
 const PAIR_NAME_MAX = 40;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, badGateway: 502, conflict: 409 } as const;
@@ -116,7 +115,7 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   const settings = messageSettings(db);
   const contacts = listContacts(db).map((c) => ({
     deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: { ...effectivePerms(c), direct: isDirect(settings, c) }, direct: isDirect(settings, c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
-    online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < ONLINE_MS && !c.blocked, projects: group(c.deviceId),
+    online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < SEEN_RECENTLY_MS && !c.blocked, projects: group(c.deviceId),
   }));
   return Response.json({
     untrusted: true,

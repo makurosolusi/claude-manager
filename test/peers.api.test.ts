@@ -150,6 +150,11 @@ describe("contacts", () => {
     const r = await call(req("GET", "/api/peers", undefined, T));
     const c = (r.body.contacts as Record<string, unknown>[])[0]!;
     expect(c).toMatchObject({ deviceId: otherId, tag: otherId.slice(0, 4), name: "phone", trust: "contact", blocked: false, online: true }); // the cached directory just stamped lastSeen
+    const onlineAfter = async (min: number) => {
+      mine.db.query("UPDATE contacts SET last_seen = ? WHERE device_id = ?").run(Date.now() - min * 60_000, otherId);
+      return ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as { online: boolean }[])[0]!.online;
+    };
+    expect([await onlineAfter(11), await onlineAfter(16)]).toEqual([true, false]); // the host asks the relay every 10 minutes
     expect(c.projects).toMatchObject([{ project: "site", managers: [{ status: "working", task: "<b>hi</b>" }] }]);
   });
 
