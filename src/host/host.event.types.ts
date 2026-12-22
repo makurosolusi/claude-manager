@@ -39,6 +39,8 @@ export type HostEvent =
   | VoiceModeEvent
   /** Broadcast to every subscriber (`ui.show`): a manager offers to show the owner `path` (a dashboard hash route) and `focus` on it; the tab asks first. Dedupe by `id`. */
   | { type: "show"; id: string; path: string; focus?: string; label: string; by: string; at: number }
+  /** Broadcast to every subscriber: a friend's message waits for review. `from` and `preview` are plain cut text; `sound` false = stay silent; `port` = the dashboard's port on the host. A tab may get it once per manager it watches: dedupe by `id`. */
+  | { type: "peerMessage"; id: string; threadId: string; from: string; preview: string; at: number; sound: boolean; port: number }
   /** Broadcast to every subscriber (`ui.drive`): a manager drives the owner's dashboard; the dashboard server passes it to one owner tab, which answers through `ui.drive.done`. */
   | DriveEvent
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
