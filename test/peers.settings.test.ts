@@ -86,11 +86,12 @@ describe("enforcement where messages are written and routed", () => {
     expect(wakes()).toBe(2); // the owner's post wakes both members, rusa too
   });
 
-  test("a device whose talk is off wakes nobody and queues nothing for review; the message is kept", () => {
+  test("a device whose talk is off wakes nobody and gets no automatic reply; the owner still has the message", () => {
     changeSettings(dev.db, { talk: false, device: "budi" });
     const f = remoteMsg(FRIEND, [kambing.handle]);
     expect(routeMessage(dev.db, me, FRIEND, f)).toBe(true);
-    expect(getReview(dev.db, FRIEND, f.id)).toBeNull();
+    expect(getReview(dev.db, FRIEND, f.id)).toMatchObject({ state: "direct", desk: "off" });
+    expect(dev.db.query("SELECT COUNT(*) AS n FROM work").get()).toEqual({ n: 0 });
     changeSettings(dev.db, { talk: false, device: "laptop" });
     expect(routeMessage(dev.db, me, MINE, remoteMsg(MINE, [kambing.handle]))).toBe(true);
     expect(wakes()).toBe(0);

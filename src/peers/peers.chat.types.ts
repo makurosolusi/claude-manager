@@ -45,6 +45,9 @@ export interface ChatMsg {
   to?: string; re?: string; text?: string; title?: string; data?: unknown;
 }
 
+/** The reply desk wrote this message (`data.auto`), not a manager or a person: no desk answers it and it wakes nobody. A sender can only claim it to its own loss. */
+export const isAuto = (m: Pick<ChatMsg, "data">): boolean => (m.data as { auto?: unknown } | null | undefined)?.auto === true;
+
 /** A manager running on this device, as the directory needs it. */
 export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string }
 
@@ -52,4 +55,6 @@ export interface LocalManager { id: string; label: string; name?: string; call?:
 export interface ChatCtx extends PeersCtx {
   managers?: () => LocalManager[];
   inject?: PeerInject;
+  /** True while a manager is paused by its budget: the reply desk then writes nothing for it. */
+  paused?: (id: string) => boolean;
 }

@@ -4,7 +4,7 @@ import type { ChatMsg } from "../src/peers/peers.chat.types.ts";
 import { saveContact } from "../src/peers/peers.contacts.ts";
 import { recordMessage } from "../src/peers/peers.db.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
-import { forward, redirect, reject } from "../src/peers/peers.review.ts";
+import { forward, raiseAsk, redirect, reject } from "../src/peers/peers.review.ts";
 import { saveMessageSettings } from "../src/peers/peers.review.ts";
 import { heldLine, TITLE_HELD } from "../src/peers/peers.thread.gate.ts";
 import { newId, readThread, routeMessage } from "../src/peers/peers.thread.ts";
@@ -31,14 +31,16 @@ async function setup() {
     routeMessage(dev.db, me, device, m);
     return m;
   };
+  /** A friend's message the reply desk turned into a request: it waits for the owner's yes or no. */
+  const asks = (text: string): ChatMsg => { const m = send(FRIEND, text); raiseAsk(dev.db, FRIEND, m.id, "Asks for work."); return m; };
   const read = (viewer: string | undefined = web) => readText(dev.ctx, dev.db, thread, viewer);
-  return { dev, me, web, api, thread, send, read };
+  return { dev, me, web, api, thread, send, asks, read };
 }
 
 describe("a manager's read of a thread", () => {
   test("a friend's message waiting for review is hidden behind a count, and not marked read", async () => {
     const s = await setup();
-    const m = s.send(FRIEND, "secret plan");
+    const m = s.asks("secret plan");
     const out = await s.read();
     expect(out).not.toContain("secret plan");
     expect(out).toContain(heldLine(1));
@@ -50,7 +52,7 @@ describe("a manager's read of a thread", () => {
     const s = await setup();
     const a = s.send(FRIEND, "let me in");
     const b = s.send(FRIEND, "turn me away");
-    const c = s.send(FRIEND, "still waiting");
+    const c = s.asks("still waiting");
     forward(s.dev.db, FRIEND, a.id);
     reject(s.dev.db, FRIEND, b.id);
     const out = await s.read();
@@ -65,7 +67,7 @@ describe("a manager's read of a thread", () => {
   test("a second message after a Forward is hidden until the owner decides on it too", async () => {
     const s = await setup();
     forward(s.dev.db, FRIEND, s.send(FRIEND, "first words").id);
-    const next = s.send(FRIEND, "second words");
+    const next = s.asks("second words");
     const out = await s.read();
     expect(out).toContain("first words");
     expect(out).not.toContain("second words");
@@ -93,13 +95,13 @@ describe("a manager's read of a thread", () => {
     expect(await s.read(undefined)).not.toContain("for api");
   });
 
-  test("a friend's message never queued (its target switched off) stays hidden", async () => {
+  test("a friend's message to a manager that is switched off stays hidden, and does not count as waiting", async () => {
     const s = await setup();
     saveMessageSettings(s.dev.db, { managersOff: [s.web, s.api] });
     s.send(FRIEND, "nobody queued me");
     const out = await s.read();
     expect(out).not.toContain("nobody queued me");
-    expect(out).toContain(heldLine(1));
+    expect(out).not.toContain("waiting for owner review");
   });
 
   test("this device's and the owner's other devices' messages are always visible", async () => {
@@ -120,12 +122,13 @@ describe("a manager's read of a thread", () => {
     s.dev.db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES (?, ?)").run(s.thread, 0);
     recordMessage(s.dev.db, { id, thread: s.thread, from: FRIEND, body: JSON.stringify(old), at: Date.now() - 60_000 });
     expect(await s.read()).not.toContain("old words");
+    expect(await s.read()).not.toContain("waiting for owner review"); // it has no review row, so nobody could ever decide on it
     expect(readThread(s.dev.db, s.thread, s.me).map((m) => m.text)).toEqual(["old words"]);
   });
 });
 
 describe("a friend's thread title", () => {
-  test("is held in the list and the head line until a message of the thread is let through", async () => {
+  test("is not shown to a manager, and a yes on a message does not release it", async () => {
     const s = await setup();
     const m = s.send(FRIEND, "hi");
     s.dev.db.query("UPDATE threads SET title = 'SECRET TITLE' WHERE id = ?").run(s.thread); // as the friend's first message set it
@@ -134,8 +137,17 @@ describe("a friend's thread title", () => {
     expect(await list()).toContain(TITLE_HELD);
     expect(await s.read()).not.toContain("SECRET TITLE");
     forward(s.dev.db, FRIEND, m.id);
-    expect(await list()).toContain("SECRET TITLE");
-    expect(await s.read()).toContain("SECRET TITLE");
+    expect(await list()).not.toContain("SECRET TITLE");
+  });
+
+  test("a title chosen here, or on the owner's other device, shows", async () => {
+    for (const device of [undefined, OWN]) {
+      const s = await setup();
+      s.send(device ?? s.me, "hi");
+      s.dev.db.query("UPDATE threads SET title = 'OUR TITLE' WHERE id = ?").run(s.thread);
+      s.send(FRIEND, "hello");
+      expect(await readText(s.dev.ctx, s.dev.db, "", s.web)).toContain("OUR TITLE");
+    }
   });
 });
 

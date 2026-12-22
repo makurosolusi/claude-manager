@@ -8,7 +8,7 @@ import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts"
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
-import { enqueue } from "../src/peers/peers.review.ts";
+import { enqueue, raiseAsk } from "../src/peers/peers.review.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
@@ -255,6 +255,7 @@ describe("friends' messages in review", () => {
   const arrive = (db: typeof mine.db, from: string, id: string, target: string, now = Date.now()) => {
     db.query("INSERT OR IGNORE INTO threads (id, created_at) VALUES ('T1', ?)").run(now);
     enqueue(db, { from, id, thread: "T1", target, perms: null }, now);
+    raiseAsk(db, from, id, "Asks for work.", now);
   };
   const itemId = (otherId: string, msg: string) => `${otherId}:${msg}`;
 
@@ -294,7 +295,7 @@ describe("friends' messages in review", () => {
     expect((await call(req("POST", "/api/peers/forward", { id: itemId(otherId, "MSG0000000000009") }))).status).toBe(404);
   });
 
-  test("reject marks the thread; reject-block also blocks the device and rejects its other waiting items", async () => {
+  test("reject turns one message away; reject-block also blocks the device and rejects its other waiting items", async () => {
     const { otherId } = await linkedPair();
     arrive(mine.db, otherId, "MSG0000000000001", "x/y");
     arrive(mine.db, otherId, "MSG0000000000002", "x/y");

@@ -3,14 +3,17 @@ import { writeAudit, type AuditActor } from "./peers.audit.ts";
 import { setBlocked } from "./peers.contacts.ts";
 import type { Perms } from "./peers.perms.ts";
 
-// The review queue for messages from friends' devices: each message waits here until the owner decides on that very message; only then
-// may it reach a manager. The decision on arrival and the allowed moves are pure; the DB helpers apply them, and every move writes an
+// Messages from friends' devices: each one is "direct" (shown to the owner, hidden from managers, answered by the reply desk,
+// peers.desk.ts) until the owner decides on that very message; only then may it reach a manager. A request for work is "waiting" for
+// the owner's yes or no. The decision on arrival and the allowed moves are pure; the DB helpers apply them, and every move writes an
 // audit row (ids and codes, never text). Versions up to 3.30 also let messages pass by a rule (a contact's `autoForward`, or a
 // `review_approvals` row that one Forward wrote for the rest of the thread): those stay stored and are ignored.
 
-export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited";
+export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | "expired" | "limited" | "direct";
+/** How the automatic reply went. "quiet": none was needed; "off": none was allowed; null: not tried yet, or a message from before the desk. */
+export type DeskState = "running" | "replied" | "quiet" | "failed" | "off";
 export type ReviewAction = "forward" | "redirect" | "reject" | "expire";
-export interface ReviewRow { fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState; at: number; expiresAt: number; decidedAt: number | null; decidedBy: AuditActor | null }
+export interface ReviewRow { fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState; at: number; expiresAt: number; decidedAt: number | null; decidedBy: AuditActor | null; ask: string | null; desk: DeskState | null }
 
 export const DAY_MS = 86_400_000;
 /** Messages one friend's device may send per hour before they are turned away as "limited". */
@@ -49,21 +52,21 @@ export function saveMessageSettings(db: Database, patch: Partial<MessageSettings
 
 export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean }
 
-/** Where a friend's message starts. First match wins: limited, thread rejected, else waiting. Nothing passes without the owner. */
+/** Where a friend's message starts. First match wins: limited, thread rejected, else direct. Nothing reaches a manager without the owner. */
 export function decideArrival(f: ArrivalFacts): { state: ReviewState; by: AuditActor; reason: string } {
   if (f.overLimit) return { state: "limited", by: "system", reason: "rate-limit" };
   if (f.threadRejected) return { state: "rejected", by: "system", reason: "thread-rejected" };
-  return { state: "waiting", by: "system", reason: "new" };
+  return { state: "direct", by: "system", reason: "new" };
 }
 
-/** The state an action leads to; only a waiting item can move. */
+/** The state an action leads to. A waiting item can move, and the owner may decide on a direct message at any time (it never expires). */
 export function nextState(from: ReviewState, action: ReviewAction): ReviewState | null {
-  if (from !== "waiting") return null;
+  if (from !== "waiting" && (from !== "direct" || action === "expire")) return null;
   return action === "forward" ? "forwarded" : action === "redirect" ? "redirected" : action === "reject" ? "rejected" : "expired";
 }
 
-interface Row { from_device: string; msg_id: string; thread_id: string; target: string; to_handle: string | null; state: ReviewState; at: number; expires_at: number; decided_at: number | null; decided_by: AuditActor | null }
-const toRow = (r: Row): ReviewRow => ({ fromDevice: r.from_device, msgId: r.msg_id, threadId: r.thread_id, target: r.target, toHandle: r.to_handle, state: r.state, at: r.at, expiresAt: r.expires_at, decidedAt: r.decided_at, decidedBy: r.decided_by });
+interface Row { from_device: string; msg_id: string; thread_id: string; target: string; to_handle: string | null; state: ReviewState; at: number; expires_at: number; decided_at: number | null; decided_by: AuditActor | null; ask: string | null; desk: DeskState | null }
+const toRow = (r: Row): ReviewRow => ({ fromDevice: r.from_device, msgId: r.msg_id, threadId: r.thread_id, target: r.target, toHandle: r.to_handle, state: r.state, at: r.at, expiresAt: r.expires_at, decidedAt: r.decided_at, decidedBy: r.decided_by, ask: r.ask, desk: r.desk });
 
 export function getReview(db: Database, fromDevice: string, msgId: string): ReviewRow | null {
   const r = db.query("SELECT * FROM review WHERE from_device = ? AND msg_id = ?").get(fromDevice, msgId) as Row | null;
@@ -83,8 +86,8 @@ export function ownerSentTo(r: ReviewRow | null): string | null {
 export const listReview = (db: Database, state: ReviewState = "waiting"): ReviewRow[] =>
   (db.query("SELECT * FROM review WHERE state = ? ORDER BY at, msg_id").all(state) as Row[]).map(toRow);
 
-/** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). */
-export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean }
+/** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). `desk` is set when it is known on arrival that no automatic reply will be tried. */
+export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; desk?: DeskState }
 
 /**
  * Records a friend's message and decides its arrival state. A message seen before returns its stored state and writes nothing
@@ -97,9 +100,9 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
     const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null });
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
-    const decided = d.state === "waiting";
-    db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(a.from, a.id, a.thread, a.target, d.state, now, expires, decided ? null : now, decided ? null : d.by);
+    // decided_at is also what pruning counts from, so a direct message has it too; only the owner's own decision lets one through (ownerSentTo).
+    db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by, desk) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(a.from, a.id, a.thread, a.target, d.state, now, expires, now, d.by, d.state === "direct" ? a.desk ?? null : null);
     // A flood writes at most one "limited" audit row per device per hour; the review row above still records each message.
     const quiet = d.state === "limited" && db.query("SELECT 1 FROM audit WHERE action = 'arrive-limited' AND device = ? AND at > ?").get(a.from, now - LIMITED_AUDIT_GAP_MS) !== null;
     if (!quiet) writeAudit(db, { actor: d.by, action: `arrive-${d.state}`, device: a.from, thread: a.thread, msg: a.id, detail: d.reason }, now);
@@ -107,51 +110,62 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
   })();
 }
 
-/** Moves a waiting item to the state `action` leads to, with the audit row; null when the item is missing or no longer waiting. */
+/** Moves an item to the state `action` leads to, with the audit row; null when the item is missing or already decided. */
 function decide(db: Database, from: string, id: string, action: ReviewAction, by: AuditActor, now: number, extra: { toHandle?: string; detail?: string } = {}): ReviewRow | null {
   return db.transaction(() => {
     const cur = getReview(db, from, id);
     const to = cur ? nextState(cur.state, action) : null;
     if (!cur || !to) return null;
-    db.query("UPDATE review SET state = ?, to_handle = COALESCE(?, to_handle), decided_at = ?, decided_by = ? WHERE from_device = ? AND msg_id = ? AND state = 'waiting'")
-      .run(to, extra.toHandle ?? null, now, by, from, id);
+    db.query("UPDATE review SET state = ?, to_handle = COALESCE(?, to_handle), decided_at = ?, decided_by = ? WHERE from_device = ? AND msg_id = ? AND state = ?")
+      .run(to, extra.toHandle ?? null, now, by, from, id, cur.state);
     writeAudit(db, { actor: by, action: `${action}${extra.detail === "block" ? "-block" : ""}`, device: from, thread: cur.threadId, msg: id, detail: extra.detail ?? extra.toHandle }, now);
     return getReview(db, from, id);
   })();
 }
 
-/** Lets one waiting message through (the owner's call). It covers that message only: the next one in the thread waits again. */
+/** The reply desk says a direct message asks for work: it now waits for the owner, with `ask` as its one line and a new expiry. Null when the owner decided already. */
+export function raiseAsk(db: Database, from: string, id: string, ask: string, now = Date.now()): ReviewRow | null {
+  return db.transaction(() => {
+    const cur = getReview(db, from, id);
+    if (cur?.state !== "direct") return null;
+    db.query("UPDATE review SET state = 'waiting', ask = ?, expires_at = ?, decided_at = NULL, decided_by = NULL WHERE from_device = ? AND msg_id = ?")
+      .run(ask, now + messageSettings(db).expiryDays * DAY_MS, from, id);
+    writeAudit(db, { actor: "system", action: "ask", device: from, thread: cur.threadId, msg: id }, now);
+    return getReview(db, from, id);
+  })();
+}
+
+export const setDesk = (db: Database, from: string, id: string, desk: DeskState): void =>
+  void db.query("UPDATE review SET desk = ? WHERE from_device = ? AND msg_id = ?").run(desk, from, id);
+
+/** Lets one message through (the owner's call). It covers that message only: the next one in the thread needs its own yes. */
 export const forward = (db: Database, from: string, id: string, now = Date.now()): ReviewRow | null =>
   decide(db, from, id, "forward", "owner", now);
 
-/** Sends a waiting message to another manager `to` (a handle) and adds that manager to the thread, when the thread exists. */
+/** Sends a message to another manager `to` (a handle) and adds that manager to the thread, when the thread exists. */
 export function redirect(db: Database, from: string, id: string, to: string, now = Date.now()): ReviewRow | null {
   const r = decide(db, from, id, "redirect", "owner", now, { toHandle: to });
   if (r) db.query("INSERT OR IGNORE INTO members (thread_id, handle) SELECT id, ? FROM threads WHERE id = ?").run(to, r.threadId);
   return r;
 }
 
-/** Turns a waiting message away and marks its thread rejected, so later messages in it are rejected on arrival. */
-export function reject(db: Database, from: string, id: string, now = Date.now(), by: AuditActor = "owner"): ReviewRow | null {
-  const r = decide(db, from, id, "reject", by, now);
-  if (r) db.query("UPDATE threads SET rejected_at = ? WHERE id = ?").run(now, r.threadId);
-  return r;
-}
+/** Turns one message away; later ones arrive as usual. A thread an older version marked rejected stays so until the owner writes in it. */
+export const reject = (db: Database, from: string, id: string, now = Date.now(), by: AuditActor = "owner"): ReviewRow | null =>
+  decide(db, from, id, "reject", by, now);
 
 /** Reject, and block the device here at once. The relay is told by the caller (`blockDevice`). */
 export function rejectAndBlock(db: Database, from: string, id: string, now = Date.now()): ReviewRow | null {
   const r = decide(db, from, id, "reject", "owner", now, { detail: "block" });
   if (r) {
-    db.query("UPDATE threads SET rejected_at = ? WHERE id = ?").run(now, r.threadId);
     setBlocked(db, from, true);
     cutOffDevice(db, from, now);
   }
   return r;
 }
 
-/** The device was blocked or unlinked: its open wakes are closed and everything of it still waiting is rejected. Returns how many were rejected. */
+/** The device was blocked or unlinked: its open wakes and automatic replies are closed and everything of it still waiting is rejected. Returns how many were rejected. */
 export function cutOffDevice(db: Database, from: string, now = Date.now()): number {
-  db.query("UPDATE work SET done = 1 WHERE kind = 'wake' AND done = 0 AND from_device = ?").run(from);
+  db.query("UPDATE work SET done = 1 WHERE kind IN ('wake', 'desk') AND done = 0 AND from_device = ?").run(from);
   return rejectWaitingOf(db, from, now);
 }
 
