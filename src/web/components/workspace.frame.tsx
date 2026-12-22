@@ -122,9 +122,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
               <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
-          <ScrollFade>
-            {/* Groups, left to right: status, my tools, sleep, layout; a thin line before each group after the first. The row's icon buttons are 36 px (44 px on phones). */}
-            <div className="flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
+          {/* A box that scrolls sideways also cuts above and below: it takes the header's whole height, so the badges on the buttons' corners stay whole. */}
+          <ScrollFade className="-my-0.5 py-0.5 sm:-my-1.5 sm:py-1.5">
+            {/* Groups, left to right: status, my tools, sleep, layout; a thin line before each group after the first. The row's icon buttons are 36 px
+                (44 px on phones, as high as the header nearly is, so a badge sits inside its button there). */}
+            <div className="flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem] max-sm:[&_[data-badge]]:top-0.5 max-sm:[&_[data-badge]]:right-0.5">
               <div role="group" aria-label="Status" data-header-group="status" className={GROUP}>
                 <div id={HEADER_ACTIONS_SLOT_ID} className="flex items-center gap-1 empty:hidden" />
                 {/* The app hides its top bar here, so the working menu (and ⌥⇧W) lives in this header. */}

@@ -17,7 +17,7 @@ test("the header's title zone clips its content so a squeezed title cannot paint
 test("the header keeps room for the title and lets its icon zone scroll inside itself instead of the page (280 px)", async () => {
   const src = await Bun.file("src/web/components/workspace.frame.tsx").text();
   expect(src).toContain("grid-cols-[minmax(6rem,1fr)_minmax(0,auto)]");
-  expect(src).toMatch(/<ScrollFade>\s*\{\/\* Groups/);
+  expect(src).toMatch(/<ScrollFade\b[^>]*>\s*\{\/\* Groups/);
 });
 
 test("below sm, Minimize and Files leave the header row for labelled items in the ⋯ menu", async () => {

@@ -42,7 +42,7 @@ export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
 
 /** The triggers' names and tooltips: the totals in words. */
 export const chatWords = (unread: number): string => `Chat: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
-export const notesWords =(changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
+export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
 export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
 export const jobsWords = (j: { running: number; failed: boolean }): string => `Jobs: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
 
