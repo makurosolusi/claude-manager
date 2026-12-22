@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CENTRAL_HINT } from "../src/host/central.rules.ts";
 import { saveState } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
-import { assertSameProject, openText } from "../src/peers/peers.chat.actions.ts";
+import { noteOwnerWords, OWNER_WORDS_MS } from "../src/host/owner.words.ts";
+import { assertSameProject, contactsText, findText, openText } from "../src/peers/peers.chat.actions.ts";
 import type { LocalManager, Sender } from "../src/peers/peers.chat.types.ts";
-import type { Entry } from "../src/peers/peers.directory.ts";
+import { saveContact } from "../src/peers/peers.contacts.ts";
+import { cacheDirectory, type Entry } from "../src/peers/peers.directory.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { listThreads } from "../src/peers/peers.thread.ts";
 import { cleanDirs, makeDevice, type Device } from "./peers.link.helpers.ts";
@@ -53,6 +55,16 @@ describe("assertSameProject", () => {
     expect(check(sender("kambing"), [entry("x", "billing", "OTHERDEVICE00000")])).toThrow(CENTRAL_HINT);
   });
 
+  test("a manager the owner just named to the sender is allowed; others and old words are not", () => {
+    noteOwnerWords("m1", "kirim apa kabar ke Shop", Date.now());
+    expect(check(sender("kambing"), [entry("sapi", "shop")])).not.toThrow();
+    expect(check(sender("kambing"), [entry("x", "billing", "OTHERDEVICE00000")])).toThrow(CENTRAL_HINT);
+    expect(check(sender("rusa"), [entry("sapi", "shop")])).toThrow(CENTRAL_HINT); // named to another manager
+    expect(check(sender("ghost"), [entry("sapi", "shop")])).toThrow(CENTRAL_HINT);
+    noteOwnerWords("m2", "kirim apa kabar ke shop", Date.now() - OWNER_WORDS_MS);
+    expect(check(sender("rusa"), [entry("sapi", "shop")])).toThrow(CENTRAL_HINT);
+  });
+
   test("no Central: today's behaviour, nothing is refused", () => {
     expect(check(sender("kambing"), [entry("sapi", "shop")], RECORDS.slice(0, 3))).not.toThrow();
     expect(check(sender("ghost"), [entry("sapi", "shop")], RECORDS.slice(0, 3))).not.toThrow();
@@ -69,4 +81,18 @@ test("openText refuses a cross-project open before a thread exists (records from
   saveState({ version: 1, managers: RECORDS, pins: {} });
   await expect(openText(dev.ctx, dev.db, managers, sender("kambing"), [`${me}/sapi`], "hi", "t")).rejects.toThrow(CENTRAL_HINT);
   expect(listThreads(dev.db)).toEqual([]);
+});
+
+test("a friend's task title and free-text name are left out of the directory tools; my own device's stay", async () => {
+  for (const [id, name, trust] of [["FRIEND0000000000", "nabila", "contact"], ["MINE000000000000", "desk", "mine"]] as const) {
+    saveContact(dev.db, { deviceId: id, name, signPub: "s", boxPub: "b", trust });
+    cacheDirectory(dev.db, id, { device: { id, name, user: "u" }, projects: [{ project: "site", managers: [{ handle: `${id}/h`, label: "h", call: trust === "mine" ? "rusa" : "peacock", name: `NAME-${trust}`, status: "waiting", task: `TASK-${trust}` }] }] });
+  }
+  for (const text of [await contactsText(dev.ctx, dev.db, []), await findText(dev.ctx, dev.db, [], sender("kambing"), "", false)]) {
+    expect(text).toContain("peacock@site");
+    expect(text).not.toContain("TASK-contact");
+    expect(text).not.toContain("NAME-contact");
+    expect(text).toContain("TASK-mine");
+    expect(text).toContain("NAME-mine");
+  }
 });

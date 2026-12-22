@@ -166,9 +166,13 @@ describe("a friend by default: every project, messages wait for review", () => {
     const s = await owner();
     expect(getContact(s.A.dev.db, s.idB.deviceId)?.perms).toBeNull(); // nothing stored: the default applies
     const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
-    expect(found).toContain("work on shop");
-    expect(found).toContain("work on secret");
+    expect(found).toContain("alpha:shop");
+    expect(found).toContain("alpha:secret");
+    expect(found).not.toContain("work on"); // a friend's task titles stay out of the tools
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: true, project: "secret" });
+    const called = await pump(callText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000), s.A, s.B);
+    expect(called).toContain("project secret");
+    expect(called).not.toContain("work on");
     expect(await wakeFrom(s, "shop")).toEqual([]);
   });
 
@@ -188,7 +192,7 @@ describe("a friend by default: every project, messages wait for review", () => {
     const s = await owner();
     setPerms(s.A.dev.db, s.idB.deviceId, { deny: ["secret"] });
     const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
-    expect(found).toContain("work on shop");
+    expect(found).toContain("alpha:shop");
     expect(found).not.toContain("secret");
     cacheDirectory(s.B.dev.db, s.idA.deviceId, buildDirectory(s.idA, s.A.managers, false));
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: false });
@@ -235,7 +239,7 @@ describe("a friend with a grant", () => {
     const s = await owner();
     setPerms(s.A.dev.db, s.idB.deviceId, { directory: true, call: true, projects: ["shop"] });
     const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
-    expect(found).toContain("work on shop");
+    expect(found).toContain("alpha:shop");
     expect(found).not.toContain("secret");
     // The listed project answers; an unlisted one is "not available", the same as a manager that does not exist.
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/shop`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: true, project: "shop" });
@@ -256,8 +260,8 @@ describe("own devices", () => {
     const s = await owner();
     s.A.dev.db.query("UPDATE contacts SET trust = 'mine' WHERE device_id = ?").run(s.idB.deviceId);
     const found = await pump(findText(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, "alpha", true, 5000), s.A, s.B);
-    expect(found).toContain("work on shop");
-    expect(found).toContain("work on secret");
+    expect(found).toContain("alpha:shop");
+    expect(found).toContain("alpha:secret");
     expect((await pump(callPeer(s.B.ctx, s.B.dev.db, s.B.managers, s.fromB, `${s.idA.deviceId}/secret`, 5000, 10), s.A, s.B)).card).toMatchObject({ found: true, project: "secret" });
     expect(await wakeFrom(s, "secret")).toEqual(["mx"]);
     await setHiddenProjects(["secret"], s.A.dev.dir);

@@ -8,7 +8,7 @@ type Rec = Pick<ManagerRecord, "id" | "projectKey" | "cwd"> & { central?: true }
 
 /** What a refused manager is told. */
 export const CENTRAL_HINT =
-  "Stay in your own project: cross-project work goes through Central. Ask it with central_report (kind ask), or tell the owner.";
+  "Stay in your own project: cross-project work goes through Central. Ask it with central_report (kind ask), tell the owner, or ask the owner to name that manager in a message to you.";
 
 /** The Central record, when one exists. */
 export function centralOf<T extends Rec>(list: readonly T[]): T | undefined {
