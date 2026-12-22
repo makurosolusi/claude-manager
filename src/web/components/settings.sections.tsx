@@ -15,6 +15,7 @@ import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
 import { AdvancedFold, GenericSettingRow, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
+import { MessagesSettings } from "@/components/settings.messages.tsx";
 import { ModelsSection } from "@/components/settings.models.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
@@ -184,6 +185,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "budget": return <Whole id="budget"><BudgetPage /></Whole>;
     case "models": return <ModelsSection write={p.write} />;
     case "managers": return <Managers {...p} />;
+    case "messages": return <MessagesSettings write={p.write} dataVersion={p.ctx.dataVersion} />;
     case "notifications": return <Notifications {...p} />;
     case "voice": return <><Header id="voice" /><VoicePage write={p.write} config={p.config} Anchor={Whole} /></>;
     case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<FeedbackServer config={p.config} write={p.write} />} /></>;

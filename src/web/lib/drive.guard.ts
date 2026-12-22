@@ -6,7 +6,7 @@ import { ENTRIES } from "./settings.registry.ts";
 /** Pages where a manager never clicks or sets anything; a sub-page of one counts too. */
 export const OWNER_ROUTES = [
   "/settings/protection", "/settings/budget", "/settings/claude-code", "/settings/market", "/settings/system", "/settings/feedback",
-  "/managers/needs-you", "/messages", "/telegram", "/remotes", "/nodes", "/contacts", "/machine",
+  "/managers/needs-you", "/inbox", "/remotes", "/nodes", "/machine",
 ] as const;
 
 /**

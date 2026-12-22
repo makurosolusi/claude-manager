@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { isUnpaired, loadSession, resetSession, PairingError } from "../src/web/lib/api.write.ts";
-import { fetchPeers, joinUrl, JoinRefused, joinWithLink } from "../src/web/lib/peers.client.ts";
+import { fetchPeers, JoinRefused, joinWithLink } from "../src/web/lib/peers.client.ts";
 
 // T-395 visual QC: the Contacts page prints `couldnt(what, error.message)` in red, so an error message must be sentence-like,
 // never "GET /api/session failed (401): Unauthorized". These tests FAIL on purpose until that is fixed.
@@ -53,9 +53,5 @@ describe("Contacts page error text (QC)", () => {
     const other = await join(500, "relay down", "internal");
     expect(other!.message).toBe("Couldn't join with this code. relay down. Try again.");
     expect(other!.message).not.toMatch(RAW);
-  });
-
-  test("the join link to copy is the full address, not only the #/contacts fragment", () => {
-    expect(joinUrl("cm-link:A-B", { origin: "http://192.168.1.5:5757", pathname: "/" })).toBe("http://192.168.1.5:5757/#/contacts?join=cm-link%3AA-B");
   });
 });

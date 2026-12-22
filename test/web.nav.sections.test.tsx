@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SectionTabs } from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { activeNav } from "../src/web/lib/shell.routes.ts";
-import { parsePresence, PRESENCE_KEY, withWaiting } from "../src/web/lib/use.nav.presence.ts";
+import { parsePresence, PRESENCE_KEY } from "../src/web/lib/use.nav.presence.ts";
 
 const strip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
 const read = (f: string) => Bun.file(new URL(`../src/web/${f}`, import.meta.url)).text();
@@ -20,23 +20,16 @@ describe("section strip", () => {
     expect(html).toMatch(/href="#\/market[^"]*"[^>]*>Hire</);
   });
 
-  test("Inbox: All comes first and is the current tab on /inbox; Messages is its own tab", () => {
-    const html = strip("/inbox");
-    expect(html).toContain('<nav aria-label="Inbox"');
-    expect(html).toMatch(/<a href="#\/inbox[^"]*" aria-current="page"[^>]*>All/);
-    expect(html).toMatch(/href="#\/messages[^"]*"[^>]*>Messages/);
-    expect(strip("/messages")).toMatch(/aria-current="page"[^>]*>Messages/);
+  test("the Inbox is one page: no strip", () => {
+    expect(strip("/inbox")).toBe("");
   });
 
-  test("Inbox: no Feedback tab while this computer's reader is unknown", () => {
-    expect(strip("/inbox")).not.toContain(">Feedback");
-  });
-
-  test("the Inbox count adds new feedback reports to waiting messages", () => {
+  test("the Inbox badge is what needs the owner and nothing else: feedback has no part in it", async () => {
     const base = { managers: [], now: 0, browser: 0 };
-    expect(navLive({ ...base, messages: 2, feedback: 3 })["/inbox"]).toEqual({ count: 5, word: "waiting", pulse: false });
-    expect(navLive({ ...base, feedback: 4 })["/inbox"]?.count).toBe(4);
-    expect(navLive({ ...base, feedback: 0 })).not.toHaveProperty("/inbox");
+    expect(navLive({ ...base, messages: 2 })["/inbox"]).toEqual({ count: 2, word: "need you", pulse: false });
+    expect(navLive({ ...base, messages: 1 })["/inbox"]?.word).toBe("needs you");
+    expect(navLive({ ...base, messages: 0 })).not.toHaveProperty("/inbox");
+    expect(await read("lib/use.nav.live.ts")).not.toMatch(/feedback/i);
   });
 
   test("extra paths keep their tab: /live is Managers, /roles is Agents", () => {
@@ -62,14 +55,13 @@ describe("section strip", () => {
     expect(html).toContain("overflow-x-auto");
   });
 
-  test("Devices has Connect a device on both tabs; it opens Contacts, whose one home stays in Inbox", () => {
+  test("Devices has Connect a device on both tabs; it opens People in the Inbox, which stays the Inbox's", () => {
     for (const path of ["/machine", "/remotes"]) {
       const html = strip(path);
-      expect(html).toContain('href="#/contacts?add=1"');
+      expect(html).toContain('href="#/inbox?people=1&amp;add=1"');
       expect(html).toContain(">Connect a device</a>");
     }
-    expect(activeNav("/contacts")).toBe("/inbox");
-    expect(strip("/contacts")).not.toContain("Connect a device");
+    expect(activeNav("/inbox")).toBe("/inbox");
   });
 
   test("tabs that fill from outside hide only once known empty (none known here: all shown)", () => {
@@ -81,18 +73,12 @@ describe("section strip", () => {
 
 describe("presence cache", () => {
   test("reads booleans and treats anything else as unknown", () => {
-    expect(parsePresence('{"remotes":false,"peers":true,"telegram":"no","x":true}')).toEqual({ remotes: false, peers: true });
-    expect(parsePresence('{"feedback":true,"peers":1}')).toEqual({ feedback: true });
+    expect(parsePresence('{"remotes":false,"feedback":"no","peers":true}')).toEqual({ remotes: false }); // peers: an older build's key
+    expect(parsePresence('{"feedback":true,"remotes":1}')).toEqual({ feedback: true });
     expect(parsePresence("not json")).toEqual({});
     expect(parsePresence(null)).toEqual({});
     expect(parsePresence("null")).toEqual({});
     expect(PRESENCE_KEY).toBe("cm-nav-presence");
-  });
-
-  test("messages waiting for review keep Inbox visible", () => {
-    expect(withWaiting({ peers: false }, 2)).toEqual({ peers: true });
-    expect(withWaiting({ peers: false }, 0)).toEqual({ peers: false });
-    expect(withWaiting({}, 0)).toEqual({});
   });
 });
 
@@ -100,6 +86,7 @@ describe("shell wiring", () => {
   test("the strip is mounted in the page column, not on the Workspace", async () => {
     const app = await read("app.tsx");
     expect(app).toMatch(/\{!full && <SectionTabs /);
+    expect(app).toMatch(/\{!full && !fill && <footer /); // the Inbox fills the window: a footer would push the page into scrolling
     expect(app).toContain("SHELL_MENU_EVENT");
   });
 

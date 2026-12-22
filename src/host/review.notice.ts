@@ -1,10 +1,10 @@
-import type { ReviewArrival } from "../peers/peers.thread.ts";
+import type { ArrivalKind, ReviewArrival } from "../peers/peers.thread.ts";
 import { resolveSound } from "../sounds/sounds.catalog.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { playerArgv, SOUND_FILE_ENV } from "../sounds/sounds.play.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
-// What a friend's message arriving for review sets off on the host. The host wiring reads sleep mode, quiet hours and the sound setting.
+// What a friend's message sets off on the host: one that needs the owner rings, one the reply desk handled shows quietly. The host wiring reads sleep mode, quiet hours and the sound setting.
 
 export interface ArrivalNotice {
   /** Send the Telegram notice (the notifier holds it for the digest during quiet hours and sleep mode). */
@@ -13,12 +13,17 @@ export interface ArrivalNotice {
   sound: boolean;
 }
 
+/** Why the owner is told of this message; undefined: not at all, or not yet (the reply desk has yet to say). */
+const arrivalKind = (a: Pick<ReviewArrival, "state" | "kind">): ArrivalKind | undefined => a.kind ?? (a.state === "waiting" ? "request" : undefined);
+
 /**
- * Only a message that waits for the owner and is not muted (contact or thread) notifies. The sound also stays off while the owner
- * sleeps, during quiet hours and when no message sound is set. `asleep` and `soundOn` are read only when they decide something.
+ * Only a message that needs the owner (a request, an answer, no automatic reply) and is not muted (contact or thread) goes out. The
+ * sound also stays off while the owner sleeps, during quiet hours and when no message sound is set. `asleep` and `soundOn` are read
+ * only when they decide something.
  */
-export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted">, o: { asleep: () => boolean; soundOn: () => boolean; quiet?: () => boolean }): ArrivalNotice {
-  if (a.state !== "waiting" || a.muted) return { telegram: false, sound: false };
+export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted" | "kind">, o: { asleep: () => boolean; soundOn: () => boolean; quiet?: () => boolean }): ArrivalNotice {
+  const kind = arrivalKind(a);
+  if (!kind || kind === "handled" || a.muted) return { telegram: false, sound: false };
   return { telegram: true, sound: !o.asleep() && !o.quiet?.() && o.soundOn() };
 }
 
@@ -77,6 +82,10 @@ export async function playMessageSound(config: Record<string, unknown>, d: PlayD
   }
 }
 
+/** The dashboard's frame. `kind` came later: a page without it reads every frame as a message that waits. */
+export type PeerMessageFrame = Extract<HostEvent, { type: "peerMessage" }> & { kind: ArrivalKind };
+const OS_TITLE: Record<Exclude<ArrivalKind, "handled">, string> = { request: "needs your yes or no", answer: "is an answer", unanswered: "got no automatic reply" };
+
 export interface ArrivalDeps {
   asleep: () => boolean;
   quiet: () => boolean;
@@ -93,8 +102,9 @@ export interface ArrivalDeps {
 }
 
 /**
- * The listener for a friend's message that waits for review: every open dashboard page gets one `peerMessage`, Telegram its notice,
- * and, at most once per burst, this computer plays the sound and (with no tab on screen) shows an OS notice. A message id acts once.
+ * The listener for friends' messages: every open dashboard page gets a `peerMessage`, Telegram its notice, and, at most once per burst,
+ * this computer plays the sound and (with no tab on screen) shows an OS notice. One the desk handled only reaches the pages, silently.
+ * A message id acts once, and once more when it turns out to be a request.
  */
 export function arrivalNotices(d: ArrivalDeps): (a: ReviewArrival) => void {
   const seen = new Set<string>();
@@ -109,16 +119,18 @@ export function arrivalNotices(d: ArrivalDeps): (a: ReviewArrival) => void {
     }, (err: unknown) => d.log(`peers: ${what}: ${err instanceof Error ? err.message : String(err)}`));
   return (a) => {
     const n = arrivalNotice(a, { asleep: d.asleep, quiet: d.quiet, soundOn: d.soundOn });
-    const id = `${a.fromDevice}:${a.msgId}`;
-    if (!n.telegram || seen.has(id)) return;
-    seen.add(id);
-    if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!);
-    d.telegram(a);
+    const id = `${a.fromDevice}:${a.msgId}`, kind = arrivalKind(a);
+    const key = kind === "request" ? `${id}:request` : id;
+    if (!kind || a.muted || seen.has(key)) return;
+    seen.add(id).add(key);
+    while (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!);
+    if (n.telegram) d.telegram(a);
     const at = now(), from = noticeText(a.from, WHO_MAX);
-    d.emit({ type: "peerMessage", id, threadId: a.threadId, from, preview: noticeText(a.text, PREVIEW_MAX), at, sound: n.sound, port: d.port });
-    if (d.asleep() || d.quiet() || at - loudAt < BURST_MS) return;
+    const frame: PeerMessageFrame = { type: "peerMessage", id, threadId: a.threadId, from, preview: noticeText(a.text, PREVIEW_MAX), at, sound: n.sound, port: d.port, kind };
+    d.emit(frame);
+    if (kind === "handled" || d.asleep() || d.quiet() || at - loudAt < BURST_MS) return;
     loudAt = at;
     if (n.sound) report("the message sound did not play", d.play(), `peers: message ${id}: the sound played on this computer`);
-    if (!d.tabVisible()) report("the OS notice for a message did not show", d.osNotify(`waits for your review, from ${from}`));
+    if (!d.tabVisible()) report("the OS notice for a message did not show", d.osNotify(`${OS_TITLE[kind]}, from ${from}`));
   };
 }

@@ -2,14 +2,14 @@ import type { Contact } from "./peers.contacts.ts";
 
 // What a linked device may do with this device's managers. By default every linked device, own ("mine") or a friend's ("contact"),
 // sees and may message the managers of every project, except projects the owner denies it (`deny`) or hides from everyone. A friend's
-// messages still wait for the owner's review (peers.review.ts). Grants the owner stored stay as they are; only a contact with no stored
+// messages get an automatic reply (peers.desk.ts, which needs the call grant); no manager reads one without the owner's yes. Grants the owner stored stay as they are; only a contact with no stored
 // value for a field gets these defaults (owner decision 2026-12-19, reversing 3.27.0's chat-only default). No row is rewritten.
 
 /**
  * What the owner granted a contact; a field left out takes the trust level's default. `projects` limits directory and calls;
  * `deny` lists projects refused even when `projects` allows all. `talk` lets this device's managers talk to ours,
  * `ratePerHour` replaces the default arrival limit. `autoForward` (handles or "*") once let its messages past review: a stored one is
- * kept and ignored, every message waits for the owner.
+ * kept and ignored.
  */
 export interface Perms { directory?: boolean; call?: boolean; projects?: string[]; deny?: string[]; talk?: boolean; autoForward?: string[]; ratePerHour?: number }
 /** Perms after defaults: `projects` null means every (not hidden) project; `deny` lists the projects kept from this device. */

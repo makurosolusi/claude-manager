@@ -4,7 +4,7 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { CliError } from "../cli.error.ts";
 import { loadState } from "../host/host.state.ts";
 import { backfillLabels, machineName, projectPart } from "../host/manager.label.ts";
-import type { ManagerRecord } from "../host/manager.record.ts";
+import type { ManagerRecord, ManagerStatus } from "../host/manager.record.ts";
 import { CALL_NAME_RE } from "../host/manager.animals.ts";
 import { callPart, formatAddress, formatCallAddress, labelTail, parseCallAddress, resolveAddress, uniqueAddress } from "./peers.handle.ts";
 import { HUMAN_TAIL, type LocalManager } from "./peers.chat.types.ts";
@@ -118,6 +118,17 @@ const flatten = (dir: DirData, local: boolean): Omit<Entry, "address">[] =>
     deviceId: dir.device.id, deviceName: dir.device.name, local, project: p.project, label: m.label, handle: m.handle, ...(m.name ? { name: m.name } : {}), ...(m.call ? { call: m.call } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), status: m.status, ...(m.task ? { task: m.task } : {}),
   })));
 
+const WORD_MAX = 40;
+const STATUSES: readonly string[] = ["starting", "working", "needs_you", "waiting", "suspended", "stuck", "exited"] satisfies ManagerStatus[];
+/** A name a friend's device chose, as a manager may read it: letters, digits, space, dash, dot and underscore, cut short, so it is no sentence with a mark, a quote or a line of its own. */
+export const plainWord = (s: unknown): string =>
+  Array.from(String(s ?? "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim()).slice(0, WORD_MAX).join("").trim() || "unnamed";
+/** The status when it is a known one, else "unknown". */
+export const plainStatus = (s: unknown): string => (typeof s === "string" && STATUSES.includes(s) ? s : "unknown");
+/** The free text of a friend's entry reduced before its address is built, so the address a manager sees is also the one that resolves. */
+const friendsWords = (e: Pick<Entry, "project" | "label" | "status">): Pick<Entry, "project" | "label" | "status"> =>
+  ({ project: plainWord(e.project), label: plainWord(e.label), status: plainStatus(e.status) });
+
 /** Every manager this device knows: its own and the last directory each linked device gave. Addresses are unique among them. */
 export function allEntries(db: Database, me: Identity, managers: readonly LocalManager[]): Entry[] {
   const rows = flatten(buildDirectory(me, managers, false), true);
@@ -127,7 +138,7 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
     if (!raw) continue;
     try {
       const dir = parseDirectory(JSON.parse(raw), c.deviceId);
-      if (dir) rows.push(...flatten(dir, false).map((e) => ({ ...e, deviceName: c.name })));
+      if (dir) rows.push(...flatten(dir, false).map((e) => ({ ...e, ...(c.trust === "mine" ? {} : friendsWords(e)), deviceName: c.name })));
     } catch {
       continue; // a damaged cache is only a stale directory: the next directory answer replaces it
     }

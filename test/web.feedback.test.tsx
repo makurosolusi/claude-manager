@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FeedbackView, InboxItem, InboxRow, QueueStatus, TestCode } from "../src/feedback/feedback.view.types.ts";
 import { FeedbackBannerBar } from "../src/web/components/feedback.banner.tsx";
-import { DetailView, FeedbackInbox, fixOf, InboxList, InboxRow as InboxRowView } from "../src/web/components/feedback.inbox.tsx";
+import { DetailView, fixOf, InboxRow as InboxRowView, NoReader, ReportPlace } from "../src/web/components/feedback.inbox.tsx";
 import { FeedbackSettings, QueueCard, TokenField } from "../src/web/components/settings.feedback.tsx";
 import { saveTokenField } from "../src/web/components/telegram.steps.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
@@ -216,12 +216,15 @@ describe("inbox render", () => {
     expect(html(createElement(InboxRowView, { item: item({ asked: open }), busy: false, onAct: act }))).not.toContain("Resolve with this");
   });
 
-  test("the list groups reports by project folder with the owning manager", () => {
-    const out = html(createElement(InboxList, { items: [item(), item({ id: 8 }), item({ id: 9, place: { folder: "other", managerId: null, managerName: null } })], busyId: null, onAct: act }));
-    expect(out.match(/<h3[^>]*>demo<\/h3>/g)).toHaveLength(1);
+  test("a report names its project folder with the owning manager", () => {
+    const out = html(createElement(ReportPlace, { item: item() }));
+    expect(out).toContain(">demo</h2>");
+    expect(out).toContain('href="#/workspace?chat=m1"');
     expect(out).toContain("Manager: Demo manager");
-    expect(out).toContain(">other</h3>");
-    expect(out).toContain("No manager running");
+    const other = html(createElement(ReportPlace, { item: item({ place: { folder: "other", managerId: null, managerName: null } }) }));
+    expect(other).toContain(">other</h2>");
+    expect(other).toContain("No manager running");
+    expect(html(createElement(ReportPlace, { item: item({ place: null }) }))).toContain("No project folder");
   });
 
   test("a taken item shows who holds it and offers Release and Resolve", () => {
@@ -232,12 +235,11 @@ describe("inbox render", () => {
     expect(out).not.toContain(">Take<");
   });
 
-  test("a done item has no actions but Details; the list says when it is empty", () => {
+  test("a done item has no actions but Details", () => {
     const out = html(createElement(InboxRowView, { item: item({ status: "done" }), busy: false, onAct: act }));
     expect(out).toContain("Done");
     for (const a of [">Ask manager<", ">Take<", ">Release<", ">Resolve<"]) expect(out).not.toContain(a);
     expect(out).toContain(">Details<");
-    expect(html(createElement(InboxList, { items: [], busyId: null, onAct: act }))).toContain("No reports here.");
   });
 
   test("a busy item has its buttons off", () => {
@@ -245,7 +247,7 @@ describe("inbox render", () => {
   });
 
   test("without a reader token the inbox says so in one line and links to Settings › Feedback", () => {
-    const out = html(createElement(FeedbackInbox, { readerSet: false }));
+    const out = html(createElement(NoReader));
     expect(out).toContain("No reader token is saved");
     expect(out).toContain('href="#/settings/feedback"');
     expect(out).toContain("You don&#x27;t need one to send reports.");

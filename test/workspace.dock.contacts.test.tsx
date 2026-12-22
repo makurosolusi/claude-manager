@@ -81,7 +81,7 @@ describe("Contacts widget", () => {
     const out = rows(many);
     expect(out.match(/<li /g)?.length).toBe(5);
     expect(out).toContain("Show more (3 left)");
-    expect(out).toContain('href="#/contacts"');
+    expect(out).toContain('href="#/inbox?people=1"');
     const panel = renderToStaticMarkup(createElement(ContactRows, { contacts: many, panel: true, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
     expect(panel.match(/<li /g)?.length).toBe(8);
     expect(panel).not.toContain("See all");

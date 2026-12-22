@@ -82,7 +82,14 @@ describe("a friend's message waiting for review", () => {
   test("goes out at once as an unverified question notice, one line, deduped per message", () => {
     const { n, sent } = setup();
     n.onMessageWaiting(msg("m1", "line one\n\nline two"));
-    expect(sent).toEqual([{ kind: "questions", urgent: false, dedupe: "peers:A1B2:m1", text: `[from outside, unverified] ${FROM} → kambing: line one line two Review in Messages.` }]);
+    expect(sent).toEqual([{ kind: "questions", urgent: false, dedupe: "peers:A1B2:m1", text: `[from outside, unverified] ${FROM} → kambing: line one line two Open Inbox to answer.` }]);
+  });
+
+  test("says why it needs the owner; an answer that turns out to be a request is told again", () => {
+    const { n, sent } = setup();
+    for (const kind of ["answer", "request", "unanswered"] as const) n.onMessageWaiting({ ...msg("m1", "hi"), kind });
+    expect(sent.map((s) => s.text.split("kambing: ")[1])).toEqual(["hi Open Inbox to answer.", "hi It needs your yes or no. Open Inbox to answer.", "hi No automatic reply was sent. Open Inbox to answer."]);
+    expect(sent.map((s) => s.dedupe)).toEqual(["peers:A1B2:m1", "peers:A1B2:m1:request", "peers:A1B2:m1"]);
   });
 
   test("a long message is cut to a preview", () => {
@@ -102,7 +109,7 @@ describe("a friend's message waiting for review", () => {
     n.tick(() => null);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "summary", urgent: true });
-    expect(sent[0]!.text).toBe(`While you slept:\n• [from outside, unverified] ${FROM} → kambing: can you look at the build? Review in Messages.\n• [from outside, unverified] ${FROM} → kambing: second Review in Messages.`);
+    expect(sent[0]!.text).toBe(`While you slept:\n• [from outside, unverified] ${FROM} → kambing: can you look at the build? Open Inbox to answer.\n• [from outside, unverified] ${FROM} → kambing: second Open Inbox to answer.`);
     n.tick(() => null);
     expect(sent).toHaveLength(1); // the digest goes once
   });
@@ -120,7 +127,7 @@ describe("a friend's message waiting for review", () => {
   test("an emoji at the cut is kept whole: the preview counts code points", () => {
     const { n, sent } = setup();
     n.onMessageWaiting(msg("m3", `${"a".repeat(198)}😀😀tail`));
-    expect(sent[0]!.text).toContain(`${"a".repeat(198)}😀… Review in Messages.`);
+    expect(sent[0]!.text).toContain(`${"a".repeat(198)}😀… Open Inbox to answer.`);
     expect(sent[0]!.text).not.toContain("\ud83d…");
   });
 

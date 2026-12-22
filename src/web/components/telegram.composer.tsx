@@ -56,7 +56,7 @@ export function TelegramComposer({ disabledReason, onSent, send = sendNote }: Tg
   };
   return (
     <div className="sticky bottom-0 border-t bg-background py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 max-sm:px-2")}>
+      <div data-composer-stack="" className={cn(CHAT_COLUMN, "flex flex-col gap-1 max-sm:px-2")}>
         <div className="flex items-end gap-2 rounded-2xl border bg-background p-1 focus-within:border-ring">
           <textarea ref={ref} rows={1} value={text} disabled={off || busy} aria-label="Note to your phone" enterKeyHint="enter"
             placeholder={off ? OFF_PLACEHOLDER : "Note to your phone (sent by the bot)"} aria-describedby={off ? "tg-composer-why" : undefined}

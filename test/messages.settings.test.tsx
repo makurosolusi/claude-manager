@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MuteControl, muteLine } from "../src/web/components/messages.mute.tsx";
-import { MessageSwitches, SWITCHES_EXPLAIN } from "../src/web/components/messages.switches.tsx";
+import { PeerSwitches, SWITCHES_EXPLAIN, TalkSwitch } from "../src/web/components/messages.switches.tsx";
 import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { saveSettings } from "../src/web/lib/messages.client.ts";
 import { muteTarget, type PeerContact } from "../src/web/lib/peers.client.ts";
-import { ReviewList } from "../src/web/pages/messages.review.tsx";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0);
 const HOUR = 3_600_000;
@@ -17,6 +16,8 @@ const managers = [{ handle: "DEV1/kambing", label: "kambing@proj" }, { handle: "
 const PHONE = "Reviewing messages works on your computer. This phone can only look.";
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; resetSession(); });
+/** The switches as Settings › Messages shows them. */
+const MessageSwitches = (p: Parameters<typeof PeerSwitches>[0]) => <><TalkSwitch {...p} /><PeerSwitches {...p} /></>;
 
 /** The `checked` attribute of the checkbox whose label contains `text`. */
 const checked = (html: string, text: string): boolean => {
@@ -74,7 +75,7 @@ describe("mute control", () => {
     expect(muteLine(Number.MAX_SAFE_INTEGER, NOW)).toBe("Muted forever");
   });
 
-  test("offers the five choices, is off with the reason on a phone, and is on a contact's panel and a review row", () => {
+  test("offers the five choices, is off with the reason on a phone, and is on a contact's panel", () => {
     const own = renderToStaticMarkup(<MuteControl name="budi" mutedUntil={null} now={NOW} onMute={noop} />);
     for (const s of ["Not muted", "Mute 1 hour", "Mute 8 hours", "Mute 1 day", "Mute Forever", 'aria-label="Mute budi"']) expect(own).toContain(s);
     expect(own).not.toContain(`disabled=""`);
@@ -85,12 +86,7 @@ describe("mute control", () => {
       perms: { directory: true, call: true, projects: null }, via: null, mutedUntil: NOW + 8 * HOUR };
     const panel = renderToStaticMarkup(<ContactDetail contact={contact} myProjects={[]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
     expect(panel).toContain("Muted for 8 h");
-    expect(panel).toContain("still wait for your review");
-    const row = { id: "A:M1", fromDevice: "A", msgId: "M1", threadId: "T1", target: "D/k", toHandle: null, state: "waiting" as const, at: NOW, expiresAt: NOW + HOUR, decidedAt: null, decidedBy: null, tag: "AAAA", name: "budi",
-      title: "Deploy", text: "hi", mutedUntil: Number.MAX_SAFE_INTEGER };
-    const list = renderToStaticMarkup(<ReviewList rows={[row]} now={NOW} managers={[]} busy={false} onAct={noop} onMute={noop} />);
-    expect(list).toContain("Muted forever");
-    expect(renderToStaticMarkup(<ReviewList rows={[row]} now={NOW} managers={[]} busy={false} onAct={noop} />)).not.toContain("Mute ");
+    expect(panel).toContain("still wait for you in the Inbox");
   });
 
   test("muteTarget posts the device or thread and the span to /api/peers/mute", async () => {

@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { InboxRequest, type InboxRequestProps } from "../src/web/components/inbox.request.tsx";
+import { ThreadComposer } from "../src/web/components/inbox.composer.tsx";
+import {
+  InboxThread, orphanThread, ThreadBody, ThreadHeader, threadParts,
+  type ThreadBodyProps, type ThreadData, type ThreadMessageView, type ThreadMeta,
+} from "../src/web/components/inbox.thread.tsx";
+import { fileLine } from "../src/web/components/peers.chat.file.tsx";
+import { ApiWriteError } from "../src/web/lib/api.write.ts";
+import { decide, findManager, oneAtATime, outcomeText, revealHidden, type Act } from "../src/web/lib/inbox.thread.view.ts";
+import type { MessageReview, ReviewItem } from "../src/web/lib/messages.client.ts";
+
+// test-only fixtures: invented people and devices
+const NOW = Date.parse("2026-12-22T12:00:00Z");
+const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
+const review = (over: Partial<MessageReview> = {}): MessageReview => ({ id: "THEM:1", state: "waiting", ask: "fix the login page", expiresAt: NOW + 1e6, ...over });
+const msg = (over: Partial<ThreadMessageView> = {}): ThreadMessageView => ({
+  id: "1", at: NOW - 60_000, mine: false, text: "Can you fix the login page?", read: true, label: "rusa", who: { name: "Rusa", animal: "rusa", device: "Nabila", project: null }, review: null, ...over,
+});
+const data = (messages: ThreadMessageView[], paused = false): ThreadData => ({
+  thread: { id: "T1", title: "", paused, members: [{ handle: "ME/web", label: "baru" }, { handle: "THEM/rusa", label: "rusa" }] }, messages,
+});
+const meta = (over: { status?: string; calls?: boolean; desk?: "running" | null } = {}): ThreadMeta => ({
+  overview: {
+    me: { deviceId: "ME", tag: "ME", name: "mine", hidden: [], projects: [{ project: "web", managers: [{ handle: "ME/web", address: "a", label: "web", name: null, call: "baru", status: over.status ?? "waiting", task: null }] }] },
+    contacts: [{ deviceId: "THEM", tag: "TH", name: "Nabila", trust: "contact", blocked: false, lastSeen: NOW - 300_000, online: false, projects: [], state: "active", perms: { directory: true, call: over.calls ?? true, projects: null }, via: null }],
+    invites: [], linking: [],
+  },
+  thread: { id: "T1", title: "", members: 2, paused: false, unread: 0, kind: "friend", people: [{ name: "Rusa", animal: "rusa", device: "Nabila", project: null }], desk: over.desk ?? null },
+});
+const body = (messages: ThreadMessageView[], over: Partial<ThreadBodyProps> = {}) => html(createElement(ThreadBody, {
+  data: data(messages), meta: meta(), now: NOW, phone: false, busy: null, notes: {}, redirected: {}, older: false, onOlder: () => {}, onDecide: () => {}, ...over,
+}));
+const card = (over: Partial<InboxRequestProps> = {}) => html(createElement(InboxRequest, {
+  review: review(), from: "Rusa", text: "Can you fix the login page?", manager: { handle: "ME/web", name: "Baru", status: "waiting" },
+  choices: [{ handle: "ME/api", label: "kambing@api" }], phone: false, busy: false, onDecide: () => {}, ...over,
+}));
+const disabled = (out: string, label: string) => new RegExp(`<button[^>]*\\sdisabled=""[^>]*>${label}</button>`).test(out);
+
+describe("hidden characters", () => {
+  test("direction overrides, zero width, tags and controls are written out", () => {
+    const r = revealHidden("run ‮fdp.exe​ now\u{E0041}\x07");
+    expect(r).toEqual({ text: "run ⟨U+202E⟩fdp.exe⟨U+200B⟩ now⟨U+E0041⟩⟨U+0007⟩", hidden: true });
+  });
+  test("ordinary text, line breaks and emoji stay as they are", () => {
+    const text = "halo 👨‍👩‍👧 ❤️ 👍🏽\n\tمرحبا";
+    expect(revealHidden(text)).toEqual({ text, hidden: false });
+  });
+  test("a joiner outside an emoji is shown", () => expect(revealHidden("a‍b").text).toBe("a⟨U+200D⟩b"));
+  test("the card, the bubble and file names show them", () => {
+    const out = card({ text: "delete ‮txt.all" });
+    expect(out).toContain("delete ⟨U+202E⟩txt.all");
+    expect(out).toContain("Hidden characters found");
+    expect(body([msg({ text: "a​b" })])).toContain("a⟨U+200B⟩b");
+    expect(fileLine({ name: "gpj‮.md", type: "text/markdown", size: 10 })).toStartWith("gpj⟨U+202E⟩.md");
+  });
+});
+
+describe("request card", () => {
+  test("says who asks for what, the friend's words in full, and the four buttons", () => {
+    const long = "word ".repeat(600) + "THE-END";
+    const out = card({ text: long });
+    expect(out).toContain("Rusa asks for work");
+    expect(out).toContain("fix the login page");
+    expect(out).toContain("THE-END");
+    expect(out).toContain("overflow-y-auto");
+    for (const label of ["Yes, let Baru do it", ">No<", "Another manager…", ">Block<"]) expect(out).toContain(label);
+  });
+  test("friend text is never a link, image or HTML", () => {
+    const out = card({ text: '[x](https://evil.example) <img src="https://evil.example/a.png">' });
+    expect(out).not.toMatch(/<(a|img)[\s>]/);
+  });
+  test("a phone sees why the decisions are off", () => {
+    const out = card({ phone: true });
+    for (const label of ["Yes, let Baru do it", "No", "Another manager…", "Block"]) expect(disabled(out, label)).toBe(true);
+    expect(out).toContain("This phone can only look.");
+  });
+  test("buttons are off while a decision runs; without the words there is no Yes", () => {
+    expect(disabled(card({ busy: true }), "No")).toBe(true);
+    const out = card({ text: null });
+    expect(disabled(out, "Yes, let Baru do it")).toBe(true);
+    expect(out).toContain("not stored on this device");
+  });
+  test("with no manager here there is no Yes, only another manager", () => {
+    const out = card({ manager: null });
+    expect(out).not.toContain("Yes, let");
+    expect(out).toContain("Another manager…");
+  });
+  test("after deciding: yes, no, expired and held back, with a note when there is one", () => {
+    expect(card({ review: review({ state: "forwarded" }) })).toContain("You said Yes. Baru has it.");
+    expect(card({ review: review({ state: "redirected" }), givenTo: { handle: "ME/api", name: "Kambing", status: "working" }, working: true })).toContain("Kambing is working on it");
+    expect(card({ review: review({ state: "rejected" }) })).toContain("You said No.");
+    expect(card({ review: review({ state: "expired" }), note: "This request already expired. Nothing ran." })).toContain("already expired");
+    expect(outcomeText(review({ state: "limited" }), "Baru")).toContain("Held back");
+    expect(card({ review: review({ state: "rejected" }) })).not.toContain("<button");
+  });
+  test("an answer to our question has one button; other messages keep it in the menu", () => {
+    const answer = card({ review: review({ state: "direct", answer: true }) });
+    expect(answer.match(/<button/g)).toHaveLength(1);
+    expect(answer).toContain("Give to Baru");
+    const plain = card({ review: review({ state: "direct" }) });
+    expect(plain).toContain('aria-label="Message options"');
+    expect(plain).toContain("Give to Baru");
+    expect(plain).not.toContain("asks for work");
+  });
+});
+
+describe("deciding", () => {
+  const refuse = (message: string): Act => async () => { throw new ApiWriteError("POST", "/api/peers/forward", 409, message, "conflict"); };
+  test("Yes and No are one call each: the server tells the friend about a No, so the page doesn't say it again", async () => {
+    const calls: string[] = [];
+    const act: Act = async (a, id, to) => { calls.push(`${a} ${id} ${to ?? ""}`.trim()); return { delivered: true }; };
+    expect(await decide(act, { action: "forward", id: "THEM:1", manager: "Baru" })).toBeNull();
+    expect(await decide(act, { action: "reject", id: "THEM:1", manager: "Baru" })).toBeNull();
+    expect(calls).toEqual(["forward THEM:1", "reject THEM:1"]);
+    const thread = await Bun.file(new URL("../src/web/components/inbox.thread.tsx", import.meta.url)).text();
+    expect(thread).not.toContain("said no");
+  });
+  test("decided, expired, not running and failures are said in plain words", async () => {
+    const d = { action: "forward" as const, id: "THEM:1", manager: "Baru" };
+    expect(await decide(refuse("ABCD/1 was already forwarded"), d)).toBe("This was already decided.");
+    expect(await decide(refuse("ABCD/1 was decided meanwhile"), d)).toBe("This was already decided.");
+    expect(await decide(refuse("ABCD/1 was already expired"), d)).toContain("already expired");
+    expect(await decide(async () => ({ delivered: false }), d)).toContain("Baru isn't running here");
+    expect(await decide(refuse("the relay is away"), d)).toContain("say yes");
+  });
+  test("a second click while the first runs does nothing", async () => {
+    const once = oneAtATime();
+    let runs = 0;
+    const gate = Promise.withResolvers<void>();
+    const job = async () => { runs++; await gate.promise; };
+    const first = once(job);
+    await once(job);
+    gate.resolve();
+    await first;
+    await once(async () => { runs++; });
+    expect(runs).toBe(2);
+  });
+});
+
+describe("conversation", () => {
+  test("header: who and where, presence, the badge with its tooltip, and the menu", () => {
+    const out = html(createElement(ThreadHeader, { data: data([msg()]), meta: meta(), now: NOW, phone: false, busy: false, onBack: () => {}, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onBlock: () => {} }));
+    expect(out).toContain("Rusa · Nabila&#x27;s computer");
+    expect(out).toContain("Seen 5m ago");
+    expect(out).toContain("Message only");
+    expect(out).toContain("Nothing runs on your computer unless you say Yes.");
+    for (const text of ['aria-label="Back to the list"', "Mute Rusa", "New topic", "Turn automatic replies off", "Block"]) expect(out).toContain(text);
+    expect(out).toMatch(/<button[^>]*class="[^"]*md:hidden[^"]*"[^>]*aria-label="Back to the list"/); // the list is beside it on a wide screen
+  });
+  test("automatic reply tag, delivery ticks with labels, and the request under its message", () => {
+    const out = body([
+      msg({ review: review() }),
+      msg({ id: "2", mine: true, auto: true, text: "I've passed it on.", delivery: { state: "delivered" } }),
+      msg({ id: "3", mine: true, text: "hi", who: { name: "You", animal: null, device: "mine", project: null }, delivery: { state: "failed", reason: "too big" } }),
+    ]);
+    expect(out).toContain("Automatic reply");
+    expect(out).toContain('aria-label="delivered"');
+    expect(out).toContain("Not delivered: too big");
+    expect(out).toContain("Yes, let Baru do it");
+  });
+  test("replying, paused and failed lines use the agreed words", () => {
+    expect(body([msg({ desk: "running" })])).toContain("Baru is replying…");
+    expect(body([msg()], { data: data([msg()], true) })).toContain("Automatic replies paused after 20 messages. Write something to continue.");
+    const failed = body([msg({ desk: "failed", review: review({ state: "direct" }) })]);
+    expect(failed).toContain("Baru couldn&#x27;t reply. Write back yourself, or give it to Baru.");
+    expect(failed).toContain("Give to Baru");
+    expect(body([msg({ desk: "failed" }), msg({ id: "2", mine: true })])).not.toContain("couldn&#x27;t reply");
+    expect(body([msg({ desk: "failed", review: review({ state: "forwarded" }) })])).not.toContain("couldn&#x27;t reply");
+  });
+  test("with automatic replies off, an open message says so and can be given to the manager in one tap", () => {
+    const out = body([msg({ desk: "off", review: review({ state: "direct" }) })]);
+    expect(out).toContain("Automatic replies are off here. Write back yourself, or give it to Baru.");
+    expect(out).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Give to Baru<\/button><\/div><\/div>$/);
+    expect(body([msg({ desk: "off", review: review({ state: "rejected" }) })])).not.toContain("Automatic replies are off");
+  });
+  test("working after Yes comes from the manager's status, the desk's reply notwithstanding", () => {
+    const messages = [msg({ review: review({ state: "forwarded" }) }), msg({ id: "2", mine: true, auto: true })];
+    expect(body(messages, { meta: meta({ status: "working" }) })).toContain("Baru is working on it");
+    expect(body(messages)).not.toContain("is working on it");
+  });
+  test("waiting messages without a thread can still be decided", () => {
+    const item = { id: "THEM:9", threadId: "GONE", target: "ME/web", name: "Nabila", text: "please look", state: "waiting", at: NOW, expiresAt: NOW + 1000, file: null } as unknown as ReviewItem;
+    const orphan = orphanThread("GONE", [item])!;
+    expect(threadParts(orphan, { ...meta(), thread: null }).manager?.name).toBe("Baru");
+    expect(body([], { data: orphan, meta: { ...meta(), thread: null } })).toContain("Yes, let Baru do it");
+    expect(orphanThread("OTHER", [item])).toBeNull();
+  });
+  test("managers are found by handle", () => expect(findManager(meta().overview, "ME/none")).toBeNull());
+  test("the composer is labelled, and loading is announced", () => {
+    const out = html(createElement(ThreadComposer, { id: "T1", to: "Rusa", topic: false, onCancelTopic: () => {}, send: async () => {} }));
+    expect(out).toContain('aria-label="Write to Rusa"');
+    expect(out).toContain('aria-label="Send"');
+    expect(out).toContain("Attach a file");
+    expect(html(createElement(InboxThread, { id: "t:T1", onChanged: () => {} }))).toContain("Loading…");
+  });
+});

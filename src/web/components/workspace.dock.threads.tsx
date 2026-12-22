@@ -8,6 +8,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
 import { fetchThread, fetchThreads, postToThread, type PeerThread, type PeerThreadView } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { inboxPartHref } from "@/lib/shell.routes.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const THREADS_POLL_MS = 15_000;
@@ -25,7 +26,7 @@ export const scopeText = (t: Pick<ManagerThread, "scope">): string => (t.scope =
 export const pairText = (pair: string): string =>
   pair.split(" ⇄ ").map((m) => { const at = m.indexOf("@"); return at > 0 ? `${m.slice(0, at)} on ${m.slice(at + 1)}` : m; }).join(" and ");
 
-/** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused; 5 at a time, then "See all" on Contacts. */
+/** The rows: one per thread, "kambing ⇄ rusa@office" with its scope chip, an unread dot and Paused; 5 at a time, then "See all" in the Inbox. */
 export function ThreadRows({ threads, openId, onOpen, panel = false }: { threads: readonly ManagerThread[]; openId: string | null; onOpen: (id: string) => void; panel?: boolean }) {
   const { visible, left, more } = useShowMore(threads, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   return (
@@ -48,7 +49,7 @@ export function ThreadRows({ threads, openId, onOpen, panel = false }: { threads
           </li>
         ))}
       </ul>
-      {left > 0 && <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/contacts" }} />}
+      {left > 0 && <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/inbox?show=managers" }} />}
     </>
   );
 }
@@ -128,14 +129,14 @@ export function ThreadsBody({ dataVersion = 0, panel = false }: { dataVersion?: 
         </div>
       )}
       {inReview > 0 && (
-        <a href="#/messages" className={cn("flex min-h-9 min-w-0 items-center rounded-md border border-tone-warning-border px-2 py-1 text-xs max-sm:min-h-11", FOCUS)}>
+        <a href={inboxPartHref("/messages")} className={cn("flex min-h-9 min-w-0 items-center rounded-md border border-tone-warning-border px-2 py-1 text-xs max-sm:min-h-11", FOCUS)}>
           {inReview === 1 ? "1 message from a friend waits for you. Review it" : `${inReview} messages from friends wait for you. Review them`}
         </a>
       )}
       {!threads && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {threads?.length === 0 && (
         <EmptyState size="compact" icon={MessagesSquare} title="No manager chats yet"
-          line="They appear when a manager writes to another one, or when you press Call on a manager in Contacts." action={{ label: "Open Contacts", href: "#/contacts" }} />
+          line="They appear when a manager writes to another one, or when you write to one yourself." action={{ label: "New message", href: "#/inbox?new=1" }} />
       )}
       {threads && threads.length > 0 && <ThreadRows panel={panel} threads={threads} openId={openId} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />}
       {openId && <OpenThread id={openId} onPosted={() => void load()} />}

@@ -17,18 +17,19 @@ import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { changeMute, mutedNow } from "../peers/peers.review.command.ts";
-import { isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
+import { inboxView, isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
 import { applyPeers } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
 import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
-// /api/peers: the owner's Contacts page (linked devices, their projects and managers, threads). Every route is the owner's
+// /api/peers: the owner's Inbox and Inbox › People (linked devices, their projects and managers, threads). Every route is the owner's
 // dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
 // unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
 // wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
-//   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread) }
-//   GET  /api/peers/threads/:id?limit=   { thread, messages (newest 100 by default), more, untrusted }
+//   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread, kind, people, last, waiting, desk) }
+//   GET  /api/peers/threads/:id?limit=   { thread, messages (newest 100 by default, with who, auto, review, desk), more, untrusted }
+//   The switch for automatic replies per friend is the contact's `perms.call` (read in GET /api/peers, set by POST /api/peers/perms).
 //   GET  /api/peers/files/<sha256>   a stored attachment's bytes, typed by content (png, jpeg or plain text)
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
 //   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
@@ -63,7 +64,7 @@ const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "
  * `verb` is the POST verb, if any: a paired device may not use MANAGE_VERBS while PHONE_MAY_MANAGE is false (403 "phone_not_allowed").
  */
 export function refusePeers(req: Request, port: number, verb?: string): Response | null {
-  if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the contacts page: ask the owner");
+  if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the owner's Inbox: ask the owner");
   if (isLocal(req, new URL(req.url), port) || isTunnelRequest(req)) return null;
   if (!deviceOf(req)) return Response.json({ error: "Manage contacts on the computer that runs claude-manager", code: "local-only" }, { status: HTTP.forbidden });
   if (!PHONE_MAY_MANAGE && verb !== undefined && MANAGE_VERBS.includes(verb)) return Response.json({ error: "Inviting and unlinking work on your computer for now.", code: "phone_not_allowed" }, { status: HTTP.forbidden });
@@ -134,7 +135,9 @@ function pairOf(db: Database, me: string, members: readonly string[]): string {
 }
 
 async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
-  const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
+  const identity = await ensureIdentity(ctxDir(ctx));
+  const me = identity.deviceId;
+  const inbox = inboxView(db, identity, peersApiDeps.managers());
   const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
   const muted = mutedNow(db).threads;
   const last = db.query("SELECT MAX(at) AS at FROM messages WHERE thread_id = ?");
@@ -145,6 +148,7 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
       // "device": the members live on more than one device; "project": all on this one.
       scope: new Set(t.members.map(deviceOfHandle)).size > 1 ? "device" : "project",
       pair: pairOf(db, me, t.members), ...(muted.has(t.id) ? { mutedUntil: muted.get(t.id) } : {}), // only a muted thread carries it
+      ...inbox.thread(t),
     })),
   });
 }
@@ -161,8 +165,10 @@ async function threadView(ctx: PeersCtx, db: Database, id: string, url: URL): Pr
   if (!t) return fail(HTTP.notFound, "no such thread");
   const raw = Number(url.searchParams.get("limit") ?? THREAD_PAGE);
   const limit = Number.isSafeInteger(raw) && raw > 0 ? Math.min(raw, THREAD_LIMIT_MAX) : THREAD_PAGE;
-  const me = (await ensureIdentity(ctxDir(ctx))).deviceId;
+  const identity = await ensureIdentity(ctxDir(ctx));
+  const me = identity.deviceId;
   const label = (device: string, handle: string, human: boolean) => senderLabel(db, me, device, handle, human);
+  const extra = inboxView(db, identity, peersApiDeps.managers()).messages(id);
   const all = readThread(db, id, me);
   const messages = all.slice(-limit);
   const ticks = deliveryOf(db, messages.filter((m) => m.mine).map((m) => m.id));
@@ -171,7 +177,7 @@ async function threadView(ctx: PeersCtx, db: Database, id: string, url: URL): Pr
     more: all.length > messages.length,
     thread: { id: t.id, title: t.title, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, members: t.members.map((h) => ({ handle: h, label: label(deviceOfHandle(h), h, false) })) },
     // A file is a reference only; the page fetches its bytes once by hash (GET /api/peers/files/<sha256>).
-    messages: messages.map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true), delivery: ticks.get(m.id) ?? null, file: m.file ?? null })),
+    messages: messages.map((m) => ({ id: m.id, at: m.at, mine: m.mine, text: m.text, read: m.read, label: label(m.device, m.from.handle, m.from.human === true), delivery: ticks.get(m.id) ?? null, file: m.file ?? null, ...extra(m) })),
   });
 }
 

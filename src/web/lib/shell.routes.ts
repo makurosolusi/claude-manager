@@ -1,11 +1,12 @@
 import type { LucideIcon } from "lucide-react";
+import { hashHref, withParams } from "./hash.route.ts";
 import { NAV_ICON } from "./icon.map.ts";
 
-/** What hides a tab when it is false: a remote machine, a friend's device or a linked bot. Unknown (undefined) shows it. */
-export type PresenceKey = "remotes" | "peers" | "telegram" | "feedback";
+/** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
+export type PresenceKey = "remotes" | "feedback";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
-export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when every listed fact is false. */ hideWhenEmpty?: PresenceKey | readonly PresenceKey[]; /** The tab shows only when this fact is true (hidden on unknown and false). */ showWhen?: PresenceKey }
+export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when this fact is false. */ hideWhenEmpty?: PresenceKey }
 /** A link at the end of a section strip. With `params` it is a shortcut into a page that lives in another section, so it claims no path. */
 export interface NavAction { label: string; path: string; params?: Record<string, string> }
 /** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
@@ -14,21 +15,30 @@ export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
 
-/** The Inbox item's path (its All tab); friends' messages waiting for review are counted on it. */
+/** The Inbox: one page, always in the sidebar; conversations that need the owner are counted on it. */
 export const INBOX_PATH = "/inbox";
+/** The pages the Inbox replaced, and what shows each one there now. */
+export const INBOX_PARTS: Readonly<Record<string, { label: string; params: Record<string, string>; keywords?: string }>> = {
+  "/messages": { label: "Messages", params: { show: "needs" } },
+  "/contacts": { label: "Contacts", params: { people: "1" }, keywords: "people connect link pair device computer friend" },
+  "/telegram": { label: "Telegram", params: { c: "telegram" } },
+  "/feedback": { label: "Feedback", params: { show: "feedback" } },
+};
+/** The Inbox link that shows one of its parts, by the part's old path. */
+export const inboxPartHref = (path: string): string => hashHref(INBOX_PATH, INBOX_PARTS[path]!.params);
+
+/** Where an old Inbox address lives now, its own params kept (`join` and `add` of Contacts); null when `path` is not one. */
+export function inboxRedirect(path: string, params: URLSearchParams): string | null {
+  const part = INBOX_PARTS[path];
+  return part ? withParams({ path: INBOX_PATH, params }, part.params) : null;
+}
 
 /** Sidebar and drawer destinations, grouped by what the owner does there: start work, run the team, see what happened. Workspace is the landing page. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
     { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
-    { path: INBOX_PATH, label: "Inbox", icon: NAV_ICON.messages, tabs: [
-      { path: INBOX_PATH, label: "All", hideWhenEmpty: ["peers", "telegram"] },
-      { path: "/messages", label: "Messages", hideWhenEmpty: "peers" },
-      { path: "/contacts", label: "Contacts" },
-      { path: "/telegram", label: "Telegram", hideWhenEmpty: "telegram" },
-      { path: "/feedback", label: "Feedback", showWhen: "feedback" },
-    ] },
+    { path: INBOX_PATH, label: "Inbox", icon: NAV_ICON.messages },
   ] },
   { id: "manage", label: "Manage", items: [
     { path: "/managers", label: "Team", icon: NAV_ICON.agents, badge: "needs", action: { label: "Hire", path: "/market" }, tabs: [
@@ -52,7 +62,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: "/projects", label: "Projects" },
       { path: "/sessions", label: "Sessions" },
     ] },
-    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, action: { label: "Connect a device", path: "/contacts", params: { add: "1" } }, tabs: [
+    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, action: { label: "Connect a device", path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
       { path: "/machine", label: "Machine" },
       { path: "/remotes", label: "Remotes", also: ["/nodes"], hideWhenEmpty: "remotes" },
     ] },
@@ -101,12 +111,7 @@ export function stripFor(path: string): { item: NavItem; tab?: NavTab } | undefi
 /** The tabs to show: those not hidden for being empty. The current page's tab always stays. */
 export function shownTabs(item: NavItem, p: NavPresence, path: string): NavTab[] {
   const here = navPlace(path)?.tab;
-  const hidden = (t: NavTab) => {
-    if (t.showWhen) return p[t.showWhen] !== true;
-    const keys = [t.hideWhenEmpty ?? []].flat();
-    return keys.length > 0 && keys.every((k) => p[k] === false);
-  };
-  return (item.tabs ?? []).filter((t) => !hidden(t) || t === here);
+  return (item.tabs ?? []).filter((t) => t === here || !t.hideWhenEmpty || p[t.hideWhenEmpty] !== false);
 }
 
 /** An item hides only when all its tabs do; the current page's item always shows. */

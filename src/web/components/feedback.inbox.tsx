@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -156,42 +156,21 @@ export function InboxRow({ item, busy, onAct, onAsked, now = Date.now() }: { ite
   );
 }
 
-/** The reports of one project folder with its manager chip. */
-function Group({ folder, manager, children }: { folder: string; manager: { id: string; name: string | null } | null; children: ReactNode }) {
+/** The project folder a report belongs to and the manager that owns it there. */
+export function ReportPlace({ item }: { item: FeedbackRow }) {
+  const place = item.place;
   return (
-    <section aria-label={folder} className="min-w-0 rounded-lg border border-border">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-        <h3 className="min-w-0 break-words text-sm font-semibold">{folder}</h3>
-        {manager
-          ? <a href={chatHref(manager.id)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 sm:min-h-0")}>Manager: {manager.name ?? "open chat"}</a>
-          : <span className="text-xs text-muted-foreground">No manager running</span>}
-      </header>
-      <ul className="flex flex-col">{children}</ul>
-    </section>
-  );
-}
-
-/** Reports grouped by project folder, each group with the manager that owns it. */
-export function InboxList({ items, busyId, onAct, onAsked }: { items: FeedbackRow[]; busyId: number | null; onAct: OnAct; onAsked?: () => void }) {
-  if (!items.length) return <p role="status" className="px-4 py-3 text-sm text-muted-foreground">No reports here.</p>;
-  const groups = new Map<string, FeedbackRow[]>();
-  for (const i of items) groups.set(i.place?.folder ?? NO_FOLDER, [...(groups.get(i.place?.folder ?? NO_FOLDER) ?? []), i]);
-  return (
-    <div aria-label="Feedback inbox" className="flex flex-col gap-3">
-      {[...groups].map(([folder, rows]) => {
-        const p = rows.find((r) => r.place?.managerId)?.place;
-        return (
-          <Group key={folder} folder={folder} manager={p?.managerId ? { id: p.managerId, name: p.managerName } : null}>
-            {rows.map((i) => <InboxRow key={i.id} item={i} busy={busyId === i.id} onAct={onAct} onAsked={onAsked} />)}
-          </Group>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+      <h2 className="min-w-0 break-words text-sm font-semibold">{place?.folder ?? NO_FOLDER}</h2>
+      {place?.managerId
+        ? <a href={chatHref(place.managerId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 sm:min-h-0")}>Manager: {place.managerName ?? "open chat"}</a>
+        : <span className="text-xs text-muted-foreground">No manager running</span>}
     </div>
   );
 }
 
-/** The inbox with a status filter. Without a reader token it only says how to get one: nothing is asked or blocked. */
-export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
+/** The reports of one status, re-read while the tab is visible, with the take, release and resolve actions. */
+export function useReports(readerSet: boolean) {
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
   const [items, setItems] = useState<FeedbackRow[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -223,26 +202,27 @@ export function FeedbackInbox({ readerSet }: { readerSet: boolean }) {
       refresh();
     }
   }, [refresh]);
-  if (!readerSet) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No reader token is saved, so there is no inbox to show. <a href={FEEDBACK_SETTINGS_HREF} className="underline">Add one in Settings › Feedback (Advanced)</a>. You don't need one to send reports.
-      </p>
-    );
-  }
+  return { status, setStatus, items, error, busyId, note, setNote, act, refresh };
+}
+
+/** The status buttons, Refresh and the report count. */
+export function StatusFilter({ status, setStatus, refresh, items }: Pick<ReturnType<typeof useReports>, "status" | "setStatus" | "refresh" | "items">) {
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-        {STATUS_FILTERS.map((f) => (
-          <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
-        ))}
-        <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
-        {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}
-      </div>
-      {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-      {error && <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load the inbox. {error}</p>}
-      {!items && !error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {items && <InboxList items={items} busyId={busyId} onAct={act} onAsked={refresh} />}
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+      {STATUS_FILTERS.map((f) => (
+        <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
+      ))}
+      <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
+      {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}
     </div>
+  );
+}
+
+/** Shown without a reader token: it only says how to get one, nothing is asked or blocked. */
+export function NoReader() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      No reader token is saved, so there is no inbox to show. <a href={FEEDBACK_SETTINGS_HREF} className="underline">Add one in Settings › Feedback (Advanced)</a>. You don't need one to send reports.
+    </p>
   );
 }

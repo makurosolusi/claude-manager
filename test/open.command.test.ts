@@ -10,6 +10,7 @@ import { saveState, loadState } from "../src/host/host.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
+import { INBOX_PARTS } from "../src/web/lib/shell.routes.ts";
 import { tabOf } from "../src/web/lib/manager.tabs.ts";
 import { logSource } from "../src/web/pages/logs.page.tsx";
 import { seedUsage } from "./control.fixture.ts";
@@ -49,7 +50,15 @@ test("the map has every page app.routes.tsx renders, each with a place (sidebar,
     expect([r.path, !!r.what, r.sidebar.includes(" > "), new RegExp(`\\b${sub ?? cmd}\\b`).test(commands.find((c) => c.name === cmd)?.usage ?? "")]).toEqual([r.path, true, true, true]);
   }
   expect(rows.find((r) => r.path === "/faces")!.sidebar).toBe("Palette > Bot faces");
-  expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !p.startsWith("/settings") && !rendered.includes(p))).toEqual([]);
+  expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !p.startsWith("/settings") && !rendered.includes(p))).toEqual(Object.keys(INBOX_PARTS).toSorted((a, b) => Object.keys(PAGE_INFO).indexOf(a) - Object.keys(PAGE_INFO).indexOf(b)));
+});
+
+test("the pages the Inbox took in still open by name, on their part of it", async () => {
+  const open = (page: string) => linkFor(db, { page });
+  expect(await Promise.all(["contacts", "messages", "telegram", "feedback"].map(open))).toEqual(["#/inbox?people=1", "#/inbox?show=needs", "#/inbox?c=telegram", "#/inbox?show=feedback"]);
+  const side = (page: string) => linkMap().then((rows) => rows.find((r) => r.page === page)!.sidebar);
+  expect(await Promise.all(["contacts", "messages", "telegram", "feedback", "inbox"].map(side))).toEqual(["Inbox > People", "Inbox > Needs you", "Inbox > Telegram", "Inbox > Feedback", "Work > Inbox"]);
+  expect((await cli(["contacts", "--print"], true)).text).toContain("#/inbox?people=1");
 });
 
 test("every ?tab= and --show the map offers is one the page reads", async () => {
@@ -64,7 +73,7 @@ test("every ?tab= and --show the map offers is one the page reads", async () => 
 });
 
 test("every page without a record resolves to its own hash", async () => {
-  for (const r of (await linkMap()).filter((x) => !x.needs)) expect(parseHash(await linkFor(db, { page: r.page })).path).toBe(r.path);
+  for (const r of (await linkMap()).filter((x) => !x.needs && !INBOX_PARTS[x.path])) expect(parseHash(await linkFor(db, { page: r.page })).path).toBe(r.path);
 });
 
 test("home is the default, overview is the usage page, logs takes a source (activity is an alias) and memory a folder", async () => {

@@ -118,7 +118,7 @@ A worker's shell command that writes a file is denied at every protection level 
 
 ## Cross-project rule
 
-While a [Central](managers.md#central) exists, a project manager stays in its own project. Starting or acting on a manager of another project, or opening a chat with one, is refused (403) with a hint: ask Central with `central_report` (kind ask), or tell you. Allowed: you, Central itself, a target in the caller's own project, and reporting up to Central; people in Contacts are exempt. Driving your dashboard and the nodes send/reply verbs are Central-only. A request Central routes is an app turn, not your order, so owner-only steps (push, deploy) still need your word. Read access to another project's files is not guarded by this rule. Without a Central nothing changes.
+While a [Central](managers.md#central) exists, a project manager stays in its own project. Starting or acting on a manager of another project, or opening a chat with one, is refused (403) with a hint: ask Central with `central_report` (kind ask), or tell you. Allowed: you, Central itself, a target in the caller's own project, and reporting up to Central; linked devices (Inbox › People) are exempt. Driving your dashboard and the nodes send/reply verbs are Central-only. A request Central routes is an app turn, not your order, so owner-only steps (push, deploy) still need your word. Read access to another project's files is not guarded by this rule. Without a Central nothing changes.
 
 ## What is written
 

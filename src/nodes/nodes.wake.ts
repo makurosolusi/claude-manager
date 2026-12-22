@@ -8,6 +8,7 @@ import { countTurn, getThread, resetTurns, setLaptopManager } from "./nodes.thre
 import { dropPending, due, holdUntil, markFailed, markSent, offer, replyWakeText, reportWakeText, type WakeBatch } from "./nodes.wake.gate.ts";
 import { type OutboxItem, TITLE_MAX, WAKE_GAP_MS, WAKE_KINDS } from "./nodes.types.ts";
 import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
+import { chatSafe } from "./nodes.text.ts";
 
 // Delivers the wake gate's batches: on the laptop a node ask wakes the manager that answers its thread (else the default target), and
 // a done, blocker or alert wakes only a manager that already answers its thread; on a node a laptop reply wakes the asking manager (offered by `nodes inbound`). The gate
@@ -63,8 +64,9 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  */
 export const ownerWords = (text: string): boolean => !text.startsWith(APP_MARK) || text.startsWith(TELEGRAM_LABEL);
 
+/** The turn for a batch: another machine wrote parts of it, so it names no file to attach. */
 const textOf = (b: WakeBatch): string =>
-  b.peer.startsWith(NODE_PREFIX) ? reportWakeText(b.peer.slice(NODE_PREFIX.length), b.items) : replyWakeText(b.items);
+  chatSafe(b.peer.startsWith(NODE_PREFIX) ? reportWakeText(b.peer.slice(NODE_PREFIX.length), b.items) : replyWakeText(b.items));
 
 /** Starts the wake runner over an open nodes.db; never throws from its hooks (failures are logged). */
 export function startWake(d: WakeDeps): WakeRunner {

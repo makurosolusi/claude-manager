@@ -34,7 +34,7 @@ export interface ManagersSettings {
   soundConfirm: string | null;
   soundTurnEnd: string | null;
   soundAllDone: string | null;
-  /** A friend's message waits for review on the Messages page. */
+  /** A friend's message waits for the owner's yes or no in Inbox. */
   soundMessage: string | null;
   /** An agent opened a browser (or one with a known starter was detected). */
   soundBrowserOpen: string | null;

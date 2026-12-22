@@ -55,6 +55,7 @@ import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
 import { hostChat } from "../peers/peers.wake.ts";
+import { startDesk } from "../peers/peers.desk.ts";
 import { onReviewArrival } from "../peers/peers.thread.ts";
 import { arrivalNotices, DASHBOARD_PORT, playMessageSound, tabVisibility } from "./review.notice.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
@@ -302,8 +303,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       return log(`peers: sleep mode unreadable, notices go out as usual: ${msg(err)}`), false;
     }
   };
-  // A friend's message that waits for review (review.notice.ts): a notice on every dashboard page, Telegram, the "message" sound and an
-  // OS notice when no tab is on screen; nothing while muted, silent during sleep mode and quiet hours.
+  // A friend's message that needs the owner (review.notice.ts): a notice on every dashboard page, Telegram, the "message" sound and an
+  // OS notice when no tab is on screen; nothing while muted, silent during sleep mode and quiet hours. One the desk handled: pages only.
   const tabs = tabVisibility();
   const offArrival = onReviewArrival(arrivalNotices({
     asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible,
@@ -322,10 +323,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       }
     },
     emit: (e) => subscribers.emit(e),
-    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text }),
+    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text, ...(a.kind && a.kind !== "handled" ? { kind: a.kind } : {}) }),
     play: async () => playMessageSound((await loadConfig()) as unknown as Record<string, unknown>),
     osNotify: (title) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
   }));
+  // The reply desk answers friends' messages (peers.desk.ts); started after the listener above, so what it reports is heard.
+  const desk = startDesk({
+    log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
+    firstUse: () => notice("friend-auto-replies", "Friends now get automatic replies. They can only talk; work needs your yes. To stop them for one friend, turn off \"Reply to them automatically\" in Inbox › People."),
+  });
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
@@ -346,7 +352,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onStopping: () => {
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
-      claude.dispose(); fs.dispose(); offFsAlert(); offArrival();
+      claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); desk.dispose();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();

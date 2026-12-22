@@ -18,11 +18,11 @@ const EXIT_USAGE = 2;
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/": { page: "home", what: "Home: opens Workspace", command: "managers list" },
   "/logs": { what: "Activity: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["all", "notices", "decisions", "answers", "reminders"] },
-  "/inbox": { what: "Inbox, All: every conversation, friends' messages, manager threads and Telegram, newest first", command: "peers list" },
+  "/inbox": { what: "Inbox: every conversation with friends, your managers and Telegram; what needs you comes first, answer it there", command: "peers list" },
   "/reminders": { what: "Schedule, Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
-  "/contacts": { what: "Inbox, Contacts: linked devices with their projects and managers, call a manager, read and post in conversations, invite, rename, block", command: "peers list" },
+  "/contacts": { what: "Inbox, People: friends, your devices and this computer; invite, join, accept, write to, rename, block", command: "peers list" },
   "/telegram": { what: "Inbox, Telegram: the linked chat, what was sent to it and what came back", command: "telegram send" },
-  "/messages": { what: "Inbox, Messages: friends' messages that wait for review, forward, redirect, reject or block, message settings and the audit", command: "peers review" },
+  "/messages": { what: "Inbox, Needs you: friends' requests that wait for your yes or no, and messages without an answer", command: "peers review" },
   "/remotes": { what: "Devices, Remotes: other machines with their dashboard one click away over a managed ssh tunnel, online status, reports to read and ack, add and remove", command: "remotes list" },
   "/nodes": { what: "Nodes: other machines that run managers, online status, reports to read and ack, attended or unattended, add and remove", command: "nodes list" },
   "/jobs": { what: "Schedule, Jobs: agents on a schedule or in a loop, caps, run history, pause and resume", command: "jobs list" },
@@ -52,14 +52,15 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
   "/settings": { page: "settings", what: "Settings, General: theme, privacy, prompt storage, empty sessions, version and updates", command: "config list" },
   "/settings/notifications": { page: "settings-notifications", what: "Settings, Notifications: Telegram, sounds, quiet hours, notification command", command: "config list" },
-  "/settings/voice": { page: "settings-voice", what: "Settings, Voice: speech providers and their keys, manager voice, spoken replies", command: "config list" },
+  "/settings/messages": { page: "settings-messages", what: "Settings, Messages: stop all, how long requests wait, who may message whom, automatic replies per friend, the audit log", command: "peers review" },
+  "/settings/voice": { page:"settings-voice", what: "Settings, Voice: speech providers and their keys, manager voice, spoken replies", command: "config list" },
   "/settings/managers": { page: "settings-managers", what: "Settings, Managers: autopilot, limits, timeouts, crash resume, brain", command: "config list" },
   "/settings/protection": { page: "protection", what: "Settings, Protection: permission presets (Auto, Manual, Plan, ...), protection on or off, cells set by hand, sleep mode", command: "protect", params: ["view=advanced", "sleep=report"] },
   "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },
   "/settings/models": { page: "settings-models", what: "Settings, Models: the model behind each tier (newest or pinned), check for new models", command: "tier" },
   "/settings/claude-code": { page: "claude", what: "Settings, Claude Code: connection, location, status line, settings.json, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
   "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
-  "/feedback": { what: "Inbox, Feedback: reports sent from this computer, what still waits and the reader inbox", command: "feedback inbox" },
+  "/feedback": { what: "Inbox, Feedback: the reports for the projects of this computer (needs a reader token)", command: "feedback inbox" },
   "/settings/feedback": { page: "settings-feedback", what: "Settings, Feedback: inbox, reports still waiting, reader token; server address under Advanced", command: "feedback status" },
   "/settings/system": { page: "settings-system", what: "Settings, System: the background service, dashboard address and port, allowed hosts and origins, terminal input", command: "service" },
   "/machine": { what: "Devices, Machine: processes, disk use, cleanup, trash", command: "machine system" },
@@ -67,10 +68,11 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
 
 /** Every page with what is there, where it is in the sidebar and the command that does the same. */
 export async function linkMap(): Promise<LinkRow[]> {
-  const [{ navPlace, NAV_PAGES, OFF_NAV_PAGES }, { CLAUDE_TABS }, { SESSION_TABS }, { SECTIONS }] = await Promise.all([
+  const [{ INBOX_PARTS, navPlace, NAV_PAGES, OFF_NAV_PAGES }, { CLAUDE_TABS }, { SESSION_TABS }, { SECTIONS }] = await Promise.all([
     import("../web/lib/shell.routes.ts"), import("../web/lib/claude.params.ts"), import("../web/lib/session.tabs.ts"), import("../web/lib/settings.registry.ts"),
   ]);
   const side = (path: string) => {
+    if (INBOX_PARTS[path]) return `Inbox > ${path === "/contacts" ? "People" : path === "/messages" ? "Needs you" : INBOX_PARTS[path].label}`;
     const place = navPlace(path.replace(/:\w+/g, "x"));
     // A tabbed item reads "Team > Agents" (its section and tab); a lone item "Work > Workspace" (its group).
     if (place) return `${place.item.tabs ? place.item.label : place.group.label} > ${place.tab?.label ?? place.item.action?.label ?? place.item.label}`;
@@ -128,7 +130,8 @@ export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   if (!row.needs && q.id !== undefined) throw bad(`${row.page} takes no "${q.id}"`);
   if (q.tab !== undefined && !row.tabs?.includes(q.tab)) throw bad(`${row.page} has ${row.tabs ? `the tabs ${row.tabs.join(", ")}` : "no tabs"}`);
   if (q.param !== undefined && !row.params?.includes(q.param)) throw bad(`${row.page} has ${row.params ? `--show ${row.params.join(" or ")}` : "no --show"}`);
-  const { hashHref } = await import("../web/lib/hash.route.ts");
+  const [{ hashHref }, { INBOX_PARTS, inboxPartHref }] = await Promise.all([import("../web/lib/hash.route.ts"), import("../web/lib/shell.routes.ts")]);
+  if (INBOX_PARTS[row.path]) return inboxPartHref(row.path);
   const seg = row.needs ? encodeURIComponent(await segment(db, row.page, q.id!)) : "";
   const [k, v] = q.param?.split("=") ?? [];
   return hashHref(row.path.replace(/:\w+$/, seg), {

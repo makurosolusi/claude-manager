@@ -16,7 +16,7 @@ import type { NavLive } from "@/lib/nav.live.ts";
 import { useNavLive } from "@/lib/use.nav.live.ts";
 import { useNavPresence } from "@/lib/use.nav.presence.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
-import { activeNav, INBOX_PATH, itemShown, NAV_GROUPS, SETTINGS_NAV, shownTabs, type NavItem } from "@/lib/shell.routes.ts";
+import { activeNav, itemShown, NAV_GROUPS, SETTINGS_NAV, shownTabs, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 
 const FOCUS = "focus-ring-inset";
@@ -53,7 +53,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   const live = useNavLive(tick ?? 0);
-  const presence = useNavPresence(tick ?? 0, live[INBOX_PATH]?.count ?? 0);
+  const presence = useNavPresence(tick ?? 0);
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => itemShown(item, presence, path)) })).filter((g) => g.items.length > 0);
   return (
     <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
