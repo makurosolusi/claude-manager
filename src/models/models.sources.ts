@@ -31,18 +31,34 @@ const trimSlash = (s: string) => s.trim().replace(/\/+$/, "");
 
 export const isOAuthToken = (token: string) => token.trim().startsWith(OAUTH_TOKEN_PREFIX);
 
-async function getJson(url: string, headers: Record<string, string>, d: SourceDeps): Promise<unknown> {
+/** What a fetcher found out besides its list: why it failed, and whether an Anthropic-type answer is Anthropic's own list. */
+export interface FetchNote { why?: string; anthropicOwn?: boolean }
+
+/** Anthropic's own API host; a connection there always counts as Anthropic. */
+const ANTHROPIC_HOST = "api.anthropic.com";
+
+async function getJson(url: string, headers: Record<string, string>, d: SourceDeps, note: FetchNote = {}): Promise<unknown> {
   try {
     const res = await (d.fetch ?? fetch)(url, { headers, signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
+      note.why = `HTTP ${res.status}`;
       return null;
     }
-    return await readJsonCapped(res, SOURCE_MAX_BYTES);
-  } catch {
-    return null; // unreachable, timed out or refused: this source failed this run
+    const body = await readJsonCapped(res, SOURCE_MAX_BYTES);
+    if (body === null) note.why = "unreadable, not JSON or too big";
+    return body;
+  } catch (err) {
+    // Unreachable, timed out or refused: this source failed this run. Only the error's class, never remote text.
+    note.why = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") ? `no answer in ${SOURCE_TIMEOUT_MS / 1000} s` : "unreachable";
+    return null;
   }
 }
+
+const notList = (note: FetchNote) => {
+  note.why = "answer is not a model list";
+  return null;
+};
 
 /** Anthropic `lifecycle` is a word or `{status|state}`; null when absent. */
 function lifecycleOf(v: unknown): string | null {
@@ -50,18 +66,25 @@ function lifecycleOf(v: unknown): string | null {
   return isObj(v) ? (str(v.status) ?? str(v.state))?.toLowerCase() ?? null : null;
 }
 
-/** All pages of an Anthropic-type `{root}/v1/models`; null on any failed page. */
-export async function fetchAnthropic(baseUrl: string, token: string, d: SourceDeps = {}): Promise<SourceModel[] | null> {
+/**
+ * All pages of an Anthropic-type `{root}/v1/models`; null on any failed page. `note.anthropicOwn` = every item is one of
+ * Anthropic's own model objects (`type: "model"`), as Anthropic and a pass-through proxy to it answer; another vendor's
+ * Anthropic-compatible endpoint (an OpenAI-shaped list) does not.
+ */
+export async function fetchAnthropic(baseUrl: string, token: string, d: SourceDeps = {}, note: FetchNote = {}): Promise<SourceModel[] | null> {
   if (isOAuthToken(token)) return null;
   const root = `${trimSlash(baseUrl).replace(/\/v1$/, "")}/v1/models?limit=${ANTHROPIC_PAGE}`;
   const out: SourceModel[] = [];
   let after: string | null = null;
+  note.anthropicOwn = true;
   for (let page = 0; page < ANTHROPIC_MAX_PAGES; page++) {
-    const body = await getJson(after ? `${root}&after_id=${encodeURIComponent(after)}` : root, authHeaders(token), d);
-    if (!isObj(body) || !Array.isArray(body.data)) return null;
+    const body = await getJson(after ? `${root}&after_id=${encodeURIComponent(after)}` : root, authHeaders(token), d, note);
+    if (body === null) return null;
+    if (!isObj(body) || !Array.isArray(body.data)) return notList(note);
     for (const m of body.data) {
       const id = isObj(m) ? str(m.id) : null;
       if (!id || !isObj(m)) continue;
+      if (m.type !== "model") note.anthropicOwn = false;
       out.push({ id, display_name: str(m.display_name), created_at: isoOrNull(m.created_at), lifecycle: lifecycleOf(m.lifecycle) });
     }
     after = body.has_more === true ? str(body.last_id) : null;
@@ -71,10 +94,11 @@ export async function fetchAnthropic(baseUrl: string, token: string, d: SourceDe
 }
 
 /** An OpenAI-type `{base}/models` (or `{base}/v1/models`); null when neither answers with a list. */
-export async function fetchOpenAI(baseUrl: string, token: string, d: SourceDeps = {}): Promise<SourceModel[] | null> {
+export async function fetchOpenAI(baseUrl: string, token: string, d: SourceDeps = {}, note: FetchNote = {}): Promise<SourceModel[] | null> {
   if (isOAuthToken(token)) return null;
   for (const prefix of modelsPrefixes(baseUrl)) {
-    const body = await getJson(`${prefix}/models`, authHeaders(token), d);
+    const body = await getJson(`${prefix}/models`, authHeaders(token), d, note);
+    if (body !== null && !(isObj(body) && body.object === "list" && Array.isArray(body.data))) notList(note);
     if (!isObj(body) || body.object !== "list" || !Array.isArray(body.data)) continue;
     const ids = body.data.map((m) => (isObj(m) ? str(m.id) : null)).filter((id): id is string => !!id);
     return ids.map((id) => ({ id, display_name: null, created_at: null, lifecycle: null }));
@@ -89,9 +113,10 @@ export function openRouterId(raw: string): string | null {
 }
 
 /** OpenRouter's public list, Anthropic models only; prices USD/token → USD/MTok. */
-export async function fetchOpenRouter(d: SourceDeps = {}): Promise<SourceModel[] | null> {
-  const body = await getJson(d.openRouterUrl ?? OPENROUTER_MODELS_URL, {}, d);
-  if (!isObj(body) || !Array.isArray(body.data)) return null;
+export async function fetchOpenRouter(d: SourceDeps = {}, note: FetchNote = {}): Promise<SourceModel[] | null> {
+  const body = await getJson(d.openRouterUrl ?? OPENROUTER_MODELS_URL, {}, d, note);
+  if (body === null) return null;
+  if (!isObj(body) || !Array.isArray(body.data)) return notList(note);
   const out: SourceModel[] = [];
   for (const m of body.data) {
     const id = isObj(m) && typeof m.id === "string" ? openRouterId(m.id) : null;
@@ -123,15 +148,37 @@ export function readClaudeCode(d: SourceDeps = {}): SourceModel[] | null {
   }));
 }
 
-/** Every source once: each token connection (Anthropic or OpenAI type), OpenRouter and Claude Code's cache. Login entries send nothing. */
+const BUILT_IN = new Set(["openrouter", "claude-code"]);
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
+const withWhy = (r: SourceResult, note: FetchNote): SourceResult => (r.models === null && note.why ? { ...r, why: note.why } : r);
+
+/** One token connection, reported under its own name. An Anthropic-type one counts as "anthropic" only for Anthropic's own list. */
+async function connectionSource(e: ConnEntry, d: SourceDeps): Promise<SourceResult> {
+  const id = { key: `conn:${e.id}`, label: BUILT_IN.has(e.name.trim().toLowerCase()) ? `${e.name} (connection)` : e.name };
+  const note: FetchNote = {};
+  if (e.api === "openai") return withWhy({ name: "openai", ...id, models: await fetchOpenAI(e.baseUrl!, e.token!, d, note) }, note);
+  const models = await fetchAnthropic(e.baseUrl!, e.token!, d, note);
+  const own = hostOf(e.baseUrl!) === ANTHROPIC_HOST || note.anthropicOwn === true;
+  return withWhy({ name: own ? "anthropic" : "connection", ...id, models }, note);
+}
+
+/**
+ * Every source once: each token connection (Anthropic or OpenAI type) under its own name, OpenRouter and Claude Code's
+ * cache (absent = nothing to read, not a failure). Login entries send nothing.
+ */
 export async function collectSources(entries: readonly ConnEntry[], d: SourceDeps = {}): Promise<SourceResult[]> {
   const tokens = entries.filter((e) => e.kind === "token" && e.baseUrl && e.token && !isOAuthToken(e.token));
+  const orNote: FetchNote = {};
   const lists = await Promise.all([
-    ...tokens.map(async (e): Promise<SourceResult> =>
-      e.api === "openai"
-        ? { name: "openai", models: await fetchOpenAI(e.baseUrl!, e.token!, d) }
-        : { name: "anthropic", models: await fetchAnthropic(e.baseUrl!, e.token!, d) }),
-    fetchOpenRouter(d).then((models): SourceResult => ({ name: "openrouter", models })),
+    ...tokens.map((e) => connectionSource(e, d)),
+    fetchOpenRouter(d, orNote).then((models): SourceResult => withWhy({ name: "openrouter", models }, orNote)),
   ]);
-  return [...lists, { name: "claude-code", models: readClaudeCode(d) }];
+  const cc = readClaudeCode(d);
+  return [...lists, cc ? { name: "claude-code", models: cc } : { name: "claude-code", models: [], absent: true }];
 }

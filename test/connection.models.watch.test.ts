@@ -130,6 +130,14 @@ describe("modelsTick catalog notices", () => {
     expect(s.sent).toHaveLength(2);
   });
 
+  test("a new OpenAI or deepseek model gives one notice, told once", async () => {
+    const s = setup([]);
+    const res = { added: [model("gpt-5.6", "other"), model("deepseek-v4", "other")] };
+    await run(s, res);
+    await run(s, res, {}, 2);
+    expect(s.sent).toEqual(["Model baru: gpt-5.6.", "Model baru: deepseek-v4."]);
+  });
+
   test("sends codes unique per line, and nothing when the refresh did not run or threw", async () => {
     const codes: string[] = [];
     const s = setup([]);

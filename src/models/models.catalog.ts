@@ -10,7 +10,8 @@ import type { TiersCatalogStatus } from "../server/tiers.types.ts";
 // <appDir>/models.catalog.json by models.refresh.ts. The built-in DEFAULT_TIER_MODELS are a fallback only.
 
 export { modelVersion };
-export type ModelSourceName = "anthropic" | "openai" | "openrouter" | "claude-code";
+/** "connection" = an Anthropic-type connection to another vendor (its list is not Anthropic's own): it lists, never confirms. */
+export type ModelSourceName = "anthropic" | "openai" | "openrouter" | "claude-code" | "connection";
 /** Tier families: think = opus, work = sonnet, basic = haiku. */
 export type TierFamily = "opus" | "sonnet" | "haiku";
 export type LatestIds = Record<TierFamily, string>;
@@ -20,8 +21,13 @@ export interface ModelPrice { in: number; out: number }
 
 /** One model as one source lists it. */
 export interface SourceModel { id: string; display_name: string | null; created_at: string | null; lifecycle: string | null; price?: ModelPrice }
-/** One source's answer; `models: null` = the source failed (unreachable, too big, not JSON). */
-export interface SourceResult { name: ModelSourceName; models: SourceModel[] | null }
+/**
+ * One source's answer; `models: null` = the source failed (unreachable, too big, not JSON), `why` says how. `key` is
+ * stable per source ("conn:<entry id>" for a connection; default `name`), `label` is what the status shows (default `name`).
+ * `absent` = nothing to read (no Claude Code cache): not a failure and not shown.
+ */
+export interface SourceResult { name: ModelSourceName; key?: string; label?: string; models: SourceModel[] | null; why?: string; absent?: boolean }
+export const sourceKey = (r: SourceResult) => r.key ?? r.name;
 
 export interface ModelInfo {
   id: string;
@@ -31,7 +37,9 @@ export interface ModelInfo {
   lifecycle: string;
   price?: ModelPrice;
   sources: ModelSourceName[];
-  /** ISO time the catalog first saw it; null = already listed when the catalog was first built. */
+  /** Keys of the sources that list it (`SourceResult.key`); absent in files written before T-927 fix 1. */
+  via?: string[];
+  /** ISO time the catalog first saw it; null = listed on the first read of every source that names it (seeded, not new). */
   first_seen: string | null;
 }
 
@@ -41,7 +49,10 @@ export interface ModelCatalog {
   checked_at: string | null;
   /** Last refresh in which at least one source answered. */
   ok_at: string | null;
-  sources: { name: ModelSourceName; ok: boolean }[];
+  /** One line per source: a connection under its own name, plus "openrouter" and "claude-code"; `why` when it failed. */
+  sources: { name: string; ok: boolean; why?: string }[];
+  /** Keys of the sources that have answered at least once: a source's first answer seeds silently. */
+  seeded?: string[];
   models: ModelInfo[];
   /** Newest confirmed id per family ever resolved: a failed fetch never moves a tier back. */
   resolved: Partial<LatestIds>;
@@ -58,8 +69,8 @@ const INACTIVE = new Set(["deprecated", "retired"]);
 /** Sources that confirm an id is served to Claude Code (manager decision Q2): OpenRouter alone only announces it. */
 const CONFIRMING = new Set<ModelSourceName>(["anthropic", "claude-code"]);
 /** Field precedence when sources disagree; price prefers Claude Code's own billing cache. */
-const FIELD_ORDER: readonly ModelSourceName[] = ["anthropic", "claude-code", "openrouter", "openai"];
-const PRICE_ORDER: readonly ModelSourceName[] = ["claude-code", "openrouter", "anthropic", "openai"];
+const FIELD_ORDER: readonly ModelSourceName[] = ["anthropic", "claude-code", "openrouter", "openai", "connection"];
+const PRICE_ORDER: readonly ModelSourceName[] = ["claude-code", "openrouter", "anthropic", "openai", "connection"];
 
 export const catalogPath = () => join(appDir(), "models.catalog.json");
 
@@ -74,8 +85,15 @@ export const isActive = (m: Pick<ModelInfo, "lifecycle">) => !INACTIVE.has(m.lif
 export const isConfirmed = (m: Pick<ModelInfo, "sources">) => m.sources.some((s) => CONFIRMING.has(s));
 export const isNewModel = (m: Pick<ModelInfo, "first_seen">, now: number) => m.first_seen !== null && now - Date.parse(m.first_seen) < MODEL_NEW_MS;
 
-/** Merges source answers over the previous models. A previous model stays while any source that listed it failed this run. */
-export function mergeSources(results: readonly SourceResult[], prev: readonly ModelInfo[], nowIso: string, seeding: boolean): ModelInfo[] {
+/**
+ * Merges source answers over the previous models. A previous model stays while any source that listed it failed or did
+ * not answer this run. `seeding` (all sources, or per source) marks a first read: an id only seeding sources name is
+ * not new (first_seen null).
+ */
+export function mergeSources(
+  results: readonly SourceResult[], prev: readonly ModelInfo[], nowIso: string, seeding: boolean | ((r: SourceResult) => boolean),
+): ModelInfo[] {
+  const seeds = typeof seeding === "function" ? seeding : () => seeding;
   const before = new Map(prev.map((m) => [m.id, m]));
   const out = new Map<string, ModelInfo>();
   const rank = (order: readonly ModelSourceName[], r: SourceResult) => order.indexOf(r.name);
@@ -91,6 +109,8 @@ export function mergeSources(results: readonly SourceResult[], prev: readonly Mo
       const m = out.get(s.id);
       if (m) {
         if (!m.sources.includes(r.name)) m.sources.push(r.name);
+        if (!m.via!.includes(sourceKey(r))) m.via!.push(sourceKey(r));
+        if (m.first_seen === null && !before.has(s.id) && !seeds(r)) m.first_seen = nowIso;
         continue;
       }
       const old = before.get(s.id);
@@ -103,14 +123,21 @@ export function mergeSources(results: readonly SourceResult[], prev: readonly Mo
         lifecycle: pick(s.id, "lifecycle", FIELD_ORDER) ?? "active",
         ...(price ? { price } : {}),
         sources: [r.name],
-        first_seen: old ? old.first_seen : seeding ? null : nowIso,
+        via: [sourceKey(r)],
+        first_seen: old ? old.first_seen : seeds(r) ? null : nowIso,
       });
     }
   }
-  const failed = new Set(results.filter((r) => !r.models).map((r) => r.name));
-  const answered = new Set(results.filter((r) => r.models).map((r) => r.name));
+  // By source key, so one failing connection does not keep the models another connection of its type stopped listing.
+  // A model saved before `via` existed is matched by source name as before.
+  const answeredKeys = new Set(results.filter((r) => r.models).map(sourceKey));
+  const failedNames = new Set(results.filter((r) => !r.models).map((r) => r.name));
+  const answeredNames = new Set(results.filter((r) => r.models).map((r) => r.name));
+  const keep = (m: ModelInfo) => (m.via
+    ? m.via.some((k) => !answeredKeys.has(k))
+    : m.sources.some((s) => failedNames.has(s) || !answeredNames.has(s)));
   for (const m of prev) {
-    if (!out.has(m.id) && m.sources.some((s) => failed.has(s) || !answered.has(s))) out.set(m.id, m);
+    if (!out.has(m.id) && keep(m)) out.set(m.id, m);
   }
   return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -183,7 +210,8 @@ function parseCatalog(text: string): ModelCatalog | null {
   const r = isObj(raw.resolved) ? raw.resolved : {};
   const resolved = Object.fromEntries(TIER_FAMILIES.filter((f) => typeof r[f] === "string").map((f) => [f, r[f] as string]));
   const iso = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
-  return { version: 1, checked_at: iso(raw.checked_at), ok_at: iso(raw.ok_at), sources: raw.sources.filter(isObj) as ModelCatalog["sources"], models, resolved };
+  const seeded = Array.isArray(raw.seeded) ? { seeded: raw.seeded.filter((k): k is string => typeof k === "string") } : {};
+  return { version: 1, checked_at: iso(raw.checked_at), ok_at: iso(raw.ok_at), sources: raw.sources.filter(isObj) as ModelCatalog["sources"], ...seeded, models, resolved };
 }
 
 /** The saved catalog; null when missing or corrupt (callers fall back). */

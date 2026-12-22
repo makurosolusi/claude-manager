@@ -109,6 +109,22 @@ describe("other sources", () => {
     const results = await collectSources([entry({}), entry({ id: "e2", api: "openai", baseUrl: `${base}/oai`, token: "k" })], {
       openRouterUrl: `${base}/openrouter`, claudeCodeCosts: () => null,
     });
-    expect(results.map((r) => [r.name, r.models?.length ?? null])).toEqual([["anthropic", 3], ["openai", 2], ["openrouter", 2], ["claude-code", null]]);
+    expect(results.map((r) => [r.name, r.models?.length ?? null])).toEqual([["anthropic", 3], ["openai", 2], ["openrouter", 2], ["claude-code", 0]]);
+    expect(results.map((r) => r.label ?? r.name)).toEqual(["E", "E", "openrouter", "claude-code"]);
+    expect(results.map((r) => r.key ?? r.name)).toEqual(["conn:e1", "conn:e2", "openrouter", "claude-code"]);
+    expect(results[3]!.absent).toBe(true); // no Claude Code cache: nothing to read, not a failure
+  });
+
+  test("collectSources: a failing connection says why; another vendor's Anthropic-type list does not count as Anthropic", async () => {
+    const results = await collectSources([
+      entry({ id: "d", name: "deepseek", baseUrl: `${base}/deepseek/anthropic` }),
+      entry({ id: "v", name: "Vendor", baseUrl: `${base}/oai` }),
+      entry({ id: "o", name: "OpenRouter", api: "openai", baseUrl: `${base}/nothing` }),
+    ], { openRouterUrl: `${base}/openrouter`, claudeCodeCosts: () => null });
+    expect(results.slice(0, 3).map((r) => [r.label, r.name, r.models?.length ?? null, r.why ?? null])).toEqual([
+      ["deepseek", "anthropic", null, "HTTP 500"],
+      ["Vendor", "connection", 2, null],
+      ["OpenRouter (connection)", "openai", null, "HTTP 500"],
+    ]);
   });
 });
