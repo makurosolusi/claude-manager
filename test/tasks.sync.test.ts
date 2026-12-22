@@ -9,7 +9,8 @@ import type { HandlerContext } from "../src/host/host.socket.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
 import { gitCheck } from "../src/tasks/tasks.git.ts";
-import { syncReview, type SyncCtx } from "../src/tasks/tasks.sync.ts";
+import { REVIEW_CHECK_MS, REVIEW_STUCK_MS, syncReview, type SyncCtx } from "../src/tasks/tasks.sync.ts";
+import { STUCK_WHY } from "../src/tasks/tasks.types.ts";
 import { getTask, listHistory, listTasks, runsOf, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { Database } from "bun:sqlite";
 import { writeRecord } from "../src/verify/verify.store.ts";
@@ -24,11 +25,11 @@ const tmp = () => {
 };
 
 /** A ticker over a fake registry with one manager in a temp repo. */
-function setup(o: { dbPath?: string; transcript?: string } = {}) {
+function setup(o: { dbPath?: string; transcript?: string; now?: () => number } = {}) {
   const repo = tempRepo(dirs);
   const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: o.transcript ?? null }]);
   const logs: string[] = [];
-  const t = startTasks({ reg, log: (l) => logs.push(l), budgetPaused: () => false, dbPath: o.dbPath ?? join(tmp(), "tasks.db"), everyMs: 3_600_000 });
+  const t = startTasks({ reg, log: (l) => logs.push(l), budgetPaused: () => false, dbPath: o.dbPath ?? join(tmp(), "tasks.db"), everyMs: 3_600_000, ...(o.now ? { now: o.now } : {}) });
   return { ...t, db: t.db!, reg, repo, logs };
 }
 const only = (db: Parameters<typeof listTasks>[0]) => {
@@ -151,6 +152,65 @@ describe("worker runs", () => {
 });
 
 describe("guards of the ticker", () => {
+  // T-920: the manager clears the report with `verify ok` (manager-ok), merges with --no-ff after the worker ended and deletes the branch.
+  test("merged after the worker ended, branch deleted, cleared by the manager → done at the next review check", async () => {
+    let clock = Date.now();
+    const s = setup({ now: () => clock });
+    const w = worker({ taskId: "mg" });
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.repo.git("checkout", "-q", "-b", "worktree-agent-mg");
+    const sha = s.repo.commit("feature.ts");
+    const ok = { how: "manager-ok" as const, at: new Date(clock).toISOString(), ref: "diff read; tests pass" };
+    writeRecord(record(w, { commits: [sha], files: ["feature.ts"], need: "verify", resolved: ok, cwd: s.repo.dir }));
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ status: "review", branch: "worktree-agent-mg" });
+    s.repo.git("checkout", "-q", "main");
+    s.repo.git("merge", "-q", "--no-ff", "-m", "Merge branch 'worktree-agent-mg'", "worktree-agent-mg");
+    s.repo.git("branch", "-D", "worktree-agent-mg");
+    clock += REVIEW_CHECK_MS;
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ status: "done", unverified: false });
+    s.dispose();
+  });
+
+  test("a failed run without a record does not hold a task whose later run is merged and verified", async () => {
+    const s = setup();
+    const a = worker({ taskId: "fa", description: "the flaky job" });
+    s.reg.workers.set(MID, [a]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...a, status: "failed" }]);
+    await s.tick();
+    const t = only(s.db);
+    const b = worker({ taskId: "fb", description: "retry" });
+    s.reg.briefs.set("fb", `task: T-${t.id}`);
+    s.reg.workers.set(MID, [{ ...a, status: "failed" }, b]);
+    await s.tick();
+    writeRecord(record(b, { commits: [s.repo.commit("fix.ts")], files: ["fix.ts"], cwd: s.repo.dir }));
+    s.reg.workers.set(MID, [{ ...a, status: "failed" }, { ...b, status: "completed" }]);
+    await s.tick();
+    expect(getTask(s.db, t.id)!.status).toBe("done");
+    s.dispose();
+  });
+
+  test("finished but not merged past REVIEW_STUCK_MS: stays in Review and says why", async () => {
+    let clock = Date.now();
+    const s = setup({ now: () => clock });
+    const w = worker({ taskId: "st" });
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.repo.git("checkout", "-q", "-b", "side");
+    writeRecord(record(w, { commits: [s.repo.commit("side.ts")], files: ["side.ts"], cwd: s.repo.dir }));
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ status: "review", why: null });
+    clock += REVIEW_STUCK_MS + REVIEW_CHECK_MS;
+    await s.tick();
+    expect(only(s.db)).toMatchObject({ status: "review", why: `${STUCK_WHY}: merge not detected` });
+    s.dispose();
+  });
+
   test("a reported run without a verify record stays in Review (done needs evidence)", async () => {
     const s = setup();
     const w = worker({ taskId: "ne" });

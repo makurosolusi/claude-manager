@@ -49,6 +49,11 @@ describe("the Work widget", () => {
     expect(out).toContain("Stuck: needs the API key");
     expect(text(work(board([step("T-4", "blocked")])))).toContain("Item 4 Stuck. Open to see why.");
   });
+  test("a finished task the ticker flagged as not closed says why instead of Check it (T-920)", () => {
+    const out = text(work(board([step("T-1", "review", { owner: "coder", why: "Not closed: merge not detected" }), step("T-2", "review", { why: "partial" })])));
+    expect(out).toContain("Coder finished. Not closed: merge not detected.");
+    expect(out).toContain("Item 2 Finished. Check it.");
+  });
   test("review comes before blocked, then questions", () => {
     const w = workSummary(board([step("T-1", "blocked"), step("T-2", "review")], [{ kind: "question", text: "waits on you: Bash" }]));
     expect(w.needs.map((n) => n.step?.id ?? n.reason)).toEqual(["T-2", "T-1", "Waiting for your answer: Bash"]);

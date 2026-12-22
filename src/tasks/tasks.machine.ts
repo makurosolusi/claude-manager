@@ -29,6 +29,8 @@ export interface GuardRun {
   evidence: RunEvidence | null;
   merged: boolean;
   cleanInBase: boolean;
+  /** The run ended failed. Without a verify record it delivered nothing to check, so it holds the task only when no run has a record. */
+  failed?: boolean;
 }
 
 export interface MachineCtx {
@@ -54,12 +56,14 @@ export type GuardFail = "running" | "no evidence" | "unverified" | "uncommitted"
 /** Pass (with `unverified` when a record was labelled unverified) or the first reason it fails. */
 export type GuardResult = { ok: true; unverified: boolean } | { ok: false; reason: GuardFail; unverified: boolean };
 
-const VERIFIED_HOW = new Set(["diff", "check", "review"]);
+/** How a record counts as verified: a diff, check or review, or the manager's own `verify ok` with its evidence (manager-ok). */
+export const VERIFIED_HOW: ReadonlySet<string> = new Set(["diff", "check", "review", "manager-ok"]);
 const cutWhy = (s: string) => (s.length > WHY_MAX ? s.slice(0, WHY_MAX) : s);
 
 /**
  * Done only when every linked run has ended and has a verify record (no record = "no evidence": the owner's rule is "evidence
- * verified and merged = Done"), every record needs nothing or was resolved by diff, check or review, no record has
+ * verified and merged = Done"; a failed run without one is skipped once another run has a record), every record needs nothing or
+ * was resolved by VERIFIED_HOW, no record has
  * files without commits, and every commit is merged. A run whose files are clean and in the base passes the last two (squash merges).
  */
 export function completeGuard(runs: readonly GuardRun[]): GuardResult {
@@ -67,11 +71,12 @@ export function completeGuard(runs: readonly GuardRun[]): GuardResult {
   let fail: GuardFail | null = null;
   const order: GuardFail[] = ["running", "no evidence", "unverified", "uncommitted", "merge not detected"];
   const worse = (f: GuardFail) => { if (!fail || order.indexOf(f) < order.indexOf(fail)) fail = f; };
+  const anyEvidence = runs.some((r) => r.evidence);
   for (const r of runs) {
     if (r.live) worse("running");
     const e = r.evidence;
     if (!e) {
-      worse("no evidence");
+      if (!(r.failed && !r.live && anyEvidence)) worse("no evidence");
       continue;
     }
     if (e.need === "verify" && !(e.resolved && VERIFIED_HOW.has(e.resolved.how))) {

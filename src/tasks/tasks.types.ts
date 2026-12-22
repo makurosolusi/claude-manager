@@ -212,6 +212,8 @@ export interface TaskDigest {
 
 /** History `why` of a status row that counts as a bounce. */
 export const BOUNCE_WHY = "bounce";
+/** The `why` prefix of a Review task whose guard still fails REVIEW_STUCK_MS after it last changed: "Not closed: merge not detected". */
+export const STUCK_WHY = "Not closed";
 export const TASK_TITLE_MAX = 200;
 export const TASK_BODY_MAX = 4000;
 export const TASK_COMMENT_MAX = 2000;

@@ -1,0 +1,1 @@
+Board cards whose work is merged now move to Done on their own when the manager has checked the report itself (`verify ok`), and an early failed attempt no longer holds a card whose retry was merged. A finished card that still has not closed after two hours now says why on the Work widget (for example "Not closed: merge not detected") instead of sitting there silently.
