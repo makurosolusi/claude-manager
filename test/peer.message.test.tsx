@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mapUser } from "../src/host/chat.events.map.ts";
 import { parsePeer } from "../src/managers/peer.message.ts";
-import { toMessage, type UiMessage } from "../src/managers/transcript.read.ts";
+import { MAX_TEXT_CHARS, toMessage, type UiMessage } from "../src/managers/transcript.read.ts";
 import { ownerWords } from "../src/nodes/nodes.wake.ts";
 import { isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
 import { TranscriptItem } from "../src/web/components/manager.chat.list.tsx";
@@ -66,6 +66,13 @@ describe("peer messages", () => {
         expect(isInjected(text)).toBe(true);
       }
     }
+  });
+
+  test("a body over the page's text limit is cut inside its block, so it stays a peer message", () => {
+    const { text } = toMessage({ ...LINE, origin: { ...origin, body: "x".repeat(40_000) } }, 0, true)!;
+    expect(parsePeer(text)).toHaveLength(1);
+    expect(parsePeer(text)![0]!.body).toBe(`${"x".repeat(MAX_TEXT_CHARS)}...`);
+    expect(isInjected(text)).toBe(true);
   });
 
   test("shown collapsed with the role, the id only in a tooltip; no raw tags", () => {

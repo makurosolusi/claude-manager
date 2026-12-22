@@ -114,8 +114,8 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   const ts = str(e.timestamp);
   // A peer's message is a meta line (or, sent mid-turn, a queued attachment): kept, with its sender, so a reload shows it.
   const queued = e.attachment?.type === "queued_command";
-  const peer = e.type === "user" || queued ? peerText(queued ? e.attachment.origin : e.origin) : null;
-  if (peer) return showUserText ? { id, role: "user", ts, text: cut(peer), tools: [] } : null;
+  const peer = e.type === "user" || queued ? peerText(queued ? e.attachment.origin : e.origin, cut) : null;
+  if (peer) return showUserText ? { id, role: "user", ts, text: peer, tools: [] } : null;
   if (e.type === "user") {
     const text = userText(e);
     const images = text === null ? [] : userImagesOf(e, sessionId, offset);
