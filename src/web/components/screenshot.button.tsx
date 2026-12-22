@@ -4,10 +4,14 @@ import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { captureFrame } from "@/lib/screenshot.capture.ts";
 import { SCREENSHOT_KEY_LABEL } from "@/lib/screenshot.keys.ts";
+import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
 import { registerScreenshot } from "@/lib/screenshot.registry.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
 
 type Props = { onImage: (file: File) => void; className?: string };
+
+/** The notice after a failed capture: the secure-address line on plain http, else the capture error's own message. */
+export const captureNotice = (e: unknown, w?: SecureEnv): string => secureHint("screen", w) ?? (e instanceof Error ? e.message : String(e));
 
 /** Composer camera button (and the shortcut): capture a screen or pick an image, mark it up, and hand the PNG to `onImage`. */
 export function ScreenshotButton({ onImage, className = "" }: Props) {
@@ -20,7 +24,7 @@ export function ScreenshotButton({ onImage, className = "" }: Props) {
     if (busy.current || source) return;
     busy.current = true;
     setNotice(null);
-    try { setSource(await captureFrame()); } catch (e) { setNotice((e as Error).message); } finally { busy.current = false; }
+    try { setSource(await captureFrame()); } catch (e) { setNotice(captureNotice(e)); } finally { busy.current = false; }
   };
   const startRef = useRef(start);
   startRef.current = start;
