@@ -9,7 +9,7 @@ import { openPeersDb, peersDbPath, recordMessage } from "../src/peers/peers.db.t
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { blockDevice, unlinkDevice } from "../src/peers/peers.link.ts";
 import { LIMITED_KEEP_MS, pruneChat, REVIEW_KEEP_MS } from "../src/peers/peers.prune.ts";
-import { enqueue, forward, getReview, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { enqueue, forward, getReview, raiseAsk, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { deliverReviewed, newId, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -45,7 +45,7 @@ async function setup() {
 }
 
 describe("the owner's yes covers one message", () => {
-  test("after A's message is forwarded, A's and B's next ones in the thread wait and wake nobody", async () => {
+  test("after A's message is forwarded, A's and B's next ones in the thread wake nobody", async () => {
     const s = await setup();
     const members = [`${A}/x`, `${B}/x`, s.web];
     const first = s.send(A, { members });
@@ -54,7 +54,7 @@ describe("the owner's yes covers one message", () => {
     s.dev.db.query("DELETE FROM meta WHERE key LIKE 'wake:%'").run(); // so the gap between two wakes hides nothing below
     for (const device of [A, B]) {
       const next = s.send(device, { thread: first.thread, members });
-      expect(getReview(s.dev.db, device, next.id)).toMatchObject({ state: "waiting", decidedBy: null });
+      expect(getReview(s.dev.db, device, next.id)).toMatchObject({ state: "direct", decidedBy: "system" });
     }
     expect(openWakes(s.dev.db)).toBe(0);
     expect(await s.tick()).toEqual([]);
@@ -84,9 +84,11 @@ describe("a blocked or unlinked friend wakes nobody", () => {
   test("block rejects A's waiting messages; unlink rejects B's and closes its wakes", async () => {
     const s = await setup();
     const waitingA = s.send(A);
+    raiseAsk(s.dev.db, A, waitingA.id, "Asks for work.");
     await blockDevice(s.dev.ctx, s.dev.db, A);
     expect(getReview(s.dev.db, A, waitingA.id)).toMatchObject({ state: "rejected", decidedBy: "system" });
     const waitingB = s.send(B);
+    raiseAsk(s.dev.db, B, waitingB.id, "Asks for work.");
     s.letThrough(B, s.send(B).id);
     await unlinkDevice(s.dev.ctx, s.dev.db, B);
     expect(getContact(s.dev.db, B)).toBeNull();
@@ -99,11 +101,11 @@ describe("a blocked or unlinked friend wakes nobody", () => {
 describe("a stored always-allow rule", () => {
   const rule = (db: Database) => saveContact(db, { deviceId: A, name: "anna", signPub: "s", boxPub: "b", trust: "contact", perms: { projects: ["web"], autoForward: ["*"] } });
 
-  test("autoForward * no longer passes review: the message waits, wakes nobody, and the rule stays stored", async () => {
+  test("autoForward * no longer passes review: the message wakes nobody, and the rule stays stored", async () => {
     const s = await setup();
     rule(s.dev.db);
     const m = s.send(A);
-    expect(getReview(s.dev.db, A, m.id)).toMatchObject({ state: "waiting", decidedBy: null });
+    expect(getReview(s.dev.db, A, m.id)).toMatchObject({ state: "direct", decidedBy: "system" });
     expect(await s.tick()).toEqual([]);
     expect(getContact(s.dev.db, A)?.perms?.autoForward).toEqual(["*"]);
   });
@@ -171,6 +173,7 @@ describe("pruning review rows", () => {
     saveMessageSettings(db, { expiryDays: 365 });
     arrive("DECIDED");
     arrive("WAITING");
+    raiseAsk(db, A, "WAITING", "Asks for work.", T0);
     forward(db, A, "DECIDED", T0);
     arrive("LIMITED", true);
     const ids = () => (db.query("SELECT msg_id FROM review ORDER BY msg_id").all() as { msg_id: string }[]).map((r) => r.msg_id);
@@ -206,9 +209,10 @@ describe("upgrading an older peers database", () => {
     expect(cols("threads")).toEqual(expect.arrayContaining(["muted_until", "approved_at", "rejected_at"]));
     for (const t of ["review", "review_approvals", "audit", "delivery"]) expect(cols(t).length).toBeGreaterThan(2);
     expect(getContact(db, A)).toMatchObject({ name: "anna", state: "active", blocked: false, perms: null });
-    expect(enqueue(db, { from: A, id: "M1", thread: "T1", target: "x/web", perms: null })).toBe("waiting");
+    expect(cols("review")).toEqual(expect.arrayContaining(["ask", "desk"]));
+    expect(enqueue(db, { from: A, id: "M1", thread: "T1", target: "x/web", perms: null })).toBe("direct");
     expect(forward(db, A, "M1")).toMatchObject({ state: "forwarded" });
-    expect(enqueue(db, { from: A, id: "M2", thread: "T1", target: "x/web", perms: null })).toBe("waiting");
+    expect(enqueue(db, { from: A, id: "M2", thread: "T1", target: "x/web", perms: null })).toBe("direct");
     db.close();
     const again = openPeersDb(dir); // a second open changes nothing
     expect(cols("review_approvals", again)).toEqual(["thread_id", "device", "at", "target"]);

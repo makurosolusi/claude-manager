@@ -5,7 +5,7 @@ import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { addMissingColumns } from "../src/peers/peers.db.ts";
 import { pruneChat } from "../src/peers/peers.prune.ts";
 import {
-  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, redirect, reject, rejectAndBlock, rejectWaitingOf,
+  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, listReview, messageSettings, nextState, raiseAsk, redirect, reject, rejectAndBlock, rejectWaitingOf,
   saveMessageSettings,
 } from "../src/peers/peers.review.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -27,17 +27,20 @@ async function store(): Promise<Database> {
 }
 const arrive = (db: Database, id: string, extra: Partial<Parameters<typeof enqueue>[1]> = {}, now = T0) =>
   enqueue(db, { from: FRIEND, id, thread: "T1", target: "kambing@shop", perms: null, ...extra }, now);
+/** A message that arrived and that the reply desk found to ask for work: it waits for the owner. */
+const asks = (db: Database, id: string, now = T0) => (arrive(db, id, {}, now), raiseAsk(db, FRIEND, id, "Asks for work.", now));
 
 /** The row 3.30 and older wrote on Forward, which let the device's later messages in the thread pass. */
 const approveAsBefore = (db: Database) => db.query("INSERT INTO review_approvals (thread_id, device, at, target) VALUES ('T1', ?, ?, 'kambing@shop')").run(FRIEND, T0);
 
 describe("pure decisions", () => {
-  test("arrival: limited, then rejected thread, else waiting; nothing starts as forwarded", () => {
-    expect(decideArrival({ overLimit: false, threadRejected: false })).toMatchObject({ state: "waiting", by: "system" });
+  test("arrival: limited, then rejected thread, else direct; nothing starts as forwarded", () => {
+    expect(decideArrival({ overLimit: false, threadRejected: false })).toMatchObject({ state: "direct", by: "system" });
     expect(decideArrival({ overLimit: false, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
     expect(decideArrival({ overLimit: true, threadRejected: true })).toMatchObject({ state: "limited", by: "system" });
   });
-  test("only a waiting item can move", () => {
+  test("a waiting item can move; the owner may decide on a direct one, which never expires; a decided one stays", () => {
+    expect((["forward", "redirect", "reject", "expire"] as const).map((a) => nextState("direct", a))).toEqual(["forwarded", "redirected", "rejected", null]);
     expect(nextState("waiting", "forward")).toBe("forwarded");
     expect(nextState("waiting", "expire")).toBe("expired");
     expect(nextState("forwarded", "reject")).toBeNull();
@@ -68,30 +71,33 @@ describe("settings", () => {
 });
 
 describe("queue", () => {
-  test("a new message waits with an expiry from the settings; a replay returns the stored state and writes nothing", async () => {
+  test("a new message is direct; an ask makes it wait with an expiry from the settings; a replay returns the stored state and writes nothing", async () => {
     const db = await store();
     saveMessageSettings(db, { expiryDays: 2 });
-    expect(arrive(db, "M1")).toBe("waiting");
-    expect(listReview(db)).toMatchObject([{ fromDevice: FRIEND, msgId: "M1", target: "kambing@shop", expiresAt: T0 + 2 * DAY_MS, decidedBy: null }]);
+    expect(arrive(db, "M1")).toBe("direct");
+    expect(listReview(db)).toEqual([]);
+    raiseAsk(db, FRIEND, "M1", "Asks for work.", T0 + DAY_MS);
+    expect(listReview(db)).toMatchObject([{ fromDevice: FRIEND, msgId: "M1", target: "kambing@shop", ask: "Asks for work.", expiresAt: T0 + 3 * DAY_MS, decidedBy: null }]);
+    expect(raiseAsk(db, FRIEND, "M1", "Again.")).toBeNull();
     const rows = listAudit(db).length;
     expect(arrive(db, "M1")).toBe("waiting");
     expect(listAudit(db)).toHaveLength(rows);
   });
 
-  test("over the limit is limited; a stored always-allow rule is ignored, so its message waits; both are audited", async () => {
+  test("over the limit is limited; a stored always-allow rule is ignored, so its message is only direct; both are audited", async () => {
     const db = await store();
     expect(arrive(db, "M1", { overLimit: true })).toBe("limited");
-    expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("waiting");
-    expect(listReview(db)).toMatchObject([{ msgId: "M2", decidedBy: null }]);
-    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["system", "arrive-waiting", "new"]]);
+    expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("direct");
+    expect(listReview(db, "direct")).toMatchObject([{ msgId: "M2", decidedBy: "system" }]);
+    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["system", "arrive-direct", "new"]]);
   });
 
-  test("forward lets that one message through and approves nothing else: the next one of the thread waits", async () => {
+  test("forward lets that one message through and approves nothing else: the next one of the thread is only direct", async () => {
     const db = await store();
     arrive(db, "M1");
     expect(forward(db, FRIEND, "M1", T0 + 5)).toMatchObject({ state: "forwarded", decidedBy: "owner", decidedAt: T0 + 5 });
     expect(db.query("SELECT COUNT(*) AS n FROM review_approvals").get()).toEqual({ n: 0 });
-    expect(arrive(db, "M2")).toBe("waiting");
+    expect(arrive(db, "M2")).toBe("direct");
     expect(forward(db, FRIEND, "M1")).toBeNull(); // already decided
     expect(forward(db, FRIEND, "nope")).toBeNull();
   });
@@ -99,7 +105,7 @@ describe("queue", () => {
   test("an approval stored by an older version stays in place and is ignored", async () => {
     const db = await store();
     approveAsBefore(db);
-    expect(arrive(db, "M1")).toBe("waiting");
+    expect(arrive(db, "M1")).toBe("direct");
     expect(db.query("SELECT target FROM review_approvals WHERE thread_id = 'T1'").all()).toEqual([{ target: "kambing@shop" }]);
   });
 
@@ -129,11 +135,13 @@ describe("queue", () => {
     expect(db.query("SELECT handle FROM members WHERE thread_id = 'T1'").all()).toEqual([{ handle: "rusa@office" }]);
   });
 
-  test("reject marks the thread so its next message is rejected by the system; block also blocks the device", async () => {
+  test("reject turns one message away, not its thread; a thread marked by an older version still rejects; block also blocks the device", async () => {
     const db = await store();
     arrive(db, "M1");
     expect(reject(db, FRIEND, "M1", T0 + 1)).toMatchObject({ state: "rejected", decidedBy: "owner" });
-    expect(arrive(db, "M2")).toBe("rejected");
+    expect(arrive(db, "M2")).toBe("direct");
+    db.query("UPDATE threads SET rejected_at = ? WHERE id = 'T1'").run(T0);
+    expect(arrive(db, "M4")).toBe("rejected");
     expect(getContact(db, FRIEND)?.blocked).toBe(false);
     db.query("INSERT INTO threads (id, created_at) VALUES ('T2', ?)").run(T0);
     enqueue(db, { from: FRIEND, id: "M3", thread: "T2", target: "kambing@shop", perms: null }, T0);
@@ -144,19 +152,20 @@ describe("queue", () => {
 
   test("unlinking or blocking rejects everything of that device still waiting, by the system", async () => {
     const db = await store();
-    arrive(db, "M1");
-    arrive(db, "M2");
+    asks(db, "M1");
+    asks(db, "M2");
     expect(rejectWaitingOf(db, FRIEND, T0 + 1)).toBe(2);
     expect(listReview(db, "rejected").every((r) => r.decidedBy === "system")).toBe(true);
   });
 
   test("expiry moves only waiting items past their time; prune does it too and keeps audit rows for 180 days", async () => {
     const db = await store();
-    arrive(db, "M1");
+    asks(db, "M1");
+    arrive(db, "M3"); // direct: never expires
     expect(expireWaiting(db, T0 + 6 * DAY_MS)).toBe(0);
     expect(expireWaiting(db, T0 + 7 * DAY_MS)).toBe(1);
     expect(listReview(db, "expired")).toMatchObject([{ msgId: "M1", decidedBy: "system" }]);
-    arrive(db, "M5", {}, T0 + 8 * DAY_MS);
+    asks(db, "M5", T0 + 8 * DAY_MS);
     pruneChat(db, T0 + 16 * DAY_MS);
     expect(listReview(db, "expired").map((r) => r.msgId)).toContain("M5");
     expect(listAudit(db).length).toBeGreaterThan(0);

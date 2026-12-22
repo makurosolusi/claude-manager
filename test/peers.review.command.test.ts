@@ -7,7 +7,7 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { mayReach } from "../src/peers/peers.perms.ts";
 import { peersCommand } from "../src/peers/peers.command.ts";
 import { runReview } from "../src/peers/peers.review.command.ts";
-import { enqueue, getReview, messageSettings } from "../src/peers/peers.review.ts";
+import { enqueue, getReview, messageSettings, raiseAsk } from "../src/peers/peers.review.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import type { HookInput } from "../src/policy/policy.types.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
@@ -33,7 +33,10 @@ beforeEach(async () => {
   me = (await ensureIdentity(dev.dir)).deviceId;
   saveContact(dev.db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact" });
   dev.db.query("INSERT INTO threads (id, created_at) VALUES ('T1', ?)").run(Date.now());
-  for (const id of [M1, M2]) enqueue(dev.db, { from: FRIEND, id, thread: "T1", target: `${me}/kambing`, perms: null });
+  for (const id of [M1, M2]) {
+    enqueue(dev.db, { from: FRIEND, id, thread: "T1", target: `${me}/kambing`, perms: null });
+    raiseAsk(dev.db, FRIEND, id, "Asks for a fix.");
+  }
   lines = [];
   managers = [mgr("kambing", "web"), mgr("rusa", "api")];
   spyOn(console, "log").mockImplementation((s: unknown) => void lines.push(String(s)));
@@ -60,6 +63,18 @@ describe("peers review", () => {
     await run("review", "--state", "forwarded");
     expect(lines).toEqual(["Nothing waits for review."]);
     await expect(run("review", "--state", "nope")).rejects.toThrow(/--state is one of/);
+  });
+
+  test("a waiting item shows what it asks; a direct one is listed by its state and can be let through", async () => {
+    await run("review");
+    expect(lines.join("\n")).toContain("asks: Asks for a fix.");
+    const M3 = "MSG0000000000003";
+    enqueue(dev.db, { from: FRIEND, id: M3, thread: "T1", target: `${me}/kambing`, perms: null, desk: "off" });
+    lines.length = 0;
+    await run("review", "--state", "direct");
+    expect(lines).toEqual([expect.stringMatching(new RegExp(`${M3}  direct .*automatic reply: off$`))]);
+    await run("forward", ref(M3));
+    expect(getReview(dev.db, FRIEND, M3)).toMatchObject({ state: "forwarded", decidedBy: "owner" });
   });
 });
 
@@ -156,7 +171,7 @@ describe("peers accept and allow --deny", () => {
     try {
       saveContact(db, { deviceId: FRIEND, name: "budi", signPub: "s", boxPub: "b", trust: "contact", state: "pending" });
       expect(await peersCommand.run(["accept", "budi"])).toBe(0);
-      expect(lines.at(-1)).toContain("waits for your review in Messages");
+      expect(lines.at(-1)).toContain("They get automatic replies and can only talk; work needs your yes");
       expect(lines.at(-1)).toContain("--deny a,b");
       expect(await peersCommand.run(["allow", "budi", "--deny", "secret, ops"])).toBe(0);
       expect(lines.at(-1)).toBe("budi may now: directory yes, call yes, projects all, except secret, ops.");

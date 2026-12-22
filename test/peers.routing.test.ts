@@ -8,7 +8,7 @@ import { deliverReviewed, getThread, newId, onReviewArrival, routeMessage, type 
 import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
 
-// T2 routing: a friend's message waits in the review queue and wakes a manager only once let through; own devices skip it.
+// T2 routing: a friend's message is kept for the owner and wakes a manager only once let through; own devices skip it.
 
 const dirs: string[] = [];
 afterEach(() => cleanDirs(dirs));
@@ -44,14 +44,14 @@ describe("friend's message", () => {
     expect((await s.tick()).map((w) => w[0])).toEqual(["m1"]);
   });
 
-  test("waiting: stored, no wake, listeners hear it; forward then wakes with the reviewed note", async () => {
+  test("direct: stored, no wake, listeners hear it; forward then wakes with the reviewed note", async () => {
     const s = await setup();
     const heard: ReviewArrival[] = [];
     const off = onReviewArrival((e) => heard.push(e));
     const m = s.send(FRIEND);
     off();
-    expect(getReview(s.dev.db, FRIEND, m.id)?.state).toBe("waiting");
-    expect(heard).toMatchObject([{ fromDevice: FRIEND, msgId: m.id, state: "waiting", target: s.web }]);
+    expect(getReview(s.dev.db, FRIEND, m.id)?.state).toBe("direct");
+    expect(heard).toMatchObject([{ fromDevice: FRIEND, msgId: m.id, state: "direct", target: s.web }]);
     expect(s.dev.db.query("SELECT COUNT(*) AS n FROM messages WHERE id = ?").get(m.id)).toEqual({ n: 1 });
     expect(await s.tick()).toEqual([]);
     forward(s.dev.db, FRIEND, m.id);
@@ -78,13 +78,13 @@ describe("friend's message", () => {
     expect(heard.map((h) => h.muted)).toEqual([false, true, true, false]);
   });
 
-  test("a second message after a Forward waits, and only the forwarded one is in the wake", async () => {
+  test("a second message after a Forward needs its own yes, and only the forwarded one is in the wake", async () => {
     const s = await setup();
     const first = s.send(FRIEND, { text: "first words" });
     forward(s.dev.db, FRIEND, first.id);
     deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, first.id);
     const next = s.send(FRIEND, { thread: first.thread, text: "second words" });
-    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("waiting");
+    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("direct");
     const got = await s.tick();
     expect(got).toHaveLength(1);
     expect(got[0]![1]).toContain("first words");
@@ -92,7 +92,7 @@ describe("friend's message", () => {
     expect(await s.tick()).toEqual([]);
   });
 
-  test("deliver is refused for a waiting message", async () => {
+  test("deliver is refused for a message the owner has not decided on", async () => {
     const s = await setup();
     const m = s.send(FRIEND);
     expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(false);
@@ -105,9 +105,9 @@ describe("friend's message", () => {
     redirect(s.dev.db, FRIEND, m.id, api);
     expect(deliverReviewed(s.dev.db, s.me.deviceId, FRIEND, m.id)).toBe(true);
     expect((await s.tick()).map((w) => w[0])).toEqual(["m2"]);
-    // It covers that message for that manager only: the next one waits, and a wake for the first manager is closed.
+    // It covers that message for that manager only: the next one needs its own yes, and a wake for the first manager is closed.
     const next = s.send(FRIEND, { thread: m.thread, members: [`${FRIEND}/x`, s.web, api] });
-    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("waiting");
+    expect(getReview(s.dev.db, FRIEND, next.id)?.state).toBe("direct");
     s.dev.db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) VALUES ('wake', ?, ?, ?, ?, ?)").run(FRIEND, m.id, s.web, m.thread, Date.now());
     expect(await s.tick()).toEqual([]);
   });
@@ -115,12 +115,12 @@ describe("friend's message", () => {
   test("limited: over the hourly rate is turned away, and the rate is the contact's own when set", async () => {
     const s = await setup();
     const thread = newId(); // one thread: a new thread per message would hit the new-thread limit first
-    for (let i = 0; i < REVIEW_RATE_PER_HOUR; i++) expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("waiting");
+    for (let i = 0; i < REVIEW_RATE_PER_HOUR; i++) expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("direct");
     expect(getReview(s.dev.db, FRIEND, s.send(FRIEND, { thread }).id)?.state).toBe("limited");
     const slow = "8ABCDEFGH0000000";
     saveContact(s.dev.db, { deviceId: slow, name: "slow", signPub: "s", boxPub: "b", trust: "contact", perms: { ratePerHour: 1 } });
     const t2 = newId();
-    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("waiting");
+    expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("direct");
     expect(getReview(s.dev.db, slow, s.send(slow, { thread: t2 }).id)?.state).toBe("limited");
     expect(await s.tick()).toEqual([]);
   });

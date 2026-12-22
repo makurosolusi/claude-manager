@@ -10,7 +10,8 @@ import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { blockDevice, type RelayStep } from "./peers.link.ts";
-import { expireWaiting, forward, getReview, listReview, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
+import { cleanLine } from "../nodes/nodes.text.ts";
+import { expireWaiting, forward, getReview, listReview, nextState, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { setTalk, settingsView, type SettingsView } from "./peers.settings.ts";
 import { deliverReviewed, getThread, isHuman } from "./peers.thread.ts";
@@ -21,24 +22,25 @@ import { deliverReviewed, getThread, isHuman } from "./peers.thread.ts";
 
 export const REVIEW_VERBS = new Set(["review", "forward", "redirect", "reject", "messages", "audit", "mute"]);
 
-export const REVIEW_USAGE = `  peers review [--state waiting|forwarded|redirected|rejected|expired|limited] [--json]
-                                      (owner only) Messages from friends' devices that wait for your OK; each shows as <device>/<id>.
-  peers forward <device>/<id>         (owner only) Let one waiting message through to the manager it was written to; the next one waits again.
+export const REVIEW_USAGE = `  peers review [--state waiting|direct|forwarded|redirected|rejected|expired|limited] [--json]
+                                      (owner only) Friends' requests that wait for your yes; --state direct lists their other messages, which got
+                                      an automatic reply. No manager reads any of them before your yes. Each shows as <device>/<id>.
+  peers forward <device>/<id>         (owner only) Yes: give one message to the manager it was written to, which then does what it asks.
   peers redirect <device>/<id> --to <manager>
-                                      (owner only) Send a waiting message to another manager instead; --to is its handle (<device>/<name>).
+                                      (owner only) Give a message to another manager instead; --to is its handle (<device>/<name>).
   peers reject <device>/<id> [--block]
-                                      (owner only) Turn a waiting message away; --block also blocks that device.
+                                      (owner only) No: turn a message away; --block also blocks that device.
   peers messages settings [--talk on|off] [--stop-all on|off] [--expiry-days N]
                                       (owner only) Show or change: managers may talk to friends, stop all manager messages, days a message waits.
   peers messages settings --talk on|off --device <device> | --manager <device>/<name>
                                       (owner only) Let one device's managers, or one manager, talk with other managers, or not.
   peers mute <device|thread> [--for 1h|8h|1d|forever] | --off
-                                      (owner only) No sound and no Telegram for that device's or thread's arriving messages; they still wait for review. Default --for 8h.
+                                      (owner only) No sound and no Telegram for that device's or thread's arriving messages; they are still kept and answered. Default --for 8h.
   peers audit [--before <cursor>] [--json]
                                       (owner only) Who let which message through, turned it away or let it expire (ids and codes only); <cursor> is the number at the start of the last row you saw.`;
 
 export type ReviewVerb = "forward" | "redirect" | "reject" | "reject-block";
-export const REVIEW_STATES: readonly ReviewState[] = ["waiting", "forwarded", "redirected", "rejected", "expired", "limited"];
+export const REVIEW_STATES: readonly ReviewState[] = ["waiting", "forwarded", "redirected", "rejected", "expired", "limited", "direct"];
 export const MAX_EXPIRY_DAYS = 365;
 const MAX_HANDLE = 200;
 const DEVICE_ID_LEN = 16;
@@ -86,12 +88,12 @@ async function checkLocalTarget(ctx: ChatCtx, db: Database, verb: ReviewVerb, fr
   if (me.hiddenProjects.includes(m.project) || getContact(db, from)?.perms?.deny?.includes(m.project)) throw new CliError(`${target} is in a project this device may not reach: it would not be woken`, 1, "conflict");
 }
 
-/** Moves one waiting message. Forward and redirect then wake the manager (when it lives here); reject-block also blocks the device on the relay. */
+/** Decides on one waiting or direct message. Forward and redirect then wake the manager (when it lives here); reject-block also blocks the device on the relay. */
 export async function reviewAct(ctx: ChatCtx, db: Database, verb: ReviewVerb, ref: ReviewRef, to?: string): Promise<ReviewResult> {
   const now = Date.now();
   const cur = getReview(db, ref.device, ref.msg);
   if (!cur) throw new CliError(`no message ${showId(ref.device)}/${ref.msg} in the review list`, 1, "not_found");
-  if (cur.state !== "waiting") throw new CliError(`${showId(ref.device)}/${ref.msg} was already ${cur.state}`, 1, "conflict");
+  if (!nextState(cur.state, verb === "reject-block" ? "reject" : verb)) throw new CliError(`${showId(ref.device)}/${ref.msg} was already ${cur.state}`, 1, "conflict");
   const handle = to?.trim() ?? "";
   if (verb === "redirect" && (handle.length > MAX_HANDLE || !/^[^/\s]+\/\S/.test(handle) || /[\x00-\x1f\x7f]/.test(handle))) throw new CliError("redirect needs --to <device>/<manager>", 1, "invalid");
   if (verb === "forward" || verb === "redirect") await checkLocalTarget(ctx, db, verb, cur.fromDevice, verb === "redirect" ? handle : cur.target);
@@ -192,8 +194,9 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
   if (v !== "on" && v !== "off") throw new CliError(`--${flag} takes on or off`);
   return v === "on";
 };
+const ASK_SHOW = 200;
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
-const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}`;
+const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${r.desk ? `  automatic reply: ${r.desk}` : ""}`;
 const settingsText = (s: SettingsView): string => `managers may talk to friends: ${s.talk ? "on" : "off"}\nstop all manager messages: ${s.stopAll ? "on" : "off"}\nmessages wait: ${s.expiryDays} days`
   + `\ndevices whose managers may not talk: ${s.devicesOff.map(showId).join(", ") || "none"}\nmanagers turned off: ${s.managersOff.join(", ") || "none"}`;
 
@@ -222,7 +225,7 @@ export async function runReview(verb: string, args: string[], ctx: ChatCtx = {})
       if (values.off && values.for !== undefined) throw new CliError("peers mute: give --for or --off, not both");
       const id = target.toUpperCase();
       const r = changeMute(db, { ...(isThreadId(id) && getThread(db, id) ? { thread: id } : { device: target }), for: values.off ? "off" : values.for }, now);
-      return out(r, r.mutedUntil === null ? `Unmuted ${target}.` : `Muted ${target} ${r.mutedUntil === MUTE_FOREVER ? "for good" : `until ${new Date(r.mutedUntil).toISOString()}`}: no sound or Telegram; messages still wait for review.`), 0;
+      return out(r, r.mutedUntil === null ? `Unmuted ${target}.` : `Muted ${target} ${r.mutedUntil === MUTE_FOREVER ? "for good" : `until ${new Date(r.mutedUntil).toISOString()}`}: no sound or Telegram; messages are still kept and answered.`), 0;
     }
     if (verb === "messages") {
       if (positionals[0] !== "settings") throw new CliError(`peers messages: expected "settings"\n${REVIEW_USAGE}`);

@@ -12,7 +12,7 @@ import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import {
   applyReceipts, deliveryOf, dueReceipts, hostSender, markTold, mayMove, parseReceipts, RECEIPT_BATCH, receiptFor, receiptMsg, setDelivery,
 } from "../src/peers/peers.receipts.ts";
-import { forward, reject } from "../src/peers/peers.review.ts";
+import { forward, raiseAsk, reject } from "../src/peers/peers.review.ts";
 import { exchangeReceipts, flushOutbox } from "../src/peers/peers.send.ts";
 import { newId, openThread, readThread, routeMessage } from "../src/peers/peers.thread.ts";
 import { cleanDirs, makeDevice, startRelay } from "./peers.link.helpers.ts";
@@ -76,6 +76,7 @@ describe("what the receiver owes", () => {
   test("a friend's waiting message is reported as review, then delivered once forwarded, then read", async () => {
     const s = await friendSetup();
     const m = s.arrive();
+    raiseAsk(s.db, FRIEND, m.id, "Asks for work.");
     let due = dueReceipts(s.db, s.me).get(FRIEND)!;
     expect(due).toEqual([[{ id: m.id, s: "review" }]]);
     markTold(s.db, FRIEND, due[0]!);

@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
-import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type ReviewState } from "./peers.review.ts";
+import { enqueue, getReview, REVIEW_RATE_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import { assertMayTalk, wakeTargets } from "./peers.settings.ts";
 import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
 import type { Identity } from "./peers.types.ts";
@@ -47,22 +48,43 @@ export function openThread(db: Database, opener: string, others: readonly string
 }
 
 /**
- * What a friend's message turned into on arrival; notifications listen for it (state "waiting" is the one that needs the owner).
+ * Why the owner is told of a message: "request" waits for a yes or no, "answer" follows what a manager or the owner wrote,
+ * "unanswered" gets no automatic reply, "handled" was answered by the reply desk or needed no answer.
+ */
+export type ArrivalKind = "request" | "answer" | "unanswered" | "handled";
+/**
+ * What a friend's message turned into, on arrival and again after the reply desk; notifications listen for it. State "direct" without
+ * a `kind`: the desk has yet to say.
  * `from` is this device's label for the sender (senderLabel), `to` the target's handle tail, `text` the friend's own words, and
  * `muted` is true while the owner muted the contact or the thread.
  */
-export interface ReviewArrival { fromDevice: string; msgId: string; threadId: string; target: string; state: ReviewState; from: string; to: string; text: string; muted: boolean }
+export interface ReviewArrival { fromDevice: string; msgId: string; threadId: string; target: string; state: ReviewState; from: string; to: string; text: string; muted: boolean; kind?: ArrivalKind }
 const arrivalListeners: ((e: ReviewArrival) => void)[] = [];
-/** Calls `fn` for every friend's message queued on arrival. A listener must not throw. Returns the way to stop listening. */
+/** Calls `fn` for every friend's message on arrival, and again when the reply desk is done with it. A listener must not throw. Returns the way to stop listening. */
 export function onReviewArrival(fn: (e: ReviewArrival) => void): () => void {
   arrivalListeners.push(fn);
   return () => { const i = arrivalListeners.indexOf(fn); if (i >= 0) arrivalListeners.splice(i, 1); };
 }
 
-/** Queues one wake for `target`; false when that message already has one for it (a second deliver or a replay adds nothing). */
-const insertWake = (db: Database, fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
-  db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT 'wake', ?1, ?2, ?3, ?4, ?5
-    WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = 'wake' AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now).changes === 1;
+/** Tells the listeners about a friend's message `msg` for `target`. */
+export function announce(db: Database, me: string, fromDevice: string, msg: ChatMsg, target: string, state: ReviewState, kind?: ArrivalKind, now = Date.now()): void {
+  if (!arrivalListeners.length) return;
+  const muted = !!db.query("SELECT 1 FROM contacts WHERE device_id = ?1 AND muted_until > ?3 UNION ALL SELECT 1 FROM threads WHERE id = ?2 AND muted_until > ?3").get(fromDevice, msg.thread, now);
+  const arrival: ReviewArrival = { fromDevice, msgId: msg.id, threadId: msg.thread, target, state, from: senderLabel(db, me, fromDevice, msg.from.handle, false),
+    to: target.slice(target.indexOf("/") + 1), text: typeof msg.text === "string" ? msg.text : "", muted, ...(kind ? { kind } : {}) };
+  for (const fn of [...arrivalListeners]) fn(arrival);
+}
+
+/** Queues one job (a manager's wake, or a reply by the desk) for `target`; false when that message already has one for it (a second deliver or a replay adds nothing). */
+const insertWork = (db: Database, kind: "wake" | "desk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
+  db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT ?6, ?1, ?2, ?3, ?4, ?5
+    WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = ?6 AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now, kind).changes === 1;
+
+/** True when the newest message from here in the thread is a manager's or the owner's, not the reply desk's: what a friend writes next answers it. */
+function awaitsAnswer(db: Database, me: string, threadId: string): boolean {
+  const row = db.query("SELECT body FROM messages WHERE thread_id = ? AND from_device = ? AND json_valid(body) AND json_extract(body, '$.k') = 'msg' ORDER BY rowid DESC LIMIT 1").get(threadId, me) as { body: string } | null;
+  return row !== null && !isAuto(JSON.parse(row.body) as ChatMsg);
+}
 
 /**
  * Delivers a message the owner let through (forward: its target; redirect: the new handle): one wake for that manager, when it lives
@@ -74,7 +96,7 @@ export function deliverReviewed(db: Database, me: string, fromDevice: string, ms
   if (!r || (r.state !== "forwarded" && r.state !== "redirected")) return false;
   const to = r.state === "redirected" ? r.toHandle : r.target;
   if (!to || deviceOfHandle(to) !== me || isHuman(to)) return false;
-  return insertWake(db, fromDevice, msgId, to, r.threadId, now);
+  return insertWork(db, "wake", fromDevice, msgId, to, r.threadId, now);
 }
 
 /** Handle of a manager or person: "<device id>/<name>", one clean line. */
@@ -92,7 +114,7 @@ function allow(db: Database, key: string, max: number, now: number): boolean {
 
 /**
  * Checks and applies one message on this device: sender really is on `fromDevice`, thread and members, the loop guard, and
- * the work for the host (wake rows for local members, answers for calls and directory requests). False means it was refused.
+ * the work for the host (wake rows for local members, the desk's reply to a friend, answers for calls and directory requests). False means it was refused.
  */
 export function routeMessage(db: Database, me: string, fromDevice: string, msg: ChatMsg, now = Date.now()): boolean {
   const from = msg.from;
@@ -123,7 +145,7 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   const t = getThread(db, msg.thread)!;
   let wake = true;
   if (human) {
-    db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL WHERE id = ?").run(t.id);
+    db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL, rejected_at = NULL WHERE id = ?").run(t.id);
     db.query("DELETE FROM rate WHERE key LIKE 'turn:%'").run(); // the owner stepped in: every device's hourly turn budget starts again
   } else if (t.autoTurns >= AUTO_TURN_LIMIT || (remote && !allow(db, `turn:${fromDevice}`, REMOTE_TURNS_PER_HOUR, now))) {
     db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
@@ -131,24 +153,25 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
   const contact = remote ? getContact(db, fromDevice) : null;
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
-  const targets = wakeTargets(db, contact, human, t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h)));
+  const locals = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
+  const targets = wakeTargets(db, contact, human, locals);
+  const auto = isAuto(msg);
   if (remote && contact?.trust !== "mine") {
-    // A friend's message waits for the owner before it may wake a manager (peers.review.ts): arriving queues no wake, deliverReviewed does.
-    // One review row per message (its key is sender and id), so with several local members only the first is the target; redirect reaches others.
-    const target = targets[0];
+    // A friend's message wakes no manager (peers.review.ts): the reply desk answers it (peers.desk.ts), and only the owner's decision on it
+    // queues a wake (deliverReviewed). Known here already: no automatic reply in a paused or switched-off conversation, and none to what
+    // another desk wrote, or two desks would loop. The desk checks the rest. One review row per message (its key is sender and id), so
+    // with several local members only the first is the target; redirect reaches others.
+    const target = targets[0] ?? locals[0];
     if (target) {
       const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
-      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over }, now);
-      if (arrivalListeners.length) {
-        const muted = !!db.query("SELECT 1 FROM contacts WHERE device_id = ?1 AND muted_until > ?3 UNION ALL SELECT 1 FROM threads WHERE id = ?2 AND muted_until > ?3").get(fromDevice, t.id, now);
-        const arrival: ReviewArrival = { fromDevice, msgId: msg.id, threadId: t.id, target, state, from: senderLabel(db, me, fromDevice, from.handle, false),
-          to: target.slice(target.indexOf("/") + 1), text: typeof msg.text === "string" ? msg.text : "", muted };
-        for (const fn of [...arrivalListeners]) fn(arrival);
-      }
+      const desk: DeskState | undefined = auto ? "quiet" : !wake || !targets.length ? "off" : undefined;
+      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, desk }, now);
+      if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
+      announce(db, me, fromDevice, msg, target, state, state !== "direct" ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now);
     }
-  } else if (wake && (!remote || mayReachAny(contact, "call"))) {
+  } else if (wake && !auto && (!remote || mayReachAny(contact, "call"))) {
     // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
-    for (const h of targets) insertWake(db, fromDevice, msg.id, h, t.id, now);
+    for (const h of targets) insertWork(db, "wake", fromDevice, msg.id, h, t.id, now);
   }
   return true;
 }
@@ -159,11 +182,19 @@ export function recordLocal(db: Database, me: string, msg: ChatMsg, now = Date.n
   return routeMessage(db, me, me, msg, now);
 }
 
-/** Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. */
-export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile): ChatMsg {
+/** True when some member's device is not one of the owner's (`me` or a linked own device). */
+const leavesOwner = (db: Database, me: string, members: readonly string[]): boolean =>
+  members.map(deviceOfHandle).some((d) => d !== me && getContact(db, d)?.trust !== "mine");
+
+/**
+ * Builds a thread message after the checks every writer needs: membership, text size, and (for a manager) the loop guard. Secrets are
+ * taken out of what a manager or the reply desk (`auto`) sends to a friend; the owner's own words go as written.
+ */
+export function composeMessage(db: Database, threadId: string, from: Sender, text: string, file?: SendFile, auto = false): ChatMsg {
   const t = isThreadId(threadId) ? getThread(db, threadId) : null;
   if (!t) throw new CliError("no such thread (a thread id is 16 letters and digits; see `peers read`)", 1, "not_found");
-  const body = text.replace(/\r\n/g, "\n").trim();
+  const clean = !from.human && leavesOwner(db, deviceOfHandle(from.handle), t.members) ? redactSecrets : (s: string) => s;
+  const body = clean(text.replace(/\r\n/g, "\n").trim());
   if (!body && !file) throw new CliError("the message is empty", 1, "invalid");
   if (body.length > TEXT_MAX) throw new CliError(`a message holds at most ${TEXT_MAX} characters`, 1, "invalid");
   if (!from.human && !t.members.includes(from.handle)) throw new CliError(`you are not in thread ${threadId}`, 1, "conflict");
@@ -172,15 +203,15 @@ export function composeMessage(db: Database, threadId: string, from: Sender, tex
   }
   assertMayTalk(db, from, t.members);
   const members = from.human && !t.members.includes(from.handle) ? [...t.members, from.handle] : t.members;
-  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: t.title } : {}), ...(file ? { data: { file } } : {}) };
+  const msg: ChatMsg = { v: 1, k: "msg", id: newId(), thread: threadId, members, from, text: body, ...(t.title ? { title: clean(t.title) } : {}), ...(file || auto ? { data: { ...(file ? { file } : {}), ...(auto ? { auto } : {}) } } : {}) };
   // The relay refuses a bigger one for good ("too-large"): say so now instead of keeping a message that is never delivered.
   const size = sealedSize(JSON.stringify(msg));
   if (size > RELAY_MESSAGE_MAX) throw new CliError(`the message is too large to send: ${size} bytes once encrypted, the limit is ${RELAY_MESSAGE_MAX} (send a smaller file or a shorter text)`, 1, "invalid");
   return msg;
 }
 
-/** `file` is a checked attachment (peers.files.ts); only its reference, never its bytes, is handed on from a read. */
-export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean; file?: FileRef }
+/** `file` is a checked attachment (peers.files.ts); only its reference, never its bytes, is handed on from a read. `auto`: a reply desk wrote it. */
+export interface ThreadMessage { id: string; device: string; from: Sender; text: string; at: number; read: boolean; mine: boolean; file?: FileRef; auto?: boolean }
 
 /** The reference of the file in a message, when it passes every check; null otherwise (the message is shown without it). */
 export const fileOf = (m: Pick<ChatMsg, "data">): FileRef | null =>
@@ -211,7 +242,7 @@ export function readThread(db: Database, id: string, me: string, markRead = true
     }
     if (m.k !== "msg") continue;
     const file = fileOf(m);
-    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me, ...(file ? { file } : {}) });
+    out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me, ...(file ? { file } : {}), ...(isAuto(m) ? { auto: true } : {}) });
   }
   if (markRead) db.query("UPDATE messages SET read_at = ? WHERE thread_id = ? AND read_at IS NULL").run(Date.now(), id);
   return out;

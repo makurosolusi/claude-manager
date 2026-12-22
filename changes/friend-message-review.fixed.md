@@ -1,1 +1,1 @@
-**Every message from a friend waits for your yes.** Forward now lets through only the message you picked; the friend's next one in the same conversation waits again, and your managers can't read it until you decide. [Open Messages](#/messages)
+**One yes covers one message.** Saying yes to a friend's message lets only that one reach your manager; the friend's next one in the same conversation needs its own yes. [Open Messages](#/messages)

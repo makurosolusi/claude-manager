@@ -54,10 +54,10 @@ const waitFor = async <T>(check: () => T | null, waitMs: number, pollMs: number)
   }
 };
 
-/** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `notes` lists devices it could not reach now. */
-export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
+/** A thread message from `from` (a manager, or a person who may join), delivered to every member's device. `auto` marks one the reply desk wrote. `notes` lists devices it could not reach now. */
+export async function postMessage(ctx: PeersCtx, db: Database, threadId: string, from: Sender, text: string, file?: SendFile, auto = false): Promise<{ id: string; delivery: Record<string, Delivery>; notes: string[] }> {
   const me = await ensureIdentity(ctxDir(ctx));
-  const msg = composeMessage(db, threadId, from, text, file);
+  const msg = composeMessage(db, threadId, from, text, file, auto);
   if (file) keepAttachment(msg.data, ctxDir(ctx));
   recordLocal(db, me.deviceId, msg);
   const delivery: Record<string, Delivery> = {};
