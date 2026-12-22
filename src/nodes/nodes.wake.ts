@@ -3,6 +3,7 @@ import { markTick } from "../host/host.lag.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
+import { parsePeer } from "../managers/peer.message.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { countTurn, getThread, resetTurns, setLaptopManager } from "./nodes.threads.ts";
 import { dropPending, due, holdUntil, markFailed, markSent, offer, replyWakeText, reportWakeText, type WakeBatch } from "./nodes.wake.gate.ts";
@@ -62,7 +63,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * label (a forwarded text has another label; a `managers message` opens with the command-line mark). A turn whose pending
  * app note rides ahead of the owner's words does not count.
  */
-export const ownerWords = (text: string): boolean => !text.startsWith(APP_MARK) || text.startsWith(TELEGRAM_LABEL);
+export const ownerWords = (text: string): boolean => !parsePeer(text) && (!text.startsWith(APP_MARK) || text.startsWith(TELEGRAM_LABEL));
 
 /** The turn for a batch: another machine wrote parts of it, so it names no file to attach. */
 const textOf = (b: WakeBatch): string =>

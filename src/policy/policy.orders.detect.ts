@@ -21,7 +21,7 @@ const HOST_MARKERS = [APP_MARK, "# project brain (claude-manager)", BRAIN_NOTICE
  * exact wrapping is undocumented, so any prompt that opens with a tag, holds a known wrapper tag, or is a slash
  * command orders nothing.
  */
-const MACHINE_RE = /^\s*<[a-z][\w-]*[\s>/]|<(?:task-notification|cross-session|teammate-message|system-reminder|command-name)/i;
+const MACHINE_RE = /^\s*<[a-z][\w-]*[\s>/]|<(?:task-notification|agent-message|cross-session|teammate-message|system-reminder|command-name)/i;
 
 const PUSH_VERBS = new Set(["push", "release", "rilis", "publish", "publikasikan", "terbitkan", "deploy"]);
 /** Control: a lead word of its own, a change verb with a policy object ("ubah matrix"), "sleep on/off", "set ... allow". */
