@@ -2,7 +2,6 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { CircleCheck, CircleX, KeyRound, LoaderCircle, PlugZap, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Switch } from "@/components/claude.ui.tsx";
 import { saveTokenField } from "@/components/telegram.steps.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -62,7 +61,7 @@ export function KeyField({ p, disabled, spot, optional = false, onChanged }: {
           <Input ref={input} id={id} type="password" autoComplete="off" spellCheck={false} disabled={disabled || busy} placeholder={p.keySaved ? "Paste the new key" : "Paste the key"}
             className={TAP} onChange={(e) => setFilled(e.target.value.trim() !== "")} />
           <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
-            <Button type="submit" className={TAP} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save key"}</Button>
+            <Button type="submit" variant={replacing ? "outline" : "default"} className={TAP} disabled={disabled || busy || !filled}>{busy ? "Saving…" : "Save key"}</Button>
             {replacing ? <Button type="button" variant="ghost" className={TAP} disabled={busy} onClick={() => setReplacing(false)}>Cancel</Button> : remove}
           </div>
         </form>
@@ -88,10 +87,10 @@ export function TestResult({ p, result }: { p: Pick<ProviderView, "id" | "name">
   return (
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-sm font-medium text-foreground"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />Connected{fmtMs(result.ms) && ` in ${fmtMs(result.ms)}`}. Models found:</p>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
+      <dl className="grid grid-cols-1 gap-x-4 max-sm:divide-y sm:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]">
         {shown.map((u) => (
-          <div key={u} className="flex flex-col-reverse justify-end rounded-md border px-3 py-2">
-            <dt className="flex flex-col text-sm text-foreground">{USE_LABEL[u]}<span className="text-xs text-muted-foreground">{USE_HINT[u]}</span></dt>
+          <div key={u} className="flex items-center justify-between gap-3 py-1.5 sm:flex-col-reverse sm:items-start sm:justify-end sm:gap-0">
+            <dt className="flex min-w-0 flex-col text-sm text-foreground">{USE_LABEL[u]}<span className="text-xs text-muted-foreground">{USE_HINT[u]}</span></dt>
             <dd className={result.counts[u] ? "text-lg font-semibold tabular-nums text-foreground" : "text-lg tabular-nums text-muted-foreground"}>{result.counts[u]}</dd>
           </div>
         ))}
@@ -121,7 +120,6 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
   const dirty = plainUrl(text) !== plainUrl(saved);
   const ready = usableIn(view, p.id);
   const w = healthWords(p, now, checking);
-  const Icon = TONE_ICON[w.tone];
   const month = p.health ? monthWords(p.health.month, p.free) : "";
   const off = disabled || busy !== null;
 
@@ -144,11 +142,9 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
   return (
     <div className="flex min-w-0 flex-col gap-5 px-4 py-4">
       <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-0 text-sm text-foreground">{HINT[p.id]}</p>
-          <span role="status" className="max-w-full"><ToneBadge wrap tone={w.tone} lead={<Icon aria-hidden className={w.tone === "info" ? "size-3.5 shrink-0 motion-safe:animate-spin" : "size-3.5 shrink-0"} />}>{w.badge}</ToneBadge></span>
-        </div>
-        {w.line && <p className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{w.line}</p>}
+        <p className="min-w-0 text-sm text-foreground">{HINT[p.id]}</p>
+        {/* The tab above names the state; this line adds what to know about it. */}
+        {w.line && <p role="status" className={`break-words text-sm ${LINE_TONE[w.tone]}`}>{p.status === "limit" || p.status === "refused" ? `${w.badge}. ` : ""}{w.line}</p>}
         {month && <p className="break-words text-xs text-muted-foreground">This month {month}</p>}
       </div>
       <KeyField p={p} disabled={disabled} optional={!!custom?.open} spot={p.id === "server" ? "voice-key" : undefined} onChanged={onKey} />
@@ -159,7 +155,7 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
           {(dirty || (fallback && saved !== fallback)) && (
             <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 sm:flex">
               {dirty && <Button type="submit" variant="outline" className={TAP} disabled={off || !text.trim()}>{busy === "address" ? "Saving…" : "Save"}</Button>}
-              {fallback && saved !== fallback ? <Button type="button" variant="ghost" className={TAP} disabled={off} aria-label={`Reset the ${p.name} address`} onClick={() => void work("address", () => saveAddress(null))}>Reset</Button>
+              {fallback && saved !== fallback ? <Button type="button" variant="outline" className={TAP} disabled={off} aria-label={`Reset the ${p.name} address`} onClick={() => void work("address", () => saveAddress(null))}>Reset</Button>
                 : <Button type="button" variant="ghost" className={TAP} disabled={off} onClick={() => setText(saved)}>Undo</Button>}
             </div>
           )}
@@ -175,9 +171,9 @@ export function ProviderPanel({ p, view, now, disabled, checking, onView, onRelo
           <span className="text-foreground">This server needs no key</span>
         </div>
       )}
-      <div className="flex flex-col gap-3" aria-live="polite">
-        {ready ? (
-          <Button type="button" className="w-full sm:w-auto sm:self-start" disabled={off} onClick={() => void test()}>
+      <div className="flex flex-col gap-3 empty:hidden" aria-live="polite">
+        {ready && !text.trim() ? null : ready ? ( // no address: nothing to test, the problem above says so
+          <Button type="button" variant={p.status === "refused" ? "outline" : "default"} className="w-full sm:w-auto sm:self-start" disabled={off} onClick={() => void test()}>
             {busy === "test" ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <PlugZap aria-hidden />}{busy === "test" ? "Testing…" : dirty ? "Save and test" : "Test connection"}
           </Button>
         ) : <p className="text-sm text-muted-foreground">Save the key and the connection is tested at once{p.id === "server" ? ", or turn on “This server needs no key”" : ""}. The test is free.</p>}

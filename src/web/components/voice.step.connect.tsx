@@ -14,13 +14,14 @@ import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 /** A provider's state in the few words a tab has room for. */
 export function tabWords(p: ProviderView, now: number, checking: boolean): { tone: ReturnType<typeof healthWords>["tone"]; text: string } {
   const w = healthWords(p, now, checking);
+  if (p.address?.problem && p.status !== "needs-key") return { tone: "warning", text: "Fix address" };
   return { tone: w.tone, text: p.status === "needs-key" ? "No key" : p.status === "limit" ? "At its limit" : w.badge };
 }
 
 /** The tab open at first: the first provider that needs a look, else the first one with a key, else the one to start with. */
 export function firstTab(view: SpeechView): SpeechProviderId {
   const list = inOrder(view.providers);
-  return (list.find((p) => p.status === "refused") ?? list.find((p) => usableIn(view, p.id)))?.id ?? START_PROVIDER;
+  return (list.find((p) => p.status === "refused" || (p.keySaved && p.address?.problem)) ?? list.find((p) => usableIn(view, p.id)))?.id ?? START_PROVIDER;
 }
 
 /** The old key of a provider that is gone: unused, and the owner may remove it. */

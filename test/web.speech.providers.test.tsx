@@ -42,7 +42,7 @@ const mine = (view = VIEW): SpeechView => ({ ...view, auto: false });
 describe("a provider's panel", () => {
   test("no key: the key field with a link to get one, the address in use, and the test only once there is something to test", () => {
     const html = panel("openai");
-    for (const t of ["Needs a key", "Get an OpenAI key", 'href="https://platform.openai.com/api-keys"', 'placeholder="Paste the key"', 'value="https://api.openai.com/v1"', "Save the key and the connection is tested at once."]) expect(html).toContain(t);
+    for (const t of ["Get an OpenAI key", 'href="https://platform.openai.com/api-keys"', 'placeholder="Paste the key"', 'value="https://api.openai.com/v1"', "Save the key and the connection is tested at once."]) expect(html).toContain(t);
     expect(html).toContain("Your key and your voice go only to this address.");
     expect(html).not.toContain("Test connection");
     expect(html).not.toContain(">Reset<"); // it is the default already
@@ -77,9 +77,9 @@ describe("a provider's panel", () => {
     for (const t of ["No key needed", "(optional)", "Test connection"]) expect(open).toContain(t);
   });
 
-  test("this month's use, and Checking… while the check on opening runs", () => {
+  test("this month's use, and no stale line while the check on opening runs", () => {
     expect(panel("server", { health: { ...UNUSED, lastOkAt: ago(60), calls7d: 4, okRate7d: 1, month: { ...MONTH, speakChars: 3100 } } })).toContain("This month 3,100 characters spoken");
-    expect(panel("server", {}, VIEW, true)).toContain("Checking…");
+    expect(panel("server", {}, VIEW, true)).not.toContain("Test connection checks it."); // the tab says Checking…
     expect(monthWords({ usd: 0.03, listenSec: 2520, speakChars: 0, unpriced: 0 })).toBe("42 min heard · $0.03");
     expect(monthWords({ ...MONTH, listenSec: 20 }, true)).toBe("1 min heard");
     expect(monthWords(MONTH)).toBe("");

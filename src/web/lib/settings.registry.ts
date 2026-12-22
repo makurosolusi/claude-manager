@@ -122,9 +122,10 @@ export const ENTRIES: readonly SettingEntry[] = [
     ] },
   // Step 3 Use (voice.step.use.tsx): one line each; a link opens it.
   { id: "speech-listen", section: "voice", label: "Speech to text (listens to you)", help: "The provider and model that write down what you say, with their prices.", keywords: ["listening", "stt", "whisper", "transcribe", "model", "price", "listen", "mic"], store: "config", scope: "machine", gate: "local",
-    covers: ["speech.livePreview", "speech.primary.listen", "speech.models.listen.openai", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
+    covers: ["speech.livePreview", "speech.live", "speech.monthlyCapUsd", "speech.primary.listen", "speech.models.listen.openai", "speech.models.listen.openrouter", "speech.models.listen.server"], group: "Speech providers",
     spots: [
-      { id: "speech-live", label: "Show words while I speak", keywords: ["live", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
+      { id: "speech-live-cap", label: "Monthly limit for live words", keywords: ["limit", "cap", "cost", "budget", "month", "openai", "live"] },
+      { id: "speech-live", label: "Live words: who writes them while I speak", keywords: ["live", "show words", "browser", "openai", "preview", "realtime", "real time", "words", "text", "dictate", "interim", "while talking", "mic"] },
       { id: "speech-model-listen", label: "Listening model and price", keywords: ["stt", "whisper", "model", "price", "cost"] },
     ] },
   { id: "speech-speak", section: "voice", label: "Text to speech (speaks to you)", help: "The provider, model and voice that speak to you, with their prices and languages.", keywords: ["speaking", "tts", "model", "price", "voice", "female", "male", "speak", "language"], store: "config", scope: "machine", gate: "local",

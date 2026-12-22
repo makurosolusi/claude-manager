@@ -101,7 +101,7 @@ export function VoiceBody({ write, config, Anchor, speech, voice, tick, now, che
         {view ? <TryStep view={view} write={write} tick={tick} onChoice={onChoice} /> : <Step n={2} title="Try it" hint="Hear and compare models before you choose.">{loading}</Step>}
       </Anchor>
       <Anchor id="voice-use">
-        {view ? <UseStep view={view} write={write} tick={tick} now={now} config={config} lang={v ? v.settings.lang : undefined} onChoice={onChoice} onView={onView} onLang={(lang) => onSet("lang", lang)} />
+        {view ? <UseStep view={view} write={write} tick={tick} now={now} config={config} lang={v ? v.settings.lang : undefined} onChoice={onChoice} onView={onView} onReload={onReload} onLang={(lang) => onSet("lang", lang)} />
           : <Step n={3} title="Use it" hint="What your conversations run on.">{loading}</Step>}
       </Anchor>
       <MoreFold>

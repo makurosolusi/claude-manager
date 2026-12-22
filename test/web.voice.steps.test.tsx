@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ListenView } from "../src/web/components/speech.role.tsx";
+import { LiveWordsRow, liveWrites } from "../src/web/components/live.preview.row.tsx";
+import { ListenView, NowFirst } from "../src/web/components/speech.role.tsx";
 import { SpeakView } from "../src/web/components/speech.speak.tsx";
 import { VoiceBody } from "../src/web/components/voice.page.tsx";
 import { firstTab, tabWords } from "../src/web/components/voice.step.connect.tsx";
@@ -122,12 +123,16 @@ describe("step 2 Try", () => {
     expect(use("speak", viewWith({ speak: "openrouter" }))).not.toContain(RETIRING_NOTE);
   });
 
-  test("Live and Realtime are named with Coming later and have no button", () => {
+  test("Realtime says Coming later with no button; Live says what is listed and leads to the Live words row", () => {
+    const real = tryView(pick({ use: "realtime" }), { ...answer("openai", "listen"), use: "realtime", models: [], pick: null });
+    expect(real).toContain("Coming later.");
+    expect(real).not.toContain("<button");
     const live: ProviderModelsAnswer = { ...answer("openai", "listen"), use: "live", models: [{ ...OPENAI_STT, id: "gpt-live-transcribe", name: "gpt-live-transcribe", role: null }], pick: null };
     const html = tryView(pick({ use: "live" }), live);
-    expect(html).toContain("Coming later.");
+    expect(html).not.toContain("Coming later.");
     expect(html).toContain("OpenAI lists 1 of these: gpt-live-transcribe.");
-    expect(html).not.toContain("<button");
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain("Open Live words</button>");
   });
 
   test("no key: a way to add one and no dead try buttons; a failed list offers Try again; a silent Custom list lets a name be typed", () => {
@@ -150,6 +155,51 @@ describe("step 2 Try", () => {
     expect(tryPriceWords({ price: { usd: 0, unit: "mchar" } }, 5)).toBe("Free");
     expect(fitsLang({ ...ROUTER_TTS, languages: ["en"], voices: [] }, "id")).toBe(false);
   });
+});
+
+describe("step 3 Live words", () => {
+  const config = (settings: Record<string, unknown>) => ({ etag: "1", local: true, settings: Object.entries(settings).map(([key, value]) => ({ key, value })) }) as never;
+  const row = (settings: Record<string, unknown>, live: Partial<NonNullable<SpeechView["live"]>> = {}, view: SpeechView = VIEW) => renderToStaticMarkup(
+    <LiveWordsRow config={config(settings)} view={{ ...view, live: { source: "browser", usedUsd: 0, capUsd: 10, reached: false, seconds: 0, ...live } }} disabled={false} onSaved={noop} />);
+  const checked = (html: string) => /checked=""\/>([^<]+)</.exec(html)?.[1];
+
+  test("one choice over the two settings, so they never contradict each other", () => {
+    expect(checked(row({}))).toBe("This browser (free)");
+    expect(checked(row({ "speech.live": "openai" }))).toBe("OpenAI (paid, about $0.017 a minute of speech)");
+    expect(checked(row({ "speech.live": "openai", "speech.livePreview": false }))).toBe("Nobody");
+    expect(liveWrites("openai", "browser")).toEqual([["speech.live", "openai"]]);
+    expect(liveWrites("openai", "off")).toEqual([["speech.live", "openai"], ["speech.livePreview", true]]);
+    expect(liveWrites("off", "openai")).toEqual([["speech.livePreview", false]]);
+  });
+
+  test("the limit shows only with OpenAI chosen or something spent; reached is said on the closed line", () => {
+    expect(row({})).not.toContain("Monthly limit");
+    expect(row({}, { usedUsd: 0.4 })).toContain("$0.40 of $10.00 used this month");
+    expect(row({ "speech.live": "openai" })).toContain("$0.00 of $10.00 used this month");
+    const full = row({ "speech.live": "openai" }, { usedUsd: 10, reached: true });
+    expect(full.slice(0, full.indexOf("</summary>"))).toContain("This month&#x27;s limit is reached: OpenAI stops until next month, or until you raise it.");
+    for (const html of [row({}), full]) expect(html).toContain('data-spot="speech-live-cap"'); // the link lands either way
+  });
+
+  test("OpenAI without its key says so and leads to step 1", () => {
+    const html = row({ "speech.live": "openai" }, {}, patched("openai", { keySaved: false, status: "needs-key" }));
+    expect(html).toContain("OpenAI needs its key first: add one in step 1, then choose it here.");
+    expect(html).toContain(">Add key</button>");
+  });
+});
+
+test("a pick that puts its provider first says so, with a way back", () => {
+  const html = renderToStaticMarkup(<NowFirst role="listen" name="OpenAI" disabled={false} onBack={noop} />);
+  expect(html).toContain("OpenAI now listens first.");
+  expect(html).toContain("Back to Automatic</button>");
+});
+
+/** Focus links were off screen on a phone when their target was a whole open row: a target is its first control or heading. */
+test("the tall rows are not focus targets themselves", () => {
+  expect(use("listen", VIEW)).toMatch(/data-spot="speech-listen"><div[^>]*><span[^>]*>Provider</);
+  expect(use("speak", VIEW)).toMatch(/data-spot="speech-speak"><div[^>]*><span[^>]*>Provider</);
+  expect(use("listen", VIEW)).toMatch(/data-spot="speech-model-listen">Models and prices</);
+  expect(use("speak", VIEW)).toMatch(/data-spot="speech-model-speak">Voices and prices</);
 });
 
 describe("the page", () => {

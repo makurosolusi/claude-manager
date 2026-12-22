@@ -94,9 +94,9 @@ export function SpeakView({ view, write, onChoice, models, onRefresh }: RoleProp
   const ends = !!using && isRetiring({ provider: using.id, id: using.model });
   const month = monthLine(view, "speak");
   return (
-    <UseRow title={titleOfUse("speak")} spot="speech-speak" warn={(answer && !models.loading ? whyNotUsed(answer, view) : null) ?? (ends ? RETIRING_NOTE : null)}
+    <UseRow title={titleOfUse("speak")} warn={(answer && !models.loading ? whyNotUsed(answer, view) : null) ?? (ends ? RETIRING_NOTE : null)}
       line={answer ? usingLine(answer, view) : models.error ? `Couldn't get the voices: ${models.error.message}.` : "Getting the voices…"}>
-      <div className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex flex-col gap-3 px-4 py-3" data-spot="speech-speak">
         <ProviderPick role="speak" view={view} lang={a?.lang ?? ""} disabled={!write} onPick={(id) => save([{ role: "speak", primary: id }])} />
         {first && first === primary && <NowFirst role="speak" name={nameOf(view, first)} disabled={!write || busy} onBack={() => save([{ role: "speak", primary: null }])} />}
         {!ends && a?.models.some(isRetiring) && <p className="flex items-start gap-2 text-sm text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{RETIRING_NOTE}</p>}
@@ -114,7 +114,8 @@ export function SpeakView({ view, write, onChoice, models, onRefresh }: RoleProp
           <Button type="button" variant="outline" size="sm" className={TAP} onClick={onRefresh}>Try again</Button>
         </p>
       ))}
-      <div data-spot="speech-model-speak">
+      <div>
+        <h3 className="mx-4 mt-3 text-sm font-medium text-foreground" data-spot="speech-model-speak">Voices and prices</h3>
         {/* A new provider starts with fresh filters, so none of them can hide its voices. */}
         {a && a.models.length > 0 && <VoiceGallery key={primary ?? AUTO} answer={a} view={view} write={write} preview={preview} compare={compare} onUse={use} onCompare={toggle} />}
       </div>

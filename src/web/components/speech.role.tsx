@@ -35,7 +35,11 @@ export function monthLine(view: SpeechView, role: SpeechRole): string {
 /** Who does the role now ("OpenAI · gpt-transcribe · $0.27 per hour of audio"), or that nobody can yet. */
 export function usingLine(a: ModelsAnswer, view: SpeechView): string {
   const u = a.using;
-  if (!u) return `Nothing can ${WORDS[a.role].can} yet. Add a key in step 1.`;
+  if (!u) {
+    const able = view.providers.filter((p) => p.can.includes(a.role) && usableIn(view, p.id));
+    if (!able.length) return `Nothing can ${WORDS[a.role].can} yet. Add a key in step 1.`;
+    return able.some((p) => a.providers.some((l) => l.id === p.id && l.state === "failed")) ? "Couldn't get the models right now." : `Nothing can ${WORDS[a.role].can} right now.`;
+  }
   const m = a.models.find((x) => x.provider === u.id && x.id === u.model);
   const v = m?.voices.find((x) => x.id === u.voice);
   const voice = u.voice ? `${v?.name ?? v?.label ?? u.voice}${v?.gender ? ` (${v.gender})` : ""}` : null;
@@ -145,8 +149,8 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
   const source = p.id === "openai" ? OPENAI_PRICE_SOURCE : p.id === "server" ? "Your own server: no price." : list?.fetchedAt ? `Prices from ${p.name}, updated ${agoText(list.fetchedAt, now)}.` : "";
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-foreground">{g.models.length ? `${g.models.length} listening model${g.models.length === 1 ? "" : "s"} from ${p.name}${lang && inLang !== g.models.length ? `, ${inLang} in ${langName(lang)}` : ""}` : p.name}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 text-sm text-foreground">{g.models.length ? `${g.models.length} listening model${g.models.length === 1 ? "" : "s"} from ${p.name}${lang && inLang !== g.models.length ? `, ${inLang} in ${langName(lang)}` : ""}` : p.name}</span>
         <Button type="button" variant="ghost" size="sm" className={TAP} aria-label={`Refresh ${p.name}'s models`} onClick={onRefresh}><RefreshCw aria-hidden />Refresh</Button>
       </div>
       {!g.usable && (
@@ -158,7 +162,7 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
       {state === "stale" && <p className="text-sm text-tone-warning-fg">Showing the list from {agoText(list?.fetchedAt, now)}; {p.name} isn't answering.</p>}
       {state === "no-address" && <p className="text-sm text-muted-foreground">Set {p.name}'s address in step 1 to list its models.</p>}
       {state === "ok" && !g.models.length && p.id !== "server" && <p className="text-sm text-muted-foreground">{p.name} offers no listening models right now.</p>}
-      {state === "ok" && !g.models.length && p.id === "server" && (
+      {state === "ok" && g.usable && !g.models.length && p.id === "server" && (
         <form className="flex flex-col gap-2 sm:flex-row sm:items-center" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) onUse(p.id, typed.trim()); }}>
           <label htmlFor={`${name}-typed`} className="text-sm text-muted-foreground">This server lists no listening models. Type the model name:</label>
           <Input id={`${name}-typed`} value={typed} disabled={!write} autoComplete="off" spellCheck={false} className={cn(TAP, "sm:w-56")} onChange={(e) => setTyped(e.target.value)} />
@@ -166,9 +170,9 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
         </form>
       )}
       {shown.length > 0 && (
-        <ul role="radiogroup" aria-label={`${p.name} listening model`} className="flex flex-col divide-y overflow-clip rounded-md border bg-card">
+        <ul role="radiogroup" aria-label={`${p.name} listening model`} className="-mx-4 flex flex-col divide-y border-y">
           {shown.map((m) => (
-            <li key={m.id} className="flex flex-col gap-1 px-3 py-1.5 has-[:checked]:bg-tone-info-bg/40 sm:flex-row sm:items-center sm:gap-3">
+            <li key={m.id} className="flex flex-col gap-1 px-4 py-1.5 has-[:checked]:bg-tone-info-bg/40 sm:flex-row sm:items-center sm:gap-3">
               <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
                 <input type="radio" name={name} className="size-4 shrink-0" checked={auto ? is(a.using ?? rec, m) : chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
                 <span className="flex min-w-0 flex-col">
@@ -233,15 +237,16 @@ export function ListenView({ view, write, now, onChoice, models, onRefresh }: Ro
   const suggested: Ref = rec ?? (hint ? { id: hint.provider, model: hint.id } : null);
   const month = monthLine(view, "listen");
   return (
-    <UseRow title={titleOfUse("listen")} spot="speech-listen" warn={answer && !models.loading ? whyNotUsed(answer, view) : null}
+    <UseRow title={titleOfUse("listen")} warn={answer && !models.loading ? whyNotUsed(answer, view) : null}
       line={answer ? usingLine(answer, view) : models.error ? `Couldn't get the models: ${models.error.message}.` : "Getting the models…"}>
-      <div className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex flex-col gap-3 px-4 py-3" data-spot="speech-listen">
         <ProviderPick role="listen" view={view} lang={a?.lang ?? ""} disabled={!write} onPick={(id) => choose({ primary: id })} />
         {first && first === primary && <NowFirst role="listen" name={nameOf(view, first)} disabled={!write} onBack={() => choose({ primary: null })} />}
         {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">Couldn't save it: {error}</p>}
         {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
       </div>
-      <div className="flex flex-col divide-y" data-spot="speech-model-listen">
+      <div className="flex flex-col divide-y">
+        <h3 className="px-4 py-3 text-sm font-medium text-foreground" data-spot="speech-model-listen">Models and prices</h3>
         {a ? groups.map((g) => (
           <ModelGroup key={g.p.id} g={g} a={a} view={view} now={now} write={write} rec={rec} auto={!primary} suggested={suggested} onUse={(id, model) => choose(useModelBody(id, model, primary, a.using?.id), true)} onRefresh={onRefresh} />
         )) : models.loading && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Getting the models…</p>}

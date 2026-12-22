@@ -70,7 +70,7 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
         </p>
       ) : (
         <div className="mt-auto flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant={c.inUse ? "secondary" : "default"} className="max-sm:min-h-11 max-sm:flex-1" disabled={!write || c.inUse}
+          <Button type="button" size="sm" variant={c.inUse ? "secondary" : "outline"} className="max-sm:min-h-11 max-sm:flex-1" disabled={!write || c.inUse}
             aria-label={c.inUse ? `${c.name} is in use` : `Use ${c.name}`} onClick={() => onUse(c)}>{c.inUse ? "In use" : "Use"}</Button>
           <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" aria-pressed={compared} disabled={!write || (compareFull && !compared)}
             aria-label={compared ? `Remove ${c.name} from compare` : `Add ${c.name} to compare`} onClick={() => onCompare(c)}>

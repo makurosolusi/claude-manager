@@ -111,7 +111,10 @@ describe("Use › Speech to text", () => {
 test("the words and picks behind the rows", () => {
   const speak: ModelsAnswer = { role: "speak", lang: "id", models: [MAI, ORPHEUS], providers: [ok("openrouter"), ok("openai")], recommended: null, using: { id: "openrouter", model: MAI.id, voice: "id-Gadis" }, then: [] };
   expect(usingLine(speak, VIEW)).toBe("OpenRouter · MAI Voice 2.1 Flash · Gadis (female) · ≈ $0.81 per hour of speech");
-  expect(usingLine({ ...speak, using: null }, VIEW)).toBe("Nothing can speak yet. Add a key in step 1.");
+  const keyless: SpeechView = { ...VIEW, providers: VIEW.providers.map((x) => ({ ...x, keySaved: false })) };
+  expect(usingLine({ ...speak, using: null }, keyless)).toBe("Nothing can speak yet. Add a key in step 1.");
+  expect(usingLine({ ...speak, using: null }, VIEW)).toBe("Nothing can speak right now."); // a key is saved: don't ask for one
+  expect(usingLine({ ...speak, using: null, providers: [{ id: "openai", state: "failed", fetchedAt: null }] }, VIEW)).toBe("Couldn't get the models right now.");
   expect(monthLine({ ...VIEW, monthByRole: undefined }, "speak")).toBe("");
   expect(monthLine(VIEW, "speak")).toBe("This month $0.01 · 3,100 characters");
   expect(chosenModel(LISTEN, VIEW, "openrouter")).toBeNull();

@@ -32,13 +32,13 @@ export interface VoiceGalleryProps {
 
 interface Chip<T extends string> { value: T; label: string }
 
-/** A row of chips as a native radio group (arrow keys move); it scrolls sideways on phones. */
+/** A row of chips as a native radio group (arrow keys move); it wraps on phones. */
 function Chips<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly Chip<T>[]; onPick: (v: T) => void }) {
   const name = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
       <span id={name} className="w-20 shrink-0 text-xs font-medium text-muted-foreground">{label}</span>
-      <div role="radiogroup" aria-labelledby={name} className="-mx-1 flex min-w-0 gap-1.5 overflow-x-auto px-1 py-0.5 max-sm:flex-nowrap sm:flex-wrap">
+      <div role="radiogroup" aria-labelledby={name} className="flex min-w-0 flex-wrap gap-1.5 py-0.5">
         {options.map((o) => (
           <label key={o.value} className={cn("inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border bg-background px-3 text-sm text-muted-foreground transition-colors sm:min-h-8",
             "hover:border-foreground/25 hover:text-foreground has-[:checked]:border-tone-info-border has-[:checked]:bg-tone-info-bg has-[:checked]:font-medium has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>

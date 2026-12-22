@@ -80,6 +80,30 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
   const shown = usable && (a ? !!model || typing : !state.error);
   const trying = (r: SpeechRole) => (r === "listen" ? <TryListen target={model} name={(x) => nameOf(view, x)} disabled={!write} />
     : <TrySpeak target={model} voice={voice} lang={lang.current} name={(x) => nameOf(view, x)} disabled={!write} />);
+  const jump = "max-sm:min-h-11 text-foreground";
+  const notes = (
+    <>
+      {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {who}'s models…</p>}
+      {(state.error || list === "failed") && (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">Couldn't get {who}'s models right now.
+          <Button type="button" variant="outline" size="sm" className={jump} onClick={onRetry}>Try again</Button></p>
+      )}
+      {!usable && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.
+          <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot(`speech-${provider}`)}>Add key</Button></p>
+      )}
+      {usable && list === "no-address" && <p className="text-sm text-muted-foreground">Set {who}'s address in step 1 to list its models.</p>}
+      {role && list === "ok" && !models.length && provider !== "server" && <p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
+      {!role && a && <p className="text-sm text-muted-foreground">{a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}.` : `${who} lists none of these.`}</p>}
+      {use === "realtime" && <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Coming later.</span> Realtime can't be tried or switched on here yet.</p>}
+      {use === "live" && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Live words show while you talk in a chat, so there is no try here. You choose who writes them in step 3.
+          <Button type="button" variant="outline" size="sm" className={jump} onClick={() => void focusSpot("speech-live")}>Open Live words</Button></p>
+      )}
+      {role === "speak" && model && isRetiring(model) && <p className="flex items-start gap-2 text-sm text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{RETIRING_NOTE}</p>}
+      {recordHint && <p className="text-sm [overflow-wrap:anywhere] text-tone-warning-fg">{recordHint}</p>}
+    </>
+  );
   return (
     <Step n={2} title="Try it" hint="Hear and compare models before you choose. Trying changes nothing.">
       <div ref={box} className="flex flex-col gap-4 px-4 py-4">
@@ -91,7 +115,7 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
           </Field>
           <Field label="What to try" htmlFor={`${id}-use`}>
             <select id={`${id}-use`} className={PICK} value={use} onChange={(e) => change({ use: e.target.value as UseFilter })}>
-              {TRY_USES.map((u) => <option key={u} value={u}>{titleOfUse(u)}{isRole(u) ? "" : " · coming later"}</option>)}
+              {TRY_USES.map((u) => <option key={u} value={u}>{titleOfUse(u)}{u === "realtime" ? " · coming later" : ""}</option>)}
             </select>
           </Field>
           {role && models.length > 0 && model && (
@@ -109,23 +133,9 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
           )}
           {role === "speak" && a && (typing || (model && !model.voices.length)) && <Field label="Voice name" htmlFor={`${id}-voice`}><Input id={`${id}-voice`} value={pick.voice ?? ""} placeholder="The voice your server uses" autoComplete="off" spellCheck={false} className="max-sm:min-h-11" onChange={(e) => change({ voice: e.target.value || null })} /></Field>}
         </div>
-        {!a && !state.error && <p role="status" className="text-sm text-muted-foreground">Getting {who}'s models…</p>}
-        {(state.error || list === "failed") && (
-          <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">Couldn't get {who}'s models right now.
-            <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={onRetry}>Try again</Button></p>
-        )}
-        {!usable && (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Add {article(who)} {who} key in step 1 to try its models.
-            <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => void focusSpot(`speech-${provider}`)}>Add key</Button></p>
-        )}
-        {usable && list === "no-address" && <p className="text-sm text-muted-foreground">Set {who}'s address in step 1 to list its models.</p>}
-        {role && list === "ok" && !models.length && provider !== "server" && <p className="text-sm text-muted-foreground">{who} offers no {role === "listen" ? "speech to text" : "text to speech"} models right now.</p>}
-        {!role && a && (
-          <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Coming later.</span> {a.models.length ? `${who} lists ${a.models.length} of these: ${a.models.map((m) => m.name).join(", ")}. They can't be tried or switched on here yet.` : `${who} lists none of these yet.`}</p>
-        )}
-        {role === "speak" && model && isRetiring(model) && <p className="flex items-start gap-2 text-sm text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{RETIRING_NOTE}</p>}
-        {recordHint && <p className="text-sm [overflow-wrap:anywhere] text-tone-warning-fg">{recordHint}</p>}
-        {(["listen", "speak"] as const).map((r) => <div key={r} data-spot={SPOT[r]} hidden={role !== r}>{role === r && shown && trying(r)}</div>)}
+        {!role && notes}
+        {/* Both spots stay on the page for a link; the open one holds what to know and the try. */}
+        {(["listen", "speak"] as const).map((r) => <div key={r} data-spot={SPOT[r]} className={role === r ? "flex flex-col gap-4" : "hidden"}>{role === r && <>{notes}{shown && trying(r)}</>}</div>)}
       </div>
       {role && model && usable && (
         <div className="flex flex-col gap-2 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
