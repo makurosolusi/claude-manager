@@ -40,8 +40,7 @@ export function usePeopleCards(): { cards: readonly PeopleCard[]; close: (card: 
   const [cards, setCards] = useState<readonly PeopleCard[]>([]);
   const before = useRef<readonly ChatSummary[] | null>(null);
   const seq = useRef(0);
-  // `as never`: the socket's list of frames gets this one with the transport; the frame itself is checked here.
-  useEffect(() => socket.on("peopleChat" as never, (ev: unknown) => {
+  useEffect(() => socket.on("peopleChat", (ev: unknown) => {
     if (!chatFrame(ev)) return;
     peopleChatChanged(ev);
     if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(() => void ring().catch(couldNotPlay));
