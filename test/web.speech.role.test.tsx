@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chosenModel, fitsLang, monthLine, RoleView, usingWords, voiceOfModel } from "../src/web/components/speech.role.tsx";
-import { FIND_OVER, VoicePicker, voiceFacts } from "../src/web/components/speech.voices.tsx";
+import { chosenModel, fitsLang, monthLine, RoleView, usingWords } from "../src/web/components/speech.role.tsx";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import type { ModelsAnswer, SpeechModel } from "../src/web/lib/speech.models.client.ts";
 
@@ -102,20 +101,9 @@ describe("Listening and Speaking", () => {
     expect(html).toContain("$15 per 1M characters · ≈ $0.81 per hour of speech"); // 15 characters a second
     expect(html).toContain("This server lists no speaking models. Type the model name:");
     expect(html).toContain("Nothing can speak yet. Add a key in Providers.");
-    expect(html).toContain("Halo, ini suara manajermu. Tugasmu sudah selesai dan siap dicek.");
-  });
-
-  test("speaking: the voices of the model in focus, in the language first, never the old Female/Male grid", () => {
-    const html = render("speak", SPEAK);
-    expect(html).toContain('data-spot="speech-voice"');
-    expect(html).toContain("2 voices in Indonesian");
-    expect(html).toContain("Show all 3 voices");
-    expect(html).toContain('aria-label="Play a sample of Gadis"');
-    expect(html).not.toContain("Harper");
-    expect(html).not.toContain("Female 1");
-    expect(html).toMatch(/<input type="radio"(?=[^>]*checked="")[^>]*value="id-Gadis"/);
-    expect(html).toMatch(/<input type="radio"(?=[^>]*disabled="")[^>]*value="id-Gadis"/); // OpenRouter has no key yet
-    expect(html).toMatch(/<button[^>]*class="[^"]*size-11[^"]*"[^>]*aria-label="Play a sample of Ardi"/);
+    // Voices and Try speaking live in SpeakSection (speech.speak.tsx) now, not under the model list.
+    expect(html).not.toContain('data-spot="speech-voice"');
+    expect(html).not.toContain('data-spot="speech-try-speak"');
   });
 
   test("loading, a failed read, a failed and a stale provider list, and a primary that narrows the list", () => {
@@ -141,7 +129,7 @@ describe("Listening and Speaking", () => {
 });
 
 describe("the words and picks behind the section", () => {
-  test("usingWords, monthLine, chosenModel, voiceOfModel and fitsLang", () => {
+  test("usingWords, monthLine, chosenModel and fitsLang", () => {
     const name = (id: string) => ({ groq: "Groq", openrouter: "OpenRouter", server: "Custom" })[id]!;
     expect(usingWords({ ...LISTEN, then: [] }, "listen", name).then).toBe("Nothing takes over if it fails. Add another provider's key.");
     expect(usingWords({ ...SPEAK, using: { id: "openrouter", model: MAI.id, voice: "id-Gadis" } }, "speak", name).using).toBe("Using OpenRouter · MAI Voice 2.1 Flash · Gadis · $15 per 1M characters");
@@ -149,20 +137,6 @@ describe("the words and picks behind the section", () => {
     expect(monthLine(VIEW, "speak")).toBe("This month $0.01 · 3,100 characters");
     expect(chosenModel(LISTEN, VIEW, "openrouter")).toBeNull();
     expect(chosenModel(LISTEN, { ...VIEW, choice: { ...VIEW.choice!, listen: { primary: null, models: { openrouter: W1.id }, voices: {} } } }, "openrouter")).toBe(W1.id);
-    expect(voiceOfModel(MAI, "nope", "id")).toBe("id-Gadis");
-    expect(voiceOfModel(MAI, "id-Ardi", "id")).toBe("id-Ardi");
-    expect(voiceOfModel({ ...MAI, voices: [] }, "my-voice", "id")).toBe("my-voice");
     expect([fitsLang(ORPHEUS, "id"), fitsLang(MAI, "id"), fitsLang(TURBO, "id")]).toEqual([false, true, true]);
-  });
-
-  test("a long voice list gets Find; a voice row says gender and language; an unlisted Custom voice can be typed", () => {
-    const many = { ...MAI, voices: Array.from({ length: FIND_OVER + 1 }, (_, i) => v(`id-${i}`, `Voice ${i}`, "female", "id")) };
-    const html = renderToStaticMarkup(createElement(VoicePicker, { model: many, lang: "id", selected: null, disabled: false, onPick: () => {} }));
-    expect(html).toContain('aria-label="Find a voice"');
-    expect(voiceFacts(v("en-US-Harper", "Harper", "female", "en"))).toBe("Female · English");
-    const none = renderToStaticMarkup(createElement(VoicePicker, { model: { ...MAI, voices: [], provider: "server" }, lang: "id", selected: null, disabled: false, onPick: () => {} }));
-    expect(none).toContain("This server doesn&#x27;t list its voices. Type one:");
-    const noLang = renderToStaticMarkup(createElement(VoicePicker, { model: ORPHEUS, lang: "id", selected: null, disabled: false, onPick: () => {} }));
-    expect(noLang).toContain("This model has no Indonesian voice. Pick another model, or show all voices.");
   });
 });

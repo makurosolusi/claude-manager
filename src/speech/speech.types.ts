@@ -99,6 +99,8 @@ export interface ModelsAnswer {
   recommended: SpeechPickRef | null;
   using: SpeechPickRef | null;
   then: SpeechProviderId[];
+  /** Speaking: up to 3 plain reasons for the pick in use ("speaks Indonesian"); absent when there are none. */
+  why?: string[];
 }
 /** The owner's choice for one role: a first provider (null = Automatic), and a model and voice per provider (absent = automatic). */
 export interface SpeechChoice {

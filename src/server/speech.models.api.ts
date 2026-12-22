@@ -88,7 +88,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
   const listOf = (c: Config, id: SpeechProviderId, role: SpeechRole, keys: Map<SpeechProviderId, string | null>, refresh = false) =>
     providerModels(id, role, { config: c, key: (x) => keys.get(x) ?? null, base: d.base, fetch: d.fetch }, { refresh });
 
-  async function models(role: SpeechRole, refresh: boolean): Promise<ModelsAnswer & { why?: string[] }> {
+  async function models(role: SpeechRole, refresh: boolean): Promise<ModelsAnswer> {
     const c = await d.config();
     const ids = SPEECH_PROVIDER_IDS.filter((id) => canDo(id, role));
     const keys = await speechKeys(d, ids, c);

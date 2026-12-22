@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
-import { TryListen, TrySpeak } from "@/components/speech.try.tsx";
-import { VoicePicker } from "@/components/speech.voices.tsx";
+import { SpeakSection } from "@/components/speech.speak.tsx";
+import { TryListen } from "@/components/speech.try.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -16,7 +16,8 @@ import {
 import { agoText } from "@/lib/voice.client.ts";
 
 // Settings › Voice › Listening and Speaking: what is used now and what takes over, the provider to choose with, each
-// provider's live models with their prices, and (speaking) the voices; Try it under them. The page owns the writes.
+// provider's live models with their prices, and Try it under them. Speaking is voice first: RoleSection hands it to
+// SpeakSection (speech.speak.tsx). The page owns the writes.
 
 export const ROLE_TITLE: Readonly<Record<SpeechRole, string>> = { listen: "Listening · speech to text", speak: "Speaking · text to speech" };
 const WORDS = {
@@ -59,19 +60,6 @@ export function chosenModel(a: ModelsAnswer, view: SpeechView, id: SpeechProvide
   if (own && own !== AUTO) return own;
   if (a.using?.id === id) return a.using.model;
   return a.recommended?.id === id ? a.recommended.model : null;
-}
-
-/** The voice a provider speaks with: the owner's pick, else the one used or recommended. */
-export function chosenVoice(a: ModelsAnswer, view: SpeechView, id: SpeechProviderId): string | null {
-  const own = view.choice?.speak.voices[id];
-  if (own && own !== AUTO) return own;
-  return (a.using?.id === id ? a.using.voice : a.recommended?.id === id ? a.recommended.voice : undefined) ?? null;
-}
-
-/** The voice `m` speaks with: `own` when the model has it (or lists none), else its first voice in `lang`, else its first. */
-export function voiceOfModel(m: SpeechModel, own: string | null, lang: string): string | null {
-  if (own && (!m.voices.length || m.voices.some((v) => v.id === own))) return own;
-  return m.voices.find((v) => v.lang === lang)?.id ?? m.voices[0]?.id ?? null;
 }
 
 /** Choose with: Automatic or one provider, as a native radio group (arrow keys move); 2×2 on phones. */
@@ -185,9 +173,18 @@ function ModelGroup({ g, a, role, view, now, write, focusKey, rec, auto, suggest
 /** A provider may be used: it has a key, or it is Custom with "No key needed". */
 const usableOf = (view: SpeechView, p: ProviderView) => p.keySaved || (p.id === "server" && !!view.custom?.open);
 
-/** One role: the Using line, Choose with, the models of the chosen provider (all providers in Automatic), the voices
- * (speaking) and Try it. `extra` sits under the voices (speaking: Language). */
+/** One role: speaking goes to SpeakSection; listening gets the Using line, Choose with, the models of the chosen provider
+ * (all providers in Automatic) and Try it. `extra` sits above Try (listening) or under Advanced (speaking: Language). */
 export function RoleSection(props: RoleProps & { tick: number }) {
+  if (props.role === "speak") {
+    const { view, write } = props;
+    return <SpeakSection {...props} title={ROLE_TITLE.speak} month={monthLine(view, "speak")}
+      providerPick={(onPick) => <ProviderPick role="speak" primary={view.choice?.speak.primary ?? null} providers={inOrder(view.providers.filter((p) => p.can.includes("speak")))} disabled={!write} onPick={onPick} />} />;
+  }
+  return <ListenSection {...props} />;
+}
+
+function ListenSection(props: RoleProps & { tick: number }) {
   const [refresh, setRefresh] = useState(0);
   const models = useModels(props.role, props.tick + refresh, refresh > 0);
   return <RoleView {...props} models={models} onRefresh={() => setRefresh((n) => n + 1)} />;
@@ -220,7 +217,6 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
   const month = monthLine(view, role);
   const usableId = (id: SpeechProviderId) => providers.some((p) => p.id === id && usableOf(view, p));
   const tryable = a ? a.models.filter((m) => usableId(m.provider)) : [];
-  const voice = target && a ? voiceOfModel(target, chosenVoice(a, view, target.provider), a.lang) : null;
   const onTry = (m: SpeechModel) => { setFocus(keyOf(m.provider, m.id)); void focusSpot(`speech-try-${role}`); };
   // Without a key nothing is recommended: suggest the cheapest known price in the language, so a fresh install has a start.
   // In Automatic the Recommended badge sits on the model in use, so the badge, the checked radio and the Using line agree.
@@ -262,13 +258,8 @@ export function RoleView({ role, view, write, now, onChoice, extra, models, onRe
             ))}
           </div>
         )}
-        {role === "speak" && target && a && (
-          <VoicePicker model={target} lang={a.lang} selected={voice} disabled={!write || !usableId(target.provider)}
-            onPick={(v) => choose({ id: target.provider, model: target.id, voice: v })} />
-        )}
         {extra}
         {a && role === "listen" && <TryListen target={target} models={tryable} name={name} disabled={!write} />}
-        {a && role === "speak" && <TrySpeak target={target} voice={voice} lang={a.lang} name={name} disabled={!write} />}
       </div>
     </section>
   );

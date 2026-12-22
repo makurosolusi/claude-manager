@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Config } from "../src/config/config.store.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { failWords, RoleView } from "../src/web/components/speech.role.tsx";
+import { SpeakView } from "../src/web/components/speech.speak.tsx";
+import { SHOW_GROUPS } from "../src/web/lib/speech.gallery.ts";
 import type { ProviderHealthView, ProviderView, SpeechView } from "../src/web/lib/speech.client.ts";
 import { article, checkPrice, estimateWords, hourUsd, rankModels, suggestModel, type ModelsAnswer, type SpeechModel } from "../src/web/lib/speech.models.client.ts";
 
@@ -23,7 +25,7 @@ const EMPTY: SpeechView = {
   custom: { baseUrl: "https://example.invalid/v1", addressProblem: null, open: false },
 };
 const model = (i: number): SpeechModel => ({
-  id: `vendor/tts-${i}`, provider: "openrouter", role: "speak", name: `TTS ${i}`, languages: null, voices: [],
+  id: `vendor/tts-${i}`, provider: "openrouter", role: "speak", name: `TTS ${i}`, languages: null, voices: [{ id: "alloy", label: "Alloy", gender: null, lang: "en" }],
   price: null, source: "live",
 });
 /** What /api/speech/models answers with no key: OpenRouter's public list (48 speaking models, as seen live). */
@@ -32,9 +34,12 @@ const ANSWER: ModelsAnswer = {
   providers: [{ id: "openrouter", state: "ok", fetchedAt: new Date().toISOString() }, { id: "groq", state: "needs-key", fetchedAt: null }, { id: "server", state: "needs-key", fetchedAt: null }],
   recommended: null, using: null, then: [],
 };
-const render = () => renderToStaticMarkup(
-  <RoleView role="speak" view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} models={{ data: ANSWER, error: undefined, loading: false }} onRefresh={() => {}} />,
+/** Settings › Voice › Speaking as the page draws it (voice first, speech.speak.tsx). */
+const speak = (data: ModelsAnswer) => renderToStaticMarkup(
+  <SpeakView view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} title="Speaking · text to speech" month="" providerPick={() => null}
+    models={{ data, error: undefined, loading: false }} onRefresh={() => {}} />,
 );
+const render = () => speak(ANSWER);
 
 test("Custom with 'No key needed' on is not badged 'Needs a key'", () => {
   // Seen: Providers › Custom, switch "No key needed" On; the card badge still reads "Needs a key".
@@ -50,9 +55,9 @@ test("no-key hint reads 'an OpenRouter key', not 'a OpenRouter key'", () => {
 
 test("Automatic does not lay out every model of every provider (48 OpenRouter rows made the page ~8,800 px at 1440)", () => {
   // Seen: fresh install, Automatic: Listening lists 2 Groq + 38 OpenRouter rows and Speaking 1 + 48, all expanded.
-  const rows = (render().match(/type="radio"/g) ?? []).length;
-  expect(rows - 4).toBeLessThanOrEqual(12); // 4 = the Choose with radios
-  expect(render()).toContain("Show all 48");
+  const groups = (render().match(/aria-label="TTS \d+ voices"/g) ?? []).length;
+  expect(groups).toBe(SHOW_GROUPS);
+  expect(render()).toContain(`Show ${48 - SHOW_GROUPS} more models`);
 });
 
 const priced = (id: string, usd: number, unit: "mchar" | "mtoken-audio", languages: string[] | null = null): SpeechModel =>
@@ -72,15 +77,21 @@ test("models rank by an hourly estimate: language first, cheapest known, then to
   expect(article("Groq")).toBe("a");
 });
 
-test("with no key, Automatic still suggests one model on top and flags an implausible price", () => {
-  const html = renderToStaticMarkup(
-    <RoleView role="speak" view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} models={{ data: { ...ANSWER, models: [MIXED[0]!, MIXED[3]!] }, error: undefined, loading: false }} onRefresh={() => {}} />,
-  );
-  expect(html).toContain("OpenRouter · cheap · ≈ $0.81 per hour of speech");
+test("with no key, Automatic still suggests one voice on top, ranked before a token price", () => {
+  const html = speak({ ...ANSWER, models: [MIXED[0]!, MIXED[3]!] });
+  expect(html).toContain("Suggested voice");
+  expect(html).toContain("cheap via OpenRouter · ≈ $0.81 per hour of speech");
   expect(html).toContain("Add an OpenRouter key in Providers to use it.");
-  expect(html.match(/>Suggested</g)).toHaveLength(2); // the line on top and the row's badge
-  expect(html).toContain(">Check price<");
   expect(html.indexOf(">cheap<")).toBeLessThan(html.indexOf(">seed-audio<")); // ranked after the known price
+});
+
+test("listening still flags an implausible price in its model list", () => {
+  const listen: ModelsAnswer = { ...ANSWER, role: "listen", models: [MIXED[0]!, MIXED[3]!].map((m) => ({ ...m, role: "listen" as const })) };
+  const html = renderToStaticMarkup(
+    <RoleView role="listen" view={EMPTY} write={true} now={Date.now()} onChoice={async () => {}} models={{ data: listen, error: undefined, loading: false }} onRefresh={() => {}} />,
+  );
+  expect(html).toContain(">Check price<");
+  expect(html.match(/>Suggested</g)).toHaveLength(2); // the line on top and the row's badge
 });
 
 test("a refused model list reads plainly, not as a status code", () => {

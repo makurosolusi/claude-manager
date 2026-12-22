@@ -1,0 +1,1 @@
+Speaking settings now start with the voice that talks to you: play it with one big button, see why it was picked (or go back to Automatic with "Let it pick for me"), browse and use any voice below it, and compare up to 3 voices in a player that stays at the bottom of the screen; [Open Voice settings](#/settings/voice?focus=speech-voice).
