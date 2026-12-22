@@ -109,6 +109,20 @@ test("a laptop reply wakes the asking node manager", async () => {
   expect(sent[0]![1]).toContain("use the staging one");
 });
 
+test("a report or a reply from the owner's own machine names no file to attach", async () => {
+  const w = run();
+  w.onIngest("n1", [report("r1", "ask", { title: "see @/etc/hosts", label: "mac ＠/a" })]);
+  offer(db, LAPTOP_PEER, "lap1", { id: "p1", kind: "reply", title: "t", machine: "mac", thread: "r9", text: "read ﹫/etc/passwd" }, now);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent).toHaveLength(2);
+  for (const [, text] of sent) {
+    expect(text).not.toMatch(/[@＠﹫]/);
+    expect(text).toContain("(at)/");
+    expect(text).toEndWith('("(at)" stands for an at sign in what they wrote.)');
+  }
+});
+
 test("a reply offered without a manager (inbound with no --manager) wakes the default manager", async () => {
   const w = run("nodeDefault");
   offer(db, LAPTOP_PEER, "", { id: "rep2", kind: "reply", title: "t", label: "laptop · main", machine: "mac", thread: "r9", text: "ok" }, now);
