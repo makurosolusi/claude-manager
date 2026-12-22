@@ -18,15 +18,17 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 
 type Props = { source: Source; onCancel: () => void; onSend: (png: Blob) => void };
 type Typing = { at: Pt; value: string; index: number | null; color: string };
+/** The editor opens as if Crop had just been chosen, so the first drag crops. */
+export const START = { tool: "crop", sel: "crop" } as const satisfies { tool: Tool; sel: Selection };
 
 /** Full-screen annotation editor: draw on a screenshot, then Send gives back a PNG within the chat image limit. */
 export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [tool, setTool] = useState<Tool>("box");
+  const [tool, setTool] = useState<Tool>(START.tool);
   const [color, setColor] = useState<string>(COLORS[0]);
   const [hist, setHist] = useState(emptyHistory);
-  const [sel, setSel] = useState<Selection>(null);
+  const [sel, setSel] = useState<Selection>(START.sel);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
