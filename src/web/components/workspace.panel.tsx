@@ -29,6 +29,8 @@ import { Z } from "@/lib/layers.ts";
 /** DOM ids shared with the header toggle in the frame. */
 export const PANEL_ID = "workspace-panel";
 export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
+/** Below 1024 px: the whole screen, down to the bar of a running recording (recording.bar.tsx). */
+export const PHONE_PANEL_PLACE = "fixed inset-x-0 top-0 bottom-(--rec-bar,0px)";
 /** How long "Start and preview" waits for the dev server's first port, and how often it looks. */
 const START_WAIT_MS = 60_000;
 const START_POLL_MS = 400;
@@ -147,7 +149,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const count = changes.entries.length;
   // From 1024 px the panel fills the box PanelSplit sizes (width, border, drag handle); below, it is its own full-screen sheet.
   const slim = wide && ctl.min && tab === "terminal";
-  const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
+  const shell = wide ? "relative min-w-0 flex-1" : `${PHONE_PANEL_PLACE} ${Z.overlay} bg-background`;
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       {slim && <IconButton label="Restore terminal" side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}

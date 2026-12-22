@@ -23,10 +23,10 @@ export function writeCopyOnSelect(on: boolean, store?: Pick<Storage, "setItem">)
 }
 
 /** The text as a markdown quote: every line behind `> `. */
-export const quoteMarkdown = (text: string): string => cut(text, SELECTION_MAX_CHARS).split(/\r?\n/).map((l) => (l ? `> ${l}` : ">")).join("\n");
+export const quoteMarkdown = (text: string): string => cut(text, SELECTION_MAX_CHARS).split(/\r\n|[\n\r\p{Zl}\p{Zp}]/u).map((l) => (l ? `> ${l}` : ">")).join("\n");
 
-/** What goes into the composer for Quote: the quote, then a blank line to type under it. */
-export const quoteInsert = (text: string): string => `${quoteMarkdown(text)}\n\n`;
+/** What goes into the composer for Quote: the quote (after `intro`, a line that says what it is), then a blank line to type under it. */
+export const quoteInsert = (text: string, intro?: string): string => `${intro ? `${intro}\n` : ""}${quoteMarkdown(text)}\n\n`;
 
 /** The message "Ask manager" sends: the quote after "About this:", then the owner's short prompt when there is one. */
 export const askMessage = (text: string, prompt: string): string => `About this:\n${quoteMarkdown(text)}${prompt.trim() ? `\n\n${prompt.trim()}` : ""}`;

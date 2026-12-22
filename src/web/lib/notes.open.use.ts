@@ -28,6 +28,10 @@ export interface OpenNote {
   keepMine: () => Promise<void>;
 }
 
+/** `next` as the note on screen: the answer to a write leaves `recording` out, so the same note keeps the one it had. */
+export const keepRecording = (cur: Note | null, next: Note): Note =>
+  (!next.recording && cur?.id === next.id && cur.recording ? { ...next, recording: cur.recording } : next);
+
 /** Opens note `id` (null: none). Edits save on their own after a short pause; leaving the note saves what is pending. */
 export function useOpenNote(id: string | null): OpenNote {
   const [note, setNote] = useState<Note | null>(null);
@@ -42,7 +46,7 @@ export function useOpenNote(id: string | null): OpenNote {
   const idRef = useRef<string | null>(null);
 
   const take = useCallback((r: NoteReply) => {
-    setNote(r.note); setBody(r.note.body); setTitle(r.note.title); setRev((n) => n + 1);
+    setNote((cur) => keepRecording(cur, r.note)); setBody(r.note.body); setTitle(r.note.title); setRev((n) => n + 1);
     auto.current?.reset(r.etag);
   }, []);
 
@@ -57,7 +61,7 @@ export function useOpenNote(id: string | null): OpenNote {
     getNote(id).then((r) => {
       if (!alive) return;
       mine = createAutosave(r.etag, {
-        save: async (patch, etag) => { const out = await saveNote(id, patch, etag); if (alive) setNote(out.note); return { etag: out.etag }; },
+        save: async (patch, etag) => { const out = await saveNote(id, patch, etag); if (alive) setNote((cur) => keepRecording(cur, out.note)); return { etag: out.etag }; },
         isConflict, anyVersion: ANY_VERSION,
         onState: (s, error) => { if (alive) { setSave(s); setSaveError(error ?? null); } },
       });

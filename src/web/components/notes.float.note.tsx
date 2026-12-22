@@ -8,7 +8,7 @@ import { toComposer } from "@/components/selection.toolbar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { quoteForChat, SEND_MAX_CHARS } from "@/lib/notes.float.ts";
+import { introOf, quoteForChat, SEND_MAX_CHARS } from "@/lib/notes.float.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 
@@ -36,7 +36,7 @@ export function FloatNote({ id, onTitle }: { id: string; onTitle: (title: string
   if (!note) return <div className="flex flex-col gap-3 p-3"><Skeleton label="Loading the note" className="h-8" /><Skeleton label="Loading the note" className="h-40" /></div>;
   const send = () => {
     const { text, truncated } = quoteForChat(open.title, open.body);
-    const sent = toComposer(text);
+    const sent = toComposer(text, introOf(note));
     setSaid(sent ? "Quoted in the chat box" : "Open a chat to send it to");
     setShortened(sent && truncated);
   };
