@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync } from "node:fs";
 import type { OneshotRun, RunOptions } from "../src/claude/claude.oneshot.ts";
 import { listAudit } from "../src/peers/peers.audit.ts";
@@ -572,6 +572,27 @@ describe("the security review of 2026-12-22", () => {
     saveMessageSettings(s.db, { stopAll: true });
     expect(await reviewAct(s.ctx, s.db, "reject", { device: s.friend.deviceId, msg: held.id })).toMatchObject({ told: false, item: { state: "rejected" } });
     expect(s.replies(held)).toEqual([]);
+  });
+
+  test("no on several cards of one group is said once a minute; a send that failed does not count", async () => {
+    const s = await setup({ answer: { reply: null, ask: "Asks for work." } });
+    const first = s.send();
+    const [second, third, fourth] = [1, 2, 3].map(() => s.send({ thread: first.thread }));
+    await s.tick();
+    const no = (id: string) => reviewAct(s.ctx, s.db, "reject", { device: s.friend.deviceId, msg: id });
+    const said = () => s.replies(first).filter((r) => r.text === "The owner said no to this request.").length;
+    saveMessageSettings(s.db, { stopAll: true });
+    expect((await no(first.id)).told).toBe(false);
+    saveMessageSettings(s.db, { stopAll: false });
+    expect((await Promise.all([no(second!.id), no(third!.id)])).map((r) => r.told)).toEqual([true, true]);
+    expect(said()).toBe(1);
+    setSystemTime(new Date(Date.now() + 61_000));
+    try {
+      expect((await no(fourth!.id)).told).toBe(true);
+      expect(said()).toBe(2);
+    } finally {
+      setSystemTime();
+    }
   });
 });
 

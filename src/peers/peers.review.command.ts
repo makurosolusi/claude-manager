@@ -75,6 +75,8 @@ export const parseReviewId = (db: Database, id: string, sep = REF_SEP): ReviewRe
 export interface ReviewResult { item: ReviewRow; delivered: boolean; relay?: RelayStep; told?: boolean }
 
 export const SAID_NO = "The owner said no to this request.";
+/** A No on another card of the same conversation within this time is not said again. */
+const SAID_NO_ONCE_MS = 60_000;
 
 /**
  * Tells the friend whose request was turned down, as an automatic message of the manager it wrote to: like the desk's replies only when
@@ -86,10 +88,18 @@ async function tellNo(ctx: ChatCtx, db: Database, r: ReviewRow): Promise<boolean
   const c = getContact(db, r.fromDevice);
   if (!t || !c || c.blocked || c.state !== "active" || !t.members.includes(r.target) || !t.members.every((h) => [me, r.fromDevice].includes(deviceOfHandle(h)))) return false;
   const m = (ctx.managers?.() ?? stateManagers()).find((x) => managerHandle(me, x.label) === r.target);
+  // Claimed before the send, so several No's at once (this process or another) still say it once.
+  const key = `no:${t.id}:${r.fromDevice}`;
+  const now = Date.now();
+  const claim = db.query("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2 WHERE CAST(value AS INTEGER) <= ?3").run(key, String(now), now - SAID_NO_ONCE_MS);
+  if (!claim.changes) return true;
+  const unclaim = () => db.query("DELETE FROM meta WHERE key = ?").run(key);
   try {
     const sent = await postMessage(ctx, db, t.id, { handle: r.target, name: m?.call || m?.name || r.target.slice(r.target.indexOf("/") + 1) }, SAID_NO, undefined, true);
+    if (sent.notes.length) unclaim();
     return !sent.notes.length;
   } catch (err) {
+    unclaim();
     ctx.log?.(`peers: could not tell ${r.fromDevice} about the owner's no to ${r.msgId}: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }

@@ -70,6 +70,21 @@ describe("oneshot", () => {
     expect(r.value).toEqual({ a: "mail me@x.io", b: [{ c: "@acme/pkg" }], n: 1, z: null });
   });
 
+  test("text a caller quotes comes back unchanged: addresses, typed at signs and code", async () => {
+    const texts = [
+      "mail a@b.com", "ping @budi, full-width ＠ and small ﹫", "@Component() // see @param\nimport x from \"@acme/pkg\";",
+      "const at = 1; // \\u0040 is an at sign\nconst a = \"\\u0040\\uff20\\ufe6b\", b = \"\\\\u0040\", r = /\\@\\u005cu0040/;",
+    ];
+    for (const text of texts) {
+      // A model that copies the quoted part of its input, character for character, into its answer.
+      const run: OneshotRun = async (_argv, o) => {
+        expect(o.stdin).not.toMatch(/[@＠﹫]/);
+        return { code: 0, stdout: JSON.stringify({ structured_output: { heard: o.stdin } }), stderr: "" };
+      };
+      expect((await oneshot({ ...base, prompt: text, run })).value).toEqual({ heard: text });
+    }
+  });
+
   test("falls back to the first JSON in the result text", async () => {
     fake({ is_error: false, result: 'Here:\n```json\n{"b":2}\n```' });
     expect((await go()).value).toEqual({ b: 2 });

@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../host/host.types.ts";
+import { chatSafe } from "../nodes/nodes.text.ts";
 import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
 import type { OrderCap } from "../policy/policy.orders.ts";
 import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "./telegram.contracts.ts";
@@ -138,8 +139,10 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     try {
       const note = d.afkNote?.();
       const status = await (d.statusNote?.(managerId) ?? Promise.resolve(null)).catch((err: unknown) => (d.log(`telegram: status line for ${managerId} left out: ${msg(err)}`), null));
-      await d.deliver(managerId, [forwarded ? FORWARDED_LABEL : TELEGRAM_LABEL, note, status, text].filter(Boolean).join("\n"), uuid);
-      d.track(managerId, uuid, text);
+      // Forwarded words are someone else's: they must name no file to attach, also when the relay asks again. His own stay as written.
+      const body = forwarded ? chatSafe(text) : text;
+      await d.deliver(managerId, [forwarded ? FORWARDED_LABEL : TELEGRAM_LABEL, note, status, body].filter(Boolean).join("\n"), uuid);
+      d.track(managerId, uuid, body);
       if (!forwarded && !text.trimStart().startsWith("?")) await capture(managerId, uuid, text);
     } catch (err) {
       d.log(`telegram: delivering an owner message to ${managerId} failed: ${msg(err)}`);

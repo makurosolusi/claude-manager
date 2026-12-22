@@ -118,7 +118,13 @@ function jsonFromText(text: string): unknown {
 
 /** Claude Code's own switch: no `@` mention in a prompt is turned into a file's content. */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const AT_ESCAPE = "\\u0040";
+/** The JSON escape codes of the signs in `AT_SIGNS`. */
+const AT_CODES = "0040|ff20|fe6b";
+/** Stands for the backslash of such an escape that the text already held (code, say), so `readable` leaves it one. */
+const OWN_BACKSLASH = "⧵";
+const OWN_ESCAPE = new RegExp(`\\\\(?=u(?:${AT_CODES}))`, "g");
+const SENT_ESCAPE = new RegExp(`\\\\u(${AT_CODES})|${OWN_BACKSLASH}(?=u(?:${AT_CODES}))`, "g");
+const escapeOf = (sign: string): string => `\\u${sign.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
 /**
  * The prompt as it is sent. Callers put outside text in it, and `claude -p` acts on some of it even with `--tools ""` (2.1.345): it
@@ -126,13 +132,13 @@ const AT_ESCAPE = "\\u0040";
  * which `readable` undoes in the answer), and the first line is never a command.
  */
 export function sealPrompt(prompt: string): string {
-  const text = prompt.replace(AT_SIGNS, AT_ESCAPE);
+  const text = prompt.replace(OWN_ESCAPE, OWN_BACKSLASH).replace(AT_SIGNS, escapeOf);
   return /^[\s\p{Cf}]*[/!#]/u.test(text) ? `Input:\n${text}` : text;
 }
 
-/** The answer with the at signs a model copied from the prompt turned back. */
+/** The answer with what a model copied from the prompt turned back. */
 function readable(v: unknown): unknown {
-  if (typeof v === "string") return v.replaceAll(AT_ESCAPE, "@");
+  if (typeof v === "string") return v.replace(SENT_ESCAPE, (_m, code?: string) => (code ? String.fromCharCode(parseInt(code, 16)) : "\\"));
   if (Array.isArray(v)) return v.map(readable);
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, readable(x)])) : v;
 }

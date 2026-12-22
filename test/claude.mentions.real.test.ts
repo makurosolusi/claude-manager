@@ -121,7 +121,7 @@ real("a manager's wake", () => {
 });
 
 test("what is sent for each way to name a file, pinned without the binary", () => {
-  expect(sealPrompt("see @/etc/hosts, ＠/a, ﹫/b and me@x.io")).toBe("see \\u0040/etc/hosts, \\u0040/a, \\u0040/b and me\\u0040x.io");
+  expect(sealPrompt("see @/etc/hosts, ＠/a, ﹫/b and me@x.io")).toBe("see \\u0040/etc/hosts, \\uff20/a, \\ufe6b/b and me\\u0040x.io");
   expect(sealPrompt('{"text":"@\\"/a b\\""}')).toBe('{"text":"\\u0040\\"/a b\\""}');
   for (const c of COMMANDS) expect(sealPrompt(c)).toBe(`Input:\n${c}`);
   expect(sealPrompt("a plain /path stays")).toBe("a plain /path stays");
