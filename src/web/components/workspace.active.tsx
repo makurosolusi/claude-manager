@@ -28,6 +28,7 @@ import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
+import { useRunningWidgetShown } from "@/lib/dock.running.ts";
 import { CHAT_COLUMN, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
@@ -107,6 +108,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // The dock sits beside the chat when the chat area is wide (remembered), else it is a drawer; `?board=1` opens the overlay Work board.
   // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
   const dock = useChatDock();
+  // The docked Overview's Running widget already shows the team: the strip then speaks only for a stuck worker.
+  const runningShown = useRunningWidgetShown(dock.docked && dock.open);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
@@ -211,7 +214,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} team={{ workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges }} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={runMood} label={runLabel} summary={summary} outcome={outcome} onOpenWorker={setOpenWorker} team={{ workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges, compact: runningShown ? "alert" : "slim" }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
           <WorkspaceComposer

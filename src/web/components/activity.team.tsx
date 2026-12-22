@@ -9,6 +9,7 @@ import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { allChips, chipCapacity, CHIP_COLUMNS_GUESS, CHIP_GAP_PX, CHIP_MIN_PX, gridColumns, inlineChips, outcomeLine, splitChips, toggleLabel, turnEntries } from "@/lib/activity.strip.ts";
+import { CompactTeamStrip } from "@/components/activity.team.compact.tsx";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
 import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
@@ -32,14 +33,21 @@ export interface TeamStripProps {
   hidePaths?: boolean;
   onOpenWorker?: (taskId: string) => void;
   onOpenChanges: (entryId: string) => void;
+  /** `slim`: one small "N working" chip that opens the detail; `alert`: only a line for a worker that needs the owner. */
+  compact?: "slim" | "alert";
 }
 
 /**
  * Above the composer: the manager and a labeled Team toggle on top, the worker chips in a full-width grid under them (two rows,
  * then "+N more", which opens the Team list of every worker);
  * once nothing runs, the turn's outcome and a "View changes" button. Nothing to say, nothing shown.
+ * With `compact` (the Overview's Running widget already shows the team, or the dock is closed) it is one slim line instead.
  */
 export function TeamStrip(p: TeamStripProps) {
+  return p.compact ? <CompactTeamStrip {...p} compact={p.compact} /> : <FullTeamStrip {...p} />;
+}
+
+function FullTeamStrip(p: TeamStripProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const [grid, setGrid] = useState<HTMLElement | null>(null);

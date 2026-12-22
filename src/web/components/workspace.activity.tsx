@@ -74,7 +74,7 @@ interface Props {
   /** Opens a working bot's live panel; without it a chip jumps to the bot's card. */
   onOpenWorker?: (taskId: string) => void;
   /** The manager chat's strip: worker chips, a Team toggle and the turn's outcome (see `TeamStrip`); replaces the plain strip. */
-  team?: Pick<TeamStripProps, "workers" | "pool" | "entries" | "lastUserId" | "hidePaths" | "onOpenChanges">;
+  team?: Pick<TeamStripProps, "workers" | "pool" | "entries" | "lastUserId" | "hidePaths" | "onOpenChanges" | "compact">;
 }
 
 /** The working bots as chips; they wrap onto more lines rather than hide. */
