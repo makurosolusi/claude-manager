@@ -80,19 +80,19 @@ test("hide-empty: unknown shows, empty hides, the current page and its item stay
   expect(labels("Devices", { remotes: false }, "/remotes")).toEqual(["Machine", "Remotes"]); // current page stays
   expect(labels("Schedule",{ remotes: false, peers: false, telegram: false }, "/")).toEqual(["Reminders", "Jobs"]); // never hidden
   const empty: NavPresence = { peers: false, telegram: false };
-  expect(itemShown(item("Inbox"), empty, "/")).toBe(false);
+  expect(itemShown(item("Inbox"), empty, "/")).toBe(true);
   expect(itemShown(item("Inbox"), { peers: false }, "/")).toBe(true); // Telegram unknown
   expect(itemShown(item("Inbox"), empty, "/contacts")).toBe(true);
-  // All hides only when peers and Telegram are both known empty; Messages and Contacts follow peers alone, Telegram its own fact.
+  // All hides only when peers and Telegram are both known empty; Messages follows peers alone, Telegram its own fact, Contacts always shows.
   expect(labels("Inbox", {}, "/")).toEqual(["All", "Messages", "Contacts", "Telegram"]);
-  expect(labels("Inbox", empty, "/")).toEqual([]);
-  expect(labels("Inbox", { peers: false, telegram: true }, "/")).toEqual(["All", "Telegram"]);
+  expect(labels("Inbox", empty, "/")).toEqual(["Contacts"]); // no peers: the Inbox item lands on the first shown tab
+  expect(labels("Inbox", { peers: false, telegram: true }, "/")).toEqual(["All", "Contacts", "Telegram"]);
   expect(labels("Inbox", { peers: true, telegram: false }, "/")).toEqual(["All", "Messages", "Contacts"]);
   // showWhen: Feedback hides on unknown and false, shows on true; the current page keeps it.
   expect(labels("Inbox", { peers: true }, "/")).not.toContain("Feedback");
   expect(labels("Inbox", { peers: true, feedback: false }, "/")).not.toContain("Feedback");
   expect(labels("Inbox", { peers: true, feedback: true }, "/")).toEqual(["All", "Messages", "Contacts", "Telegram", "Feedback"]);
-  expect(labels("Inbox", { peers: false, telegram: false, feedback: true }, "/")).toEqual(["Feedback"]);
+  expect(labels("Inbox", { peers: false, telegram: false, feedback: true }, "/")).toEqual(["Contacts", "Feedback"]);
   expect(labels("Inbox", { feedback: false }, "/feedback")).toContain("Feedback");
   expect(navPlace("/feedback")?.tab?.label).toBe("Feedback");
   expect(itemShown(item("Inbox"), { peers: false, telegram: false, feedback: true }, "/")).toBe(true);

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SectionTabs } from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
+import { activeNav } from "../src/web/lib/shell.routes.ts";
 import { parsePresence, PRESENCE_KEY, withWaiting } from "../src/web/lib/use.nav.presence.ts";
 
 const strip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
@@ -59,6 +60,16 @@ describe("section strip", () => {
     expect(html).toContain("sm:min-h-9");
     expect(html).toContain("focus-visible:outline-2");
     expect(html).toContain("overflow-x-auto");
+  });
+
+  test("Devices has Connect a device on both tabs; it opens Contacts, whose one home stays in Inbox", () => {
+    for (const path of ["/machine", "/remotes"]) {
+      const html = strip(path);
+      expect(html).toContain('href="#/contacts?add=1"');
+      expect(html).toContain(">Connect a device</a>");
+    }
+    expect(activeNav("/contacts")).toBe("/inbox");
+    expect(strip("/contacts")).not.toContain("Connect a device");
   });
 
   test("tabs that fill from outside hide only once known empty (none known here: all shown)", () => {

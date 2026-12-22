@@ -6,8 +6,10 @@ export type PresenceKey = "remotes" | "peers" | "telegram" | "feedback";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;
 /** A page inside a section. `also` are other paths that belong to it (a path or the start of one). */
 export interface NavTab { path: string; label: string; also?: string[]; /** The tab hides when every listed fact is false. */ hideWhenEmpty?: PresenceKey | readonly PresenceKey[]; /** The tab shows only when this fact is true (hidden on unknown and false). */ showWhen?: PresenceKey }
+/** A link at the end of a section strip. With `params` it is a shortcut into a page that lives in another section, so it claims no path. */
+export interface NavAction { label: string; path: string; params?: Record<string, string> }
 /** The path of a tabbed item is its first tab's. `badge` is the count it shows: what waits for the owner, or reminders that are due. */
-export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "reminders"; tabs?: NavTab[]; action?: { label: string; path: string } }
+export interface NavItem { path: string; label: string; icon: LucideIcon; badge?: "needs" | "reminders"; tabs?: NavTab[]; action?: NavAction }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
@@ -23,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: INBOX_PATH, label: "Inbox", icon: NAV_ICON.messages, tabs: [
       { path: INBOX_PATH, label: "All", hideWhenEmpty: ["peers", "telegram"] },
       { path: "/messages", label: "Messages", hideWhenEmpty: "peers" },
-      { path: "/contacts", label: "Contacts", hideWhenEmpty: "peers" },
+      { path: "/contacts", label: "Contacts" },
       { path: "/telegram", label: "Telegram", hideWhenEmpty: "telegram" },
       { path: "/feedback", label: "Feedback", showWhen: "feedback" },
     ] },
@@ -50,7 +52,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: "/projects", label: "Projects" },
       { path: "/sessions", label: "Sessions" },
     ] },
-    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, tabs: [
+    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, action: { label: "Connect a device", path: "/contacts", params: { add: "1" } }, tabs: [
       { path: "/machine", label: "Machine" },
       { path: "/remotes", label: "Remotes", also: ["/nodes"], hideWhenEmpty: "remotes" },
     ] },
@@ -83,7 +85,7 @@ export function navPlace(route: string): Place | undefined {
   for (const group of NAV_GROUPS) for (const item of group.items) {
     if (!item.tabs) { offer({ group, item }, item.path); continue; }
     for (const tab of item.tabs) for (const base of [tab.path, ...(tab.also ?? [])]) offer({ group, item, tab }, base);
-    if (item.action) offer({ group, item }, item.action.path);
+    if (item.action && !item.action.params) offer({ group, item }, item.action.path);
   }
   return best?.place;
 }

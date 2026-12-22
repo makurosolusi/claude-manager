@@ -5,7 +5,9 @@ import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
 import { unreadTotal } from "../src/web/components/peers.conversations.tsx";
 import { PendingInvites, QR_GONE_HINT } from "../src/web/components/peers.invite.list.tsx";
 import { DevicesView } from "../src/web/components/peers.sections.tsx";
+import { ContactsPage } from "../src/web/pages/contacts.page.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { parseHash, withParams } from "../src/web/lib/hash.route.ts";
 import {
   clock, groupContacts, joinFromHash, joinHref, linkingLabel, PHONE_MANAGE_HINT, projectPatch, setPerms, sharesProject, splitInvites, toggleProject,
   type PeerContact, type PeerInvite, type PeersOverview,
@@ -39,7 +41,7 @@ describe("contacts sections", () => {
 
   test("the page lists this device first, then own devices, friends, requests and friend invites", () => {
     const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [budi, rina, office], invites: [invite({})] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     const order = ["My devices (2)", "air-malik", "This device", "office", "Mine · Online · via air-malik", "Friends (1)", "budi-mbp", "Friend · Seen 5m ago · Chat · 1 shared project",
       "Requests (1)", "rina-pc", "wants to link", "Accept", "Decline", "Pending invites (1)", "Friend · ends"];
     const at = order.map((s) => html.indexOf(s));
@@ -48,18 +50,41 @@ describe("contacts sections", () => {
     expect(html).not.toContain("No devices yet");
   });
 
-  test("nothing linked: the empty state offers Add a friend", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview()} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+  test("nothing linked: the empty state says what linking does and offers Add device", () => {
+    const html = renderToStaticMarkup(<DevicesView data={overview()} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     expect(html).toContain("No devices yet");
-    expect(html).toContain("Your remotes link by themselves.");
-    expect(html).toContain("Add a friend");
+    expect(html).toContain("Link another computer running claude-manager and your managers can message each other. No SSH needed.");
+    expect(html).toMatch(/<button[^>]*>Add device</);
   });
 
   test("another device's text is escaped, never HTML", () => {
     const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [contact({ name: "<img src=x onerror=alert(1)>" })] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;img");
+  });
+});
+
+describe("?add=1", () => {
+  test("opens the three choices without the header menu being clicked", () => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const page = (hash: string) => {
+      Object.defineProperty(globalThis, "location", { configurable: true, value: { hash, hostname: "localhost" } });
+      return renderToStaticMarkup(<ContactsPage dataVersion={0} />);
+    };
+    try {
+      const open = page("#/contacts?add=1");
+      const section = open.slice(open.indexOf('<section aria-label="Add device"'));
+      for (const s of ["My device", "Friend", "Join", "Close"]) expect(section).toContain(s);
+      expect(page("#/contacts")).not.toContain('<section aria-label="Add device"');
+    } finally {
+      if (before) Object.defineProperty(globalThis, "location", before);
+      else Reflect.deleteProperty(globalThis, "location");
+    }
+  });
+
+  test("the parameter is dropped from the address once used, keeping the others", () => {
+    expect(withParams(parseHash("#/contacts?range=7d&add=1"), { add: undefined })).toBe("#/contacts?range=7d");
   });
 });
 
@@ -106,7 +131,7 @@ describe("linking label", () => {
 
   test("the row sits under my devices", () => {
     const html = renderToStaticMarkup(<DevicesView data={overview({ linking: [{ node: "noc-1", at: NOW, reason: "timed out", retryAt: NOW }] })} now={NOW} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     expect(html).toContain("noc-1");
     expect(html).toContain("Linking… timed out");
     expect(html).toContain("My devices (2)"); // this device + the linking row: the count matches the rows shown
@@ -161,9 +186,9 @@ describe("paired phone", () => {
   test("Add device, Accept, Decline and Cancel are off with the hint", () => {
     disabledWithHint(renderToStaticMarkup(<AddDeviceMenu onPick={noop} manageHint={PHONE_MANAGE_HINT} />), "Add device");
     const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [rina], invites: [invite({})] })} now={NOW} manageHint={PHONE_MANAGE_HINT} links={new Map()}
-      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+      onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     for (const l of ["Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
-    expect(html).not.toContain("Add a friend");
+    expect(html).not.toContain(">Add device<");
   });
 
   test("the detail panel's toggles, Block and Unlink are off; Chat stays on", () => {
@@ -174,7 +199,7 @@ describe("paired phone", () => {
   });
 
   test("on a computer the same buttons are on", () => {
-    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [rina] })} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddFriend={noop} />);
+    const html = renderToStaticMarkup(<DevicesView data={overview({ contacts: [rina] })} now={NOW} links={new Map()} onOpen={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onAddDevice={noop} />);
     expect(html).not.toContain(PHONE_MANAGE_HINT);
     expect(html).not.toMatch(/disabled=""[^>]*>Accept/);
   });
