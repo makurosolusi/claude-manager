@@ -58,6 +58,9 @@ import { hostChat } from "../peers/peers.wake.ts";
 import { startDesk } from "../peers/peers.desk.ts";
 import { onReviewArrival } from "../peers/peers.thread.ts";
 import { arrivalNotices, DASHBOARD_PORT, playMessageSound, tabVisibility } from "./review.notice.ts";
+import { onPeopleChange } from "../people/people.host.ts";
+import { peopleNotices } from "../people/people.notice.ts";
+import { FRESH_MS } from "../voice/voice.replies.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
@@ -312,7 +315,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // A friend's message that needs the owner (review.notice.ts): a notice on every dashboard page, Telegram, the "message" sound and an
   // OS notice when no tab is on screen; nothing while muted, silent during sleep mode and quiet hours. One the desk handled: pages only.
   const tabs = tabVisibility();
-  const offArrival = onReviewArrival(arrivalNotices({
+  const noticeRules = {
     asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible,
     quiet: () => {
       try {
@@ -328,11 +331,17 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
         return log(`peers: no message sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
       }
     },
-    emit: (e) => subscribers.emit(e),
-    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text, ...(a.kind && a.kind !== "handled" ? { kind: a.kind } : {}) }),
+    emit: (e: HostEvent) => subscribers.emit(e),
     play: async () => playMessageSound((await loadConfig()) as unknown as Record<string, unknown>),
-    osNotify: (title) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
+    osNotify: (title: string) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
+  };
+  const offArrival = onReviewArrival(arrivalNotices({
+    ...noticeRules,
+    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text, ...(a.kind && a.kind !== "handled" ? { kind: a.kind } : {}) }),
   }));
+  // The private chat between people: the same rules, never Telegram, and no sound while the owner records or talks with a manager.
+  const people = peopleNotices({ ...noticeRules, busy: async () => notes.isRecording() || Object.values((await replies?.state())?.web ?? {}).some((m) => m.on && Date.now() - m.at < FRESH_MS) });
+  const offPeople = onPeopleChange(people.hear);
   // The reply desk answers friends' messages (peers.desk.ts); started after the listener above, so what it reports is heard.
   const desk = startDesk({
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
@@ -358,7 +367,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onStopping: () => {
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
-      claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); desk.dispose();
+      claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); people.dispose(); desk.dispose();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
