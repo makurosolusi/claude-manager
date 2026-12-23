@@ -1,5 +1,6 @@
 import type { ConnApi, ConnEntry, ConnSource, ConnStamp } from "../claude/connections.types.ts";
 import { CliError } from "../cli.error.ts";
+import { withChatWindow } from "../gateway/gateway.env.ts";
 import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
@@ -92,8 +93,13 @@ export abstract class RegistryConnection extends TerminalLedger {
    * API key inherited from the host's own env is dropped (the noc-1 case: an expired shell token outlived the saved one), so
    * an empty list means the Claude login. A settings.json env override (or Bedrock/Vertex from the host env) still wins inside
    * Claude Code, so the stamp says so (`settings:<scope>` / `env`) and health reports it. 409 when no entry is usable now. Read at every spawn: never cached.
+   * With it goes the size at which the chat condenses its memory (`withChatWindow`).
    */
   protected connEnv(rec: ManagerRecord, env: Env): Env {
+    return withChatWindow(env, this.pickedEnv(rec, env), rec.cwd, (line) => this.log(`manager ${rec.id}: ${line}`));
+  }
+
+  private pickedEnv(rec: ManagerRecord, env: Env): Env {
     const at = this.now().toISOString();
     const port = this.connections;
     const stamp = (s: Omit<ConnStamp, "at">) => void (rec.conn = { ...s, at });
