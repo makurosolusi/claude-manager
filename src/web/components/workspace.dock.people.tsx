@@ -8,6 +8,7 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/comp
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { ReachList } from "@/components/workspace.dock.reach.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -17,6 +18,7 @@ import { words } from "../../lang/lang.ts";
 import { buildConversations, conversationHref, INVITE_HREF, peopleRows, personOf, type Conversation } from "@/lib/inbox.conversations.ts";
 import { needsYou, rowName, sortRows } from "@/lib/inbox.view.ts";
 import { whyOf } from "@/lib/managers.client.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { fetchPeers, fetchThreads, type PeerContact, type PeersOverview } from "@/lib/peers.client.ts";
@@ -25,6 +27,7 @@ import { isLocalOnly } from "@/lib/remote.only.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
 import { onPeerDirectory } from "@/lib/use.managers.ts";
 import { COULDNT, useDockRead } from "@/lib/workspace.dock.read.ts";
+import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const PEOPLE_POLL_MS = 30_000;
@@ -131,11 +134,19 @@ function usePeople(on: boolean) {
   return { read, talks, contacts: read.data?.peers?.contacts ?? [], busy, problem, act };
 }
 
-/** Talks that need a look, then the people. `panel`: every talk and everybody. */
+/** Every manager that can be reached; this computer's own say what the rest of the page says of them. */
+const Managers = (p: Omit<Parameters<typeof ReachList>[0], "local">) => <ReachList {...p} local={useManagerRows() ?? []} />;
+
+/** Talks that need a look and who asks to join, then the managers, then the people. `panel`: every talk and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
   const now = useNow();
   const { peers } = s.read.data ?? { peers: null };
   const open = panel ? sortRows(s.talks) : openTalks(s.talks);
+  const canMention = typeof document !== "undefined" && !!document.getElementById(COMPOSER_ID);
+  const contacts = (list: readonly PeerContact[]) => list.length > 0 && (
+    <ContactRows contacts={list} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
+      conversations={s.read.data?.talks} canMention={canMention} onAct={(what, fn) => void s.act(what, fn)} />
+  );
   const t = SAY();
   return (
     <>
@@ -143,10 +154,9 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {!s.read.data && !s.read.fail && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       <TalkRows talks={open} panel={panel} />
-      {s.contacts.length > 0 && (
-        <ContactRows contacts={s.contacts} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
-          conversations={s.read.data?.talks} canMention={!!document.getElementById(COMPOSER_ID)} onAct={(what, fn) => void s.act(what, fn)} />
-      )}
+      {contacts(s.contacts.filter((c) => c.state === "pending"))}
+      {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
+      {contacts(s.contacts.filter((c) => c.state !== "pending"))}
       {s.read.data && !open.length && !s.contacts.length && (panel
         ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
         : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
@@ -155,16 +165,17 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
   );
 }
 
-/** The People card: shows when a talk is unread or waits, or somebody asks to join; a friend who is only online makes one line. */
+/** `talks`: the open ones. Always worth its place once the managers and people were read: they are how he reaches everybody. A phone that may not read them has only its talks. */
+export const peopleFacts = ({ peers, talks, contacts, ...read }: Omit<DockFacts, "content" | "line"> & { peers: PeersOverview | null; talks: readonly Conversation[]; contacts: readonly PeerContact[] }): DockFacts =>
+  ({ content: peers !== null || talks.length > 0, line: friendsOnline(contacts) || undefined, ...read });
+
+/** The People card: on screen until he hides it himself. */
 export function usePeopleCard(on: boolean): CardView {
   const s = usePeople(on);
   const open = openTalks(s.talks);
   const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
-    facts: {
-      content: open.length > 0 || s.contacts.some((c) => c.state === "pending"), line: friendsOnline(s.contacts) || undefined,
-      loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt,
-    },
+    facts: peopleFacts({ peers: s.read.data?.peers ?? null, talks: open, contacts: s.contacts, loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt }),
     count, meta: peopleMeta(open, s.contacts, count), body: <PeopleBody s={s} />,
   };
 }

@@ -1,7 +1,7 @@
 import type { ReadFail } from "@/lib/workspace.dock.read.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 
-// The Overview's one rule: a card shows only when it has something to say. Pure, so it is tested without a browser.
+// The Overview's one rule: a card shows only when it has something to say (People always has: who can be reached). Pure, so it is tested without a browser.
 
 /** What a card knows about itself. */
 export interface DockFacts {

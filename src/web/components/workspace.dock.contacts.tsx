@@ -60,7 +60,7 @@ export function messageHref(device: string, m: PeerManager, project: string, con
 export const closeDrawer = (e: { currentTarget: Element }) => e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>("button[data-panel-close]")?.click();
 
 /** Puts the mention in the open chat's message box, at the cursor. */
-function mention(e: MouseEvent<HTMLElement>, insert: string) {
+export function mention(e: MouseEvent<HTMLElement>, insert: string) {
   closeMenu(e, () => closeDrawer(e));
   window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: insert }));
 }
