@@ -176,7 +176,7 @@ describe("the one automatic retry", () => {
     for (let i = 0; i <= TURN_EVENTS_MAX; i++) s.t.note("m", tool("Read"));
     s.t.end("m", end({ uuid: "u1" }), undefined, false);
     expect(s.timers).toHaveLength(0);
-    expect(s.last().error!.message).toContain("Bash already ran");
+    expect(s.last().error!.message).toContain("goes on by itself");
   });
 
   test("one pending retry per manager: a second failure while one waits is left to the owner", () => {

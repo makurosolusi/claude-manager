@@ -8,7 +8,8 @@ import { approvalNoticeText } from "../src/host/manager.permission.ts";
 import { markMessage } from "../src/control/message.mark.ts";
 import { SystemMessage } from "../src/web/components/chat.system.tsx";
 import { CompactedDivider } from "../src/web/components/chat.system.cards.tsx";
-import { approvalIdsInChat, classifySystemMessage } from "../src/web/lib/chat.system.ts";
+import { approvalIdsInChat, classifySystemMessage, isForManager } from "../src/web/lib/chat.system.ts";
+import { BROKE_OFF } from "../src/host/connection.goon.ts";
 import { normalizeInlineLists } from "../src/web/lib/markdown.lists.ts";
 
 // test-only fixtures
@@ -32,6 +33,11 @@ describe("classifySystemMessage", () => {
     } finally {
       setCurrentLang("en");
     }
+  });
+
+  test("the note after a broken turn is for the manager only", () => {
+    expect(isForManager({ role: "user", text: BROKE_OFF })).toBe(true);
+    expect(isForManager({ role: "user", text: BROKE_OFF, own: true })).toBe(false);
   });
 
   test("a CLI message is an order from the owner, with no prefix in title or body", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FAILOVER_CONCURRENCY } from "../src/host/connection.failover.ts";
+import { BROKE_OFF } from "../src/host/connection.goon.ts";
 import { RECHECK_BACKOFF_MS } from "../src/host/connection.recheck.ts";
 import { failureOf } from "../src/host/connection.failure.ts";
 import { connectionFacts } from "../src/host/connection.views.ts";
@@ -49,6 +50,39 @@ describe("session failover", () => {
     await s.advance(3000);
     expect(s.calls).toEqual(["stop m0 connection", "note m0"]);
     expect(s.recs[0]!.note).toBe("[claude-manager] Connection A was rejected; switched to B. Check your last step, then continue.");
+  });
+
+  const bash = { type: "message", msgId: "t", text: "", toolUses: [{ id: "tu1", name: "Bash", input: null }] };
+  const end = (o: object) => ({ type: "turn_end", subtype: "success", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: "turn-m0", ...o });
+
+  test.each([
+    ["the owner pressed Stop", end({ subtype: "interrupted", cut: { by: "owner" } })],
+    ["the request was refused", end({ error: { text: 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error"}}', errors: [] } })],
+  ])("broken after a tool but %s: no note", async (_, ended) => {
+    const s = scene(memPort([tokenEntry("a", TOKENS.a)]), 1);
+    s.ev("m0", bash);
+    s.ev("m0", ended);
+    await s.advance(60_000);
+    expect(s.calls).toEqual([]);
+    expect(s.recs[0]!.note).toBeUndefined();
+  });
+
+  test("dropped after a tool with another connection: the move's resume carries the note, nothing is sent twice", async () => {
+    const s = scene(memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]), 1);
+    s.recs[0]!.note = undefined;
+    const notes: (string | undefined)[] = [];
+    s.ev("m0", bash);
+    s.ev("m0", end({ error: { text: "fetch failed: ECONNRESET", errors: [] } }));
+    notes.push(s.recs[0]!.note);
+    await s.flush();
+    await s.advance(3000);
+    notes.push(s.recs[0]!.note);
+    await s.finishAll();
+    s.recs[0]!.note = undefined; // the send took it
+    await s.advance(60_000);
+    expect(notes[0]).toBe(BROKE_OFF);
+    expect(notes[1]).toContain("Check your last step"); // the fixture's recordExit overwrites; the registry appends
+    expect(s.calls).toEqual(["stop m0 connection", "note m0"]);
   });
 
   test("429 with a rate_limit reset: exhausted until that time", async () => {

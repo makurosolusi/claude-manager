@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { dropRows } from "../attachments/attachments.store.ts";
 import { storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
+import { dropBrokeOff } from "./connection.goon.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, noteOfEnd, type TurnFrom } from "./manager.delivery.ts";
@@ -316,7 +317,7 @@ export class ManagerRegistry extends RegistryLend {
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
-    if (reason === "owner") this.endLoan(id, "stopped");
+    if (reason === "owner") (this.endLoan(id, "stopped"), dropBrokeOff(rec)); // the stop below persists it
     await this.locks.withWriter(id, async () => {
       // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
       const idle = !this.live.has(id) && !this.terms.has(id);

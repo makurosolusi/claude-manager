@@ -14,6 +14,12 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["Read", "Grep", "Gl
 /** Why a transient failure is not sent again (`noResend`). */
 export const NO_UUID_REASON = "this turn did not start from a message the host can send again (a task notification or another automatic turn)";
 export const RETRY_PENDING_REASON = "an automatic retry is already pending for this chat";
+/** The next step of a turn that broke off after a tool ran: the app sends its note by itself (connection.goon.ts). */
+export const GOES_ON = "Some work was already done; the app checks it and goes on by itself, nothing to do";
+/** The same, when the turn after that note broke off too: one note until a good turn. */
+export const WENT_ON_ONCE = "It broke off again after the app went on by itself; check its work, then send it again";
+/** Failures that say nothing about the request itself, so going on is safe. */
+const BROKEN: ReadonlySet<TurnErrorClass> = new Set([...TRANSIENT, "tool", "unknown"]);
 /** Stderr lines kept for a failure nothing else explains, and the cap of the raw text. */
 export const STDERR_LINES = 20;
 export const RAW_MAX = 6000;
@@ -141,10 +147,11 @@ export function classifyTurn(i: TurnFailureInput): TurnFailure {
   // Not a retry of this path: the host condenses the chat first (host.condense.ts), and sends again only what was not worked on.
   if (cls === "context") return { class: cls, cause, message: `${cause}. The app tidies the chat's memory and goes on by itself; nothing to do`, next: "ignore", retry: false };
   const transient = TRANSIENT.has(cls) && i.result !== null; // a dead child is the crash resume's to restart
+  if (i.result && tools.length && BROKEN.has(cls)) return { class: cls, cause, message: `${cause}. ${GOES_ON}`, next: "ignore", retry: false };
   if (transient && !i.retried && !tools.length && !i.noResend) return { class: cls, cause, message: `${cause}. The host sends the turn again once`, next: "retried", retry: true };
   const why = !transient ? STEP[cls] ?? "Check it, then send the message again"
     : i.retried ? "The automatic retry failed too; send it again later"
-    : tools.length ? `Not resent automatically: ${tools.slice(0, 3).join(", ")} already ran in this turn; check its work, then send it again`
+    : tools.length ? "The automatic retry could not run; send it again" // a dead child with work done: the crash resume did not take it
     : `Not resent automatically: ${i.noResend}; send it again if it is still needed`;
   return { class: cls, cause, message: `${cause}. ${why}`, next: "owner", retry: false };
 }

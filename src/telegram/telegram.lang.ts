@@ -1,5 +1,6 @@
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { WENT_ON_ONCE } from "../host/turn.error.classify.ts";
 
 // The language of the host's own notes to the owner on Telegram: the configured `ownerLanguage` first, else the language of
 // the owner's last message. Indonesian and English only; anything else is written in English.
@@ -65,7 +66,12 @@ export function t(l: OwnerLang) {
     reask: (question: string) => `${id ? "Pertanyaan pemilik di bawah belum dijawab. Jawab sekarang, dalam bahasa pemilik:" : "The owner's question below was not answered. Answer it now, in the owner's language:"}\n> ${question.replace(/\n/g, "\n> ")}`,
     noAnswer: (name: string) => (id ? `${name} selesai tanpa jawaban tertulis.` : `${name} finished without a written answer.`),
     interrupted: (name: string, last: string) => (id ? `${name}: giliran dihentikan${last ? `. Pesan terakhir:\n\n${last}` : " sebelum menjawab."}` : `${name}: the turn was interrupted${last ? `. Last message:\n\n${last}` : " before it answered."}`),
-    failed: (name: string, en: string, cls: string) => (id ? `${name}: giliran gagal (${cls}). Buka Details di dashboard, lalu kirim ulang.` : `${name}: the turn failed. ${en}.`),
+    failed: (name: string, en: string, cls: string) => {
+      if (!id) return `${name}: the turn failed. ${en}.`;
+      return en.includes(WENT_ON_ONCE)
+        ? `${name}: aplikasi sudah mencoba lanjut sendiri tetapi terputus lagi (${cls}), jadi belum berhasil. Periksa hasilnya, lalu kirim ulang.`
+        : `${name}: giliran gagal (${cls}). Buka Details di dashboard, lalu kirim ulang.`;
+    },
     /** The chat was too full for his message and nothing helped (host.condense.ts gave up): a fact, nothing for him to do. */
     kept: (name: string) => (id ? `${name}: ingatan obrolan ini penuh dan belum bisa dirapikan. Pesan Anda tersimpan utuh dan ikut bersama pesan berikutnya.` : `${name}: this chat's memory is full and could not be tidied yet. Your message is kept whole and goes along with the next one.`),
     retrying: (name: string, en: string, cls: string) => (id ? `${name}: giliran gagal sementara (${cls}). Host mengirim ulang sekali.` : `${name}: ${en}.`),

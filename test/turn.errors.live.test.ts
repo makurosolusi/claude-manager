@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { ConnectionFailover } from "../src/host/connection.failover.ts";
+import { BROKE_OFF } from "../src/host/connection.goon.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
@@ -24,7 +25,7 @@ afterEach(async () => {
   for (const s of stops.splice(0).reverse()) await s();
 });
 
-function world(modes: string) {
+function world(modes: string, retryDelayMs = 0) {
   const log = join(ctx.home, "turns.log");
   const logs: string[] = [];
   const reports: { title: string; body: string }[] = [];
@@ -36,7 +37,10 @@ function world(modes: string) {
     log: (l) => void logs.push(l), findTranscript: () => null,
   });
   const report = (title: string, body: string) => (reports.push({ title, body }), true);
-  failover = new ConnectionFailover({ registry: reg, port: memPort([]), notify: () => undefined, log: (l) => void logs.push(l), retryDelayMs: 0, unattended: () => true, report });
+  const wire = (ms: number) => new ConnectionFailover({ registry: reg, port: memPort([]), notify: () => undefined, log: (l) => void logs.push(l), retryDelayMs: ms, unattended: () => true, report });
+  failover = wire(retryDelayMs);
+  /** A new host run's failover over the same records. */
+  const restart = (ms: number) => (failover!.dispose(), (failover = wire(ms)).boot());
   const resumer = new CrashResumer({ registry: reg, settings: MANAGERS_DEFAULTS, pushHealth: () => undefined, notify: () => undefined, log: (l) => void logs.push(l), unattended: () => true, report, timers: { set: () => 0, clear: () => undefined } });
   stops.push(() => reg.stopAll(), () => failover!.dispose(), () => resumer.dispose());
   const rec = (id: string) => reg.list().find((m) => m.id === id)!;
@@ -51,7 +55,7 @@ function world(modes: string) {
   const start = async () => (await reg.start({ cwd: projectIn(ctx.home), prompt: "do the thing" })).id;
   /** The settled error: the turn failed and any automatic retry is over. */
   const failed = (id: string) => until(() => { const r = rec(id); return r.lastTurnOk === false && r.lastError && r.lastError.retry?.outcome !== "running" && r.lastError; }, "a failed turn");
-  return { reg, rec, until, turns, start, failed, logs, reports };
+  return { reg, rec, until, turns, start, failed, restart, logs, reports };
 }
 
 const settledFail = async (modes: string): Promise<{ e: TurnError; w: ReturnType<typeof world>; id: string }> => {
@@ -79,12 +83,43 @@ describe("a failed turn says why, what happens next, and keeps the raw error", (
     expect(w.turns()).toEqual(["turn 1 500", "turn 2 500"]);
   });
 
-  test("529 after a Bash call: never resent, the owner checks the work", async () => {
-    const { e, w } = await settledFail("tool529");
-    expect(e).toMatchObject({ class: "overloaded", next: "owner", retry: null });
-    expect(e.message).toContain("Bash already ran in this turn");
+  test("dropped after a Bash call: never resent; one app note, then a good answer", async () => {
+    const w = world("tool529,ok");
+    const id = await w.start();
+    await w.until(() => w.rec(id).lastTurnOk === true, "the good turn after the note");
+    await Bun.sleep(200); // no second note follows
+    expect(w.turns()).toEqual(["turn 1 tool529", "turn 2 ok"]);
+    expect(w.rec(id).note).toBeUndefined();
+    expect(w.logs.filter((l) => l.includes("check its work and go on"))).toHaveLength(1);
+  });
+
+  test("it breaks off twice: one note, then the error as the owner knows it", async () => {
+    const w = world("tool529");
+    const id = await w.start();
+    const e = await w.until(() => w.rec(id).lastError?.next === "owner" && w.rec(id).lastError, "the second break");
+    expect(e.message).toContain("check its work, then send it again");
     await Bun.sleep(200);
-    expect(w.turns()).toEqual(["turn 1 tool529"]);
+    expect(w.turns()).toEqual(["turn 1 tool529", "turn 2 tool529"]);
+    expect(w.rec(id).note).toBeUndefined();
+  });
+
+  test("Stop in the pause: the note is dropped, not sent along later", async () => {
+    const w = world("tool529,ok", 60_000);
+    const id = await w.start();
+    await w.until(() => w.rec(id).note?.includes(BROKE_OFF), "the waiting note");
+    await w.reg.stop(id, "owner");
+    expect(w.rec(id).note).toBeUndefined();
+  });
+
+  test("a host restart before the note went: the next run sends it, once", async () => {
+    const w = world("tool529,ok", 60_000);
+    const id = await w.start();
+    await w.until(() => w.rec(id).note?.includes(BROKE_OFF), "the waiting note");
+    w.restart(0);
+    await w.until(() => w.rec(id).lastTurnOk === true, "the good turn after the note");
+    w.restart(0);
+    await Bun.sleep(200);
+    expect(w.turns()).toEqual(["turn 1 tool529", "turn 2 ok"]);
   });
 
   test.each([

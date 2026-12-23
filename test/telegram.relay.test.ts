@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BROKE_OFF } from "../src/host/connection.goon.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { createRelay, MORE_HINT, RELAY_ACK_MS,RELAY_CUT_NOTE, RELAY_MAX_CHARS, relayText } from "../src/telegram/telegram.relay.ts";
 import { MD_MARK } from "../src/telegram/telegram.text.ts";
@@ -25,6 +26,40 @@ const turnEnd = (id: string, o: { uuid?: string; isError?: boolean; subtype?: st
   ev(id, { type: "turn_end", subtype: o.subtype ?? "success", isError: o.isError ?? false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: o.uuid ?? null });
 
 describe("telegram reply relay (M8)", () => {
+  describe("a turn that broke off with work done", () => {
+    const bash = ev("a", { type: "message", msgId: "m", text: "", toolUses: [{ id: "t", name: "Bash", input: null }] });
+    const note = (uuid: string) => ev("a", { type: "user", uuid, text: BROKE_OFF });
+    const broke = (uuid: string) => ev("a", { type: "turn_end", subtype: "success", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: uuid, error: { text: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', errors: [] } });
+    const first = () => {
+      const s = setup();
+      s.relay.track("a", "u1", "what now?");
+      for (const e of [user("a", "u1"), bash, broke("u1")]) s.relay.onEvent(e);
+      return s;
+    };
+
+    test("silent, and the answer of the go-on turn answers his message", () => {
+      const { relay, sent } = first();
+      expect(sent).toEqual([]);
+      for (const e of [note("n1"), message("a", "done, here it is"), turnEnd("a", { uuid: "n1" })]) relay.onEvent(e);
+      expect(sent.map((s) => s.text)).toEqual(["done, here it is"]);
+      expect(relay.size()).toBe(0);
+    });
+
+    test("broken again: he hears it did not work, not that it goes on", () => {
+      const { relay, sent } = first();
+      for (const e of [note("n1"), bash, broke("n1")]) relay.onEvent(e);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).toContain("It broke off again");
+      expect(sent[0]!.text).not.toContain("goes on by itself, nothing");
+    });
+
+    test("Stop before the note went: he hears the chat stopped", () => {
+      const { relay, sent } = first();
+      relay.onEvent({ type: "status", managerId: "a", status: "suspended", manager: { id: "a", exit: { reason: "owner" } } as unknown as ManagerRecord });
+      expect(sent.map((s) => s.text)).toEqual(["chat-a stopped before it answered (suspended)."]);
+    });
+  });
+
   test("sends the last non-empty main-session message of the injected turn; worker lines never go out", () => {
     const { relay, sent } = setup();
     relay.track("a", "u1");
@@ -184,14 +219,13 @@ describe("telegram reply relay (M8)", () => {
     relay.onEvent(user("a", "u2"));
     relay.onEvent(ev("a", { type: "message", msgId: "m", text: "", toolUses: [{ id: "t", name: "Bash", input: {} }] }));
     relay.onEvent(failEnd("u2", overloaded));
-    expect(sent.at(-1)!.text).toContain("chat-a: the turn failed. Claude's servers were overloaded");
-    expect(sent.at(-1)!.text).toContain("Not resent automatically: Bash already ran");
+    expect([sent.at(-1)!.text, relay.size()]).toEqual(["done after all", 1]); // work was done: silent, the go-on turn answers it
 
     const told = sent.length;
     relay.track("a", "u3");
     relay.onEvent(user("a", "u3"));
     relay.onEvent(failEnd("u3", { text: "Prompt is too long", errors: [] }));
-    expect([sent.length, relay.size()]).toEqual([told, 1]); // the host repairs the chat and sends it again: nothing to tell him yet
+    expect([sent.length, relay.size()]).toEqual([told, 2]); // the host repairs the chat and sends it again: nothing to tell him yet
   });
 
   describe("a message the conversation was too long for", () => {

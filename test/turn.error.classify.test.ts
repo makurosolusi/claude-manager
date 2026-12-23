@@ -38,8 +38,10 @@ describe("classifyTurn", () => {
 
   test("no retry after tools with side effects, nor for the retry itself; read-only tools don't count", () => {
     const after = classifyTurn(said(API(529, "overloaded_error"), { events: [bash] }));
-    expect(after).toMatchObject({ next: "owner", retry: false });
-    expect(after.message).toContain("Bash already ran");
+    expect(after).toMatchObject({ next: "ignore", retry: false });
+    expect(after.message).toContain("goes on by itself");
+    // A refused request is not gone on from, with tools or without.
+    expect(classifyTurn(said(API(400, "invalid_request_error"), { events: [bash] }))).toMatchObject({ class: "api", next: "owner" });
     expect(classifyTurn(said(API(529, "overloaded_error"), { retried: true }))).toMatchObject({ next: "owner", retry: false });
     expect(classifyTurn(said(API(529, "overloaded_error"), { events: [{ ...bash, toolUses: [{ id: "r", name: "Read", input: {} }] } as UiEvent] })).retry).toBe(true);
     expect(sideEffectTools([bash, { type: "worker", parentToolUseId: "p", kind: "assistant", toolUses: [{ id: "w", name: "Edit" }, { id: "g", name: "Grep" }] }])).toEqual(["Bash", "Edit"]);
@@ -83,7 +85,7 @@ describe("the gateway's own failure facts", () => {
   });
 
   test("a side-effect tool, or the resend itself, means no retry", () => {
-    expect(classifyTurn(bare({ gateway: gw("stream"), events: [bash] }))).toMatchObject({ class: "stream", retry: false, next: "owner" });
+    expect(classifyTurn(bare({ gateway: gw("stream"), events: [bash] }))).toMatchObject({ class: "stream", retry: false, next: "ignore" });
     expect(classifyTurn(bare({ gateway: gw("stream"), retried: true }))).toMatchObject({ class: "stream", retry: false });
   });
 
