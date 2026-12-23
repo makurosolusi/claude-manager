@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shiftMarks } from "../../attachments/picture.marks.ts";
+import { words } from "../../lang/lang.ts";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { useManagerSession, type SessionData } from "@/components/manager.session.state.tsx";
 import { useDraftText } from "@/components/request.similar.tsx";
@@ -52,6 +53,10 @@ import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.wor
 // box (workspace.active.foot.tsx) are drawn from it.
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
+const SAY = words(
+  { nextStart: "Applies at next start.", background: "Waiting on a background command" },
+  { nextStart: "Berlaku saat dimulai lagi.", background: "Menunggu perintah di latar belakang" },
+);
 
 interface Input {
   id: string; root: WorkspaceRoot | undefined; changes: ChangesState; onOpenChanges: (entryId: string) => void; insert?: ComposerInsert;
@@ -67,7 +72,7 @@ function useModePick(id: string, current: string | null | undefined) {
   const [note, setNote] = useState<string | null>(null);
   const change = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
     setError(null);
-    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next); setNote(r.applied === "next-start" && !task ? "Applies at next start." : null); }, (e: unknown) => setError(whyOf(e)));
+    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next); setNote(r.applied === "next-start" && !task ? SAY().nextStart : null); }, (e: unknown) => setError(whyOf(e)));
   };
   return { mode, error, note, change, clearError: () => setError(null) };
 }
@@ -215,7 +220,7 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const runMood = idleShell ? "waiting" as const : activity.mood;
-  const runLabel = idleShell ? "Waiting on a background command" : activity.label;
+  const runLabel = idleShell ? SAY().background : activity.label;
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? d.meta.model ?? m.model ?? undefined, mood: live ? runMood : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known: d.known, onOpenFile: open.onOpenFile, onOpenChanges: open.onOpenChanges, onAsk: team ? ask : undefined, hidePaths,

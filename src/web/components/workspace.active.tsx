@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { slimLabel } from "@/components/activity.team.compact.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
@@ -26,6 +27,8 @@ import { speakerName } from "@/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
+
+const SAY = words({ dismiss: "Dismiss", overview: "Overview" }, { dismiss: "Tutup", overview: "Ringkasan" });
 
 interface Props {
   id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void;
@@ -73,7 +76,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
         {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
-        {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
+        {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">{SAY().dismiss}</button></p></div>}
         {!facts.empty && !facts.startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={data.fold.write} folded={!scroll.atBottom} onShown={data.setCardShown}
           team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
@@ -83,7 +86,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {data.overviewShown && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
       <UndoDeleteToast />
       <LeftToast chat={id} />
-      <SidePanel open={dock.drawerOpen} title="Overview" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
+      <SidePanel open={dock.drawerOpen} title={SAY().overview} onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
     </div>
   );
 }

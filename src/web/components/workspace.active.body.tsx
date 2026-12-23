@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { words } from "../../lang/lang.ts";
+import { useLang } from "@/lib/lang.use.ts";
+import { restartWords } from "@/lib/host.words.ts";
 import { StoppedLine } from "@/components/answer.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import { AnsweredCards } from "@/components/manager.session.cards.tsx";
@@ -14,6 +17,9 @@ import { ProblemCard } from "@/components/workspace.states.tsx";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
+
+const SAY = words({ noStart: "Claude could not start." }, { noStart: "Claude tidak bisa dimulai." });
+const isRestartLine = (x: { system?: string; text: string }): boolean => !!x.system && x.text === "Host restarted";
 
 interface Props {
   manager: NonNullable<SessionData["manager"]>;
@@ -31,10 +37,13 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   const recover = () => act.actions.recover("resume");
   /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
   const refill = (text: string) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  const lang = useLang();
+  // The host's "Host restarted" line in the words of the strip; the same view object while there is none.
+  const view = useMemo(() => (chat.messages.some(isRestartLine) ? { ...s.view, chat: { ...chat, messages: chat.messages.map((x) => (isRestartLine(x) ? { ...x, text: restartWords(x.text) } : x)) } } : s.view), [s.view, lang]);
   const after = (
     <>
       {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
-      {!f.startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
+      {!f.startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={restartWords(r.text)} />)}
       <AnsweredCards {...f.cards} approvals={[]} />
     </>
   );
@@ -46,14 +55,14 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
             {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
-                view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
+                view={view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
                 crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); out.retry(key); } : undefined}
                 onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
               />
             )}
-            {f.startup && <ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
+            {f.startup && <ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? SAY().noStart} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
           </div>
         </ScrollPane>
         {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}

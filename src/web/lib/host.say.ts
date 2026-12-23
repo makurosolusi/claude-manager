@@ -3,7 +3,7 @@ import type { Warning } from "../../host/health.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { NeedItem, SayFacts } from "../../needs/needs.types.ts";
 import { fmtInt, fmtTime } from "./format.ts";
-import { crashWords } from "./host.words.ts";
+import { crashWords, RESTART_SAY } from "./host.words.ts";
 
 // The host's own texts in the page's language (docs/plans/indonesian-interface.md §4). The host knows no language: it sends its English
 // text with a code and plain facts, and the words for each code stand here. An English page shows the text as it was sent; so does any
@@ -101,7 +101,7 @@ export const WARNING_SAY = words(
     "missing-transcript": (f: { vault: boolean }) => (f.vault
       ? lines("Claude Code has no conversation for this session; a vault copy exists.", "Restore from vault and continue")
       : lines("Claude Code has no conversation for this session and there is no vault copy.", "Start a new manager with the project brain")),
-    "host-restart": lines("The host restarted while this manager was working.", "Resume and tell it what happened"),
+    "host-restart": lines(RESTART_SAY("en").cut, "Resume"),
     "bg-session": lines("This session is running in the background in another claude process.", "Copy to a new manager"),
     "brain-failing": (f: { why: string }) => lines(`Brain checkpoints are failing: ${f.why}`, "Retry"),
     "managed-blocking": (f: { keys: string }) => lines(`Managed settings override: ${f.keys}.`, "Review managed settings"),
@@ -141,7 +141,7 @@ export const WARNING_SAY = words(
     "missing-transcript": (f) => (f.vault
       ? lines("Claude Code tidak punya percakapan sesi ini, tetapi ada salinan cadangannya.", "Pulihkan dari cadangan dan lanjutkan")
       : lines("Claude Code tidak punya percakapan sesi ini dan tidak ada salinan cadangannya.", "Mulai manager baru dengan ingatan proyek")),
-    "host-restart": lines("Host dimulai ulang saat manager ini sedang bekerja.", "Lanjutkan dan beri tahu apa yang terjadi"),
+    "host-restart": lines(RESTART_SAY("id").cut, "Lanjutkan"),
     "bg-session": lines("Sesi ini sedang berjalan di latar belakang, di proses claude lain.", "Salin ke manager baru"),
     "brain-failing": (f) => lines(`Ingatan proyek gagal disimpan: ${f.why}`, "Coba lagi"),
     "managed-blocking": (f) => lines(`Ditimpa oleh pengaturan terkelola: ${f.keys}.`, "Lihat pengaturan terkelola"),

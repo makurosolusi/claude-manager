@@ -1,21 +1,24 @@
-import { CircleAlert, Pause, Play } from "lucide-react";
+import { useState } from "react";
+import { CircleAlert, Pause, Play, Send, TriangleAlert } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
 import type { useSessionActions } from "@/components/manager.session.actions.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
-import { CrashedStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
+import { ShowMore } from "@/components/show.more.tsx";
+import { Strip, UsageStrip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import type { Stand, StandAct } from "@/lib/stand.still.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ dismiss: "Dismiss" }, { dismiss: "Tutup" });
+const ICON = { warning: TriangleAlert, danger: CircleAlert, info: Pause } as const;
 
 interface Props {
-  health: HealthItem[];
-  /** The chat failed to start: its own card shows above, so the health item and the crash strip stay out. */
-  startupFailed: boolean;
-  crashed: boolean;
-  stopped: boolean;
+  /** The one thing that says the chat stands still; `rest` are the warnings about something else. */
+  stand: Stand | null;
+  rest: HealthItem[];
   readOnly: boolean;
   act: ReturnType<typeof useSessionActions>;
-  paused: string | null;
-  /** The pause is one a Resume button can end (not a terminal holding the chat, nor a send already waking it). */
-  canResume?: boolean;
+  onStand: (act: StandAct) => void;
   modeNote: string | null;
   /** It went on by itself after a spending pause. */
   wentOn: string | null;
@@ -24,18 +27,26 @@ interface Props {
   onDismissModeError: () => void;
 }
 
-/** The state strips above an active chat's composer: health, crashed or stopped, paused, mode, usage and the last action error. */
-export function ActiveStrips({ health, startupFailed, crashed, stopped, readOnly, act, paused, canResume, modeNote, wentOn, usage, modeError, onDismissModeError }: Props) {
+/** The state strips above an active chat's composer: what keeps it standing still, health, mode, usage and the last action error. */
+export function ActiveStrips({ stand, rest, readOnly, act, onStand, modeNote, wentOn, usage, modeError, onDismissModeError }: Props) {
+  const [all, setAll] = useState(false);
+  // Beside the strip stands one other warning at most; the others wait behind "Show more".
+  const beside = stand && !all ? rest.slice(0, 1) : rest;
+  const line = stand?.kind === "line" ? stand : null;
   return (
     <>
-      <HealthStrip health={startupFailed ? health.filter((h) => h.code !== "startup-failed") : health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
-      {crashed && !startupFailed && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
-      {stopped && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
-      {paused && <Strip tone="info" icon={Pause} action={canResume && !readOnly ? <Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume</Button> : undefined}>{paused}</Strip>}
+      <HealthStrip health={stand?.kind === "warning" ? [stand.item, ...beside] : beside} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
+      <ShowMore left={rest.length - beside.length} onMore={() => setAll(true)} />
+      {line && (
+        <Strip tone={line.tone} icon={line.button?.act.do === "send" ? Send : ICON[line.tone]} role={line.tone === "danger" ? "alert" : "status"}
+          action={line.button && !readOnly ? <Button size="sm" variant="outline" data-stand-still="" disabled={act.busy === "recover"} onClick={() => onStand(line.button!.act)} className="max-sm:min-h-11">{line.button.label}</Button> : undefined}>
+          {line.text}
+        </Strip>
+      )}
       {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
       {wentOn && <Strip tone="info" icon={Play}>{wentOn}</Strip>}
       {usage && <UsageStrip text={usage} />}
-      {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); onDismissModeError(); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
+      {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); onDismissModeError(); }}>{SAY().dismiss}</Button>}>{act.error ?? modeError}</Strip>}
     </>
   );
 }

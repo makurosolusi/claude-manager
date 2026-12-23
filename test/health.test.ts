@@ -42,6 +42,7 @@ describe("health", () => {
     const [w] = health(rec({ exit: exit("host-restart") }), ctx());
     expect(w?.code).toBe("host-restart");
     expect(w?.primaryAction.args).toEqual({ how: "resume", note: true });
+    expect([w?.message, w?.primaryAction.label]).toEqual(["Cut off by a restart in the middle of the work.", "Resume"]);
   });
   test("a manager that never found its transcript is not reported missing", () => {
     expect(health(rec({ transcriptPath: null }), ctx({ transcriptExists: false }))).toEqual([]);
