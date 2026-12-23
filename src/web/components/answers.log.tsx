@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, MapPin } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+import { words } from "../../lang/lang.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { TemporaryLine } from "@/components/policy.request.card.tsx";
 import { CopyButton } from "@/components/agent.copy.tsx";
@@ -20,6 +21,17 @@ import { useManagerName } from "@/lib/use.manager.name.ts";
 const FOCUS = "focus-ring-inset";
 const LINK = `inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11 ${FOCUS}`;
 
+const SAY = words(
+  {
+    openChat: "Open chat", copy: "Copy details", notYours: "not one of your agents", inEffect: "In effect", notInEffect: "Not in effect",
+    failed: (why: string) => `Couldn't load answered approvals. ${why}`, none: "No answered items yet. Replies you send show here.", yours: "Your answers", noun: "answers",
+  },
+  {
+    openChat: "Buka chat", copy: "Salin rincian", notYours: "bukan salah satu agen Anda", inEffect: "Berlaku", notInEffect: "Tidak berlaku",
+    failed: (why) => `Tidak bisa memuat persetujuan yang sudah dijawab. ${why}`, none: "Belum ada yang dijawab. Balasan yang Anda kirim muncul di sini.", yours: "Jawaban Anda", noun: "jawaban",
+  },
+);
+
 /** The expanded part; mounted only when open, so a manager's name is fetched for the rows the owner looks at. */
 function AnswerDetails({ r }: { r: AnswerRow }) {
   const chat = useManagerName(r.managerId);
@@ -30,9 +42,9 @@ function AnswerDetails({ r }: { r: AnswerRow }) {
       <DetailList fields={[...r.fields, ...(chat ? [["Chat", chat] as const] : []), ["Status", r.effect.text] as const]} mono={["Manager", "Worker"]} />
       {r.temporary && r.effect.active && <TemporaryLine temporary={r.temporary} readOnly={readOnly} />}
       <div className="flex flex-wrap items-center gap-3">
-        {r.managerId && <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`, {})} className={LINK}>Open chat</a>}
+        {r.managerId && <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`, {})} className={LINK}>{SAY().openChat}</a>}
         {r.effect.href && <a href={r.effect.href} className={LINK}>{r.effect.linkText}</a>}
-        <CopyButton text={answerText(r)} label="Copy details" withLabel />
+        <CopyButton text={answerText(r)} label={SAY().copy} withLabel />
       </div>
     </div>
   );
@@ -51,13 +63,13 @@ export function AnswerItem({ r }: { r: AnswerRow }) {
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="font-medium">{r.who.name}</span>
-              {r.who.why && <span className="text-xs text-muted-foreground">not one of your agents</span>}
+              {r.who.why && <span className="text-xs text-muted-foreground">{SAY().notYours}</span>}
             </span>
             <span className="break-words">{r.what}</span>
             <span className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <ToneBadge tone={r.answerTone}>{r.answer}</ToneBadge>
               <ToneBadge icon={MapPin}>{r.scope}</ToneBadge>
-              {effectTone && <ToneBadge tone={effectTone}>{r.effect.active ? "In effect" : "Not in effect"}</ToneBadge>}
+              {effectTone && <ToneBadge tone={effectTone}>{r.effect.active ? SAY().inEffect : SAY().notInEffect}</ToneBadge>}
             </span>
           </span>
           <span className="shrink-0 pt-0.5 text-xs text-muted-foreground"><RelativeTime iso={r.at ?? null} /></span>
@@ -77,9 +89,9 @@ export function useAnswerRows(requests: readonly RequestView[], names: Record<st
   const [error, setError] = useState<string | null>(null);
   const policy = usePolicy(tick).data;
   useEffect(() => {
-    listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError(`Couldn't load answered approvals. ${(e as Error).message}`));
+    listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
   }, [tick]);
-  return { rows: answerRows(approvals ?? [], requests, names, policy), error };
+  return { rows: answerRows(approvals ?? [], requests, names, policy), error: error === null ? null : SAY().failed(error) };
 }
 
 /** Logs › Your answers: the host's answered approvals and the answered policy requests, in plain words. */
@@ -88,9 +100,9 @@ export function AnswersLog({ requests, names, tick }: { requests: readonly Reque
   return (
     <>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      {!rows.length && !error && <p className="text-sm text-muted-foreground">No answered items yet. Replies you send show here.</p>}
-      <ul aria-label="Your answers" className="flex flex-col divide-y">
-        <PaginatedList items={rows} pageSize={ANSWERS_PAGE} noun="answers" inList render={(r) => <AnswerItem key={`${r.kind}:${r.id}`} r={r} />} />
+      {!rows.length && !error && <p className="text-sm text-muted-foreground">{SAY().none}</p>}
+      <ul aria-label={SAY().yours} className="flex flex-col divide-y">
+        <PaginatedList items={rows} pageSize={ANSWERS_PAGE} noun={SAY().noun}inList render={(r) => <AnswerItem key={`${r.kind}:${r.id}`} r={r} />} />
       </ul>
     </>
   );

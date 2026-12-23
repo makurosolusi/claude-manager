@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
 
 /** How many items a list shows before "Show more" (T-563 owner addition): widgets 5, panels 20. */
 export const SHOW_MORE_WIDGET = 5;
@@ -31,13 +33,18 @@ export interface ShowMoreProps {
 
 const LINK = "focus-ring inline-flex items-center rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground min-h-8 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)";
 
+const SAY = words(
+  { more: (left: number) => `Show more (${left} left)`, all: "See all" },
+  { more: (left) => `Tampilkan lagi (sisa ${fmtInt(left)})`, all: "Lihat semua" },
+);
+
 /** "Show more (N left)" under a capped list, with an optional "See all" link. */
 export function ShowMore({ left, onMore, seeAll, className }: ShowMoreProps) {
   if (left <= 0 && !seeAll) return null;
   return (
     <div className={cn("flex items-center justify-between gap-2", className)}>
-      {left > 0 ? <button type="button" onClick={onMore} className={LINK}>Show more ({left} left)</button> : <span />}
-      {seeAll && <a href={seeAll.href} className={LINK}>{seeAll.label ?? "See all"}</a>}
+      {left > 0 ? <button type="button" onClick={onMore} className={LINK}>{SAY().more(left)}</button> : <span />}
+      {seeAll && <a href={seeAll.href} className={LINK}>{seeAll.label ?? SAY().all}</a>}
     </div>
   );
 }

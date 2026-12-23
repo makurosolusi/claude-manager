@@ -1,28 +1,46 @@
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
+
 // The honest label of the "Always" button: what the CLI's permission suggestions would really remember, in words.
 
 type Suggestion = Record<string, unknown>;
+
+const SAY = words(
+  {
+    forChat: "for this chat", inProject: "in this project", inAll: "in all projects",
+    more: (listed: string, n: number) => `${listed} and ${n} more`, allEdits: "all edits", accessTo: (dirs: string) => `access to ${dirs}`,
+    allow: "Allow", alwaysAllow: "Always allow", andAllow: "allow", andAlwaysAllow: "always allow", and: " and ",
+    buttonChat: "Allow for this chat",
+  },
+  {
+    forChat: "untuk chat ini", inProject: "di proyek ini", inAll: "di semua proyek",
+    more: (listed, n) => `${listed} dan ${fmtInt(n)} lainnya`, allEdits: "semua pengeditan", accessTo: (dirs) => `akses ke ${dirs}`,
+    allow: "Izinkan", alwaysAllow: "Selalu izinkan", andAllow: "izinkan", andAlwaysAllow: "selalu izinkan", and: " dan ",
+    buttonChat: "Izinkan untuk chat ini",
+  },
+);
 
 const MAX_ITEMS = 3;
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
 
 /** Where an update lasts: `session` is this chat only; the settings files are this project, or every project for the user file. */
 function whereOf(destination: unknown): { scope: string; once: boolean } | null {
-  if (destination === "session") return { scope: "for this chat", once: true };
-  if (destination === "localSettings" || destination === "projectSettings") return { scope: "in this project", once: false };
-  if (destination === "userSettings") return { scope: "in all projects", once: false };
+  if (destination === "session") return { scope: SAY().forChat, once: true };
+  if (destination === "localSettings" || destination === "projectSettings") return { scope: SAY().inProject, once: false };
+  if (destination === "userSettings") return { scope: SAY().inAll, once: false };
   return null;
 }
 
-const shorten = (items: string[]) => (items.length > MAX_ITEMS ? `${items.slice(0, MAX_ITEMS).join(", ")} and ${items.length - MAX_ITEMS} more` : items.join(", "));
+const shorten = (items: string[]) => (items.length > MAX_ITEMS ? SAY().more(items.slice(0, MAX_ITEMS).join(", "), items.length - MAX_ITEMS) : items.join(", "));
 
 /** One suggestion in words (`what` plus where), or null for a shape this page cannot describe. */
 function phrase(s: Suggestion): { what: string; scope: string; once: boolean } | null {
   const where = whereOf(s.destination);
   if (!where) return null;
-  if (s.type === "setMode" && s.mode === "acceptEdits") return { what: "all edits", ...where };
+  if (s.type === "setMode" && s.mode === "acceptEdits") return { what: SAY().allEdits, ...where };
   if (s.type === "addDirectories") {
     const dirs = asStrings(s.directories);
-    return dirs.length ? { what: `access to ${shorten(dirs)}`, ...where } : null;
+    return dirs.length ? { what: SAY().accessTo(shorten(dirs)), ...where } : null;
   }
   if (s.type === "addRules" && s.behavior === "allow" && Array.isArray(s.rules) && s.rules.length) {
     const rules = (s.rules as { toolName?: unknown; ruleContent?: unknown }[]).map((r) => (typeof r?.toolName !== "string" ? "" : typeof r.ruleContent === "string" && r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName));
@@ -45,7 +63,8 @@ function described(suggestions: readonly Suggestion[]): { what: string; scope: s
  */
 export function alwaysLabel(suggestions: readonly Suggestion[]): string | null {
   const items = described(suggestions);
-  return items && items.map((p, i) => `${i === 0 ? (p.once ? "Allow" : "Always allow") : p.once ? "allow" : "always allow"} ${p.what} ${p.scope}`).join(" and ");
+  const t = SAY();
+  return items && items.map((p, i) => `${i === 0 ? (p.once ? t.allow : t.alwaysAllow) : p.once ? t.andAllow : t.andAlwaysAllow} ${p.what} ${p.scope}`).join(t.and);
 }
 
 /** Where an "Always" answer is taken back: the Claude setting that holds it (`project`: this project's own), or null when it ends with the chat. */
@@ -62,5 +81,5 @@ export function alwaysUndo(suggestions: readonly Suggestion[]): AlwaysUndo {
 export function alwaysChoice(suggestions: readonly Suggestion[]): { button: string; items: string[] } | null {
   const items = described(suggestions);
   if (!items) return null;
-  return { button: items.every((p) => p.once) ? "Allow for this chat" : "Always allow", items: items.map((p) => `${p.what} ${p.scope}`) };
+  return { button: items.every((p) => p.once) ? SAY().buttonChat : SAY().alwaysAllow, items: items.map((p) => `${p.what} ${p.scope}`) };
 }

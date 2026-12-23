@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -14,6 +15,11 @@ import { listRoots, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 /** How often the open menu reads the workers again. */
 export const MENU_POLL_MS = 5000;
 const LINK = "rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+const SAY = words(
+  { nothing: "Nothing running", workingFor: (call: string) => `Working for ${call}`, again: "Show the companion again", show: "Show companion", all: "All managers" },
+  { nothing: "Tidak ada yang berjalan", workingFor: (call) => `Bekerja untuk ${call}`, again: "Tampilkan pendamping lagi", show: "Tampilkan pendamping", all: "Semua manager" },
+);
 
 /** Workers of the managers that have some running, read while the menu is open and again every few seconds. */
 function useMenuWorkers(managers: readonly ManagerRow[]): Record<string, WorkerView[]> {
@@ -36,7 +42,7 @@ function useMenuWorkers(managers: readonly ManagerRow[]): Record<string, WorkerV
 
 /** The list itself: project → manager (call name and animal) → running workers. Rows with an href open that chat in Workspace. */
 export function WorkingList({ tree, onNavigate }: { tree: readonly MenuProject[]; onNavigate?: () => void }) {
-  if (!tree.length) return <p className="px-4 py-3 text-sm text-muted-foreground">Nothing running</p>;
+  if (!tree.length) return <p className="px-4 py-3 text-sm text-muted-foreground">{SAY().nothing}</p>;
   return (
     <ul className="flex flex-col py-1">
       {tree.map((p) => (
@@ -49,7 +55,7 @@ export function WorkingList({ tree, onNavigate }: { tree: readonly MenuProject[]
                   <ManagerAvatar animal={m.animal} call={m.call} name size={20} className="text-foreground" />
                 </a>
                 {m.workers.length > 0 && (
-                  <ul aria-label={`Working for ${m.call}`} className="flex flex-col gap-1 pr-3 pb-1 pl-10">
+                  <ul aria-label={SAY().workingFor(m.call)} className="flex flex-col gap-1 pr-3 pb-1 pl-10">
                     {m.workers.map((w) => (
                       <li key={w.id} className="flex min-w-0 items-center gap-2 text-xs">
                         <AgentAvatar role={w.role} icon={botIcon(w.role)} size={16} decorative className="rounded-full" />
@@ -85,8 +91,8 @@ export function CentralItem({ central, minimized, onNavigate }: { central: Manag
   return (
     <div className="border-b py-1">
       {minimized || !central
-        ? <button type="button" title="Show the companion again" onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={row}>
-            {name}<span className="ml-auto text-xs text-muted-foreground">Show companion</span>
+        ? <button type="button" title={SAY().again} onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={row}>
+            {name}<span className="ml-auto text-xs text-muted-foreground">{SAY().show}</span>
           </button>
         : <a href={centralHref(central.id)} onClick={onNavigate} className={row}>{name}</a>}
     </div>
@@ -110,7 +116,7 @@ export function WorkingMenu({ managers }: { managers: readonly ManagerRow[] }) {
     <div ref={ref} className="w-80 max-w-full">
       <CentralItem central={centralOf(managers) ?? null} minimized={minimized} onNavigate={close} />
       {open && <LiveList managers={managers} onNavigate={close} />}
-      <a href="#/managers" onClick={close} className={`${LINK} block border-t px-4 py-2 text-xs text-muted-foreground hover:text-foreground max-sm:py-3`}>All managers</a>
+      <a href="#/managers" onClick={close} className={`${LINK} block border-t px-4 py-2 text-xs text-muted-foreground hover:text-foreground max-sm:py-3`}>{SAY().all}</a>
     </div>
   );
 }

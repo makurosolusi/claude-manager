@@ -8,12 +8,25 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
 import { botIcon, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 
 const ORDER: Presence[] = ["working", "waiting", "idle"];
 /** Faces the phone pill shows (no "+N" there: the whole pill is the link). */
 const PHONE_FACES = 2;
+
+const SAY = words(
+  {
+    working: (n: number) => `${n} working`, needs: "Needs you", idle: (n: number) => `${plural(n, "manager")} idle`,
+    /** `english`: the count in English words, made by the caller: its noun is not the one the word list allows a table (F10). */
+    workers: (head: string, _n: number, english: string) => `${head} · ${english}`,
+    show: "Show companion", managers: (text: string) => `Managers: ${text}`, now: "Working now", minimized: " · companion minimized", onNow: "Managers on now", minimizedRead: ", companion minimized",
+  },
+  {
+    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, workers: (head, n) => `${head} · ${fmtInt(n)} pembantu`,    show: "Tampilkan pendamping", managers: (text) => `Manager: ${text}`, now: "Sedang berjalan", minimized: " · pendamping diperkecil", onNow: "Manager yang aktif", minimizedRead: ", pendamping diperkecil",
+  },
+);
 
 /** What the pill shows: the managers that are on (working first), the sentence, and whether anything works right now. */
 export function presenceSummary(managers: readonly ManagerRow[], now: number): { bots: StackBot[]; text: string; live: boolean } {
@@ -24,10 +37,11 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
   // A manager whose turn ended while its workers still run counts as working: the same rule as the working menu and the sidebar.
   const working = on.filter((x) => x.running).length;
   const workers = on.reduce((s, x) => s + (x.m.workers ?? 0), 0);
-  const head = working ? `${working} working` : on.some((x) => x.presence === "waiting") ? "Needs you" : `${plural(on.length, "manager")} idle`;
+  const t = SAY();
+  const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : t.idle(on.length);
   return {
     bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.presence })),
-    text: workers ? `${head} · ${plural(workers, "worker")}` : head,
+    text: workers ? t.workers(head, workers, plural(workers, "worker")) : head,
     live: working > 0 || workers > 0,
   };
 }
@@ -53,7 +67,7 @@ export function PresencePill() {
     <>
       {/* Phones: no menu there, so a minimized companion gets its own button back. */}
       {minimized && (
-        <button type="button" {...dock} aria-label="Show companion" title="Show companion" onClick={() => setCompanionMinimized(false)}
+        <button type="button" {...dock} aria-label={SAY().show} title={SAY().show} onClick={() => setCompanionMinimized(false)}
           className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
           <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}
         </button>
@@ -64,18 +78,18 @@ export function PresencePill() {
           <span aria-hidden className="flex items-center">
             {s.bots.slice(0, PHONE_FACES).map((b, i) => <AgentAvatar key={i} role={b.name} manager icon={botIcon(b.name)} size={22} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-2")} />)}
           </span>
-          <span className="sr-only">Managers: {s.text}</span>
+          <span className="sr-only">{SAY().managers(s.text)}</span>
         </a>
       )}
       <span className="max-sm:hidden">
-        <Popover label="Working now" align="end" trigger={(p) => (
-          <Tooltip side="bottom" content={`Working now (${SHORTCUT})${minimized ? " · companion minimized" : ""}`}>
+        <Popover label={SAY().now} align="end" trigger={(p) => (
+          <Tooltip side="bottom" content={`${SAY().now} (${SHORTCUT})${minimized ? SAY().minimized : ""}`}>
             <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W"
               className={cn(ring, "relative pr-3 pl-1 font-medium whitespace-nowrap text-foreground hover:bg-surface-hover", LINK)}>
-              {s.bots.length ? <FaceStack bots={s.bots} label="Managers on now" max={3} size={22} live={s.live} />
+              {s.bots.length ? <FaceStack bots={s.bots} label={SAY().onNow} max={3} size={22} live={s.live} />
                 : <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />}
               {s.text}
-              {minimized && <span className="sr-only">, companion minimized</span>}
+              {minimized && <span className="sr-only">{SAY().minimizedRead}</span>}
               {dot}
             </button>
           </Tooltip>

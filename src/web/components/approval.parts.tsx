@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
+import { words } from "../../lang/lang.ts";
 import { denialKind, denialText } from "../../policy/policy.denial.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
+import { RUN_HINT } from "@/lib/approval.codes.ts";
 import { endedByItself, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -14,9 +16,29 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 
-export const RUN_HINT = "claude-manager run";
-/** Collapsed text for an item that left the pending list without an answer from this page. */
-export const GONE_TEXT = "No longer waiting (answered elsewhere or expired)";
+export { RUN_HINT };
+/** Stands for an item that left the pending list without an answer from this page. A code: `AnsweredLine` draws the sentence. */
+export const GONE_TEXT = "approval-gone";
+
+const SAY = words(
+  {
+    gone: "No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
+    answeredFrom: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`,
+    planReady: "Plan ready —", review: "review the plan above", inChat: "in the chat",
+    waiting: (tool: string) => `${tool} waiting in terminal`, waitingIn: "Waiting in terminal", openTerminal: "Open terminal",
+    blocked: (tool: string) => `Blocked by Protection: ${tool || "tool"}, one step was stopped.`, rules: "Review rules", details: "Details", denial: denialText,
+  },
+  {
+    gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
+    answeredFrom: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`,
+    planReady: "Rencana siap —", review: "tinjau rencana di atas", inChat: "di chat",
+    waiting: (tool) => `${tool} menunggu di terminal`, waitingIn: "Menunggu di terminal", openTerminal: "Buka terminal",
+    blocked: (tool) => `Diblokir oleh Perlindungan: ${tool || "alat"}, satu langkah dihentikan.`, rules: "Tinjau aturan", details: "Rincian",
+    denial: (kind, tool) => (kind === "connection"
+      ? "Satu langkah yang bisa membaca kunci masuk Anda yang tersimpan dihentikan. Tidak ada yang dibaca."
+      : `Satu langkah ${tool || "alat"} dihentikan: aturan keamanan claude-manager tidak mengizinkannya.`),
+  },
+);
 /** Button class shared by the cards: full-width tap targets at phone width. */
 export const BTN = "max-sm:min-h-11 max-sm:flex-1";
 
@@ -25,14 +47,14 @@ export function ApprovalReadOnlyHint() {
   return (
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Lock aria-hidden className="size-3.5 shrink-0" />
-      Read-only: answer from the terminal with <code className="font-mono">{RUN_HINT}</code>.
+      {SAY().readOnly} <code className="font-mono">{RUN_HINT}</code>.
     </p>
   );
 }
 
 /** "Allowed from Laptop", or how it ended without an answer from him ("Answered in the terminal": its outcome is unknown). */
 export const settledText = (a: Pick<Approval, "status" | "by">, names: Record<string, string>): string =>
-  endedByItself(a.by) ?? `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, names)}`;
+  endedByItself(a.by) ?? SAY().answeredFrom(a.status === "allowed", whoAnswered(a.by, names));
 
 /** Rule suggestions the CLI attached to a tool prompt ("Always allow in this project"); none for questions, plans and prompts without any. */
 export const suggestionsOf = (a: Approval): unknown[] => {
@@ -48,11 +70,11 @@ export function PlanLink({ planId }: { planId: string }) {
   const go = () => document.getElementById(messageAnchor(planId))?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
     <p className="text-sm">
-      Plan ready —{" "}
+      {SAY().planReady}{" "}
       <button type="button" onClick={go} className="min-h-11 rounded-sm font-medium underline underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0">
-        review the plan above
+        {SAY().review}
       </button>{" "}
-      in the chat
+      {SAY().inChat}
     </p>
   );
 }
@@ -60,14 +82,14 @@ export function PlanLink({ planId }: { planId: string }) {
 /** A prompt waiting in a terminal manager's TUI: answered only there, so the card opens the terminal instead of Allow/Deny. */
 export function TerminalWaitCard({ approval, compact }: { approval: Approval; compact: boolean }) {
   return (
-    <article aria-label={`${approval.tool} waiting in terminal`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+    <article aria-label={SAY().waiting(approval.tool)} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={SquareTerminal}>{approval.tool}</ToneBadge>
-        <span className="text-sm font-medium text-foreground">Waiting in terminal</span>
+        <span className="text-sm font-medium text-foreground">{SAY().waitingIn}</span>
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
       </header>
       <a href={hashHref(`/managers/${encodeURIComponent(approval.managerId)}`)} className={cn(buttonVariants({ size: "sm" }), "min-h-11 sm:min-h-8 sm:self-start")}>
-        Open terminal
+        {SAY().openTerminal}
       </a>
     </article>
   );
@@ -85,12 +107,12 @@ export function BlockedRow({ tool, reason }: { tool: string; reason?: string | n
       <p className="flex items-center gap-2">
         <ShieldBan aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 break-words">
-          {kind ? denialText(kind, tool) : <>Blocked by Protection: {tool || "tool"}, one step was stopped.<a href={settingsHref("protection")} className="underline underline-offset-2">Review rules</a></>}
+          {kind ? SAY().denial(kind, tool) : <>{SAY().blocked(tool)}<a href={settingsHref("protection")} className="underline underline-offset-2">{SAY().rules}</a></>}
         </span>
       </p>
       {kind && reason && (
         <details className="text-xs">
-          <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">Details</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">{SAY().details}</summary>
           <p className="break-words">{reason}</p>
         </details>
       )}
@@ -105,7 +127,7 @@ export function AnsweredLine({ text, at }: { text: string; at?: string }) {
   return (
     <p role="status" className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
       <Check aria-hidden className="size-4 shrink-0 text-tone-success" />
-      <span className="min-w-0 break-words">{text}{Number.isNaN(t) ? "" : ` · ${fmtDuration(now - t)}`}</span>
+      <span className="min-w-0 break-words">{text === GONE_TEXT ? SAY().gone : text}{Number.isNaN(t) ? "" : ` · ${fmtDuration(now - t)}`}</span>
     </p>
   );
 }
