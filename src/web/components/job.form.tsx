@@ -126,8 +126,12 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
       setBusy(false);
     }
   };
-  // The cursor starts in the text of the job, so typing goes there; not on a touch screen.
-  useEffect(() => { if (!editing && !touchScreen()) document.getElementById("job-brief")?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
+  // The cursor starts in the text of the job, so typing goes there; not on a touch screen. A frame later: the sheet, opening, focuses its first button.
+  useEffect(() => {
+    if (editing || touchScreen()) return;
+    const f = requestAnimationFrame(() => document.getElementById("job-brief")?.focus());
+    return () => cancelAnimationFrame(f);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
   const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); formRef.current?.requestSubmit(); } };
   const reason = blockedReason(all);
 

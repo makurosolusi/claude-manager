@@ -7,8 +7,8 @@ import { RemindersEmpty } from "../src/web/components/reminders.recent.tsx";
 import { JobsEmptyState } from "../src/web/components/jobs.float.list.tsx";
 import { PutAwayNote } from "../src/web/components/workspace.float.shell.tsx";
 import { focusFirstField, TEXT_FIELD } from "../src/web/lib/first.field.ts";
-import { createAutosave } from "../src/web/lib/notes.autosave.ts";
-import { draftSaver, hasText } from "../src/web/lib/notes.open.use.ts";
+import { createAutosave, type SaveState } from "../src/web/lib/notes.autosave.ts";
+import { draftSaver, draftWaits, hasText, leaveNote, takeUnstored, type Unstored } from "../src/web/lib/notes.open.use.ts";
 import { BRIEF_TEMPLATES, EXAMPLE_JOBS } from "../src/web/lib/job.form.model.ts";
 import { QUICK_EXAMPLES } from "../src/web/lib/reminder.form.model.ts";
 import { FLOAT_AWAY_EVENT } from "../src/web/lib/workspace.floats.ts";
@@ -86,6 +86,18 @@ describe("F13: a new note is stored from its first letter", () => {
     await auto.flush();
     expect(states).toContain("error");
     expect(fake.calls).toEqual(['create {"project":"_global","title":"Shop","body":"milk"}']);
+  });
+  test("words that could not be stored when the window closed are there when it opens again, unless the note changed since", async () => {
+    const kept = new Map<string, Unstored>();
+    const close = (state: SaveState, key: string, title: string) => leaveNote({ flush: async () => undefined, state: () => state, dispose: noop }, () => ({ key, title, body: "", etag: "e1" }), kept);
+    await close("saved", "", "stored");
+    await close("error", "", " ");
+    expect(draftWaits(kept)).toBe(false);
+    await close("error", "", "Buy milk");
+    await close("error", "n1", "Plan");
+    expect(draftWaits(kept)).toBe(true);
+    expect(takeUnstored("", "e1", kept)).toMatchObject({ title: "Buy milk" });
+    expect([draftWaits(kept), takeUnstored("", "e1", kept), takeUnstored("n1", "e2", kept)]).toEqual([false, null, null]);
   });
   test("the window starts without a note id", () => {
     expect(renderToStaticMarkup(<FloatNote id={null} draft={{ project: "_global", onStored: noop }} onTitle={noop} />)).toContain("Loading the note");

@@ -65,6 +65,26 @@ export function draftSaver(project: string, stored: (note: Note, first: boolean)
   };
 }
 
+/** Text a closed note could not store (the service was off), by note id ("" for the new note), with the version it was written on. Taken back when that note opens again. */
+export interface Unstored { title: string; body: string; etag: string }
+const unstored = new Map<string, Unstored>();
+const DRAFT_KEY = "";
+/** True while the words of a new note wait to be stored. */
+export const draftWaits = (kept: ReadonlyMap<string, Unstored> = unstored): boolean => kept.has(DRAFT_KEY);
+/** The kept text of note `key`, once; null when the note changed since (the newer text wins). */
+export function takeUnstored(key: string, etag: string, kept: Map<string, Unstored> = unstored): Unstored | null {
+  const was = kept.get(key);
+  kept.delete(key);
+  return was?.etag === etag ? was : null;
+}
+
+/** Closing a note: saves what is pending; what could not be stored is kept for the next opening. */
+export async function leaveNote(auto: Pick<Autosave, "flush" | "state" | "dispose">, words: () => Unstored & { key: string }, kept: Map<string, Unstored> = unstored): Promise<void> {
+  await auto.flush();
+  if (auto.state() === "error") { const { key, ...rest } = words(); if (hasText(rest)) kept.set(key, rest); }
+  auto.dispose();
+}
+
 /** Opens note `id` (null: none, or the new note `draft`). Edits save on their own after a short pause, a draft's first letter at once; leaving the note saves what is pending. */
 export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   const [note, setNote] = useState<Note | null>(null);
@@ -77,10 +97,12 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   const [rev, setRev] = useState(0);
   const auto = useRef<Autosave | null>(null);
   const idRef = useRef<string | null>(null);
+  const text = useRef({ title: "", body: "" }); // the text as he has it now, for when the note closes before it is stored
 
   /** `read`: a full read of the note, which also says what it no longer has (privacy mode takes the spoken words away). */
   const take = useCallback((r: NoteReply, read = false) => {
     setNote((cur) => (read ? r.note : keepRecording(cur, r.note))); setBody(r.note.body); setTitle(r.note.title); setRev((n) => n + 1);
+    text.current = { title: r.note.title, body: r.note.body };
     auto.current?.reset(r.etag);
   }, []);
   const adopt = useCallback((r: NoteReply) => take(r), [take]);
@@ -93,9 +115,10 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     auto.current = null;
     setNote(null); setLoadError(null); setSave("saved"); setSaveError(null);
     if (!id && draftProject !== undefined) {
-      let alive = true;
+      let alive = true, at = DRAFT_KEY, version = ANY_VERSION;
       const mine = createAutosave(ANY_VERSION, {
         save: draftSaver(draftProject, (n, first) => {
+          at = n.id; version = n.etag;
           if (!alive) return;
           idRef.current = n.id;
           setNote((cur) => keepRecording(cur, n));
@@ -105,30 +128,38 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
         onState: (s, error) => { if (alive) { setSave(s); setSaveError(error ?? null); } },
       });
       auto.current = mine;
-      setBody(""); setTitle(""); setNote(blankNote(draftProject));
-      return () => { alive = false; void mine.flush().finally(() => mine.dispose()); };
+      const back = takeUnstored(DRAFT_KEY, ANY_VERSION);
+      text.current = { title: back?.title ?? "", body: back?.body ?? "" };
+      setBody(text.current.body); setTitle(text.current.title); setNote(blankNote(draftProject)); setRev((n) => n + 1);
+      if (back) { mine.edit(text.current); void mine.flush(); }
+      return () => { alive = false; const words = text.current; void leaveNote(mine, () => ({ key: at, ...words, etag: version })); };
     }
     if (!id) return;
     let alive = true;
     let mine: Autosave | null = null;
+    let version = "";
     setLoading(true);
     getNote(id).then((r) => {
       if (!alive) return;
+      version = r.etag;
       mine = createAutosave(r.etag, {
-        save: async (patch, etag) => { const out = await saveNote(id, patch, etag); if (alive) setNote((cur) => keepRecording(cur, out.note)); return { etag: out.etag }; },
+        save: async (patch, etag) => { const out = await saveNote(id, patch, etag); version = out.etag; if (alive) setNote((cur) => keepRecording(cur, out.note)); return { etag: out.etag }; },
         isConflict, anyVersion: ANY_VERSION,
         onState: (s, error) => { if (alive) { setSave(s); setSaveError(error ?? null); } },
       });
       auto.current = mine;
       take(r, true);
+      const back = takeUnstored(id, r.etag);
+      if (back) { const { title, body } = back; setTitle(title); setBody(body); text.current = { title, body }; mine.edit(text.current); }
     }, (e: unknown) => alive && setLoadError(whyFailed(e))).finally(() => alive && setLoading(false));
     // Leaving the note (another note, another page) saves what is pending first, then stops the autosave.
-    return () => { alive = false; const m = mine; if (m) void m.flush().finally(() => m.dispose()); };
+    return () => { alive = false; const words = text.current; if (mine) void leaveNote(mine, () => ({ key: id, ...words, etag: version })); };
   }, [id, take, draftProject]);
 
   const edit = useCallback((patch: NotePatch) => {
     if (patch.body !== undefined) setBody(patch.body);
     if (patch.title !== undefined) setTitle(patch.title);
+    text.current = { title: patch.title ?? text.current.title, body: patch.body ?? text.current.body };
     if (!idRef.current && !hasText(patch) && auto.current?.state() === "saved") return; // nothing written yet: nothing to store
     auto.current?.edit(patch);
     if (!idRef.current) void auto.current?.flush(); // a draft is stored from its first letter

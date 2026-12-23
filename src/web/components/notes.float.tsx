@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { inOwnKeys, isNotesShortcut, noteHeading, NOTES_PANEL_EVENT, notesShortcutLabel, type PanelRequest } from "@/lib/notes.float.ts";
+import { draftWaits } from "@/lib/notes.open.use.ts";
 import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
 import { NO_FILTER, projectOf, type NoteAt, type NoteFilter } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
@@ -60,7 +61,8 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
   const now = useNow();
   const [filter, setFilter] = useState<NoteFilter>(NO_FILTER);
   const [version, setVersion] = useState(0);
-  const [draft, setDraft] = useState<string | null>(null); // the project of a new note, stored from its first letter
+  // The project of a new note, stored from its first letter; one whose words could not be stored yet opens again.
+  const [draft, setDraft] = useState<string | null>(() => (draftWaits() ? panelProject() : null));
   const [stored, setStored] = useState<string | null>(null); // that note's id once it is
   const roots = useNoteRoots();
   const list = useNotesList(filter, false, version);

@@ -63,7 +63,7 @@ export function FloatNote({ id, draft, at, onTitle }: Props) {
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {open.save === "conflict" && <NoteConflictBanner busy={false} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       <NoteTitle open={open} readOnly={readOnly} className="text-title" />
-      <p className="text-meta text-muted-foreground">{note.id ? <NoteAuthorLine note={note} now={Date.now()} /> : "Stored as soon as you write something."}</p>
+      <p className="text-meta text-muted-foreground">{note.id ? <NoteAuthorLine note={note} now={Date.now()} /> : "A new note. It is stored from the first letter."}</p>
       <NoteBody key={id ?? "draft" /* the same editor before and after the first letter stores it */} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel at={at} />
     </article></div>
   );
