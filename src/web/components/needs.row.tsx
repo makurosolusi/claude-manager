@@ -6,6 +6,7 @@ import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
+import { useNeedAsk } from "@/components/needs.ask.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -22,6 +23,7 @@ import { fmtDuration, fmtInt } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
 /** Longest own answer the host takes. */
@@ -61,6 +63,9 @@ export interface NeedRowProps {
   onLeave?: () => void;
   /** Cuts very long words to a few lines, with "Show all"; a command to allow is never cut. */
   fold?: boolean;
+  /** The chats that can be asked about it, and the open one. */
+  chats?: readonly ManagerRow[];
+  open?: string;
 }
 
 /** His own words as the answer. */
@@ -105,7 +110,7 @@ function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number
 }
 
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
-export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave, fold }: NeedRowProps) {
+export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave, fold, chats = [], open }: NeedRowProps) {
   const { item, link, field, tasks } = row;
   const t = SAY();
   const said = sayOf(item);
@@ -133,7 +138,8 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={t.about(link.label, title)}>{link.label}</a>;
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
   const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
-  const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
+  const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
+  const long = !!fold &&(title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close");
   const swipe: SwipeActs = busy ? {} : {
@@ -165,6 +171,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
             {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? t.hide : t.show}</Button>}
             {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>{t.show}</a>}
             {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>{t.write}</Button>}
+            {asking.button}
             {go}
             <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
           </div>
@@ -174,6 +181,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
         )}
         {row.buttons.length > 0 && own}
+        {asking.box}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
           <ul aria-label={t.finished} className="flex min-w-0 flex-col">
             {tasks.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}

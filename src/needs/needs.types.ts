@@ -31,6 +31,25 @@ export interface NeedItem {
   /** The task `taskId` is finished and waits for his check: Accept or Send back. */
   review?: true;
   canSnooze: boolean;
+  /** What he asked about it, oldest first, the last few. Absent when nothing, and from a host older than the page. */
+  asks?: NeedAsk[];
+}
+
+/** `sent` = the manager has it or gets it after its current step. */
+export type NeedAskState = "sent" | "answered" | "failed";
+/** A question of the owner about an item; never an answer to it. Times are epoch milliseconds. */
+export interface NeedAsk {
+  id: number;
+  /** The item's key. */
+  key: string;
+  /** Who answers. */
+  managerId: string;
+  text: string;
+  at: number;
+  state: NeedAskState;
+  answer: string | null;
+  /** Why it failed, in plain words. */
+  why: string | null;
 }
 
 export interface NeedsView {
@@ -85,6 +104,8 @@ export interface NeedsVerbs {
   "needs.list": { args: Record<string, never>; result: NeedsView };
   /** `null` ends a snooze. */
   "needs.snooze": { args: { keys: string[]; until: "tonight" | "tomorrow" | "dismiss" | null; by: string }; result: { until: number | null } };
+  /** Asks the item's manager, or the chat `to`, about it. The answer comes with `needs.list`. */
+  "needs.ask": { args: { key: string; text: string; to?: string; by: string }; result: { ask: NeedAsk } };
   /** `existing`: a near-duplicate was open already and is returned instead. `because` and `tried` are checked, not stored. */
   "questions.ask": { args: { managerId: string; question: string; because: AskReason; tried: string; recommend?: string; options?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
   "questions.list": { args: { managerId: string }; result: { items: OwnerQuestion[] } };
@@ -99,5 +120,5 @@ export interface NeedsVerbs {
 }
 
 export const NEEDS_VERBS = [
-  "needs.list", "needs.snooze", "questions.ask", "questions.list", "questions.close", "questions.answer", "questions.undo", "tasks.finish",
+  "needs.list", "needs.snooze", "needs.ask", "questions.ask", "questions.list", "questions.close", "questions.answer", "questions.undo", "tasks.finish",
 ] as const satisfies readonly (keyof NeedsVerbs)[];

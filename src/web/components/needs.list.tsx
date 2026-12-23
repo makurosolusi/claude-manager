@@ -103,7 +103,7 @@ function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold }: RowsPr
   };
   return (
     <ul aria-label={SAY().needs} className="flex min-w-0 flex-col divide-y">
-      {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} />)}
+      {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} chats={chats} open={chat} />)}
     </ul>
   );
 }
