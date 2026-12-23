@@ -26,6 +26,8 @@ export interface TurnRetry { at: string; outcome: "running" | "ok" | "failed" | 
  */
 export interface TurnError {
   class: TurnErrorClass; message: string; at: string; retrying?: boolean; next?: TurnErrorNext; retry?: TurnRetry | null; raw?: string;
+  /** Name of the connection the turn failed on; the chat may be on another one by the time this is read. */
+  conn?: string;
   /** The principal already got the node alert for an unknown failure since the last good turn (carried by later failures). */
   alerted?: true;
 }

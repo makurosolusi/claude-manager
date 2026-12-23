@@ -25,6 +25,20 @@ export function textOf(content: unknown): string {
     .join("");
 }
 
+/** Claude Code's own fixed prefix of an API failure's text ("API Error: 402 Insufficient Balance ..."). */
+const API_ERROR_RE = /^API Error: (\d{3})\b/;
+
+/**
+ * The HTTP status of an `assistant` line that carries an API error, or undefined. A provider's own refusal (402 from a
+ * proxy) has no code of its own: Claude Code writes `error: "unknown"` and the status only here. The transcript keeps it
+ * as `apiErrorStatus`; that the stream-json line has the field too is not proven, so without it the number is read from
+ * the CLI's own prefix, and only on a line with an `error`: the model quoting such a line is never a failure.
+ */
+export function apiStatusOf(j: Json): number | undefined {
+  if (typeof j.error !== "string") return undefined;
+  return num(j.apiErrorStatus ?? j.api_error_status) || Number(API_ERROR_RE.exec(textOf(j.message?.content))?.[1]) || undefined;
+}
+
 const cap = (s: string, max: number) => (s.length > max ? s.slice(0, max) + "…" : s);
 const preview = (s: string) => cap(s, TOOL_RESULT_PREVIEW_MAX);
 
@@ -65,6 +79,8 @@ export function mapWorker(j: Json): UiEvent {
   if (uses.length) ev.toolUses = uses;
   const answered = j.type === "user" ? content.filter((b) => b?.type === "tool_result").map((b) => str(b.tool_use_id)) : [];
   if (answered.length) ev.toolResults = answered;
+  const status = apiStatusOf(j);
+  if (status) ev.apiStatus = status;
   return ev;
 }
 

@@ -102,6 +102,44 @@ describe("failover through the gateway", () => {
     expect(reg.connStale({ ...rec(), conn: { ...old } })).toBe(false);
   });
 
+  test("the owner's three entries: Default 429, deepseek 402 (both direct), then openai through the gateway answers", async () => {
+    const direct = (status: number, words: string) => {
+      const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(words, { status }) });
+      stops.push(() => s.stop(true));
+      return `http://127.0.0.1:${s.port}`;
+    };
+    const up = upstream([]);
+    const port = memPort([
+      tokenEntry("default", TOKENS.a, { name: "Default", baseUrl: direct(429, "slow down") }),
+      tokenEntry("deepseek", TOKENS.dead, { name: "deepseek", baseUrl: direct(402, "Insufficient Balance (request_id: 7c0f)") }),
+      openai("openai", TOKENS.b, up.url),
+    ]);
+    port.env = routeEnv;
+    gateway({ list: () => port.list() });
+    const store = join(ctx.home, "conv3");
+    mkdirSync(store, { recursive: true });
+    const logs: string[] = [];
+    const moves: (string | undefined)[][] = [];
+    let failover: ConnectionFailover | null = null;
+    const reg = new ManagerRegistry({
+      claudeBin: ["bun", FAKE], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), settings: { ...MANAGERS_DEFAULTS },
+      env: { PATH: process.env.PATH ?? "", FAKE_CONN_DIR: store, FAKE_CONN_REPLAY: "1" },
+      onEvent: (e) => failover?.onEvent(e), loadSnapshot: () => null, save: () => undefined, state: { version: 1, managers: [], pins: {} },
+      log: (l) => void logs.push(l), findTranscript: (sid) => (existsSync(join(store, `${sid}.json`)) ? join(store, `${sid}.json`) : null),
+    });
+    reg.useConnections(port);
+    failover = new ConnectionFailover({ registry: reg, port, notify: () => undefined, log: (l) => void logs.push(l), announce: (e) => void moves.push([e.from?.name, e.to?.name, e.cause]), random: () => 0 });
+    stops.push(() => reg.stopAll(), () => failover!.dispose());
+    const m = await reg.start({ cwd: projectIn(ctx.home), prompt: "build the bridge" });
+    const rec = () => reg.list().find((r) => r.id === m.id)!;
+    for (const until = Date.now() + 10_000; rec().lastTurnOk !== true && Date.now() < until; ) await Bun.sleep(20);
+    expect(rec().conn).toMatchObject({ id: "openai", api: "openai", routed: true });
+    expect(rec().lastTurnOk).toBe(true);
+    expect(port.marks.map((k) => [k.id, k.failure.kind])).toEqual([["default", "rate_limit"], ["deepseek", "billing"]]);
+    expect(moves).toEqual([["Default", "deepseek", "429"], ["deepseek", "OPENAI", "billing"]]);
+    expect(up.auths).toEqual([TOKENS.b]); // one call: nothing ran twice
+  }, 15_000);
+
   test("a 429 with retry-after reaches failover as rate_limit: the entry is exhausted until then", async () => {
     const limited = Bun.serve({
       hostname: "127.0.0.1", port: 0,

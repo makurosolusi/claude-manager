@@ -110,6 +110,7 @@ export class TurnResults {
     const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
     const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry, since) };
     const { error, retry, cause } = turnErrorOf(input, this.iso());
+    Object.assign(error, this.connOf(id)); // now: a later write about this failure may find the chat on another connection
     if (entry && (error.class === "server" || error.class === "overloaded")) this.result(entry, { ok: false, errorClass: "server" });
     if (mine) error.retry = { at: pending!.at, outcome: "failed" };
     const rec = error.class === "unknown" ? this.d.registry.list().find((m) => m.id === id) : undefined;
@@ -144,10 +145,16 @@ export class TurnResults {
   /** `lastTurnOk: false` with `e` on the manager record now. */
   error(id: string, e: Omit<TurnError, "at"> & { at?: string }): void {
     try {
-      this.d.registry.noteTurn(id, { ok: false, error: { ...e, at: e.at ?? this.iso() } });
+      this.d.registry.noteTurn(id, { ok: false, error: { ...this.connOf(id), ...e, at: e.at ?? this.iso() } });
     } catch (err) {
       this.d.log(`manager ${id}: recording the turn error failed: ${msg(err)}`);
     }
+  }
+
+  /** The connection `id`'s child runs on, as a turn error names it; nothing when it has no name. */
+  private connOf(id: string): Pick<TurnError, "conn"> {
+    const name = this.d.registry.list().find((m) => m.id === id)?.conn?.name;
+    return name ? { conn: name } : {};
   }
 
   /** Clears the pending resends (host shutdown). */

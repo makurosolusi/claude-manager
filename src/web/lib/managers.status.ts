@@ -78,8 +78,8 @@ type TurnError = NonNullable<ManagerRecord["lastError"]>;
 const retryWords = (r: TurnError["retry"]): string =>
   !r ? "" : r.outcome === "running" ? ` · retrying (sent again at ${clockOf(r.at)})` : ` · retried at ${clockOf(r.at)}, ${r.outcome === "ok" ? "ok" : r.outcome === "unknown" ? "result unknown" : "retry failed"}`;
 
-/** The line for a failed last turn: class, message (cause and next step), time and the retry's outcome. Never carries a token. */
-export const errorLine = (e: TurnError): string => `${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message} at ${clockOf(e.at)}${retryWords(e.retry)}`;
+/** The line for a failed last turn: when it failed (first, so it never reads as when to send again), class, message (cause and next step) and the retry's outcome. Never carries a token. */
+export const errorLine = (e: TurnError): string => `${clockOf(e.at)} · ${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message}${retryWords(e.retry)}`;
 
 /** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";

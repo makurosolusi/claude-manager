@@ -6,7 +6,7 @@ import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
 export interface MemPort extends ConnectionsPort {
   entries: ConnEntry[];
   current: string | null;
-  health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string }>;
+  health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string; reason?: "billing" }>;
   marks: { id: string; failure: ConnFailure }[];
   results: { id: string; ok: boolean }[];
   /** Ids with no real call recorded for their current token (`tested` is false); a token replace adds one, a result removes it. */
@@ -29,7 +29,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
     health: (e, now) => {
       const h = p.health_.get(e.id);
       if (!h || h.fp !== fp(e) || (h.status === "exhausted" && Date.parse(h.until!) <= now.getTime())) return OK;
-      return { status: h.status, until: h.until ?? null, reason: h.status === "dead" ? "rejected" : "rate_limit" };
+      return { status: h.status, until: h.until ?? null, reason: h.reason ?? (h.status === "dead" ? "rejected" : "rate_limit") };
     },
     pick: (now, o): ConnPick => {
       const skipped = (e: ConnEntry) => (!!o?.skipSame && fp(e) === fp(o.skipSame) && e.baseUrl === o.skipSame.baseUrl) || !!o?.avoid?.includes(e.id);
@@ -42,11 +42,12 @@ export function memPort(entries: ConnEntry[]): MemPort {
       return { entry: null, failedOver: true, waitUntil: untils[0] ?? null, allUnusable: true };
     },
     mark: (e, failure, now) => {
-      if (p.health(e, now).status !== "ok") return null;
+      const was = p.health(e, now).status; // as nextHealth: a dead entry stays as it is, a limited one can still turn out dead
+      if (was === "dead" || (was === "exhausted" && (failure.kind === "rate_limit" || failure.kind === "server"))) return null;
       p.marks.push({ id: e.id, failure });
       const limit: { resetsAt?: string; retryDelayMs?: number } | null = failure.kind === "rate_limit" ? failure : failure.kind === "server" ? {} : null;
       const until = limit ? limit.resetsAt ?? new Date(now.getTime() + (limit.retryDelayMs ?? 300_000)).toISOString() : undefined;
-      p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}) });
+      p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}), ...(failure.kind === "billing" ? { reason: "billing" as const } : {}) });
       return { fp: fp(e), status: limit ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
     },
     result: (e, outcome) => {

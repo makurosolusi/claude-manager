@@ -134,7 +134,7 @@ export function connectionHealth(rec: ManagerRecord, f: ConnectionFacts): Warnin
     return [{ code: "connection-waiting", severity: "warn", message: `Every Claude connection is exhausted; this chat resumes at ${f.waitUntil}.`, primaryAction: resume("Resume now") }];
   }
   if (!running && rec.exit?.reason === "connection" && !f.next) {
-    return [{ code: "connection-none-usable", severity: "error", message: "Every Claude connection was rejected; this chat waits until you replace a token (it resumes by itself then).", primaryAction: act("Open Connections", CONNECTIONS_PAGE_VERB, {}) }];
+    return [{ code: "connection-none-usable", severity: "error", message: f.entry?.reason === "billing" ? `The balance of ${conn.name ?? "the connection"} is empty; this chat waits and goes on by itself when a connection works again.` : "Every Claude connection was rejected; this chat waits until you replace a token (it resumes by itself then).", primaryAction: act("Open Connections", CONNECTIONS_PAGE_VERB, {}) }];
   }
   if (running && f.stale) {
     return [{ code: "connection-stale", severity: "info", message: `The connection list changed; this session still uses ${conn.name ?? "its old connection"}.`, primaryAction: act("Restart when idle", CONNECTION_RESTART_VERB, {}) }];

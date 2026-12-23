@@ -2,7 +2,7 @@ import type { ConnEntry, ConnFailure, ConnRef, ConnSwitchCause } from "../claude
 import type { UiEvent } from "./chat.events.ts";
 import { ModelBlocks } from "./connection.blocks.ts";
 import { failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
-import { plainMove } from "./connection.plain.ts";
+import { balanceWait, plainMove } from "./connection.plain.ts";
 import { fromRef,SwitchNotices, VERB } from "./connection.notices.ts";
 import { ChatParking, ResumeQueue, type ParkJob } from "./connection.park.ts";
 import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
@@ -86,6 +86,11 @@ export class ConnectionFailover {
     if (seen && !retryingSameConnection(ev, seen)) this.guard(id, "failing over", () => this.onFailure(id, seen));
   }
 
+  /** How many chats wait for a usable connection (the recheck looks at exhausted entries early only then). */
+  get waiting(): number {
+    return this.parking.size;
+  }
+
   private connIdOf(id: string): string | null {
     return this.d.registry.list().find((m) => m.id === id)?.conn?.id ?? null;
   }
@@ -123,7 +128,7 @@ export class ConnectionFailover {
     for (const m of this.d.registry.list()) {
       if (m.pid !== null || m.exit?.reason !== "connection") continue;
       const cls = m.lastError?.class;
-      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "auth" || cls === "billing" ? "rejected" : "failing" });
+      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing" });
     }
     if (this.parking.size) this.release(false);
   }
@@ -181,7 +186,7 @@ export class ConnectionFailover {
     if (!rec) return;
     const port = this.d.port;
     const at = new Date(this.now());
-    const why = cls === "rate_limit" ? "rate-limited" : verdict === "unknown" ? "failing" : "rejected";
+    const why = cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : verdict === "unknown" ? "failing" : "rejected";
     const conn = rec.conn!;
     const from = fromRef(conn);
     const f: Failed = { from, cls, why, cause: seen.cause };
@@ -231,7 +236,7 @@ export class ConnectionFailover {
     const marked = failure ? port.mark(entry, failure, at) : null;
     const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.avoid(id, rec.model) })); // a duplicate of the route fails alike
     const to = pick.entry;
-    if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && f.why === "rejected" ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
+    if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && (f.why === "rejected" || f.why === "out of balance") ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id) });
     if (!to) this.notices.allOut(f.from, f.cause, entry.id);
     this.move(id, rec, { ...f, to, waitUntil: pick.waitUntil });
   }
@@ -255,7 +260,7 @@ export class ConnectionFailover {
     const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
     this.turns.error(id, to
       ? { class: m.cls, message: m.working ? `${failed}; it answers a check, so the turn runs again` : plainMove(m.cause, m.from.name, to.name), retrying: true }
-      : { class: m.cls, message: waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
+      : { class: m.cls, message: m.cls === "billing" && !capped ? balanceWait(m.from.name, waitUntil) : waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
     this.d.log(`manager ${id}: connection ${job.from} ${m.why}; stopping to switch`);
     void this.d.registry.stop(id, "connection")
       .then(() => (to ? this.queue.push(job) : (this.handling.delete(id), this.parking.park(job, waitUntil))))

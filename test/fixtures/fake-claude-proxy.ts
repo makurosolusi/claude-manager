@@ -39,6 +39,13 @@ async function turn(text: string, uuid: string): Promise<void> {
     out({ type: "result", subtype: "success", is_error: true, total_cost_usd: 0, duration_ms: 1, user_message_uuid: uuid, session_id: session });
     return;
   }
+  if (!res.ok) { // any other refusal: the code is "unknown" and the status is only in the CLI's own words (429: after its retry)
+    if (res.status === 429) out({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 1000, error_status: 429, error: "rate_limit", session_id: session });
+    const text = `API Error: ${res.status} ${await res.text()}`;
+    out({ type: "assistant", message: { id: `m-${uuid}`, model: "<synthetic>", content: [{ type: "text", text }] }, error: "unknown", session_id: session, parent_tool_use_id: null });
+    out({ type: "result", subtype: "success", is_error: true, result: text, total_cost_usd: 0, duration_ms: 1, user_message_uuid: uuid, session_id: session });
+    return;
+  }
   if (!replay) {
     history.push(text);
     save();

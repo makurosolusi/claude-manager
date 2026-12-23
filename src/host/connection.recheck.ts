@@ -8,6 +8,11 @@ import type { ConnectionsPort } from "./connections.port.ts";
 // one tiny real call (the Test ping) checks each marked entry, token or login. An ok call clears the mark (recordResult) and parked
 // chats resume; a usage limit marks it again with the next backoff; a dead entry keeps its mark on another 401/403 or
 // billing error, and a network-type failure on it is not recorded at all (it says nothing about the token).
+//
+// While a chat waits for a connection, an exhausted entry is also checked on RECHECK_BACKOFF_MS before its reset time:
+// that time is a prediction, and the owner may have his quota back earlier. What one check costs: a refused one (still at
+// its limit) uses nothing; one that goes through is a one-word turn without tools, a few thousand input tokens, capped at
+// TEST_BUDGET_USD (connection.check.ts), and it is the last one, as the chat then goes on.
 
 /** The wait before each next recheck of a dead entry (and of parked chats): 1, 2, 5, then every 10 min. */
 export const RECHECK_BACKOFF_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000] as const;
@@ -27,6 +32,8 @@ export interface RecheckDeps {
   onOk: (entry: ConnEntry) => void;
   /** The owner picked the current entry himself: the top entry is not watched then (default never). */
   ownerKept?: () => boolean;
+  /** A chat waits for a usable connection: exhausted entries are checked before their reset time too (default never). */
+  parked?: () => boolean;
   log: (line: string) => void;
   now?: () => number;
 }
@@ -36,6 +43,8 @@ export class ConnectionRecheck {
   private readonly watched = new Map<string, string>();
   /** Entries seen dead: when first seen or last checked (ms), and how many checks failed (the backoff step). */
   private readonly dead = new Map<string, { since: number; step: number }>();
+  /** Exhausted entries while a chat is parked: the same backoff, until their reset time or the end of the wait. */
+  private readonly early = new Map<string, { since: number; step: number }>();
   /** The unmarked top entry while a lower one is current: when first seen or last checked (ms), and how many checks ran. */
   private top: { id: string; since: number; step: number } | null = null;
   /** Checks that could not run (another check or a Test was running): run at the next tick. */
@@ -59,13 +68,20 @@ export class ConnectionRecheck {
     const now = new Date(this.now());
     const due = [...this.retry];
     this.retry.clear();
+    const parked = this.d.parked?.() ?? false;
+    /** Notes `id` the first time; due once its wait since then (or since its last check) passed. */
+    const backoff = (map: Map<string, { since: number; step: number }>, id: string) => {
+      const seen = map.get(id);
+      if (!seen) map.set(id, { since: now.getTime(), step: 0 });
+      else if (now.getTime() - seen.since >= recheckDelay(seen.step)) due.push(id);
+    };
     for (const e of this.d.port.list().entries) {
       if (due.includes(e.id)) continue; // a login entry too: its mark is rechecked the same way
       const h = this.d.port.health(e, now);
+      if (parked && h.status === "exhausted") backoff(this.early, e.id);
+      else this.early.delete(e.id);
       if (isDead(h)) {
-        const seen = this.dead.get(e.id);
-        if (!seen) this.dead.set(e.id, { since: now.getTime(), step: 0 });
-        else if (now.getTime() - seen.since >= recheckDelay(seen.step)) due.push(e.id);
+        backoff(this.dead, e.id);
         continue;
       }
       this.dead.delete(e.id); // cleared by a real call, or its token replaced
@@ -108,9 +124,11 @@ export class ConnectionRecheck {
     try {
       for (const [i, id] of ids.entries()) {
         if (this.stop.signal.aborted) return;
-        this.watched.delete(id);
-        const seen = this.dead.get(id);
-        if (seen) this.dead.set(id, { since: this.now(), step: seen.step + 1 }); // unless it clears, the next check waits longer
+        if (Date.parse(this.watched.get(id) ?? "") <= this.now()) this.watched.delete(id); // an early check leaves the one at the reset time
+        for (const map of [this.dead, this.early]) {
+          const seen = map.get(id);
+          if (seen) map.set(id, { since: this.now(), step: seen.step + 1 }); // unless it clears, the next check waits longer
+        }
         const entry = this.d.port.list().entries.find((e) => e.id === id);
         if (entry && !(await this.one(entry))) return later(ids.slice(i));
       }
@@ -143,7 +161,7 @@ export class ConnectionRecheck {
     if (r.ok) this.dead.delete(entry.id);
     this.d.log(`connection ${entry.id}: recheck ${r.ok ? `ok, ${mark} mark cleared` : `failed (${cls}), ${mark} mark kept`}`);
     if (r.ok) this.d.onOk(entry);
-    else if (r.errorClass === "rate_limit") this.d.port.mark(entry, { kind: "rate_limit" }, at);
+    else if (r.errorClass === "rate_limit" || r.errorClass === "billing") this.d.port.mark(entry, { kind: r.errorClass }, at); // no change on one already marked so
     return true;
   }
 }

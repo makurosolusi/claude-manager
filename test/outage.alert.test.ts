@@ -48,6 +48,20 @@ describe("all connections out: one alert", () => {
     expect(net.sent.notify[0]).toContain("internet connection");
   });
 
+  test("an empty balance: whose, when Claude is back, one notice for the whole outage", () => {
+    const { alerts, sent } = rig(undefined, undefined, new Date(2026, 11, 16, 17, 40).getTime());
+    const announce = outageAnnouncer(alerts, { notify: (t) => sent.notify.push(t), log: () => undefined, history: () => undefined, report: () => (sent.report.push(["raw"]), true) });
+    announce(ev("dead", "billing", { from: ref("deepseek"), to: null })); // the failover tells the mark, then the all-out
+    announce(ev("all-exhausted", "billing", { from: ref("deepseek") }));
+    expect(sent.notify).toEqual(["The balance of deepseek is empty and no other Claude connection is free. Chats wait and go on by themselves at about 17:40. A top-up helps sooner; it is checked again by itself."]);
+    expect(sent.report).toHaveLength(1);
+    expect(sent.telegram).toEqual([["Saldo deepseek habis dan belum ada koneksi Claude lain yang bisa dipakai.", "Chat menunggu dan lanjut sendiri sekitar jam 17:40.\nYang bisa kamu lakukan: isi ulang saldonya; dicek lagi otomatis."]]);
+    const open = rig();
+    open.alerts.onEvent(out("billing"));
+    expect(open.sent.notify[0]).toContain("Chats wait and go on by themselves when one works again.");
+    expect(open.sent.telegram[0]![1]).toContain("Chat menunggu dan lanjut sendiri saat ada yang pulih.");
+  });
+
   test("does not repeat the same cause within 6 h, repeats after, and a different cause alerts at once", () => {
     const { alerts, sent, clock } = rig();
     alerts.onEvent(out("401"));

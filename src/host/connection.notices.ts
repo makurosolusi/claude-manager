@@ -10,7 +10,7 @@ import type { WorkerView } from "./workers.types.ts";
 // report (`announce`), naming from and to, the managers and workers that moved, and one "all out" notice per spell.
 
 /** How a turn error says what the connection did. */
-export const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", failing: "failed" };
+export const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", "out of balance": "had no balance left for", failing: "failed" };
 
 /** The side a running chat leaves: its stamped entry, or the environment token. */
 export const fromRef = (conn: ConnStamp): ConnRef => ({ id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp });

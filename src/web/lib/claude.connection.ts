@@ -14,7 +14,7 @@ export const TERMS_NOTE = "Meant for your own proxy tokens and API keys. Rotatin
 export const APPLIES_NEW = "Applies to new chats and restarts. Chats already running move over only if their connection fails.";
 export const HELP = {
   mode: "Auto uses the first healthy connection from the top. Manual prefers the one you pick; if it fails, claude-manager still switches to the next healthy one and tells you.",
-  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. Exhausted (usage limit or 429) is rechecked at its reset time and clears at once when a real call works (Test, Recheck, Switch now or a chat turn); your own message always tries it. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
+  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. No balance left (402) needs a top-up and is checked again by itself. Exhausted (usage limit or 429) is rechecked at its reset time, sooner while a chat waits for it, and clears at once when a real call works (Test, Recheck, Switch now or a chat turn); your own message always tries it. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
 } as const;
 /** Days before an expiry date from which the card warns (the server notifies from the same point). */
 export const EXPIRY_WARN_DAYS = 3;
@@ -117,11 +117,14 @@ export function sameAccountNote(entries: readonly ConnEntryView[], id: string): 
   const group = entries.filter((e) => e.fingerprint === me.fingerprint);
   return group.length > 1 && group[0]!.id === id ? `Same account as ${group.slice(1).map((e) => e.name).join(", ")}: not a backup.` : null;
 }
-/** The one state chip of an entry: Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
+/** What helps on a dead entry, under its row. */
+export const deadHelp = (e: ConnEntryView): string =>
+  e.health.reason === "billing" ? "Top up the balance; it is checked again by itself." : "The token was refused. Replace it here; it stays red until you do.";
+/** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;
     if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
-  if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "Rejected (billing)" : "Expired or rejected" };
+  if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "No balance left" : "Expired or rejected" };
   if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
   if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
   if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
@@ -132,7 +135,7 @@ export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone;
 /** "Last real call: ok at HH:MM" or "Last real call: failed (rate_limit) at HH:MM", the newer of the two; "none yet" without one. */
 export function lastCallText(e: ConnEntryView): string {
   const failed = e.lastError && (!e.lastOk || e.lastError.at > e.lastOk);
-  if (failed) return `Last real call: failed (${e.lastError!.class}) at ${clock(e.lastError!.at)}`;
+  if (failed) return `Last real call: failed (${e.lastError!.class === "billing" ? "no balance" : e.lastError!.class}) at ${clock(e.lastError!.at)}`;
   return e.lastOk ? `Last real call: ok at ${clock(e.lastOk)}` : "Last real call: none yet";
 }
 

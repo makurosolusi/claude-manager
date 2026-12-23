@@ -11,14 +11,14 @@ import { hostDir } from "./host.paths.ts";
 // Telegram and, on a node, a report. An alert is sent once per cause for OUTAGE_DEDUPE_MS, remembered in a file so a host
 // restart does not send it again. Wire it as the failover's `announce` (`outageAnnouncer`).
 
-/** The plain cause the owner reads: a rejected token (or billing), a rate limit, or no network. */
-export type OutageCause = "rejected" | "rate-limit" | "network";
+/** The plain cause the owner reads: a rejected token, an empty balance, a rate limit, or no network. */
+export type OutageCause = "rejected" | "balance" | "rate-limit" | "network";
 /** How long a sent alert of one cause is not repeated. */
 export const OUTAGE_DEDUPE_MS = 6 * 3_600_000;
 /** How long a switch notice for one destination entry is not repeated. */
 export const SWITCH_DEDUPE_MS = 30 * 60_000;
 
-const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "rejected", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network" };
+const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "balance", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network" };
 const FIX = "Settings > Claude > Connections";
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
@@ -122,8 +122,9 @@ export class OutageAlerts {
     const s = this.state();
     const last = s.sent[cause];
     if (last !== undefined && this.now() - last < OUTAGE_DEDUPE_MS) return "deduped";
-    const until = cause === "rate-limit" ? this.d.until?.() ?? null : null;
-    const sent = this.send("Claude connections: all out", this.text(cause, until), ev, this.owner(cause, until));
+    const until = cause === "rate-limit" || cause === "balance" ? this.d.until?.() ?? null : null;
+    const name = ev.from?.name ?? "Claude";
+    const sent = this.send("Claude connections: all out", this.text(cause, until, name), ev, this.owner(cause, until, name));
     // Deduped only once every channel took it: a failed send is tried again at the next all-out, never dropped for 6 h.
     this.persist({ ...s, sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause });
     return "alerted";
@@ -150,14 +151,16 @@ export class OutageAlerts {
   }
 
   /** The plain cause and the one thing the owner can do. */
-  private text(cause: OutageCause, until: number | null): string {
+  private text(cause: OutageCause, until: number | null, name: string): string {
+    if (cause === "balance") return `The balance of ${name} is empty and no other Claude connection is free. Chats wait and go on by themselves ${until ? `at about ${clock(until)}` : "when one works again"}. A top-up helps sooner; it is checked again by itself.`;
     if (cause === "rejected") return `Every Claude connection was rejected, so chats are paused. Replace the token in ${FIX}.`;
     if (cause === "rate-limit") return `Every Claude connection is rate limited ${until ? `until ${clock(until)}` : "for now"}; chats resume by themselves. To keep working now, add a connection from another account in ${FIX}.`;
     return "Claude is not reachable (network or an Anthropic outage); chats retry by themselves. Check this machine's internet connection.";
   }
 
   /** The owner's Telegram text, Indonesian: the result first, then the one thing to do. [headline, rest]. */
-  private owner(cause: OutageCause, until: number | null): [string, string] {
+  private owner(cause: OutageCause, until: number | null, name: string): [string, string] {
+    if (cause === "balance") return [`Saldo ${name} habis dan belum ada koneksi Claude lain yang bisa dipakai.`, `Chat menunggu dan lanjut sendiri ${until ? `sekitar jam ${clock(until)}` : "saat ada yang pulih"}.\nYang bisa kamu lakukan: isi ulang saldonya; dicek lagi otomatis.`];
     if (cause === "rejected") return ["Semua koneksi Claude gagal (token ditolak).", "Manager menunggu dan lanjut sendiri saat pulih.\nYang bisa kamu lakukan: ganti token di Settings › Claude."];
     if (cause === "rate-limit") return [`Semua koneksi Claude kena batas pemakaian${until ? ` sampai ${clock(until)}` : ""}.`, "Manager menunggu dan lanjut sendiri.\nYang bisa kamu lakukan: tambah koneksi dari akun lain di Settings › Claude."];
     return ["Semua koneksi Claude gagal (jaringan atau gangguan Anthropic).", "Manager mencoba lagi sendiri.\nYang bisa kamu lakukan: cek koneksi internet mesin ini."];
@@ -187,11 +190,12 @@ export class OutageAlerts {
 
 /**
  * The failover's `announce`: every event still gets its history line; the ones `alerts` owns (the all-out spell, the heal)
- * leave their notification and report to it, so nothing is sent twice.
+ * leave their notification and report to it, so nothing is sent twice. An empty balance with nowhere to go is always
+ * part of an all-out spell, whose alert names it: only its history line is written here.
  */
 export function outageAnnouncer(alerts: OutageAlerts, d: Pick<AnnounceDeps, "notify" | "log" | "history" | "report">): (ev: ConnSwitchEvent) => void {
   return (ev) => {
-    const owned = alerts.kindOf(ev) !== null;
+    const owned = alerts.kindOf(ev) !== null || (ev.cause === "billing" && !ev.to);
     announce(ev, owned ? { ...d, notify: () => undefined, report: () => false } : d);
     alerts.onEvent(ev);
   };

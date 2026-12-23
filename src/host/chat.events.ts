@@ -4,7 +4,7 @@
  * Deltas, api_retry and permission_denied still follow the Agent SDK protocol only (PLAN/11 "synthetic").
  * The task and `/compact` parts live in `chat.events.tasks.ts`; worker, stream and user lines in `chat.events.map.ts`.
  */
-import { callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
+import { apiStatusOf, callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
 import type { TurnParts } from "../managers/turn.parts.ts";
@@ -47,7 +47,8 @@ export type UiEvent =
   | { type: "mode"; permissionMode: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
-  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; model?: string }
+  /** `status`: the HTTP status of the API failure an `error` message reports (`apiStatusOf`). */
+  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; status?: number; model?: string }
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
   /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). `parts`: who wrote which part of `text`, for drawing it only. */
@@ -56,8 +57,9 @@ export type UiEvent =
   /**
    * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
    * the host never fans inputs out to clients, and `publicEvent` drops them. `toolResults` = ids of the calls it answered.
+   * `apiStatus` = the HTTP status of the API failure this line reports.
    */
-  | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[] }
+  | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[]; apiStatus?: number }
   /**
    * `system/task_*` (real shape, PLAN/13 §2.3): a background task the CLI tracks, such as a background Agent.
    * `taskId` is the agentId; `runId` changes when SendMessage revives a stopped task under the same `taskId`.
@@ -212,6 +214,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
       const e: UiEvent = { type: "message", msgId: str(j.message?.id), text: textOf(content), toolUses: toolUsesOf(content) };
       if (typeof j.error === "string") e.error = j.error;
+      const status = apiStatusOf(j);
+      if (status) e.status = status;
       const model = j.message?.model;
       if (typeof model === "string" && model && model !== "<synthetic>") e.model = model;
       st.lastCall = callUsageOf(j) ?? st.lastCall;

@@ -22,7 +22,13 @@ describe("plainSwitch", () => {
     expect(plainSwitch(ev("switch", "429"), { model: "m1", vision: false })).toBe("Kuota Claude habis, sementara pakai m1 lewat koneksi openai; gambar belum terbaca.");
   });
 
-  test.each(["401", "403", "billing", "expiry"] as const)("a rejected token (%s) names the fix", (cause) => {
+  test("an empty balance names whose, and when Claude is back or that it is checked again", () => {
+    const empty = ev("dead", "billing", { from: ref("deepseek"), to: ref("openai") });
+    expect(plainSwitch(empty, { until: at14 })).toBe("Saldo deepseek habis, sementara pakai koneksi openai. Kembali otomatis sekitar jam 14:00.");
+    expect(plainSwitch(empty, { model: "big", vision: false })).toBe("Saldo deepseek habis, sementara pakai big lewat koneksi openai; gambar belum terbaca. deepseek dicek lagi otomatis.");
+  });
+
+  test.each(["401", "403", "expiry"] as const)("a rejected token (%s) names the fix", (cause) => {
     expect(plainSwitch(ev("dead", cause, { from: ref("X"), to: ref("Y") }))).toBe("Token X ditolak; sementara pakai koneksi Y. Ganti token di Settings › Claude.");
   });
 

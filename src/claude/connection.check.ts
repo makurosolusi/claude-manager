@@ -46,7 +46,7 @@ export interface TestInput { id?: unknown }
 
 /** The class of a failed ping, matched from `detail` (remote or stderr text, never shown). */
 export function classify(detail: string): ConnErrorClass {
-  if (/billing|credit balance/i.test(detail)) return "billing";
+  if (/\b402\b|billing|credit balance/i.test(detail)) return "billing"; // before "quota": a 402 "insufficient quota" is no usage limit
   if (/\b(401|403)\b|unauthor|invalid.*(key|token)|authentication|permission/i.test(detail)) return "auth";
   if (/\b429\b|rate.?limit|usage limit|quota/i.test(detail)) return "rate_limit";
   if (/\b404\b/.test(detail)) return "not_found";
@@ -58,7 +58,7 @@ export function classify(detail: string): ConnErrorClass {
 
 const CLASS_MESSAGE: Record<ConnErrorClass, string> = {
   auth: "The endpoint rejected the token. Check the token and try again.",
-  billing: "The endpoint refused the request for billing reasons. Check the account behind this token.",
+  billing: "No balance left on the account behind this token. Top it up; it is checked again by itself.",
   rate_limit: "The endpoint answered with a usage limit (429). The token works; try again after its reset time.",
   not_found: "The endpoint answered, but not like an Anthropic API. Check the base URL (often it should not end in /v1), or set the API type to OpenAI-compatible.",
   server: "The endpoint had a server error (5xx). Try again later.",

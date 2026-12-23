@@ -117,8 +117,10 @@ describe("the heal notice", () => {
   test("a good turn releasing a capped chat tells nothing: no all-out was announced", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 2);
-    port.replaceToken("a", "sk-unit-token-CC"); // test-only: m0 still runs on the old token, so each 401 is a switch
+    const old = s.recs[0]!.conn!.fp;
+    port.replaceToken("a", "sk-unit-token-CC");
     for (let i = 0; i < 2; i++) { // the second switch in one turn passes the cap (1 entry)
+      s.recs[0]!.conn!.fp = old; // test-only: m0 still runs on the old token, so each 401 is a switch
       s.ev("m0", { ...r401, msgId: `x${i}` });
       await s.flush();
       await s.advance(3000);

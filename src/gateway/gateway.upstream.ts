@@ -1,7 +1,7 @@
 import type { ConnEntry, TierModels } from "../claude/connections.types.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { fetchModelIds, mapModel, modelsPrefixes, suggestModels } from "./gateway.models.ts";
-import { toOpenAI } from "./gateway.request.ts";
+import { toOpenAI, withoutImages } from "./gateway.request.ts";
 import { noteFailure } from "./gateway.failures.ts";
 import { countTokens } from "./gateway.local.ts";
 import { learnFail, learnOk, limitKey, readLimits, tooBig, writeLimits, type LimitsState } from "./gateway.limits.ts";
@@ -10,8 +10,8 @@ import { translateStream } from "./gateway.stream.ts";
 import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./gateway.types.ts";
 
 // One translated call to an OpenAI-type provider (plan §4 "Upstream call"): model mapping, the chat/completions fetch,
-// the one-time `max_tokens` fallback and the error mapping. No other retries: Claude Code retries itself. Upstream text
-// is read only to decide the fallback and the billing class; it is never forwarded or logged.
+// the one-time fallbacks (`max_tokens`, no reasoning effort, no pictures) and the error mapping. No other retries: Claude
+// Code retries itself. Upstream text is read only to decide the fallback and the billing class; it is never forwarded or logged.
 
 /**
  * Per-gateway memory, keyed by entry id, base URL and token fingerprint: models that want `max_tokens`, suggested tier
@@ -33,6 +33,9 @@ export const newMemory = (): UpstreamMemory => ({ legacy: new Set(), noReasoning
 export const MODELS_RETRY_MS = 60_000;
 /** Upper bound on one `/models` lookup before a request falls back to the requested name. */
 export const MODELS_TIMEOUT_MS = 5_000;
+/** How providers refuse a request with pictures: the statuses used for it, with words about them in the error. */
+const IMAGE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 404, 415, 422]);
+const IMAGE_REFUSED = /image|vision|modalit/i;
 const LEGACY_PARAM = /max_completion_tokens/;
 const REASONING_PARAM = /reasoning_effort/;
 /** The provider does not know the parameter (not a value it rejects, such as "too large"). */
@@ -125,8 +128,9 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
     // A prompt at or over a size this provider just refused would be refused again: answer at once (24 h backstop).
     if (tooBig(readLimits().limits[limitK], est, Date.now())) return promptTooLong();
     let sent: OpenAIChatRequest;
+    let asked = body;
     const send = async () => {
-      const t = toOpenAI(body, { model, legacyMaxTokens: o.mem.legacy.has(key), noReasoningEffort: o.mem.noReasoning.has(key) });
+      const t = toOpenAI(asked, { model, legacyMaxTokens: o.mem.legacy.has(key), noReasoningEffort: o.mem.noReasoning.has(key) });
       const cut = `${key}\0${t.dropped.join("\0")}`;
       if (t.dropped.length && !o.mem.droppedLogged.has(cut)) {
         o.mem.droppedLogged.add(cut);
@@ -138,9 +142,17 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
     };
     res = await send();
     // Each fallback applies at most once per call: once remembered, its parameter is no longer sent.
-    while (res.status === 400) {
+    // Pictures of earlier turns come back in every request of a chat, so a provider that takes none would refuse the chat
+    // for good: it is asked once more without them. Not remembered: the refusal may be about one bad picture only.
+    while (IMAGE_REFUSAL_STATUSES.has(res.status)) {
       const text = await res.text();
-      const known = LEGACY_REASON.test(text);
+      const plain = IMAGE_REFUSED.test(text) && !contextExceeded(res.status, errorFields(text)) ? withoutImages(asked.messages) : null;
+      if (plain) {
+        asked = { ...asked, messages: plain };
+        res = await send();
+        continue;
+      }
+      const known = res.status === 400 && LEGACY_REASON.test(text);
       const memo =
         known && sent!.max_completion_tokens !== undefined && LEGACY_PARAM.test(text) ? o.mem.legacy
         : known && sent!.reasoning_effort !== undefined && REASONING_PARAM.test(text) ? o.mem.noReasoning

@@ -15,7 +15,7 @@ const workerCount = (w: ConnSwitchEvent["workers"]) => (typeof w === "number" ? 
 export function announceTitle(ev: ConnSwitchEvent): string {
   const moved = `${plural(ev.managers.length, "manager")}, ${plural(workerCount(ev.workers), "worker")}`;
   switch (ev.kind) {
-    case "dead": return `Claude connection ${ref(ev.from)} rejected (${ev.cause}); ${ev.to ? `switched to ${ref(ev.to)}` : "no other connection"} · ${moved}`;
+    case "dead": return `Claude connection ${ref(ev.from)} ${ev.cause === "billing" ? "has no balance left" : `rejected (${ev.cause})`}; ${ev.to ? `switched to ${ref(ev.to)}` : "no other connection"} · ${moved}`;
     case "all-exhausted": return `Every Claude connection is exhausted (last: ${ref(ev.from)}, ${ev.cause}); chats wait · ${moved}`;
     case "back-to-primary": return `Claude connection back to ${ref(ev.to)} (from ${ref(ev.from)})`;
     case "owner-pick": return `Claude connection set to ${ref(ev.to)} by the owner (from ${ref(ev.from)})`;
