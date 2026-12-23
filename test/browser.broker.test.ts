@@ -23,7 +23,8 @@ beforeEach(async () => {
   site = await startPage();
 });
 afterEach(async () => {
-  for (const fn of cleanups.splice(0).reverse()) await fn(); // the hub's own waits for its `stream disable` calls  await site.stop();
+  for (const fn of cleanups.splice(0).reverse()) await fn(); // the hub's own waits for its `stream disable` calls
+  await site.stop();
   rig.stop();
 });
 
