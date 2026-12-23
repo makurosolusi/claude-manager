@@ -1,7 +1,13 @@
-/** The moments a sound can play for, and what each is stored under in config.json. `message`: a friend's message waits for review. `browser_open`: an agent opened a browser (or one with a known starter was detected). */
-export const SOUND_EVENTS = ["confirm", "turn_end", "all_done", "message", "browser_open"] as const;
+/**
+ * The moments a sound can play for, and what each is stored under in config.json. `request`: a message needs the owner's yes or no.
+ * `message`: any other message for a manager. `chat`: a private chat message. `browser_open`: an agent opened a browser (or one with a
+ * known starter was detected).
+ */
+export const SOUND_EVENTS = ["confirm", "request", "message", "chat", "turn_end", "all_done", "browser_open"] as const;
 export type SoundEvent = (typeof SOUND_EVENTS)[number];
-export const SOUND_KEYS = { confirm: "soundConfirm", turn_end: "soundTurnEnd", all_done: "soundAllDone", message: "soundMessage", browser_open: "soundBrowserOpen" } as const satisfies Record<SoundEvent, string>;
+export const SOUND_KEYS = {
+  confirm: "soundConfirm", request: "soundRequest", message: "soundMessage", chat: "soundChat", turn_end: "soundTurnEnd", all_done: "soundAllDone", browser_open: "soundBrowserOpen",
+} as const satisfies Record<SoundEvent, string>;
 export type SoundKey = (typeof SOUND_KEYS)[SoundEvent];
 
 export const isSoundEvent = (v: unknown): v is SoundEvent => typeof v === "string" && (SOUND_EVENTS as readonly string[]).includes(v);
@@ -14,9 +20,9 @@ export const MAX_SOUND_BYTES = 5 * 1024 * 1024;
 export const CUSTOM_SOUND_EXTS = [".mp3", ".wav", ".aiff", ".aif", ".m4a"] as const;
 export const SYSTEM_SOUND_EXTS = [...CUSTOM_SOUND_EXTS, ".oga", ".ogg"] as const;
 
-/** `system:<Name>` or `custom:<file name>`: no path separator, no leading dot, so an id can never leave its folder. */
+/** `app:<name>`, `system:<Name>` or `custom:<file name>`: no path separator, no leading dot, so an id can never leave its folder. */
 // eslint-disable-next-line no-control-regex -- control characters are exactly what an id must not hold
-export const SOUND_ID_RE = /^(?:system|custom):(?!\.)[^\\/\u0000-\u001f:*?"<>|]{1,120}$/;
+export const SOUND_ID_RE = /^(?:app|system|custom):(?!\.)[^\\/\u0000-\u001f:*?"<>|]{1,120}$/;
 
 /** One sound the owner can pick. */
-export interface SoundInfo { id: string; label: string; kind: "system" | "custom" }
+export interface SoundInfo { id: string; label: string; kind: "app" | "system" | "custom" }

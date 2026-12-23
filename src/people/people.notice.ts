@@ -1,9 +1,10 @@
-import { BURST_MS, type ArrivalDeps } from "../host/review.notice.ts";
+import type { ArrivalDeps } from "../host/review.notice.ts";
+import { CHAT_RING, createBurst } from "../sounds/sounds.ring.ts";
 import type { PeopleChange } from "./people.host.ts";
 import type { PeopleChatEvent } from "./people.types.ts";
 
 // What a change in the chat between people sets off on this computer: open pages are told to look again, and a new message plays the
-// "message" sound and, with no dashboard tab on screen, shows a system notice. Nothing here says who wrote or what: not the event, not
+// "chat" sound and, with no dashboard tab on screen, shows a system notice. Nothing here says who wrote or what: not the event, not
 // the notice, not the log. Telegram is never told.
 
 export const PEOPLE_NOTICE_TITLE = "New chat message";
@@ -20,7 +21,8 @@ export type PeopleNoticeDeps = Omit<ArrivalDeps, "telegram" | "emit"> & {
 export function peopleNotices(d: PeopleNoticeDeps): { hear: (c: PeopleChange) => void; dispose: () => void } {
   const now = d.now ?? Date.now;
   const told = new Set<string>();
-  let loudAt = -Infinity, saidAt = -Infinity, lastAt = 0;
+  const sounds = d.burst ?? createBurst(), notices = createBurst();
+  let saidAt = -Infinity, lastAt = 0;
   let later: ReturnType<typeof setTimeout> | undefined;
 
   const say = (sound: boolean) => {
@@ -49,13 +51,10 @@ export function peopleNotices(d: PeopleNoticeDeps): { hear: (c: PeopleChange) =>
 
   async function arrived(muted: boolean): Promise<void> {
     if (muted || d.asleep() || d.quiet()) return say(false);
-    const first = now() - loudAt >= BURST_MS;
-    if (first) loudAt = now();
-    const sound = d.soundOn() && !(await isBusy());
+    const sound = d.soundOn(CHAT_RING.event) && !(await isBusy());
     say(sound);
-    if (!first) return;
-    if (sound) report("the message sound did not play", d.play());
-    if (!d.tabVisible()) report("the system notice did not show", d.osNotify(PEOPLE_NOTICE_TITLE));
+    if (sound && sounds.take(CHAT_RING.event, now())) report("the chat sound did not play", d.play(CHAT_RING));
+    if (!d.tabVisible() && notices.take(CHAT_RING.event, now())) report("the system notice did not show", d.osNotify(PEOPLE_NOTICE_TITLE));
   }
 
   return {

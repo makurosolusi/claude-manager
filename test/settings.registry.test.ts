@@ -28,6 +28,14 @@ describe("settings registry", () => {
     expect([focusSection("sounds"), focusSection("telegram"), focusSection("nope"), focusSection(null)]).toEqual(["notifications", "notifications", undefined, undefined]);
   });
 
+  test("each sound is found by what it is for and opens its own row", () => {
+    for (const [q, spot] of [["private chat sound", "sound-chat"], ["sound yes or no", "sound-request"], ["sound permission", "sound-confirm"], ["sound message for a manager", "sound-message"]] as const) {
+      expect(searchSettings(q).map((e) => e.id)).toContain("sounds");
+      expect(ENTRIES.find((e) => e.id === "sounds")!.spots!.map((s) => s.id)).toContain(spot);
+      expect(focusSection(spot)).toBe("notifications");
+    }
+  });
+
   test("section ids are the contract", () => {
     expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "messages", "voice", "managers", "protection", "budget", "models", "claude-code", "market", "feedback", "system"]);
     expect(isSettingsSection("budget")).toBe(true);

@@ -1,0 +1,1 @@
+**You hear what happened.** A private chat message, a message for a manager and one that needs your yes or no now each have their own sound, also softly when a manager answers by itself. A message that Central only read stays on screen until you close it. [Open Sounds](#/settings/notifications?focus=sounds)

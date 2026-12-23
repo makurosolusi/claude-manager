@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { askPermission, BLOCKED_LINE, INSECURE_LINE, setPrefs, UNSUPPORTED_LINE, usePermission, usePrefs, type MessagePrefs, type Permission } from "@/lib/peer.system.ts";
 import { ENTRIES } from "@/lib/settings.registry.ts";
 
-// Settings › Notifications › Messages: how a message from another device is told, in this browser. The sound is under Sounds.
+// Settings › Notifications › Messages: how a message from another device is told, in this browser. The sounds are under Sounds.
 
 const entry = (id: string) => ENTRIES.find((e) => e.id === id)!;
 const WHY: Partial<Record<Permission, string>> = { blocked: BLOCKED_LINE, insecure: INSECURE_LINE, unsupported: UNSUPPORTED_LINE };

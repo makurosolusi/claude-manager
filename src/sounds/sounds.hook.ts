@@ -29,7 +29,7 @@ export async function runSoundHook(args: string[], deps: SoundHookDeps = {}): Pr
     if (!isKind(kind)) throw new Error(`expected "confirm" or "stop", got "${String(kind).slice(0, 20)}"`);
     const raw = await (deps.stdin ?? readStdin)();
     const settings = readSoundSettingsSync();
-    const { confirm, turn_end, all_done } = settings.events; // `message` is the host's to play, never a hook's
+    const { confirm, turn_end, all_done } = settings.events; // messages are the host's to play, never a hook's
     if ([confirm, turn_end, all_done].every((id) => id === null)) return 0; // every hook sound is off: nothing more to do
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");

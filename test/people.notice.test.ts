@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Subscribers } from "../src/host/host.dispatch.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
-import { BURST_MS } from "../src/host/review.notice.ts";
+import { BURST_MS, createBurst, type Ring } from "../src/sounds/sounds.ring.ts";
 import { createPeople, onPeopleChange, type PeopleChange } from "../src/people/people.host.ts";
 import { CHANGE_GAP_MS, peopleNotices, PEOPLE_NOTICE_TITLE, type PeopleNoticeDeps } from "../src/people/people.notice.ts";
 import type { PeopleChatEvent } from "../src/people/people.types.ts";
@@ -52,8 +52,20 @@ describe("a new message of a person", () => {
 
   test("no sound while the owner records or talks, or when the message sound is off; a tab in front: no system notice", async () => {
     expect(await after({ busy: async () => true })).toEqual([[false], 0, 1]);
-    expect(await after({ soundOn: () => false })).toEqual([[false], 0, 1]);
+    expect(await after({ soundOn: (e) => e !== "chat" })).toEqual([[false], 0, 1]);
+    expect(await after({ soundOn: (e) => e === "chat" })).toEqual([[true], 1, 1]);
     expect(await after({ tabVisible: () => true })).toEqual([[true], 1, 0]);
+  });
+
+  test("it rings as a chat; right after a manager's message rang, only the system notice comes", async () => {
+    const rang: Ring[] = [];
+    const h = host({ play: async (r) => (rang.push(r), { ok: true as const }) });
+    h.hear(NEW);
+    await settled();
+    expect(rang).toEqual([{ event: "chat", soft: false }]);
+    const burst = createBurst();
+    burst.take("message", 1_000_000);
+    expect(await after({ burst })).toEqual([[true], 0, 1]);
   });
 
   test("several at once make one sound and one notice; a muted one does not use it up", async () => {
@@ -76,7 +88,7 @@ describe("a new message of a person", () => {
       await settled();
       h.later(BURST_MS);
     }
-    expect(h.log).toEqual(["people chat: the message sound did not play: exited with code 1", "people chat: the system notice did not show: no notifier"]);
+    expect(h.log).toEqual(["people chat: the chat sound did not play:exited with code 1", "people chat: the system notice did not show: no notifier"]);
     expect(await after({ busy: async () => { throw new Error("unreadable"); } })).toEqual([[true], 1, 1]);
   });
 });

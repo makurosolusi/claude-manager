@@ -1,4 +1,4 @@
-import { defaultConfirmSound } from "../sounds/sounds.default.ts";
+import { defaultSound } from "../sounds/sounds.default.ts";
 import { DEFAULT_SOUND_VOLUME } from "../sounds/sounds.types.ts";
 import { APPROVAL_TIMEOUT_MIN, autoMaxManagers, BRAIN_CHECKPOINT_MIN_INTERVAL_MIN, CRASH_MAX_RESUMES, CRASH_WINDOW_MIN, HOST_IDLE_SUSPEND_MIN, WORKSPACE_IDLE_STOP_MIN } from "./config.managers.limits.ts";
 import type { NameStyle } from "./config.namestyle.ts";
@@ -30,12 +30,16 @@ export interface ManagersSettings {
   autopilot: boolean;
   /** Wake an idle manager that still has open tasks (needs `autopilot`); absent = on. */
   drive: boolean;
-  /** Notification sounds (src/sounds): a sound id (`system:Glass`, `custom:ding.mp3`) per event, null = off. */
+  /** Notification sounds (src/sounds): a sound id (`app:chat`, `system:Glass`, `custom:ding.mp3`) per event, null = off. What an event really plays: `soundSettingsOf`. */
   soundConfirm: string | null;
   soundTurnEnd: string | null;
   soundAllDone: string | null;
-  /** A friend's message waits for the owner's yes or no in Inbox. */
+  /** A message waits for the owner's yes or no in Inbox. */
+  soundRequest: string | null;
+  /** Any other message for a manager. */
   soundMessage: string | null;
+  /** A message in the private chat between people. */
+  soundChat: string | null;
   /** An agent opened a browser (or one with a known starter was detected). */
   soundBrowserOpen: string | null;
   /** 0 to 1. */
@@ -70,11 +74,13 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   terminalInput: "loopback",
   autopilot: true,
   drive: true,
-  soundConfirm: defaultConfirmSound(),
-  soundTurnEnd: null,
-  soundAllDone: null,
-  soundMessage: defaultConfirmSound(),
-  soundBrowserOpen: defaultConfirmSound(),
+  soundConfirm: defaultSound("confirm"),
+  soundTurnEnd: defaultSound("turn_end"),
+  soundAllDone: defaultSound("all_done"),
+  soundRequest: defaultSound("request"),
+  soundMessage: defaultSound("message"),
+  soundChat: defaultSound("chat"),
+  soundBrowserOpen: defaultSound("browser_open"),
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
   managerApprovals: true,

@@ -1,15 +1,19 @@
 import { isHeadless } from "../machine/machine.headless.ts";
+import { APP_SOUND_OF } from "./sounds.ring.ts";
+import type { SoundEvent } from "./sounds.types.ts";
 
-// The confirm sound is on out of the box on a desktop and off on a headless box (a VPS has nobody to hear it).
+// Which events sound out of the box: on a desktop, and on a headless box none (a VPS has nobody to hear it).
 
-const DESKTOP_CONFIRM_SOUND: Partial<Record<NodeJS.Platform, string>> = {
+/** The system's own sound where an app sound is not the default. */
+const DESKTOP_SYSTEM_SOUND: Partial<Record<NodeJS.Platform, string>> = {
   darwin: "system:Glass",
   linux: "system:message", // freedesktop stereo theme
   win32: "system:Windows Notify System Generic",
 };
 
-/** The default for `soundConfirm`: a system sound on a desktop with a display, null on a headless machine or an unknown OS. */
-export function defaultConfirmSound(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): string | null {
-  if (isHeadless(platform, env)) return null;
-  return DESKTOP_CONFIRM_SOUND[platform] ?? null;
+/** The sound an event starts with: null on a headless machine, on an unknown OS and for the ends of turns. */
+export function defaultSound(event: SoundEvent, platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): string | null {
+  const system = DESKTOP_SYSTEM_SOUND[platform];
+  if (isHeadless(platform, env) || !system || event === "turn_end" || event === "all_done") return null;
+  return event === "browser_open" ? system : `app:${APP_SOUND_OF[event]}`;
 }

@@ -9,15 +9,17 @@ import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager sounds [subcommand]
 
-Notification sounds, played on this computer by the hooks claude-manager installs.
-Events: confirm (Claude asks for confirmation), turn_end (a turn ends while workers still run),
+Notification sounds, played on this computer.
+Events: confirm (Claude asks for permission), request (a message needs your yes or no in Inbox),
+message (any other message for a manager; softer when nothing is asked of you), chat (a private chat message),
+turn_end (a turn ends while workers still run),
 all_done (a turn ends and no worker is left running; with none set it plays the turn_end sound),
-message (a friend's message waits for your yes or no in Inbox; played by the host),
-browser_open (an agent opened a browser, or one with a known starter was detected; played by the dashboard, not while you sleep).
-On a desktop confirm, message and browser_open start with a system sound; every other event starts off.
+browser_open (an agent opened a browser, or one with a known starter was detected; not while you sleep).
+On a desktop confirm and request start with app:needs-you, message with app:message, chat with app:chat and
+browser_open with a system sound; turn_end and all_done start off.
 
   sounds                         The sound of each event, the volume
-  sounds list                    Sounds you can pick (the system's and your own)
+  sounds list                    Sounds you can pick (claude-manager's, the system's and your own)
   sounds set <event> <sound|off>
                                  Pick a sound id from "sounds list", or off
   sounds volume <0-1>            Volume of every sound
@@ -86,7 +88,7 @@ export async function runSounds(args: string[], deps: SoundsDeps = {}): Promise<
 
 export const soundsCommand: Command = {
   name: "sounds",
-  summary: "Choose notification sounds for confirmations and turn ends",
+  summary: "Choose notification sounds for messages, confirmations and turn ends",
   usage: USAGE,
   run: (args) => runSounds(args),
 };

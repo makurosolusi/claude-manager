@@ -2,14 +2,15 @@ import type { ArrivalKind, ReviewArrival } from "../peers/peers.thread.ts";
 import { resolveSound } from "../sounds/sounds.catalog.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { playerArgv, SOUND_FILE_ENV } from "../sounds/sounds.play.ts";
+import { createBurst, ringFor, SOFT_VOLUME, tellsMore, type Burst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
-// What a friend's message sets off on the host: one that needs the owner rings, one the reply desk handled shows quietly. The host wiring reads sleep mode, quiet hours and the sound setting.
+// What a friend's message sets off on the host: one that needs the owner rings, one that was handled or only read rings softly. The host wiring reads sleep mode, quiet hours and the sound setting.
 
 export interface ArrivalNotice {
   /** Send the Telegram notice (the notifier holds it for the digest during quiet hours and sleep mode). */
   telegram: boolean;
-  /** Play the "message" sound now. */
+  /** It may ring now (ringFor says how). */
   sound: boolean;
 }
 
@@ -17,20 +18,18 @@ export interface ArrivalNotice {
 const arrivalKind = (a: Pick<ReviewArrival, "state" | "kind">): ArrivalKind | undefined => a.kind ?? (a.state === "waiting" ? "request" : undefined);
 
 /**
- * Only a message that needs the owner (a request, an answer, no automatic reply) and is not muted (contact or thread) goes out. The
- * sound also stays off while the owner sleeps, during quiet hours and when no message sound is set. `asleep` and `soundOn` are read
- * only when they decide something.
+ * Telegram hears only of a message that needs the owner (a request, an answer, no automatic reply). A muted one (contact or thread) sets
+ * off nothing. The sound also stays off while the owner sleeps, during quiet hours and when its event has none. `asleep` and `soundOn`
+ * are read only when they decide something.
  */
-export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted" | "kind">, o: { asleep: () => boolean; soundOn: () => boolean; quiet?: () => boolean }): ArrivalNotice {
+export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted" | "kind">, o: { asleep: () => boolean; soundOn: (event: RingEvent) => boolean; quiet?: () => boolean }): ArrivalNotice {
   const kind = arrivalKind(a);
-  if (!kind || kind === "handled" || a.muted) return { telegram: false, sound: false };
-  return { telegram: true, sound: !o.asleep() && !o.quiet?.() && o.soundOn() };
+  if (!kind || a.muted) return { telegram: false, sound: false };
+  return { telegram: kind !== "handled" && kind !== "read", sound: !o.asleep() && !o.quiet?.() && o.soundOn(ringFor(kind).event) };
 }
 
 /** The dashboard's default port (server/dashboard.api.ts); the host is not told of a `--port` override. */
 export const DASHBOARD_PORT = 5757;
-/** Messages arriving this close together make one sound and one OS notice. */
-export const BURST_MS = 10_000;
 export const PREVIEW_MAX = 100;
 const WHO_MAX = 140;
 const SEEN_MAX = 500;
@@ -64,15 +63,15 @@ export interface PlayDeps {
   spawn?: (cmd: string[], opts: Record<string, unknown>) => { exited: Promise<number> };
 }
 
-/** Plays the "message" sound on this computer and waits for the player: its exit code is the only sign that it failed. Never throws. */
-export async function playMessageSound(config: Record<string, unknown>, d: PlayDeps = {}): Promise<Result> {
+/** Plays the ring's sound on this computer and waits for the player: its exit code is the only sign that it failed. Never throws. */
+export async function playRing(config: Record<string, unknown>, ring: Ring, d: PlayDeps = {}): Promise<Result> {
   try {
     const { events, volume } = soundSettingsOf(config);
-    const id = soundFor(events, "message");
-    if (!id) return { ok: false, error: "no message sound is set" };
+    const id = soundFor(events, ring.event);
+    if (!id) return { ok: false, error: `no ${ring.event} sound is set` };
     const file = d.resolve ? d.resolve(id) : resolveSound(id, { platform: d.platform });
     if (!file) return { ok: false, error: `sound "${id}" is not available` };
-    const argv = playerArgv(file, volume, { platform: d.platform });
+    const argv = playerArgv(file, ring.soft ? volume * SOFT_VOLUME : volume, { platform: d.platform });
     if (!argv) return { ok: false, error: "no sound player found on this machine" };
     const proc = (d.spawn ?? Bun.spawn)(argv, { env: { ...process.env, [SOUND_FILE_ENV]: file }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true });
     const code = await proc.exited;
@@ -84,18 +83,21 @@ export async function playMessageSound(config: Record<string, unknown>, d: PlayD
 
 /** The dashboard's frame. `kind` came later: a page without it reads every frame as a message that waits. */
 export type PeerMessageFrame = Extract<HostEvent, { type: "peerMessage" }> & { kind: ArrivalKind };
-const OS_TITLE: Record<Exclude<ArrivalKind, "handled">, string> = { request: "needs your yes or no", answer: "is an answer", unanswered: "got no automatic reply" };
+const OS_TITLE: Record<Exclude<ArrivalKind, "handled">, string> = { request: "needs your yes or no", answer: "is an answer", unanswered: "got no automatic reply", read: "was read and gets no answer" };
 
 export interface ArrivalDeps {
   asleep: () => boolean;
   quiet: () => boolean;
-  soundOn: () => boolean;
+  /** Whether the event has a sound. */
+  soundOn: (event: RingEvent) => boolean;
+  /** Shared with the other notices on this computer, so together they ring once per burst; absent = one of its own. */
+  burst?: Burst;
   tabVisible: () => boolean;
   /** The dashboard's port: a tab at this port on a loopback name is on this computer. */
   port: number;
   emit: (e: HostEvent) => void;
   telegram: (a: ReviewArrival) => void;
-  play: () => Promise<Result>;
+  play: (ring: Ring) => Promise<Result>;
   osNotify: (title: string) => Promise<Result>;
   log: (line: string) => void;
   now?: () => number;
@@ -103,14 +105,14 @@ export interface ArrivalDeps {
 
 /**
  * The listener for friends' messages: every open dashboard page gets a `peerMessage`, Telegram its notice, and, at most once per burst,
- * this computer plays the sound and (with no tab on screen) shows an OS notice. One the desk handled only reaches the pages, silently.
- * A message id acts once, and once more when it turns out to be a request.
+ * this computer plays the sound and (with no tab on screen) shows an OS notice; a request comes through after a softer one. One the desk
+ * handled shows no OS notice. A message id acts once, and once more when there is more to tell (tellsMore).
  */
 export function arrivalNotices(d: ArrivalDeps): (a: ReviewArrival) => void {
-  const seen = new Set<string>();
+  const seen = new Map<string, ArrivalKind>();
   const told = new Set<string>();
   const now = d.now ?? Date.now;
-  let loudAt = -Infinity;
+  const sounds = d.burst ?? createBurst(), notices = createBurst();
   const report = (what: string, r: Promise<Result>, done?: string) =>
     void r.then((v) => {
       if (v.ok) return void (done && d.log(done));
@@ -120,17 +122,16 @@ export function arrivalNotices(d: ArrivalDeps): (a: ReviewArrival) => void {
   return (a) => {
     const n = arrivalNotice(a, { asleep: d.asleep, quiet: d.quiet, soundOn: d.soundOn });
     const id = `${a.fromDevice}:${a.msgId}`, kind = arrivalKind(a);
-    const key = kind === "request" ? `${id}:request` : id;
-    if (!kind || a.muted || seen.has(key)) return;
-    seen.add(id).add(key);
-    while (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!);
+    if (!kind || a.muted || (seen.has(id) && !tellsMore(seen.get(id), kind))) return;
+    seen.set(id, kind);
+    while (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value!);
     if (n.telegram) d.telegram(a);
     const at = now(), from = noticeText(a.from, WHO_MAX);
     const frame: PeerMessageFrame = { type: "peerMessage", id, threadId: a.threadId, from, preview: noticeText(a.text, PREVIEW_MAX), at, sound: n.sound, port: d.port, kind };
     d.emit(frame);
-    if (kind === "handled" || d.asleep() || d.quiet() || at - loudAt < BURST_MS) return;
-    loudAt = at;
-    if (n.sound) report("the message sound did not play", d.play(), `peers: message ${id}: the sound played on this computer`);
-    if (!d.tabVisible()) report("the OS notice for a message did not show", d.osNotify(`${OS_TITLE[kind]}, from ${from}`));
+    const ring = ringFor(kind);
+    if (n.sound && sounds.take(ring.event, at)) report(`the ${ring.event} sound did not play`, d.play(ring), `peers: message ${id}: the sound played on this computer`);
+    if (kind === "handled" || d.asleep() || d.quiet() || d.tabVisible() || !notices.take(ring.event, at)) return;
+    report("the OS notice for a message did not show", d.osNotify(`${OS_TITLE[kind]}, from ${from}`));
   };
 }

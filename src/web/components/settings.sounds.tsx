@@ -6,7 +6,7 @@ import { SettingGroup } from "@/components/settings.generic.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
-  adoptSounds, EVENTS, getSounds, setSound, setVolume, soundsError, testSound, uploadProblem, uploadSound, UPLOAD_ACCEPT,
+  adoptSounds, EVENTS, getSounds, setSound, setVolume, soundsError, soundSpot, testSound, uploadProblem, uploadSound, UPLOAD_ACCEPT,
   type AdoptResult, type LegacyHook, type SoundEvent, type SoundOption, type SoundsView,
 } from "@/lib/sounds.api.ts";
 
@@ -28,7 +28,7 @@ function Choices({ available }: { available: readonly SoundOption[] }) {
     const items = available.filter((s) => s.kind === kind);
     return items.length > 0 && <optgroup label={label}>{items.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>;
   };
-  return <><option value="">Off</option>{group("system", "System sounds")}{group("custom", "Your sounds")}</>;
+  return <><option value="">Off</option>{group("app", "claude-manager sounds")}{group("system", "System sounds")}{group("custom", "Your sounds")}</>;
 }
 
 /** One event: label, sound select and a test button. */
@@ -38,7 +38,7 @@ export function EventRow({ id, label, value, available, disabled, onPick, onTest
 }) {
   const name = useId();
   return (
-    <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div data-spot={soundSpot(id)} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <label htmlFor={name} className="text-sm font-medium text-foreground">{label}</label>
       <div className="flex items-center gap-2">
         <select id={name} className={SELECT} value={value ?? ""} disabled={disabled} onChange={(e) => onPick(id, e.target.value || null)}>

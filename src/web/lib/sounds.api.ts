@@ -1,10 +1,11 @@
+import type { SoundEvent, SoundInfo } from "../../sounds/sounds.types.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "./api.write.ts";
 
 export const SOUNDS_PATH = "/api/sounds";
 const ANY = "*";
 
-export type SoundEvent = "confirm" | "turn_end" | "all_done" | "message" | "browser_open";
-export interface SoundOption { id: string; label: string; kind: "system" | "custom" }
+export type { SoundEvent };
+export type SoundOption = SoundInfo;
 export interface LegacyHook { event: "Notification" | "Stop"; file: string; index: number }
 export interface SoundsView {
   events: Record<SoundEvent, string | null>;
@@ -15,12 +16,16 @@ export interface SoundsView {
 
 /** Label and order of the events. */
 export const EVENTS: readonly { id: SoundEvent; label: string }[] = [
-  { id: "confirm", label: "Asks for confirmation" },
+  { id: "confirm", label: "Claude asks for permission" },
+  { id: "request", label: "A message needs your yes or no" },
+  { id: "message", label: "A message for a manager" },
+  { id: "chat", label: "A private chat message" },
   { id: "turn_end", label: "Turn ended" },
   { id: "all_done", label: "All tasks done" },
-  { id: "message", label: "A friend's message waits for review" },
   { id: "browser_open", label: "A browser opens" },
 ];
+/** The `?focus=` target of an event's row. */
+export const soundSpot = (id: SoundEvent): string => `sound-${id}`;
 
 /** Upload limit and accepted extensions, checked here before sending (the server checks again). */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;

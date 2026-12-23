@@ -3,10 +3,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { adoptText, EventRow, legacyText, VolumeRow } from "../src/web/components/settings.sounds.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { adoptSounds, getSounds, setSound, setVolume, testSound, uploadProblem, uploadSound, type SoundOption } from "../src/web/lib/sounds.api.ts";
+import { SOUND_EVENTS } from "../src/sounds/sounds.types.ts";
+import { adoptSounds, EVENTS, getSounds, setSound, setVolume, testSound, uploadProblem, uploadSound, type SoundOption } from "../src/web/lib/sounds.api.ts";
 
 // test-only fixtures
-const available: SoundOption[] = [{ id: "sys:glass", label: "Glass", kind: "system" }, { id: "custom:mine.mp3", label: "mine.mp3", kind: "custom" }];
+const available: SoundOption[] = [{ id: "app:chat", label: "Two quick notes", kind: "app" }, { id: "sys:glass", label: "Glass", kind: "system" }, { id: "custom:mine.mp3", label: "mine.mp3", kind: "custom" }];
 const noop = () => {};
 const row = (value: string | null, disabled = false) =>
   renderToStaticMarkup(createElement(EventRow, { id: "confirm", label: "Asks for confirmation", value, available, disabled, onPick: noop, onTest: noop }));
@@ -16,9 +17,14 @@ describe("sounds rows", () => {
     const out = row("sys:glass");
     expect(out).toMatch(/<label[^>]*for="[^"]+"[^>]*>Asks for confirmation<\/label>/);
     expect(out).toContain("<option value=\"\">Off</option>");
-    expect(out).toContain('<optgroup label="System sounds">');
-    expect(out).toContain('<optgroup label="Your sounds">');
+    expect([...out.matchAll(/<optgroup label="([^"]+)">/g)].map((m) => m[1])).toEqual(["claude-manager sounds", "System sounds", "Your sounds"]);
     expect(out).toContain('aria-label="Test sound: Asks for confirmation"');
+    expect(out).toContain('data-spot="sound-confirm"');
+  });
+
+  test("every event has a row with a plain label", () => {
+    expect(EVENTS.map((e) => e.id)).toEqual([...SOUND_EVENTS]);
+    expect(new Set(EVENTS.map((e) => e.label)).size).toBe(SOUND_EVENTS.length);
   });
 
   test("Test is off while the event is Off, and everything is disabled when read-only", () => {

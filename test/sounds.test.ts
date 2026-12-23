@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { managersSettings } from "../src/config/config.managers.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { addSoundFile, listSounds, resolveSound, saveSound, soundsDir } from "../src/sounds/sounds.catalog.ts";
-import { defaultConfirmSound } from "../src/sounds/sounds.default.ts";
+import { defaultSound } from "../src/sounds/sounds.default.ts";
 import { decideSound } from "../src/sounds/sounds.decide.ts";
 import { runSoundHook } from "../src/sounds/sounds.hook.ts";
 import { playerArgv } from "../src/sounds/sounds.play.ts";
@@ -73,7 +73,7 @@ describe("sound ids and files", () => {
     const id = addSoundFile(src);
     expect(id).toBe("custom:ding.mp3");
     expect(readFileSync(join(soundsDir(), "ding.mp3"), "utf8")).toBe("mp3-bytes");
-    expect(listSounds({ systemDir }).map((s) => s.id)).toEqual(["system:Basso", "system:Glass", "custom:ding.mp3"]);
+    expect(listSounds({ systemDir }).filter((s) => s.kind !== "app").map((s) => s.id)).toEqual(["system:Basso", "system:Glass", "custom:ding.mp3"]);
     expect(resolveSound(id, { systemDir })).toBe(join(soundsDir(), "ding.mp3"));
     expect(resolveSound("custom:gone.mp3", { systemDir })).toBeNull();
   });
@@ -113,7 +113,7 @@ describe("sound ids and files", () => {
 
 describe("config keys", () => {
   test("confirm follows the machine's default, the others are off, volume 0.7; valid ids and volume pass; bad ones fall back with a warning", () => {
-    expect(managersSettings({}).settings).toMatchObject({ soundConfirm: defaultConfirmSound(), soundTurnEnd: null, soundAllDone: null, soundVolume: 0.7 });
+    expect(managersSettings({}).settings).toMatchObject({ soundConfirm: defaultSound("confirm"), soundTurnEnd: null, soundAllDone: null, soundVolume: 0.7 });
     const ok = managersSettings({ soundConfirm: "system:Glass", soundVolume: 0 } as never);
     expect(ok.settings).toMatchObject({ soundConfirm: "system:Glass", soundVolume: 0 });
     const bad = managersSettings({ soundTurnEnd: "/etc/passwd", soundAllDone: 3, soundVolume: 2 } as never);
@@ -121,26 +121,24 @@ describe("config keys", () => {
     expect(bad.warnings.map((w) => w.split(":")[0]).sort()).toEqual(["soundAllDone", "soundTurnEnd", "soundVolume"]);
   });
 
-  test("message: on with the machine's default sound, stored as soundMessage, off with null, a bad id warns", () => {
-    expect(SOUND_EVENTS).toContain("message");
-    expect(SOUND_KEYS.message).toBe("soundMessage");
-    expect(managersSettings({}).settings.soundMessage).toBe(defaultConfirmSound());
-    expect(soundSettingsOf({ soundMessage: "system:Basso" }).events.message).toBe("system:Basso");
-    expect(soundSettingsOf({ soundMessage: null }).events.message).toBeNull();
-    const bad = managersSettings({ soundMessage: "../x" } as never);
-    expect(bad.settings.soundMessage).toBe(defaultConfirmSound());
-    expect(bad.warnings.map((w) => w.split(":")[0])).toEqual(["soundMessage"]);
+  test("messages and browser_open: on with the machine's default, stored under their own key, off with null, a bad id warns", () => {
+    for (const [event, key] of [["request", "soundRequest"], ["message", "soundMessage"], ["chat", "soundChat"], ["browser_open", "soundBrowserOpen"]] as const) {
+      expect(SOUND_EVENTS).toContain(event);
+      expect(SOUND_KEYS[event]).toBe(key);
+      expect(managersSettings({}).settings[key]).toBe(defaultSound(event));
+      expect(soundSettingsOf({ [key]: "system:Basso" }).events[event]).toBe("system:Basso");
+      expect(soundSettingsOf({ [key]: null }).events[event]).toBeNull();
+      const bad = managersSettings({ [key]: "../x" } as never);
+      expect(bad.settings[key]).toBe(defaultSound(event));
+      expect(bad.warnings.map((w) => w.split(":")[0])).toEqual([key]);
+    }
   });
 
-  test("browser_open: on by default with the machine's sound, stored as soundBrowserOpen, off with null, a bad id warns", () => {
-    expect(SOUND_EVENTS).toContain("browser_open");
-    expect(SOUND_KEYS.browser_open).toBe("soundBrowserOpen");
-    expect(managersSettings({}).settings.soundBrowserOpen).toBe(defaultConfirmSound());
-    expect(soundSettingsOf({ soundBrowserOpen: "system:Basso" }).events.browser_open).toBe("system:Basso");
-    expect(soundSettingsOf({ soundBrowserOpen: null }).events.browser_open).toBeNull();
-    const bad = managersSettings({ soundBrowserOpen: "../x" } as never);
-    expect(bad.settings.soundBrowserOpen).toBe(defaultConfirmSound());
-    expect(bad.warnings.map((w) => w.split(":")[0])).toEqual(["soundBrowserOpen"]);
+  test("the test button plays an app sound as a file at the saved volume", async () => {
+    const f = fx();
+    f.config({ soundRequest: "app:needs-you", soundVolume: 0.4 });
+    expect(await previewSound({ event: "request" }, { systemDir: f.systemDir, play: f.play })).toEqual({ id: "app:needs-you" });
+    expect(f.played).toEqual([{ file: join(ctx.app, "app-sounds", "needs-you.wav"), volume: 0.4 }]);
   });
 
   test("the host plays the message sound through the preview path; off, it refuses", async () => {

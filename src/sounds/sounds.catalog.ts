@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { APP_SOUND_NAMES, APP_SOUNDS, appSoundWav, isAppSound, type AppSoundName } from "./sounds.synth.ts";
 import { CUSTOM_SOUND_EXTS, MAX_SOUND_BYTES, SOUND_ID_RE, SYSTEM_SOUND_EXTS, type SoundInfo } from "./sounds.types.ts";
 
-// Where sounds come from: the operating system's own folder, and the owner's `~/.claude-manager/sounds/`.
+// Where sounds come from: claude-manager's own (sounds.synth.ts), the operating system's folder, and the owner's `~/.claude-manager/sounds/`.
 
 const MACOS_SOUNDS = "/System/Library/Sounds";
 const LINUX_SOUNDS = "/usr/share/sounds/freedesktop/stereo";
@@ -45,17 +46,40 @@ function listDir(dir: string, exts: readonly string[]): string[] {
 
 const stem = (file: string) => basename(file, extname(file));
 
-/** Every sound the owner can pick: the system ones, then the custom ones. */
+/**
+ * The file of an app sound. Players need a file and the compiled program holds none, so it is written on first use, and again when it
+ * is not what this version makes. It never waits next to the owner's own sounds, where it would be listed as one.
+ */
+function appSoundFile(name: AppSoundName): string {
+  const dir = join(appDir(), "app-sounds");
+  const path = join(dir, `${name}.wav`);
+  const wav = appSoundWav(name);
+  const temp = `${path}.${process.pid}.tmp`;
+  try {
+    if (existsSync(path) && Buffer.compare(readFileSync(path), wav) === 0) return path;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(temp, wav, { mode: 0o600 });
+    renameSync(temp, path); // a player reading the old file meanwhile never gets half of the new one
+    return path;
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw new Error(`write app sound ${path}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** Every sound the owner can pick: claude-manager's own, the system ones, then the custom ones. */
 export function listSounds(o: CatalogOpts = {}): SoundInfo[] {
+  const app = APP_SOUND_NAMES.map((n): SoundInfo => ({ id: `app:${n}`, label: APP_SOUNDS[n].label, kind: "app" }));
   const system = listDir(systemSoundsDir(o), SYSTEM_SOUND_EXTS).map((f): SoundInfo => ({ id: `system:${stem(f)}`, label: stem(f), kind: "system" }));
   const custom = listDir(soundsDir(), CUSTOM_SOUND_EXTS).map((f): SoundInfo => ({ id: `custom:${f}`, label: f, kind: "custom" }));
-  return [...system, ...custom];
+  return [...app, ...system, ...custom];
 }
 
 /** The file a sound id names, or null when the id is malformed or its file is gone. */
 export function resolveSound(id: string, o: CatalogOpts = {}): string | null {
   if (!SOUND_ID_RE.test(id)) return null;
   const [kind, name] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  if (kind === "app") return isAppSound(name) ? appSoundFile(name) : null;
   if (kind === "custom") {
     const path = join(soundsDir(), name);
     return hasExt(name, CUSTOM_SOUND_EXTS) && existsSync(path) ? path : null;
