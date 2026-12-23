@@ -1,0 +1,1 @@
+**A linked device can't put words into a conversation it isn't in.** A message that is refused no longer shows up anywhere, and a broken one can't keep a conversation from opening. [Open Inbox](#/inbox)

@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { readText } from "../src/peers/peers.chat.actions.ts";
 import { managerSender, postMessage, sendRaw } from "../src/peers/peers.chat.ts";
+import { recordMessage } from "../src/peers/peers.db.ts";
+import { attachment } from "../src/peers/peers.files.ts";
 import type { ChatCtx, ChatMsg, LocalManager } from "../src/peers/peers.chat.types.ts";
 import { getContact, setBlocked } from "../src/peers/peers.contacts.ts";
 import { clearUnheard, deliverEarly, isUnheard, keepEarly, markUnheard } from "../src/peers/peers.early.ts";
 import { cleanDeviceName, ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce, receiveEarly, RETRY_MS, TRIES } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { deliveryOf } from "../src/peers/peers.receipts.ts";
-import { flushOutbox, OUTBOX_TTL_MS } from "../src/peers/peers.send.ts";
-import { newId, onReviewArrival, openThread } from "../src/peers/peers.thread.ts";
+import { applyReceipts, deliveryOf, dueReceipts, hostSender, receiptMsg, setDelivery } from "../src/peers/peers.receipts.ts";
+import { flushOutbox, OUTBOX_TTL_MS, sendTo } from "../src/peers/peers.send.ts";
+import { inboxView } from "../src/server/peers.api.review.ts";
+import { getThread, newId, onReviewArrival, openThread, readThread } from "../src/peers/peers.thread.ts";
 import { linkedPair, person, relay, texts, useRelay, type Person } from "./people.flow.helpers.ts";
 
 // The inbox and the edges of a new link, from the two security reviews of T-1029: one message can't stall the others, and nothing about a new contact is lost.
@@ -43,6 +49,48 @@ describe("one message can't stall the others", () => {
     await pollOnce(ctxOf(a), a.db);
     expect([work(a), onRelay(r)]).toEqual([1, 0]);
     expect(heard(a)).toContain("good");
+  });
+
+  test("a refused message leaves only its id: no words in the thread it names, no file, no receipt, and no page or tool breaks", async () => {
+    const [a, b] = await linkedPair(relay());
+    clearUnheard(b.db, a.id);
+    const me = await ensureIdentity(b.dir), mine = await ensureIdentity(a.dir), from = managerSender(me, mgr("fox"));
+    const shop = managerSender(mine, mgr("shop")), thread = openThread(a.db, shop.handle, [`${a.id}/other`], "ours").id; // b is not in it
+    const file = attachment("a.txt", new TextEncoder().encode("BAD file"));
+    const bad: Record<string, unknown>[] = [{}, { from: null }, { from: { handle: 5 } }, { text: 7 }, { id: newId() }, { members: [] }];
+    const ids = bad.map(() => newId());
+    const raw = (id: string, over: object) => sendTo(b.ctx, b.db, a.id, JSON.stringify({ v: 1, k: "msg", id, thread, members: [from.handle, shop.handle], from, text: "BAD words", data: { file }, ...over }), id);
+    for (const [i, over] of bad.entries()) await raw(ids[i]!, over);
+    await raw(ids[0]!, {}); // a repeat is still known
+    await pollOnce(ctxOf(a), a.db);
+    const rows = a.db.query("SELECT id, thread_id, body FROM messages WHERE from_device = ? AND json_extract(body, '$.k') IS NULL").all(b.id) as { id: string }[];
+    expect(rows).toHaveLength(ids.length);
+    expect(rows).toEqual(expect.arrayContaining(ids.map((id) => ({ id, thread_id: "", body: "{}" }))));
+    expect(readThread(a.db, thread, a.id)).toEqual([]);
+    expect(await readText(a.ctx, a.db, thread, shop.handle, { all: true })).not.toContain("BAD");
+    expect(existsSync(join(a.dir, "peers", "files", file.sha256))).toBe(false);
+    expect(dueReceipts(a.db, a.id).size).toBe(0);
+  });
+
+  test("a receipt still arrives: its message is not a refused one", async () => {
+    const [a, b] = await linkedPair(relay());
+    clearUnheard(b.db, a.id);
+    const id = newId(), told = newId();
+    setDelivery(a.db, told, b.id, "sent");
+    await sendTo(b.ctx, b.db, a.id, JSON.stringify(receiptMsg(hostSender(b.id), id, [{ id: told, s: "read" }])), id);
+    await pollOnce(ctxOf(a), a.db);
+    applyReceipts(a.db, a.id);
+    expect(deliveryOf(a.db, [told]).get(told)).toMatchObject({ state: "read" });
+  });
+
+  test("a row an older version stored without a usable sender is skipped, the rest of the thread is shown", async () => {
+    const [a, b] = await linkedPair(relay());
+    await write(b, a, "good");
+    await pollOnce(ctxOf(a), a.db);
+    const t = (a.db.query("SELECT id FROM threads").get() as { id: string }).id;
+    for (const [i, from] of [null, "x", { handle: 5 }, undefined].entries()) recordMessage(a.db, { id: `old${i}`, thread: t, from: b.id, body: JSON.stringify({ v: 1, k: "msg", thread: t, from, text: "BAD" }), at: Date.now() + i });
+    expect(readThread(a.db, t, a.id).map((m) => m.text)).toEqual(["good"]);
+    expect(inboxView(a.db, await ensureIdentity(a.dir), []).thread(getThread(a.db, t)!).last).toMatchObject({ text: "good" });
   });
 
   test("one that fails is kept and tried again, the others go on; after three tries it is dropped, logged without content", async () => {

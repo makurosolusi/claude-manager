@@ -82,7 +82,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const key = (device: string, id: string): string => `${device}:${id}`;
 /** The newest chat message of a thread matching `where`, or null. */
 const newestMsg = (db: Database, threadId: string, where = "", ...args: string[]): (MsgRow & { rowid: number; msg: ChatMsg }) | null => {
-  const r = db.query(`SELECT rowid, from_device, id, body FROM messages WHERE thread_id = ? AND json_valid(body) AND json_extract(body, '$.k') = 'msg' ${where} ORDER BY at DESC, rowid DESC LIMIT 1`).get(threadId, ...args) as (MsgRow & { rowid: number }) | null;
+  const r = db.query(`SELECT rowid, from_device, id, body FROM messages WHERE thread_id = ? AND json_valid(body) AND json_extract(body, '$.k') = 'msg' AND json_type(body, '$.from.handle') = 'text' ${where} ORDER BY at DESC, rowid DESC LIMIT 1`).get(threadId, ...args) as (MsgRow & { rowid: number }) | null;
   return r ? { ...r, msg: JSON.parse(r.body) as ChatMsg } : null;
 };
 
