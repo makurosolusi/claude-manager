@@ -147,6 +147,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string; workspace?: boolean }; result: ManagerRecord };
   /** Drops one host-level warning from `ping`; `dismissed: false` when none had that code. */
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
+  /** The plugins changed: each open chat gets `/reload-plugins` in a turn of its own, at once when at rest (`sent`), else once it is (`later`). */
+  "claude.plugins.reload": { args: Record<string, never>; result: { sent: number; later: number } };
   /** Runs `claude update` on the binary the host spawns, re-reads its version and pushes fresh health to every manager. 409 while one runs. */
   "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
   /** Re-reads the path and version of the binary the host spawns and every other install now (Re-check), and pushes fresh health. */
@@ -266,7 +268,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "busy", "start", "send", "takeBack", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shells.dismiss", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.plugins.reload", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shells.dismiss", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "callname", "title", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",

@@ -3,14 +3,16 @@ import type { ImageBlock } from "./chat.attachments.ts";
 import { COMPACT_FAILED, type UiEvent } from "./chat.events.ts";
 import { resendImages } from "./chat.images.ts";
 import { CondenseStore, type KeptChat, type KeptTurn } from "./host.condense.store.ts";
+import { back, GO_ON, isRefusal, kept, KEPT_MARK, withoutKeptMark } from "./host.condense.turns.ts";
 import type { CondenseDesk, CondenseHooks, Condensing } from "./host.condenser.ts";
 import type { ExitReason, HostEvent, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LastTurn } from "./manager.connection.ts";
 import { hostTurns, ownWords, unreadOf } from "./manager.reattach.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
 import type { LiveChild, RegistryDeps } from "./manager.types.ts";
-import { TOO_LONG_RE } from "./turn.error.classify.ts";
 import { partsOf } from "./turn.parts.store.ts";
+
+export { GO_ON, withoutKeptMark };
 
 // A chat's memory is kept in shape by the host (docs/plans/full-chat.md, design points 4 and 6): a big chat is condensed while it is
 // quiet, with Claude Code's own `/compact`. That turn is nobody's: it is not his message, it wakes no notification, sound or unread
@@ -20,6 +22,8 @@ import { partsOf } from "./turn.parts.store.ts";
 
 /** Claude Code's own command. */
 export const CONDENSE = "/compact";
+/** Claude Code's own command too, answered without a model call: the chat takes the plugins as installed now. */
+const RELOAD = "/reload-plugins";
 const MINUTE_MS = 60_000;
 /** Quiet this long: he is away. A chat the idle reaper stops earlier is condensed right before that. */
 export const QUIET_MS = 20 * MINUTE_MS;
@@ -30,37 +34,8 @@ const CONDENSE_LOST_MS = 30 * MINUTE_MS;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const WORKING = new Set(["running", "stopping"]);
 
-/** For a turn that was refused after it had begun to work: it is never sent again. One line, left out by the chat page like the note above. */
-export const GO_ON = "[claude-manager] This chat's memory was full in the middle of your last turn, so the app tidied it (app reminder, not an owner order). Check what is already done, do not do it twice, and go on; answer the owner's last message if it has no answer yet.";
-/** Longest text Claude Code's own "too long" line has: a longer one that says so is the model talking. */
-const REFUSAL_CHARS = 300;
 /** A child that ended so did not end the repair: the host brings the chat back for it. Any other end leaves the message to his next turn. */
 export const COMES_BACK: ReadonlySet<ExitReason> = new Set(["reaped", "restart", "connection", "host-restart", "host-stop"]);
-
-/** Stands in a record's note for the messages that wait in the queue, so the page can offer them; any turn that takes the note sends them instead of it. */
-const KEPT_MARK = "[claude-manager] A message of the owner waits for this chat; it goes with its next turn.";
-export function withoutKeptMark(text: string): string {
-  const i = text.indexOf(KEPT_MARK);
-  if (i < 0) return text;
-  const [ahead, after] = [text.slice(0, i), text.slice(i + KEPT_MARK.length)];
-  return after ? ahead + after.replace(/^\n\n/, "") : ahead.replace(/\n\n$/, "");
-}
-
-/** Claude Code's own line about the refusal, not an answer. */
-const isRefusal = (ev: Extract<UiEvent, { type: "message" }>): boolean =>
-  !ev.toolUses.length && (ev.error !== undefined || (ev.text.length <= REFUSAL_CHARS && TOO_LONG_RE.test(ev.text)));
-
-/** `turn` as the queue keeps it. */
-const kept = (t: LastTurn): KeptTurn => {
-  const earlier = t.images?.filter((b) => b.tag?.earlier).length;
-  return { uuid: t.uuid, of: [t.uuid], text: t.text, app: t.app, ...(t.tail ? { tail: t.tail } : {}), ...(earlier ? { earlier } : {}) };
-};
-/** It waits in the queue again. */
-const back = (t: KeptTurn): void => {
-  t.of.push(t.sent!);
-  delete t.sent;
-  delete t.read;
-};
 
 /** The registry layer that writes `/compact` and keeps its turn out of everything that listens to chats. */
 export abstract class RegistryCondense extends TerminalLedger {
@@ -172,27 +147,54 @@ export abstract class RegistryCondense extends TerminalLedger {
       const rec = this.state.managers.find((m) => m.id === id);
       const live = this.live.get(id);
       if (!rec || !live || !(repair ? this.noTurn(rec, live) : this.atRest(rec)) || !ready()) return null;
-      const { child } = live;
-      const uuid = crypto.randomUUID();
       const { promise, resolve } = Promise.withResolvers<boolean>();
-      this.recordApp(rec, CONDENSE); // the prompt hook must never read it as his
-      child.mapState.quiet = { uuid, on: true, since: this.now().getTime(), before: { lastEventAt: rec.lastEventAt, ownerStopHeld: rec.ownerStopHeld, hostStopHeld: rec.hostStopHeld } };
-      hostTurns.add(uuid);
-      try {
-        child.send(CONDENSE, uuid);
-      } catch (err) {
-        child.mapState.quiet = undefined;
-        hostTurns.delete(uuid);
-        throw err;
-      }
+      this.ownTurn(rec, live, CONDENSE);
       const day = this.today();
       this.store.edit(id, (k) => Object.assign(k, { day, count: k.day === day ? (k.count ?? 0) + 1 : 1 }));
       const settle = (ok: boolean) => (this.condensing.get(id) === settle && this.condensing.delete(id), resolve(ok));
       this.condensing.set(id, settle);
-      void child.exited.then(() => (hostTurns.delete(uuid), settle(false)));
-      live.turnOpen = true;
-      this.refreshStatus(rec, live);
+      void live.child.exited.then(() => settle(false));
       return { ended: promise };
+    });
+  }
+
+  /** Writes `command` to the child as a turn of the host's own. */
+  private ownTurn(rec: ManagerRecord, live: LiveChild, command: typeof CONDENSE | typeof RELOAD): void {
+    const { child } = live;
+    const uuid = crypto.randomUUID();
+    this.recordApp(rec, command); // the prompt hook must never read it as his
+    child.mapState.quiet = { uuid, on: true, since: this.now().getTime(), before: { lastEventAt: rec.lastEventAt, ownerStopHeld: rec.ownerStopHeld, hostStopHeld: rec.hostStopHeld }, ...(command === RELOAD ? { reload: true as const } : {}) };
+    hostTurns.add(uuid);
+    try {
+      child.send(command, uuid);
+    } catch (err) {
+      child.mapState.quiet = undefined;
+      hostTurns.delete(uuid);
+      throw err;
+    }
+    void child.exited.then(() => hostTurns.delete(uuid));
+    live.turnOpen = true;
+    this.refreshStatus(rec, live);
+  }
+
+  /** The plugins changed: every chat with a child reloads them, each once it is at rest (the minute tick tries the others again). */
+  async reloadPlugins(): Promise<{ sent: number; later: number }> {
+    for (const live of this.live.values()) live.child.mapState.reload = true;
+    const sent = await Promise.all([...this.live.keys()].map((id) => this.reload(id)));
+    const done = sent.filter(Boolean).length;
+    return { sent: done, later: sent.length - done };
+  }
+
+  /** Sends the reload `id` still owes when it is at rest; whether it did. */
+  private async reload(id: string): Promise<boolean> {
+    if (this.locks.isLocked(id)) return false;
+    return this.locks.withWriter(id, () => {
+      const rec = this.state.managers.find((m) => m.id === id);
+      const live = this.live.get(id);
+      if (!rec || !live?.child.mapState.reload || !this.atRest(rec)) return false;
+      this.ownTurn(rec, live, RELOAD);
+      delete live.child.mapState.reload;
+      return true;
     });
   }
 
@@ -202,6 +204,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     for (const [id, live] of this.live) {
       const { mapState } = live.child;
       const q = mapState.quiet;
+      if (mapState.reload) void this.reload(id).catch((err: unknown) => this.log(`manager ${id}: reloading its plugins failed: ${msg(err)}`));
       if (!q?.on || this.closing) continue;
       if (q.at !== undefined && !q.cut && now - q.at >= CONDENSE_MAX_MS) this.cutCondensing(id, live, q.uuid);
       if (now - (q.at ?? q.since) < CONDENSE_LOST_MS) continue;
@@ -257,12 +260,13 @@ export abstract class RegistryCondense extends TerminalLedger {
 
   /** The host's own turn is over: the record says what it said before, and whoever waited for it goes on. */
   private condenseEnded(id: string, rec: ManagerRecord | undefined, ev: Extract<UiEvent, { type: "turn_end" }>, out: (e: HostEvent) => void): void {
-    const { uuid, before, ok } = this.live.get(id)!.child.mapState.quiet!;
+    const { uuid, before, ok, reload } = this.live.get(id)!.child.mapState.quiet!;
     hostTurns.delete(uuid);
     if (rec && before && ev.cut?.by !== "owner") {
       Object.assign(rec, { ownerStopHeld: before.ownerStopHeld, hostStopHeld: before.hostStopHeld });
       this.persist();
     }
+    if (reload) return;
     if (!ok) this.tellChat(id, COMPACT_FAILED, out);
     else if (this.store.get(id)?.turns.length) this.store.edit(id, (k) => void (k.condensed = "fresh"));
     const settle = this.condensing.get(id);

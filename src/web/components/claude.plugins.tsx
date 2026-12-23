@@ -13,7 +13,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 
 export { OTHER_PROJECT_HINT } from "@/components/claude.plugins.row.tsx";
 export const CLI_MISSING = "Claude Code CLI not found on PATH";
-export const RELOAD_HINT = "Changes apply to new chats. In a chat that is already open, type /reload-plugins.";
+export const RELOAD_HINT = "Open chats take changes by themselves once they are idle. A chat in a terminal takes them at its next start.";
 export const UNINSTALL_BODY = "The plugin is removed, but its data is kept.";
 export const NO_PLUGINS = "No plugins installed yet. Open Browse marketplaces below to install one.";
 export const NO_MATCHES = "No matches. Clear the search.";
