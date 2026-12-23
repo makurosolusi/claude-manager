@@ -55,10 +55,10 @@ const AGENTS: Op[] = [
 
 const MONEY: Op[] = [
   { id: "budget.show", method: "GET", path: "/api/budget", summary: "Budget state, limits, routing and plan guard" },
-  { id: "budget.set", method: "PUT", path: "/api/smart", summary: "Change routing, plan guard or the budget limits", etag: bodyEtag("/api/budget"), before: () => "/api/budget",
+  { id: "budget.set", method: "PUT", path: "/api/smart", summary: "Change routing, plan guard or the budget limits (the goOn switches are the owner's only)", etag: bodyEtag("/api/budget"), before: () => "/api/budget",
     fields: [text("routing", { values: ["auto", "saver", "off"], nullable: true }), { name: "planGuard", type: "bool", nullable: true, hint: "true|false|none" }, { name: "enabled", type: "bool", nullable: true, hint: "true|false|none" },
       { name: "dailyUsd", type: "number", nullable: true, hint: "usd|none" },{ name: "weeklyUsd", type: "number", nullable: true, hint: "usd|none" },
-      { name: "goOnAfterAdd", type: "bool", hint: "true|false (owner only)" }, { name: "goOnNewDay", type: "bool", hint: "true|false (owner only)" }],
+      { name: "goOnAfterAdd", type: "bool" }, { name: "goOnNewDay", type: "bool" }],
     body: ({ routing, planGuard, goOnAfterAdd, goOnNewDay, ...budget }) => {
       const goOn = { ...(goOnAfterAdd === undefined ? {} : { afterAdd: goOnAfterAdd }), ...(goOnNewDay === undefined ? {} : { newDay: goOnNewDay }) };
       return { ...(routing === undefined ? {} : { routing }), ...(planGuard === undefined ? {} : { planGuard }), ...(Object.keys(goOn).length ? { goOn } : {}), ...(Object.keys(budget).length ? { budget } : {}) };
