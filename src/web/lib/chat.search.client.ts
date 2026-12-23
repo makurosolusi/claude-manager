@@ -1,5 +1,6 @@
 // Search in what was said (GET /api/search), for the quick search and the sidebar's box: one hook, one link, one pair of texts.
 import { useEffect, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { SEARCH_MAX_CHARS, searchWords, type ChatHit, type ChatLast, type ChatSearchPage } from "../../search/search.types.ts";
 import { withQuery } from "./api.client.ts";
 import { locateParam } from "./chat.locate.ts";
@@ -10,9 +11,13 @@ import { apiJson } from "./workspace.files.ts";
 export type { ChatHit };
 /** Wait after the last keystroke before asking. */
 export const SEARCH_DEBOUNCE_MS = 150;
+const SAY = words(
+  { reading: "Still reading your chats. More may turn up in a moment.", failed: "Could not search in your chats." },
+  { reading: "Chat Anda masih dibaca. Sebentar lagi mungkin ada hasil tambahan.", failed: "Tidak bisa mencari di chat Anda." },
+);
 /** While the chats are still being read, a missing hit is no proof. */
-export const READING_TEXT = "Still reading your chats. More may turn up in a moment.";
-export const SEARCH_FAILED_TEXT = "Could not search in your chats.";
+export const readingText = (): string => SAY().reading;
+export const searchFailedText = (): string => SAY().failed;
 /** Opens the quick search with these words. */
 export const SEARCH_EVENT = "cm:search";
 export const searchEverywhere = (query: string): void => void dispatchEvent(new CustomEvent<string>(SEARCH_EVENT, { detail: query }));

@@ -9,7 +9,7 @@ import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
 import { untrackedSaveNote } from "@/lib/workspace.changes.ts";
 import { words } from "../../lang/lang.ts";
-import { DELETED_NOTE, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
+import { deletedNote, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
 import { useDownloading } from "@/lib/workspace.downloading.ts";
 import { baseName, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
@@ -188,7 +188,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
   }, [initial, path, attempt]);
   const t = SAY();
   const pill: Record<SaveState, string> = t.pill;
-  const saveLabel = auto.deleted ? DELETED_NOTE : pill[save];
+  const saveLabel = auto.deleted ? deletedNote() : pill[save];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -1,7 +1,10 @@
+import { words } from "../../lang/lang.ts";
 import { apiJson } from "./workspace.files.ts";
 import type { ProjectNode } from "./workspace.sidebar.model.ts";
 
 // Client of /api/workspace/worktree: whether a linked worktree can be removed, and removing it.
+
+const SAY = words({ checking: "Checking whether it is safe to remove…" }, { checking: "Mengecek apakah aman dibuang…" });
 
 const URL_PATH = "/api/workspace/worktree";
 
@@ -17,7 +20,7 @@ export const isLinkedWorktree = (n: ProjectNode): boolean => !!n.git && !n.git.m
 
 /** The reason "Remove worktree…" is off for `id`, or undefined when it is on. */
 export function removeBlock(state: WorktreeState | null, id: string): string | undefined {
-  if (state?.id !== id || state.check === "checking") return "Checking whether it is safe to remove…";
+  if (state?.id !== id || state.check === "checking") return SAY().checking;
   return state.check.removable ? undefined : state.check.reason;
 }
 

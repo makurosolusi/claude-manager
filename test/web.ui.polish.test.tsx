@@ -35,7 +35,8 @@ describe("Workspace board picker", () => {
   test("the board title stays on one line and the empty hint hides while the column's picker is open", async () => {
     // The board renders through a portal (no server render), so its markup is checked in the source.
     const src = await Bun.file(`${import.meta.dir}/../src/web/components/workspace.board.tsx`).text();
-    expect(src).toMatch(/<h2 className="[^"]*\bwhitespace-nowrap\b[^"]*">Workspace board<\/h2>/);
+    expect(src).toMatch(/<h2 className="[^"]*\bwhitespace-nowrap\b[^"]*">\{t\.board\}<\/h2>/);
+    expect(src).toContain('{ board: "Workspace board",');
     expect(src).toMatch(/<label className="[^"]*\bmin-w-0\b[^"]*"/);
     expect(src).toMatch(/c\.projects\.length === 0 && \(c\.id === null \|\| adding !== c\.id\) && <p/);
   });

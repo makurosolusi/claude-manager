@@ -1,4 +1,4 @@
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { chatState, factsOfRow, type WorkView } from "../../board/work.state.ts";
 import { MANAGER_AGENT } from "../../managers/manager.kind.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
@@ -101,8 +101,11 @@ export const terminalChatId = (sessionId: string): string => `${TERMINAL_PREFIX}
 /** The session id of a terminal chat id, else null. */
 export const terminalSessionOf = (chatId: string | undefined): string | null => (chatId?.startsWith(TERMINAL_PREFIX) ? chatId.slice(TERMINAL_PREFIX.length) : null);
 const SAY = words(
-  { untitled: "Terminal session", now: "now", weeks: (n: number) => `${n}w` },
-  { untitled: "Sesi terminal", now: "baru saja", weeks: (n) => `${n} mgg` },
+  {
+    untitled: "Terminal session", now: "now", weeks: (n: number) => `${n}w`,
+    busy: (n: number) => `${n === 1 ? "A chat is" : `${n} chats are`} running here (a chat or its helpers). Stop ${n === 1 ? "it" : "them"} first.`,
+  },
+  { untitled: "Sesi terminal", now: "baru saja", weeks: (n) => `${n} mgg`, busy: (n) => `${n} chat masih berjalan di sini (chat atau pembantunya). Hentikan dulu.` },
 );
 /** Shown when a terminal session has no title or summary yet (the chat page's copy; the rows here follow the language in use). */
 export const TERMINAL_UNTITLED = SAY("en").untitled;
@@ -204,11 +207,7 @@ export function chatsUnder(m: SidebarModel, project: string | undefined, sort: S
 /** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
 export function removeProjectBlock(n: ProjectNode): string | null {
   const busy = statesOf(n).filter((s) => s.state === "working").length;
-  if (!busy) return null;
-  // Not in a word table: its English says "workers", which the tables refuse (workspace.words.ts), and the English stays as it is.
-  return currentLang() === "id"
-    ? `${busy} chat masih berjalan di sini (chat atau pembantunya). Hentikan dulu.`
-    : `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.`;
+  return busy ? SAY().busy(busy) : null;
 }
 
 function keep(n: ProjectNode, i: ModelInput): boolean {

@@ -8,7 +8,7 @@ import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts"
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { HitLine } from "@/components/chat.hit.line.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { READING_TEXT, SEARCH_EVENT } from "@/lib/chat.search.client.ts";
+import { readingText, SEARCH_EVENT } from "@/lib/chat.search.client.ts";
 import { usePaletteFound } from "@/lib/palette.found.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
@@ -81,7 +81,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); if (items.length) go(active); else eager.current = found.busy; }
   };
-  const nothing = found.busy ? "Searching…" : found.reading ? READING_TEXT : "No matches. Try other words: this looks in projects, chats, tasks, notes, reminders, pages and settings.";
+  const nothing = found.busy ? "Searching…" : found.reading ? readingText() : "No matches. Try other words: this looks in projects, chats, tasks, notes, reminders, pages and settings.";
   return (
     <div className="flex max-h-[min(32rem,80dvh)] flex-col">
       <input
@@ -132,7 +132,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
           {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : nothing}
           {failed && " Some results could not load."}
         </p>
-        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? READING_TEXT : "Some results could not load."}</p>}
+        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? readingText() : "Some results could not load."}</p>}
       </div>
       <div aria-hidden className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground max-sm:hidden">
         <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
