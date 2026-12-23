@@ -16,7 +16,7 @@ const io = (over: Partial<AppIo>): AppIo => ({
 const tree = (dirs: Record<string, string[]>) => (dir: string) => dirs[dir] ?? [];
 
 test("the app id is the one Chromium makes from the app's address", () => {
-  expect(appIdOf("https://www.example.com/")).toMatch(/^[a-p]{32}$/);
+  expect(appIdOf("http://127.0.0.1:5891/")).toBe("kdccngphhfjcnkncddbnoagiomefofoo"); // what Chrome 159 gave the app installed from there
   expect(appIdOf("http://localhost:5757/")).not.toBe(ID);
   expect(appIdOf("http://127.0.0.1:5758/")).not.toBe(ID);
 });

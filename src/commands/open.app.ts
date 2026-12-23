@@ -35,9 +35,11 @@ const SAFARI_WEB_APP = "com.apple.Safari.WebApp";
 const APP_ID_BYTES = 16;
 const PLUTIL_TIMEOUT_MS = 2_000;
 
-/** The id Chromium gives the app installed from `url` (the manifest's `id`, "/", on that address): a hash, written with the letters a to p. */
+const sha256 = (data: string | Uint8Array): Buffer => createHash("sha256").update(data).digest();
+
+/** The id Chromium gives the app installed from `url` (the manifest's `id`, "/", on that address): a hash of its hash, written with the letters a to p. */
 export const appIdOf = (url: string): string =>
-  [...createHash("sha256").update(url).digest("hex").slice(0, APP_ID_BYTES * 2)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+  [...sha256(sha256(url)).subarray(0, APP_ID_BYTES).toString("hex")].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
 
 function listDir(dir: string): string[] {
   try {
