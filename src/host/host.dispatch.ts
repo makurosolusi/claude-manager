@@ -29,6 +29,7 @@ import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
+import type { ModeAnchor } from "./task.mode.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -88,6 +89,12 @@ export interface DispatchDeps extends ContinueDeps {
   changes?: { handlers: () => HostHandlers };
   /** The Work board's one-line summary of a manager; `list` rows carry it as `board`. */
   board?: { summary(id: string): BoardSummary | undefined };
+  /** `recover { how: "next" }` (chat.next.ts); unset without a task database. */
+  goOn?: (id: string) => Promise<ManagerRecord>;
+  /** Forgets a message the owner took back: its request nobody filed yet, and the question it answered. Must not throw. */
+  unfile?: (managerId: string, uuid: string) => void;
+  /** The request "Don't ask" for one task is given for; unset without a task database (it is refused then). */
+  taskAnchor?: (id: string) => ModeAnchor;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
@@ -124,7 +131,7 @@ const bad = (message: string): never => { throw new CliError(message); };
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
 /** `owner: true` = an owner channel (dashboard owner, owner CLI, Telegram) sent it: a spawn may try an exhausted connection. */
 const ownerArg = (args: Record<string, unknown>): boolean => (args.owner === undefined ? false : typeof args.owner === "boolean" ? args.owner : bad("owner must be true or false"));
-const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
+const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain", next: "next" };
 
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
 export function buildHandlers(d: DispatchDeps): HostHandlers {
@@ -139,21 +146,26 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     if (!how) throw new CliError(`how must be one of: ${Object.keys(HOW).join(", ")}`);
     const old = reg.status(id).manager; // 404 first
     gate(id, "start");
+    if (how === "next") {
+      if (!d.goOn) throw new CliError("The task list is not available, so open requests could not be moved", 1, "conflict");
+      return d.goOn(id);
+    }
     if (how === "new" || how === "brain") {
       const started = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
+      await reg.leaveLoan(id);
       // The new session is the same manager to the owner: it takes the call name and animal, the old record gets a new pair.
       const named = old.callName ? await reg.callName(started.id, old.callName, "recover", id) : started;
       const fresh = old.central ? await reg.markCentral(named.id) : named; // T-854: Central stays Central (flag and pin move over)
       if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
       const pinned = reg.pin(fresh.id, true); // the brain takeover always replaces the project's pin
-      await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID());
+      await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID(), "app", [], "owner", { same: true });
       return pinned;
     }
     const restored = how === "vault" ? d.restore(id) : "noop";
     if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
     const rec = await reg.resume(id, { restored: restored.startsWith("restored") });
     const note = args.note ? d.crashNote(id) : null;
-    if (note) await reg.send(id, note, crypto.randomUUID());
+    if (note) await reg.send(id, note, crypto.randomUUID(), "app", [], "owner", { same: true });
     return rec;
   };
 
@@ -162,7 +174,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
-    ...permissionModeHandlers(reg),
+    ...permissionModeHandlers(reg, d.taskAnchor),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
     list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),
@@ -203,6 +215,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
+    },
+    // The dashboard refuses an agent's call; the registry takes back only the owner's own words.
+    takeBack: async (args) => {
+      const [id, uuid] = [str(args, "managerId"), str(args, "uuid")];
+      const takenBack = await reg.takeBack(id, uuid);
+      if (takenBack) d.unfile?.(id, uuid);
+      return { takenBack };
     },
     // Every caller of the verb is the owner's own action: the dashboard button, Telegram, Ctrl-C in `run`.
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId"), { by: "owner" }), { accepted: true }),

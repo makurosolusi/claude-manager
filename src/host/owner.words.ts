@@ -50,6 +50,12 @@ function read(path: string): Said[] {
   }
 }
 
+function store(path: string, said: readonly Said[]): void {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(said), { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
 /** Keeps `text`, secrets masked, as the owner's latest words to manager `id`. Throws on an I/O error. */
 export function noteOwnerWords(id: string, text: string, now = Date.now()): void {
   const path = pathOf(id);
@@ -60,6 +66,16 @@ export function noteOwnerWords(id: string, text: string, now = Date.now()): void
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   writeFileSync(tmp, JSON.stringify(said.slice(-KEEP)), { mode: 0o600 });
   renameSync(tmp, path);
+}
+
+/** Drops the newest entry that holds `text`: he took that message back before it was read. Throws on an I/O error. */
+export function dropOwnerWords(id: string, text: string): void {
+  const path = pathOf(id);
+  if (!path) return;
+  assertTestWriteSafe(path);
+  const said = read(path);
+  const at = said.findLastIndex((s) => s.text === redactSecrets(text).slice(0, TEXT_MAX));
+  if (at >= 0) store(path, said.toSpliced(at, 1));
 }
 
 export function forgetOwnerWords(id: string): void {

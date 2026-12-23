@@ -67,6 +67,12 @@ describe("state.json records", () => {
     expect(corrupt).toStartWith("state.json.corrupt-");
     expect(existsSync(hostStatePath())).toBe(false);
   });
+
+  test("a missing state file is rebuilt too when chats are known, so their children are not left running unseen; a first start is empty", () => {
+    const rebuilt = [{ id: "r1", cwd: "/x" }] as ManagerRecord[];
+    expect(loadStateOrRecover(() => rebuilt)).toMatchObject({ state: { managers: [{ id: "r1" }] }, corrupt: null });
+    expect(loadStateOrRecover(() => [])).toEqual({ state: emptyState(), corrupt: null });
+  });
 });
 
 test("under test, a write outside the tmpdir throws and a tmp one passes", () => {

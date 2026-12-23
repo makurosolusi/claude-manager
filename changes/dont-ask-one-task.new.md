@@ -1,0 +1,1 @@
+**"Don't ask" for one task.** Options › Mode has "Don't ask, this task": the chat goes back to its own mode by itself when the task is over, when you press Stop, after 30 quiet minutes or after 8 hours, and says so in one line.

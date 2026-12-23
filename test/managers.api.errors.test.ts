@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { stageImage } from "../src/server/workspace.upload.ts";
-import { ID, LAN, LAN_SESSION, LOOP, OTHER, PORT, UUID, call, calls, h, lastCall, req, useManagersApi } from "./managers.api.fixture.ts";
+import { ID, LAN, LAN_SESSION, LOOP, OTHER, PORT, TOKEN, UUID, call, calls, h, lastCall, req, useManagersApi } from "./managers.api.fixture.ts";
+import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { withHost } from "../src/server/managers.api.ts";
+import { routeIdAction } from "../src/server/managers.id.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -68,6 +70,37 @@ describe("managers REST, errors", () => {
     expect((await call(req("POST", path, { mode: "bypassPermissions", confirm: "yes" }))).status).toBe(400);
     await call(req("POST", path, { mode: "bypassPermissions", confirm: true }));
     expect(lastCall()).toEqual({ verb: "permissionMode", args: { managerId: ID, mode: "bypassPermissions", by: "loopback", confirm: true } });
+  });
+
+  test("\"Don't ask\" for one task: the same yes, and only from the owner", async () => {
+    const path = `/api/managers/${ID}/permission-mode`;
+    calls.length = 0;
+    expect((await call(req("POST", path, { mode: "bypassPermissions", task: true }))).status).toBe(409);
+    expect((await call(req("POST", path, { mode: "plan", task: true }))).status).toBe(400);
+    expect((await call(req("POST", path, { mode: "bypassPermissions", confirm: true, task: "yes" }))).status).toBe(400);
+    expect((await routeIdAction(path, { mode: "bypassPermissions", confirm: true, task: true }, `manager:${OTHER}`)).status).toBe(403); // an agent
+    expect(calls).toEqual([]);
+    await call(req("POST", path, { mode: "bypassPermissions", confirm: true, task: true }));
+    expect(lastCall()).toEqual({ verb: "permissionMode", args: { managerId: ID, mode: "bypassPermissions", by: "loopback", confirm: true, task: true } });
+  });
+
+  test("a phone: \"Don't ask\" for one task is allowed exactly where \"Don't ask\" for good is", async () => {
+    const paired = await pair((await pairCode()).code, "phone", "192.168.1.30");
+    if (!paired.ok) throw new Error("not paired");
+    const phone = (body: object, headers: Record<string, string>, session = LAN_SESSION) => call(new Request(`http://${LAN}:${PORT}/api/managers/${ID}/permission-mode`, {
+      method: "POST", body: JSON.stringify(body), headers: { host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}`, "content-type": "application/json", ...headers },
+    }), session, "192.168.1.30").then((r) => r.status);
+    const cookie = { cookie: `${DEVICE_COOKIE}=${paired.token}` }, token = { "x-cm-token": TOKEN };
+    const both = async (...a: [Record<string, string>, typeof LAN_SESSION?]) => {
+      const loose = { mode: "bypassPermissions", confirm: true };
+      return [await phone(loose, ...a), await phone({ ...loose, task: true }, ...a)];
+    };
+    expect(await both(token)).toEqual([401, 401]); // not paired
+    expect(await both(cookie)).toEqual([403, 403]); // no write token
+    expect(await both({ ...cookie, ...token }, { ...LAN_SESSION, readOnly: true, token: null })).toEqual([403, 403]); // read-only
+    expect(await both({ ...cookie, ...token })).toEqual([200, 200]);
+    expect(lastCall().args.by).toBe(paired.device.id);
+    expect([await phone({ mode: "bypassPermissions" }, { ...cookie, ...token }), await phone({ mode: "bypassPermissions", task: true }, { ...cookie, ...token })]).toEqual([409, 409]); // no yes
   });
 
   test("bad input → 400 and the host is not called", async () => {

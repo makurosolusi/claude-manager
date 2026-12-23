@@ -54,6 +54,10 @@ export function capture(db: Database, a: CaptureArgs, now: number): { captured: 
   return row ? { captured: true, id: row.id } : { captured: false };
 }
 
+/** Drops the row of a message its owner took back, unless somebody filed it already. True when it went. */
+export const uncapture = (db: Database, managerId: string, uuid: string): boolean =>
+  db.run("DELETE FROM task_inbox WHERE msg_uuid = ? AND manager_id = ? AND state = 'open'", [uuid, managerId]).changes > 0;
+
 /** Inbox rows, oldest first; `state` defaults to open. */
 export function listInbox(db: Database, a: { managerId?: string; project?: string; state?: InboxState; limit?: number }): InboxItem[] {
   const w = ["state = ?"];

@@ -11,16 +11,18 @@ CI does not run it: milliseconds depend on the machine. What must not grow is co
 
 ## Numbers (MacBook, Apple silicon, 2026-12-23, #380)
 
-| What | Before |
-|---|---|
-| Page code, script | 3693 KB in 2 files |
-| Page code, style | 249 KB |
-| Open the long chat (502 rows, median of 5) | 974 ms |
-| - longest task while it opens | 778 ms |
-| One key in the message box (median) | 4.5 ms |
-| - slowest key | 9.9 ms |
-| One streamed piece (532 pieces, median of 3) | 11.3 ms of the main thread |
-| - the whole answer | 6178 ms, busy 97% |
-| - longest task while it streams | 179 ms |
-| Memory (JS heap) | 301 MB |
-| Requests per minute, idle page | 91.0 |
+Runs taken in turn. Before: median of 3. Rows kept (K2, K3, K7): median of 3. After (also no layout per table and code block): mean of 2, the third run was cut off. Measured before the branch was merged with main.
+
+| What | Before | Rows kept | After |
+|---|---|---|---|
+| Open the long chat (502 rows) | 850 ms | 770 ms | 344 ms |
+| - longest task while it opens | 603 ms | 555 ms | 142 ms |
+| One key in the message box | 3.9 ms | 4.5 ms | 3.8 ms |
+| One streamed piece (532 pieces), main thread | 12.0 ms | 3.2 ms | 2.8 ms |
+| - busy while the answer comes | 97% | 27% | 24% |
+| - longest task while it streams | 154 ms | 55 ms | 38 ms |
+| Memory (JS heap) | 137 MB | 108 MB | 113 MB |
+
+One run each: the page's script 3693 KB before, 3697 KB after; requests per minute of an idle page (120 s) 91.0 before, 70.5 after.
+
+Tried and left out: every other page behind `lazy()` (K8) works in the compiled binary and cuts the first script from 3696 to 2180 KB, but the first paint stayed the same on this machine (104 and 112 ms). One reckoning of the sidebar with 12 projects and 60 chats (K9) takes 0.03 ms.

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useHashRoute } from "./hash.route.ts";
+import { isAppWindow, windowTitle } from "./install.app.ts";
 import { useManagerRows } from "./managers.list.store.ts";
 import { useNeeds } from "./needs.store.ts";
 import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
@@ -46,5 +48,11 @@ export function useTabStatus(): void {
     return () => { env.current = null; restoreTab(e); };
   }, []);
 
-  useEffect(() => (env.current ? applyTabStatus(status, reduced, env.current) : undefined), [status, reduced, logoReady]);
+  // An app window has no tabs beside it: its title is the chat on screen. A tab keeps the app's name.
+  const route = useHashRoute();
+  const name = isAppWindow() ? windowTitle(route, rows ?? [], "") : "";
+  useEffect(() => {
+    const e = env.current;
+    return e ? applyTabStatus(status, reduced, name ? { ...e, base: name } : e) : undefined;
+  }, [status, reduced, logoReady, name]);
 }

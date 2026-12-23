@@ -7,7 +7,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
-import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -40,11 +40,17 @@ async function readPeople(): Promise<PeopleData> {
 /** The talks with something new or something that waits for the owner: those that wait first, then the newest. */
 export const openTalks = (talks: readonly Conversation[]): Conversation[] => sortRows(talks.filter((c) => c.unread > 0 || needsYou(c)));
 
+const asking = (contacts: readonly PeerContact[]) => contacts.filter((c) => c.state === "pending").length;
+
+/** `talks`: the open ones; with them everybody who asks to join. */
+export const peopleCount = (talks: readonly Conversation[], contacts: readonly PeerContact[]) =>
+  cardCount(talks.length + asking(contacts), "unread or waiting", "unread or waiting", { warn: talks.some(needsYou) || asking(contacts) > 0 });
+
 /** The closed card: "2 wait for you · 3 unread", else who is online. */
-export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[]): string {
-  const waiting = talks.filter(needsYou).length + contacts.filter((c) => c.state === "pending").length;
+export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[], count?: CardCount): string {
+  const waiting = talks.filter(needsYou).length + asking(contacts);
   const unread = talks.reduce((n, c) => n + c.unread, 0);
-  const news = [waiting ? `${waiting} ${waiting === 1 ? "waits" : "wait"} for you` : "", unread ? `${unread} unread` : ""].filter(Boolean).join(" · ");
+  const news = [waiting ? countedWords(waiting, `${waiting === 1 ? "waits" : "wait"} for you`, count) : "", unread ? countedWords(unread, "unread", count) : ""].filter(Boolean).join(" · ");
   return news || friendsOnline(contacts) || "Nothing new";
 }
 
@@ -135,12 +141,13 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
 export function usePeopleCard(on: boolean): CardView {
   const s = usePeople(on);
   const open = openTalks(s.talks);
+  const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
     facts: {
       content: open.length > 0 || s.contacts.some((c) => c.state === "pending"), line: friendsOnline(s.contacts) || undefined,
       loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt,
     },
-    meta: peopleMeta(open, s.contacts), body: <PeopleBody s={s} />,
+    count, meta: peopleMeta(open, s.contacts, count), body: <PeopleBody s={s} />,
   };
 }
 

@@ -21,16 +21,19 @@ import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { changeMute, mutedNow } from "../peers/peers.review.command.ts";
-import { inboxView, isReadVerb, isReviewRoute, isReviewWrite, REVIEW_WRITE_VERBS, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
-import { applyPeers } from "./peers.api.write.ts";
+import { inboxView, isReadVerb, isReviewRoute, isReviewWrite, reviewRead, reviewVerbOf, reviewWrite } from "./peers.api.review.ts";
+import { applyPeers, refusePhone, runForPhone } from "./peers.api.write.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
 import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 
 // /api/peers: the owner's Inbox and Inbox › People (linked devices, their projects and managers, threads). Every route is the owner's
-// dashboard session alone: this computer, the owner's ssh tunnel or a paired device (which may not invite, join, block, unblock,
-// unlink, hide, accept, set permissions or cancel an invite while PHONE_MAY_MANAGE is false), and an agent holding a page token is refused. Everything another device
-// wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
+// dashboard session alone: this computer, the owner's ssh tunnel or a paired device, and an agent holding a page token is refused.
+// A paired device reads everything here and writes with PHONE_VERBS only: chat (post, open, name, refresh), invite a friend and cancel that
+// invite, block, unblock, and answer a request (forward = Do it, reject = No, reject-block). Its invite is always a plain friend's: a body that
+// asks for more is refused, and so is a block or unblock of the owner's own device (peers.api.write.ts). join, accept, unlink, hide, perms, mute, redirect, message, message-settings and any later verb
+// answer 403 "phone_not_allowed". Each invite, cancel, block and answer from it gets an audit row "phone-<verb>" that names the device.
+// Everything another device wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread, kind, people, last, waiting, desk) }
 //   GET  /api/peers/threads/:id?limit=   { thread, messages (newest 100 by default, with who, auto, review, desk), more, untrusted }
 //   The switch for answers per friend is the contact's `perms.call`; `direct` says whether its messages go to the manager itself (the
@@ -57,21 +60,23 @@ export const peersApiDeps: { ctx: () => PeersCtx; managers: () => LocalManager[]
 const isWrite = (method: string, p: string): boolean => (method === "POST" && ROUTE.exec(trim(p))?.[3] !== undefined) || isReviewWrite(method, p);
 const obj = (b: unknown): Record<string, unknown> => (b !== null && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
-/** Whether a paired phone may also invite, join, block, unblock, unlink and hide. The owner has not decided yet: flip this one line to allow it. */
-export const PHONE_MAY_MANAGE = false;
-/** The verbs that change who is linked or what is shared: this computer and the owner's ssh tunnel only, unless PHONE_MAY_MANAGE. */
-const MANAGE_VERBS: readonly string[] = ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel", "mute", ...REVIEW_WRITE_VERBS];
+/**
+ * All a paired phone may do here: chat, and by the owner's decision of 2026-12-23 invite a friend, block, and answer a request (Do it, No).
+ * A verb that is not in this list is refused, so a new one works on the computer only until the owner decides otherwise.
+ */
+export const PHONE_VERBS: readonly string[] = ["post", "open", "name", "refresh", "invite", "cancel", "block", "unblock", "forward", "reject", "reject-block"];
+
+const isOwnersComputer = (req: Request, port: number): boolean => isLocal(req, new URL(req.url), port) || isTunnelRequest(req);
 
 /**
  * Refuses a request that is not the owner's: this computer, a registered ssh tunnel, or a paired device (its cm_device cookie), and never an agent.
- * `verb` is the POST verb, if any: a paired device may not use MANAGE_VERBS while PHONE_MAY_MANAGE is false (403 "phone_not_allowed").
+ * `verb` is the write verb, if any: a paired device may use PHONE_VERBS only (403 "phone_not_allowed").
  */
 export function refusePeers(req: Request, port: number, verb?: string): Response | null {
   if (callerOfRequest(req)?.agent) return fail(HTTP.forbidden, "An agent may not use the owner's Inbox: ask the owner");
-  if (isLocal(req, new URL(req.url), port) || isTunnelRequest(req)) return null;
+  if (isOwnersComputer(req, port)) return null;
   if (!deviceOf(req)) return Response.json({ error: "Manage contacts on the computer that runs claude-manager", code: "local-only" }, { status: HTTP.forbidden });
-  if (!PHONE_MAY_MANAGE && verb !== undefined && MANAGE_VERBS.includes(verb)) return Response.json({ error: "Inviting and unlinking work on your computer for now.", code: "phone_not_allowed" }, { status: HTTP.forbidden });
-  return null;
+  return verb === undefined || PHONE_VERBS.includes(verb) ? null : refusePhone("This works on your computer.");
 }
 
 /** A meta value as a JSON object; a damaged row counts as absent (the store rewrites it on the next attempt). */
@@ -243,11 +248,18 @@ export const peersModule: ApiModule = {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
     if (!checked.ok) return checked.res;
     const verb = ROUTE.exec(trim(pathname))?.[3] ?? reviewVerbOf(pathname);
+    // Read before the refusal: a phone removed in between is then refused, never taken for the computer.
+    const phone = isOwnersComputer(req, port) ? null : deviceOf(req);
     const refused = refusePeers(req, port, verb);
     if (refused) return refused;
-    if (verb && isReviewWrite(req.method, pathname)) return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => reviewWrite({ ...ctx, managers: peersApiDeps.managers }, db, verb, obj(checked.body)));
-    if (!verb || !(PEERS_VERBS as readonly string[]).includes(verb)) return fail(HTTP.notFound, "not found");
-    if (verb === "mute") return withPeers(`POST ${PEERS_ROOT}/mute`, (_ctx, db) => Response.json(changeMute(db, obj(checked.body)))); // { device | thread, for }
-    return withPeers(`POST ${PEERS_ROOT}/${verb}`, (ctx, db) => applyPeers(ctx, db, verb, obj(checked.body), peersApiDeps.managers()));
+    const review = isReviewWrite(req.method, pathname);
+    if (!verb || !(review || (PEERS_VERBS as readonly string[]).includes(verb))) return fail(HTTP.notFound, "not found");
+    const body = obj(checked.body);
+    const run = (ctx: PeersCtx, db: Database): Promise<Response> | Response => {
+      if (review) return reviewWrite({ ...ctx, managers: peersApiDeps.managers }, db, verb, body);
+      if (verb === "mute") return Response.json(changeMute(db, body)); // { device | thread, for }
+      return applyPeers(ctx, db, verb, body, peersApiDeps.managers());
+    };
+    return withPeers(`${req.method} ${PEERS_ROOT}/${verb}`, (ctx, db) => (phone ? runForPhone(db, phone, verb, checked.body, () => run(ctx, db)) : run(ctx, db)));
   },
 };

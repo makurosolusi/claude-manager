@@ -7,7 +7,7 @@ import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
-import { NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, NothingNow, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, type TeamProps } from "@/components/workspace.team.tsx";
@@ -50,8 +50,8 @@ export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
 }
 
 /** The closed card in one line: "1 waits for you · 2 working". */
-export const nowMeta = (n: { working: number; waiting: number }): string =>
-  [n.waiting ? `${n.waiting} ${n.waiting === 1 ? "waits" : "wait"} for you` : "", n.working ? `${n.working} working` : ""].filter(Boolean).join(" · ") || "Nobody is working";
+export const nowMeta = (n: { working: number; waiting: number }, count?: CardCount): string =>
+  [n.waiting ? countedWords(n.waiting, `${n.waiting === 1 ? "waits" : "wait"} for you`, count) : "", n.working ? countedWords(n.working, "working", count) : ""].filter(Boolean).join(" · ") || "Nobody is working";
 
 const WAITS = "waits for you";
 
@@ -125,9 +125,12 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   const waits = waitingBots(team);
   const facts = nowFacts(run, waits);
   const waitsThere = others.filter((r) => r.waits).length;
+  const n = { working: facts.working, waiting: facts.waiting + waitsThere };
+  const count = cardCount(n.working + n.waiting, "working or waiting", "working or waiting", { warn: n.waiting > 0 });
   return {
     facts: { content: facts.content || waitsThere > 0 },
-    meta: nowMeta({ working: facts.working, waiting: facts.waiting + waitsThere }),
+    count,
+    meta: nowMeta(n, count),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
     body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}<Elsewhere rows={others} /></>,
   };

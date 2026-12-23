@@ -28,14 +28,15 @@ export interface SmartDeps { call: (req: HostCall) => Promise<unknown>; now: () 
 const PATHS = { budget: "/api/budget", override: "/api/budget/override", smart: SMART_PATH };
 const MODEL_ROUTE = /^\/api\/managers\/([^/]+)\/model$/;
 
-async function postOverride(db: Database, body: unknown, deps: SmartDeps): Promise<Response> {
+/** `his`: the owner's own press, not an agent's call: only that lets work the limit cut go on by itself. */
+async function postOverride(db: Database, body: unknown, deps: SmartDeps, his: boolean): Promise<Response> {
   if (!isObj(body) || body.confirm !== true) return bad("confirm: true is required");
   const now = deps.now();
   let view!: BudgetView | undefined; // unset when it could not be read after the save; stamped under the lock, after the write: no older state can pass for newer
   try {
     await applyConfig((config) => {
       const current = smartSettings(config, now).settings.budgetOverride;
-      return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(current, now) } } as Config;
+      return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(current, now, his) } } as Config;
     }, { underLock: async () => { view = await budgetView(db, deps.now()); } });
     if (!view) return Response.json({ pushed: false, warnings: [] } satisfies SavedOnly);
     // From here the +$5 is saved: a host that refuses it is never an error, or a retry would add it twice.
@@ -79,7 +80,7 @@ export function makeSmartModule(deps: SmartDeps): ApiModule {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(req.method, trim(pathname)) });
       if (!checked.ok) return checked.res;
       if (trim(pathname) === PATHS.smart) return putSmart(req, db, checked.body, deps);
-      if (trim(pathname) === PATHS.override) return postOverride(db, checked.body, deps);
+      if (trim(pathname) === PATHS.override) return postOverride(db, checked.body, deps, !callerOfRequest(req)?.agent);
       return postModel(req, pathname, checked.body, deps);
     },
   };

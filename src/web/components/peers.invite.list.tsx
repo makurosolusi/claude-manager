@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { InviteQr } from "@/components/peers.invite.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { clock, splitInvites, type PeerInvite } from "@/lib/peers.client.ts";
 
 /** Why Show QR is off for an invite made earlier: the code is shown once, when it is made (the server keeps its secret). */
@@ -10,11 +11,10 @@ export const QR_GONE_HINT = "The code is shown only when it is made. Cancel this
  * The friend invites still open, each with Show QR (for codes made in this visit) and Cancel. Invites for the owner's own devices,
  * most made automatically to link them, are one muted line: they are not friend invites and have nothing to act on.
  */
-export function PendingInvites({ invites, links, manageHint, onCancel }: {
+export function PendingInvites({ invites, links, onCancel }: {
   invites: PeerInvite[];
   /** Codes made in this visit, by their end time (the list carries no code). */
   links: ReadonlyMap<number, string>;
-  manageHint?: string;
   onCancel: (id: string) => void;
 }) {
   const [shown, setShown] = useState<string | null>(null);
@@ -30,9 +30,9 @@ export function PendingInvites({ invites, links, manageHint, onCancel }: {
             <li key={i.id} className="flex flex-col gap-3 px-3 py-2">
               <div className="flex min-h-11 flex-wrap items-center gap-3 text-sm">
                 <span className="flex-1">Friend · ends {clock(i.expiresAt)}</span>
-                <ManageButton size="xs" variant="outline" hint={link ? manageHint : manageHint ?? QR_GONE_HINT} aria-expanded={shown === i.id}
+                <ManageButton size="xs" variant="outline" hint={link ? undefined : QR_GONE_HINT} aria-expanded={shown === i.id}
                   onClick={() => setShown(shown === i.id ? null : i.id)}>{shown === i.id ? "Hide QR" : "Show QR"}</ManageButton>
-                <ManageButton size="xs" variant="ghost" hint={manageHint} aria-label={`Cancel the invite that ends ${clock(i.expiresAt)}`} onClick={() => onCancel(i.id)}>Cancel</ManageButton>
+                <Button size="xs" variant="ghost" aria-label={`Cancel the invite that ends ${clock(i.expiresAt)}`} onClick={() => onCancel(i.id)}>Cancel</Button>
               </div>
               {shown === i.id && link && <InviteQr link={link} />}
             </li>

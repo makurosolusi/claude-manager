@@ -244,7 +244,7 @@ describe("host state", () => {
     expect(corrupt).toBe("state.json.corrupt-2026-11-28T10-00-00-000Z");
     expect(existsSync(hostStatePath())).toBe(false);
     expectMode(join(hostStatePath(), "..", corrupt!), 0o600);
-    expect(loadStateOrRecover(() => rebuilt)).toEqual({ state: emptyState(), corrupt: null }); // missing is just empty
+    expect(loadStateOrRecover(() => [])).toEqual({ state: emptyState(), corrupt: null }); // missing and no chat known: a first start
   });
 });
 

@@ -27,9 +27,9 @@ function recentRequests(now: number): Promise<PastRequest[]> {
 
 /** What the message box says, without drawing its page at every key: `type` goes to `onDraft`. */
 export class Draft {
-  private listener: ((text: string) => void) | null = null;
-  readonly type = (text: string): void => this.listener?.(text);
-  listen(fn: (text: string) => void): () => void { this.listener = fn; return () => { if (this.listener === fn) this.listener = null; }; }
+  private readonly listeners = new Set<(text: string) => void>();
+  readonly type = (text: string): void => { for (const fn of this.listeners) fn(text); };
+  listen(fn: (text: string) => void): () => void { this.listeners.add(fn); return () => void this.listeners.delete(fn); }
 }
 export const useDraftText = (): Draft => useMemo(() => new Draft(), []);
 

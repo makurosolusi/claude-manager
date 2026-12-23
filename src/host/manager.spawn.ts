@@ -124,7 +124,8 @@ export function applyEvent(
     moved = true;
   }
   // The CLI's own mode changes (Shift+Tab in a terminal, an "Always" that sets a mode) are the owner's pick now: the next spawn keeps them.
-  if (e.type === "mode" && ADOPTED_MODES.includes(e.permissionMode as PermissionMode) && rec.permissionMode !== e.permissionMode) {
+  // Not while "Don't ask" is lent for one task: the mode he chose is what the chat goes back to.
+  if (e.type === "mode" && !rec.modeTask && ADOPTED_MODES.includes(e.permissionMode as PermissionMode) && rec.permissionMode !== e.permissionMode) {
     rec.permissionMode = e.permissionMode as PermissionMode;
     moved = true;
   }

@@ -70,6 +70,37 @@ describe("a message turn", () => {
     expect(s.lines()).toEqual([DENY, "user HOLD friend", "interrupt", OFF, "user stop that, do this"]);
   }, 15_000);
 
+  describe("while \"Don't ask\" is lent for the owner's task (S2)", () => {
+    const LOOSE = "mode bypassPermissions", STRICT = "mode default";
+    const lend = (s: Awaited<ReturnType<typeof manager>>) => s.reg.lendMode(s.id, "loopback", true, () => ({ row: 0, running: false, task: null }));
+    const record = (s: Awaited<ReturnType<typeof manager>>) => s.reg.list().find((m) => m.id === s.id)!;
+
+    test("the message is answered in the chat's own mode; the owner's work goes on in the lent one", async () => {
+      const s = await manager();
+      await lend(s);
+      expect(await s.message("hello")).toBe("answered");
+      expect(record(s).modeTask).toMatchObject({ on: true });
+      await s.reg.send(s.id, "now work", "u-9", "owner", [], "owner", { ownerTry: true }); // from his own page: an agent's send would end it
+      await s.turnEnd("u-9");
+      expect(s.lines()).toEqual([LOOSE, STRICT, DENY, "user hello", OFF, LOOSE, "user now work"]);
+    }, 15_000);
+
+    test("a loan that ends while it runs does not come back after it; none is given meanwhile", async () => {
+      const s = await manager();
+      await lend(s);
+      const run = s.message("HOLD friend");
+      await s.seen("user HOLD friend");
+      await s.reg.lendTick(() => "done");
+      await expect(lend(s)).rejects.toThrow("answering a message");
+      await s.reg.send(s.id, "next thing", "u-10", "owner");
+      expect(await run).toBe("cut");
+      await s.turnEnd("u-10");
+      expect(record(s).modeTask).toBeUndefined();
+      expect(s.lines().filter((l) => l.startsWith("mode")).at(-1)).toBe(STRICT);
+      expect(s.lines().filter((l) => l === LOOSE)).toHaveLength(1);
+    }, 15_000);
+  });
+
   test("an app turn waits for it instead", async () => {
     const s = await manager();
     const run = s.message("ASK Bash friend");

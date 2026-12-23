@@ -186,7 +186,7 @@ describe("sending while the service is off", () => {
     return JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!) as { ok: boolean; back: unknown; errors: string[] };
   };
   test("the message is handed back with its picture, and no socket path is shown", async () => {
-    expect(await send("off")).toEqual({ ok: false, back: { text: "rapikan halaman", images: [{ id: "p1", name: "a.png" }] }, errors: [] });
+    expect(await send("off")).toEqual({ ok: false, back: { text: "rapikan halaman", images: [{ id: "p1", name: "a.png" }], uuid: expect.any(String) }, errors: [] });
   });
   test("any other refusal stays in the chat with its reason, as before", async () => {
     expect(await send("refused")).toEqual({ ok: false, back: null, errors: ["budget paused for today"] });

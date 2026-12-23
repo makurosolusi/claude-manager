@@ -1,0 +1,1 @@
+**One quiet suggestion, when it saves you work.** Ask for the same thing three Mondays in a row and the Overview offers to make it a schedule; a widget you have not opened in 30 days of use it offers to hide. At most one new one a week, and "No thanks" is for good. [Open Workspace](#/workspace)

@@ -14,6 +14,8 @@ export const STOP_TASK_ACK_MS = 5_000;
 export const SET_MODEL_ACK_MS = 5_000;
 /** How long `setPermissionMode()` waits for the control_response ack before it falls back. */
 export const SET_PERMISSION_MODE_ACK_MS = 5_000;
+/** How long `cancelMessage()` waits for the control_response ack before the message counts as read. */
+export const CANCEL_MESSAGE_ACK_MS = 5_000;
 /** Characters of stderr kept for the exit report. */
 export const STDERR_TAIL_MAX = 8192;
 /** Max user message (spec §5.3). */
@@ -27,4 +29,5 @@ export interface ChatTimeouts {
   stopTaskAckMs: number;
   setModelAckMs: number;
   setPermissionModeAckMs: number;
+  cancelMessageAckMs: number;
 }

@@ -25,6 +25,7 @@ import { hostProjects } from "./host.projects.ts";
 import type { ClaudeRun } from "./claude.update.ts";
 import { afterClaudeCheck, HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
+import { goOnAfterPause } from "./budget.go.on.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
@@ -40,7 +41,9 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
-import { managerMode } from "../policy/preset.facts.ts";
+import { managerMode, settingsMode } from "../policy/preset.facts.ts";
+import { goOnInNew, settleHandOvers } from "./chat.next.ts";
+import { anchorFor, requestOver } from "./task.mode.ts";
 import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
 import { managerNotifier, runNotify } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
@@ -67,10 +70,13 @@ import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { uncapture } from "../tasks/tasks.inbox.ts";
+import { reopenAnsweredBy } from "../tasks/questions.store.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
 import { startSince } from "../since/since.host.ts";
+import { startHabits } from "../habits/habits.host.ts";
 import { configuredLanguage } from "../telegram/telegram.lang.ts";
 import { startQuestions, type Questions } from "../tasks/questions.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost, type TelegramHostDeps } from "../telegram/telegram.host.ts";
@@ -261,7 +267,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   };
   const reg = (registry = new ManagerRegistry({
-    permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+    permissionMode, settingsMode: (rec) => settingsMode(rec.cwd), claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
@@ -270,15 +276,19 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const withdraw = (code: string) => void dismiss({ code });
+  const goOn = goOnAfterPause({ reg, log, db: () => tasksDb, settings: () => smartSettings(loadConfigSync()).settings.goOn, paused: (id) => budget?.paused(id) ?? false });
+  let tasksDb: ReturnType<typeof startTasks>["db"] = null; // opened below; until then no request counts as open
   budget = new HostBudget({ reg, log, onEvent: (e) => (subscribers.emit(e), needs?.changed([])), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
     notice, withdraw, onPause: (rec) => pushHealth(rec),
+    onLift: (rec, pressedAt) => void goOn(rec, pressedAt),
   });
   budget.writeMod();
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), onOwnerText: (a) => void questions?.typed(a), onChanged: (ids) => needs?.changed(ids), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
+  tasksDb = tasks.db;
   const notes = startNotes({ log, tasks: tasks.db, recordings: { ...recordingSteps({ claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, log }), onRecording: () => void voice?.explicit?.stopReply() } });
   const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, shownOnTelegram: (id) => tg?.questionShown(id) ?? false, log, onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)), onAsks: (id, asks) => void asked.fileProse(id, asks) });
@@ -304,6 +314,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const drive = new DriveWake({ registry: reg, resumer, log, paused, db: tasks.db });
   // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
   const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
+  const handOver = tasks.db && { reg, db: tasks.db, takeover: (old: ManagerRecord, next: string) => brain.takeover(old, next), changed: (ids: string[]) => needs?.changed(ids), log };
+  if (handOver) await settleHandOvers(handOver);
   // Handed-off routed chats may point at the old process's gateway port: they restart when quiet (`connStale`).
   void reg.applyConnections().catch((err: unknown) => log(`boot: applying the connections failed: ${msg(err)}`));
   wake.start();
@@ -319,11 +331,21 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => tg?.ownerAlert(title, body), ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
-  const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
+  const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app", [], "owner", { same: true }), onEvent, notify, log, ...o.policy });
   let shuttingDown = false, handingOff = false, tgStopped: Promise<void> | undefined;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
+    ...(tasks.db ? { taskAnchor: (id: string) => anchorFor(tasks.db!, id, reg.workNow(id).working) } : {}), ...(handOver ? { goOn: (id: string) => goOnInNew(handOver, id) } : {}),
+    ...(tasks.db ? { unfile: (id: string, uuid: string) => {
+      try {
+        uncapture(tasks.db!, id, uuid);
+        reopenAnsweredBy(tasks.db!, id, uuid);
+        needs?.changed([id]);
+      } catch (err) {
+        log(`tasks: the message ${uuid} manager ${id} never read stays in the inbox: ${msg(err)}`);
+      }
+    } } : {}),
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
   });
@@ -382,12 +404,21 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
+  // "Don't ask" lent for one task ends here; a task list that can't be read ends it too.
+  const loanTick = () => reg.lendTick((id, working) => {
+    try {
+      const m = reg.status(id).manager.modeTask;
+      return tasks.db && m ? requestOver(tasks.db, id, m, working, Date.now()) : "unclear";
+    } catch (err) {
+      return log(`manager ${id}: its task could not be read, so "Don't ask" ends: ${msg(err)}`), "unclear";
+    }
+  });
   // Not awaited, also at boot: answers a stop left undelivered go out now, and the first list is read.
-  const needsTick = () => (markTick("needs"), budget?.refresh(), void asked.tick(), void list.tick(), void away.tick());
+  const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void list.tick(), void away.tick());
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...away.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

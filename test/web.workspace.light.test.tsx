@@ -49,7 +49,7 @@ const earlierItems: UiMessage[] = [
   { id: "e1", role: "user", ts: "2026-12-04T10:00:00.000Z", text: "An older question", tools: [] },
   { id: "e2", role: "assistant", ts: "2026-12-04T10:00:01.000Z", text: "An older **answer**", tools: ["Bash"], steps: [{ id: "s1", name: "Bash", input: { command: "ls" } }] } as UiMessage,
 ];
-const crew = (over: Partial<Crew> = {}): Crew => ({ speaker: { role: "manager", nickname: "Max", title: "Manager", team: "Default", manager: true }, roster: ["coder"], pool: [], entries: [], onAsk: () => {}, onOpenWorker: noop, ...over });
+const crew = (over: Partial<Crew> = {}): Crew => ({ speaker: { role: "manager", nickname: "Max", title: "Manager", team: "Default", manager: true }, roster: ["coder"], pool: [], entries: [], onAsk: () => {}, onOpenWorker: () => {}, ...over });
 type Extra = Partial<Parameters<typeof ChatThread>[0]>;
 /** The chat as the page draws it: what it hands over anew on every render is new here too. */
 const thread = (view: ChatView, running: boolean, extra: Extra = {}, items = earlierItems) => (
@@ -115,6 +115,22 @@ describe("a finished message is drawn once", () => {
     expect(new Set(seen).size).toBeGreaterThan(8); // the states really look different, so the comparison says something
     for (const extra of states) both(view, true, extra);
     expect(both(view, false)).toBe(both(view, false));
+  });
+
+  test("a kept row is drawn again when an approval in it is answered: its risk line follows", () => {
+    const show = place();
+    const input = { command: "rm -rf build" };
+    const view = [
+      { type: "user", uuid: "u1", text: "Clean up" }, { type: "message", msgId: "m1", text: "", toolUses: [{ id: "c1", name: "Bash", input }] },
+      { type: "tool_result", toolUseId: "c1", isError: false, preview: "" }, { type: "message", msgId: "n1", text: "Done.", toolUses: [] },
+    ].reduce(step, emptyView());
+    const at = new Date().toISOString();
+    // Without a Retry, which is new on every render: only the approval changes.
+    const drawn = (status: string) => show(thread(view, false, { onRetry: undefined, answered: [{ id: "a1", managerId: "m", tool: "Bash", input, status, createdAt: at, answeredAt: at, by: "owner" }] as unknown as Extra["answered"] }));
+    // Denied, yet it ran: he did not say yes to it, so it is news. Allowed by himself: it is not.
+    expect(drawn("allowed")).not.toContain("Deleted");
+    expect(drawn("denied")).toContain("Deleted 1 folder");
+    expect(drawn("allowed")).not.toContain("Deleted");
   });
 
   test("Ask a bot reaches the newest handler from a row that was kept", () => {

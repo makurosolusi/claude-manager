@@ -1,6 +1,6 @@
 # Building IMPROVE/ (the workspace page), wave by wave
 
-Owner's order, 2026-12-23: "ok setuju kerjakan semuanya hingga selesai" (do all of IMPROVE/ until it is done). Not included: pushing, tagging or releasing, and letting a paired phone invite, block or say Do it (asked separately, not answered yet).
+Owner's order, 2026-12-23: "ok setuju kerjakan semuanya hingga selesai" (do all of IMPROVE/ until it is done). Not included: pushing, tagging or releasing. Letting a paired phone invite, block or say Do it was asked separately; he said yes the same day (#344).
 
 Ideas and numbers: `IMPROVE/*.md` (Indonesian; B, W, C, D, E, F, H, K, S, P are ideas, X are bugs). The owner's rule, `IMPROVE/00-aturan.md`: a smart app that never burdens the user. Every change must pass its five questions.
 

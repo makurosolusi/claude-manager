@@ -141,7 +141,6 @@ const draftKey = (thread: string) => `inbox:${thread}`;
 export interface MessagePopupProps {
   card: PopupCard;
   showText: boolean;
-  phone: boolean;
   /** Under "N more in Inbox": kept, but not on screen. */
   hidden: boolean;
   replying: boolean;
@@ -151,7 +150,7 @@ export interface MessagePopupProps {
 }
 
 /** One conversation's card: reads the rest of its story, counts down when nothing is asked, and acts in place. */
-export function MessagePopup({ card, showText, phone, hidden, replying, offer, onReply, onClose }: MessagePopupProps) {
+export function MessagePopup({ card, showText, hidden, replying, offer, onReply, onClose }: MessagePopupProps) {
   const m = card.latest;
   const [loaded, setLoaded] = useState<{ id: string; details: CardDetails } | null>(null);
   const [draft, setDraft] = useState(() => loadDraft(draftKey(card.thread))?.text ?? "");
@@ -224,7 +223,7 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
       went = true;
       return res;
     };
-    const note = await decide(act, { action, id: details.review.id, manager, phone });
+    const note = await decide(act, { action, id: details.review.id, manager });
     if (!went) return setError(note);
     finish(note ?? outcomeText({ state: action === "reject" ? "rejected" : "forwarded" }, manager)!);
   });

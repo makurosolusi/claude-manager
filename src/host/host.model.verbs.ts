@@ -5,7 +5,9 @@ import { allRoles, ownValue } from "../roles/roles.registry.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import type { ModeSet } from "./manager.lend.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import type { ModeAnchor } from "./task.mode.ts";
 import { DEFAULT_AGENT, SETTABLE_MODES } from "./manager.spawn.ts";
 
 export { SETTABLE_MODES };
@@ -68,20 +70,30 @@ export function modelHandlers(reg: ModelRegistry, roleModel: (rec: ManagerRecord
  * when there is none or it did not ack, keep the mode for the next start; `applied` says which.
  */
 export interface PermissionModeRegistry extends Pick<ManagerRegistry, "status"> {
-  setPermissionMode(id: string, mode: PermissionMode, by: string, confirm?: boolean): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }>;
+  setPermissionMode(id: string, mode: PermissionMode, by: string, confirm?: boolean): Promise<ModeSet>;
+  lendMode?: ManagerRegistry["lendMode"];
 }
 
-/** `permissionMode { managerId, mode, by, confirm? }`: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager, 409 bypass without `confirm`. */
-export function permissionModeHandlers(reg: PermissionModeRegistry): HostHandlers {
+/**
+ * `permissionMode { managerId, mode, by, confirm?, task? }`: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager, 409 bypass without `confirm`.
+ * `task`: bypass for the current request only (manager.lend.ts); `anchor` says which one that is, without it nothing is lent.
+ */
+export function permissionModeHandlers(reg: PermissionModeRegistry, anchor?: (id: string) => ModeAnchor): HostHandlers {
   return {
     permissionMode: async (args) => {
       const id = str(args, "managerId");
       const by = str(args, "by");
       const mode = str(args, "mode");
       if (!(SETTABLE_MODES as readonly string[]).includes(mode)) throw new CliError(`mode must be one of ${SETTABLE_MODES.join(", ")}`, 1, "invalid");
+      const { confirm, task } = args as { confirm?: unknown; task?: unknown };
+      if (task !== undefined && (task !== true || mode !== "bypassPermissions")) throw new CliError("task: only true, with bypassPermissions", 1, "invalid");
       reg.status(id); // 404 unknown
       try {
-        return await reg.setPermissionMode(id, mode as PermissionMode, by, (args as { confirm?: unknown }).confirm === true);
+        if (task) {
+          if (!reg.lendMode || !anchor) throw new CliError("Not changed: the task list is not available, so the end of the task could not be seen", 1, "conflict");
+          return await reg.lendMode(id, by, confirm === true, () => anchor(id));
+        }
+        return await reg.setPermissionMode(id, mode as PermissionMode, by, confirm === true);
       } catch (err) {
         if (err instanceof CliError) throw err;
         throw new CliError(`switching manager ${id} to permission mode ${mode} failed: ${msg(err)}`, 1, "conflict");

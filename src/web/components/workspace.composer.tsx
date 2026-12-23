@@ -12,6 +12,7 @@ import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
+import { NotSentLine } from "@/components/workspace.queue.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -46,10 +47,13 @@ export type ComposerInsert = { n: number } & ({ text: string } | { items: Mentio
 export const COMPOSER_ID = "workspace-composer";
 export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.focus();
 
+/** Longest side question (QUESTION_MAX in server/side.question.api.ts). */
+const ASIDE_MAX = 2000;
 /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
 const FAILED_UPLOAD_NOTICE = "A file did not upload. Remove it to send your message without it.";
 const ICON = "inline-flex size-8 items-center justify-center text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 const SEND = "inline-flex size-8 items-center justify-center rounded-lg outline-hidden transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none max-sm:size-11";
+const TEXT_ACT = "inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11";
 /** Tallest the box grows before it scrolls, in px. */
 const MAX_HEIGHT_PX = 200;
 const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -116,6 +120,8 @@ interface Props {
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
   onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
+  /** Offers "Ask on the side" while a turn runs: a quick question that never reaches the chat. */
+  onAside?: (question: string) => void;
   /** Offers the Ask / Do it switch: on Ask the message is a question, so the host does not file it as a task request. Every message starts on Do it. */
   allowQuestion?: boolean;
   /** `/clear`. */
@@ -132,6 +138,8 @@ interface Props {
   blockedReason?: string;
   /** A first message is on its way (the chat is starting): Send waits, without an alert. */
   starting?: boolean;
+  /** He pressed Send while Claude was off: the words in the box say so, and once `ready` one press sends them. `gone`: the box was emptied. */
+  unsent?: { ready: boolean; gone: () => void };
   /** Opens the project's files to mention one (the + menu offers it when set). */
   onBrowse?: () => void;
   /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
@@ -158,7 +166,7 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, unsent, onAside }: Props) {
   const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
@@ -210,6 +218,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text, live]);
   useEffect(() => onDraft?.(text), [text]);
+  // He wiped the box (or sent it): nothing is left that was not sent.
+  const hadWords = useRef(text.trim() !== "" || attach.items.length > 0);
+  useEffect(() => {
+    const has = text.trim() !== "" || attach.items.length > 0;
+    if (hadWords.current && !has) unsent?.gone();
+    hadWords.current = has;
+  }, [text, attach.items.length]);
   useEffect(() => {
     if (!fill) return;
     setText((cur) => withFill(cur, fill));
@@ -259,6 +274,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", `This message is ${excess.toLocaleString("en")} ${excess === 1 ? "character" : "characters"} too long.`].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? FAILED_UPLOAD_NOTICE : null);
   const canSend = !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  /** A side question is words only, and short: it reads the chat, not files. */
+  const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
   const submit = (now = false) => {
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
@@ -324,6 +341,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {refq !== null && <RefMenu listId={listId} query={refq} {...refs} active={Math.min(active, Math.max(count - 1, 0))} onPick={pickRef} onHover={setActive} />}
       {at && <ManagerMenu listId={listId} groups={at.groups} files={files.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickAt} onPickFile={pickAt} onHover={setActive} />}
+      {unsent && (text.trim() !== "" || attach.items.length > 0) && <div className="mb-2"><NotSentLine ready={unsent.ready && !readOnly} busy={!canSend} onSend={() => submit()} /></div>}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
@@ -377,9 +395,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             {allowQuestion && <AskSwitch question={question} onChange={setQuestion} />}
             {/* Never torn apart: on a narrow box Stop and Send go to the next line together. */}
             <div className="flex items-center gap-1">
+              {working && canAside && (
+                <Tooltip side="top" content="A quick question. The work goes on, and your manager does not see it.">
+                  <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>Ask on the side</button>
+                </Tooltip>
+              )}
               {working && canSend && onSendNow && (
                 <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
-                  <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
+                  <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>Send now</button>
                 </Tooltip>
               )}
               {working && (

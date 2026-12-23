@@ -59,7 +59,7 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
 export function WorkerTree({ list, ctx, depth = 0 }: { list: readonly WorkerView[]; ctx: TreeContext; depth?: number }) {
   if (list.length === 0) return null;
   return (
-    <ul aria-label="Workers it started" className="ml-3 flex flex-col gap-0.5 border-l pl-2 text-xs">
+    <ul aria-label="Helpers it started" className="ml-3 flex flex-col gap-0.5 border-l pl-2 text-xs">
       {list.map((w) => <WorkerRow key={w.taskId} w={w} ctx={ctx} depth={depth} />)}
     </ul>
   );

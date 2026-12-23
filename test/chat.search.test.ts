@@ -163,6 +163,49 @@ describe("following the chats", () => {
     expect(Buffer.from(await Bun.file(chatsDbPath()).bytes()).includes("hapus panda")).toBe(false);
   });
 
+  /** The index's files as text, while it is open. */
+  const onDisk = async () => (await Promise.all(["", "-wal"].map(async (t) => { const f = Bun.file(`${chatsDbPath()}${t}`); return (await f.exists()) ? Buffer.from(await f.bytes()).toString("latin1") : ""; }))).join("");
+  /** Many different words, so the index has more than one page of everything. */
+  const wordsOf = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `${"qxzvkj"[i % 6]}${tag}${i.toString(36)}`);
+
+  test("the words of a deleted chat leave the whole file, in short steps; words another chat uses stay findable", async () => {
+    const gone = wordsOf("hilang", 3000);
+    for (let c = 0; c < 6; c++) chat(uuid(10 + c), Array.from({ length: 100 }, (_, i) => user(`tetap ${wordsOf(`simpan${c}`, 100)[i]} umum`)), "tetap");
+    chat(uuid(1), Array.from({ length: 300 }, (_, i) => user(`umum ${gone.slice(i * 10, i * 10 + 10).join(" ")}`)), "rahasiafolder");
+    const ix = await built();
+    chat(uuid(20), [user("sesudahnya umum juga")], "tetap");
+    await built(ix);
+    expect(await onDisk()).toContain("hilang");
+    rmSync(fileOf(uuid(1), "rahasiafolder"));
+    const { longestMs, steps } = await new ChatReader(ix, () => undefined).pass();
+    const left = await onDisk();
+    expect(gone.filter((w) => left.includes(w))).toEqual([]);
+    expect(left).not.toContain("hilang");
+    expect(left).not.toContain("rahasiafolder");
+    expect(steps).toBeGreaterThan(5);
+    expect(longestMs).toBeLessThan(250); // a page waits for one step at most (usually a few ms; a busy machine takes longer)
+    expect(texts(ix, "umum")).toHaveLength(20);
+    expect(texts(ix, "sesudah")).toEqual(["sesudahnya umum juga"]);
+    expect(texts(ix, "qsimpan00")).toEqual(["tetap qsimpan00 umum"]);
+    // Said again elsewhere, the word is found by its start again.
+    chat(uuid(2), [user(`kembali ${gone[7]}`)]);
+    await built(ix);
+    expect(texts(ix, gone[7]!.slice(0, 6))).toEqual([`kembali ${gone[7]}`]);
+  }, 20_000);
+
+  test("a clearing that was cut goes on at the next start", async () => {
+    chat(uuid(1), [user("hapus kudanil sekarang")]);
+    chat(uuid(2), [user("simpan yang lain")]);
+    const ix = await built();
+    ix.drop(uuid(1));
+    rmSync(fileOf(uuid(1)));
+    ix.sweep(100);
+    ix.close();
+    const again = await built(ChatIndex.open());
+    expect(await onDisk()).not.toContain("kudanil");
+    expect(texts(again, "simpan")).toEqual(["simpan yang lain"]);
+  });
+
   test("a broken index starts over and finds everything again; the file is the owner's only", async () => {
     chat(uuid(1), [user("temukan rusa")]);
     (await built()).close();

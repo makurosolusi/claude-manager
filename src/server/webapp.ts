@@ -17,6 +17,10 @@ const ICONS = [...Object.entries(PNGS).map(([src, { size }]) => ({ src, sizes: s
 const MANIFEST = {
   id: "/", name: "claude-manager", short_name: "Manager", start_url: "/", scope: "/", display: "standalone",
   background_color: "#fcfcfc", theme_color: "#fcfcfc",
+  // A second start brings the open window to the front; the page itself goes to the place asked for (startInstallApp in web/lib/install.app.ts).
+  launch_handler: { client_mode: "focus-existing" },
+  // The icon's own menu. "last" is no project, so the page takes the one used last and starts a new chat there instead of the last chat.
+  shortcuts: [["New chat", "/#/workspace?root=last"], ["Needs you", "/#/managers/needs-you"], ["Notes", "/#/notes"]].map(([name, url]) => ({ name, url })),
   icons: ICONS.flatMap((icon) => ["any", "maskable"].map((purpose) => ({ ...icon, purpose }))),
 };
 

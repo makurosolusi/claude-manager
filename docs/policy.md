@@ -51,6 +51,7 @@ Your own presets add cells and notes (a protection field saved by an older versi
 - The mode is written only to your user settings, because Claude Code ignores `auto` and `bypassPermissions` in project files. A project's own mode, a managed setting and a flag such as `--permission-mode` still win; the page lists the projects. `uninstall` restores what you had.
 - Where Auto isn't available, Claude Code starts in Manual, and the page says why when the reason is in a settings file, your model or your version. The plan, provider, server-side switches, and MDM or server-managed settings can't be seen from here.
 - Running sessions keep their mode (change it with Shift+Tab). Managers started from the dashboard start in the active preset's mode; without one they ask as before.
+- In a chat, Options › Mode › "Don't ask, this task" skips permissions for one task only and then goes back to the chat's own mode by itself. Only you can turn it on, and only your own messages and answers run in it: a friend's request, a job, a reminder or any other turn of the app ends it first. A new message of yours that is not filed to the same task within 3 minutes ends it too.
 - An agent may switch presets, but only you can switch skip permissions on, add an `allow`, or weaken or drop a cell (in effect or in a preset). Your own command asks for a yes in the terminal (`--confirm true` alone is not enough); the page needs one confirm for skip.
 - Subagents follow the session's mode, as Claude Code decides: in `auto`, `acceptEdits`, `bypassPermissions` and `plan` they use it too.
 

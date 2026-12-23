@@ -25,6 +25,8 @@ import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, w
 import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { nameSession } from "./session.name.ts";
+import { noteWaiting } from "./manager.takeback.ts";
+import { spawnMode } from "./task.mode.ts";
 import { loadCarried } from "./workers.carry.ts";
 import { writeUnsafeFile } from "./workers.registry.ts";
 import { RegistryBase } from "./manager.base.ts";
@@ -204,7 +206,7 @@ export abstract class RegistryCore extends RegistryBase {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      connEnv: (e) => this.connEnv(rec, e), permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      connEnv: (e) => this.connEnv(rec, e), permissionMode: spawnMode(rec, this.now().getTime()) ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts, id: rec.id });
     const workers = this.newWorkers(rec.id);
@@ -276,6 +278,7 @@ export abstract class RegistryCore extends RegistryBase {
       this.guard(rec.id, "recording the parts of a turn", () => recordParts(rec.sessionId ?? rec.id, uuid, parts));
     }
     live.child.send(body, uuid, images);
+    noteWaiting(live, uuid, text, app, parts, tail);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
     this.checkpoint(rec.id, live);

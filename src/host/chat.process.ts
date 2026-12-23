@@ -8,7 +8,7 @@ import { OpenCalls, Ring } from "./chat.ring.ts";
 import { adoptFilePort, pipePort, spawnFilePort, type ChatSpawnOptions, type ChildPort } from "./chat.stdio.ts";
 import type { ChildSnapshot } from "./host.handoff.types.ts";
 import { restoreState, snapshotOf, type ChildState } from "./chat.handoff.ts";
-import { INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
+import { CANCEL_MESSAGE_ACK_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
 export type { ChatSpawnOptions } from "./chat.stdio.ts";
@@ -61,7 +61,7 @@ export class ChatProcess {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
       interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS,
-      setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, ...timeouts,
+      setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, cancelMessageAckMs: CANCEL_MESSAGE_ACK_MS, ...timeouts,
     };
     this.adopted = !!snap;
     if (snap) Object.assign(this, restoreState(this.state(), snap));
@@ -79,6 +79,11 @@ export class ChatProcess {
 
   get pid(): number {
     return this.port.pid;
+  }
+
+  /** The permission mode it last said it runs in; "" before it said one. */
+  get mode(): string {
+    return this.permissionMode;
   }
 
   /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
@@ -221,6 +226,24 @@ export class ChatProcess {
     if (this.result || !this.stdinOpen) return "refused";
     const got = await this.control.request("flag-settings", { subtype: "apply_flag_settings", settings }, ms);
     return got === "timeout" ? "unknown" : got !== "exited" && got.subtype === "success" ? "applied" : "refused";
+  }
+
+  /**
+   * Asks Claude Code to drop a message it has not read (`cancel_async_message {message_uuid}`). True only when it answers
+   * `cancelled: true`: the message was still queued and will not run. Everything else (read already, an error ack, no ack in time, a gone
+   * child) is false: it stays. `late` runs when the "yes" comes after the wait, so the caller can put right what it said.
+   * Read from the text of claude 2.1.345, not tried on a live one.
+   */
+  async cancelMessage(uuid: string, late: () => void): Promise<boolean> {
+    if (this.result || !this.stdinOpen) return false;
+    const dropped = (r: Json): boolean => {
+      if (r.subtype !== "success" || r.response?.cancelled !== true) return false;
+      this.unechoed.delete(uuid); // else a host restart would send it after all
+      this.publish({ type: "lifecycle", commandUuid: uuid, state: "cancelled" });
+      return true;
+    };
+    const got = await this.control.request("cancel-message", { subtype: "cancel_async_message", message_uuid: uuid }, this.t.cancelMessageAckMs, (r) => void (dropped(r) && late()));
+    return typeof got !== "string" && dropped(got);
   }
 
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait (a FIFO stdin never ends: SIGINT at once). Idempotent; always settles. */

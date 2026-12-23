@@ -18,6 +18,7 @@ import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 import { NEEDS_VERBS, type NeedsVerbs } from "../needs/needs.types.ts";
 import { SINCE_VERBS, type SinceVerbs } from "../since/since.types.ts";
+import { HABITS_VERBS, type HabitsVerbs } from "../habits/habits.types.ts";
 import type { NotesVerbs } from "../notes/notes.types.ts";
 import { REC_VERBS, type RecordingVerbs } from "../notes/notes.rec.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
@@ -66,9 +67,10 @@ export type PolicyRequestReply = { status: "filed"; id: string; message: string 
 
 /**
  * `recover` modes. `new` = a fresh manager in the same cwd, pinned in place; `brain` = the same, whose first turn is a
- * takeover turn (brain summary, open tasks, last vault messages).
+ * takeover turn (brain summary, open tasks, last vault messages). `next` = a full chat goes on in a new one, which takes its open
+ * requests, questions and unread messages along (chat.next.ts); 409 while it works.
  */
-export type RecoverHow = "vault" | "resume" | "new" | "brain";
+export type RecoverHow = "vault" | "resume" | "new" | "brain" | "next";
 
 type Empty = Record<string, never>;
 type ById = { managerId: string };
@@ -78,7 +80,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NeedsVerbs, SinceVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NeedsVerbs, SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -92,6 +94,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
    */
   /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
   send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
+  /** The owner takes back his message `uuid` while it waits for its turn; false = it was read, or nobody can say it was not: it stays. */
+  takeBack: { args: ById & { uuid: string }; result: { takenBack: boolean } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */
@@ -199,7 +203,7 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
    * Switches the permission mode (default, acceptEdits, plan, auto, dontAsk; 400 otherwise, 404 unknown). A live chat child switches now
    * (`applied: "live"`, 5 s ack); with no child or no ack the mode is kept for the next start (`"next-start"`, `reason` says why).
    */
-  permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
+  permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean; /** bypassPermissions for the current request only: the host puts the mode before it back (task.mode.ts). */ task?: true }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string; /** false = an agent named it: a replaceable title, not the owner's rename. */ owner?: boolean }; result: ManagerRecord };
   /** Sets the manager's call name (2-24 of a-z, 0-9, "-"; unique on this device, else 409); null picks a new animal. 400 bad name, 404. */
@@ -260,23 +264,23 @@ export type HostVerb = keyof HostVerbs;
 export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
-  "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
+  "ping", "list", "busy", "start", "send", "takeBack", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shells.dismiss", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "callname", "title", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close",
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close",
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
-  ...NEEDS_VERBS, ...SINCE_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
+  ...NEEDS_VERBS, ...SINCE_VERBS, ...HABITS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
-  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "needs.list", "questions.list", "since.get", "since.now", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
+  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "tasks.usual", "needs.list", "questions.list", "since.get", "since.now", "habits.get", "habits.rules", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

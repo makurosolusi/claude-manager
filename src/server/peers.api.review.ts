@@ -14,8 +14,8 @@ import type { Identity } from "../peers/peers.types.ts";
 import { fail, trim } from "./policy.api.ts";
 import { maskDeep, maskPaths } from "./privacy.state.ts";
 
-// The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
-// the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
+// The friend-message review queue under /api/peers (peers.api.ts checks who may call; of the writes a paired
+// phone has forward, reject and reject-block, an agent none). The same functions run behind `claude-manager peers review | forward | ...`.
 //   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired"); an item, like a message
 //         of a thread, says with why? and goesAt? (ms) what keeps it from its manager and until when (peers.pace.ts WaitWhy)
 //   POST  /api/peers/{forward,message,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
@@ -159,10 +159,12 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
   };
 }
 
+/** What a write really does: `reject` with `block: true` is `reject-block`. */
+export const verbDone = (verb: string, body: Record<string, unknown>): string => (verb === "reject" && body.block === true ? "reject-block" : verb);
+
 export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {
   if (verb === "message-settings") return Response.json(changeSettings(db, body));
-  const block = verb === "reject-block" || (verb === "reject" && body.block === true);
   const ref = parseReviewId(db, str(body.id)); // a CliError becomes a plain answer in withPeers
-  const r = await reviewAct(ctx, db, (block ? "reject-block" : verb) as ReviewVerb, ref, str(body.to));
+  const r = await reviewAct(ctx, db, verbDone(verb, body) as ReviewVerb, ref, str(body.to));
   return Response.json({ ...r, item: itemOf(db, r.item, new Map(listContacts(db).map((c) => [c.deviceId, c.name]))) });
 }

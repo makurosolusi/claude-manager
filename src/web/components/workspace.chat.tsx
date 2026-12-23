@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { QueuedLine } from "@/components/workspace.queue.tsx";
 import { useKeptRows } from "@/lib/draw.kept.ts";
-import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
+import { retryNote } from "@/lib/claude.retry.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
@@ -10,7 +11,8 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { LookLine, ResultLine, StoppedLine } from "@/components/answer.parts.tsx";
+import { LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import { riskLine } from "@/lib/answer.risk.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
@@ -39,7 +41,7 @@ import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/l
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -105,6 +107,8 @@ interface Props {
   /** Sends a failed message again under its own key, or takes it back into the message box; absent where nothing can be sent. */
   onRetryPending?: (key: string) => void;
   onEditPending?: (key: string) => void;
+  /** Asks for a waiting message back (`change`: into the message box); absent where nothing can be sent. */
+  onTakeBack?: (key: string, change: boolean) => void;
   /** Answered approval cards and restart rows, after the messages. */
   after?: ReactNode;
   /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
@@ -130,7 +134,7 @@ interface Props {
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
@@ -141,7 +145,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
   const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
-  const ctx = { ...crew, notes: notes.byCard, manager: speakerName(crew.speaker) };
+  // The page hands these over anew on every render. The rows keep the first one they were drawn with, so it asks for the newest.
+  const now = useRef(crew);
+  now.current = crew;
+  const askLatest = useCallback((text: string) => now.current.onAsk?.(text), []);
+  const openLatest = useCallback((task: string) => now.current.onOpenWorker?.(task), []);
+  const onAsk = crew.onAsk && askLatest;
+  const ctx = { ...crew, onOpenWorker: crew.onOpenWorker && openLatest, notes: notes.byCard, manager: speakerName(crew.speaker) };
   /** A machine-written user turn: a peer's collapsed line, its loose event line, or nothing. */
   const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : parsePeer(m.text) && <PeerLines text={m.text} workers={view.workerViews} />; };
   const streaming = Object.entries(chat.streaming);
@@ -185,13 +195,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const answering = running ? chat.messages.findLast((m) => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m))))?.id : undefined;
   const fateAt = new Map(fates.toReversed().map((f) => [f.uuid, f] as const));
   const fate = (id: string) => <FateLine fate={fateAt.get(id)} answering={id === answering} />;
-  // The rows keep the first one they were drawn with, so it asks for the newest.
-  const askNow = useRef(crew.onAsk);
-  askNow.current = crew.onAsk;
-  const askLatest = useCallback((text: string) => askNow.current?.(text), []);
-  const onAsk = crew.onAsk && askLatest;
   /** What a hand-off card is drawn from, besides its call. */
-  const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, crew.onOpenWorker];
+  const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
   /** What his own message is drawn from, besides itself. */
   const hisOf = (id: string) => [sentImages.get(id), fateAt.get(id), id === answering, crew.onOpenFile, crew.known];
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
@@ -255,6 +260,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const isLast = reply !== undefined && reply === lastReply && !running;
         const card = isLast ? crew.card : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
+        const risk = end ? riskLine(calls, answered) : null;
         const own = m.role === "user" && !isHostNote(m);
         const tools = toolsOf(allIds(m.toolIds, liveRuns.extra.get(m.id)));
         const model = end ? byId.get(end.ids.at(-1)!)?.model ?? crew.model : undefined;
@@ -266,13 +272,14 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           m, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
-          crew.speaker, crew.pool, crew.roster, crew.hidePaths, crew.onOpenWorker, onAsk,
+          risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk,
         ];
         return keep(m.id, from, () => {
         const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
         const text = end ? replyText(end.ids) : "";
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
-        const look = end ? lookReason(calls, changed) : null;
+        // Deleted files are said once: by the risk line when it knows them.
+        const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
         return (
           <Fragment key={m.id}>
@@ -302,10 +309,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
                 {answeredLines(answeredAt.get(m.id))}
                 {look && <LookLine reason={look} />}
+                {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
                 {(recap.length > 0 || (end && card)) && (
                   <div className="flex flex-wrap items-center gap-x-4">
-                    {end && card && <WorkCard fold card={card} onAsk={onAsk}summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
-                    {recap.length > 0 && <TeamRecap items={recap} onOpen={crew.onOpenWorker} />}
+                    {end && card && <WorkCard fold card={card} onAsk={onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
+                    {recap.length > 0 && <TeamRecap items={recap} onOpen={ctx.onOpenWorker} />}
                   </div>
                 )}
                 {/* One footer under a whole reply, not under each of its messages. */}
@@ -313,7 +321,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                   <ReplyFooter
                     model={model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
                     tools={toolTally(calls)} copyText={text || undefined} refill={refill} onRetry={again ? () => (refill ? onRefill! : onRetry!)(again) : undefined}
-                    bots={crew.roster ?? []} pool={crew.pool} onAsk={onAsk}changes={footer && end.user ? footer(end.user) : undefined}
+                    bots={crew.roster ?? []} pool={crew.pool} onAsk={onAsk} changes={footer && end.user ? footer(end.user) : undefined}
                   />
                 )}
               </>
@@ -344,7 +352,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>Edit</button>}
                 <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>Dismiss</button>
               </span>
-            ) : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
+            ) : <QueuedLine message={p} running={running} name={speakerName(crew.speaker)} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
           </p>
         </li>
       ))}

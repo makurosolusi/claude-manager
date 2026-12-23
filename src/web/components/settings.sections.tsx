@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { MarketsResponse } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { DevicesBody } from "@/components/devices.dialog.tsx";
+import { InstallSetting } from "@/components/install.app.tsx";
 import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
 import { Err } from "@/components/market.browse.tsx";
 import { MarketsTab } from "@/components/market.markets.tab.tsx";
@@ -98,6 +99,7 @@ function General({ config, write }: SectionProps) {
   return (
     <>
       <Header id="general" />
+      <InstallSetting />
       <SettingGroup title="Appearance">
         <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
         <CopyOnSelectSetting />

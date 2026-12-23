@@ -1,5 +1,5 @@
 import {
-  appendFileSync, chmodSync, closeSync, copyFileSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync,
+  appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync,
 } from "node:fs";
 import { basename } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
@@ -87,12 +87,16 @@ export function loadBootState(path = hostStatePath()): HostState {
 
 /**
  * The host's boot read: like `loadBootState`, but a broken, unknown-version or bad-record file is moved aside as
- * `state.json.corrupt-<ts>` (0600, kept for the owner) and `rebuild()` supplies the managers. Never throws on the file.
- * `corrupt` names the saved copy for the host warning; null when the file was fine.
+ * `state.json.corrupt-<ts>` (0600, kept for the owner) and `rebuild()` supplies the managers, as it does when the file is
+ * gone (none on a first start). Never throws on the file. `corrupt` names the saved copy for the host warning, else null.
  */
 export function loadStateOrRecover(rebuild: () => ManagerRecord[], path = hostStatePath(), now = new Date()): { state: HostState; corrupt: string | null } {
   try {
-    return { state: loadBootState(path), corrupt: null };
+    if (existsSync(path)) return { state: loadBootState(path), corrupt: null };
+    const managers = rebuild();
+    if (managers.length) hostLog(`state file missing; ${managers.length} chat(s) rebuilt from owned.json`);
+    backfillLabels(managers);
+    return { state: { ...emptyState(), managers }, corrupt: null };
   } catch (err) {
     const saved = `${path}.corrupt-${now.toISOString().replace(/[:.]/g, "-")}`;
     let corrupt = basename(saved);

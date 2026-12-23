@@ -1,0 +1,1 @@
+**Install the dashboard as an app.** It gets its own window, its own icon in the Dock or taskbar and the number of things that wait for you, and it updates by itself. [Open Settings](#/settings?focus=install-app) <!-- highlight -->

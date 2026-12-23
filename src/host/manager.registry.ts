@@ -9,8 +9,9 @@ import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
+import { waitingText, withdrawWords } from "./manager.takeback.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
-import { RegistryMessage } from "./manager.message.ts";
+import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
@@ -35,7 +36,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistryMessage {
+export class ManagerRegistry extends RegistryLend {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
@@ -71,8 +72,9 @@ export class ManagerRegistry extends RegistryMessage {
    * Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never
    * waits for `init`. Staged images are copied into the durable store under `uuid` first (rows dropped again if the send fails).
    * `o.ownerTry`: the owner's own message (dashboard, owner CLI, Telegram), which may try an exhausted connection (`ownerTries`).
+   * `o.same`: an app turn that carries the owner's answer or goes on with his request; any other app turn ends a lent "Don't ask" first.
    */
-  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean } = {}): Promise<void> {
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean; same?: boolean } = {}): Promise<void> {
     this.get(id); // 404 for a forgotten manager, even for a uuid the ledger knows
     // A resend under the same uuid (the client got no answer and asked again) joins the first send, even a slow one still running: one turn, never two.
     const key = `${id}:${uuid}`;
@@ -92,24 +94,72 @@ export class ManagerRegistry extends RegistryMessage {
   /** `send`, once per uuid: the sends this host took, in flight or done (the oldest drop out past SEND_LEDGER_MAX). */
   private readonly sendLedger = new Map<string, Promise<void>>();
 
-  private async sendOnce(id: string, text: string, uuid: string, from: TurnFrom, imageIds: readonly string[], by: string, o: { ownerTry?: boolean }): Promise<void> {
+  private async sendOnce(id: string, text: string, uuid: string, from: TurnFrom, imageIds: readonly string[], by: string, o: { ownerTry?: boolean; same?: boolean }): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
     const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
+    if (o.ownerTry) delete rec.wentOnAt; // he is here again: the line did its work
     try {
-      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true);
+      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
       if (sent) dropRows(uuid);
       throw err;
     }
   }
 
+  /** Messages taken back, so asking again (an answer that got lost) says the same. The oldest drop out past SEND_LEDGER_MAX. */
+  private readonly takenBack = new Set<string>();
+
+  /**
+   * Takes back the owner's message `uuid` while it waits behind a running turn. True only once Claude Code said it dropped it; false
+   * leaves it as it is (read, or no clear answer). A "yes" that comes too late sends the message again, since he was told it stays.
+   */
+  async takeBack(id: string, uuid: string): Promise<boolean> {
+    this.get(id);
+    const key = `${id}:${uuid}`;
+    return this.locks.withWriter(id, async () => {
+      if (this.takenBack.has(key)) return true;
+      const rec = this.get(id), live = this.live.get(id);
+      const text = live && !live.message ? waitingText(live, uuid) : null;
+      if (!live || text === null) return false;
+      const late = () => {
+        this.log(`manager ${id}: Claude Code dropped message ${uuid} after the wait; sending it again`);
+        const again = crypto.randomUUID();
+        this.deliver(id, again, text, "owner", this.resent(rec, [uuid], again, { earlier: 0 }), true)
+          .catch((err: unknown) => this.log(`manager ${id}: sending message ${uuid} again failed: ${msg(err)}`));
+      };
+      if (!(await live.child.cancelMessage(uuid, late))) return false;
+      live.waits?.delete(uuid);
+      this.takenBack.add(key);
+      if (this.takenBack.size > SEND_LEDGER_MAX) this.takenBack.delete(this.takenBack.values().next().value!);
+      this.guard(id, "dropping the pictures of a message taken back", () => dropRows(uuid));
+      this.guard(id, "withdrawing the words of a message taken back", () => withdrawWords(id, rec.sessionId ?? id, text));
+      this.log(`manager ${id}: message ${uuid} taken back before it was read`);
+      return true;
+    });
+  }
+
   /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */
   async sendNote(id: string, uuid: string): Promise<void> {
     this.get(id);
     await this.deliver(id, uuid, null);
+  }
+
+  /**
+   * Sends the note of the budget cut at `cutAt` as a turn, so the chat goes on by itself (budget.go.on.ts). The cut is marked first: a try
+   * that fails is not made again. Nothing happens when the chat moved on since (a send, a Resume, his Stop).
+   */
+  async goOn(id: string, cutAt: string): Promise<void> {
+    const rec = this.get(id);
+    if (rec.pid !== null || rec.exit?.at !== cutAt || rec.exit.reason !== "budget" || rec.exit.wentOn) return;
+    this.recordExit(id, { exit: { ...rec.exit, wentOn: true } });
+    const uuid = crypto.randomUUID();
+    await this.sendNote(id, uuid);
+    if (this.live.get(id)?.first?.uuid !== uuid) return; // his own message got there first and took the note along
+    rec.wentOnAt = this.now().getTime();
+    this.setStatus(rec, rec.status, true);
   }
 
   /** Restores (vault) and resumes a manager without a child; no-op when it has one. `restored`: the caller already did. */
@@ -191,6 +241,7 @@ export class ManagerRegistry extends RegistryMessage {
    */
   async setPermissionMode(id: string, mode: PermissionMode, by: string, confirm = false): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }> {
     this.get(id);
+    if (this.endLoan(id, "picked")) await this.finishLoan(id); // his new pick starts from the chat's own mode
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
       // Bypass lifts every approval: only on an explicit confirm, as the policy presets ask (preset.service.ts). It then stays for
@@ -203,6 +254,7 @@ export class ManagerRegistry extends RegistryMessage {
         throw new CliError(`Claude Code would not switch to ${mode}: ${out.refused}`, 1, "conflict");
       }
       r.permissionMode = mode;
+      delete r.modeBack;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: permission mode ${mode} (by ${by}${out?.applied === false ? `; next start only: ${out.reason}` : ""})`);
       return { manager: { ...r }, applied: out?.applied ? "live" : "next-start", ...(out?.applied === false ? { reason: out.reason } : {}) };
@@ -238,12 +290,13 @@ export class ManagerRegistry extends RegistryMessage {
 
   /**
    * Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. The
-   * note is appended to a pending one, so an owner note queued for the next turn survives the crash.
+   * note is appended to a pending one, so an owner note queued for the next turn survives the crash. `other`: the note is somebody
+   * else's work (`otherWork`).
    */
-  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; other?: true; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
     const { restarts, note, resumeAt } = patch;
-    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(resumeAt ? { resumeAt } : {}) });
+    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(patch.other ? { otherWork: true } : {}), ...(resumeAt ? { resumeAt } : {}) });
     if (restarts || patch.hostResume) {
       // `hostResumes` only ever names entries still in `restarts` (the crash window prunes both together).
       const kept = [...(rec.hostResumes ?? []), ...(patch.hostResume ? [patch.hostResume] : [])].filter((t) => rec.restarts.includes(t));
@@ -262,12 +315,14 @@ export class ManagerRegistry extends RegistryMessage {
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
+    if (reason === "owner") this.endLoan(id, "stopped");
     await this.locks.withWriter(id, async () => {
       // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
       const idle = !this.live.has(id) && !this.terms.has(id);
       if (reason === "owner" && idle && rec.status === "suspended" && rec.exit && rec.exit.reason !== "owner") this.recordExit(id, { exit: { ...rec.exit, reason: "owner", problem: undefined } });
       await this.stopLocked(id, reason);
     });
+    if (reason === "owner") await this.finishLoan(id);
     return { ...rec };
   }
 
@@ -295,6 +350,32 @@ export class ManagerRegistry extends RegistryMessage {
     for (const m of this.state.managers) if (!m.pinned) this.cancelResume(m.id);
     this.setStatus(rec, rec.status, true); // persists and pushes the new pin
     return { ...rec };
+  }
+
+  /** Links a chat and the one it goes on in (chat.next.ts); null takes the link back. On disk when it returns, so a host that dies before `handedOver` leaves a trace. Throws when a new link can't be saved. 404. */
+  linkChats(id: string, next: string | null): void {
+    const old = this.get(id);
+    const fresh = next === null ? null : this.get(next);
+    if (fresh) Object.assign(fresh, { takesOver: old.id, continuedFrom: { session: old.sessionId ?? old.id, ...(old.name ?? old.title ? { title: old.name ?? old.title } : {}) } });
+    if (fresh) old.continuedIn = fresh.id;
+    else delete old.continuedIn;
+    for (const r of fresh ? [old, fresh] : [old]) this.setStatus(r, r.status, true);
+    if (fresh) this.saveNow();
+    else this.guard(id, "saving that its hand-over is taken back", () => this.saveNow());
+  }
+
+  /**
+   * The new chat was told: the old one's note (`taken`) is not read a second time there, and what came to it since goes on to the new
+   * chat's next turn. A lent "Don't ask" of the old one counts as over from here on. Call under the old chat's writer lock. 404.
+   */
+  async handedOver(id: string, next: string, taken: string | undefined): Promise<void> {
+    const [old, fresh] = [this.get(id), this.get(next)];
+    const late = taken && old.note?.startsWith(taken) ? old.note.slice(taken.length).trim() : old.note;
+    if (late) this.recordExit(next, { exit: fresh.exit, note: late, ...(old.otherWork ? { other: true as const } : {}) });
+    for (const k of ["note", "ownerNote", "otherWork"] as const) delete old[k];
+    delete fresh.takesOver;
+    this.guard(id, "saving the end of its hand-over", () => this.saveNow());
+    await this.returnLocked(old, "unclear");
   }
 
   /** T-854: makes `id` the host's only Central (flag and pin; any other record loses the flag), persisted and pushed. 404. */

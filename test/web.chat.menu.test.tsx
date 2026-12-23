@@ -138,10 +138,11 @@ describe("C12 a question about a part of the chat", () => {
     const bubble = () => renderToStaticMarkup(createElement(SentText, { text: asked, children: (w: string) => createElement("b", null, w) }));
     expect(bubble()).toContain("<b>Why that test?</b>");
     expect(bubble()).not.toContain("<button");
-    const g = globalThis as { location?: unknown };
-    const was = g.location;
-    g.location = { hash: "#/workspace?chat=a" };
-    try { expect(bubble()).toContain('aria-label="Go to what you quoted: The build is red'); } finally { g.location = was; }
+    const was = Object.getOwnPropertyDescriptor(globalThis, "location");
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "#/workspace?chat=a" } });
+    try { expect(bubble()).toContain('aria-label="Go to what you quoted: The build is red'); } finally {
+      if (was) Object.defineProperty(globalThis, "location", was); else Reflect.deleteProperty(globalThis, "location");
+    }
   });
   test("its link names the question and the words, and finds them across the pieces of a formatted answer", () => {
     expect(parseLocate("quote:u-1/because of the login")).toEqual({ kind: "quote", asked: "u-1", words: "because of the login" } as never);

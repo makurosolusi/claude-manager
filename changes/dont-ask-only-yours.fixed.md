@@ -1,0 +1,1 @@
+**"Don't ask, this task" is only for what you asked.** A friend's request, a job, a reminder or any other work that does not come from you ends it first, and so does a new message of yours that is not part of the task.

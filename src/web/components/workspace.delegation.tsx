@@ -94,7 +94,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{fmtTokens(worker.tokens)} tokens</span>}
-          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "worker")}` : "Waiting on workers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "helper")}` : "Waiting on helpers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={`Open ${nick}'s live view`} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>

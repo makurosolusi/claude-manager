@@ -3,6 +3,7 @@ import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
+import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
 import { PeerNotices } from "@/components/peer.notice.tsx";
@@ -108,6 +109,7 @@ export function App() {
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
       <WhatsnewToast dataVersion={dataVersion} />
+      <OfflineNotice error={error} />
       <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
       <ShowOffers />

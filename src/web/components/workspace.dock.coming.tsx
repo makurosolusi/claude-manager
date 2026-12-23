@@ -9,7 +9,7 @@ import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -52,9 +52,11 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
 export const nextWords = (n: NextThing, now: number): string => `${dueChip({ due: n.at, status: "open" }, now).label.replace(/^Today /, "")}, ${n.text}`;
 
+export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, "thing due or running", "things due or running");
+
 /** The closed card: "2 due · 1 running", else what comes next. */
-export function comingMeta(c: Coming, now: number): string {
-  const parts = [c.due.length ? `${c.due.length} due` : "", c.running.length ? `${c.running.length} running` : ""].filter(Boolean);
+export function comingMeta(c: Coming, now: number, count?: CardCount): string {
+  const parts = [c.due.length ? countedWords(c.due.length, "due", count) : "", c.running.length ? countedWords(c.running.length, "running", count) : ""].filter(Boolean);
   return parts.join(" · ") || (c.next ? nextWords(c.next, now) : "Nothing planned");
 }
 
@@ -202,8 +204,9 @@ const Problems = ({ s }: { s: ComingState }) => (
  */
 export function useComingCard(on: boolean): CardView & { next: NextThing | null; now: number; remind: ReactNode } {
   const s = useComing(on);
+  const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    facts: s.facts, meta: comingMeta(s.c, s.now), toast: s.toast, next: s.c.next, now: s.now,
+    facts: s.facts, count, meta: comingMeta(s.c, s.now, count), toast: s.toast, next: s.c.next, now: s.now,
     remind: s.onAdded && <RemindLine quiet onAdded={s.onAdded} />,
     body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };
@@ -243,7 +246,7 @@ export function ComingPanel() {
             );
           })}
         </ul>
-        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Jobs" }} />
+        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Schedule" }} />
       </section>
       {s.toast}
     </div>

@@ -13,10 +13,12 @@ import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 import { tunnelHint } from "../server/dashboard.reach.ts";
 import { serviceOp, serviceStatus } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
+import { type AppWay, appWay, launch } from "./open.app.ts";
 
 const USAGE = `Usage: claude-manager open <page> [--tab <tab>] [--project <dir>] [--start] [--print] [--json]
        claude-manager open agent <name> [--start] [--print] [--json]
        claude-manager open protection [--show <name=value>] [--start] [--print] [--json]
+       claude-manager open --app [--json]
        claude-manager open --list [--json]
 
 Open the dashboard at a page in your browser, and print its address. Pages: see --list; none = Workspace. Sidebar names work too: team, inbox, schedule, knowledge, activity, usage, devices, hire. A session,
@@ -28,6 +30,8 @@ Options:
   --project <dir>       Filter the page to a project
   --print               Only print the address; open nothing, and start nothing unless --start is also given
   --start               Start the dashboard when it is not running (the default, except with --print)
+  --app                 The whole dashboard as an app: the installed one, else a window without browser bars (Chrome, Edge or Brave), else
+                        your browser. Always at the same address; takes no page
   --list               Every page: what is there, where in the sidebar, which command does the same
   --json                {"ok":true,"url":...,"running":...,"opened":...}
 
@@ -36,9 +40,14 @@ Exit codes: 0 done, 1 not found or not started, 2 wrong usage.`;
 
 const START_WAIT_MS = 15_000;
 const POLL_MS = 200;
+/** One question to the page; a busy dashboard gets asked again. */
+const ASK_MS = 2_000;
 
-/** Seams for tests: the browser, and starting the dashboard. */
-export interface OpenDeps extends CliDeps { browse?: (url: string) => boolean | void; start?: () => Promise<void>; running?: typeof runningDashboard }
+/** Seams for tests: the browser, starting the dashboard, and for --app whether its page answers, how to show it and the spawn. */
+export interface OpenDeps extends CliDeps {
+  browse?: (url: string) => boolean | void; start?: () => Promise<void>; running?: typeof runningDashboard;
+  answers?: (url: string) => Promise<boolean>; way?: (url: string) => Promise<AppWay>; launch?: (argv: string[]) => void; isHeadless?: () => boolean;
+}
 
 /** Seams for `browse`: platform, environment, the spawn and where a headless hint goes (stderr, so --json stays clean). */
 export interface BrowseIo { platform?: NodeJS.Platform; env?: Record<string, string | undefined>; spawn?: (argv: string[]) => void; out?: (line: string) => void }
@@ -74,6 +83,41 @@ async function startDashboard(running: typeof runningDashboard): Promise<void> {
   }
 }
 
+/** Waits until the page at `url` answers (a dashboard registers a moment before it serves); false when it does not in time. */
+async function pageAnswers(url: string): Promise<boolean> {
+  for (const until = Date.now() + START_WAIT_MS; Date.now() < until; await Bun.sleep(POLL_MS)) {
+    // Refused or timed out is the answer "not yet", not an error.
+    if (await fetch(url, { signal: AbortSignal.timeout(ASK_MS) }).then((r) => r.ok, () => false)) return true;
+  }
+  return false;
+}
+
+const OPENED = { installed: "Opened the installed app.", window: "Opened in its own window." } as const;
+
+/** `open --app`: always the saved port, so an installed app and this command mean the same address; another copy on another port does not count. */
+async function openApp(json: boolean, out: (t: string) => void, deps: OpenDeps): Promise<number> {
+  const port = (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT;
+  const url = `http://127.0.0.1:${port}/`;
+  const running = () => { const d = (deps.running ?? runningDashboard)(); return d?.port === port ? d : null; };
+  const started = !running();
+  if (started) await (deps.start ?? (() => startDashboard(running)))();
+  if (!(await (deps.answers ?? pageAnswers)(url))) throw new CliError(`the dashboard at ${url} does not answer; see: claude-manager service status`, 1, "conflict");
+  const say = (r: { way: AppWay["way"]; opened: boolean; text: string }) => {
+    if (json) return out(JSON.stringify({ ok: true, url, running: true, opened: r.opened, way: r.way }));
+    if (started) out("The dashboard was not running; started it.");
+    out(r.text);
+  };
+  const plain = deps.browse ?? browse;
+  if ((deps.isHeadless ?? (() => isHeadless(process.platform, process.env)))()) { say({ way: "browser", opened: plain(url) !== false, text: url }); return 0; }
+  const way = await (deps.way ?? appWay)(url);
+  if (way.way === "browser") say({ way: way.way, opened: plain(url) !== false, text: way.why });
+  else {
+    (deps.launch ?? launch)(way.argv);
+    say({ way: way.way, opened: true, text: OPENED[way.way] });
+  }
+  return 0;
+}
+
 /** Runs `claude-manager open ...`; returns the exit code. */
 export async function runOpen(args: string[], deps: OpenDeps = {}): Promise<number> {
   const out = deps.out ?? ((t: string) => void console.log(t));
@@ -83,12 +127,16 @@ export async function runOpen(args: string[], deps: OpenDeps = {}): Promise<numb
     const str = { type: "string" } as const;
     let parsed;
     try {
-      parsed = parseArgs({ args, allowPositionals: true, options: { tab: str, show: str, project: str, print: bool, start: bool, list: bool, json: bool } });
+      parsed = parseArgs({ args, allowPositionals: true, options: { tab: str, show: str, project: str, print: bool, start: bool, list: bool, app: bool, json: bool } });
     } catch (err) {
       throw new CliError(`open: ${(err as Error).message}\n\n${USAGE}`, 2);
     }
     const { values: v, positionals: [page, id, ...extra] } = parsed;
     if (extra.length || (v.list && page)) throw new CliError(`open: too many arguments\n\n${USAGE}`, 2);
+    if (v.app) {
+      if (page || v.list || v.print || v.tab || v.show || v.project) throw new CliError(`open: --app opens the whole dashboard and takes no page or view\n\n${USAGE}`, 2);
+      return openApp(v.json, out, deps);
+    }
     if (v.list) {
       const pages = await linkMap();
       if (v.json) out(JSON.stringify({ ok: true, pages }));

@@ -62,6 +62,8 @@ export interface RegistryDeps {
   mod?: () => Promise<ModLaunch | null>;
   /** The permission mode the next child starts in (the active preset, `managerMode`); undefined = the host's own default. Must not throw. */
   permissionMode?: (rec: ManagerRecord) => PermissionMode | undefined;
+  /** The mode Claude Code's own settings start a chat of `rec` in (`settingsMode`), for a chat nothing else names a mode of. */
+  settingsMode?: (rec: ManagerRecord) => PermissionMode | undefined;
 }
 
 /** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off) and env. */
@@ -166,6 +168,8 @@ export interface LiveChild {
   sent: boolean;
   /** The first turn written to this child (before brain injection); a start that dies on a missing transcript hands it to the fresh one. */
   first?: UnansweredTurn;
+  /** The owner's own messages written while another turn ran, by uuid: what he may take back (manager.takeback.ts). */
+  waits?: Map<string, string>;
   /** This child's workers, fed by every chat event; disposed when the child exits. */
   workers: WorkerRegistry;
   /** The message turn it runs now (manager.message.ts). */

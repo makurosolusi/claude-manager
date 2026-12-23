@@ -55,6 +55,10 @@ export interface OpenMessage {
 }
 
 export abstract class RegistryMessage extends RegistrySwitch {
+  /** "Don't ask" lent for the owner's task (manager.lend.ts) is not for a message: off before its text, on again after it. False: not confirmed off. */
+  protected async strictForMessage(_rec: ManagerRecord, _live: Live): Promise<boolean> { return true; }
+  protected async looseAfterMessage(_rec: ManagerRecord, _live: Live): Promise<void> {}
+
   /** True from the moment the lock is set until it is off again. */
   inMessageTurn(id: string): boolean {
     return this.live.get(id)?.message !== undefined;
@@ -94,7 +98,12 @@ export abstract class RegistryMessage extends RegistrySwitch {
         const turn = crypto.randomUUID();
         writeMessageLock(id, { turn, thread: m.thread, msgs: m.msgs, at: this.now().getTime(), ...(rec.central ? { readOnly: true as const } : {}) });
         const o = this.openMessage(rec, live, turn);
-        const set = await live.child.applyFlagSettings({ permissions: { ...this.ownPermissions(rec), deny: rec.central ? READ_DENY : MESSAGE_DENY } }, this.ackMs());
+        if (!(await this.strictForMessage(rec, live))) {
+          this.log(`manager ${id}: no message turn: its own permission mode was not confirmed`);
+          await this.liftMessage(rec, live, "failed", "refused");
+          return "unable";
+        }
+        const set =await live.child.applyFlagSettings({ permissions: { ...this.ownPermissions(rec), deny: rec.central ? READ_DENY : MESSAGE_DENY } }, this.ackMs());
         if (set !== "applied" || live.turnOpen || o.yielding || this.live.get(id) !== live) {
           this.log(`manager ${id}: no message turn: ${set === "applied" ? "it got other work meanwhile" : `Claude Code did not take the deny rules (${set})`}`);
           await this.liftMessage(rec, live, "failed", set);
@@ -195,6 +204,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
         this.log(`manager ${rec.id}: the message turn's deny rules are not confirmed off (${off}); its child is stopped`);
         await this.stopChild(live);
       }
+      await this.looseAfterMessage(rec, live);
     } catch (err) {
       this.log(`manager ${rec.id}: ending its message turn failed: ${msg(err)}; its child is stopped`);
       await this.stopChild(live);

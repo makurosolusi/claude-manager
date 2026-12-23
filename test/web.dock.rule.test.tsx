@@ -39,8 +39,11 @@ describe("the rule: a card shows only when it has something to say", () => {
     expect(cards(dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) }))).toEqual(["work"]);
   });
   test("this chat is one line in the head, never a card with three rows of nothing", () => {
-    const out = dock();
-    expect(out.replace(/<[^>]*>/g, "")).toContain("Opus 4.7 · memory 62% · $0.42");
+    const out = dock({ session: { model: "claude-opus-4-7", usedPct: 38, costUsd: 0.42, today: { usd: 3.1, at: Date.now() } } });
+    const [head, details] = out.split("</summary>").map((html) => html.replace(/<[^>]*>/g, ""));
+    expect(head).toContain("Opus 4.7 · memory 62% · today $3.10"); // what all chats cost today
+    expect(head).not.toContain("$0.42");
+    expect(details).toContain("Cost so far (est.)$0.42"); // this chat's own total
     expect(dock({ session: { usedPct: null, costUsd: 0 } })).not.toContain("not reported yet");
   });
 });

@@ -4,7 +4,7 @@ import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.d
 import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
 import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
-import { WorkBody, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
+import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { NextLine, useComingCard, type NextThing } from "@/components/workspace.dock.coming.tsx";
 import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
@@ -12,6 +12,7 @@ import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
 import { useSinceCard } from "@/components/workspace.dock.since.tsx";
+import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
 import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
 import { useNeedsCard } from "@/components/needs.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
@@ -23,8 +24,9 @@ import { useFilesPrefs } from "@/lib/files.view.ts";
 import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
-import { placeOf, serverGone } from "@/lib/workspace.dock.rule.ts";
+import { placeOf, serverGone, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
+import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
 import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { useNowHints } from "@/lib/workspace.now.hints.ts";
 import type { SessionData } from "@/lib/workspace.session.numbers.ts";
@@ -64,7 +66,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
   const coming = useComingCard(!off("coming"));
   const cards: Record<DockCardId, CardView> = {
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
+    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, useElsewhere(!off("now"), run.managerId)),
@@ -126,6 +128,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const wanted = visible.filter((id) => place(id) !== "none" && !(quiet && id === "coming" && !kept.includes(id)));
   const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);
   const shown = visible.filter((id) => settled.includes(id));
+  const unused = useUnusedWidget(box, shown, kept);
   // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
   const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
   const toggle = (id: DockCardId, open: boolean) => {
@@ -137,19 +140,21 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     });
   };
   const closed = (id: DockCardId) => (place(id) === "card" ? collapsed.includes(id) : !peeked.includes(id));
+  const states = Object.fromEntries(visible.map((id) => [id, widgetState(shown.includes(id), waiting.includes(id), cards[id].facts.loading)]));
   return (
     <>
-      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} titled={docked}
+      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} states={states} titled={docked}
         line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
         news={waiting.length} onNews={join}
-        onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+        onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
       <p role="status" className="sr-only">{moved}</p>
+      {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
       {gone && <ServerGone since={gone.since} />}
       {said}
       {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} said={!!said} />}
       {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>}
       {shown.map((id) => (
-        <DockCard key={id} id={id} title={TITLES[id]} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
+        <DockCard key={id} id={id} title={TITLES[id]} count={cards[id].count} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
           onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.includes("coming") && !shown.includes("coming") && !gone && !loading && remind}

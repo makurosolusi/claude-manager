@@ -37,6 +37,7 @@ import { peopleModule } from "./people.api.ts";
 import { remotesModule } from "./remotes.api.ts";
 import { remotesForwardsModule } from "./remotes.forwards.api.ts";
 import { remotesTestModule } from "./remotes.test.api.ts";
+import { asideModule } from "./side.question.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { telegramModule } from "./telegram.api.ts";
@@ -60,6 +61,7 @@ import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
 import { needsModule } from "./needs.api.ts";
 import { sinceModule } from "./since.api.ts";
+import { habitsModule } from "./habits.api.ts";
 import { notesModule } from "./notes.api.ts";
 import { recordingsModule } from "./recordings.api.ts";
 import { searchModule } from "./search.api.ts";
@@ -140,6 +142,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   needsModule, // /api/needs[/answer|undo|snooze|finish] (own prefix, no overlap)
   sinceModule, // /api/since[/now|/seen] (own prefix, no overlap)
+  habitsModule, // /api/habits[/rules|/act] (own prefix, no overlap)
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
   searchModule, // /api/search and /api/search/last (exact paths, read-only)
   recordingsModule, // /api/recordings[/active|/:note[/parts|/state|/retry|/audio[/:n]]] (own prefix, no overlap)
@@ -209,6 +212,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode
   switchModule, // same: /api/managers/:id/division
+  asideModule, // same: /api/managers/:id/aside
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
 ] satisfies ApiModule[]).map(hostDownOk);
