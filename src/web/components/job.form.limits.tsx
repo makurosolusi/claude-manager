@@ -1,6 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { Field, INPUT } from "@/components/job.field.tsx";
 import { limitLabel, limitsFor, limitUnit, worstCase, type FieldErrors, type JobForm, type LimitKey } from "@/lib/job.form.model.ts";
+import { fmtUsd } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 const STEP_BTN = "inline-flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 sm:size-9";
@@ -59,7 +60,7 @@ export function LimitsFields({ f, set, errors }: Props) {
           })}
         </div>
         <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-          {worst !== null && f.type !== "telegram" && <>{t.worst} <strong className="font-medium text-foreground">${f.usdPerDay}{t.day}</strong>{t.atMost} <strong className="font-medium text-foreground tabular-nums">${worst.toFixed(2)}</strong> {t.over(f.expiresDays)} </>}
+          {worst !== null && f.type !== "telegram" && <>{t.worst} <strong className="font-medium text-foreground">${f.usdPerDay}{t.day}</strong>{t.atMost} <strong className="font-medium text-foreground tabular-nums">{fmtUsd(worst)}</strong> {t.over(f.expiresDays)} </>}
           {t.host}
         </p>
       </div>
