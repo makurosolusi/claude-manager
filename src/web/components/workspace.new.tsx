@@ -6,6 +6,7 @@ import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
 import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
+import { UsualRequest } from "@/components/request.usual.tsx";
 import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CapCard, ProblemCard } from "@/components/workspace.states.tsx";
@@ -110,6 +111,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
         {failed?.plain && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
         <HostDownBar host={host} canStart={!readOnly} />
         <SimilarRequest draft={typing} />
+        <UsualRequest draft={typing} project={root.id} />
         <WorkspaceComposer
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}
