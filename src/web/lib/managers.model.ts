@@ -94,6 +94,14 @@ function cap(s: ChatState): ChatState {
   return { ...s, messages: s.messages.slice(dropped.length), tools, seen: s.seen.slice(-SEEN_MAX) };
 }
 
+const byId = new WeakMap<readonly ChatMessage[], ReadonlyMap<string, ChatMessage>>();
+/** The messages by their id, built once per list (a list never changes in place; the first of two with one id counts). */
+export function messagesById(messages: readonly ChatMessage[]): ReadonlyMap<string, ChatMessage> {
+  let map = byId.get(messages);
+  if (!map) byId.set(messages, (map = new Map(messages.toReversed().map((m) => [m.id, m]))));
+  return map;
+}
+
 /** True when this event was already applied (same event id, a replayed message/user/tool result, or a replayed turn end). */
 function isDuplicate(s: ChatState, ev: WireEvent): boolean {
   if (ev.id !== undefined && s.seen.includes(`id:${ev.id}`)) return true;
@@ -102,7 +110,7 @@ function isDuplicate(s: ChatState, ev: WireEvent): boolean {
     case "tool_result": return s.tools[ev.toolUseId]?.status !== "running";
     case "turn_end": return ev.userMessageUuid !== null && s.seen.includes(`turn:${ev.userMessageUuid}`);
     // Its full message already landed (catch-up overlap). A thinking-only line lands first, so text deltas still count until text arrives.
-    case "delta": return s.messages.some((m) => m.id === ev.msgId && (ev.kind === "thinking" || m.text !== ""));
+    case "delta": { const m = messagesById(s.messages).get(ev.msgId); return !!m && (ev.kind === "thinking" || m.text !== ""); }
     default: return false;
   }
 }
