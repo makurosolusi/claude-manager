@@ -23,7 +23,7 @@ const SAY = words(
     compare: "Bandingkan",
     hide: "Tutup perbandingan",
     useDisk: "Pakai versi disk",
-    keepMine: "Pakai punya saya",
+    keepMine: "Pakai versi saya",
   },
 );
 

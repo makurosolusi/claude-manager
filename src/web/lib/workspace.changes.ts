@@ -29,10 +29,10 @@ const SAY = words(
     },
   },
   {
-    untrackedSave: "Simpanan ini tidak bisa dibatalkan karena layanan latar Claude sedang mati.",
+    untrackedSave: "Simpanan ini tidak bisa dibatalkan karena layanan latar belakang Claude sedang mati.",
     untrackedReply: "Perubahan dari balasan ini tidak tercatat",
     partlyTracked: "Sebagian perubahan tidak tercatat",
-    untrackedOp: "Perubahan ini tidak bisa dibatalkan karena layanan latar Claude sedang mati.",
+    untrackedOp: "Perubahan ini tidak bisa dibatalkan karena layanan latar belakang Claude sedang mati.",
     pill: (files, added, removed) => `${fmtInt(files)} file berubah +${fmtInt(added)} ${MINUS}${fmtInt(removed)}`,
     reach: (files, merges, commits, messages) => {
       const left = [merges && `${fmtInt(merges)} merge`, commits && `${fmtInt(commits)} commit`].filter(Boolean);
