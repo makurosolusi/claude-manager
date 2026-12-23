@@ -1,141 +1,114 @@
 /**
- * Proof (T-1169): a helper tab in our windowless Chrome captures the video tab with its sound (getDisplayMedia) and
- * sends it over local WebRTC to a receiving page. Not wired into the dashboard; video.stream.proof.ts measures it.
+ * The smooth picture and sound of the Video widget (T-1169): a script run inside the video page sends the shown
+ * <video>'s own decoded picture and sound (captureStream) to the dashboard tab over local WebRTC, so neither the page's
+ * repaint rate nor its speaker is in the path. server/browser.video.api.ts runs it and passes offer and answer.
+ *
+ * On the data channel `cm` the page sends, on change and at most 10 a second,
+ * {rect: {x,y,w,h} | null, page: {w,h}, playing, title: null}: rect is where the picture lies in the page (lay it there
+ * with object-fit: cover), null when there is nothing to lay over it (no video, something on top, or it cannot be
+ * captured). Never titles, addresses or texts. It accepts {sound: true|false} for the shown video and the next ones.
+ * A navigation ends the script; the receiver then asks for a new stream. Everything sent comes from the site's page, so
+ * the receiver treats it as untrusted.
  */
 
-/** Chrome flags for a capture without a picker: the tab whose title holds `title` is picked, and pages may start sound. */
-export const captureChromeArgs = (title: string): string[] => [`--auto-select-tab-capture-source-by-title=${title}`, "--autoplay-policy=no-user-gesture-required"];
-
-/** Capture size cap and rate asked of the tab, and the sender's bitrate ceiling. */
-export const CAPTURE_FPS = 30;
 export const MAX_VIDEO_BITRATE = 8_000_000;
+/** How often the page looks for the next video and reports a change: at most 10 messages a second. */
+const TICK_MS = 100;
+/** Loopback candidates come at once; this only keeps a browser that never says "complete" from hanging the request. */
+const GATHER_MS = 3_000;
+/** A box around the video up to this many times its area still counts as the video's own player. */
+const PLAYER_AREA = 1.5;
 
-/** In both pages: send this side's description once ICE gathering is done, and wait for the other side's. */
-const SIGNAL_JS = `
-const gathered = (pc) => new Promise((done) => {
-  const check = () => pc.iceGatheringState === "complete" && done();
-  pc.addEventListener("icegatheringstatechange", check);
-  check();
-});
-const put = (name, desc) => fetch("/signal/" + name, { method: "POST", body: JSON.stringify(desc) });
-const take = async (name) => {
-  for (;;) {
-    const r = await fetch("/signal/" + name);
-    if (r.status === 200) return r.json();
-    await new Promise((next) => setTimeout(next, 200));
-  }
-};`;
+/** Evaluates to the offer of a new connection named `key`; a connection from an earlier run is closed first. */
+export const senderScript = (key: string): string => `(async () => {
+  window.cmStream?.close();
+  const pc = new RTCPeerConnection();
+  const channel = pc.createDataChannel("cm");
+  const sender = (kind) => pc.addTransceiver(kind, { direction: "sendonly" }).sender;
+  const senders = { video: sender("video"), audio: sender("audio") };
+  const streams = new WeakMap(), sent = {}, refused = new WeakSet();
+  let sound = null, last = "", busy = false;
 
-/** The helper tab: one trusted click on #go starts the capture and offers it. window.state holds what happened. */
-export const SENDER_HTML = `<!doctype html><title>cm video sender</title><button id="go">start</button><script>
-${SIGNAL_JS}
-window.state = { step: "idle" };
-document.getElementById("go").onclick = async () => {
-  try {
-    const media = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: ${CAPTURE_FPS}, max: ${CAPTURE_FPS} } },
-      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-    const pc = window.pc = new RTCPeerConnection();
-    for (const track of media.getTracks()) {
-      if (track.kind === "video") track.contentHint = "motion";
-      const sender = pc.addTrack(track, media);
-      if (track.kind !== "video") continue;
-      const p = sender.getParameters();
-      p.degradationPreference = "maintain-framerate";
-      p.encodings = [{ maxBitrate: ${MAX_VIDEO_BITRATE} }];
-      await sender.setParameters(p);
+  const visible = (v) => { const r = v.getBoundingClientRect(); return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
+  const playing = (v) => !v.paused && !v.ended;
+  const shownVideo = () => [...document.querySelectorAll("video")].filter((v) => visible(v) > 0).sort((a, b) => playing(b) - playing(a) || visible(b) - visible(a))[0];
+  // The middle shows the video itself or its player's controls, not a layer such as a sign-in box.
+  const uncovered = (v) => {
+    const r = v.getBoundingClientRect();
+    const hit = document.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2);
+    if (!hit || hit === v) return !!hit;
+    if (hit.closest("dialog, [role=dialog], [aria-modal=true]")) return false;
+    for (let box = v.parentElement; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+      const b = box.getBoundingClientRect();
+      if (b.width * b.height > r.width * r.height * ${PLAYER_AREA}) return false;
+      if (box.contains(hit)) return true;
     }
-    await pc.setLocalDescription(await pc.createOffer());
-    await gathered(pc);
-    await put("offer", pc.localDescription);
-    await pc.setRemoteDescription(await take("answer"));
-    window.state = { step: "sending", tracks: media.getTracks().map((t) => t.kind + ":" + t.label), video: media.getVideoTracks()[0].getSettings() };
-  } catch (e) {
-    window.state = { step: "failed", error: e.name + ": " + e.message };
-  }
-};
-</script>`;
-
-/**
- * The other way, run inside the video page itself: take the playing <video> element's own decoded picture and sound
- * (captureStream), so neither the tab's repaint rate nor its speaker is in the path. Follows the next video by swapping
- * tracks on two fixed transceivers. Evaluates to the offer; window.cmAnswer(answer) completes the connection.
- */
-export const ELEMENT_SENDER_JS = `(async () => {
-  ${SIGNAL_JS}
-  const pc = window.pc = new RTCPeerConnection();
-  const senders = { video: pc.addTransceiver("video", { direction: "sendonly" }).sender, audio: pc.addTransceiver("audio", { direction: "sendonly" }).sender };
-  const state = window.cmState = { swaps: 0, error: null };
-  const streams = new WeakMap(), sent = {};
-  const shown = (v) => { const r = v.getBoundingClientRect(); return Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
-  const follow = async () => {
-    const video = [...document.querySelectorAll("video")].sort((a, b) => (b.paused ? 0 : 1) - (a.paused ? 0 : 1) || shown(b) - shown(a))[0];
-    if (!video || video.readyState < 2) return;
+    return false;
+  };
+  // Where the picture lies: a "contain" video leaves bars inside its box.
+  const picture = (v) => {
+    let { x, y, width: w, height: h } = v.getBoundingClientRect();
+    if (v.videoWidth && ["contain", "scale-down"].includes(getComputedStyle(v).objectFit)) {
+      const k = Math.min(w / v.videoWidth, h / v.videoHeight);
+      x += (w - v.videoWidth * k) / 2; y += (h - v.videoHeight * k) / 2; w = v.videoWidth * k; h = v.videoHeight * k;
+    }
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  };
+  const send = async (video) => {
     try {
       if (!streams.has(video)) streams.set(video, video.captureStream());
       for (const track of streams.get(video).getTracks()) {
         if (track.readyState !== "live" || sent[track.kind] === track) continue;
-        sent[track.kind] = track;
         if (track.kind === "video") track.contentHint = "motion";
         await senders[track.kind].replaceTrack(track);
-        state.swaps++;
+        sent[track.kind] = track;
       }
-    } catch (e) {
-      state.error = "captureStream: " + e.name + ": " + e.message;
+    } catch {
+      refused.add(video); // a protected or cross-origin video: its rect stays null, so the plain picture is shown
     }
   };
-  setInterval(follow, 100);
-  window.cmAnswer = async (answer) => {
-    await pc.setRemoteDescription(answer);
-    const p = senders.video.getParameters();
-    p.degradationPreference = "maintain-framerate";
-    p.encodings.forEach((e) => (e.maxBitrate = ${MAX_VIDEO_BITRATE}));
-    await senders.video.setParameters(p);
-    return true;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    const video = shownVideo();
+    if (video && sound !== null) { video.muted = !sound; if (sound && video.volume === 0) video.volume = 1; }
+    if (video && video.readyState >= 2 && !refused.has(video)) await send(video);
+    const laid = video && !refused.has(video) && uncovered(video);
+    const message = JSON.stringify({ rect: laid ? picture(video) : null, page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
+    if (message !== last && channel.readyState === "open") channel.send((last = message));
+    busy = false;
+  };
+  channel.onmessage = (e) => {
+    let wanted;
+    try { wanted = JSON.parse(e.data)?.sound; } catch { return; } // not ours: ignored
+    if (typeof wanted === "boolean") sound = wanted;
+  };
+  const timer = setInterval(tick, ${TICK_MS});
+
+  window.cmStream = {
+    key: ${JSON.stringify(key)},
+    close: () => { clearInterval(timer); pc.close(); },
+    answer: async (description) => {
+      await pc.setRemoteDescription(description);
+      const p = senders.video.getParameters();
+      p.degradationPreference = "maintain-framerate";
+      p.encodings.forEach((e) => (e.maxBitrate = ${MAX_VIDEO_BITRATE}));
+      await senders.video.setParameters(p);
+    },
   };
   await pc.setLocalDescription(await pc.createOffer());
-  await gathered(pc);
-  return pc.localDescription;
+  await new Promise((done) => {
+    const check = () => pc.iceGatheringState === "complete" && done();
+    pc.addEventListener("icegatheringstatechange", check);
+    check();
+    setTimeout(done, ${GATHER_MS});
+  });
+  return { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
 })()`;
 
-/** The receiving page: plays the stream and counts the pictures it really presents. */
-export const RECEIVER_HTML = `<!doctype html><title>cm video receiver</title><style>body{margin:0;background:#000}video{width:400px;height:710px;object-fit:contain}</style><video id="v" autoplay playsinline></video><script>
-${SIGNAL_JS}
-window.presented = 0;
-(async () => {
-  const video = document.getElementById("v");
-  const pc = window.pc = new RTCPeerConnection();
-  const media = new MediaStream();
-  pc.ontrack = (e) => { media.addTrack(e.track); video.srcObject = media; };
-  const count = () => { window.presented++; video.requestVideoFrameCallback(count); };
-  video.requestVideoFrameCallback(count);
-  await pc.setRemoteDescription(await take("offer"));
-  await pc.setLocalDescription(await pc.createAnswer());
-  await gathered(pc);
-  await put("answer", pc.localDescription);
-})();
-</script>`;
-
-/** Serves the two pages and passes offer and answer between them, on loopback only. */
-export function startSignal(): { url: string; reset(): void; stop(): void } {
-  const notes = new Map<string, string>();
-  const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(req) {
-      const { pathname } = new URL(req.url);
-      if (pathname === "/send") return html(SENDER_HTML);
-      if (pathname === "/recv") return html(RECEIVER_HTML);
-      if (!pathname.startsWith("/signal/")) return new Response("not found", { status: 404 });
-      if (req.method === "POST") {
-        notes.set(pathname, await req.text());
-        return new Response("ok");
-      }
-      const note = notes.get(pathname);
-      return note === undefined ? new Response(null, { status: 204 }) : new Response(note);
-    },
-  });
-  return { url: `http://127.0.0.1:${server.port}`, reset: () => notes.clear(), stop: () => void server.stop(true) };
-}
+/** Completes the connection `key`; false when the page no longer holds it (navigated away, or a newer one took over). */
+export const answerScript = (key: string, sdp: string): string => `(async () => {
+  if (window.cmStream?.key !== ${JSON.stringify(key)}) return false;
+  await window.cmStream.answer(${JSON.stringify({ type: "answer", sdp })});
+  return true;
+})()`;

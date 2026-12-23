@@ -40,10 +40,11 @@ describe("buildLaunchArgs", () => {
     expect(argsOf(buildLaunchArgs({ ...base, startedBy: "owner" }))).not.toContain("--mute-audio");
     expect(argsOf(buildLaunchArgs({ ...base, chrome: null }))).toContain("--mute-audio");
   });
-  test("extra Chrome flags join ours inside --args and leave the mute in place", () => {
-    const args = argsOf(buildLaunchArgs({ ...base, extraChromeArgs: ["--autoplay-policy=no-user-gesture-required"] }));
+  test("only the video session is muted although the owner's, and may start its sound without a click", () => {
+    const args = argsOf(buildLaunchArgs({ ...base, startedBy: "owner", video: true }));
     expect(args).toContain("--autoplay-policy=no-user-gesture-required");
     expect(args).toContain("--mute-audio");
+    for (const other of [base, { ...base, startedBy: "owner" as const }]) expect(argsOf(buildLaunchArgs(other))).not.toContain("--autoplay-policy");
   });
   test("no Chrome: no executable path or UA, stealth off", () => {
     const argv = buildLaunchArgs({ ...base, chrome: null });

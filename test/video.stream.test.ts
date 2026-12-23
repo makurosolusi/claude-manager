@@ -1,21 +1,20 @@
 import { expect, test } from "bun:test";
-import { captureChromeArgs, startSignal } from "../src/browser/video.stream.ts";
+import { answerScript, senderScript } from "../src/browser/video.stream.ts";
 
-test("the capture flags pick the tab by title and let pages start sound", () => {
-  expect(captureChromeArgs("TikTok")).toEqual(["--auto-select-tab-capture-source-by-title=TikTok", "--autoplay-policy=no-user-gesture-required"]);
+test("the sender closes an earlier connection, then offers the element's own stream with the cm channel", () => {
+  const script = senderScript("k-1");
+  expect(() => new Function(`return ${script}`)).not.toThrow();
+  expect(script.indexOf("window.cmStream?.close()")).toBeLessThan(script.indexOf("new RTCPeerConnection"));
+  for (const piece of ['key: "k-1"', 'createDataChannel("cm")', "captureStream()", "replaceTrack", "elementFromPoint", "title: null", "video.muted = !sound"]) expect(script).toContain(piece);
 });
 
-test("the signal server hands a posted description to the other side, on loopback only", async () => {
-  const signal = startSignal();
-  try {
-    expect(signal.url).toStartWith("http://127.0.0.1:");
-    expect((await fetch(`${signal.url}/signal/offer`)).status).toBe(204);
-    await fetch(`${signal.url}/signal/offer`, { method: "POST", body: '{"type":"offer"}' });
-    expect(await (await fetch(`${signal.url}/signal/offer`)).json()).toEqual({ type: "offer" });
-    signal.reset();
-    expect((await fetch(`${signal.url}/signal/offer`)).status).toBe(204);
-    expect((await fetch(`${signal.url}/other`)).status).toBe(404);
-  } finally {
-    signal.stop();
-  }
+test("the page reports places and states only, never a title, address or text", () => {
+  expect(senderScript("k")).not.toMatch(/document\.title|location|currentSrc|innerText|textContent|\.src\b/);
+});
+
+test("the answer is applied only to the connection it names, and its text cannot leave its string", () => {
+  const script = answerScript("k-1", 'v=0\r\n"});alert(1)//');
+  expect(script).toContain('window.cmStream?.key !== "k-1"');
+  expect(script).toContain(JSON.stringify({ type: "answer", sdp: 'v=0\r\n"});alert(1)//' }));
+  expect(() => new Function(`return ${script}`)).not.toThrow();
 });

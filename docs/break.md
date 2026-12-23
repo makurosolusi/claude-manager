@@ -10,7 +10,7 @@ The **Video** button above the chat plays TikTok, Instagram, Facebook or YouTube
 
 A **Video** widget appears at the top of the Overview, and the Overview opens if it was closed. Click, scroll and type on the picture as on the site itself. Its buttons: the four sites, previous, next, hide (pauses) and show, open in a small window (pauses here), close.
 
-The video runs on the computer that runs claude-manager, so that is where the sound comes from. After a page reload the widget is still there.
+The video runs on the computer that runs claude-manager, in a muted browser without a window; its sound plays in your dashboard tab, never twice. After a page reload the widget is still there.
 
 ## In a small window
 
