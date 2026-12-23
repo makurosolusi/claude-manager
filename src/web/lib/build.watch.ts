@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { buildKey } from "../../whatsnew/whatsnew.types.ts";
+import { loadDraft, type DraftStore } from "./chat.draft.ts";
 import { isConversationOn, isPlainMicBusy } from "./conversation.lock.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { WHATSNEW_IO } from "./whatsnew.client.ts";
@@ -32,6 +33,8 @@ export interface BuildEnv {
   voiceBusy?(): boolean;
   /** A text field (input, textarea, contenteditable) has focus. */
   editing(): boolean;
+  /** The focused field holds words a reload would lose (`unsavedText`). */
+  unsavedText?(): boolean;
   now(): number;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   hash(): string;
@@ -79,6 +82,7 @@ export class BuildWatch {
    *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
     if (this.env.voiceBusy?.()) { this.lastActivity = this.env.now(); return false; }
+    if (this.env.unsavedText?.()) return false; // losing typed words is worse than a late update
     const now = this.env.now();
     const typing = this.env.editing() && now - this.lastKey < TYPING_MS;
     return this.env.hidden() || (!typing && now - this.lastActivity >= IDLE_MS);
@@ -127,6 +131,29 @@ function isEditing(el: Element | null): boolean {
   return !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image"].includes((el as HTMLInputElement).type);
 }
 
+/** The message box's id (components/workspace.composer.tsx COMPOSER_ID): its draft is always saved. */
+const COMPOSER_ID = "workspace-composer";
+
+/** True when a chat draft (lib/chat.draft.ts) holds exactly `text`: the inbox, people and popup boxes save theirs. */
+function savedAsDraft(text: string, drafts: DraftStore): boolean {
+  for (let i = 0; i < drafts.length; i++) {
+    const key = drafts.key(i);
+    if (key?.startsWith("cm.draft.") && loadDraft(key.slice("cm.draft.".length), Date.now(), drafts)?.text === text) return true;
+  }
+  return false;
+}
+
+/** The focused field has words in it that are kept nowhere. An empty field, a picker, the message box and a saved draft do not. */
+export function unsavedText(el: Element | null, drafts: DraftStore | null): boolean {
+  if (!el || el.tagName === "SELECT" || !isEditing(el) || el.id === COMPOSER_ID) return false;
+  const text = (el as HTMLElement).isContentEditable ? (el.textContent ?? "") : (el as HTMLTextAreaElement).value;
+  return text.trim() !== "" && !(drafts && savedAsDraft(text, drafts));
+}
+
+function local(): DraftStore | null {
+  try { return window.localStorage; } catch { return null; } // blocked storage: no draft is saved, so every word holds
+}
+
 function session(): BuildEnv["storage"] {
   try { return window.sessionStorage; } catch { return null; } // blocked storage: no saved scroll, the guard lives in memory only
 }
@@ -136,6 +163,7 @@ const browserEnv = (): BuildEnv => ({
   hidden: () => document.visibilityState === "hidden",
   voiceBusy: () => isConversationOn() || isPlainMicBusy(),
   editing: () => isEditing(document.activeElement),
+  unsavedText: () => unsavedText(document.activeElement, local()),
   now: Date.now,
   storage: session(),
   hash: () => location.hash,

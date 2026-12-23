@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { ReloadNotice, RELOAD_TEXT } from "../src/web/components/whatsnew.toast.tsx";
 
@@ -115,6 +115,27 @@ describe("BuildWatch", () => {
     watch.activity(); // a scroll or click, no key
     box.now += IDLE_MS;
     expect(watch.safe()).toBe(true);
+  });
+
+  test("a focused field with words that are kept nowhere holds without a time limit, hidden or not", async () => {
+    const { box, watch } = fake({ unsavedText: () => true });
+    await watch.check();
+    box.now += TYPING_MS * 10;
+    expect(watch.safe()).toBe(false);
+    box.hidden = true;
+    expect(watch.safe()).toBe(false);
+  });
+
+  test("words are unsaved unless the field is empty, the message box, or has a saved draft", () => {
+    const drafts = { length: 1, key: () => "cm.draft.thread:1", getItem: () => JSON.stringify({ text: "hello", at: Date.now() }), setItem: () => {}, removeItem: () => {} };
+    const field = (over: object) => ({ tagName: "TEXTAREA", id: "", value: "", ...over }) as unknown as Element;
+    expect(unsavedText(field({ value: "a new job" }), drafts)).toBe(true);
+    expect(unsavedText(field({ tagName: "DIV", isContentEditable: true, textContent: "a note" }), drafts)).toBe(true);
+    expect(unsavedText(field({ value: "  " }), drafts)).toBe(false);
+    expect(unsavedText(field({ value: "hello" }), drafts)).toBe(false);
+    expect(unsavedText(field({ id: "workspace-composer", value: "not yet written" }), drafts)).toBe(false);
+    expect(unsavedText(field({ tagName: "SELECT", value: "opus" }), drafts)).toBe(false);
+    expect(unsavedText(null, drafts)).toBe(false);
   });
 
   test("activity restarts the idle wait", async () => {
