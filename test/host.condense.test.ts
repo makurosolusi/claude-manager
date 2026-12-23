@@ -1,69 +1,26 @@
-import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { mapLine, newMapState } from "../src/host/chat.events.ts";
-import { goOnInNew } from "../src/host/chat.next.ts";
-import { ConnectionFailover } from "../src/host/connection.failover.ts";
 import { CACHE_WARM_MS, Condenser, GO_ON, LEFT_OUT_HEAD, QUIET_MS } from "../src/host/host.condense.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
 import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
-import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import { isForManager } from "../src/web/lib/chat.system.ts";
 import { applySnapshot } from "../src/web/lib/managers.model.ts";
-import { memPort } from "./connection.port.fixture.ts";
-import { MIN, projectIn, regs, setup } from "./manager.registry.fixture.ts";
+import { chat as chatIn, dbs, type Opts } from "./host.condense.fixture.ts";
+import { MIN, regs } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A chat's memory is kept in shape by itself (host.condense.ts), against a stand-in claude that does what each message says.
 
-const dbs: Database[] = [];
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
   for (const db of dbs.splice(0)) db.close();
 });
 const home = useTempHome();
-const BIN = join(import.meta.dir, "fixtures", "fake-claude-condense.ts");
-
-async function chat(o: { compact?: string; workspace?: boolean; paused?: () => boolean; next?: (id: string) => Promise<ManagerRecord> } = {}) {
-  const s = setup({ bin: BIN });
-  const file = join(home.home, `${crypto.randomUUID()}.log`), gate = `${file}.gate`;
-  writeFileSync(file, "");
-  Object.assign(s.env, { FAKE_LOG: file, FAKE_GATE: gate, FAKE_COMPACT: o.compact ?? "ok", CLAUDE_MANAGER_TEST_PID: String(process.pid) });
-  const db = openTasksDb(join(home.home, `${crypto.randomUUID()}.db`));
-  dbs.push(db);
-  const log: string[] = [];
-  const condenser = new Condenser({ reg: s.reg, paused: o.paused ?? (() => false), log: (l) => log.push(l), env: {}, now: () => s.clock.t });
-  s.reg.useDesk({ db, next: o.next ?? ((id) => goOnInNew({ reg: s.reg, db, takeover: () => "[claude-manager] You are taking over.", changed: () => undefined, log: (l) => log.push(l) }, id)) });
-  // As the host wires it: how each turn ended reaches the record (connection.turns.ts).
-  const turns = new ConnectionFailover({ registry: s.reg, port: memPort([]), log: (l) => log.push(l), notify: () => undefined });
-  const push = s.events.push.bind(s.events);
-  s.events.push = (...e) => (e.forEach((x) => turns.onEvent(x)), push(...e));
-  const { id } = await s.reg.start({ cwd: projectIn(home.home), ...(o.workspace ? { workspace: true } : {}) });
-  const lines = () => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => l.replace(/^user /, ""));
-  const compacts = () => lines().filter((l) => l === "/compact").length;
-  const say = async (text: string) => {
-    const uuid = crypto.randomUUID();
-    await s.reg.send(id, text, uuid, "owner");
-    await s.turnEnd(uuid);
-    await rest();
-  };
-  /** No turn runs any more, the host's own included. */
-  const rest = () => s.until(() => (s.reg.quietChild(id) ? true : undefined), "a quiet chat");
-  /** `min` more minutes pass, then the minute tick runs; a condensing it began is waited for. */
-  const later = async (min: number) => {
-    s.clock.t += min * MIN;
-    const before = compacts();
-    const logged = log.length;
-    await condenser.tick();
-    if (log.length > logged) await s.until(() => (compacts() > before ? true : undefined), "the condensing");
-  };
-  const logged = (text: string) => s.until(() => (log.some((l) => l.includes(text)) ? true : undefined), text);
-  return { ...s, id, db, log, file, lines, compacts, say, rest, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, ""), rec: () => s.reg.list().find((m) => m.id === id)! };
-}
+const chat = (o: Omit<Opts, "home"> = {}) => chatIn({ home: home.home, ...o });
 
 describe("a quiet moment", () => {
   test("a big chat is condensed after 20 quiet minutes, once, and nobody notices", async () => {
@@ -242,11 +199,11 @@ describe("a chat that is too long", () => {
     const s = await chat();
     await send(s, "ENDLESS please");
     await s.until(() => (s.rec().continuedIn ? true : undefined), "the new chat");
-    await s.until(() => (s.lines().length >= 4 ? true : undefined), "its first turn");
+    await s.until(() => (s.lines().length >= 5 ? true : undefined), "its first turns");
     const lines = s.lines();
     expect(lines.slice(0, 3)).toEqual(["ENDLESS please", "/compact", "ENDLESS please"]);
-    expect(lines.filter((l) => l === "ENDLESS please")).toHaveLength(3); // the third is in the new chat's first turn
     expect(lines[3]).toContain("You are taking over");
+    expect(lines[4]).toBe("ENDLESS please"); // as a turn of its own, behind what the new chat was told
     expect(s.rec().note).toBeUndefined();
   }, 15_000);
 
@@ -277,7 +234,7 @@ describe("a chat that is too long", () => {
     await send(s, "LONG please");
     await s.until(() => (moves === 1 ? true : undefined), "the first move");
     await s.until(() => (s.rec().lastError?.message.includes("is kept") ? true : undefined), "the kept message");
-    expect([s.rec().lastError?.next, s.rec().note?.includes("LONG please"), s.rec().unread]).toEqual(["ignore", true, undefined]);
+    expect([s.rec().lastError?.next, s.reg.keepsRefused(s.id), s.rec().unread]).toEqual(["ignore", true, undefined]);
     await s.later(5);
     expect(s.compacts()).toBe(1);
     await s.later(15);
@@ -328,7 +285,7 @@ describe("a chat that is too long", () => {
     let paused = true;
     const s = await chat({ paused: () => paused });
     await send(s, "LONG please");
-    await s.until(() => (s.rec().note ? true : undefined), "the kept message");
+    await s.until(() => (s.reg.keepsRefused(s.id) ? true : undefined), "the kept message");
     await s.later(1);
     expect(s.lines()).toEqual(["LONG please"]);
     paused = false;
@@ -347,13 +304,13 @@ describe("a chat that is too long", () => {
     await s.later(20);
     expect([moves, s.lines()]).toEqual([0, ["LONG please", "/compact"]]);
     expect(s.rec()).toMatchObject({ pid: null, unread: { his: 1, said: "LONG please" } });
-    expect(s.rec().note).toContain("LONG please");
+    expect(s.reg.keepsRefused(s.id)).toBe(true);
   }, 15_000);
 
   test("a host that died in the middle: the next one goes on with the kept message", async () => {
     const s = await chat({ paused: () => true });
     await send(s, "LONG please");
-    await s.until(() => (s.rec().note ? true : undefined), "the kept message");
+    await s.until(() => (s.reg.keepsRefused(s.id) ? true : undefined), "the kept message");
     const next = new Condenser({ reg: s.reg, paused: () => false, log: () => undefined, env: {}, now: () => s.clock.t });
     await next.tick();
     await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
@@ -432,7 +389,7 @@ describe("the host's own turn in the event mapping", () => {
   const end = (uuid?: string) => ({ type: "result", subtype: "success", is_error: false, ...(uuid ? { user_message_uuid: uuid } : {}) });
 
   test("a turn still queued ahead of it passes; its own words and end don't", () => {
-    const st = { ...newMapState(), quiet: { uuid: "q", on: true } };
+    const st = { ...newMapState(), quiet: { uuid: "q", on: true, since: 1 } };
     mapLine(start("his"), st);
     expect(mapLine(said, st)).toMatchObject({ type: "message" });
     expect(mapLine(end("his"), st)).not.toHaveProperty("quiet");
@@ -440,7 +397,8 @@ describe("the host's own turn in the event mapping", () => {
     mapLine(start("q"), st);
     expect(mapLine(said, st)).toBeNull();
     expect(mapLine(end(), st)).toMatchObject({ type: "turn_end", quiet: true }); // an older Claude Code names no message
-    expect(st.quiet).toEqual({ uuid: "q", on: false });
+    expect(st.quiet).toEqual({ uuid: "q", on: false, since: 1 });
+    expect(mapLine(said, st)).toMatchObject({ type: "message" }); // a turn Claude Code starts by itself names no message
     mapLine(start("next"), st);
     expect(mapLine(end("next"), st)).not.toHaveProperty("quiet");
   });

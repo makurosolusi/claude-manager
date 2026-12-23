@@ -229,7 +229,8 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "delta": return cap(addDelta(s, ev));
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
-    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
+    // Sent again by the host (host.condense.ts): the message stands where he wrote it, once.
+    case "user": return ev.again && s.messages.some((m) => ev.again!.includes(m.id)) ? { ...s, turn: "running" } : cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };

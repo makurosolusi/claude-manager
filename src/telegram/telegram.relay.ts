@@ -1,6 +1,6 @@
 import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
-import { classifyTurn, NO_UUID_REASON, sideEffectTools } from "../host/turn.error.classify.ts";
+import { classifyTurn, NO_UUID_REASON, sideEffectTools, TOO_LONG_RE } from "../host/turn.error.classify.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import type { PendingStore, RelayRecovery } from "./telegram.pending.ts";
@@ -29,6 +29,8 @@ export const RELAY_GIVE_UP_MS = 6 * 60 * 60_000;
 export const RELAY_CUT_NOTE = "\n\n(continued in the dashboard)";
 /** Events of a tracked turn kept to explain its failure (turn.error.classify.ts). */
 export const RELAY_EVENTS_MAX = 50;
+/** Longest text Claude Code's own "too long" line has. */
+const REFUSAL_MAX_CHARS = 300;
 /** A turn's longest message counts as its result from this length on. */
 export const SUBSTANTIAL_MIN = 200;
 /** A last message at most this share of the result's length is a restatement (a stop hook's forced recap), not the answer. */
@@ -87,6 +89,10 @@ interface Track {
   tools: string[];
   /** The host already sent this turn again once (its failure was transient). */
   retried: boolean;
+  /** The conversation was too long for it: the host keeps it and sends it again by itself, maybe in another chat (host.condense.ts). "told": the host gave up, and he knows. */
+  kept?: "waits" | "told";
+  /** Stored before a host restart. */
+  prior?: true;
   ack: unknown;
   giveUp: unknown;
 }
@@ -183,6 +189,22 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   };
   const ofManager = (id: string) => [...tracks.values()].filter((t) => t.managerId === id);
 
+  /** The host keeps this message and sends it again: he hears nothing, and the answer of that turn is the answer to it. */
+  function keep(t: Track): void {
+    if (t.active) d.follow?.turn(t.managerId, false);
+    Object.assign(t, { kept: "waits", active: false, msgs: [], events: [], tools: [], asked: true }); // `asked`: never asked again beside it, also after a host restart
+    d.persist?.save(t);
+  }
+  /** Turn `uuid` of `managerId` brings kept messages again (`of` = the uuids they had): the first one is followed there, its answer is the others' too. */
+  function comeBack(managerId: string, uuid: string, of: readonly string[]): void {
+    const [t, ...rest] = of.flatMap((u) => tracks.get(u) ?? []);
+    rest.forEach((x) => drop(x));
+    if (!t) return;
+    tracks.delete(t.uuid);
+    Object.assign(t, { managerId, uuid, kept: undefined });
+    tracks.set(uuid, t), d.persist?.save(t);
+  }
+
   /** Ends the tracked turn `ev` belongs to; false when it is no tracked turn. */
   function onTurnEnd(managerId: string, ev: Extract<UiEvent, { type: "turn_end" }>): boolean {
     const t = (ev.userMessageUuid ? tracks.get(ev.userMessageUuid) : undefined) ?? ofManager(managerId).find((x) => x.active);
@@ -196,6 +218,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (ev.isError) {
       const result = { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason };
       const f = classifyTurn({ result, events: t.events, tools: t.tools, exit: null, stderr: "", garbled: ev.garbled ?? 0, retried: t.retried, ...(ev.userMessageUuid ? {} : { noResend: NO_UUID_REASON }) });
+      if (f.class === "context") return keep(t), true;
       t.events = [];
       t.tools = [];
       // The host sends the turn again once: the owner hears why now, and the retried turn's answer (or failure) later.
@@ -203,6 +226,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       return finish(t, say().failed(name, f.message, f.class)), true;
     }
     const answer = turnReply(t.msgs);
+    if (t.prior && last.length <= REFUSAL_MAX_CHARS && TOO_LONG_RE.test(last)) return keep(t), true; // read back from the transcript: a refusal, not an answer
     if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
     finish(t, answer ? phone(relayText(answer, lang())) : say().noAnswer(name));
@@ -229,7 +253,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     track(managerId, uuid, question = "", prior) {
       rest = null; // a new turn: the old answer's rest is stale
       if (question) lastOwner = question;
-      const t: Track = { managerId, key: prior?.key ?? uuid, since: prior?.since ?? now(), question, asked: prior?.asked ?? false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ack: undefined, giveUp: undefined };
+      const t: Track = { managerId, key: prior?.key ?? uuid, since: prior?.since ?? now(), question, asked: prior?.asked ?? false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ...(prior ? { prior: true as const } : {}), ack: undefined, giveUp: undefined };
       // Unanswered after RELAY_ACK_MS: say what the manager is busy with (the turn that was running when the message came in).
       if (!prior) t.ack = setTimer(() => {
         if (tracks.get(t.uuid) !== t) return;
@@ -241,23 +265,27 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       d.persist?.save(t);
     },
     reask: (key) => void [...tracks.values()].filter((t) => t.key === key && !t.asked && t.question && d.resend).forEach((t) => askAgain(t, d.nameOf(t.managerId))),
-    pending: () => [...tracks.values()].map((t) => ({ key: t.key, managerId: t.managerId, since: t.since })),
+    pending: () => [...tracks.values()].filter((t) => t.kept !== "told").map((t) => ({ key: t.key, managerId: t.managerId, since: t.since })),
     doing: (id) => running.of(id)?.text ?? null,
     lang,
     onEvent(e) {
       if (e.type === "ev") running.note(e.managerId, e.ev as UiEvent);
       const followed = "managerId" in e && e.managerId != null && (d.follow?.active(e.managerId) ?? false);
       if (!tracks.size && !followed) return;
+      if (e.type === "status" && e.manager?.lastError?.class === "context" && e.manager.lastError.next === "owner") {
+        for (const t of ofManager(e.managerId)) if (t.kept === "waits") t.kept = "told", d.push(reply(say().kept(d.nameOf(t.managerId))));
+      }
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
         free.delete(e.managerId);
         if (!tracks.size) return;
         rest = null;
-        for (const t of ofManager(e.managerId)) finish(t, say().stopped(d.nameOf(e.managerId), e.status));
+        for (const t of ofManager(e.managerId)) if (!t.kept) finish(t, say().stopped(d.nameOf(e.managerId), e.status));
         return;
       }
       if (e.type !== "ev") return;
       const ev = e.ev as UiEvent;
       if (ev.type === "user") {
+        if (ev.again) comeBack(e.managerId, ev.uuid, ev.again);
         const t = tracks.get(ev.uuid);
         if (t && t.managerId === e.managerId && !t.active) {
           t.active = true;

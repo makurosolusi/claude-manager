@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { TITLE_RANK } from "../server/chat.title.ts";
 import { answerSending, answerUnderway, moveOpenWork, openWorkOf, type OpenWork } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
+import { withoutKeptMark } from "./host.condense.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
@@ -48,6 +49,7 @@ function notNow({ reg, db }: NextDeps, rec: ManagerRecord): string | null {
 /** The new chat was told and works: what is left is its place in the lists, and none of it may undo the hand-over. */
 async function finish({ reg, log }: NextDeps, old: ManagerRecord, id: string, taken: string | undefined): Promise<void> {
   for (const step of [
+    () => reg.moveRefused(old.id, id), // whole, each a turn of its own, behind what the new chat was told
     () => reg.handedOver(old.id, id, taken),
     async () => old.callName && void (await reg.callName(id, old.callName, BY, old.id)),
     async () => old.central && void (await reg.markCentral(id)),
@@ -115,8 +117,9 @@ export async function goOnInNew(d: NextDeps, id: string): Promise<ManagerRecord>
       // From this look to the send nothing else runs, so what came in until now is told or moved, and the rest finds the new chat.
       if (answerSending(db, id)) throw conflict(ANSWER_UNDERWAY);
       work = openWorkOf(db, id);
-      const { note, otherWork } = reg.status(id).manager;
-      taken = note;
+      const { note: whole, otherWork } = reg.status(id).manager;
+      taken = whole;
+      const note = whole && withoutKeptMark(whole);
       reg.linkChats(id, fresh.id); // on disk first: a host that dies from here on puts it right at its start (settleHandOvers)
       moveOpenWork(db, id, fresh.id);
       moved = true;
