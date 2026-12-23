@@ -6,6 +6,7 @@ import { shown } from "./inbox.thread.view.ts";
 import { listManagers } from "./managers.client.ts";
 import { fetchPeers, managerName, presenceText, unlistedLine,type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "./peers.client.ts";
 import { onPeerDirectory } from "./use.managers.ts";
+import { NO_FILES, type FileRows } from "./workspace.mention.files.ts";
 
 /** How long the list of managers is kept before it is read again. */
 const PEERS_CACHE_MS = 30_000;
@@ -68,8 +69,8 @@ export function managerChoices(o: PeersOverview, ownLabel?: string, now = Date.n
   ]);
 }
 
-/** What is typed after an `@` that ends the box and starts a word; null otherwise (an e-mail address, a word, a file path). */
-export const atQuery = (text: string): string | null => /(?:^|\s)@([\p{L}\p{N}._-]*)$/u.exec(text)?.[1] ?? null;
+/** What is typed after an `@` that ends the box and starts a word, a file path too; null otherwise (an e-mail address, a full call address, a word). */
+export const atQuery = (text: string): string | null => /(?:^|\s)@([^\s@"]*)$/.exec(text)?.[1] ?? null;
 
 export function filterChoices(all: readonly ManagerChoice[], query: string): ManagerChoice[] {
   const q = query.toLowerCase();
@@ -91,15 +92,24 @@ function sections(all: readonly ManagerChoice[], max: number): DeviceSection[] {
   return [...devices.values()];
 }
 
-/** What the `@` menu shows: device sections, the managers to pick (`items`: in drawn order), and a line when nothing matches. Never both empty. */
-export function atMenu(o: PeersOverview, ownLabel: string | undefined, query: string, now = Date.now()): { groups: DeviceSection[]; items: ManagerChoice[]; lines: string[] } {
-  const groups = sections(filterChoices(managerChoices(o, ownLabel, now), query), query ? Infinity : GROUP_MAX);
+/** The lines under the rows: what could not be read or is on its way, and an answer when there is no row. */
+function atLines(peers: "ok" | "wait" | "failed", groups: number, query: string, files: FileRows): string[] {
+  const lines = [...(peers === "failed" ? ["Couldn't read the managers."] : []), ...(files.failed ? ["Couldn't search the project's files."] : [])];
+  if (peers === "wait" || (files.busy && !files.items.length)) lines.push("Searching…");
+  else if (!query && files.offered) lines.push("Type part of a name to find a file too");
+  else if (!lines.length && !groups && !files.items.length) lines.push(query ? "Nothing by that name" : "No managers to mention yet");
+  return lines;
+}
+
+/** What the `@` menu shows: device sections, the managers to pick (`items`: in drawn order), and lines that only say something. Never all empty. */
+export function atMenu(o: PeersOverview | null, ownLabel: string | undefined, query: string, now = Date.now(), files = NO_FILES, failed = false): { groups: DeviceSection[]; items: ManagerChoice[]; lines: string[] } {
+  const groups = o ? sections(filterChoices(managerChoices(o, ownLabel, now), query), query ? Infinity : GROUP_MAX) : [];
   const items = groups.flatMap((g) => g.projects.flatMap((p) => p.items));
-  return { groups, items, lines: groups.length ? [] : ["Nobody by that name"] };
+  return { groups, items, lines: atLines(failed ? "failed" : o ? "ok" : "wait", groups.length, query, files) };
 }
 
 /** The box's text after a pick: the trailing `@…` word is replaced. */
-export const withChoice = (text: string, c: Pick<ManagerChoice, "insert">): string => text.replace(/@[\p{L}\p{N}._-]*$/u, () => c.insert);
+export const withChoice = (text: string, c: Pick<ManagerChoice, "insert">): string => text.replace(/@[^\s@"]*$/, () => c.insert);
 
 /** Who a full address in a sent message means, or null when no manager known here has it. */
 export function managerAt(o: PeersOverview, address: string): { name: string; project: string; device: string } | null {
@@ -138,14 +148,15 @@ export function peersChanged(id: string): void {
 
 /**
  * The linked devices and this one, read once `wanted` turns true (shared, kept 30 s; `fresh`: read again every time it does) and again
- * when a device's managers arrive. The last answer stays while a new one is on its way; null before the first one.
+ * when a device's managers arrive. The last answer stays while a new one is on its way; null before the first one. `onFailed`: told
+ * after every read whether it failed.
  */
-export function useMentionPeers(wanted: boolean, fresh = false): PeersOverview | null {
+export function useMentionPeers(wanted: boolean, fresh = false, onFailed?: (failed: boolean) => void): PeersOverview | null {
   const [peers, setPeers] = useState<PeersOverview | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    const read = (again = false) => void loadPeers(again).then((o) => { if (live) setPeers(o); }, warn("the linked devices"));
+    const read = (again = false) => void loadPeers(again).then((o) => { if (live) { setPeers(o); onFailed?.(false); } }, (e: unknown) => { warn("the linked devices")(e); if (live) onFailed?.(true); });
     read(fresh);
     const off = onPeerDirectory((id) => { peersChanged(id); read(); });
     return () => { live = false; off(); };

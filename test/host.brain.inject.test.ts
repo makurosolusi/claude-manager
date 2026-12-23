@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEVICE_MAP_HEADER } from "../src/brain/brain.devicemap.ts";
 import * as store from "../src/brain/brain.store.ts";
+import { titleText, withoutBriefing } from "../src/control/message.mark.ts";
+import { NODE_DATA_HEADER } from "../src/nodes/nodes.context.ts";
+import { MACHINES_HEADER } from "../src/nodes/nodes.machines.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { contextPctOf } from "../src/host/chat.events.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
@@ -48,6 +52,19 @@ describe("injection", () => {
     const again = brain.firstTurn(m, "again"); // a resumed session with an unchanged brain: no summary, but still its identity
     expect(again).toBe(`${identityLine(m)}\n\n${featureMapBlock()}\n\nagain`); // and the feature map: a manager always knows its own features
     expect(first).toContain(featureMapBlock());
+  });
+
+  test("a title and the chat search read only the message of a first turn, not what the app put before it", async () => {
+    const { brain, h } = setup();
+    await seed(h);
+    for (const said of ["hello", "Rapikan halaman masuk\n\nLalu cek di HP"]) {
+      expect(withoutBriefing(brain.firstTurn(rec(), said))).toBe(said);
+      for (const block of ["Reminders:\nr1 (due Wed 09:00) x", MACHINES_HEADER, NODE_DATA_HEADER, DEVICE_MAP_HEADER, "You run on node pi. Your principal is x"]) {
+        expect(withoutBriefing([identityLine(rec()), featureMapBlock(), block, said].join("\n\n"))).toBe(said);
+      }
+    }
+    expect(titleText(brain.firstTurn(rec(), "Rapikan halaman masuk"))).toBe("Rapikan halaman masuk");
+    expect(withoutBriefing("You are right.\n\nGo on")).toBe("You are right.\n\nGo on");
   });
 
   test("with lifecycle hooks the turn is unchanged and meta.injected is written at the child's init", async () => {

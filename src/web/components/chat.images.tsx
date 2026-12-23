@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ImageOff } from "lucide-react";
+import { ImageOff, ImagePlus } from "lucide-react";
 import { attachmentUrl, MISSING, SHA256_KEY, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
 import { pictureNumbers } from "../../attachments/picture.marks.ts";
-import { Lightbox } from "@/components/chat.lightbox.tsx";
+import { Lightbox, LIGHTBOX_BTN } from "@/components/chat.lightbox.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { usePictureAgain, type OldPicture } from "@/lib/picture.again.ts";
 import { deletedOf, imageKey, imagesChanged, markRestored, useDeletedMarks, useImagesVersion } from "@/lib/attachments.deleted.ts";
 import { REOPEN_PARAM } from "@/lib/chat.reopen.ts";
 import { cn } from "@/lib/cn.ts";
@@ -23,6 +24,13 @@ export const fmtBytes = (n?: number): string => (n === undefined ? "" : n < KB ?
 export const imageLabel = (r: AttachmentRef, index: number): string => r.name ?? `Image ${index + 1}`;
 /** `imageLabel` by the image's number in its message; one carried from an earlier message has none. */
 const numberedLabel = (r: AttachmentRef, n: number | null): string => (n === null ? r.name ?? "Earlier image" : imageLabel(r, n - 1));
+
+/** The viewer's button that puts the shown picture into the message box; the box takes the focus, so the viewer closes. On a phone it stands under the other buttons, so those keep their one row. */
+export function UseAgain({ picture, onUsed }: { picture: OldPicture; onUsed: () => void }) {
+  const again = usePictureAgain();
+  if (!again) return null;
+  return <button type="button" className={cn(LIGHTBOX_BTN, "w-auto gap-1.5 px-2.5 text-sm max-sm:order-last max-sm:w-auto")} onClick={() => { onUsed(); again(picture); }}><ImagePlus aria-hidden className="size-4" />Use again</button>;
+}
 
 /** The images of a message a viewer can show, each with its place among all of them (`at`): never a deleted or missing one. */
 export function viewableImages(images: readonly AttachmentRef[], owner: string | undefined, marks: ReturnType<typeof useDeletedMarks>) {
@@ -143,8 +151,12 @@ function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: Thu
     if (state === "error") reload();
   }, [version]);
   const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); reload(); };
+  const again = usePictureAgain();
   return (
-    <figure className="relative flex w-28 flex-col gap-1 max-sm:w-24">
+    <figure className="group/thumb relative flex w-28 flex-col gap-1 max-sm:w-24">
+      {/* With a mouse only: on touch the picture opens, and Use again is in the viewer. */}
+      {again && !why && <button type="button" aria-label={`Use ${label} again`} title="Use again" onClick={() => again({ key: image.key!, mime: image.mime, name: image.name })}
+        className="absolute top-1 right-1 z-10 hidden size-7 items-center justify-center rounded-md border bg-background text-foreground opacity-0 outline-hidden group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100 hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [@media(hover:hover)]:inline-flex"><ImagePlus aria-hidden className="size-4" /></button>}
       {badge !== null && <span aria-hidden className="pointer-events-none absolute top-1 left-1 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-sm border bg-background px-1 text-xs font-semibold text-foreground tabular-nums">{badge}</span>}
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
         <button type="button" onClick={onOpen} aria-label={`Open ${label}${badge !== null && image.name ? ` (image ${badge})` : ""}`} className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
@@ -178,7 +190,7 @@ export function ImageGrid({ images, align = "start", owner, numbered = false }: 
       <ul aria-label={images.length === 1 ? "1 image" : `${images.length} images`} className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
         {images.map((im, i) => <li key={`${im.key ?? "x"}:${i}`}><Thumb image={im} label={numberedLabel(im, numbers[i]!)} badge={numbered && images.length > 1 ? numbers[i]! : null} deleted={deletedIn(im, i, owner, marks) ?? null} onRestored={restored} onOpen={() => setOpen(viewable.findIndex((v) => v.at === i))} /></li>)}
       </ul>
-      {open !== null && open >= 0 && <Lightbox images={viewable} start={open} onClose={() => setOpen(null)} />}
+      {open !== null && open >= 0 && <Lightbox images={viewable} start={open} onClose={() => setOpen(null)} actions={(_, i) => viewable[i] && <UseAgain picture={viewable[i]} onUsed={() => setOpen(null)} />} />}
     </>
   );
 }

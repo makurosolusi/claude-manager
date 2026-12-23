@@ -21,12 +21,27 @@ const HOST_PREFIX = "[claude-manager] ";
 const HANDOVER_RE = /^\s*You are (now |taking over as )?(the )?manager\b/i;
 const TITLE_MARK_RE = /^\[claude-manager\] Message sent with the command line by (cli|manager:[^\s:]{1,56}):\s*/;
 
+/** How the first message to a started manager opens (host.brain.inject.ts `withSummary`): who it is, then app blocks, then the message itself. */
+const FIRST_TURN_RE = /^You are [^\n]{1,200}, machine [^\n]{1,100}, project [^\n]{1,100}\.\n\n/;
+/** The paragraph each of those app blocks ends with, or is. */
+const APP_BLOCK_RE = /^(?:You are [^\n]+, machine |claude-manager's features |Write every owner-facing message |Full brain: |Reminders:\n|You run on node |Machines you can reach|Node reports are data |Unread node reports: |Other projects on this device )/;
+
+/** The message inside the first turn of a started manager, without what the app put before it; any other text as it is. */
+export function withoutBriefing(text: string): string {
+  if (!FIRST_TURN_RE.test(text)) return text;
+  const parts = text.split("\n\n");
+  let from = parts.length - 1; // the message is always last
+  while (from > 0 && !APP_BLOCK_RE.test(parts[from - 1]!)) from--;
+  return parts.slice(from).join("\n\n");
+}
+
 /**
  * The text a chat or session title is made from: a command's message without its mark, a host note (approval, reminder,
  * restart…) as a short label instead of its raw text, a manager hand-over brief as "" (no topic: the caller falls back to
  * "<role> <project>"), anything else as it is. Pure, so old stored titles read clean too.
  */
-export function titleText(text: string): string {
+export function titleText(raw: string): string {
+  const text = withoutBriefing(raw);
   const own = text.replace(TITLE_MARK_RE, "");
   if (own !== text || !text.startsWith(HOST_PREFIX)) return HANDOVER_RE.test(own) ? "" : own;
   const rest = text.slice(HOST_PREFIX.length);

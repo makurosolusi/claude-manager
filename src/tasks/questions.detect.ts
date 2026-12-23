@@ -192,5 +192,10 @@ export function typedAnswer(q: Answerable, said: string): string | null {
   return isYesNo(q.text) ? said.trim() : word === "yes" ? q.recommend : null;
 }
 
+/** His whole message, without case and punctuation. Shared by Telegram and the message box, so both read the same words. */
+const YES_TO_ALL = new Set(["ya semua", "ya semuanya", "iya semua", "iya semuanya", "setuju semua", "setuju semuanya", "yes to all", "yes all", "yes to all of them"]);
+/** True when his whole message says yes to everything. */
+export const isYesToAll = (text: string): boolean => !text.includes("?") && YES_TO_ALL.has(normalizeText(text));
+
 /** What "ya semua" answers to `q`: the recommendation, else yes to a plain yes/no question; null = he must choose himself. */
 export const acceptAnswer = (q: Answerable): string | null => q.recommend ?? (!q.options.length && isYesNo(q.text) ? "yes" : null);

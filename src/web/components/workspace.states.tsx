@@ -58,13 +58,13 @@ export function useStartHost(onStarted: () => void) {
 /** The host that runs Claude is not running; Start host brings it up and retries. */
 export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { cause: string; stoppedByOwner?: boolean; canStart: boolean; onStarted: () => void }) {
   const { busy, failure, start } = useStartHost(onStarted);
-  // The host gave up after several starts: its own text (times, exit codes) stays under Details.
+  // The host's own text (a socket path, times, exit codes) stays under Details; `capped`: it gave up after several starts.
   const capped = [failure, stoppedByOwner ? null : cause].find((t) => t && isStartCap(t)) ?? null;
   return (
     <div className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <WifiOff aria-hidden className="size-8 text-muted-foreground" />
       <h2 className="text-lg font-medium">Claude is not running</h2>
-      <p className="text-sm text-muted-foreground">{capped ? "It could not be started. Wait a minute, then try again." : stoppedByOwner ? "You stopped it, so it stays off until you start it." : `The background service is not running (${cause}).`}</p>
+      <p className="text-sm text-muted-foreground">{capped ? "It could not be started. Wait a minute, then try again." : stoppedByOwner ? "You stopped it, so it stays off until you start it." : "The background service that runs it is off."}</p>
       {canStart && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : capped ? "Try again" : "Start Claude"}</Button>
@@ -72,10 +72,10 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
         </div>
       )}
       {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
-      {capped && (
+      {(capped || !stoppedByOwner) && (
         <details className="max-w-full text-xs text-muted-foreground">
           <summary className="mx-auto w-fit cursor-pointer max-sm:py-3.5">Details</summary>
-          <p className="mt-1 [overflow-wrap:anywhere]">{capped}</p>
+          <p className="mt-1 [overflow-wrap:anywhere]">{capped ?? cause}</p>
         </details>
       )}
       {failure && failure !== capped && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}

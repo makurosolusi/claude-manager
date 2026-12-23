@@ -131,7 +131,9 @@ export class CrashResumer {
    * report, and on an unattended machine one automatic resume; none again while no turn has ended well since.
    */
   private onCut(m: ManagerRecord, base: NonNullable<ManagerRecord["exit"]>, info: ExitInfo): void {
-    if (!info.turnOpen && !info.openCalls.length && !base.cut) return this.d.pushHealth(m);
+    // The budget's interrupt may land just after the turn ended well: that turn was not cut.
+    const finished = !base.cut || (base.reason === "budget" && m.lastTurnOk === true);
+    if (!info.turnOpen && !info.openCalls.length && finished) return this.d.pushHealth(m);
     if (base.reason === "budget") return this.alertCut(m, base);
     // A send-now cut by the SIGINT fallback: the interrupt waits for this exit, so the sender's turn starts a new child at
     // once. Any send, resume or stop cancels this check (`cancelResume` always runs the hooks), and it re-checks the state:

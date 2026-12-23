@@ -50,13 +50,15 @@ export function useAnswerScroll(chatId: string, chat: ChatState, earlier: readon
     const t = setTimeout(() => { if (onScreen()) saveAnswerRead(chatId, mark); }, READ_AFTER_MS);
     return () => clearTimeout(t);
   }, [chatId, mark, scroll.atBottom]);
-  return { scroll, standing: scroll.reading && !scroll.atBottom && scroll.unseen === 0, newAt: news.current.id };
+  return { scroll, standing: scroll.reading && !scroll.atBottom && scroll.unseen === 0, newAt: news.current.id, answer: { mark: mark ?? null, unread: fresh } };
 }
 
-/** The thin line before what he has not read yet. */
+/** The thin line before what he has not read yet. Its row has no id: it moves, so his reading place (chat.place.ts) must not hang on it. */
 export const NewLine = () => (
-  <li id={NEW_ID} className="flex items-center gap-3 text-xs font-medium text-tone-info-fg">
-    <span aria-hidden className="h-px flex-1 bg-tone-info-border" />New<span aria-hidden className="h-px flex-1 bg-tone-info-border" />
+  <li>
+    <div id={NEW_ID} className="flex items-center gap-3 text-xs font-medium text-tone-info-fg">
+      <span aria-hidden className="h-px flex-1 bg-tone-info-border" />New<span aria-hidden className="h-px flex-1 bg-tone-info-border" />
+    </div>
   </li>
 );
 

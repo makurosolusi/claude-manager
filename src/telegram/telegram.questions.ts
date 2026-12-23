@@ -1,4 +1,3 @@
-import { normalizeText } from "../brain/brain.score.ts";
 import { CliError } from "../cli.error.ts";
 import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
@@ -16,8 +15,6 @@ const QUESTION_TTL_MS = 7 * 24 * 60 * 60_000;
 const NAME_MAX = 60;
 const YES_NO = ["yes", "no"];
 const YES_NO_LABELS = ["Yes", "No"];
-/** His whole message, without case and punctuation. */
-const YES_TO_ALL = new Set(["ya semua", "ya semuanya", "iya semua", "iya semuanya", "setuju semua", "setuju semuanya", "yes to all", "yes all", "yes to all of them"]);
 export const SETTLED = "Already settled elsewhere; nothing was changed.";
 /** Telegram makes "/stop" in any text a link that sends it in his name; an invisible joiner after the slash prevents that. */
 const COMMAND_RE = /(?<![\w/<>])\/(?=\w{1,12}(?![\w/]))/g;
@@ -62,9 +59,6 @@ export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<Ou
   }));
   return { text: lines.join("\n"), urgent: false, dedupe: questionKey(q.id), ...(buttons.length ? { buttons: q.options.length ? buttons.map((b) => [b]) : [buttons] } : {}) };
 }
-
-/** True when his whole message says yes to everything. */
-export const isYesToAll = (text: string): boolean => !text.includes("?") && YES_TO_ALL.has(normalizeText(text));
 
 /** The open questions of a chat with the answer each would get, and one Confirm for exactly these. */
 export function allNotice(managerId: string, open: readonly OwnerQuestion[], d: Pick<QuestionNoticeDeps, "nameOf" | "issue">, ttlMs: number): OutItem {

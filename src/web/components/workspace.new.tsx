@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { withoutMarks } from "../../attachments/picture.marks.ts";
+import { shiftMarks, withoutMarks } from "../../attachments/picture.marks.ts";
+import { refreshInbox } from "@/lib/use.managers.ts";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
-import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
+import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
-import { CapCard, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
+import { CapCard, ProblemCard } from "@/components/workspace.states.tsx";
 import { parseCap } from "@/lib/managers.list.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { PermissionMode, WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -53,7 +55,7 @@ interface Props {
 /** The empty Workspace: the team that will work (switchable), the composer and starters from the team's roles. The chat is only started by the first message. */
 export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, onChat, onBrowse, onSignIn }: Props) {
   const attach = useAttachments(root.id);
-  const [fill, setFill] = useState<{ text: string; n: number } | undefined>(() => (draft ? { text: draft, n: 1 } : undefined));
+  const [fill, setFill] = useState<ComposerFill | undefined>(() => (draft ? { text: draft, n: 1 } : undefined));
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
   // null = the user did not pick one: the chat starts in the mode Claude Code is configured for (never overridden).
   const [mode, setMode] = useState<PermissionMode | null>(null);
@@ -64,6 +66,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const cap = failed ? parseCap(failed.detail) : null;
   const data = useHeroData();
   const host = useHostState();
+  const typing = useDraftText();
   // Not resolved yet: the loading hero (a team face, Send off), never plain Claude as a stand-in.
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
@@ -75,6 +78,13 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
     setFailed(null);
     const r = await startFirstChat(root.id, key, { text, images, model, mode, confirmNew });
     setStarting(false);
+    if (!r.ok && r.failure.down) {
+      // Nothing runs that could take it: the message goes back into the box, and the bar over the box says why.
+      refreshInbox();
+      const before = attach.restore(images);
+      setFill((f) => ({ text: shiftMarks(text, images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+      return false;
+    }
     if (!r.ok) {
       const exists = r.failure.existing && existingActions(r.failure.existing, { text, images }, (id) => { location.hash = workspaceHref(root.id, id); handFocusOver(); }, () => void start(text, images, key, true));
       setFailed({ ...r.failure, ...failureActions(r.failure, (k) => void start(text, images, k)), ...(exists ? { exists, cancel: () => { setFailed(null); put(text); attach.restore(images); } } : {}) });
@@ -93,11 +103,11 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
         <div data-composer-stack="" className="flex flex-col gap-5 max-sm:gap-3">
         <HowItWorks />
         <ManagerExistsDialog existing={failed?.existing ?? null} onOpen={() => failed?.exists?.open()} onAnother={() => failed?.exists?.another()} onCancel={() => failed?.cancel?.()} />
-        {failed?.existing ? null : failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
-          : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
+        {failed?.existing ? null : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
-        {failed?.plain && !failed.down && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
-        {!failed?.down && <HostDownBar host={host} canStart={!readOnly} />}
+        {failed?.plain && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
+        <HostDownBar host={host} canStart={!readOnly} />
+        <SimilarRequest draft={typing} />
         <WorkspaceComposer
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}
@@ -111,7 +121,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           insert={insert}
           placeholder={placeholderFor(hero, root.name)}
           onBrowse={onBrowse}
-          onDraft={carry && ((t) => carry.typed(withoutMarks(t)))} // the pictures stay in this folder's own draft
+          onDraft={(t) => { typing.type(t); carry?.typed(withoutMarks(t)); }} // the pictures stay in this folder's own draft
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}

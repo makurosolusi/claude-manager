@@ -52,7 +52,7 @@ A manager (an agent) can resolve a report only with `--note` that names the comm
 
 ### `#fb` mentions
 
-In the Workspace composer, typing `#fb` or `#fb12` lists reports; picking one inserts `feedback #12 ("<title>"; read it with claude-manager feedback show 12)`. Only the title is inserted, never the text of the report.
+In the Workspace composer, `#` lists the project's tasks, notes and open reports by number or by a word of the title; `#fb` or `#fb12` lists reports only. Picking a report inserts `feedback report #12 (<kind>: <title>)`, which a manager reads with `claude-manager feedback show 12`. Only the title is inserted, never the text of the report.
 
 ## Reader token from the CLI
 

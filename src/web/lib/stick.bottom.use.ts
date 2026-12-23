@@ -27,8 +27,8 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const above = useRef<ResizeObserver | null>(null);
   const seen = useRef(count);
   const known = useRef<string | null>(null);
-  /** The fresh answer being placed, and where the view was last put for it. */
-  const landing = useRef<{ node: Answer["node"]; at: number | null; until: number } | null>(null);
+  /** What is being placed (a fresh answer, or his old place), where that is now, and where the view was last put for it. */
+  const landing = useRef<{ where: (el: HTMLElement) => number | null; reading: boolean; at: number | null; until: number } | null>(null);
   const stood = useRef(false);
   const [atBottom, setAtBottom] = useState(true);
   const [reading, setReading] = useState(false);
@@ -39,14 +39,13 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     const l = landing.current;
     if (l && Date.now() > l.until) landing.current = null;
     else if (l) {
-      const node = l.node();
-      const at = node && standAt(el, node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
+      const at = l.where(el);
       if (at !== null) {
         stick.current = false;
         el.scrollTop = at;
         l.at = el.scrollTop;
         setAtBottom(false);
-        setReading(true);
+        setReading(l.reading);
         return;
       }
     }
@@ -89,7 +88,8 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     if (!answer) landing.current = null;
     else if (lands) {
       known.current = answer.id;
-      landing.current = stick.current && answer.fresh() ? { node: answer.node, at: null, until: Date.now() + LANDING_MS } : null;
+      const where = (box: HTMLElement) => { const node = answer.node(); return node && standAt(box, node.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop); };
+      landing.current = stick.current && answer.fresh() ? { where, reading: true, at: null, until: Date.now() + LANDING_MS } : null;
     }
     const wasAtEnd = stick.current;
     pin();
@@ -153,6 +153,11 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     setReading(false);
     setUnseen(0);
   }, []);
+  /** Puts the view at `where` (his old place in this chat) and keeps it there while the page settles, until he scrolls. */
+  const hold = useCallback((where: (el: HTMLElement) => number | null) => {
+    landing.current = { where, reading: false, at: null, until: Date.now() + LANDING_MS };
+    pin();
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = ref.current;
@@ -164,5 +169,5 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [jump]);
-  return { ref, aboveRef, onScroll, onScrollEnd, onUserScroll, atBottom, reading, unseen, jump, follow };
+  return { ref, aboveRef, onScroll, onScrollEnd, onUserScroll, atBottom, reading, unseen, jump, follow, hold };
 }

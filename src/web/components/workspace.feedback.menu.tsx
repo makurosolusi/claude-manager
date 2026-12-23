@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { MessageSquareWarning } from "lucide-react";
+import { ListTodo, MessageSquareWarning, NotebookPen } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
-import type { InboxRow } from "@/lib/feedback.client.ts";
+import { shown } from "@/lib/inbox.thread.view.ts";
+import { refEmpty, refFailed, refKey, type Ref, type RefQuery, type RefsState } from "@/lib/workspace.refs.ts";
 
 /** DOM id of one option, for `aria-activedescendant` on the textarea. */
 export const fbOptionId = (listId: string, i: number): string => `${listId}-opt-${i}`;
@@ -55,27 +56,35 @@ export function ListMenu<T>({ listId, label, items, active, empty, status, itemK
   );
 }
 
-interface Props {
+interface Props extends RefsState {
   listId: string;
-  items: readonly InboxRow[];
+  query: RefQuery;
   active: number;
-  loading: boolean;
-  onPick: (row: InboxRow) => void;
+  onPick: (ref: Ref) => void;
   onHover: (i: number) => void;
 }
 
-/** The `#fb` menu: open feedback reports. */
-export function FeedbackMenu({ listId, items, active, loading, onPick, onHover }: Props) {
+/** One row as the menu shows it: its icon, its number (a note has none), its title and what it is. Titles are written by others: plain text. */
+const rowOf = (r: Ref) => (r.kind === "report" ? { Icon: MessageSquareWarning, no: `#${r.row.id}`, title: r.row.title, what: "Report" }
+  : r.kind === "task" ? { Icon: ListTodo, no: `T-${r.id}`, title: r.title, what: "Task" } : { Icon: NotebookPen, no: null, title: r.title, what: "Note" });
+
+/** The `#` menu: tasks, notes and feedback reports (`#fb`: reports only). It always says something. */
+export function RefMenu({ listId, query, items, active, loading, failed, onPick, onHover }: Props) {
+  const line = refFailed(failed);
   return (
-    <ListMenu listId={listId} label="Open feedback reports" items={items} active={active} empty={loading ? "Loading reports…" : "No open reports"} itemKey={(r) => r.id} onPick={onPick} onHover={onHover}>
-      {(r) => (
-        <>
-          <MessageSquareWarning aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-mono">#{r.id}</span>
-          <span className="min-w-0 flex-1 truncate">{r.title}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{r.kind}</span>
-        </>
-      )}
+    <ListMenu listId={listId} label={query.reports ? "Open feedback reports" : "Tasks, notes and reports"} items={items} active={active} empty={refEmpty(query, loading, failed)}
+      status={line && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground"><p role="status">{line}</p></li>} itemKey={refKey} onPick={onPick} onHover={onHover}>
+      {(r) => {
+        const { Icon, no, title, what } = rowOf(r);
+        return (
+          <>
+            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            {no && <span className="shrink-0 font-mono">{no}</span>}
+            <span className="min-w-0 flex-1 truncate">{shown(title)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{what}</span>
+          </>
+        );
+      }}
     </ListMenu>
   );
 }

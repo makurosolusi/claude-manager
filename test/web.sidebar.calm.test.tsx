@@ -47,7 +47,7 @@ describe("true states", () => {
     expect(words(view("working", "turn"), view("working", "workers"))).toContain("|2 working|");
     expect(words(view("waiting", "question"))).toContain("|Waiting on you|");
     expect(words(view("failed", "crash"))).toContain("|Stopped by an error|");
-    expect(words(view("paused", "budget"))).toContain("|Paused: daily limit|");
+    expect(words(view("paused", "budget"))).toContain("|Paused: spending limit|");
     expect(words(view("idle", "ready"))).not.toMatch(/working|Waiting|Stopped|Paused/);
   });
 
@@ -65,7 +65,7 @@ describe("true states", () => {
   test("a chat row says its own state", () => {
     const html = rail([mgr("a", "/p/api", {}, view("failed", "turn-failed")), mgr("b", "/p/api", {}, view("paused", "budget")), mgr("c", "/p/api", {}, view("working", "turn", { asks: 1 }))]);
     expect(text(rowOf(html, "a"))).toContain("Stopped by an error");
-    expect(text(rowOf(html, "b"))).toContain("Paused: daily limit");
+    expect(text(rowOf(html, "b"))).toContain("Paused: spending limit");
     expect(text(rowOf(html, "c"))).toContain("Working, has a question");
   });
 });

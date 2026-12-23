@@ -21,6 +21,7 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
@@ -39,18 +40,19 @@ import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
-import { cutMidWork, stoppedByBudget } from "@/lib/budget.stop.ts";
+import { stoppedByBudget } from "@/lib/budget.stop.ts";
 import { useNow } from "@/lib/now.ts";
 import { useRunsOut } from "@/lib/usage.speed.ts";
 import { useSilentCheck } from "@/lib/workspace.silent.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
+import { useChatPlace } from "@/lib/chat.place.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { useSessionSmart } from "@/lib/smart.client.ts";
-import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
+import { refreshInbox, useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { takeDraft } from "@/lib/workspace.draft.ts";
 import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
@@ -95,7 +97,15 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
-  const out = useWorkspaceSend(id);
+  // Nothing runs that could take a message: it goes back into the box, and the bar over the box says why.
+  const out = useWorkspaceSend(id, (key) => { refreshInbox(); editPending(key); });
+  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
+  function editPending(key: string): void {
+    const back = out.take(key);
+    if (!back) return;
+    const before = attach.restore(back.images);
+    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  }
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
@@ -104,7 +114,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // Only helpers the host runs: those of a session a terminal holds cannot be asked or stopped from here.
   const hosted = files.length ? null : s.view.workerViews;
   useSilentCheck(id, hosted, s.setWorkers);
-  const { scroll, standing, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  const { scroll, standing, answer, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  const draft = useDraftText();
   const phone = usePhone();
   // The request card is drawn (not hidden for this chat), so on a phone it can carry the team line.
   const [cardShown, setCardShown] = useState(false);
@@ -138,7 +149,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // A chat that no longer exists keeps no draft.
   useEffect(() => { if (s.load.state === "not-found") clearDraft(chatDraftKey(id)); }, [s.load.state]);
   // Show in chat, and a link's `?locate=` once the first page of history is in.
-  const locator = useChatLocate(act.loadEarlier, s.load.state === "ready" && !!s.manager && !history && !act.earlier.loading);
+  const shown = s.load.state === "ready" && !!s.manager && !history;
+  // Without a link that names a message, a chat opens where he last read. Not while its first page loads; a later one is his own.
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => { if (shown && !act.earlier.loading) setPlaced(true); }, [shown, act.earlier.loading]);
+  useChatPlace(id, scroll, { ready: placed, answer: answer.mark, unread: answer.unread, loadEarlier: act.loadEarlier });
+  const locator = useChatLocate(act.loadEarlier, shown && !act.earlier.loading);
 
   const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
   const before = useRef(waiting);
@@ -164,7 +180,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const usage = runsOut ?? usageNote(chat.rateLimit);
   // A chat the spending limit stopped says so once, over the message box; its error line and health item would only repeat it.
   const budgetStop = stoppedByBudget(m) && !sending;
-  const paused = budgetStop && cutMidWork(m) ? null : pausedNote(m, sending);
+  const paused = pausedNote(m, sending);
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(chat.messages.map((x) => x.text));
   const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests, deviceNames, readOnly };
@@ -189,13 +205,6 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
   const refill = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
   const canSend =!readOnly && m.status !== "exited";
-  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
-  const editPending = (key: string) => {
-    const back = out.take(key);
-    if (!back) return;
-    const before = attach.restore(back.images);
-    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
-  };
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
@@ -262,7 +271,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
+          <SimilarRequest draft={draft} />
           <WorkspaceComposer
+            onDraft={draft.type}
             managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion

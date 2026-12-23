@@ -326,7 +326,7 @@ describe("'Paused by budget' ends with the pause (X14)", () => {
       expect(s.calls).toEqual([]);
       expect(s.recs[0]).toMatchObject({ status: "suspended", pid: null, exit: { reason: "budget", at: AT } });
       expect(s.recs[1]!.exit).toEqual({ ...exit, reason: "owner" });
-      expect(pausedNote(s.recs[0]!, false)).toBe("The budget pause is over. Send a message and Claude picks up where you left off.");
+      expect(pausedNote(s.recs[0]!, false)).toBeNull(); // it was at rest: nothing of the pause stays in the chat
       expect(managerStatus(s.recs[0]!, NOW.getTime()).reason).toContain("The budget pause is over.");
       s.budget.apply(lifted); // the next tick changes nothing more
       expect(s.told).toEqual(["a:0"]);
