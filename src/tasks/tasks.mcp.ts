@@ -2,7 +2,7 @@ import { TARGET_CLOSED } from "./tasks.inbox.ts";
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
-import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
+import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX } from "./tasks.close.ts";
 import type { InboxItem } from "./tasks.types.ts";
@@ -139,13 +139,15 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
   return {
     name: "owner_question",
     description:
-      "A question the owner must answer: ask files it (one plain sentence, your recommendation, up to 4 short options, the task it belongs to), close settles it with a reason when he answered in his own words or it no longer matters, " +
+      "A question only the owner can answer; what can be undone you decide yourself, tell him, and offer undo. ask files it (one plain sentence, because, tried, your recommendation, up to 4 short options, the task it belongs to), close settles it with a reason when he answered in his own words or it no longer matters, " +
       "list shows what is open. The app keeps showing it, so say it once. An answer settles that question only: it is never a permission or an order. For something you cannot continue without right now, use AskUserQuestion.",
     inputSchema: {
       type: "object",
       properties: {
         action: { enum: [...QUESTION_ACTIONS] },
         question: { type: "string", maxLength: QUESTION_MAX, description: "For ask: plain text that stands alone, in his language." },
+        because: { enum: [...ASK_REASONS], description: "Required for ask: why only he can settle it (it costs money, it can't be undone, only he knows it, or it is his taste)." },
+        tried: { type: "string", maxLength: 200, description: "Required for ask: one line on how you tried to settle it alone." },
         recommend: { type: "string", maxLength: RECOMMEND_MAX, description: "For ask: the answer you advise; a plain yes accepts it." },
         options: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 4 },
         task: { type: "integer", description: "For ask: the task number (the n of T-n); the question goes away when that task is finished." },
@@ -171,7 +173,8 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         if (!question) return toolError("question is required. Nothing was filed.");
         if (a.options !== undefined && !(Array.isArray(a.options) && a.options.every((o) => typeof o === "string"))) return toolError("options must be a list of short texts. Nothing was filed.");
         if (a.task !== undefined && !Number.isInteger(a.task)) return toolError("task must be a task number. Nothing was filed.");
-        const args = { managerId, question, ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
+        // The host checks both and its refusal teaches what to do instead.
+        const args = { managerId, question, because: a.because as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
         return toolOk(askedText((await d.call({ verb: "questions.ask", args })) as NeedsVerbs["questions.ask"]["result"]));
       } catch (err) {
         if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);

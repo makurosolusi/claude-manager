@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HostCallError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
-import type { OwnerQuestion } from "../src/needs/needs.types.ts";
+import { ASK_REASONS, type OwnerQuestion } from "../src/needs/needs.types.ts";
 import { MESSAGE_DENY } from "../src/policy/message.lock.ts";
 import { MANAGER_PROMPT } from "../src/roles/prompts/manager.prompt.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
@@ -17,11 +17,21 @@ function setup(handle: (r: HostCall) => unknown) {
 describe("owner_question", () => {
   test("ask files it as this manager and says to say it once", async () => {
     const { calls, run } = setup(() => ({ question: q(), existing: false }));
-    const r = await run({ action: "ask", question: " Boleh saya rilis? ", recommend: "ya", options: ["Ya", "Tidak"], task: 7 });
+    const r = await run({ action: "ask", question: " Boleh saya rilis? ", because: "cannot-undo", tried: "checked the notes ", recommend: "ya", options: ["Ya", "Tidak"], task: 7 });
     expect(r.error).toBe(false);
     expect(r.text).toContain("Q-12");
     expect(r.text).toContain("once");
-    expect(calls).toEqual([{ verb: "questions.ask", args: { managerId: "m1", question: "Boleh saya rilis?", recommend: "ya", options: ["Ya", "Tidak"], taskId: 7 } }]);
+    expect(calls).toEqual([{ verb: "questions.ask", args: { managerId: "m1", question: "Boleh saya rilis?", because: "cannot-undo", tried: "checked the notes", recommend: "ya", options: ["Ya", "Tidak"], taskId: 7 } }]);
+  });
+
+  test("the tool names the four reasons, and the host's refusal reaches the manager word for word", async () => {
+    const tool = requestTools({ managerId: "m1", call: async () => ({}) }).find((t) => t.name === "owner_question")!;
+    const { because, tried } = tool.inputSchema.properties as Record<string, { enum?: string[] }>;
+    expect(because!.enum).toEqual([...ASK_REASONS]);
+    expect(tried).toBeDefined();
+    const { calls, run } = setup(() => { throw new HostCallError("Decide it yourself.", 400); });
+    expect(await run({ action: "ask", question: "Which colour?" })).toEqual({ error: true, text: "owner_question failed: Decide it yourself." });
+    expect(calls).toHaveLength(1);
   });
 
   test("a question that is there already is named, with his answer when he gave one", async () => {

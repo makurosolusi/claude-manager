@@ -92,7 +92,7 @@ async function startChat(): Promise<ManagerRecord> {
   return hostCall<ManagerRecord>({ verb: "start", args: { cwd: realpathSync(dir) } });
 }
 const ask = (managerId: string, question: string, o: { options?: string[]; recommend?: string } = {}) =>
-  hostCall<{ question: OwnerQuestion }>({ verb: "questions.ask", args: { managerId, question, ...o } }).then((r) => r.question);
+  hostCall<{ question: OwnerQuestion }>({ verb: "questions.ask", args: { managerId, question, because: "only-you-know", tried: "looked in the notes", ...o } }).then((r) => r.question);
 const answer = (id: number, text: string) => hostCall<{ items: OwnerQuestion[] }>({ verb: "questions.answer", args: { answers: [{ id, answer: text }], by: BY } });
 const orders = () => existsSync(ordersDir());
 

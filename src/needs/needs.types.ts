@@ -50,6 +50,9 @@ export interface NeedsView {
 
 /** `tool` = filed with `owner_question`; `prose` = found by the host in a reply. */
 export type QuestionSource = "tool" | "prose";
+/** The only reasons to put a question before the owner; anything else the manager decides itself (docs/plans/foundation.md, D). */
+export const ASK_REASONS = ["money", "cannot-undo", "only-you-know", "your-taste"] as const;
+export type AskReason = (typeof ASK_REASONS)[number];
 /** `answered` = by the owner; `closed` = went away without his answer (`why` says how). */
 export type QuestionState = "open" | "answered" | "closed";
 
@@ -82,8 +85,8 @@ export interface NeedsVerbs {
   "needs.list": { args: Record<string, never>; result: NeedsView };
   /** `null` ends a snooze. */
   "needs.snooze": { args: { keys: string[]; until: "tonight" | "tomorrow" | "dismiss" | null; by: string }; result: { until: number | null } };
-  /** `existing`: a near-duplicate was open already and is returned instead. */
-  "questions.ask": { args: { managerId: string; question: string; recommend?: string; options?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
+  /** `existing`: a near-duplicate was open already and is returned instead. `because` and `tried` are checked, not stored. */
+  "questions.ask": { args: { managerId: string; question: string; because: AskReason; tried: string; recommend?: string; options?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
   "questions.list": { args: { managerId: string }; result: { items: OwnerQuestion[] } };
   /** The manager closes its own question with a reason; never stored as the owner's answer. */
   "questions.close": { args: { managerId: string; id: number; why: string }; result: { question: OwnerQuestion } };
