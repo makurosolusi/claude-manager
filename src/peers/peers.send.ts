@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { getContact } from "./peers.contacts.ts";
 import { base32, seal } from "./peers.crypto.ts";
+import { unheardSql } from "./peers.early.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { applyReceipts, dueReceipts, hostSender, markSent, markTold, receiptMsg, setDelivery } from "./peers.receipts.ts";
 import { ctxDir, expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
@@ -28,13 +29,15 @@ const queue = (db: Database, env: Envelope): void =>
 /**
  * Encrypts `plaintext` for a trusted, unblocked contact and sends it. "sent": the relay has it; "queued": it waits in the outbox
  * (the relay is unreachable, too old, or full). A message the relay refuses for good ("not-linked") throws.
+ * `hold`: not sent now but queued, for a device that has not answered yet (peers.early.ts).
  */
-export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext: string, id = base32(crypto.getRandomValues(new Uint8Array(16)))): Promise<"sent" | "queued"> {
+export async function sendTo(ctx: PeersCtx, db: Database, to: string, plaintext: string, id = base32(crypto.getRandomValues(new Uint8Array(16))), hold = false): Promise<"sent" | "queued"> {
   const c = getContact(db, to);
   if (!c) throw new CliError(`device ${to} is not linked to you`, 1, "not_found");
   if (c.blocked) throw new CliError(`device ${c.name} is blocked: unblock it first`, 1, "conflict");
   const me = await ensureIdentity(ctxDir(ctx));
   const env = await seal(me, to, c.boxPub, id, plaintext);
+  if (hold) return queue(db, env), "queued";
   try {
     const [r] = await post(ctx, [env]);
     if (r?.ok) return "sent";
@@ -76,7 +79,10 @@ export async function exchangeReceipts(ctx: PeersCtx, db: Database): Promise<voi
 export async function flushOutbox(ctx: PeersCtx, db: Database): Promise<number> {
   await exchangeReceipts(ctx, db);
   db.query("DELETE FROM outbox WHERE created_at <= ?").run(Date.now() - OUTBOX_TTL_MS);
-  const rows = db.query("SELECT id, to_device, envelope FROM outbox ORDER BY created_at LIMIT ?").all(FLUSH_BATCH) as { id: string; to_device: string; envelope: string }[];
+  // A chat message is also stored in `messages` as ours; the join answer and questions are not, and go out to a device that has not answered yet.
+  const { deviceId } = await ensureIdentity(ctxDir(ctx));
+  const rows = db.query(`SELECT id, to_device, envelope FROM outbox o
+    WHERE NOT (${unheardSql("o.to_device")} AND EXISTS (SELECT 1 FROM messages m WHERE m.from_device = ? AND m.id = o.id)) ORDER BY created_at LIMIT ?`).all(deviceId, FLUSH_BATCH) as { id: string; to_device: string; envelope: string }[];
   if (!rows.length) return 0;
   const results = await post(ctx, rows.map((r) => JSON.parse(r.envelope) as Envelope));
   // The relay answers in the order it was given (one message id may go to several devices, so the id alone can't match them).

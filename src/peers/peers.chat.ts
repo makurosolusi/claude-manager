@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { stripInvisible } from "../nodes/nodes.text.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { listContacts } from "./peers.contacts.ts";
+import { isUnheard } from "./peers.early.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { keepAttachment, type SendFile } from "./peers.files.ts";
 import { setDelivery } from "./peers.receipts.ts";
@@ -34,7 +35,7 @@ export async function sendRaw(ctx: PeersCtx, db: Database, me: Identity, toDevic
     recordLocal(db, me.deviceId, msg);
     return "local";
   }
-  return sendTo(ctx, db, toDevice, JSON.stringify(msg), msg.id);
+  return sendTo(ctx, db, toDevice, JSON.stringify(msg), msg.id, msg.k === "msg" && isUnheard(db, toDevice)); // questions still go: their answer ends the wait
 }
 
 const reply = (db: Database, threadId: string, k: "card" | "dir"): ChatMsg | null => {

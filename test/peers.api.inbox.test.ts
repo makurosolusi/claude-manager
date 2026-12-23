@@ -9,7 +9,7 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { raiseAsk, setDesk } from "../src/peers/peers.review.ts";
-import { acceptDevice } from "../src/peers/peers.link.ts";
+import { heardNow } from "../src/peers/peers.early.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
@@ -42,7 +42,7 @@ async function linkedPair() {
   await pollOnce(other.ctx, other.db);
   const me = await ensureIdentity(mine.dir);
   const them = await ensureIdentity(other.dir);
-  acceptDevice(other.db, me.deviceId);
+  heardNow(mine.db, them.deviceId); // its host has answered: messages go straight out
   cacheDirectory(mine.db, them.deviceId, buildDirectory(them, [theirs], false));
   return { me, them, otherId: them.deviceId };
 }

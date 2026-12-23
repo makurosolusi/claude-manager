@@ -5,10 +5,11 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { parseLink, sealCard } from "../src/peers/peers.invite.crypto.ts";
-import { acceptDevice, blockDevice, syncLinks, unlinkDevice } from "../src/peers/peers.link.ts";
+import { blockDevice, syncLinks, unlinkDevice } from "../src/peers/peers.link.ts";
 import { peersTick } from "../src/peers/peers.host.ts";
 import { registerDevice, relayCall, RelayError } from "../src/peers/peers.relay.ts";
 import { sendTo, flushOutbox } from "../src/peers/peers.send.ts";
+import { tellSentence } from "../src/web/components/peers.invite.tsx";
 import { cleanDirs, makeDevice, startOldServer, startRelay, type Device } from "./peers.link.helpers.ts";
 
 const dirs: string[] = [];
@@ -31,8 +32,6 @@ async function linked(url: string) {
   const polled = await pollOnce(a.ctx, a.db);
   const idA = (await ensureIdentity(a.dir)).deviceId;
   const idB = (await ensureIdentity(b.dir)).deviceId;
-  acceptDevice(a.db, idB); // a friend joins as pending; these tests are about linked devices
-
   return { a, b, idA, idB, link, polled };
 }
 
@@ -149,6 +148,14 @@ describe("the relay cannot forge a link", () => {
     }) as typeof fetch;
     await expect(joinLink({ ...b.ctx, fetch: swapping }, b.db, link)).rejects.toThrow(/do not belong to the device/);
     expect(listContacts(b.db)).toEqual([]);
+  });
+
+  test("the code is found in any text around it, and in no other text", () => {
+    const code = "AB12CD34EF56GH78-1234567890ABCDEF", parts = { inviter: "AB12CD34EF56GH78", secret: "1234567890ABCDEF" };
+    for (const text of [code, `cm-link:${code}`, ` CM-LINK:${code.toLowerCase()}\n`, tellSentence({ link: `cm-link:${code}`, mine: false }), tellSentence({ link: `cm-link:${code}`, mine: true }), `Here: "cm-link:${code}".\nSee you!`, `claude-manager peers join cm-link:${code}`, `my code is ${code}, ok?`]) {
+      expect(parseLink(text)).toEqual(parts);
+    }
+    for (const text of ["", "hello", "cm-link:", `cm-link:${code}9`, `9${code}`, code.slice(1), "cm-link:AB12CD34EF56GH78", `A-${code}`]) expect(parseLink(text)).toBeNull();
   });
 
   test("a link with the wrong inviter id or secret is not valid", async () => {

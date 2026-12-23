@@ -5,6 +5,7 @@ import { AUTO_TURN_LIMIT, isThreadId, type LocalManager } from "../peers/peers.c
 import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
 import { allEntries, deviceOfHandle, directoryAt, senderLabel, stateManagers } from "../peers/peers.directory.ts";
+import { isUnheard } from "../peers/peers.early.ts";
 import { ensureIdentity } from "../peers/peers.identity.ts";
 import { listOpenInvites } from "../peers/peers.invite.ts";
 import { effectivePerms } from "../peers/peers.perms.ts";
@@ -37,7 +38,7 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 //   GET  /api/peers/files/<sha256>   a stored attachment's bytes, typed by content (png, jpeg or plain text)
 //   POST /api/peers/{post,open,name,hide,block,unblock,unlink,invite,join,refresh,accept,perms,cancel}
 //   GET /api/peers/{review,audit,message-settings}, POST /api/peers/{forward,message,redirect,reject,reject-block}, PATCH /api/peers/message-settings: peers.api.review.ts
-// Each contact carries `state` ("pending" until the owner accepts), `perms` (effective grants), `via`; `invites` lists the open ones
+// Each contact carries `state` ("pending": joined under an older version and never accepted), `heard`, `perms` (effective grants), `via`; `invites` lists the open ones
 // (`auto`: made by this device itself to link two own devices); `linking` holds each node auto-link that has not succeeded (autolink:<node>).
 
 const PEERS_ROOT = "/api/peers";
@@ -116,6 +117,7 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   const contacts = listContacts(db).map((c) => ({
     deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: { ...effectivePerms(c), direct: isDirect(settings, c) }, direct: isDirect(settings, c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
     online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < SEEN_RECENTLY_MS && !c.blocked, projects: group(c.deviceId),
+    heard: !isUnheard(db, c.deviceId), // false: this device joined with its code and it has not answered yet (an older version waits for its owner's Accept); messages are kept here
     listed: directoryAt(db, c.deviceId) !== null, // false: it has not given its list of managers yet
   }));
   return Response.json({

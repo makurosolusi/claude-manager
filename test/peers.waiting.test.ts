@@ -11,7 +11,7 @@ import { peersTick } from "../src/peers/peers.host.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { acceptDevice } from "../src/peers/peers.link.ts";
+import { heardNow } from "../src/peers/peers.early.ts";
 import { changeSettings, reviewAct, reviewList } from "../src/peers/peers.review.command.ts";
 import { DIRECT_TURNS_PER_HOUR, enqueue, getReview, raiseAsk, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { newId, openThread, readThread } from "../src/peers/peers.thread.ts";
@@ -320,7 +320,7 @@ test("two devices, the owner's case: Central writes, the friend's manager answer
   await joinLink(home.ctx, home.db, (await createInvite(office.ctx, office.db)).link);
   await pollOnce(office.ctx, office.db);
   const me = await ensureIdentity(home.dir), them = await ensureIdentity(office.dir);
-  acceptDevice(office.db, me.deviceId);
+  heardNow(home.db, them.deviceId); // the office's host has answered: messages go straight out
   const worm: LocalManager = { id: "c", label: "home-central", call: "worm", animal: "worm", project: "central", status: "waiting", central: true };
   const peacock: LocalManager = { id: "p", label: "office-site", call: "peacock", animal: "peacock", project: "site", status: "waiting" };
   cacheDirectory(home.db, them.deviceId, buildDirectory(them, [peacock], false));

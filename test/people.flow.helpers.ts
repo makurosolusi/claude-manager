@@ -4,10 +4,9 @@ import { listContacts } from "../src/peers/peers.contacts.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { acceptDevice } from "../src/peers/peers.link.ts";
 import { openPeopleDb } from "../src/people/people.db.ts";
 import { createPeople, type People, type PeopleChange } from "../src/people/people.host.ts";
-import { addOutgoing, chatPage, chatSummary } from "../src/people/people.store.ts";
+import { addOutgoing, chatPage, chatSummary, type ChatContact } from "../src/people/people.store.ts";
 import type { MessageView } from "../src/people/people.types.ts";
 import { cleanDirs, makeDevice, startRelay, type Device, type Relay } from "./peers.link.helpers.ts";
 
@@ -55,13 +54,13 @@ export async function person(name: string, url: string): Promise<Person> {
   return p;
 }
 
-/** `a` invites, `b` joins; `accept` false leaves `b` pending at `a`. */
+/** `a` invites, `b` joins; `accept` false leaves `b` pending at `a`, as versions up to 3.31.1 did. */
 export async function linkedPair(r: Relay, accept = true): Promise<[Person, Person]> {
   const [a, b] = [await person("alpha", r.url), await person("beta", r.url)];
   const { link } = await createInvite(a.ctx, a.db);
   await joinLink(b.ctx, b.db, link);
   await pollOnce(a.ctx, a.db);
-  if (accept) acceptDevice(a.db, b.id);
+  if (!accept) a.db.query("UPDATE contacts SET state = 'pending' WHERE device_id = ?").run(b.id);
   return [a, b];
 }
 
@@ -94,10 +93,11 @@ export const say = (from: Person, to: Person, text: string, file?: string): stri
 export const messages = (at: Person, other: Person): MessageView[] => chatPage(at.chat, other.id).messages;
 export const texts = (at: Person, other: Person): string[] => messages(at, other).map((m) => m.text);
 export const stateOf = (at: Person, other: Person, id: string) => messages(at, other).find((m) => m.id === id)?.state;
-export const ready = (at: Person, other: Person) => {
+export const chatContactOf = (at: Person, other: Person): ChatContact => {
   const c = listContacts(at.db).find((x) => x.deviceId === other.id)!;
-  return chatSummary(at.chat, { device: c.deviceId, name: c.name, link: "linked", online: true, lastSeen: c.lastSeen }).ready;
+  return { device: c.deviceId, name: c.name, link: "linked", online: true, lastSeen: c.lastSeen };
 };
+export const ready = (at: Person, other: Person) => chatSummary(at.chat, chatContactOf(at, other)).ready;
 /** The contact was seen by the relay just now (the host reads that every 10 minutes). */
 export const seen = (at: Person, other: Person): void => void at.db.query("UPDATE contacts SET last_seen = ? WHERE device_id = ?").run(at.now(), other.id);
 /** Rows the managers' side keeps: nothing of this chat may ever add one. The hosts' own question and answer about their managers (peers.directory.sync.ts) are not counted. */
