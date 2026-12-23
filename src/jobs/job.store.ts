@@ -9,6 +9,7 @@ import { readJson, writeJson } from "../storage/json.file.ts";
 import { DAY_MS, MAX_EXPIRY_DAYS, MAX_JOBS_PER_MANAGER, RESULT_MAX } from "./job.limits.ts";
 import { appendRun, getRun, jobsDir } from "./job.ledger.ts";
 import { nextDue, nextLoopDue } from "./job.next.ts";
+import { RETRY_WAIT_MS } from "./job.retry.ts";
 import { JOB_STATUSES, type Job, type JobActor, type JobNotice, type JobPage, type JobRun, type JobStatus, type PauseReason } from "./job.types.ts";
 import { applyEdit, buildJob, checkActor, type JobInput, type JobPatch } from "./job.validate.ts";
 
@@ -47,6 +48,14 @@ function find(d: Doc, id: string): Job {
 const note = (kind: EventKind, j: Job, now: Date, extra = "") => appendEvent(kind, j.project, `${j.id} (${j.agent})${extra}`, now);
 /** When a job next fires if it starts counting from `now`: a schedule's next slot, a loop's immediately. */
 const dueFrom = (j: Job, now: Date) => (j.schedule ? nextDue(j.schedule, now) : now).toISOString();
+
+/** A waiting retry that will not happen: its failed run counts and shows after all. */
+function dropRetry(j: Job): void {
+  if (!j.retryOf) return;
+  j.lastRunId = j.retryOf;
+  j.failStreak++;
+  delete j.retryOf;
+}
 
 /** Adds a job, active at once whoever made it; a manager's is capped per author (MAX_JOBS_PER_MANAGER) and flagged for the owner's notice. Event `job.created`. */
 export async function createJob(input: JobInput, by: JobActor, now: Date = new Date()): Promise<Job> {
@@ -99,6 +108,7 @@ export async function editJob(id: string, patch: JobPatch, by: JobActor, now: Da
   const j = await mutate((d) => {
     const i = d.items.indexOf(find(d, id));
     const last = d.items[i]!.lastRunId ? getRun(d.items[i]!.lastRunId!) : undefined;
+    dropRetry(d.items[i]!);
     d.items[i] = applyEdit(d.items[i]!, patch, by, now, last?.status === "running");
     return { result: { ...d.items[i]! } };
   });
@@ -121,6 +131,7 @@ export async function runJobNow(id: string, by: JobActor, now: Date = new Date()
     // A conflict (409), not bad input: the same request works once the open run is closed.
     if (open?.status === "running") throw new CliError(`job ${id} is already running (run ${open.n}, started ${open.startedAt}); wait for it to finish`, 1, "conflict");
     if (x.runs >= x.caps.maxRuns) fail(`job ${id} has used its ${x.caps.maxRuns} runs; raise max runs first`);
+    dropRetry(x);
     Object.assign(x, { nextDueAt: now.toISOString(), runNowAt: now.toISOString(), updatedAt: now.toISOString() });
     return { result: { ...x } };
   });
@@ -135,6 +146,7 @@ export async function pauseJob(id: string, by: JobActor, reason: PauseReason = "
     const x = find(d, id);
     if (x.status !== "active") fail(`job ${id} is ${x.status}; only an active job can be paused`);
     Object.assign(x, { status: "paused", pauseReason: reason, updatedAt: now.toISOString() });
+    dropRetry(x);
     delete x.runNowAt; // a paused job's Run now is void: resume starts it on its own timing
     return { result: { ...x } };
   });
@@ -191,6 +203,7 @@ export async function expireJobs(now: Date = new Date()): Promise<Job[]> {
     const jobs = d.items.filter((j) => (j.status === "active" || j.status === "paused") && Date.parse(j.expiresAt) <= now.getTime());
     for (const j of jobs) {
       Object.assign(j, { status: "expired", updatedAt: now.toISOString() });
+      dropRetry(j);
       delete j.runNowAt; // an expired job's Run now is void
     }
     return { save: jobs.length > 0, result: jobs.map((j) => ({ ...j })) };
@@ -218,7 +231,8 @@ export async function startRun(jobId: string, managerId: string, now: Date = new
     const j = find(d, jobId);
     if (j.status !== "active") fail(`job ${jobId} is ${j.status}; only an active job runs`);
     if (j.runs >= j.caps.maxRuns) fail(`job ${jobId} has used its ${j.caps.maxRuns} runs`);
-    const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running" };
+    const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running", ...(j.retryOf ? { retryOf: j.retryOf } : {}) };
+    delete j.retryOf;
     Object.assign(j, { lastRunId: run.id, updatedAt: run.startedAt });
     delete j.runNowAt;
     if (j.schedule) j.nextDueAt = nextDue(j.schedule, now).toISOString();
@@ -241,7 +255,7 @@ export async function skipRun(jobId: string, now: Date = new Date()): Promise<Jo
   });
 }
 
-export interface RunReport { status: "ok" | "failed" | "timeout"; summary?: string; costUsd?: number; check?: { exit: number; ms: number } }
+export interface RunReport { status: "ok" | "failed" | "timeout"; summary?: string; costUsd?: number; check?: { exit: number; ms: number }; /** The host saw a passing failure that changed nothing: try once more. */ retry?: boolean }
 
 /**
  * Closes a running run with the manager's report (or the host's timeout). A failed or timed-out run adds to the error
@@ -258,9 +272,17 @@ export async function finishRun(runId: string, r: RunReport, by: JobActor, now: 
     // A run is closed by the session the host started it in (or by the host itself): never by another manager.
     if (by.startsWith("manager:") && by !== `manager:${run.managerId}`) return fail(`run ${runId} belongs to another session; only the manager the host started it in can report it`);
     const j = find(d, run.jobId);
-    const summary = r.summary === undefined ? undefined : maskText(r.summary.replace(/\s+/g, " ").trim(), { prose: true }).text.slice(0, RESULT_MAX);
+    const said = r.summary === undefined ? "" : maskText(r.summary.replace(/\s+/g, " ").trim(), { prose: true }).text;
+    const tried = !run.retryOf ? "" : r.status === "ok" ? "Second try" : "Tried twice";
+    const summary = [tried, said].filter(Boolean).join(": ").slice(0, RESULT_MAX);
     const closed: JobRun = { ...run, endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}) };
     await appendRun(closed);
+    if (r.retry && r.status === "failed" && !run.retryOf && j.status === "active" && j.runs < j.caps.maxRuns) {
+      // No lastRunId, failStreak or event while it waits: nothing reaches "Needs you" or Telegram.
+      delete j.lastRunId;
+      Object.assign(j, { retryOf: runId, nextDueAt: new Date(now.getTime() + RETRY_WAIT_MS).toISOString(), updatedAt: closed.endedAt });
+      return { result: { run: closed, job: { ...j } } };
+    }
     j.failStreak = r.status === "ok" ? 0 : j.failStreak + 1;
     Object.assign(j, { lastRunId: runId, updatedAt: closed.endedAt, ...(summary ? { lastResult: summary } : {}) });
     events.push([r.status === "ok" ? "job.finished" : "job.failed", ` run ${run.n}/${j.caps.maxRuns}`]);
@@ -298,7 +320,7 @@ export async function recordCheck(runId: string, check: { exit: number; ms: numb
 export async function rebaseDue(now: Date = new Date()): Promise<number> {
   return mutate((d) => {
     // A job the owner set to run now keeps that: it is a request, not a missed slot.
-    const late = d.items.filter((j) => j.status === "active" && !j.runNowAt && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
+    const late = d.items.filter((j) => j.status === "active" && !j.runNowAt && !j.retryOf && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
     for (const j of late) j.nextDueAt = (j.schedule ? nextDue(j.schedule, now) : nextLoopDue(now, j.loop!.gapMin)).toISOString();
     return { save: late.length > 0, result: late.length };
   });

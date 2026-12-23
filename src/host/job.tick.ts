@@ -2,6 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
 import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
 import { jobNotice } from "../commands/job.format.ts";
+import { changedNothing, passingFailure, RETRY_WAIT_MS } from "../jobs/job.retry.ts";
 import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
 import type { Job } from "../jobs/job.types.ts";
 import { endSession, runCheck, startJobRun, type JobRunnerDeps } from "./job.runner.ts";
@@ -84,14 +85,24 @@ async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
       const job = (await listJobs({ limit: LIST_LIMIT })).items.find((j) => j.id === r.jobId);
       const rec = d.registry.list().find((m) => m.id === r.managerId);
       const over = job && now.getTime() - Date.parse(r.startedAt) >= job.caps.maxRuntimeMin * MIN_MS;
-      if (!over && rec && rec.pid !== null) continue;
+      const gone = !rec || rec.pid === null;
+      // A turn that failed on the API's side and that nobody sends again leaves its session idle until the time cap.
+      const stuck = !gone && rec.lastTurnOk === false && rec.lastError?.next === "owner" && !["starting", "working", "waiting"].includes(rec.status)
+        && now.getTime() - Date.parse(rec.lastError.at) >= RETRY_WAIT_MS;
+      if (!over && !gone && !stuck) continue;
+      const retry = !over && !r.retryOf && !!rec && passingFailure(rec) && changedNothing(rec.sessionId ?? rec.id, d.log);
+      if (!over && !gone && !retry) continue; // an idle session with work in it stays, as before, until the time cap
+      // A live session is ended before the run closes, so nothing can change after the transcript was read.
+      if (!gone && retry && (!(await endSession(d, r.managerId, true)) || !changedNothing(rec.sessionId ?? rec.id, d.log))) continue;
       const cost = d.sessionSpendUsd(r.managerId);
       const res = await finishRun(r.id, {
         status: over ? "timeout" : "failed",
         summary: over ? `timed out after ${job!.caps.maxRuntimeMin} min without a report` : "the session ended without a report",
         ...(cost === null ? {} : { costUsd: cost }),
+        retry,
       }, "system", now);
-      d.notify(`Job ${r.jobId} run ${r.n} ${over ? "timed out" : "failed"}`);
+      if (res.job.retryOf === r.id) d.log(`job ${r.jobId}: run ${r.n} failed and changed nothing, it is tried once more`);
+      else d.notify(`Job ${r.jobId} run ${r.n} ${over ? "timed out" : "failed"}${r.retryOf ? " (tried twice)" : ""}`);
       if (res.job.status === "paused") d.notify(`Job ${r.jobId} paused (${res.job.pauseReason})`);
       await endSession(d, r.managerId, true);
     } catch (err) {
