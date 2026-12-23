@@ -34,7 +34,8 @@ export interface DragOut {
 /** `DownloadURL` value `mime:name:url`: the name may not hold ":" and the URL must be absolute. */
 export const downloadUrlValue = (link: DownloadLink, origin: string): string => `${MIME}:${link.filename.replaceAll(":", "_")}:${origin}${link.url}`;
 
-export function makeDragOut(root: string, mint: typeof mintDownload = mintDownload, clock: Clock = { now: Date.now, origin: () => location.origin, setTimeout, clearTimeout }): DragOut {
+// The timers are bound: a browser throws "Illegal invocation" when its own setTimeout is called as `clock.setTimeout`.
+export function makeDragOut(root: string, mint: typeof mintDownload = mintDownload, clock: Clock = { now: Date.now, origin: () => location.origin, setTimeout: setTimeout.bind(globalThis), clearTimeout: clearTimeout.bind(globalThis) }): DragOut {
   const links = new Map<string, { link: DownloadLink; at: number }>();
   const failed = new Map<string, number>();
   const pending = new Set<string>();
