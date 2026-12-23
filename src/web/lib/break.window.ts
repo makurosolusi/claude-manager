@@ -1,30 +1,31 @@
 // Short videos in a window beside the chat (docs/break.md). The video is a popup in the owner's own browser; only an app window
-// can resize itself to make room, so a tab asks the server for one and leaves it a short-lived note in localStorage.
+// can resize itself to make room, so a tab asks an open one, or the server for one, with a short-lived note in localStorage.
 //
-// A site that sends a Cross-Origin-Opener-Policy header cuts our link to its popup: `closed` then reads true while the window is
-// open, `close()` does nothing, and a reused name opens another window. So only a `linked` site is ever asked or closed.
+// No site keeps a way back to the dashboard: the popup's `opener` is cut before it goes there. That also ends our say over the
+// window (`close()` does nothing then, and a site with a Cross-Origin-Opener-Policy header cuts the link anyway), so we never
+// close, focus or reuse it: he closes it himself.
 
 export const SITES = {
-  youtube: { name: "YouTube Shorts", url: "https://www.youtube.com/shorts", linked: false },
-  tiktok: { name: "TikTok", url: "https://www.tiktok.com/foryou", linked: true },
-  instagram: { name: "Instagram", url: "https://www.instagram.com/reels/", linked: false },
-  facebook: { name: "Facebook", url: "https://www.facebook.com/reel/", linked: false },
+  youtube: { name: "YouTube Shorts", url: "https://www.youtube.com/shorts" },
+  tiktok: { name: "TikTok", url: "https://www.tiktok.com/foryou" },
+  instagram: { name: "Instagram", url: "https://www.instagram.com/reels/" },
+  facebook: { name: "Facebook", url: "https://www.facebook.com/reel/" },
 } as const;
 export type BreakSite = keyof typeof SITES;
 export type BreakMode = "beside" | "small";
 export interface Rect { left: number; top: number; width: number; height: number }
-export interface BreakState { site: BreakSite; mode: BreakMode; hidden: boolean; /** We can see and close the video window. */ linked: boolean }
+export interface BreakState { site: BreakSite; mode: BreakMode; hidden: boolean }
 
 const LAST_KEY = "cm-break-last";
 export const ROOM_KEY = "cm-break-room";
 /** How long the note for the app window counts. */
 const ROOM_MS = 10_000;
-/** How often a linked video window is asked whether he closed it. */
-const WATCH_MS = 1_000;
+/** How long an open app window has to take the note before the server is asked for one. */
+const HANDOFF_MS = 500;
 const BESIDE_WIDTH = 480;
 const SMALL = { width: 360, height: 640 };
 
-interface Video { readonly closed: boolean; close(): void; focus(): void }
+interface Video { opener: unknown; location: { replace(url: string): void } }
 /** What this needs of `window`; tests pass their own. */
 export interface BreakWindow {
   screen: { availLeft: number; availTop: number; availWidth: number; availHeight: number };
@@ -33,8 +34,8 @@ export interface BreakWindow {
   open(url: string, name: string, features: string): Video | null;
   resizeTo(width: number, height: number): void;
   moveTo(x: number, y: number): void;
-  setInterval(fn: () => void, ms: number): number;
-  clearInterval(id: number | undefined): void;
+  setTimeout(fn: () => void, ms: number): number;
+  clearTimeout(id: number | undefined): void;
 }
 const here = (): BreakWindow => window as unknown as BreakWindow;
 
@@ -63,10 +64,10 @@ function union(a: Rect, b: Rect): Rect {
 }
 
 let state: BreakState | null = null;
-let video: Video | null = null;
 /** Where the dashboard was before it first made room; null in a tab, which never moves. */
 let old: Rect | null = null;
-let watch: number | undefined;
+/** A tab's wait for an app window to take its note. */
+let handoff: number | undefined;
 const listeners = new Set<() => void>();
 
 export const breakState = (): BreakState | null => state;
@@ -108,11 +109,6 @@ const makeRoom = (win: BreakWindow, mode: BreakMode) => {
   place(win, layoutOn(win, mode).chat);
 };
 
-function stopWatch(win: BreakWindow): void {
-  if (watch !== undefined) win.clearInterval(watch);
-  watch = undefined;
-}
-
 export interface OpenOptions {
   /** This dashboard is an app window, so it can resize itself. */
   app: boolean;
@@ -125,24 +121,28 @@ export interface OpenOptions {
 /** Opens the site. Call it straight from a click: the popup is asked first, or the browser blocks it. False when it did. */
 export function openBreak(site: BreakSite, mode: BreakMode, { app, local, post }: OpenOptions, win: BreakWindow = here()): boolean {
   const v = layoutOn(win, mode).video;
-  const next = win.open(SITES[site].url, "_blank", `popup,left=${v.left},top=${v.top},width=${v.width},height=${v.height}`);
-  if (!next) {
+  // Opened empty, so `opener` is cut before the site can see it.
+  const video = win.open("about:blank", "_blank", `popup,left=${v.left},top=${v.top},width=${v.width},height=${v.height}`);
+  if (!video) {
     console.warn(`video: the browser blocked the window for ${SITES[site].name}`);
     return false;
   }
-  if (state?.linked && video && !video.closed) video.close();
-  stopWatch(win);
-  video = next;
+  video.opener = null;
+  video.location.replace(SITES[site].url);
   write(win, LAST_KEY, { site, mode });
-  set({ site, mode, hidden: false, linked: SITES[site].linked });
-  if (SITES[site].linked) watch = win.setInterval(() => syncBreak(win), WATCH_MS);
+  set({ site, mode, hidden: false });
   if (app) makeRoom(win, mode);
   else if (local) {
     write(win, ROOM_KEY, { at: Date.now(), mode });
-    post().catch((err: unknown) => {
-      write(win, ROOM_KEY, null);
-      console.warn(`video: no app window for ${SITES[site].name}, so nothing makes room: ${(err as Error).message}`);
-    });
+    win.clearTimeout(handoff);
+    // An app window that is open already takes the note at once; only when none does is one asked for.
+    handoff = win.setTimeout(() => {
+      if (!read(win, ROOM_KEY)) return;
+      post().catch((err: unknown) => {
+        write(win, ROOM_KEY, null);
+        console.warn(`video: no app window for ${SITES[site].name}, so nothing makes room: ${(err as Error).message}`);
+      });
+    }, HANDOFF_MS);
   }
   return true;
 }
@@ -154,27 +154,18 @@ export function hideBreak(win: BreakWindow = here()): void {
   set({ ...state, hidden: true });
 }
 
-/** The dashboard narrows again, and the video comes to the front where we can still reach it. */
+/** The dashboard narrows again. */
 export function showBreak(win: BreakWindow = here()): void {
   if (!state || !old) return;
   place(win, layoutOn(win, state.mode).chat);
-  if (state.linked) video?.focus();
   set({ ...state, hidden: false });
 }
 
-/** Closes the video where we can, and gives the dashboard its old bounds back. */
+/** Gives the dashboard its old bounds back. */
 export function endBreak(win: BreakWindow = here()): void {
-  if (state?.linked && video && !video.closed) video.close();
-  stopWatch(win);
   if (old) place(win, old);
   old = null;
-  video = null;
   set(null);
-}
-
-/** He closed a linked video with its own button: the same as End. */
-export function syncBreak(win: BreakWindow = here()): void {
-  if (state?.linked && video?.closed) endBreak(win);
 }
 
 /** In an app window: makes room for the video a tab has just opened. */
@@ -184,8 +175,6 @@ export function takeRoom(win: BreakWindow = here()): void {
   const last = lastBreak(win);
   if (!last) return;
   write(win, ROOM_KEY, null);
-  stopWatch(win);
-  video = null;
   makeRoom(win, room.mode);
-  set({ site: last.site, mode: room.mode, hidden: false, linked: false });
+  set({ site: last.site, mode: room.mode, hidden: false });
 }

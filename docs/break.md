@@ -12,8 +12,10 @@ The button is not on phones or in the [macOS app](native.md).
 
 ## Limits
 
-- YouTube, Instagram and Facebook cut the link to the window we open. We cannot close it or bring it to the front: close it yourself. Picking a site again opens a new window.
-- If you close one of those three with its own button, the dashboard does not know. It widens again when you click the button. TikTok's window is noticed within a second.
+- No site is given a way back to the dashboard. That also means we cannot close the video window or bring it to the front: close it yourself. Picking a site again opens a new window.
+- If you close the video with its own button, the dashboard stays narrow until you click the button.
+- In a browser tab, an app window that is already open makes room but does not come to the front.
+- A tab opened as `localhost` opens the video but no app window; use the `127.0.0.1` address.
 - There is no shared divider: drag either window's edge.
 - A hidden video may go on playing with sound.
 - The window is not kept on top of other programs.

@@ -104,6 +104,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/needs/snooze", reason: CONSENT },
   { method: "POST", path: "/api/needs/finish", reason: CONSENT },
   { method: "POST", path: "/api/since/seen", reason: "dashboard only: the owner has seen the \"Since you left\" card; an agent saying so would hide it from him" },
+  { method: "POST", path: "/api/since/summary", reason: "dashboard only: the owner's click on the \"Since you left\" card spends one small model call on a summary of his absence; the route refuses agent callers" },
   { method: "POST", path: "/api/habits/act", reason: "dashboard only: the owner's answer to the Overview's suggestion; the route refuses agent callers and paired phones" },
   { method: "POST", path: "/api/peers/open", reason: "dashboard only: the owner's Call in Inbox › People opens a thread as a person; a manager opens one with its peer_open tool, and no command can tell which manager runs it" },
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },

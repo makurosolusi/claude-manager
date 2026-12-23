@@ -4,7 +4,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { sendJson } from "@/lib/api.write.ts";
-import { breakState, endBreak, hideBreak, lastBreak, openBreak, ROOM_KEY, showBreak, SITES, subscribeBreak, syncBreak, takeRoom, type BreakMode, type BreakSite, type BreakState } from "@/lib/break.window.ts";
+import { breakState, endBreak, hideBreak, lastBreak, openBreak, ROOM_KEY, showBreak, SITES, subscribeBreak, takeRoom, type BreakMode, type BreakSite, type BreakState } from "@/lib/break.window.ts";
 import { cn } from "@/lib/cn.ts";
 import { isAppWindow } from "@/lib/install.app.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
@@ -54,7 +54,7 @@ export function BreakMenu({ state, mode, onSite, onMode, onEnd }: BreakMenuProps
       {state && (
         <div role="group" aria-label={t.done} className="border-t py-1">
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onEnd)}><span aria-hidden className={CHECK} />{t.done}</button>
-          {!state.linked && <p className="px-3 py-1 text-xs text-muted-foreground">{t.stays}</p>}
+          <p className="px-3 py-1 text-xs text-muted-foreground">{t.stays}</p>
         </div>
       )}
     </div>
@@ -77,22 +77,19 @@ function Button() {
     if (!isAppWindow()) return;
     takeRoom();
     const onStorage = (e: StorageEvent) => { if (e.key === ROOM_KEY && e.newValue) takeRoom(); };
-    const onFocus = () => syncBreak();
     addEventListener("storage", onStorage);
-    addEventListener("focus", onFocus);
-    return () => { removeEventListener("storage", onStorage); removeEventListener("focus", onFocus); };
+    return () => removeEventListener("storage", onStorage);
   }, []);
 
   // A dashboard narrowed beside the video may be phone-wide: the way back stays.
   if (phone && !state) return null;
 
-  const open = (site: BreakSite, where: BreakMode) => void openBreak(site, where, { app, local: local === true, post: () => sendJson("POST", "/api/app-window", {}, "") });
+  // The app window opens at 127.0.0.1; a tab under another name shares no storage with it, so it could never be told to make room.
+  const open = (site: BreakSite, where: BreakMode) => void openBreak(site, where, { app, local: local === true && location.hostname === "127.0.0.1", post: () => sendJson("POST", "/api/app-window", {}, "") });
   const toggles = app && state !== null;
   const name = !toggles ? t.video : state.hidden ? t.show : t.hide;
   const act = () => {
-    syncBreak();
-    const now = breakState();
-    if (app && now) (now.hidden ? showBreak : hideBreak)();
+    if (app && state) (state.hidden ? showBreak : hideBreak)();
     else if (last) open(last.site, mode);
   };
   return (
