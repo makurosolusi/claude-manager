@@ -16,7 +16,8 @@ import { ReadError } from "@/components/read.error.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
 import { browserName, needsYouReason, sessionsOf, startedByText, type BrowserSession } from "@/lib/browser.view.ts";
@@ -25,16 +26,42 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
-import { failOf, type ReadFail } from "@/lib/workspace.dock.read.ts";
+import { COULDNT, failOf, type ReadFail } from "@/lib/workspace.dock.read.ts";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
+
+const SAY = words(
+  {
+    notOurs: "Not started here, so it is never closed automatically.", others: (n: number) => `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`,
+    one: "browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
+    live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
+    stopping: (name: string) => `stop ${name}`, ask: (name: string) => `Stop ${name}?`, retry: "Try again", stop: "Stop", cancel: "Cancel", stopOf: (name: string) => `Stop ${name}`,
+    openFor: (age: string) => `${age} open`, waitsDot: "Waits for you", openDot: "Open", waitsBecause: (why: string) => `Waits for you: ${why}`, last: (step: string) => `Last: ${step}`,
+    watchOf: (name: string) => `Watch ${name}`, watch: "Watch", takeOverOf: (name: string) => `Take over ${name}`, takeOver: "Take over",
+    actionsOf: (name: string) => `Actions for ${name}`, moreOf: (name: string) => `More actions for ${name}`,
+    seen: (started: string, age: string) => `${started} · seen ${age}`, detected: (what: string) => `detected browser (${what})`, fallback: "Browser",
+    noTakeOver: "A detected browser cannot be taken over.", outOfDate: (why: string) => `Detected browsers may be out of date. ${why}`,
+    stale: "the browsers", list: "Browsers", noneHere: "This chat has no browser open.", otherList: "Other browsers",
+    load: "load browsers", loading: "Loading browsers", emptyTitle: "No browsers open", emptyLine: "When an agent opens one, it shows here.",
+  },
+  {
+    notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", others: (n) => `${fmtInt(n)} browser lain di komputer ini`,
+    one: "browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
+    live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
+    stopping: (name) => `menghentikan ${name}`, ask: (name) => `Hentikan ${name}?`, retry: "Coba lagi", stop: "Hentikan", cancel: "Tidak jadi", stopOf: (name) => `Hentikan ${name}`,
+    openFor: (age) => `terbuka ${age}`, waitsDot: "Menunggu Anda", openDot: "Terbuka", waitsBecause: (why) => `Menunggu Anda: ${why}`, last: (step) => `Terakhir: ${step}`,
+    watchOf: (name) => `Tonton ${name}`, watch: "Tonton", takeOverOf: (name) => `Ambil alih ${name}`, takeOver: "Ambil alih",
+    actionsOf: (name) => `Aksi untuk ${name}`, moreOf: (name) => `Aksi lain untuk ${name}`,
+    seen: (started, age) => `${started} · terlihat ${age}`, detected: (what) => `browser terdeteksi (${what})`, fallback: "Browser",
+    noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `Daftar browser terdeteksi mungkin sudah lama. ${why}`,
+    stale: "browser", list: "Browser", noneHere: "Chat ini tidak membuka browser.", otherList: "Browser lain",
+    load: "memuat browser", loading: "Memuat browser", emptyTitle: "Tidak ada browser terbuka", emptyLine: "Browser yang dibuka agen akan muncul di sini.",
+  },
+);
 
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
 const SESSIONS = "/api/browser/sessions";
 const TARGET = "max-sm:min-h-11";
-/** Why a detected browser is left alone: on hover of its "Seen for" line, not repeated on every row. */
-const NOT_OURS = "Not started here, so it is never closed automatically.";
-
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
 
@@ -47,16 +74,17 @@ export function splitBrowsers(list: BrowserList | null, chat: string | undefined
 }
 
 /** "1 other browser on this computer", "" for none. */
-export const othersText = (n: number): string => (n === 0 ? "" : `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`);
+export const othersText = (n: number): string => (n === 0 ? "" : SAY().others(n));
 
 const waitingIn = (here: readonly BrowserSession[]) => here.filter((s) => needsYouReason(s) !== null).length;
 
-export const browserCount = (here: readonly BrowserSession[]) => cardCount(here.length, "browser", "browsers", { warn: waitingIn(here) > 0 });
+export const browserCount = (here: readonly BrowserSession[]) => cardCount(here.length, SAY().one, SAY().many, { warn: waitingIn(here) > 0 });
 
 /** The closed card: "1 waits for you · 2 open", else what else is open. */
 export function browserMeta(here: readonly BrowserSession[], others: number, count?: CardCount): string {
   const waits = waitingIn(here);
-  return [waits ? countedWords(waits, `${waits === 1 ? "waits" : "wait"} for you`, count) : "", here.length > waits ? countedWords(here.length - waits, "open", count) : ""].filter(Boolean).join(" · ") || othersText(others) || "None open";
+  const t = SAY();
+  return [waits ? countedWords(waits, t.waits(waits), count) : "", here.length > waits ? countedWords(here.length - waits, t.open, count) : ""].filter(Boolean).join(" · ") || othersText(others) || t.none;
 }
 
 export { seenStarterText };
@@ -92,7 +120,7 @@ function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session
   }, [feed, session.id, visible]);
   return (
     <div ref={ref} style={{ aspectRatio: ratio }} className={THUMB_BOX}>
-      <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={`Live view of ${cardPlace(session.url) || "the page"}`} placeholder={session.url ? "Waiting…" : "Blank"} />
+      <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={SAY().live(cardPlace(session.url) || SAY().page)} placeholder={session.url ? SAY().waiting : SAY().blank} />
     </div>
   );
 }
@@ -103,7 +131,7 @@ export async function requestStop(id: string, name: string, send: typeof call = 
     await send("DELETE", `${SESSIONS}/${encodeURIComponent(id)}`);
     return null;
   } catch (e) {
-    return couldnt(`stop ${name}`, whyOf(e));
+    return COULDNT()(SAY().stopping(name), whyOf(e));
   }
 }
 
@@ -118,13 +146,14 @@ function StopConfirm({ id, name, onStopped, onCancel }: { id: string; name: stri
     setError(failed);
     if (!failed) onStopped();
   };
+  const t = SAY();
   return (
     <div className="flex w-full flex-col gap-1.5">
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="min-w-0 break-words">Stop {name}?</span>
-        <Button size="sm" variant="destructive" className={TARGET} disabled={busy} onClick={() => void stop()}>{error ? "Try again" : "Stop"}</Button>
-        <Button size="sm" variant="outline" className={TARGET} disabled={busy} onClick={onCancel}>Cancel</Button>
+        <span className="min-w-0 break-words">{t.ask(name)}</span>
+        <Button size="sm" variant="destructive" className={TARGET} disabled={busy} onClick={() => void stop()}>{error ? t.retry : t.stop}</Button>
+        <Button size="sm" variant="outline" className={TARGET} disabled={busy} onClick={onCancel}>{t.cancel}</Button>
       </div>
     </div>
   );
@@ -139,7 +168,7 @@ const TOUCH_ICON = "max-sm:size-11 pointer-coarse:size-11";
 /** Stop as a square icon that turns to the danger tone on hover; it opens the inline question. */
 function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
   return (
-    <Button size="icon-sm" variant="ghost" title="Stop" aria-label={`Stop ${name}`} onClick={onClick}
+    <Button size="icon-sm" variant="ghost" title={SAY().stop} aria-label={SAY().stopOf(name)} onClick={onClick}
       className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TOUCH_ICON)}><Square aria-hidden /></Button>
   );
 }
@@ -154,7 +183,7 @@ export function ownedHead(s: Pick<BrowserSession, "title" | "url">): string {
 /** Meta line of an owned row: "robin · QC batch 7 · 10:04 open" (who started it, `call` when its name is known, the task, how long it is open). */
 export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number, call?: string): string {
   const who = startedByText(s, call).replace(/^Started by /, "");
-  return [who, s.startedBy === "owner" ? "" : s.owner.task?.trim(), `${elapsedText(now - s.createdAt)} open`].filter(Boolean).join(" · ");
+  return [who, s.startedBy === "owner" ? "" : s.owner.task?.trim(), SAY().openFor(elapsedText(now - s.createdAt))].filter(Boolean).join(" · ");
 }
 
 /**
@@ -167,29 +196,30 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: 
   const needs = needsYouReason(s);
   const [asking, setAsking] = useState(false);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
+  const t = SAY();
   return (
     <li className="@container/brow min-w-0 p-2">
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
         <Thumb feed={feed} session={s} connected={connected} />
         <div className="@container/act flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <LiveDot tone={needs ? "warning" : "info"} label={needs ? "Waits for you" : "Open"} />
+            <LiveDot tone={needs ? "warning" : "info"} label={needs ? t.waitsDot : t.openDot} />
             <Truncate className="min-w-0 flex-1">{ownedHead(s)}</Truncate>
           </p>
-          {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>Waits for you: {needs}</p>}
+          {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>{t.waitsBecause(needs)}</p>}
           <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, now, call)}</Truncate>
-          {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{`Last: ${lastStepText(s, now)}`}</Truncate>}
+          {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{t.last(lastStepText(s, now))}</Truncate>}
           {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              <a href={watchHref(s.id)} aria-label={`Watch ${name}`} className={cn(buttonVariants({ size: "sm" }), "focus-ring", TOUCH)}>Watch</a>
-              <Button size="sm" variant="secondary" className={cn(TOUCH, "@max-[13rem]/act:hidden")} aria-label={`Take over ${name}`} onClick={takeOver}>Take over</Button>
+              <a href={watchHref(s.id)} aria-label={t.watchOf(name)} className={cn(buttonVariants({ size: "sm" }), "focus-ring", TOUCH)}>{t.watch}</a>
+              <Button size="sm" variant="secondary" className={cn(TOUCH, "@max-[13rem]/act:hidden")} aria-label={t.takeOverOf(name)} onClick={takeOver}>{t.takeOver}</Button>
               <StopIcon name={name} onClick={() => setAsking(true)} className="@max-[13rem]/act:hidden" />
               <span className="hidden @max-[13rem]/act:inline-flex">
-                <Popover label={`Actions for ${name}`} align="end"
-                  trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${name}`} className={TOUCH_ICON} {...t}><Ellipsis aria-hidden /></Button>}>
+                <Popover label={t.actionsOf(name)} align="end"
+                  trigger={(p) => <Button size="icon-sm" variant="ghost" aria-label={t.moreOf(name)} className={TOUCH_ICON} {...p}><Ellipsis aria-hidden /></Button>}>
                   <div role="menu" className="flex w-56 flex-col py-1">
-                    <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, takeOver)}>Take over</button>
-                    <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>Stop</button>
+                    <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, takeOver)}>{t.takeOver}</button>
+                    <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>{t.stop}</button>
                   </div>
                 </Popover>
               </span>
@@ -202,7 +232,7 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: 
 }
 
 /** Meta line of a detected row: "Started outside claude-manager · seen 1:00". */
-export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number): string => `${seenStartedText(b)} · seen ${elapsedText(now - b.firstSeen)}`;
+export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number): string => SAY().seen(seenStartedText(b), elapsedText(now - b.firstSeen));
 
 /**
  * A browser we only detected, laid out like OwnedRow: a read-only live thumbnail (page-shaped, height-capped) when it has a
@@ -212,7 +242,8 @@ export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number
 export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
   const page = useSeenWatch(feed, b, ref);
-  const name = `detected browser (${[page.title ? ownedHead({ title: page.title, url: page.url }) : "", seenStarterText(b)].filter(Boolean).join(", ")})`;
+  const t = SAY();
+  const name = t.detected([page.title ? ownedHead({ title: page.title, url: page.url }) : "", seenStarterText(b)].filter(Boolean).join(", "));
   const watchable = seenCanWatch(b);
   const ratio = usePageRatio(feed, b.id, watchable);
   const [asking, setAsking] = useState(false);
@@ -222,12 +253,12 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
         {watchable && <div style={{ aspectRatio: ratio }} className={THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : "Browser"}</Truncate>
-          <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${NOT_OURS}`}>{meta}<span className="sr-only">. {NOT_OURS}</span></p>
+          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : t.fallback}</Truncate>
+          <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
           {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
           {page.outside ? null : asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              <Button size="sm" variant="secondary" className={TOUCH} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
+              <Button size="sm" variant="secondary" className={TOUCH} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>
               <StopIcon name={name} onClick={() => setAsking(true)} />
             </div>
           )}
@@ -294,25 +325,26 @@ function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, 
   );
 }
 
-const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground">Detected browsers may be out of date. {text}</p> : null);
+const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground">{SAY().outOfDate(text)}</p> : null);
 
 /** The Browser card: this chat's browsers and any that waits for the owner; the rest of the computer's as one closed line. */
 export function BrowserBody({ state, chat, nameOf = () => undefined }: { state: BrowserListState; chat?: string; nameOf?: ManagerNameOf }) {
   const [open, setOpen] = useState(false);
   const { here, others } = splitBrowsers(state.list, chat);
   const rest = others.sessions.length + others.seen.length;
+  const t = SAY();
   return (
     <>
-      <StaleNote what="the browsers" facts={state} onRetry={() => void state.reload()} />
-      {here.length > 0 && <BrowserRows label="Browsers" list={{ sessions: here, seen: [] }} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} />}
-      {here.length === 0 && <NothingNow>This chat has no browser open.</NothingNow>}
+      <StaleNote what={t.stale} facts={state} onRetry={() => void state.reload()} />
+      {here.length > 0 && <BrowserRows label={t.list} list={{ sessions: here, seen: [] }} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} />}
+      {here.length === 0 && <NothingNow>{t.noneHere}</NothingNow>}
       {rest > 0 && (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/others">
           <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
             <ChevronRight aria-hidden className="size-3 shrink-0 group-open/others:rotate-90 motion-safe:transition-transform" />{othersText(rest)}
           </summary>
           {/* Only while open: a closed row would still ask for its live picture. */}
-          {open && <div className="flex flex-col gap-2 pt-1"><SeenProblem text={state.seenError} /><BrowserRows label="Other browsers" list={others} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} /></div>}
+          {open && <div className="flex flex-col gap-2 pt-1"><SeenProblem text={state.seenError} /><BrowserRows label={t.otherList}list={others} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} /></div>}
         </details>
       )}
     </>
@@ -336,13 +368,14 @@ export function useBrowserCard(on: boolean, chat: string | undefined): CardView 
 /** The expanded layer: every browser on this computer, with its own reading. */
 export function BrowserPanelView({ state, nameOf = () => undefined }: { state: BrowserListState; nameOf?: ManagerNameOf }) {
   const { list } = state;
+  const t = SAY();
   return (
     <div className="flex flex-col gap-2">
       <SeenProblem text={state.seenError} />
-      {state.fail && <ReadError what="load browsers" detail={state.fail.message} onRetry={() => void state.reload()} />}
-      {!list && !state.fail && <Skeleton label="Loading browsers" rows={3} className="p-0" />}
-      {list && list.sessions.length + list.seen.length === 0 && <EmptyState size="compact" icon={Globe} title="No browsers open" line="When an agent opens one, it shows here." />}
-      {list && list.sessions.length + list.seen.length > 0 && <BrowserRows label="Browsers" list={list} state={state} nameOf={nameOf} initial={SHOW_MORE_PANEL} />}
+      {state.fail && <ReadError what={t.load} detail={state.fail.message} onRetry={() => void state.reload()} />}
+      {!list && !state.fail && <Skeleton label={t.loading} rows={3} className="p-0" />}
+      {list && list.sessions.length + list.seen.length === 0 && <EmptyState size="compact" icon={Globe} title={t.emptyTitle} line={t.emptyLine} />}
+      {list && list.sessions.length + list.seen.length > 0 && <BrowserRows label={t.list}list={list} state={state} nameOf={nameOf} initial={SHOW_MORE_PANEL} />}
     </div>
   );
 }

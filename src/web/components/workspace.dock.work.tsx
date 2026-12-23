@@ -16,11 +16,36 @@ import { ago } from "@/lib/reminders.view.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { STUCK_WHY } from "../../tasks/tasks.types.ts";
+import { fmtDuration, fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const MINUTE_MS = 60_000;
 
 /** How many rows a part lists first; "Show more" adds SHOW_MORE_WIDGET at a time, "See all work" opens the Tasks tab. */
 export const PART_TOP = SHOW_MORE_WIDGET;
 
-const who = (owner?: string) => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
+const SAY = words(
+  {
+    one: "task waiting for the team", many: "tasks waiting for the team", waiting: "waiting for the team", inProgress: (n: number) => `${n} in progress`, queued: "Nothing queued",
+    finished: (name?: string) => (name ? `${name} finished` : "Finished"), see: (said: string) => `${said}. See if the result is what you asked for.`, checks: (said: string) => `${said}. The manager checks it.`,
+    live: "In progress", done: "Done", cancelled: "Cancelled", ended: (word: string, ms: number) => `${word} ${ago(ms)} ago`, none: "No tasks yet. They appear when this manager plans work.",
+    upNext: (name?: string) => (name ? `Up next for ${name}` : "Up next"), stuck: (why?: string) => (why ? `Stuck: ${why}` : "Stuck. Open to see why."),
+    working: (name?: string) => (name ? `${name} is working on it` : "Someone is working on it"), group: "Work", all: "See all work",
+    failed: (why: string) => `Could not load finished work: ${why}`, nothing: "Nothing finished yet.",
+    parts: { next: "next", check: "to check", stuck: "stuck", doing: "now", done: "Done" },
+  },
+  {
+    one: "tugas menunggu tim", many: "tugas menunggu tim", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Tidak ada antrean",
+    finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`,
+    live: "Sedang dikerjakan", done: "Selesai", cancelled: "Dibatalkan", ended: (word, ms) => `${word} ${fmtDuration(Math.max(ms, MINUTE_MS))} lalu`, none: "Belum ada tugas. Tugas muncul saat manager ini merencanakan pekerjaan.",
+    upNext: (name) => (name ? `Berikutnya untuk ${name}` : "Berikutnya"), stuck: (why) => (why ? `Macet: ${why}` : "Macet. Buka untuk melihat sebabnya."),
+    working: (name) => (name ? `${name} sedang mengerjakannya` : "Sedang ada yang mengerjakan"), group: "Tugas", all: "Lihat semua tugas",
+    failed: (why) => `Tugas yang selesai tidak bisa dimuat: ${why}`, nothing: "Belum ada yang selesai.",
+    parts: { next: "berikutnya", check: "perlu dicek", stuck: "macet", doing: "dikerjakan", done: "Selesai" },
+  },
+);
+
+const who = (owner?: string)=> (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
 
 /** The team's queue: what comes next, what the manager still checks, what is stuck, what runs and what is done. What is parked on the owner is in none: the Needs you card has it. */
 export function workSummary(board: Pick<Board, "steps">) {
@@ -29,13 +54,14 @@ export function workSummary(board: Pick<Board, "steps">) {
   return { next, check, stuck, doing, done, waiting: next.length + check.length + stuck.length };
 }
 
-export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, "task waiting for the team", "tasks waiting for the team");
+export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, SAY().one, SAY().many);
 
 /** The one line of the card ("21 waiting for the team · 2 in progress"), and its summary while closed, beside `count`. */
 export function workMeta(board: Board | null, count?: CardCount): string {
   if (!board) return "";
   const w = workSummary(board);
-  return [w.waiting && countedWords(w.waiting, "waiting for the team", count),w.doing.length && `${w.doing.length} in progress`].filter(Boolean).join(" · ") || "Nothing queued";
+  const t = SAY();
+  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || t.queued;
 }
 
 const TONE_ICON = { warning: AlertTriangle, danger: Ban } as const;
@@ -45,11 +71,11 @@ interface Row { key: string; step: Step; reason: string; tone?: keyof typeof TON
 
 /** Why a task waits to be checked. Only one in the "Needs you" list (`his`) is the owner's to look at. */
 function checkRow(s: Step, his: boolean): Row {
-  const name = who(s.owner);
-  const said = name ? `${name} finished` : "Finished";
-  if (his) return { key: s.id, step: s, tone: "warning", reason: `${said}. See if the result is what you asked for.` }; // the row opens the task, where the result is
+  const t = SAY();
+  const said = t.finished(who(s.owner));
+  if (his) return { key: s.id, step: s, tone: "warning", reason: t.see(said) }; // the row opens the task, where the result is
   // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
-  return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${s.why}.` : `${said}. The manager checks it.` };
+  return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${s.why}.` : t.checks(said) };
 }
 
 /** One task row, a link to the Tasks tab. `live`: a pulsing dot (in progress). */
@@ -63,7 +89,7 @@ function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
         <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>
         <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
           {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
-          {live && <LiveDot label="In progress" />}
+          {live && <LiveDot label={SAY().live} />}
           <span title={reason} className={cn("min-w-0", tone ? "line-clamp-2 break-words" : "truncate")}>{reason}</span>
         </span>
       </a>
@@ -73,8 +99,9 @@ function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
 
 /** "Done 3h ago", "Cancelled 2d ago", or just the word when the time is unknown. */
 export const endedLine = (d: Pick<DoneRow, "cancelled" | "at">, now: number) => {
-  const word = d.cancelled ? "Cancelled" : "Done";
-  return d.at == null ? word : `${word} ${ago(Math.max(0, now - d.at))} ago`;
+  const t = SAY();
+  const word = d.cancelled ? t.cancelled : t.done;
+  return d.at == null ? word : t.ended(word, Math.max(0, now - d.at));
 };
 
 /** A capped list of rows with "Show more (N left)" under it. */
@@ -99,33 +126,34 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
   const his = finishedIds(useNeeds().view);
   const w = board && workSummary(board);
   const fetched = useDoneTasks(part === "done" ? board?.managerId : undefined, `${w?.done.length ?? 0}`);
-  if (!w) return <p className="text-xs text-muted-foreground">No tasks yet. They appear when this manager plans work.</p>;
+  const t = SAY();
+  if (!w) return <p className="text-xs text-muted-foreground">{t.none}</p>;
   const now = Date.now();
   const done: DoneRow[] = fetched.rows ?? w.done.map((s) => ({ id: s.id, title: s.text, cancelled: false, at: null }));
   const rows: Record<WorkPart, Row[]> = {
-    next: w.next.map((s) => ({ key: s.id, step: s, reason: s.owner ? `Up next for ${who(s.owner)}` : "Up next" })),
+    next: w.next.map((s) => ({ key: s.id, step: s, reason: t.upNext(who(s.owner)) })),
     check: w.check.map((s) => checkRow(s, his.has(s.id))),
-    stuck: w.stuck.map((s) => ({ key: s.id, step: s, tone: "danger", reason: s.why ? `Stuck: ${taskWhy(s.why)}` : "Stuck. Open to see why." })),
-    doing: w.doing.map((s) => ({ key: s.id, step: s, live: true, reason: s.owner ? `${who(s.owner)} is working on it` : "Someone is working on it" })),
+    stuck: w.stuck.map((s) => ({ key: s.id, step: s, tone: "danger", reason: t.stuck(s.why ? taskWhy(s.why) : undefined) })),
+    doing: w.doing.map((s) => ({ key: s.id, step: s, live: true, reason: t.working(who(s.owner)) })),
     done: done.map((d) => ({ key: d.id, step: { id: d.id, text: d.title, state: "done" }, reason: endedLine(d, now) })),
   };
   const toggle = (id: WorkPart) => { const next = part === id ? null : id; setPart(next); saveWorkPart(next); };
   // A part that ran empty closes by itself; Done is always there to look back.
-  const parts = WORK_PARTS.filter((p) => p.id === "done" || rows[p.id].length > 0);
-  const open = parts.find((p) => p.id === part);
+  const parts = WORK_PARTS.filter((id) => id === "done" || rows[id].length > 0);
+  const open = parts.find((id) => id === part);
   return (
     <>
       <p className="text-sm">{workMeta(board)}</p>
-      <div role="group" aria-label="Work" className="flex flex-wrap gap-1.5">
-        {parts.map((p) => (
-          <button key={p.id} type="button" aria-expanded={p.id === part} onClick={() => toggle(p.id)} className={cn(CHIP, FOCUS, p.id === part ? "border-foreground bg-accent font-medium" : "hover:bg-accent")}>
-            {p.id === "done" ? p.label : `${rows[p.id].length} ${p.label}`}
+      <div role="group" aria-label={t.group} className="flex flex-wrap gap-1.5">
+        {parts.map((id) => (
+          <button key={id} type="button" aria-expanded={id === part} onClick={() => toggle(id)} className={cn(CHIP, FOCUS, id === part ? "border-foreground bg-accent font-medium" : "hover:bg-accent")}>
+            {id === "done" ? t.parts[id] : `${rows[id].length} ${t.parts[id]}`}
           </button>
         ))}
       </div>
-      {open && (rows[open.id].length ? <RowList key={open.id} label={open.label} rows={rows[open.id]} />
-        : <p className="text-xs text-muted-foreground">{fetched.error ? `Could not load finished work: ${fetched.error}` : "Nothing finished yet."}</p>)}
-      {open && <a href={tasksLink({ status: WORK_STATUSES[open.id] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>See all work</a>}
+      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={rows[open]} />
+        : <p className="text-xs text-muted-foreground">{fetched.error ? t.failed(fetched.error) : t.nothing}</p>)}
+      {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>{t.all}</a>}
     </>
   );
 }

@@ -2,14 +2,20 @@ import { useRef, useState, type DragEvent } from "react";
 import type { CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { scrollParent, useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { defaultHidden, isDefaultOrder, moveCard, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { DOCK_CARD_IDS, dockTitles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { words } from "../../lang/lang.ts";
 
 const DRAG_TYPE = "application/x-cm-dock-card";
+
+const SAY = words(
+  { moved: (title: string, at: number, of: number) => `${title} moved to position ${at} of ${of}` },
+  { moved: (title, at, of) => `${title} dipindah ke posisi ${at} dari ${of}` },
+);
 
 /** What a screen reader hears after a move: "Images moved to position 2 of 4". */
 export const movedText = (id: DockCardId, order: readonly DockCardId[], among: readonly DockCardId[]): string => {
   const row = order.filter((x) => among.includes(x));
-  return `${DOCK_CARD_TITLES[id]} moved to position ${row.indexOf(id) + 1} of ${row.length}`;
+  return SAY().moved(dockTitles()[id], row.indexOf(id) + 1, row.length);
 };
 
 /**

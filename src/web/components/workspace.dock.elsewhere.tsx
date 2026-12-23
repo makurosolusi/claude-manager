@@ -5,7 +5,8 @@ import { closeDrawer } from "@/components/workspace.dock.contacts.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { listManagers } from "@/lib/managers.client.ts";
@@ -13,6 +14,19 @@ import { projectLabel } from "@/lib/managers.list.ts";
 import { onWork } from "@/lib/needs.store.ts";
 import { isRunning } from "@/lib/presence.menu.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
+
+const SAY = words(
+  {
+    where: (names: readonly string[], left: number) => (left > 0 ? `${names.join(", ")} and ${plural(left, "other")}` : names.join(" and ")),
+    line: (n: number, where: string) => `${n} more in ${where}`, doing: "is working", waits: "waits for you", waiting: (n: number) => (n === 1 ? "waits for you" : "wait for you"),
+    list: "Working in other projects", helpers: (n: number) => plural(n, "helper"),
+  },
+  {
+    where: (names, left) => (left > 0 ? `${names.join(", ")} dan ${fmtInt(left)} lainnya` : names.join(" dan ")),
+    line: (n, where) => `${fmtInt(n)} lagi di ${where}`, doing: "sedang bekerja", waits: "menunggu Anda", waiting: () => "menunggu Anda",
+    list: "Bekerja di proyek lain", helpers: (n) => `${fmtInt(n)} pembantu`,
+  },
+);
 
 /** A manager at work, or waiting for the owner, in another project. */
 export interface ElsewhereRow { id: string; call: string; project: string; waits: boolean; helpers: number }
@@ -37,8 +51,8 @@ export function elsewhereOf(managers: readonly ManagerRow[], chat: string | unde
 export function elsewhereLine(rows: readonly ElsewhereRow[]): string {
   const names = [...new Set(rows.map((r) => r.project))];
   const left = names.length - NAMES_MAX;
-  const where = left > 0 ? `${names.slice(0, NAMES_MAX).join(", ")} and ${plural(left, "other")}` : names.join(" and ");
-  return `${rows.length} more in ${where}`;
+  const t = SAY();
+  return t.line(rows.length, t.where(left > 0 ? names.slice(0, NAMES_MAX) : names, left));
 }
 
 /** The managers of other projects, for the Working now card. A list that cannot be read now shows nobody: old news is not "working now". */
@@ -48,27 +62,25 @@ export function useElsewhere(on: boolean, chat: string | undefined): ElsewhereRo
   return read.fail || !read.data ? [] : elsewhereOf(read.data.managers, chat, Date.now());
 }
 
-const DOING = "is working";
-const WAITS = "waits for you";
-
 /** One closed line for the other projects; opened it says who and where, each a link to that chat. */
 export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
   if (!rows.length) return null;
   const waiting = rows.filter((r) => r.waits).length;
   const line = elsewhereLine(rows);
+  const t = SAY();
   return (
     <details className="group/elsewhere min-w-0">
       <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/elsewhere:rotate-90 motion-safe:transition-transform" />
         <span title={line} className="min-w-0 truncate">{line}</span>
-        {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}>{waiting} {waiting === 1 ? WAITS : "wait for you"}</span>}
+        {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}>{waiting} {t.waiting(waiting)}</span>}
       </summary>
-      <ul aria-label="Working in other projects" className="flex min-w-0 flex-col pl-4">
+      <ul aria-label={t.list}className="flex min-w-0 flex-col pl-4">
         {rows.map((r) => (
           <li key={r.id} className="min-w-0">
             <a href={hashHref("/workspace", { chat: r.id })} onClick={closeDrawer} className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-sm text-sm hover:underline max-sm:min-h-11", FOCUS)}>
               <span className="min-w-0 truncate">{r.call} · {r.project}</span>
-              <span className={cn("ml-auto shrink-0 text-xs", r.waits ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{r.waits ? WAITS : r.helpers ? plural(r.helpers, "helper") : DOING}</span>
+              <span className={cn("ml-auto shrink-0 text-xs", r.waits ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{r.waits ? t.waits : r.helpers ? t.helpers(r.helpers) : t.doing}</span>
             </a>
           </li>
         ))}

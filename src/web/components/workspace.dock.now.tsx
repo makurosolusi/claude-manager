@@ -19,6 +19,20 @@ import { clashLine, slowLine } from "@/lib/workspace.now.hints.ts";
 import { botLabel, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    waits: "waits for you", waitsCount: (n: number) => (n === 1 ? "waits for you" : "wait for you"), working: "working", nobody: "Nobody is working",
+    doing: (name: string, step: string) => `${name} is ${step}`, waitsName: "Waits for you", workingDot: "Working", list: "Working now", nobodyNow: "Nobody is working right now.",
+    team: "Whole team", count: "working or waiting",
+  },
+  {
+    waits: "menunggu Anda", waitsCount: () => "menunggu Anda", working: "bekerja", nobody: "Tidak ada yang bekerja",
+    doing: (name, step) => `${name}: ${step}`, waitsName: "Menunggu Anda", workingDot: "Bekerja", list: "Sedang berjalan", nobodyNow: "Saat ini tidak ada yang bekerja.",
+    team: "Seluruh tim", count: "bekerja atau menunggu",
+  },
+);
 
 /** What the Working now card shows. */
 export interface RunData {
@@ -51,9 +65,7 @@ export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
 
 /** The closed card in one line: "1 waits for you · 2 working". */
 export const nowMeta = (n: { working: number; waiting: number }, count?: CardCount): string =>
-  [n.waiting ? countedWords(n.waiting, `${n.waiting === 1 ? "waits" : "wait"} for you`, count) : "", n.working ? countedWords(n.working, "working", count) : ""].filter(Boolean).join(" · ") || "Nobody is working";
-
-const WAITS = "waits for you";
+  [n.waiting ? countedWords(n.waiting, SAY().waitsCount(n.waiting), count) : "", n.working ? countedWords(n.working, SAY().working, count) : ""].filter(Boolean).join(" · ") || SAY().nobody;
 
 function WaitingRow({ bot: b, onOpen }: { bot: WaitingBot; onOpen?: (taskId: string) => void }) {
   const body = (
@@ -61,7 +73,7 @@ function WaitingRow({ bot: b, onOpen }: { bot: WaitingBot; onOpen?: (taskId: str
       <Face role={b.name} size={22} />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate font-medium">{b.label}</span>
-        <span className="line-clamp-2 text-xs break-words"><span className={TONE_CLASSES.warning.text}>{WAITS}</span>{b.task && <span className="text-muted-foreground"> · {b.task}</span>}</span>
+        <span className="line-clamp-2 text-xs break-words"><span className={TONE_CLASSES.warning.text}>{SAY().waits}</span>{b.task && <span className="text-muted-foreground"> · {b.task}</span>}</span>
       </span>
     </>
   );
@@ -81,6 +93,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
   const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   const clash = r.hints ? clashLine(r.hints.clashes, r.bots) : null;
   const slow = new Map(r.hints?.slow.map((s) => [s.taskId, slowLine(s)]));
+  const t = SAY();
   return (
     <>
       {clash && <p role="status" className={cn("text-xs [overflow-wrap:anywhere]", TONE_CLASSES.warning.text)}>{clash}</p>}
@@ -88,20 +101,20 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
       {managerRow(r) && (
         <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
           <SpeakerFace speaker={r.speaker} size={22} mood={r.waiting ? undefined : r.mood} />
-          <span className="min-w-0 flex-1 break-words">{speakerName(r.speaker)} {r.waiting ? <span className={TONE_CLASSES.warning.text}>{WAITS}</span> : `is ${step(r.label)}`}</span>
-          <LiveDot tone={r.waiting ? "warning" : "info"} label={r.waiting ? "Waits for you" : "Working"} />
+          <span className="min-w-0 flex-1 break-words">{r.waiting ? <>{speakerName(r.speaker)} <span className={TONE_CLASSES.warning.text}>{t.waits}</span></> : t.doing(speakerName(r.speaker), step(r.label))}</span>
+          <LiveDot tone={r.waiting ? "warning" : "info"} label={r.waiting ? t.waitsName : t.workingDot} />
         </p>
       )}
       {visible.length > 0 && (
-        <ul aria-label="Working now" className="flex flex-col gap-2">
+        <ul aria-label={t.list}className="flex flex-col gap-2">
           {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} onOpen={r.onOpenWorker} /></li>
             : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
             : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>
       )}
-      {rows.length === 0 && !managerRow(r) && <NothingNow>Nobody is working right now.</NothingNow>}
-      <ShowMore left={left} onMore={more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: "Whole team" } : undefined} />
+      {rows.length === 0 && !managerRow(r) && <NothingNow>{t.nobodyNow}</NothingNow>}
+      <ShowMore left={left} onMore={more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: t.team } : undefined} />
     </>
   );
 }
@@ -126,7 +139,7 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   const facts = nowFacts(run, waits);
   const waitsThere = others.filter((r) => r.waits).length;
   const n = { working: facts.working, waiting: facts.waiting + waitsThere };
-  const count = cardCount(n.working + n.waiting, "working or waiting", "working or waiting", { warn: n.waiting > 0 });
+  const count = cardCount(n.working + n.waiting, SAY().count, SAY().count,{ warn: n.waiting > 0 });
   return {
     facts: { content: facts.content || waitsThere > 0 },
     count,
