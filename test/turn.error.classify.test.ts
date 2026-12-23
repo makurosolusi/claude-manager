@@ -17,7 +17,7 @@ describe("classifyTurn", () => {
     ["timeout", said("API Error: Request timed out."), "timeout", "retried"],
     ["network", said("API Error: Connection error. ECONNRESET"), "network", "retried"],
     ["400", said(API(400, "invalid_request_error")), "api", "owner"],
-    ["context", said(API(400, "invalid_request_error") + " prompt is too long: 210000 tokens > 200000 maximum"), "context", "owner"],
+    ["context", said(API(400, "invalid_request_error") + " prompt is too long: 210000 tokens > 200000 maximum"), "context", "ignore"],
     ["hook", base({ result: { subtype: "error_during_execution", text: "", errors: ["PreToolUse:Bash hook error: blocked"], terminalReason: null } }), "hook", "owner"],
     ["tool", base({ result: { subtype: "error_during_execution", text: "", errors: [], terminalReason: null }, events: [{ type: "tool_result", toolUseId: "t", isError: true, preview: "ENOENT: no such file" }] }), "tool", "owner"],
     ["interrupt", base({ result: { subtype: "error_during_execution", text: "", errors: [], terminalReason: "aborted" } }), "interrupted", "ignore"],

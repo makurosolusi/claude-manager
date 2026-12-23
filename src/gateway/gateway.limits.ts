@@ -79,13 +79,24 @@ export function learnFail(s: LimitsState, key: string, est: number, now: number)
 
 /** The auto-compact window for an entry: from its smallest recent fail point over all models, or null when none is known. */
 export function compactWindow(s: LimitsState, entryId: string, fp: string | null, now: number): number | null {
+  const size = learnedSize(s, entryId, fp, now);
+  return size === null ? null : Math.max(MIN_WINDOW, size);
+}
+
+/** The size an entry can hold when it is under MIN_WINDOW, the least an auto-compact window can say; else null. */
+export function smallContext(s: LimitsState, entryId: string, fp: string | null, now: number): number | null {
+  const size = learnedSize(s, entryId, fp, now);
+  return size !== null && size < MIN_WINDOW ? size : null;
+}
+
+function learnedSize(s: LimitsState, entryId: string, fp: string | null, now: number): number | null {
   const prefix = `${entryId}|${fp ?? ""}|`;
   let min: number | null = null;
   for (const [k, r] of Object.entries(s.limits)) {
     if (!k.startsWith(prefix) || !num(r?.failTokens) || now - r.at >= WINDOW_TTL_MS) continue;
     min = min === null ? r.failTokens : Math.min(min, r.failTokens);
   }
-  return min === null ? null : Math.max(MIN_WINDOW, Math.floor(min * WINDOW_SHARE));
+  return min === null ? null : Math.floor(min * WINDOW_SHARE);
 }
 
 /** True when a request estimated at `est` would be refused anyway: it is at or over a fail point seen within 24 h. */

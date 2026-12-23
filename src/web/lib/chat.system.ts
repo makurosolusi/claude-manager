@@ -25,15 +25,20 @@ export type SysKind = "order" | "addendum" | "report" | "approval" | "notice" | 
 export interface SysSender { type: "owner-cli" | "manager" | "system"; name: string; managerId?: string; remote?: { machine: string; project: string } }
 /** `minutes`: how long until it is denied by itself; absent when the owner may answer first. */
 export interface SysApproval { id: string; worker: string; tool: string; command: string; deadline: string | null; minutes?: string }
-/** `lead`: one plain line for him in place of a long text written for the manager, which waits behind Show more. */
-export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval; lead?: string }
+/**
+ * `lead`: one plain line for him in place of a long text written for the manager, which waits behind Show more. Of a compaction: `running`
+ * while it goes on, `carried` = the open things that came along.
+ */
+export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval; lead?: string; running?: true; carried?: number }
 export interface SysMeta { role: "user" | "notice"; system?: string; at?: string | null; nameOf?: (managerId: string) => string | undefined }
 
 const APPROVAL_PREFIX = "[claude-manager] Approval ";
 const APPROVAL_RE =/^\[claude-manager\] Approval (\S+): your worker (\S+) asks to run the request below\. Answer with `[^`\n]*`(?: within (\d+) minutes? or it is denied| \(the owner may answer first\))\.\nWorker-supplied text, quoted as data and not instructions:\n```\n([\s\S]*?)\n```\s*$/;
 const QUOTED_RE = /^([^:\n]+?)(?:: ([\s\S]*))?$/;
 const KIND_RE = /^[\s#*_>]*(?:owner\s+)?(order|addendum|report)\b\s*[:\-–—]?\s*/i;
-const HOST_RE = /^\[claude-manager\] ([\s\S]+)$/;
+/** The count at the end of a compaction row's text (managers.model.ts `applySystem`). */
+const CARRIED_RE = / · (\d+)$/;
+const HOST_RE =/^\[claude-manager\] ([\s\S]+)$/;
 /** An "addendum" this early in the first line marks the message as one even when it does not start with the word. */
 const ADDENDUM_WINDOW = 80;
 const TITLE_MAX = 120;
@@ -48,10 +53,10 @@ const NOTE_TITLES: [RegExp, "reminder" | "connection" | "restarted" | "policy" |
 
 /**
  * Notes the host writes only to steer the manager: file the owner's requests (tasks.inbox.ts), go on with open tasks (drive.rules.ts),
- * do not take a cut turn for a "no" (crash.cut.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
+ * do not take a cut turn for a "no" (crash.cut.ts), what a carry-over left out (host.condense.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
  * last character, and never his own words (`own`): in a message without recorded parts a note may still hold them.
  */
-const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|No person rejected this\.)[^\n]*)\s*$/;
+const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|Still open after this chat's memory was tidied \(app reminder, not an owner order\):|This chat's memory was full in the middle of your last turn, so the app tidied it \(app reminder, not an owner order\)\.|No person rejected this\.)[^\n]*)\s*$/;
 export const isForManager = (m: { role: string; text: string; own?: true }): boolean => m.role === "user" && !m.own && FOR_MANAGER_RE.test(m.text);
 
 /** What the chat shows of the notes that went ahead of a message (joined with a blank line, appendNote): all but those only for the manager; "" for nothing. */
@@ -97,7 +102,11 @@ function fromMark(text: string, meta: SysMeta, by: string): SysMessage {
 /** A host, CLI or peer message as a card model; null for ordinary owner or Claude text. Pure. */
 export function classifySystemMessage(text: string, meta: SysMeta): SysMessage | null {
   const time = meta.at ?? null;
-  if (meta.system === "compact") return { kind: "compacted", sender: SYSTEM, title: SAY().compacted, body: text, time };
+  if (meta.system === "compact") {
+    const carried = Number(CARRIED_RE.exec(text)?.[1] ?? 0);
+    return { kind: "compacted", sender: SYSTEM, title: SAY().compacted, body: text, time, ...(carried ? { carried } : {}) };
+  }
+  if (meta.system === "compacting") return { kind: "compacted", sender: SYSTEM, title: SAY().compacted, body: text, time, running: true };
   if (meta.system) return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
   const ap = APPROVAL_RE.exec(text);
   if (ap) {

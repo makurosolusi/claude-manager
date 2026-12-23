@@ -186,6 +186,12 @@ describe("SystemMessage", () => {
     expect(first).not.toContain("Owner via CLI");
     expect(second).toContain("Owner via CLI");
   });
+  test("the row says that it runs, and how much came along", () => {
+    const row = (system: string, text: string) => renderToStaticMarkup(<SystemMessage text={text} role="notice" system={system} at={1} />);
+    expect(row("compacting", "Compacting")).toContain("Tidying memory…");
+    expect(row("compact", "Context compacted · 12")).toContain("Memory tidied · 12 open things carried over");
+    expect(row("compact", "Context compacted")).not.toContain("carried over");
+  });
   test("condensing is one quiet line that opens what was kept; a count shows only when known", () => {
     const line = (p: Parameters<typeof CompactedDivider>[0]) => renderToStaticMarkup(<CompactedDivider {...p} />);
     const kept = line({ at: null, summary: "the summary" });

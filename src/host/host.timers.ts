@@ -15,6 +15,7 @@ import { sweepUploads, UPLOAD_SWEEP_MS, UPLOAD_TTL_MS } from "./chat.attachments
 import { DRIVE_TICK_MS, type DriveWake } from "./drive.wake.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
+import { Condenser } from "./host.condense.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
 import { JOB_INTERVAL_MS, jobTick, registerJobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
@@ -76,6 +77,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     ownerText,
   };
   registerJobTick(jobDeps); // Run now (`jobs.kick`) runs this same tick at once
+  const condenser = new Condenser({ reg, paused: (id) => budget?.paused(id) ?? false, log });
   return [
     setTimeout(() => void cleanProjectsTick(log), PROJECTS_CLEAN_BOOT_DELAY_MS), // at host start, once the boot work is done
     startLagWatch(log),
@@ -85,7 +87,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("storage"), void storageTick(log).catch((err: unknown) => log(`storage tick failed: ${msg(err)}`))), STORAGE_TICK_MS),
     setInterval(() => (markTick("watchdog"), lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`)),
       void scanOwnerSignals().then((r) => r.errors.forEach(log)).catch((err: unknown) => log(`owner signal scan failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
-    setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
+    setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), void condenser.tick().then(() => reg.reapTick()).catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (markTick("reminders"), conn.expiryTick(), updateNoticeTick({ readRun: () => readUpdateRun(), readMarker: () => readMarker(), writeMarker: (m) => writeMarker(m), notice, ownerAlert, log, now: Date.now }), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),

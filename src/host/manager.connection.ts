@@ -1,5 +1,6 @@
 import type { ConnApi, ConnEntry, ConnSource, ConnStamp } from "../claude/connections.types.ts";
 import { CliError } from "../cli.error.ts";
+import { withChatWindow } from "../gateway/gateway.env.ts";
 import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
@@ -8,7 +9,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import type { Env, ConnectionsPort } from "./connections.port.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
-import { TerminalLedger } from "./manager.terminal.ledger.ts";
+import { RegistryCondense } from "./host.condense.ts";
 import type { LiveChild as Live, ModLaunch, TermLive } from "./manager.types.ts";
 
 // The registry layer for the owner's Claude connections. A child gets its connection in its env at spawn and keeps it
@@ -41,7 +42,7 @@ export function noConnectionMessage(waitUntil: string | null): string {
     : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
 }
 
-export abstract class RegistryConnection extends TerminalLedger {
+export abstract class RegistryConnection extends RegistryCondense {
   /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
   protected connections: ConnectionsPort | null = null;
   /** Managers whose turns carried images: their spawns prefer a connection that can read them (plan §12.3). */
@@ -92,8 +93,13 @@ export abstract class RegistryConnection extends TerminalLedger {
    * API key inherited from the host's own env is dropped (the noc-1 case: an expired shell token outlived the saved one), so
    * an empty list means the Claude login. A settings.json env override (or Bedrock/Vertex from the host env) still wins inside
    * Claude Code, so the stamp says so (`settings:<scope>` / `env`) and health reports it. 409 when no entry is usable now. Read at every spawn: never cached.
+   * With it goes the size at which the chat condenses its memory (`withChatWindow`).
    */
   protected connEnv(rec: ManagerRecord, env: Env): Env {
+    return withChatWindow(env, this.pickedEnv(rec, env), rec.cwd, (line) => this.log(`manager ${rec.id}: ${line}`));
+  }
+
+  private pickedEnv(rec: ManagerRecord, env: Env): Env {
     const at = this.now().toISOString();
     const port = this.connections;
     const stamp = (s: Omit<ConnStamp, "at">) => void (rec.conn = { ...s, at });
@@ -166,6 +172,7 @@ export abstract class RegistryConnection extends TerminalLedger {
     if (r.error) rec.lastError = !r.ok && rec.lastTurnOk === false && rec.lastError?.alerted ? { ...r.error, alerted: true } : r.error;
     else delete rec.lastError;
     rec.lastTurnOk = r.ok;
+    if (!r.ok && r.error.class === "context") this.refused(rec);
     this.setStatus(rec, rec.status, true);
   }
 

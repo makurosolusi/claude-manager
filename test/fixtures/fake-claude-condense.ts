@@ -1,0 +1,92 @@
+#!/usr/bin/env bun
+// test-only: stand-in for `claude -p` whose turns do what their text says, for the condensing tests (host.condense.ts). The lines have the
+// shape of the real capture in stream-json/compact.jsonl. Every message read is a `user <text>` line in FAKE_LOG.
+//   BIG       the conversation now holds 300,000 tokens
+//   HELPER    leaves a background Agent running        SHELL  leaves a background shell running
+//   LONG      refused as "prompt is too long" until a /compact went through       ENDLESS  always refused so
+//   WORKED    changes a file first, then as LONG       HOLD   goes on until FAKE_GATE exists
+// `/compact` goes by FAKE_COMPACT, one word per try, the last one stays: ok, fail, hold (ok once FAKE_GATE exists), die.
+// With a file FAKE_LOG.cut it fails, as an interrupted one does.
+import { appendFileSync, existsSync } from "node:fs";
+
+const testPid = Number(process.env.CLAUDE_MANAGER_TEST_PID ?? 0);
+setInterval(() => {
+  try {
+    if (testPid > 0) process.kill(testPid, 0);
+  } catch {
+    process.exit(71); // the test process is gone
+  }
+}, 1000).unref();
+
+type Json = Record<string, any>;
+const out = (m: Json) => process.stdout.write(`${JSON.stringify(m)}\n`);
+const log = (line: string) => appendFileSync(process.env.FAKE_LOG!, `${line}\n`);
+const gate = async () => { while (!existsSync(process.env.FAKE_GATE!)) await Bun.sleep(10); };
+const plan = (process.env.FAKE_COMPACT ?? "ok").split(",");
+let tokens = 1000, condensed = false, n = 0;
+
+const usage = (used: number) => ({ input_tokens: used, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 1 });
+const say = (content: Json[], extra: Json = {}) => out({ type: "assistant", parent_tool_use_id: null, message: { id: `msg_${++n}`, role: "assistant", model: "claude-opus-5-6", content, usage: usage(tokens) }, ...extra });
+const end = (uuid: string, extra: Json = {}) => out({ type: "result", subtype: "success", is_error: false, user_message_uuid: uuid, total_cost_usd: 0.01, usage: usage(tokens), modelUsage: { "claude-opus-5-6": { contextWindow: 1_000_000 } }, ...extra });
+
+async function compact(uuid: string): Promise<void> {
+  const how = plan.length > 1 ? plan.shift()! : plan[0]!;
+  out({ type: "system", subtype: "status", status: "compacting" });
+  if (how === "die") process.exit(1);
+  if (how === "hold") await gate();
+  const ok = how !== "fail" && !existsSync(`${process.env.FAKE_LOG!}.cut`);
+  out({ type: "system", subtype: "status", status: null, compact_result: ok ? "success" : "error" });
+  if (ok) {
+    out({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: tokens, post_tokens: 20_000 } });
+    out({ type: "user", isSynthetic: true, uuid: crypto.randomUUID(), message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context.\nSummary: x" } });
+    condensed = true;
+    tokens = 20_000;
+  }
+  out({ type: "user", isReplay: true, uuid: crypto.randomUUID(), message: { role: "user", content: `<local-command-${ok ? "stdout" : "stderr"}>${ok ? "Compacted" : "Error during compaction"}</local-command-${ok ? "stdout" : "stderr"}>` } });
+  out({ type: "user", isReplay: true, uuid, message: { role: "user", content: "<command-name>/compact</command-name>\n<command-args></command-args>" } });
+  end(uuid, { local_command: "compact", usage: { ...usage(0), iterations: [] } });
+}
+
+async function turn(uuid: string, text: string): Promise<void> {
+  out({ type: "command_lifecycle", command_uuid: uuid, state: "started" });
+  if (text === "/compact") await compact(uuid);
+  else {
+    if (text.includes("BIG")) tokens = 300_000;
+    out({ type: "user", isReplay: true, uuid, message: { role: "user", content: text } });
+    if (text.includes("HOLD")) await gate();
+    if (text.includes("HELPER")) {
+      say([{ type: "tool_use", id: "toolu_1", name: "Agent", input: { subagent_type: "coder", prompt: "p", run_in_background: true } }]);
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "async_launched agentId: a1" }] } });
+      out({ type: "system", subtype: "task_started", task_id: "a1", tool_use_id: "toolu_1", agent_id: "a1", task_type: "local_agent" });
+    }
+    if (text.includes("SHELL")) {
+      say([{ type: "tool_use", id: "toolu_2", name: "Bash", input: { command: "sleep 9", run_in_background: true } }]);
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_2", content: "Command running in background with ID: b1" }] } });
+      out({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "toolu_2", task_type: "local_bash", description: "sleep 9" });
+    }
+    const refused = text.includes("ENDLESS") || ((text.includes("LONG") || text.includes("WORKED")) && !condensed);
+    if (refused && text.includes("WORKED")) {
+      say([{ type: "tool_use", id: "toolu_3", name: "Edit", input: { file_path: "/x" } }]);
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_3", content: "ok" }] } });
+    }
+    if (refused) {
+      say([{ type: "text", text: "Prompt is too long" }], { error: "invalid_request" });
+      end(uuid, { is_error: true, result: "Prompt is too long" });
+    } else {
+      say([{ type: "text", text: "done" }]);
+      end(uuid);
+    }
+  }
+  out({ type: "command_lifecycle", command_uuid: uuid, state: "completed" });
+}
+
+let line: Promise<void> = Promise.resolve();
+process.on("SIGINT", () => process.exit(0));
+for await (const raw of console) {
+  const m = JSON.parse(raw) as Json;
+  if (m.type === "control_request") out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request?.mode } } });
+  if (m.type !== "user") continue;
+  const text = typeof m.message.content === "string" ? m.message.content : m.message.content.map((b: Json) => b.text ?? "").join("");
+  log(`user ${text}`);
+  line = line.then(() => turn(m.uuid, text));
+}

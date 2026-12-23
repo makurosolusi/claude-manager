@@ -98,6 +98,9 @@ function gatewayCause(g: NonNullable<TurnFailureInput["gateway"]>): { class: Tur
   return null;
 }
 
+/** What a provider or Claude Code says when the conversation does not fit any more. */
+export const TOO_LONG_RE = /prompt is too long|context (?:window|length)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?context/i;
+
 /** The cause only, in plain words, and the class. */
 function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } {
   const r = i.result;
@@ -107,7 +110,7 @@ function causeOf(i: TurnFailureInput): { class: TurnErrorClass; cause: string } 
   const all = texts.join("\n");
   const api = apiOf(texts, i.events);
   const said = api.type ? ` (${api.status ?? "?"} ${api.type})` : api.status ? ` (${api.status})` : "";
-  if (/prompt is too long|context (?:window|length)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?context/i.test(all)) return { class: "context", cause: "The conversation is too long for the model's context window" };
+  if (TOO_LONG_RE.test(all)) return { class: "context", cause: "The conversation is too long for the model's context window" };
   if (api.status === HTTP_OVERLOADED || api.type === "overloaded_error") return { class: "overloaded", cause: `Claude's servers were overloaded${said}` };
   if (api.status !== null && api.status >= HTTP_SERVER_ERROR) return { class: "server", cause: `The Claude API failed on its side${said}` };
   if (api.status !== null && api.status >= HTTP_CLIENT_ERROR) return { class: "api", cause: `The Claude API refused the request${said}: ${firstLine(r?.text || all)}` };
@@ -135,6 +138,8 @@ export function classifyTurn(i: TurnFailureInput): TurnFailure {
   if (cls === "interrupted") return { class: cls, cause, message: `${cause}; nothing to do`, next: "ignore", retry: false };
   if (!i.result && i.resumes) return { class: cls, cause, message: `${cause}. The host resumes the chat by itself`, next: "retried", retry: false };
   const tools = [...new Set([...(i.tools ?? []), ...sideEffectTools(i.events)])];
+  // Not a retry of this path: the host condenses the chat first (host.condense.ts), and sends again only what was not worked on.
+  if (cls === "context") return { class: cls, cause, message: `${cause}. The app tidies the chat's memory and goes on by itself; nothing to do`, next: "ignore", retry: false };
   const transient = TRANSIENT.has(cls) && i.result !== null; // a dead child is the crash resume's to restart
   if (transient && !i.retried && !tools.length && !i.noResend) return { class: cls, cause, message: `${cause}. The host sends the turn again once`, next: "retried", retry: true };
   const why = !transient ? STEP[cls] ?? "Check it, then send the message again"
@@ -145,7 +150,6 @@ export function classifyTurn(i: TurnFailureInput): TurnFailure {
 }
 
 const STEP: Partial<Record<TurnErrorClass, string>> = {
-  context: "Run /compact or start a new chat, then send it again",
   api: "Fix the request or the connection, then send it again",
   hook: "Fix or disable the hook, then send it again",
   tool: "Check the tool's output, then send it again",

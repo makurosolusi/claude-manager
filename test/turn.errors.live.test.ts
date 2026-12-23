@@ -93,7 +93,7 @@ describe("a failed turn says why, what happens next, and keeps the raw error", (
     ["hook", "hook", "A hook failed: Stop hook feedback"],
   ])("%s: class %s, no retry", async (mode, cls, words) => {
     const { e, w } = await settledFail(mode);
-    expect(e).toMatchObject({ class: cls, next: "owner", retry: null });
+    expect(e).toMatchObject({ class: cls, next: cls === "context" ? "ignore" : "owner", retry: null }); // a chat that is too long repairs itself (host.condense.ts)
     expect(e.message).toContain(words);
     expect(w.turns()).toHaveLength(1);
   });
