@@ -91,7 +91,8 @@ function cutOff(i: StandInput): Stand | null {
   const has = (code: string) => i.health.find((h) => h.code === code);
   const unsafe = has("crash-unsafe");
   const resuming = has("crash-resuming");
-  const restart = has("host-restart") !== undefined || (reason === "host-restart" && i.chat.status !== "idle");
+  // A resume with no turn to give leaves the host's restart mark standing; a chat at rest again is no longer cut off.
+  const restart = (has("host-restart") !== undefined || reason === "host-restart") && i.chat.status !== "idle";
   const crashed = has("crashed") !== undefined || (reason === "crash" && i.chat.status === "exited");
   if (!unsafe && !resuming && !restart && !crashed) return null;
   if (i.sending) return picking(i);

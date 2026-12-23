@@ -32,6 +32,10 @@ describe("one strip for a chat that stands still", () => {
     expect(line(standStill(cut({ words: true })).stand)).toEqual(["Cut off by a restart. Your message has not been sent yet.", "Send", { do: "send" }]);
   });
 
+  test("once it runs again the restart is over, though the host still lists it", () => {
+    expect(standStill(cut({ chat: chat("idle", "host-restart") })).stand).toBeNull();
+  });
+
   test("a message the chat stopped before reading is said with its words, and Send takes it along", () => {
     const unread = { ...item("message-unsent"), facts: { said: "halo", more: 0 } };
     expect(line(standStill(cut({ health: [unread] })).stand)).toEqual(["Cut off by a restart. Your message has not been sent yet. “halo”", "Send", { do: "resume", note: true }]);
