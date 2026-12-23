@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { HostCallError } from "../src/host/host.client.ts";
 import { notesDbPath, openNotesIndex } from "../src/notes/notes.index.ts";
 import { startNotes } from "../src/notes/notes.host.ts";
-import { NOTE_IMAGE_MAX_BYTES } from "../src/notes/notes.types.ts";
+import { NOTE_IMAGE_MAX_BYTES, type NotesPage } from "../src/notes/notes.types.ts";
 import { startRecording } from "../src/notes/notes.rec.store.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
@@ -180,7 +180,7 @@ describe("notes routes", () => {
     const list = async (agent: boolean, query: string) => {
       const req = new Request(`${BASE}/api/notes?${query}`, { headers: H });
       if (agent) markActor(req, "manager:abc");
-      return (await (await mod.read(db, new URL(req.url), req, RW))!.json()) as any;
+      return (await (await mod.read(db, new URL(req.url), req, RW))!.json()) as NotesPage;
     };
     const queries = ["q=zebra", "q=zebra&spoken=true", "q=zebra&spoken=1&heard=true", "q=zebra&kind=voice", "q=zebra&tag=work&limit=1", "spoken=true"];
     const answers = async () => JSON.stringify(await Promise.all(queries.map((q) => list(true, q))));
