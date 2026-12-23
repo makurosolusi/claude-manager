@@ -11,18 +11,37 @@ import { modeShown, useChatDefaults } from "@/lib/workspace.defaults.ts";
 import { MODES, modeLabel, modelShort, NOT_A_SANDBOX, optionsWords, STILL_GUARDED, type AgentKey } from "@/lib/workspace.model.ts";
 import { TASK_MODE_CONFIRM, TASK_MODE_LABEL, taskModeHint } from "@/lib/workspace.task.mode.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
+import { words } from "../../lang/lang.ts";
 
 const BUTTON = "inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 max-sm:min-w-11";
 const ITEM = "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 const PROTECTION_HREF = "#/policy";
-const GUARD_TITLE = "Still guarded in \"Don't ask\"";
-const usualTag = (words: string, isDefault: boolean) => (isDefault ? `${words} (default)` : words);
+const SAY = words(
+  {
+    guardTitle: "Still guarded in \"Don't ask\"", defaultOf: (what: string) => `${what} (default)`, default: "(default)",
+    manager: "Manager", teamHint: "A team you hired", plain: "Plain Claude", plainHint: "One Claude, no team", team: "Team",
+    options: "Options", all: (list: string) => `Options: ${list}`, role: "Role", model: "Model", mode: "Mode", fixed: (role: string, reason: string) => `Role: ${role}. ${reason}.`,
+    chooseRole: "Choose who answers", chooseModel: "Choose a model", chooseMode: "Choose how much Claude asks", now: (name: string) => `Now: ${name}`, outside: "Set outside the dashboard",
+    protection: "Open Protection", newWith: (name: string | undefined) => `Start a new chat with ${name ?? "this agent"}?`, newBody: "This chat stays in Recents. The new chat starts empty.", start: "Start new chat",
+    askTask: "Switch to \"Don't ask\" for this task?", askChat: "Switch to \"Don't ask\"?", warn: "Claude will run commands and change files without asking, and approval cards stop showing.",
+    guarded: "Still guarded:", turnOff: "Your Claude Code settings can turn this mode off.", confirm: "Switch",
+  },
+  {
+    guardTitle: "Yang tetap dijaga saat \"Tanpa bertanya\"", defaultOf: (what) => `${what} (bawaan)`, default: "(bawaan)",
+    manager: "Manager", teamHint: "Tim yang Anda rekrut", plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
+    options: "Opsi", all: (list) => `Opsi: ${list}`, role: "Peran", model: "Model", mode: "Mode", fixed: (role, reason) => `Peran: ${role}. ${reason}.`,
+    chooseRole: "Pilih siapa yang menjawab", chooseModel: "Pilih model", chooseMode: "Pilih seberapa sering Claude bertanya", now: (name) => `Sekarang: ${name}`, outside: "Diatur di luar dashboard",
+    protection: "Buka Perlindungan", newWith: (name) => `Mulai chat baru dengan ${name ?? "agen ini"}?`, newBody: "Chat ini tetap ada di Terbaru. Chat baru dimulai kosong.", start: "Mulai chat baru",
+    askTask: "Ganti ke \"Tanpa bertanya\" untuk tugas ini?", askChat: "Ganti ke \"Tanpa bertanya\"?", warn: "Claude akan menjalankan perintah dan mengubah file tanpa bertanya, dan kartu persetujuan tidak muncul lagi.",
+    guarded: "Tetap dijaga:", turnOff: "Pengaturan Claude Code Anda bisa mematikan mode ini.", confirm: "Ganti",
+  },
+);
 
 /** Option row of a radio menu: label, hint and a check on the chosen one. */
 function Option({ on, label, tag, hint, onPick, disabled }: { on: boolean; label: string; /** Small, after the label. */ tag?: string; hint: string; onPick: (e: { currentTarget: Element }) => void; disabled?: boolean }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={on} disabled={disabled} className={ITEM} onClick={onPick}>
-      <span className="flex w-full items-center gap-2"><span className="flex-1">{label}{tag && <span className="text-xs text-muted-foreground"> {tag}</span>}</span>{on && <Check aria-hidden className="size-4" />}</span>
+      <span className="flex w-full items-center gap-2"><span className="flex-1">{label}{tag ? <span className="text-xs text-muted-foreground"> {tag}</span> : null}</span>{on && <Check aria-hidden className="size-4" />}</span>
       <span className="text-xs text-muted-foreground">{hint}</span>
     </button>
   );
@@ -47,10 +66,12 @@ function useRoles(cwd: string | undefined, on: boolean): { key: AgentKey; label:
     getDivisionChoices(cwd).then((d) => alive && setDivisions(d.divisions), (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
   }, [cwd, on]);
+  const t = SAY();
   return [
-    { key: "manager", label: "Manager", hint: "Plans the work and hands it to workers" },
-    ...divisions.map((d) => ({ key: `division:${d.id}` as AgentKey, label: d.name, hint: "A team you hired" })),
-    { key: "claude", label: "Plain Claude", hint: "One Claude, no team" },
+    // TODO(T-1053): still English in both languages: a table refuses "workers", and the English on screen may not change yet.
+    { key: "manager", label: t.manager, hint: "Plans the work and hands it to workers" },
+    ...divisions.map((d) => ({ key: `division:${d.id}` as AgentKey, label: d.name, hint: t.teamHint })),
+    { key: "claude", label: t.plain, hint: t.plainHint },
   ];
 }
 
@@ -64,17 +85,19 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
   const pickable = role && "value" in role ? role : null;
   const roles = useRoles(pickable?.cwd, !!pickable);
   // A team not listed yet (still loading) is never shown as plain Claude.
-  const roleName = !role ? "" : "fixed" in role ? role.fixed : roles.find((r) => r.key === role.value)?.label ?? "Team";
+  const t = SAY();
+  const usualTag = (what: string, isDefault: boolean) => (isDefault ? t.defaultOf(what) : what);
+  const roleName = !role ? "" : "fixed" in role ? role.fixed : roles.find((r) => r.key === role.value)?.label ?? t.team;
   const modelName = usualTag(modelShort(model.name), !model.picked && !!model.name);
   const lent = mode.task?.on === true;
   const modeName = lent ? TASK_MODE_LABEL : usualTag(modeLabel(mode.shown), mode.isDefault);
   const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? TASK_MODE_LABEL : mode.shown });
-  const all = `Options: ${[roleName, modelName, modeName].filter(Boolean).join(", ")}`;
+  const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
   const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
   return (
     <span className="relative inline-flex max-w-full min-w-0 [&>span]:min-w-0">
-      <Popover label="Options" trigger={(p) => (
+      <Popover label={t.options} trigger={(p) => (
         <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
           <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
             {words.role && <span className="min-w-6 truncate">{words.role} ·</span>}
@@ -83,56 +106,56 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
           </button>
         </Tooltip>
       )}>
-        <div role="menu" aria-label="Options" className="w-72 max-w-full py-1">
-          {pickable && <ComposerEntry icon={Bot} name="Role" state={roleName} popup="dialog" onSelect={() => openParked(`${id}-role`)} />}
-          <ComposerEntry icon={Cpu} name="Model" state={modelName} popup="dialog" onSelect={() => openParked(`${id}-model`)} />
-          <ComposerEntry icon={ShieldCheck} name="Mode" state={modeName} popup="dialog" onSelect={() => openParked(`${id}-mode`)} />
-          {role && "fixed" in role && <p role="note" className="border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">Role: {role.fixed}. {role.reason}.</p>}
+        <div role="menu" aria-label={t.options} className="w-72 max-w-full py-1">
+          {pickable && <ComposerEntry icon={Bot} name={t.role} state={roleName} popup="dialog" onSelect={() => openParked(`${id}-role`)} />}
+          <ComposerEntry icon={Cpu} name={t.model} state={modelName} popup="dialog" onSelect={() => openParked(`${id}-model`)} />
+          <ComposerEntry icon={ShieldCheck} name={t.mode} state={modeName} popup="dialog" onSelect={() => openParked(`${id}-mode`)} />
+          {role && "fixed" in role && <p role="note" className="border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">{t.fixed(role.fixed, role.reason)}</p>}
         </div>
       </Popover>
       {pickable && (
-        <ParkedPopover id={`${id}-role`} anchor={id} label="Choose who answers">
-          <div role="menu" aria-label="Role">
+        <ParkedPopover id={`${id}-role`} anchor={id} label={t.chooseRole}>
+          <div role="menu" aria-label={t.role}>
             {roles.map((r) => <Option key={r.key} on={r.key === pickable.value} label={r.label} hint={r.hint} onPick={(e) => closeMenu(e, () => pickRole(r.key))} />)}
           </div>
         </ParkedPopover>
       )}
-      <ParkedPopover id={`${id}-model`} anchor={id} label="Choose a model">
-        <div role="menu" aria-label="Model">
-          {model.name && <p className="px-3 pt-2 pb-1 font-mono text-xs break-all text-muted-foreground">Now: {model.name}</p>}
+      <ParkedPopover id={`${id}-model`} anchor={id} label={t.chooseModel}>
+        <div role="menu" aria-label={t.model}>
+          {model.name && <p className="px-3 pt-2 pb-1 font-mono text-xs break-all text-muted-foreground">{t.now(model.name)}</p>}
           <ManagerModelPicker manager={{ model: model.picked, mode: "chat" }} busy={model.busy} itemClass={ITEM} onPick={(m, e) => closeMenu(e, () => model.onPick(m))} />
         </div>
       </ParkedPopover>
-      <ParkedPopover id={`${id}-mode`} anchor={id} label="Choose how much Claude asks">
-        <div role="menu" aria-label="Mode" className="w-80 max-w-full">
-          {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint="Set outside the dashboard" onPick={() => {}} disabled />}
-          {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? "(default)" : undefined} hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
+      <ParkedPopover id={`${id}-mode`} anchor={id} label={t.chooseMode}>
+        <div role="menu" aria-label={t.mode} className="w-80 max-w-full">
+          {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint={t.outside} onPick={() => {}} disabled />}
+          {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? t.default : undefined}hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
           {mode.task && <Option on={lent} label={TASK_MODE_LABEL} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
-          <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={GUARD_TITLE} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
+          <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={t.guardTitle} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
         </div>
       </ParkedPopover>
-      <ParkedPopover id={`${id}-guard`} anchor={id} label={GUARD_TITLE}>
+      <ParkedPopover id={`${id}-guard`} anchor={id} label={t.guardTitle}>
         <div className="w-80 max-w-full space-y-2 p-3 text-xs text-muted-foreground">
-          <p className="text-sm font-medium text-foreground">{GUARD_TITLE}</p>
+          <p className="text-sm font-medium text-foreground">{t.guardTitle}</p>
           <Guarded />
           <p>{NOT_A_SANDBOX}</p>
-          <a href={PROTECTION_HREF} className="inline-flex items-center underline max-sm:min-h-11">Open Protection</a>
+          <a href={PROTECTION_HREF} className="inline-flex items-center underline max-sm:min-h-11">{t.protection}</a>
         </div>
       </ParkedPopover>
       <ConfirmDialog
         open={to !== null}
-        title={`Start a new chat with ${roles.find((r) => r.key === to)?.label ?? "this agent"}?`}
-        body="This chat stays in Recents. The new chat starts empty."
-        confirmLabel="Start new chat"
+        title={t.newWith(roles.find((r) => r.key === to)?.label)}
+        body={t.newBody}
+        confirmLabel={t.start}
         onConfirm={() => { const k = to; setTo(null); if (k) pickable?.onPick(k); }}
         onCancel={() => setTo(null)}
       />
       <ConfirmDialog
         open={asking !== null}
         destructive
-        title={asking === "task" ? 'Switch to "Don\'t ask" for this task?' : 'Switch to "Don\'t ask"?'}
-        body={<div className="space-y-2"><p>Claude will run commands and change files without asking, and approval cards stop showing.</p>{asking === "task" && <p>{TASK_MODE_CONFIRM}</p>}<p>Still guarded:</p><Guarded /><p>{NOT_A_SANDBOX} Your Claude Code settings can turn this mode off.</p></div>}
-        confirmLabel="Switch"
+        title={asking === "task" ? t.askTask : t.askChat}
+        body={<div className="space-y-2"><p>{t.warn}</p>{asking === "task" && <p>{TASK_MODE_CONFIRM}</p>}<p>{t.guarded}</p><Guarded /><p>{NOT_A_SANDBOX} {t.turnOff}</p></div>}
+        confirmLabel={t.confirm}
         onConfirm={() => { setAsking(null); if (asking === "task") mode.task?.onPick(); else mode.onPick("bypassPermissions"); }}
         onCancel={() => setAsking(null)}
       />

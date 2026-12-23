@@ -10,6 +10,7 @@ import type { Crew } from "@/components/workspace.chat.tsx";
 import { DelegatedCards } from "@/components/workspace.delegation.tsx";
 import { Prose, ThoughtRow } from "@/components/workspace.message.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
+import { words } from "../../lang/lang.ts";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
@@ -43,6 +44,8 @@ export interface Answer {
   };
 }
 
+const SAY = words({ used: (n: number) => `Used ${n} ${n === 1 ? "tool" : "tools"}` }, { used: (n) => `Memakai ${n} tool` });
+
 /** Draws an answer message. It reads nothing but what it is given: all of it that can change must be in the row's `from` list (draw.kept.ts). */
 export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: Crew; groups: WorkerGroup[] }) {
   const { opens, ends } = a;
@@ -53,7 +56,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
       {opens?.plan && <PlanCard items={opens.plan} speaker={crew.speaker} working={opens.working} pool={crew.pool} />}
       {a.thought && <ThoughtRow {...a.thought} />}
       {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}><Prose text={p.text} /></PictureContext.Provider>
-        : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">Used {p.tools} {p.tools === 1 ? "tool" : "tools"}</p>
+        : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">{SAY().used(p.tools)}</p>
         : <Calls key={i} part={p} failedId={a.failedId} crew={crew} groups={groups} />))}
       {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}
       {a.answered?.map((x) => <AnsweredLine key={x.id} text={x.text} at={x.at} />)}

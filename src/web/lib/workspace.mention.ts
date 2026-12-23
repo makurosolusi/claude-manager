@@ -1,5 +1,6 @@
 // Project files and folders dragged from the Files panel into the chat: the drag payload, the chips it becomes, and the
 // `@path` text they are sent as (the same text the "Mention in chat" action types into the box).
+import { words } from "../../lang/lang.ts";
 
 /** Custom drag type of an internal drag: an OS file drag carries "Files" instead, so the two are never confused. */
 export const MENTION_MIME = "application/x-cm-mention+json";
@@ -14,6 +15,21 @@ export interface Mention { path: string; kind: "file" | "dir" }
 /** True when the drag came from this page's tree or tabs. */
 export const isMentionDrag = (types: readonly string[]): boolean => types.includes(MENTION_MIME);
 
+const SAY = words(
+  {
+    notPath: "it is not a path", root: "it is the project folder itself", control: "it has a control character or line break", quote: "it has a double quote",
+    absolute: "it is an absolute path", home: "it points into the home folder", segment: "it has an empty, . or .. segment", slash: "it ends in a slash",
+    over: (max: number, over: number) => `A message can mention up to ${max} files and folders; ${over} more ${over === 1 ? "was" : "were"} not added.`,
+    refused: (n: number, why: string) => `${n} ${n === 1 ? "path" : "paths"} can't be mentioned: ${why}.`,
+  },
+  {
+    notPath: "itu bukan path", root: "itu folder proyek itu sendiri", control: "ada karakter kontrol atau baris baru", quote: "ada tanda kutip ganda",
+    absolute: "itu path absolut", home: "mengarah ke folder home", segment: "ada bagian kosong, . atau ..", slash: "diakhiri garis miring",
+    over: (max, over) => `Satu pesan paling banyak menyebut ${max} file dan folder; ${over} lainnya tidak ditambahkan.`,
+    refused: (n, why) => `${n} path tidak bisa disebut: ${why}.`,
+  },
+);
+
 /**
  * Why `path` can't be mentioned ("it has a double quote"), or null when it can. The same lexical rules as the Files API's
  * confine() (src/server/workspace.path.ts), which cannot run in the browser: no absolute or home (`~`, `~/…`) path, no `..`
@@ -21,14 +37,15 @@ export const isMentionDrag = (types: readonly string[]): boolean => types.includ
  * (Claude Code's quoted `@"a b"` form has no escape for it). Trailing slashes are ignored; "" (the project root) is refused.
  */
 export function pathProblem(path: unknown): string | null {
-  if (typeof path !== "string") return "it is not a path";
+  const t = SAY();
+  if (typeof path !== "string") return t.notPath;
   const p = path.replace(/\/+$/, "");
-  if (!p) return "it is the project folder itself";
-  if (/[\u0000-\u001f\u007f]/.test(p)) return "it has a control character or line break";
-  if (p.includes('"')) return "it has a double quote";
-  if (p.startsWith("/") || p.startsWith("\\") || /^[a-zA-Z]:/.test(p)) return "it is an absolute path";
-  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) return "it points into the home folder";
-  return p.split(/[\\/]/).some((s) => s === "" || s === "." || s === "..") ? "it has an empty, . or .. segment" : null;
+  if (!p) return t.root;
+  if (/[\u0000-\u001f\u007f]/.test(p)) return t.control;
+  if (p.includes('"')) return t.quote;
+  if (p.startsWith("/") || p.startsWith("\\") || /^[a-zA-Z]:/.test(p)) return t.absolute;
+  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) return t.home;
+  return p.split(/[\\/]/).some((s) => s === "" || s === "." || s === "..") ? t.segment : null;
 }
 
 /** `path` as a project-relative path ("src/a.ts", trailing slashes dropped), or null when pathProblem refuses it. */
@@ -73,7 +90,7 @@ export function addMentions(current: readonly Mention[], incoming: readonly Ment
   let over = 0;
   const refused: string[] = [];
   for (const m of incoming) {
-    const why = pathProblem(m.path) ?? (projectPath(m.path) === m.path ? null : "it ends in a slash");
+    const why = pathProblem(m.path) ?? (projectPath(m.path) === m.path ? null : SAY().slash);
     if (why) { refused.push(why); continue; }
     if (seen.has(m.path)) continue;
     if (items.length >= max) { over++; continue; }
@@ -81,8 +98,8 @@ export function addMentions(current: readonly Mention[], incoming: readonly Ment
     items.push(m);
   }
   const notes = [
-    over ? `A message can mention up to ${max} files and folders; ${over} more ${over === 1 ? "was" : "were"} not added.` : "",
-    refused.length ? `${refused.length} ${refused.length === 1 ? "path" : "paths"} can't be mentioned: ${[...new Set(refused)].join("; ")}.` : "",
+    over ? SAY().over(max, over) : "",
+    refused.length ? SAY().refused(refused.length, [...new Set(refused)].join("; ")) : "",
   ].filter(Boolean);
   return { items, notice: notes.length ? notes.join(" ") : null };
 }

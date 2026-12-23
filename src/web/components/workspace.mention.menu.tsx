@@ -4,6 +4,8 @@ import { Face } from "@/components/inbox.list.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { fbOptionId, ListOption } from "@/components/workspace.feedback.menu.tsx";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { HOST_STATUS_WORDS } from "@/lib/plain.words.ts";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { shown } from "@/lib/inbox.thread.view.ts";
@@ -14,6 +16,11 @@ interface Props {
   listId: string; groups: readonly DeviceSection[]; /** Their options come after all managers. */ files?: readonly FileChoice[]; lines: readonly string[]; active: number;
   onPick: (c: ManagerChoice) => void; onPickFile?: (f: FileChoice) => void; onHover: (i: number) => void;
 }
+
+const SAY = words(
+  { files: "Files in this project", both: "Mention a manager or a file", managers: "Mention a manager", more: (n: number) => `${n} more: type a name` },
+  { files: "File di proyek ini", both: "Sebut manager atau file", managers: "Sebut manager", more: (n) => `${fmtInt(n)} lagi: ketik nama` },
+);
 
 /** Tallest the menu grows, in px (24 rem), and the room it leaves under the window's top edge. */
 const MAX_HEIGHT_PX = 384;
@@ -55,12 +62,13 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
     hovered.current = null;
   }, [active, listId]);
   const titleId = `${listId}-title`;
+  const t = SAY();
   let next = 0;
   const onlyFiles = groups.length === 0 && files.length > 0;
   const managers = groups.reduce((n, g) => n + g.projects.reduce((m, p) => m + p.items.length, 0), 0);
   return (
     <div ref={box} className="absolute right-0 bottom-full left-0 z-20 mb-2 flex max-h-96 flex-col rounded-xl border bg-popover text-popover-foreground shadow-md">
-      <p id={titleId} className="shrink-0 border-b px-4 py-2 text-xs font-medium text-muted-foreground">{onlyFiles ? "Files in this project" : files.length > 0 ? "Mention a manager or a file" : "Mention a manager"}</p>
+      <p id={titleId} className="shrink-0 border-b px-4 py-2 text-xs font-medium text-muted-foreground">{onlyFiles ? t.files : files.length > 0 ? t.both : t.managers}</p>
       <ul id={listId} role="listbox" aria-labelledby={titleId} className="min-h-0 overflow-y-auto px-1 pb-1">
         {groups.map((g, gi) => (
           <li key={g.key} role="presentation" className={cn(gi > 0 && "mt-1 border-t pt-1")}>
@@ -97,7 +105,7 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
                         </ListOption>
                       );
                     })}
-                    {p.more > 0 && <li role="presentation" className="py-1 pr-3 pl-11 text-xs text-muted-foreground">{p.more} more: type a name</li>}
+                    {p.more > 0 && <li role="presentation" className="py-1 pr-3 pl-11 text-xs text-muted-foreground">{t.more(p.more)}</li>}
                   </ul>
                 </li>
               ))}
@@ -107,7 +115,7 @@ export function ManagerMenu({ listId, groups, files = [], lines, active, onPick,
         {files.length > 0 && (
           <li role="presentation" className={cn(groups.length > 0 && "mt-1 border-t pt-1")}>
             <ul role="group" aria-labelledby={onlyFiles ? titleId : `${listId}-files`} className={cn(onlyFiles && "pt-1")}>
-              {!onlyFiles && <li role="presentation" id={`${listId}-files`} className="sticky top-0 z-10 flex h-10 items-center bg-popover px-3 text-sm font-semibold">Files in this project</li>}
+              {!onlyFiles && <li role="presentation" id={`${listId}-files`} className="sticky top-0 z-10 flex h-10 items-center bg-popover px-3 text-sm font-semibold">{t.files}</li>}
               {files.map((f, n) => {
                 const i = managers + n;
                 const cut = f.path.lastIndexOf("/") + 1;

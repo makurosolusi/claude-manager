@@ -2,11 +2,14 @@ import { Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { Starter } from "@/lib/workspace.hero.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ group: "Ways to start" }, { group: "Cara memulai" });
 
 /** Suggestions that show delegation: each names who would take part and shows their faces. A click fills the composer, never sends. */
 export function TeamStarters({ starters, onPick }: { starters: Starter[]; onPick: (prompt: string) => void }) {
   return (
-    <div role="group" aria-label="Ways to start" className="grid gap-2 sm:grid-cols-2">
+    <div role="group" aria-label={SAY().group} className="grid gap-2 sm:grid-cols-2">
       {starters.map((s) => (
         <button key={s.label} type="button" onClick={() => onPick(s.prompt)}
           className={`group flex min-h-11 items-center gap-3 rounded-xl border bg-background px-3 py-2.5 text-left hover:border-ring/60 hover:bg-accent motion-safe:transition-colors ${FOCUS}`}>

@@ -1,7 +1,8 @@
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
-import { fmtUsd, plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, fmtUsd, plural } from "./format.ts";
 import { messagesById, type ChatState, type ToolCall } from "./managers.model.ts";
 import { stripTaskId } from "./task.title.ts";
 import { andList, botLabel, personaFor, speakerName, type Speaker } from "./workspace.persona.ts";
@@ -11,6 +12,25 @@ import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
 // (messages, tool calls, the host's worker list, the turn footers and the change history). Tested without a DOM.
 
 const HOST_NOTE = "[claude-manager]";
+
+const SAY = words(
+  {
+    delegated: (who: string, to: string) => `${who} delegated to ${to}`, direct: (who: string) => `${who} answered directly`,
+    working: (name: string) => `${name} is working`, stopped: (name: string) => `${name} stopped`, problem: (name: string) => `${name} ran into a problem`, finished: (name: string) => `${name} finished`,
+    waiting: (n: number) => `Waiting on ${plural(n, "bot")}`, starting: "Getting started", using: (tool: string) => `Using ${tool}`,
+    reading: "Reading files", editing: "Editing files", running: "Running commands", searching: "Searching the project", online: "Looking things up online", planning: "Updating its plan", handing: "Handing off a task",
+    done: "Done", checking: "Checking results", planningNow: "Planning…", bots: (n: number) => plural(n, "bot"), directly: "Answered directly",
+    followUp: (bot: string) => `Ask the ${bot} agent to follow up on your last answer: `,
+  },
+  {
+    delegated: (who, to) => `${who} menyerahkan ke ${to}`, direct: (who) => `${who} menjawab langsung`,
+    working: (name) => `${name} sedang bekerja`, stopped: (name) => `${name} berhenti`, problem: (name) => `${name} menemui masalah`, finished: (name) => `${name} selesai`,
+    waiting: (n) => `Menunggu ${fmtInt(n)} bot`, starting: "Mulai bekerja", using: (tool) => `Memakai ${tool}`,
+    reading: "Membaca file", editing: "Mengubah file", running: "Menjalankan perintah", searching: "Mencari di proyek", online: "Mencari di internet", planning: "Memperbarui rencananya", handing: "Menyerahkan tugas",
+    done: "Selesai", checking: "Memeriksa hasil", planningNow: "Merencanakan…", bots: (n) => `${fmtInt(n)} bot`, directly: "Dijawab langsung",
+    followUp: (bot) => `Minta agen ${bot} menindaklanjuti jawaban terakhir Anda: `,
+  },
+);
 
 /** One reply: the owner message that started it (null before the first) and its assistant message ids, in order. */
 export interface Reply { user: string | null; ids: string[] }
@@ -37,8 +57,8 @@ export const botNamesOf = (calls: readonly ToolCall[]): string[] => [...new Set(
 
 /** "Max delegated to Cody (coder) and Tess (tester)"; a team manager alone "answered directly"; plain Claude says nothing. */
 export function attributionOf(speaker: Speaker, bots: readonly string[], pool: readonly PoolAgent[] = []): string | null {
-  if (bots.length) return `${speakerName(speaker)} delegated to ${andList(bots.map((b) => botLabel(b, pool)))}`;
-  return speaker.manager ? `${speakerName(speaker)} answered directly` : null;
+  if (bots.length) return SAY().delegated(speakerName(speaker), andList(bots.map((b) => botLabel(b, pool))));
+  return speaker.manager ? SAY().direct(speakerName(speaker)) : null;
 }
 
 /** The workers the calls started, matched by the Agent call id. */
@@ -60,24 +80,27 @@ export function outcomeOf(t: { ms?: number; isError?: boolean }, stopped: boolea
 /** What the screen reader hears: the turn starting, the first "Waiting on N bots" of it, and how it ended; null for nothing. */
 export interface TurnSignal { live: boolean; waiting: number; outcome: Outcome | null }
 export function announcement(name: string, prev: TurnSignal, next: TurnSignal, waited: boolean): string | null {
-  if (next.live && !prev.live) return `${name} is working`;
-  if (!next.live && prev.live) return next.outcome === "stopped" ? `${name} stopped` : next.outcome === "failed" ? `${name} ran into a problem` : `${name} finished`;
-  return next.live && next.waiting > 0 && !waited ? `Waiting on ${plural(next.waiting, "bot")}` : null;
+  const t = SAY();
+  if (next.live && !prev.live) return t.working(name);
+  if (!next.live && prev.live) return next.outcome === "stopped" ? t.stopped(name) : next.outcome === "failed" ? t.problem(name) : t.finished(name);
+  return next.live && next.waiting > 0 && !waited ? t.waiting(next.waiting) : null;
 }
 
 /** A bot at work, as the strip shows it. */
 export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string; task?: string }
 
-const STEP: [string[], string][] = [
-  [["Read", "NotebookRead"], "Reading files"], [["Edit", "MultiEdit", "Write", "NotebookEdit"], "Editing files"],
-  [["Bash", "BashOutput", "KillShell"], "Running commands"], [["Grep", "Glob", "LS"], "Searching the project"],
-  [["WebSearch", "WebFetch"], "Looking things up online"], [["TodoWrite", "TaskCreate", "TaskUpdate"], "Updating its plan"],
-  [["Agent", "Task"], "Handing off a task"],
+const STEP: [string[], "reading" | "editing" | "running" | "searching" | "online" | "planning" | "handing"][] = [
+  [["Read", "NotebookRead"], "reading"], [["Edit", "MultiEdit", "Write", "NotebookEdit"], "editing"],
+  [["Bash", "BashOutput", "KillShell"], "running"], [["Grep", "Glob", "LS"], "searching"],
+  [["WebSearch", "WebFetch"], "online"], [["TodoWrite", "TaskCreate", "TaskUpdate"], "planning"],
+  [["Agent", "Task"], "handing"],
 ];
 /** A worker's last tool in plain words ("Reading files"); no tool yet is "Getting started". */
 export function stepWords(tool: string | null | undefined): string {
-  if (!tool) return "Getting started";
-  return STEP.find(([names]) => names.includes(tool))?.[1] ?? `Using ${tool.startsWith("mcp__") ? tool.split("__").at(-1) : tool}`;
+  const t = SAY();
+  if (!tool) return t.starting;
+  const step = STEP.find(([names]) => names.includes(tool))?.[1];
+  return step ? t[step] : t.using(tool.startsWith("mcp__") ? tool.split("__").at(-1)! : tool);
 }
 
 /** The live strip: the manager's mood and words, and each working bot. `turnWorkers` are the current reply's. */
@@ -86,10 +109,11 @@ export function activityOf(running: boolean, workers: readonly WorkerView[] | nu
   // The live step comes from the worker's own events when the page saw them; the host's list is as of its last refetch.
   const step = (w: WorkerView) => stepWords(groups.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool);
   const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: step(w), since: w.startedAt, toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
-  if (now.length) return { mood: "waiting", label: `Waiting on ${plural(now.length, "bot")}`, bots };
-  if (!running) return { mood: "done", label: "Done", bots };
+  const t = SAY();
+  if (now.length) return { mood: "waiting", label: t.waiting(now.length), bots };
+  if (!running) return { mood: "done", label: t.done, bots };
   const handedBack = turnWorkers.some((w) => botStateOf(w.status) === "done");
-  return handedBack ? { mood: "checking", label: "Checking results", bots } : { mood: "planning", label: "Planning…", bots };
+  return handedBack ? { mood: "checking", label: t.checking, bots } : { mood: "planning", label: t.planningNow, bots };
 }
 
 /** How long a reply took: the turn itself, or from its first bot's start to its last bot's end when that ran longer. */
@@ -112,7 +136,7 @@ export function fmtSpan(ms: number): string {
 
 /** "3 bots · 4m 12s · $0.38" once a turn ends; parts the host did not report are left out. */
 export function summaryOf(bots: number, ms: number | undefined, costUsd: number | undefined): string {
-  return [bots ? plural(bots, "bot") : "Answered directly", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
+  return [bots ? SAY().bots(bots) : SAY().directly,ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
 }
 
 /** The worker's own change entry (the host files it as `task:<taskId>`). */
@@ -157,7 +181,7 @@ export function toolTally(calls: readonly ToolCall[]): { name: string; count: nu
 }
 
 /** Composer text that asks one bot to pick up the last answer (the manager hands it straight over). */
-export const followUp = (bot: string): string => `Ask the ${bot} agent to follow up on your last answer: `;
+export const followUp = (bot: string): string => SAY().followUp(bot);
 
 /** A reply's turns added up (a team reply often ends in more than one turn: the owner's, then one per bot handing back). */
 export function totalsOf(footers: readonly { afterId: string | null; costUsd: number; durationMs: number; isError?: boolean }[], ids: readonly string[]): { ms?: number; costUsd?: number; isError?: boolean } {

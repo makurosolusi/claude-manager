@@ -10,10 +10,16 @@ import { PathsProvider } from "@/components/chat.path.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { plainMarkers } from "../../voice/voice.plain.ts";
 import { useLang } from "@/lib/lang.use.ts";
+import { words } from "../../lang/lang.ts";
 import { thoughtLabel } from "@/lib/workspace.model.ts";
 
 /** How long the Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
+
+const SAY = words(
+  { copyReply: "Copy reply", copy: "Copy", copied: "Copied", askAgain: "Ask again: puts your message back in the box", retry: "Retry" },
+  { copyReply: "Salin jawaban", copy: "Salin", copied: "Disalin", askAgain: "Tanya lagi: pesan Anda ditaruh lagi di kotak", retry: "Coba lagi" },
+);
 
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes (or the page's language, for the buttons on code). */
 export const Prose = memo(({ text, caret = false }: { text: string; caret?: boolean }) => {
@@ -44,16 +50,17 @@ export function withSentNames(live: readonly AttachmentRef[] | undefined, sent: 
 export const ACTION = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-100 outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/reply:opacity-100 [@media(hover:hover)]:group-hover/reply:opacity-100 [@media(hover:hover)]:group-data-[last]/reply:opacity-100";
 
 /** Copy of a text (a whole reply, a system message); always visible on touch, on hover or focus with a mouse. */
-export function CopyText({ text, label = "Copy reply" }: { text: string; label?: string }) {
+export function CopyText({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
+  const t = SAY();
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => { setCopied(true); setTimeout(() => setCopied(false), COPIED_MS); },
       (e: unknown) => console.warn(`copy failed: ${(e as Error).message}`),
     );
   return (
-    <Tooltip side="bottom" content={copied ? "Copied" : "Copy"}>
-      <button type="button" onClick={copy} aria-label={copied ? "Copied" : label} className={ACTION}>
+    <Tooltip side="bottom" content={copied ? t.copied : t.copy}>
+      <button type="button" onClick={copy} aria-label={copied ? t.copied : label ?? t.copyReply}className={ACTION}>
         {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
       </button>
     </Tooltip>
@@ -62,8 +69,8 @@ export function CopyText({ text, label = "Copy reply" }: { text: string; label?:
 
 /** Sends the last question again (only under the last reply, when no turn is running); `refill`: puts it back in the box, for him to send. */
 export const RetryReply = ({ onRetry, refill }: { onRetry: () => void; refill?: boolean }) => (
-  <Tooltip side="bottom" content={refill ? "Ask again: puts your message back in the box" : "Retry"}>
-    <button type="button" onClick={onRetry} aria-label={refill ? "Ask again: puts your message back in the box" : "Retry"}className={ACTION}><RotateCcw aria-hidden className="size-4" /></button>
+  <Tooltip side="bottom" content={refill ? SAY().askAgain : SAY().retry}>
+    <button type="button" onClick={onRetry} aria-label={refill ? SAY().askAgain : SAY().retry} className={ACTION}><RotateCcw aria-hidden className="size-4" /></button>
   </Tooltip>
 );
 

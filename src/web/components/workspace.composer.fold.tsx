@@ -3,6 +3,13 @@ import { flushSync } from "react-dom";
 import { PenLine } from "lucide-react";
 import { COMPOSER_ID, focusComposer } from "@/components/workspace.composer.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { words } from "../../lang/lang.ts";
+import { cn } from "@/lib/cn.ts";
+
+const SAY = words(
+  { resume: (text: string) => `Go on writing: ${text}`, write: "Write a message" },
+  { resume: (text) => `Lanjutkan menulis: ${text}`, write: "Tulis pesan" },
+);
 
 const boxText = () => document.querySelector<HTMLTextAreaElement>(`#${COMPOSER_ID}`)?.value.trim() ?? "";
 
@@ -34,15 +41,16 @@ export function useComposerFold(wanted: boolean, wake: string) {
 export function ComposerFold({ fold, children }: { fold: ReturnType<typeof useComposerFold>; children: ReactNode }) {
   const { folded, text, write, read } = fold;
   useLayoutEffect(read, [read]);
+  const t = SAY();
   return (
     <div ref={fold.box} className="min-w-0">
       {folded && (
-        <button type="button" data-composer-fold="" aria-label={text ? `Go on writing: ${text}` : "Write a message"} onClick={write} className={`flex h-11 w-full min-w-0 items-center gap-2 rounded-2xl border bg-card px-4 text-left text-base text-muted-foreground shadow-sm ${FOCUS}`}>
-          <PenLine aria-hidden className="size-4 flex-none" /><span className="min-w-0 truncate">{text || "Write a message"}</span>
+        <button type="button" data-composer-fold="" aria-label={text ? t.resume(text) : t.write} onClick={write} className={`flex h-11 w-full min-w-0 items-center gap-2 rounded-2xl border bg-card px-4 text-left text-base text-muted-foreground shadow-sm ${FOCUS}`}>
+          <PenLine aria-hidden className="size-4 flex-none" /><span className="min-w-0 truncate">{text || t.write}</span>
         </button>
       )}
       {/* Out of sight but laid out, so the box keeps its height and what he wrote. */}
-      <div inert={folded} className={folded ? "invisible h-0 overflow-hidden" : undefined}>{children}</div>
+      <div inert={folded} className={folded ? cn("invisible h-0 overflow-hidden") : undefined}>{children}</div>
     </div>
   );
 }

@@ -16,7 +16,9 @@ import { NotSentLine } from "@/components/workspace.queue.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { useBoxLists } from "@/components/workspace.composer.lists.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { COULDNT } from "@/lib/workspace.dock.read.ts";
 import { getNeeds } from "@/lib/needs.store.ts";
 import { acceptAll } from "@/lib/overview.suggest.ts";
 import type { NeedsView } from "../../needs/needs.types.ts";
@@ -42,8 +44,29 @@ export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.f
 
 /** Longest side question (QUESTION_MAX in server/side.question.api.ts). */
 const ASIDE_MAX = 2000;
-/** Why Send is off while an attachment failed: sending without it would silently drop the file. */
-const FAILED_UPLOAD_NOTICE = "A file did not upload. Remove it to send your message without it.";
+const SAY = words(
+  {
+    /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
+    failedUpload: "A file did not upload. Remove it to send your message without it.",
+    signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
+    usePicture: "use that picture again", makeFileWhat: "make it an attachment",
+    tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
+    drop: "Drop files to add to chat", add: "Add to message", addFiles: "Add files", upload: "Upload files or images", mention: "Mention a project file",
+    asideTip: "A quick question. The work goes on, and your manager does not see it.", aside: "Ask on the side",
+    nowTip: "Stop this turn first, then send (Ctrl/Cmd+Enter)", now: "Send now", stop: "Stop", stopEsc: "Stop (Esc)", send: "Send message",
+    ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
+  },
+  {
+    failedUpload: "Ada file yang gagal diunggah. Hapus file itu untuk mengirim pesan tanpanya.",
+    signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
+    usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
+    tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
+    drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Unggah file atau gambar", mention: "Sebut file proyek",
+    asideTip: "Pertanyaan singkat. Pekerjaan tetap berjalan, dan manager tidak melihatnya.", aside: "Tanya di samping",
+    nowTip: "Hentikan giliran ini dulu, lalu kirim (Ctrl/Cmd+Enter)", now: "Kirim sekarang", stop: "Hentikan", stopEsc: "Hentikan (Esc)", send: "Kirim pesan",
+    ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "untuk mengirim",sendsNow: "kirim sekarang", newLine: "untuk baris baru", making: "Menjadikannya lampiran…", make: "Jadikan lampiran",
+  },
+);
 const ICON = "inline-flex size-8 items-center justify-center text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 const SEND = "inline-flex size-8 items-center justify-center rounded-lg outline-hidden transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none max-sm:size-11";
 const TEXT_ACT = "inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11";
@@ -85,9 +108,9 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
 
 /** The three signs that open a list in the box, as the + menu names them. */
 const SIGNS = [
-  { sign: "@", icon: AtSign, name: "Managers and files", example: "@README.md" },
-  { sign: "#", icon: Hash, name: "Tasks, notes, reports", example: "#T-12" },
-  { sign: "/", icon: SquareSlash, name: "Commands and skills", example: "/clear" },
+  { sign: "@", icon: AtSign, example: "@README.md" },
+  { sign: "#", icon: Hash, example: "#T-12" },
+  { sign: "/", icon: SquareSlash, example: "/clear" },
 ] as const;
 
 /** `text` with `sign` typed at its end; "/" works only as the first thing in the box, so null when there is text already. */
@@ -173,7 +196,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const takePicture = useRef<(p: OldPicture) => void>(() => {});
   takePicture.current = (p) => {
     setAgainError(null);
-    pictureFile(p).then((f) => marks.add([f]), (e: unknown) => setAgainError(couldnt("use that picture again", (e as Error).message)));
+    pictureFile(p).then((f) => marks.add([f]), (e: unknown) => setAgainError(COULDNT()(SAY().usePicture, (e as Error).message)));
   };
   useEffect(() => (readOnly ? undefined : onPictureAgain((p) => takePicture.current(p))), [readOnly]);
 
@@ -234,11 +257,12 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     setFiling("busy");
     textToFile(long, root!).then(
       (mention) => { setText((cur) => withTextFile(cur, long, mention) ?? cur); setFiling("no"); focusComposer(); },
-      (e: unknown) => setFiling({ error: couldnt("make it an attachment", (e as Error).message) }),
+      (e: unknown) => setFiling({ error: COULDNT()(SAY().makeFileWhat, (e as Error).message) }),
     );
   };
-  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", `This message is ${excess.toLocaleString("en")} ${excess === 1 ? "character" : "characters"} too long.`].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? FAILED_UPLOAD_NOTICE : null);
+  const t = SAY();
+  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
+    : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
@@ -273,7 +297,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     <div className="group/wrap relative">
       {over && (
         <div role="presentation" className={`fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
-          <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">Drop files to add to chat</p>
+          <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">{t.drop}</p>
         </div>
       )}
       <MentionDropZone {...drag} />
@@ -309,16 +333,16 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2">
           <input ref={file} type="file" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <Popover label="Add to message" trigger={(p) => (
-            <Tooltip side="top" content="Add files">
-              <button type="button" aria-haspopup="menu" aria-label="Add files" {...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
+          <Popover label={t.add} trigger={(p) => (
+            <Tooltip side="top" content={t.addFiles}>
+              <button type="button" aria-haspopup="menu" aria-label={t.addFiles}{...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
             </Tooltip>
           )}>
-            <div role="menu" aria-label="Add to message" className="py-1">
-              <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />Upload files or images</button>
-              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
+            <div role="menu" aria-label={t.add} className="py-1">
+              <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}</button>
+              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />{t.mention}</button>}
               <div role="separator" className="my-1 h-px bg-border" />
-              {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={s.name} state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
+              {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={t.signs[s.sign]}state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
             </div>
           </Popover>
           <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
@@ -331,23 +355,23 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             {/* Never torn apart: on a narrow box Stop and Send go to the next line together. */}
             <div className="flex items-center gap-1">
               {working && canAside && (
-                <Tooltip side="top" content="A quick question. The work goes on, and your manager does not see it.">
-                  <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>Ask on the side</button>
+                <Tooltip side="top" content={t.asideTip}>
+                  <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
                 </Tooltip>
               )}
               {working && canSend && onSendNow && (
-                <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
-                  <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>Send now</button>
+                <Tooltip side="top" content={t.nowTip}>
+                  <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>{t.now}</button>
                 </Tooltip>
               )}
               {working && (
-                <Tooltip side="top" content={waiting ? "Stop" : "Stop (Esc)"}>
-                  <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
+                <Tooltip side="top" content={waiting ? t.stop : t.stopEsc}>
+                  <button type="button" aria-label={t.stop}onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
                     <Square aria-hidden className="size-3 fill-current" />
                   </button>
                 </Tooltip>
               )}
-              <button type="button" aria-label="Send message" disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
+              <button type="button" aria-label={t.send}disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
                 <ArrowUp aria-hidden className="size-4" />
               </button>
             </div>
@@ -355,12 +379,12 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         </div>
       </div>
       {!notice && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
-        <kbd className="font-sans">Enter</kbd> to send · {working && <><kbd className="font-sans">Ctrl Enter</kbd> sends now · </>}<kbd className="font-sans">Shift Enter</kbd> for a new line
+        <kbd className="font-sans">Enter</kbd> {t.toSend} · {working && <><kbd className="font-sans">{t.ctrlEnter}</kbd> {t.sendsNow} · </>}<kbd className="font-sans">{t.shiftEnter}</kbd> {t.newLine}
       </p>}
       {notice && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
           <p role="alert" className="text-tone-danger-fg">{notice}</p>
-          {tooLong && root && <Button type="button" size="xs" variant="outline" disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? "Making it an attachment…" : "Make it an attachment"}</Button>}
+          {tooLong && root && <Button type="button" size="xs" variant="outline" disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? t.making : t.make}</Button>}
         </div>
       )}
     </div>

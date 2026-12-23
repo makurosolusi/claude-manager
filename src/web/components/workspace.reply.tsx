@@ -9,41 +9,66 @@ import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { ACTION, CopyText, RetryReply } from "@/components/workspace.message.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtUsd, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { fmtSpan, followUp, type RecapItem, type RecapOutcome } from "@/lib/workspace.turn.ts";
 
-const OUTCOME_WORDS: Record<RecapOutcome, string> = { ok: "done", failed: "failed", retried: "done after a retry", stopped: "stopped" };
+/** `tools`: what a tool's calls are called, by kind. */
+const SAY = words(
+  {
+    ok: "done", failed: "failed", retried: "done after a retry", stopped: "stopped",
+    files: (n: number) => plural(n, "file"), open: (words: string, nick: string) => `${words}. Open ${nick}'s live view`,
+    recap: "Team recap", recapLine: (tasks: number, failed: number) => `Team recap: ${plural(tasks, "task")}${failed ? `, ${failed} failed` : ""}`,
+    askLabel: "Ask a bot to follow up", askTip: "Ask a bot to follow up…", details: "Answer details", more: "Details",
+    tools: {
+      read: (n: number) => plural(n, "file read"), edit: (n: number) => plural(n, "edit"), written: (n: number) => plural(n, "file written", "files written"),
+      command: (n: number) => plural(n, "command"), search: (n: number) => plural(n, "search", "searches"), webSearch: (n: number) => plural(n, "web search", "web searches"),
+      webPage: (n: number) => plural(n, "web page"), helper: (n: number) => plural(n, "helper"), planUpdate: (n: number) => plural(n, "plan update"), question: (n: number) => plural(n, "question"),
+      other: (n: number, tool: string) => plural(n, `${tool} call`),
+    },
+  },
+  {
+    ok: "selesai", failed: "gagal", retried: "selesai setelah diulang", stopped: "dihentikan",
+    files: (n) => `${fmtInt(n)} file`, open: (words, nick) => `${words}. Buka tampilan langsung ${nick}`,
+    recap: "Rekap tim", recapLine: (tasks, failed) => `Rekap tim: ${fmtInt(tasks)} tugas${failed ? `, ${fmtInt(failed)} gagal` : ""}`,
+    askLabel: "Minta bot menindaklanjuti", askTip: "Minta bot menindaklanjuti…", details: "Rincian jawaban", more: "Rincian",
+    tools: {
+      read: (n) => `${fmtInt(n)} file dibaca`, edit: (n) => `${fmtInt(n)} suntingan`, written: (n) => `${fmtInt(n)} file ditulis`,
+      command: (n) => `${fmtInt(n)} perintah`, search: (n) => `${fmtInt(n)} pencarian`, webSearch: (n) => `${fmtInt(n)} pencarian web`,
+      webPage: (n) => `${fmtInt(n)} halaman web`, helper: (n) => `${fmtInt(n)} pembantu`, planUpdate: (n) => `${fmtInt(n)} pembaruan rencana`, question: (n) => `${fmtInt(n)} pertanyaan`,
+      other: (n, tool) => `${fmtInt(n)} panggilan ${tool}`,
+    },
+  },
+);
 const OUTCOME_TONE: Record<RecapOutcome, string> = { ok: "text-tone-success-fg", retried: "text-tone-success-fg", failed: "text-tone-danger-fg", stopped: "text-muted-foreground" };
 const RECAP_ITEM = "flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm max-sm:min-h-11";
 
 /** One bot's job in words: "Cody · Add login · done · 2 files". */
-export const recapWords = (r: RecapItem): string => [r.nick, r.task, OUTCOME_WORDS[r.outcome], r.files ? plural(r.files, "file") : ""].filter(Boolean).join(" · ");
+export const recapWords = (r: RecapItem): string => [r.nick, r.task, SAY()[r.outcome], r.files ? SAY().files(r.files) : ""].filter(Boolean).join(" · ");
 
 /** "Team recap: 3 tasks, 1 failed", the closed line. */
-const recapLine = (items: readonly RecapItem[]): string => {
-  const failed = items.filter((r) => r.outcome === "failed").length;
-  return `Team recap: ${plural(items.length, "task")}${failed ? `, ${failed} failed` : ""}`;
-};
+const recapLine = (items: readonly RecapItem[]): string => SAY().recapLine(items.length, items.filter((r) => r.outcome === "failed").length);
 
 /** The team recap at the end of a reply, one line until opened: who, what task and how it ended; each item opens that worker when `onOpen` is given. */
 export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOpen?: (taskId: string) => void }) {
+  const t = SAY();
   return (
-    <FoldLine label="Team recap" line={<><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{recapLine(items)}</>}>
+    <FoldLine label={t.recap}line={<><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{recapLine(items)}</>}>
       <ul className="flex flex-col gap-1">
         {items.map((r) => {
           const body = (
             <>
               <span className="font-medium">{r.nick}</span>
               {r.task && <span className="min-w-0 truncate text-muted-foreground" title={r.task}>{r.task}</span>}
-              <span className={cn("shrink-0 text-xs", OUTCOME_TONE[r.outcome])} data-outcome={r.outcome}>{OUTCOME_WORDS[r.outcome]}</span>
-              {r.files > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{plural(r.files, "file")}</span>}
+              <span className={cn("shrink-0 text-xs", OUTCOME_TONE[r.outcome])} data-outcome={r.outcome}>{t[r.outcome]}</span>
+              {r.files > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.files(r.files)}</span>}
             </>
           );
           return (
             <li key={r.taskId} className="min-w-0">
-              {onOpen ? <button type="button" aria-label={`${recapWords(r)}. Open ${r.nick}'s live view`} onClick={() => onOpen(r.taskId)} className={cn(RECAP_ITEM, "motion-safe:transition-colors", CHIP_CLICKABLE)}>{body}</button> : <span className={RECAP_ITEM}>{body}</span>}
+              {onOpen ? <button type="button" aria-label={t.open(recapWords(r), r.nick)} onClick={() => onOpen(r.taskId)} className={cn(RECAP_ITEM, "motion-safe:transition-colors", CHIP_CLICKABLE)}>{body}</button> : <span className={RECAP_ITEM}>{body}</span>}
             </li>
           );
         })}
@@ -54,14 +79,15 @@ export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOp
 
 /** Ask one of the team's bots to pick the reply up: fills the composer, never sends. */
 function AskBot({ bots, pool, onAsk }: { bots: readonly string[]; pool?: readonly PoolAgent[]; onAsk: (text: string) => void }) {
+  const t = SAY();
   return (
-    <Popover label="Ask a bot to follow up" trigger={(p) => (
-      <Tooltip side="bottom" content="Ask a bot to follow up…">
-        <button type="button" aria-haspopup="menu" aria-label="Ask a bot to follow up" {...p} className={ACTION}><MessageSquarePlus aria-hidden className="size-4" /></button>
+    <Popover label={t.askLabel} trigger={(p) => (
+      <Tooltip side="bottom" content={t.askTip}>
+        <button type="button" aria-haspopup="menu" aria-label={t.askLabel}{...p} className={ACTION}><MessageSquarePlus aria-hidden className="size-4" /></button>
       </Tooltip>
     )}>
-      <div role="menu" aria-label="Ask a bot to follow up" className="flex w-64 flex-col py-1">
-        <p className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">Ask a bot to follow up…</p>
+      <div role="menu" aria-label={t.askLabel} className="flex w-64 flex-col py-1">
+        <p className="px-3 pt-1 pb-1.5 text-xs text-muted-foreground">{t.askTip}</p>
         {bots.map((b) => {
           const nick = personaFor(b, pool).nickname;
           return (
@@ -94,17 +120,23 @@ interface Props {
   changes?: ReactNode;
 }
 
-/** What a tool's calls are called; another tool goes by its own name. */
-const TOOL_NOUN: Record<string, string> = {
-  Read: "file read", Edit: "edit", MultiEdit: "edit", Write: "file written", Bash: "command", Grep: "search", Glob: "search",
-  WebSearch: "web search", WebFetch: "web page", Agent: "helper", TodoWrite: "plan update", AskUserQuestion: "question",
+/** The kind of a tool's calls; another tool goes by its own name. */
+type ToolKind = Exclude<keyof ReturnType<typeof SAY>["tools"], "other">;
+const TOOL_KIND: Record<string, ToolKind> = {
+  Read: "read", Edit: "edit", MultiEdit: "edit", Write: "written", Bash: "command", Grep: "search", Glob: "search",
+  WebSearch: "webSearch", WebFetch: "webPage", Agent: "helper", TodoWrite: "planUpdate", AskUserQuestion: "question",
 };
-const MANY: Record<string, string> = { "file written": "files written", search: "searches", "web search": "web searches" };
 /** "3 file reads · 1 command": the tools a reply used, in words; kinds with one name are counted together. */
 export function toolWords(tools: Props["tools"]): string {
-  const n = new Map<string, number>();
-  for (const t of tools) { const noun = TOOL_NOUN[t.name] ?? `${t.name.split("__").at(-1)} call`; n.set(noun, (n.get(noun) ?? 0) + t.count); }
-  return [...n].map(([noun, count]) => plural(count, noun, MANY[noun])).join(" · ");
+  const say = SAY().tools;
+  const n = new Map<string, { words: (count: number) => string; count: number }>();
+  for (const t of tools) {
+    const kind = TOOL_KIND[t.name];
+    const own = t.name.split("__").at(-1)!;
+    const key = kind ?? `other:${own}`;
+    n.set(key, { words: kind ? say[kind] : (count) => say.other(count, own), count: (n.get(key)?.count ?? 0) + t.count });
+  }
+  return [...n.values()].map((v) => v.words(v.count)).join(" · ");
 }
 
 /** Under a reply: the changes, Copy, Retry, ask a bot; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
@@ -118,7 +150,7 @@ export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, refi
       {onRetry && <RetryReply onRetry={onRetry} refill={refill} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
       {tools.length > 0 ? (
-        <FoldLine label="Answer details" className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || "Details"}</span>}>
+        <FoldLine label={SAY().details} className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || SAY().more}</span>}>
           <p className="text-xs text-muted-foreground">{toolWords(tools)}</p>
         </FoldLine>
       ) : meta && <p className="ml-auto min-w-0 truncate pl-2 text-xs text-muted-foreground tabular-nums">{meta}</p>}
