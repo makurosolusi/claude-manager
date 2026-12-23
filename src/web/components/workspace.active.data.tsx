@@ -91,7 +91,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
   // Nothing runs that could take a message: it goes back into the box, and the bar over the box says why.
-  const out = useWorkspaceSend(id, (key) => { refreshInbox(); const back = editPending(key); if (back) setUnsent(back); });
+  const out = useWorkspaceSend(id, (key) => { refreshInbox(); const back = editPending(key); if (back) setUnsent(back); }, s.manager ?? undefined);
   const [unsent, setUnsent] = useUnsent(id);
   const side = useSideQuestion(id);
   /** A message that was not sent, or was taken back, goes into the box again, in front of anything typed since, with its pictures and their numbers. */
@@ -189,7 +189,7 @@ export type ActiveData = ReturnType<typeof useActiveData>;
 export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>, changes: ChangesState, open: { onOpenChanges: (entryId: string) => void; onOpenFile?: (path: string) => void }) {
   const { s, act, out, readOnly, teamData, hidePaths, setFill } = d;
   const { chat } = s.view;
-  const sending = out.pending.some((x) => !x.error && x.back !== "done" && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
+  const sending = out.pending.some((x) => !x.error && x.back !== "done" && x.before === undefined && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
   const turnRuns = !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop

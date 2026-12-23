@@ -336,7 +336,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             {p.error ? (
               <span className="text-tone-danger-fg">
                 {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
-                {onRetryPending && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>{t.retry}</button>}
+                {onRetryPending && !p.bare && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>{t.retry}</button>}
                 {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
                 <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
               </span>

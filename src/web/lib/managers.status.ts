@@ -71,6 +71,9 @@ const SAY = words(
 /** How many helpers a waiting line names, as in `waitingText`. */
 const HELPERS_NAMED = 3;
 
+/** His message kept until a place is free: how many start before it. */
+export const inLineWords = (before: number): string => SAY().inLine(before);
+
 /** `waitingText` in the page's language; a timer the page does not know keeps its own name. */
 export function waitingWords(w: WaitingOn | null | undefined, now: number): string | null {
   if (!w) return null;

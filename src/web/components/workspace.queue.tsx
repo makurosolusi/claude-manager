@@ -1,5 +1,6 @@
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { pendingLabel } from "@/lib/claude.retry.ts";
+import { inLineWords } from "@/lib/managers.status.ts";
 import { words } from "../../lang/lang.ts";
 
 // His messages that wait for their turn with the manager (E13).
@@ -19,7 +20,7 @@ const ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible
 
 /** What stands under a message on its way: until the manager reads it he can change it or take it back. */
 export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDismiss }: {
-  message: Pick<PendingSend, "uuid" | "back">; running: boolean; name: string;
+  message: Pick<PendingSend, "uuid" | "back" | "before" | "bare">; running: boolean; name: string;
   /** Asks for it back; `change`: its words go into the message box again. Absent where he may not. */
   onTakeBack?: (change: boolean) => void;
   onEdit?: () => void; onDismiss: () => void;
@@ -29,19 +30,20 @@ export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDi
     return (
       <>
         {t.takenBack(name)}
-        {onEdit && <button type="button" className={ACT} onClick={onEdit}>{t.put}</button>}
+        {onEdit && !p.bare && <button type="button" className={ACT} onClick={onEdit}>{t.put}</button>}
         <button type="button" className={ACT} onClick={onDismiss}>{t.dismiss}</button>
       </>
     );
   }
-  const label = pendingLabel(!!p.uuid, running, name);
+  const waits = p.before !== undefined;
+  const label = waits ? inLineWords(p.before!) : pendingLabel(!!p.uuid, running, name);
   if (p.back === "read") return <>{t.read}</>;
-  if (!p.uuid || !running || !onTakeBack) return <>{label}</>;
+  if (!p.uuid || !(running || waits) || !onTakeBack) return <>{label}</>;
   const busy = p.back === "asking";
   return (
     <>
       {p.back === "failed" ? t.noAnswer : label}
-      <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>
+      {!p.bare && <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>}
       <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(false)}>{t.takeBack}</button>
     </>
   );
