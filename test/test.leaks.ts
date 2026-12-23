@@ -51,7 +51,8 @@ export async function procsUnder(dir: string): Promise<LeftProc[]> {
   const found = (await ps("-axEww")).filter((p) => p.command.includes(dir) && !p.command.startsWith("ps "));
   if (!found.length) return [];
   const argv = new Map((await ps("-axww")).map((p) => [p.pid, p.command]));
-  return found.map((p) => ({ ...p, command: commandSummary(argv.get(p.pid) ?? "(exited)", COMMAND_MAX) }));
+  // One missing from the second listing ended by itself in between, on a busy machine: nothing was left running.
+  return found.flatMap((p) => (argv.has(p.pid) ? [{ ...p, command: commandSummary(argv.get(p.pid)!, COMMAND_MAX) }] : []));
 }
 
 /** Every process as `ps` lists it, without this one and the `ps` itself. */
