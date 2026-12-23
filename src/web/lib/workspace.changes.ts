@@ -54,11 +54,23 @@ export function replyEntry(entries: readonly ChangeEntry[], userUuid: string): R
   return { ...newest, files: total.files, added: total.added, removed: total.removed, ...(turns.some((e) => e.state === "untracked") ? { partial: true } : {}) };
 }
 
-/** An entry's Undo in one plain line: what it puts back and, as far as known, what it leaves. */
+/** The one entry behind an answer's changes, which one Undo takes back whole; undefined when it has several, or was already undone in part. */
+export function onlyPart(entries: readonly ChangeEntry[], reply: ReplyEntry): ChangeEntry | undefined {
+  const key = reply.turnId ?? reply.id;
+  const parts = entries.filter((e) => (e.turnId ?? e.id) === key && e.state === "done" && e.files.length > 0);
+  const [one] = parts;
+  return parts.length === 1 && one!.kind !== "undo" && !one!.reply ? one : undefined; // `reply`: the host knows of parts not loaded here
+}
+
+/** An entry's Undo in plain words: what it restores and, as far as known, what it leaves. */
 export function undoReach(e: Pick<ChangeEntry, "files" | "kept">): string {
   const { merges = 0, commits = 0, messages = 0 } = e.kept ?? {};
-  const left = [merges && plural(merges, "merge", "merges"), commits && plural(commits, "commit", "commits"), messages && plural(messages, "message", "messages")].filter(Boolean);
-  return `Puts back ${plural(e.files.length, "file", "files")}.${left.length ? ` Does not undo: ${left.join(", ")}.` : ""}`;
+  const left = [merges && plural(merges, "merge", "merges"), commits && plural(commits, "commit", "commits")].filter(Boolean);
+  return [
+    `Restores ${plural(e.files.length, "file", "files")}.`,
+    left.length ? `Does not take back ${left.join(", ")}.` : "",
+    messages ? `Does not unsend ${plural(messages, "message", "messages")}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** Inserts or replaces `entry` by id and keeps the list newest first (a later `changes` event for the same id wins). */

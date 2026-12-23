@@ -62,11 +62,13 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
   const changes = outcomeLine(turnEntries(p.entries, p.lastUserId));
   const showOutcome = !p.live && !!p.outcome && !!(p.summary || changes);
   if (!p.live && !showOutcome && !inline.length) return null;
+  // Only the manager itself works: the conversation says so already, so no second sign here.
+  if (p.live && working === 0 && p.mood !== "waiting") return null;
   return (
     <section ref={box} aria-label="Team activity" className="flex min-w-0 flex-col items-start gap-1.5">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}
         className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:h-11", CHIP_CLICKABLE)}>
-        {slimLabel(working, p.live)}
+        {p.live && working === 0 ? p.label : slimLabel(working, p.live)}
         <ChevronDown aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-180")} />
       </button>
       {open && <SlimDetail id={listId} p={p} chips={chips} changes={changes} showOutcome={showOutcome} />}

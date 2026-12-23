@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
 import { CARD_NEXT_MAX, type Card } from "../../board/board.types.ts";
 import { DebtBlock, humanLine } from "@/components/work.card.debt.tsx";
+import { FoldLine } from "@/components/answer.parts.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -36,10 +37,12 @@ interface Props {
   summary?: string;
   /** Fills the composer ("Verify now"); never sends. */
   onAsk?: (text: string) => void;
+  /** Under an answer: one line that a click opens. */
+  fold?: boolean;
 }
 
 /** The closing card under the last finished reply: what got done, the debt left (in plain words), and the next 3 tasks. */
-export function WorkCard({ card, className, summary, onAsk }: Props) {
+export function WorkCard({ card, className, summary, onAsk, fold }: Props) {
   const { title } = cardLabel(card.state, card.debt.length, card.open);
   // Amber is for unverified chips only: the frame is green when all is done, neutral otherwise.
   const tone: ToneKey = card.state === "done" ? "success" : "neutral";
@@ -47,14 +50,24 @@ export function WorkCard({ card, className, summary, onAsk }: Props) {
   const done = lines(card.done);
   const next = lines(card.next);
   const more = (card.nextMore ?? 0) + Math.max(0, next.length - CARD_NEXT_MAX);
+  const body = (
+    <dl className="flex flex-col gap-3 text-foreground">
+      <List label="Done" items={done.length ? done : summary ? [summary] : []} />
+      <DebtBlock debt={card.debt} at={card.at} onAsk={onAsk} />
+      <List label="Next" items={next.slice(0, CARD_NEXT_MAX)} more={more} />
+    </dl>
+  );
+  if (fold) {
+    return (
+      <FoldLine label="Closing card" line={<><Icon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[tone].text)} />{title}</>}>
+        <div data-state={card.state} className={cn("rounded-md border px-3 py-2 text-sm", TONE_CLASSES[tone].badge, className)}>{body}</div>
+      </FoldLine>
+    );
+  }
   return (
     <section aria-label="Closing card" data-state={card.state} className={cn("flex flex-col gap-2 rounded-md border px-3 py-2 text-sm", TONE_CLASSES[tone].badge, className)}>
       <h4 className="flex items-center gap-2 font-medium"><Icon aria-hidden className="size-4 shrink-0" />{title}</h4>
-      <dl className="flex flex-col gap-3 text-foreground">
-        <List label="Done" items={done.length ? done : summary ? [summary] : []} />
-        <DebtBlock debt={card.debt} at={card.at} onAsk={onAsk} />
-        <List label="Next" items={next.slice(0, CARD_NEXT_MAX)} more={more} />
-      </dl>
+      {body}
     </section>
   );
 }

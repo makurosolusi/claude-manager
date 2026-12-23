@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import { History, LoaderCircle, Terminal, TriangleAlert, Undo2 } from "lucide-react";
 import type { ChangeEntry, ChangedFile } from "../../host/shadow.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { DiffView } from "@/components/workspace.changes.diff.tsx";
+import { UNDO_ALL_LABEL, UndoDialogs, useUndo } from "@/components/workspace.changes.undo.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { fmtRelative } from "@/lib/format.ts";
-import { groupByReply, pillText, undoChange, undoReach, UNTRACKED_REPLY_NOTE, type ChangesState } from "@/lib/workspace.changes.ts";
-import { baseName, FilesError, parentOf, whyFailed } from "@/lib/workspace.files.ts";
+import { groupByReply, pillText, UNTRACKED_REPLY_NOTE, type ChangesState } from "@/lib/workspace.changes.ts";
+import { baseName, parentOf } from "@/lib/workspace.files.ts";
 
 const MINUS = "−";
 const STATUS_LABEL: Record<ChangedFile["status"], string> = { added: "New", modified: "Edited", deleted: "Deleted" };
@@ -21,58 +21,11 @@ const STATUS_MARK: Record<ChangedFile["status"], { letter: string; cls: string }
   added: { letter: "A", cls: "text-tone-success-fg" }, modified: { letter: "M", cls: "text-tone-warning-fg" }, deleted: { letter: "D", cls: "text-tone-danger-fg" },
 };
 const KIND_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Claude's reply", worker: "Background helper", manual: "Your edit", undo: "Undo" };
-/** The whole-entry Undo button: a reply, a helper's work, one of your own saves, or an earlier undo. */
-const UNDO_ALL_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Undo reply", worker: "Undo helper's changes", manual: "Undo this change", undo: "Undo the undo" };
 /** One of several entries of a reply: its Undo reaches this entry only, so it never says "reply". */
 const UNDO_PART_LABEL = "Undo this part";
 const isWork = (e: ChangeEntry) => e.kind === "turn" || e.kind === "worker";
-const SHOWN_CONFLICTS = 5;
 /** The one command the guidance names, set apart as code. */
 const COMMAND = /(xcode-select --install)/;
-
-/** Why an Undo was refused, in the owner's words. */
-function undoReason(e: unknown): string {
-  if (e instanceof FilesError && e.code === "open") return "Claude is still working on this reply. You can undo it when it finishes.";
-  if (e instanceof FilesError && e.code === "untracked") return `${UNTRACKED_REPLY_NOTE}, so there is nothing to undo.`;
-  if (e instanceof FilesError && e.code === "host-down") return "Undo needs Claude's background service, which is off right now.";
-  return whyFailed(e);
-}
-
-interface Pending { entryId: string; path?: string; conflicts: string[] }
-/** An Undo waiting for the owner's yes: what it puts back, in plain words. */
-interface Asking { entryId: string; path?: string; title: string; body: string }
-
-/** Undo for a file or a whole reply, after a plain-words confirm; files changed since are listed and only replaced after "Undo anyway". */
-function useUndo(root: string, onEntry: (e: ChangeEntry) => void, onToast: (text: string) => void) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [asking, setAsking] = useState<Asking | null>(null);
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
-  const run = async (entryId: string, path?: string, force?: boolean) => {
-    setBusy(`${entryId}:${path ?? ""}`);
-    setMessage({ ok: true, text: "Undoing... this can take a while in a big project." });
-    try {
-      const r = await undoChange(root, { entryId, ...(path ? { path } : {}), ...(force ? { force } : {}) });
-      if (r.conflicts.length > 0 && !r.entry) { setMessage(null); setPending({ entryId, path, conflicts: r.conflicts }); return; }
-      if (r.entry) onEntry(r.entry);
-      setPending(null);
-      setMessage(null);
-      onToast(r.undone.length === 1 ? "Undid 1 file" : `Undid ${r.undone.length} files`);
-    } catch (e) {
-      const conflicts = e instanceof FilesError && e.code === "changed-since" && Array.isArray(e.body.conflicts) ? (e.body.conflicts as string[]) : null;
-      if (conflicts) { setMessage(null); setPending({ entryId, path, conflicts }); }
-      else setMessage({ ok: false, text: undoReason(e) });
-    } finally {
-      setBusy(null);
-    }
-  };
-  /** Asks first: a whole entry (`label`, its button) by its reach, or one file by name. */
-  const ask = (e: ChangeEntry, path?: string, label: string = UNDO_ALL_LABEL[e.kind]) => setAsking(path
-    ? { entryId: e.id, path, title: `Undo changes to ${baseName(path)}?`, body: `${path} goes back to how it was before this change. Other files stay as they are.` }
-    : { entryId: e.id, title: `${label}?`, body: `${undoReach(e)} You can undo the undo afterwards.` });
-  const confirm = () => { const a = asking; setAsking(null); if (a) void run(a.entryId, a.path); };
-  return { busy, pending, asking, message, run, ask, confirm, dismissAsk: () => setAsking(null), cancel: () => setPending(null) };
-}
 
 function GitMissing({ guidance }: { guidance: string }) {
   return (
@@ -142,10 +95,7 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
   const undo = useUndo(root, state.upsert, onToast);
   useEffect(() => { if (focusEntry) document.getElementById(`change-${focusEntry}`)?.scrollIntoView({ block: "nearest" }); }, [focusEntry, state.entries.length]);
 
-  const confirmUndo = (
-    <ConfirmDialog open={undo.asking !== null} destructive title={undo.asking?.title ?? "Undo?"} body={undo.asking?.body ?? ""} confirmLabel="Undo changes" cancelLabel="Keep them"
-      onConfirm={() => { undo.confirm(); setViewing(null); }} onCancel={undo.dismissAsk} />
-  );
+  const confirmUndo = <UndoDialogs undo={undo} onConfirm={() => setViewing(null)} />;
   if (viewing) {
     const entry = state.entries.find((e) => e.id === viewing.entry.id) ?? viewing.entry;
     return (
@@ -160,8 +110,6 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
   if (!list) return <div className="flex flex-col gap-3 p-3">{[0, 1, 2].map((i) => <Skeleton key={i} label="Loading changes…" rows={3} className="rounded-[10px] border" />)}</div>;
   if (!list.available) return <GitMissing guidance={list.guidance} />;
   if (list.entries.length === 0) return <Notice icon="history" title="No changes yet" body="When Claude edits your files, each reply shows up here. You can look at what changed and undo it." />;
-  const first = undo.pending?.conflicts.slice(0, SHOWN_CONFLICTS) ?? [];
-  const more = (undo.pending?.conflicts.length ?? 0) - first.length;
   const fileCount = new Set(list.entries.flatMap((e) => e.files.map((f) => f.path))).size;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -177,20 +125,6 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
         ))}
         {list.next && <Button variant="outline" size="sm" onClick={state.loadMore}>Show older changes</Button>}
       </div>
-      <ConfirmDialog
-        open={undo.pending !== null}
-        destructive
-        title="Some files changed after Claude edited them"
-        body={<>
-          <p>Undoing now would replace your newer edits in:</p>
-          <ul className="my-2 list-disc pl-5 font-mono text-xs">{first.map((c) => <li key={c} className="[overflow-wrap:anywhere]">{c}</li>)}</ul>
-          {more > 0 && <p>and {more} more.</p>}
-        </>}
-        confirmLabel="Undo anyway"
-        busy={undo.busy !== null}
-        onConfirm={() => undo.pending && void undo.run(undo.pending.entryId, undo.pending.path, true)}
-        onCancel={undo.cancel}
-      />
       {confirmUndo}
     </div>
   );

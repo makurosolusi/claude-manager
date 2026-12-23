@@ -49,6 +49,7 @@ import { takeDraft } from "@/lib/workspace.draft.ts";
 import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
+import { lastStop } from "@/lib/answer.facts.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
@@ -166,10 +167,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const live = working || workingNow(s.view.workerViews).length > 0 || shells.length > 0;
   const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
-  const outcome = outcomeOf(totals, stopped, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
+  const outcome = outcomeOf(totals, stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
-  const canSend = !readOnly && m.status !== "exited";
+  /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
+  const refill = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  const canSend =!readOnly && m.status !== "exited";
   /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
   const editPending = (key: string) => {
     const back = out.take(key);
@@ -204,7 +207,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const after = (
     <>
       {!startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
-      <AnsweredCards {...cards} />
+      <AnsweredCards {...cards} approvals={[]} />
     </>
   );
   return (
@@ -224,7 +227,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>

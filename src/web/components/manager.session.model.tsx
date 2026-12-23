@@ -14,6 +14,8 @@ export interface Footer {
   costUsd: number;
   durationMs: number;
   isError: boolean;
+  /** Who interrupted the turn ("owner", "budget"…), as the host recorded it; absent when nobody did. */
+  cutBy?: string;
 }
 
 /** Worker (sub-agent) events under one Agent/Task call. */
@@ -84,7 +86,7 @@ function reduceChat(v: ChatView, ev: WireEvent): ChatView {
   // ponytail: after a respawn the total restarts at 0 and the first turn shows its own total, which is right.
   const prev = v.chat.costUsd;
   const costUsd = ev.models ? ev.models.reduce((n, m) => n + m.costUsd, 0) : ev.costUsd >= prev ? ev.costUsd - prev : ev.costUsd;
-  return { ...v, chat, footers: [...v.footers, { afterId: v.chat.messages.at(-1)?.id ?? null, costUsd, durationMs: ev.durationMs, isError: ev.isError }] };
+  return { ...v, chat, footers: [...v.footers, { afterId: v.chat.messages.at(-1)?.id ?? null, costUsd, durationMs: ev.durationMs, isError: ev.isError, ...(ev.cut ? { cutBy: ev.cut.by } : {}) }] };
 }
 
 /**

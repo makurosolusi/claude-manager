@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { MessageSquarePlus, Sparkles } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
+import { FoldLine } from "@/components/answer.parts.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -9,7 +10,6 @@ import { ACTION, CopyText, RetryReply } from "@/components/workspace.message.tsx
 import { Face } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd, plural } from "@/lib/format.ts";
-import { toolIcon } from "@/lib/icon.map.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { fmtSpan, followUp, type RecapItem, type RecapOutcome } from "@/lib/workspace.turn.ts";
@@ -21,11 +21,16 @@ const RECAP_ITEM = "flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 p
 /** One bot's job in words: "Cody · Add login · done · 2 files". */
 export const recapWords = (r: RecapItem): string => [r.nick, r.task, OUTCOME_WORDS[r.outcome], r.files ? plural(r.files, "file") : ""].filter(Boolean).join(" · ");
 
-/** The team recap at the end of a reply: who, what task and how it ended; each item opens that worker when `onOpen` is given. */
+/** "Team recap: 3 tasks, 1 failed", the closed line. */
+const recapLine = (items: readonly RecapItem[]): string => {
+  const failed = items.filter((r) => r.outcome === "failed").length;
+  return `Team recap: ${plural(items.length, "task")}${failed ? `, ${failed} failed` : ""}`;
+};
+
+/** The team recap at the end of a reply, one line until opened: who, what task and how it ended; each item opens that worker when `onOpen` is given. */
 export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOpen?: (taskId: string) => void }) {
   return (
-    <section aria-label="Team recap" className="flex flex-col gap-1">
-      <p className="flex items-center gap-1 text-xs text-muted-foreground"><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />Team recap</p>
+    <FoldLine label="Team recap" line={<><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{recapLine(items)}</>}>
       <ul className="flex flex-col gap-1">
         {items.map((r) => {
           const body = (
@@ -43,7 +48,7 @@ export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOp
           );
         })}
       </ul>
-    </section>
+    </FoldLine>
   );
 }
 
@@ -79,6 +84,8 @@ interface Props {
   tools: { name: string; count: number }[];
   copyText?: string;
   onRetry?: () => void;
+  /** Retry puts the message back in the box instead of sending it (the answer changed files). */
+  refill?: boolean;
   /** The team's bots, for "Ask a bot to follow up…"; empty for plain Claude. */
   bots: readonly string[];
   pool?: readonly PoolAgent[];
@@ -87,32 +94,33 @@ interface Props {
   changes?: ReactNode;
 }
 
-/** Under a reply: Copy, Retry, ask a bot, the changes; then the model, time, cost (both of the whole reply) and the tools used as icons. */
-export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, bots, pool, onAsk, changes }: Props) {
-  const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean);
+/** What a tool's calls are called; another tool goes by its own name. */
+const TOOL_NOUN: Record<string, string> = {
+  Read: "file read", Edit: "edit", MultiEdit: "edit", Write: "file written", Bash: "command", Grep: "search", Glob: "search",
+  WebSearch: "web search", WebFetch: "web page", Agent: "helper", TodoWrite: "plan update", AskUserQuestion: "question",
+};
+const MANY: Record<string, string> = { "file written": "files written", search: "searches", "web search": "web searches" };
+/** "3 file reads · 1 command": the tools a reply used, in words; kinds with one name are counted together. */
+export function toolWords(tools: Props["tools"]): string {
+  const n = new Map<string, number>();
+  for (const t of tools) { const noun = TOOL_NOUN[t.name] ?? `${t.name.split("__").at(-1)} call`; n.set(noun, (n.get(noun) ?? 0) + t.count); }
+  return [...n].map(([noun, count]) => plural(count, noun, MANY[noun])).join(" · ");
+}
+
+/** Under a reply: Copy, Retry, ask a bot, the changes; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
+export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, refill, bots, pool, onAsk, changes }: Props) {
+  const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
       {copyText && <CopyText text={copyText} />}
-      {onRetry && <RetryReply onRetry={onRetry} />}
+      {onRetry && <RetryReply onRetry={onRetry} refill={refill} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
       {changes}
-      {(meta.length > 0 || tools.length > 0) && (
-        <p className="ml-auto flex min-w-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground tabular-nums">
-          <span className="truncate">{meta.join(" · ")}</span>
-          {tools.length > 0 && (
-            <span className="flex items-center gap-0.5" aria-label={`Tools used: ${tools.map((t) => `${t.name} ${t.count}`).join(", ")}`}>
-              {tools.slice(0, 6).map((t) => {
-                const Icon = toolIcon(t.name);
-                return (
-                  <Tooltip key={t.name} side="bottom" content={`${t.name} × ${t.count}`}>
-                    <span aria-hidden className="inline-flex size-5 items-center justify-center rounded text-muted-foreground"><Icon className="size-3.5" /></span>
-                  </Tooltip>
-                );
-              })}
-            </span>
-          )}
-        </p>
-      )}
+      {tools.length > 0 ? (
+        <FoldLine label="Answer details" className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || "Details"}</span>}>
+          <p className="text-xs text-muted-foreground">{toolWords(tools)}</p>
+        </FoldLine>
+      ) : meta && <p className="ml-auto min-w-0 truncate pl-2 text-xs text-muted-foreground tabular-nums">{meta}</p>}
     </div>
   );
 }

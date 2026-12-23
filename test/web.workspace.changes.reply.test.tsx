@@ -17,7 +17,7 @@ const tab = (entries: ChangeEntry[]) => renderToStaticMarkup(<ChangesTab root="r
 describe("the pill of one reply", () => {
   test("shows the host's net total of all its entries and opens the newest", () => {
     const newest = follow({ reply: { files: [file("a.ts", 6), file("b.ts", 3)], added: 9, removed: 0 } });
-    expect(pill([newest, entry()])).toContain("2 files changed +9 −0. View changes");
+    expect(pill([newest, entry()])).toContain('aria-label="2 files changed +9 −0"');
     expect(lib.replyEntry([newest, entry()], "u1")!.id).toBe("f1");
   });
   test("one entry alone, also a self-started one, is the reply; another reply's entries stay out", () => {
@@ -52,10 +52,17 @@ describe("the Changes tab", () => {
 
 describe("what Undo reaches", () => {
   test("names the files and only the parts that are known", () => {
-    expect(lib.undoReach(entry({ files: [file("a"), file("b"), file("c"), file("d")], kept: { merges: 1, commits: 0, messages: 1 } }))).toBe("Puts back 4 files. Does not undo: 1 merge, 1 message.");
-    expect(lib.undoReach(entry({ kept: { merges: 0, commits: 2, messages: 0 } }))).toBe("Puts back 1 file. Does not undo: 2 commits.");
-    expect(lib.undoReach(entry({ kept: { merges: 0, commits: 0, messages: 0 } }))).toBe("Puts back 1 file.");
-    expect(lib.undoReach(entry())).toBe("Puts back 1 file.");
+    expect(lib.undoReach(entry({ files: [file("a"), file("b"), file("c"), file("d")], kept: { merges: 1, commits: 0, messages: 1 } }))).toBe("Restores 4 files. Does not take back 1 merge. Does not unsend 1 message.");
+    expect(lib.undoReach(entry({ kept: { merges: 0, commits: 2, messages: 0 } }))).toBe("Restores 1 file. Does not take back 2 commits.");
+    expect(lib.undoReach(entry({ kept: { merges: 0, commits: 0, messages: 0 } }))).toBe("Restores 1 file.");
+    expect(lib.undoReach(entry())).toBe("Restores 1 file.");
+  });
+  test("one Undo is offered only for an answer that is one whole part", () => {
+    const only = (list: ChangeEntry[]) => lib.onlyPart(list, lib.replyEntry(list, "u1")!)?.id;
+    expect(only([entry()])).toBe("u1");
+    expect(only([follow(), entry()])).toBeUndefined();
+    expect(only([follow({ reply: { files: [file("a.ts")], added: 1, removed: 0 } })])).toBeUndefined(); // a part that is not loaded here
+    expect(only([entry({ id: "x", kind: "undo", undoOf: "u1" })])).toBeUndefined();
   });
 });
 

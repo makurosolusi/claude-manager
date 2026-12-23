@@ -22,7 +22,7 @@ describe("pill text", () => {
   test("renders as a button naming the counts; hidden at 0 files and while open", () => {
     const html = renderToStaticMarkup(createElement(ChangesPill, { entry: entry({ files: [file("a"), file("b"), file("c")] }), onOpen: () => {} }));
     expect(html).toContain("<button");
-    expect(html).toContain("3 files changed +12 −4. View changes");
+    expect(html).toContain('aria-label="3 files changed +12 −4"');
     expect(renderToStaticMarkup(createElement(ChangesPill, { entry: entry({ files: [], added: 0, removed: 0 }), onOpen: () => {} }))).toBe("");
     expect(renderToStaticMarkup(createElement(ChangesPill, { entry: entry({ state: "open" }), onOpen: () => {} }))).toBe("");
     expect(renderToStaticMarkup(createElement(ChangesPill, { entry: undefined, onOpen: () => {} }))).toBe("");
