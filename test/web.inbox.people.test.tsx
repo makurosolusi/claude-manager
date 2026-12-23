@@ -92,6 +92,15 @@ describe("people list", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
+  test("a device that has not given its managers yet says so; Write works once there is a conversation", () => {
+    const data = overview({ contacts: [contact({ listed: false })] });
+    const html = renderToStaticMarkup(<PeopleList {...props({ data })} />);
+    expect(html).toContain("Online · They can only talk · Getting its managers…");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Getting its managers…"[^>]*>Write</);
+    const thread = { id: "t1", lastAt: 1, kind: "friend", people: [{ name: "x", animal: null, device: "budi-mbp", project: null }] } as unknown as PeerThread;
+    expect(renderToStaticMarkup(<PeopleList {...props({ data, threads: [thread] })} />)).not.toContain('disabled=""');
+  });
+
   test("Write, Details, Accept and Decline act on the right person", () => {
     calls.length = 0;
     const tree = <PeopleList {...props()} />;

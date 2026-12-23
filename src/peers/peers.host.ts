@@ -3,6 +3,7 @@ import { appDir } from "../app.paths.ts";
 import { startPeople } from "../people/people.host.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { openPeersDb, peersDbPath } from "./peers.db.ts";
+import { syncDirectories } from "./peers.directory.sync.ts";
 import { pollOnce } from "./peers.inbox.ts";
 import { hasOpenInvite } from "./peers.invite.ts";
 import { syncLinks } from "./peers.link.ts";
@@ -30,6 +31,7 @@ export async function localChat(ctx: ChatCtx): Promise<void> {
   const db = openPeersDb(ctx.dir);
   try {
     await chatTick(ctx, db);
+    await syncDirectories(ctx, db); // here and not only after a poll: that one may wait long, and an Accept should show managers now
   } catch (err) {
     ctx.log?.(`peers: chat round failed: ${(err as Error).message}`);
   } finally {
@@ -54,6 +56,7 @@ export async function peersTick(ctx: ChatCtx, state: { lastSync: number } = { la
       }
       if ((await pollOnce(ctx, db, waitS)).received === 0) ctx.people?.polled(); // nothing waits any more
       await chatTick(ctx, db); // calls and directory requests are answered here, by the host, before any model is woken
+      await syncDirectories(ctx, db);
       db.query("DELETE FROM meta WHERE key = ?").run(NOTICE_KEY); // the relay answers: a later old server is news again
       return "polled";
     } catch (err) {

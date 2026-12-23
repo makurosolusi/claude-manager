@@ -4,7 +4,7 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager } from "../peers/peers.chat.types.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { openPeersDb } from "../peers/peers.db.ts";
-import { allEntries, deviceOfHandle, senderLabel, stateManagers } from "../peers/peers.directory.ts";
+import { allEntries, deviceOfHandle, directoryAt, senderLabel, stateManagers } from "../peers/peers.directory.ts";
 import { ensureIdentity } from "../peers/peers.identity.ts";
 import { listOpenInvites } from "../peers/peers.invite.ts";
 import { effectivePerms } from "../peers/peers.perms.ts";
@@ -116,6 +116,7 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   const contacts = listContacts(db).map((c) => ({
     deviceId: c.deviceId, tag: c.deviceId.slice(0, 4), name: c.name, trust: c.trust, blocked: c.blocked, lastSeen: c.lastSeen, state: c.state, perms: { ...effectivePerms(c), direct: isDirect(settings, c) }, direct: isDirect(settings, c), via: c.via, mutedUntil: muted.get(c.deviceId) ?? null,
     online: c.state === "active" && c.lastSeen !== null && now - c.lastSeen < SEEN_RECENTLY_MS && !c.blocked, projects: group(c.deviceId),
+    listed: directoryAt(db, c.deviceId) !== null, // false: it has not given its list of managers yet
   }));
   return Response.json({
     untrusted: true,

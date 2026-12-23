@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
 import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isTalk, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
-import { cacheDirectory, deviceOfHandle, parseDirectory, senderLabel } from "./peers.directory.ts";
+import { cacheDirectory, deviceOfHandle, noteHeard, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
 import { mayReachAny } from "./peers.perms.ts";
@@ -161,10 +161,14 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   if (msg.k === "dir") {
     const dir = remote ? parseDirectory(msg.data, fromDevice) : null;
     if (dir) cacheDirectory(db, fromDevice, dir);
+    // The contact holds the list now; the message row stays only to know a replay by its id.
+    db.query("UPDATE messages SET body = '{\"k\":\"dir\"}' WHERE from_device = ? AND id = ?").run(fromDevice, msg.id);
     return true;
   }
+  if (remote && msg.k !== "dir?") noteHeard(db, fromDevice, false, now);
   if (msg.k === "call" || msg.k === "dir?") {
     if (remote && !allow(db, `ask:${fromDevice}`, ASKS_PER_HOUR, now)) return false;
+    if (remote && msg.k === "dir?") noteHeard(db, fromDevice, true, now);
     db.query("INSERT INTO work (kind, from_device, msg_id, target, at) VALUES (?, ?, ?, ?, ?)").run(msg.k === "call" ? "call" : "dir", fromDevice, msg.id, typeof msg.to === "string" ? msg.to : null, now);
     return true;
   }

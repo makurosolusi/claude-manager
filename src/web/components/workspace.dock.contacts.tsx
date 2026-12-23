@@ -13,8 +13,9 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/comp
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { acceptDevice, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
+import { acceptDevice, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setPerms, sharesProject, unlinkDevice, unlistedLine, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { onPeerDirectory } from "@/lib/use.managers.ts";
 import { inboxPartHref, INBOX_PATH } from "@/lib/shell.routes.ts";
 
 /** The card is read again this often while the tab is visible. */
@@ -120,7 +121,7 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
           </span>
         ) : c.blocked && <span className="text-muted-foreground">Blocked</span>}
       </div>
-      {(pending || none) && <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{none ? "No projects shared yet" : ""}</p>}
+      {(pending || none) && <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{none ? unlistedLine(c) ?? "No projects shared yet" : ""}</p>}
       {!none && <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />}
       {open && !pending && (
         <>
@@ -187,6 +188,7 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
   useEffect(() => startVisiblePoll(load, CONTACTS_POLL_MS), [load]);
+  useEffect(() => onPeerDirectory(() => void load()), [load]);
   const act = async (what: string, fn: () => Promise<unknown>) => {
     setBusy(true);
     try {

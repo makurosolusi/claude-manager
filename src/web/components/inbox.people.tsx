@@ -13,11 +13,12 @@ import { Button } from "@/components/ui/button.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import {
-  acceptDevice, cancelInvite, fetchPeers, fetchThreads, groupContacts, mainManager, makeInvite, managerName, PHONE_MANAGE_HINT, presenceText, refreshDirectories, splitInvites, unlinkDevice,
+  acceptDevice, cancelInvite, fetchPeers, fetchThreads, groupContacts, mainManager, makeInvite, managerName, PHONE_MANAGE_HINT, presenceText, refreshDirectories, splitInvites, unlinkDevice, unlistedLine,
   type PeerContact, type PeerProject, type PeersOverview, type PeerThread,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
+import { onPeerDirectory } from "@/lib/use.managers.ts";
 
 // The People panel of the Inbox: requests, friends, the owner's devices, open invites and this computer, and the guided way to
 // connect one more. Names come from other devices: plain text only.
@@ -102,10 +103,11 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
   const firstRun = data.contacts.length === 0 && data.linking.length === 0 && splitInvites(data.invites).friends.length === 0;
   const person = (c: PeerContact) => {
     const to = c.blocked ? null : writeTarget(c, threads);
-    const line = [presenceText(c, now), mayText(c), muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
+    const unlisted = unlistedLine(c);
+    const line = [presenceText(c, now), mayText(c), muteLine(c.mutedUntil, now), unlisted].filter(Boolean).join(" · ");
     return (
       <Person key={c.deviceId} name={c.name} line={line} hint={c.trust === "mine" ? undefined : TALK_ONLY_HINT} projects={c.projects}>
-        <Button size="sm" className="min-h-11" aria-label={`Write to ${c.name}`} disabled={!to} title={to ? undefined : c.blocked ? "Blocked" : "No managers listed yet"}
+        <Button size="sm" className="min-h-11" aria-label={`Write to ${c.name}`} disabled={!to} title={to ? undefined : c.blocked ? "Blocked" : unlisted ?? "No managers listed yet"}
           onClick={() => to && onWrite(to)}>Write</Button>
         <Button size="sm" variant="outline" className="min-h-11" aria-label={`Details of ${c.name}`} onClick={() => onDetails(c.deviceId)}>Details</Button>
       </Person>
@@ -205,6 +207,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
   }, [failed]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => startVisiblePoll(load, view ? CONNECT_POLL_MS : PEOPLE_POLL_MS), [load, view]);
+  useEffect(() => onPeerDirectory(() => void load()), [load]);
 
   const run = async (what: string, fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
@@ -252,9 +255,6 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
     : joined ? data?.contacts.find((c) => c.name === joined) : undefined;
   const target = linked ? writeTarget(linked, threads) : null;
   const hello = target ? () => onWrite(target) : undefined;
-  // A newly linked device has not been asked for its managers yet.
-  const unlisted = linked && linked.projects.length === 0 ? linked.deviceId : null;
-  useEffect(() => { if (unlisted) askDevices(); }, [unlisted]);
   const waiting = (text: string) => <p role="status" className="text-sm text-muted-foreground">{text}</p>;
 
   return (

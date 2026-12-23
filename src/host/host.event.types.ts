@@ -44,6 +44,8 @@ export type HostEvent =
   | { type: "peerMessage"; id: string; threadId: string; from: string; preview: string; at: number; sound: boolean; port: number }
   /** Broadcast to every subscriber: something changed in the private chat between people. Says neither who nor what; pages ask for their chats again. `at` is different in every event: dedupe by it. */
   | PeopleChatEvent
+  /** Broadcast to every subscriber: a linked device's list of managers arrived or changed. Does not say whose; pages read the contacts again. Dedupe by `id`. */
+  | { type: "peerDirectory"; id: string }
   /** Broadcast to every subscriber (`ui.drive`): a manager drives the owner's dashboard; the dashboard server passes it to one owner tab, which answers through `ui.drive.done`. */
   | DriveEvent
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */

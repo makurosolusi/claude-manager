@@ -124,5 +124,8 @@ describe("voice replies hooks", () => {
     subscribers.add("m2", (e) => void got.push(`m2:${e.type}`));
     subscribers.emit({ type: "voiceMode", id: "v1", managerId: null, scope: "telegram", on: true, ready: false, at: 1 });
     expect(got.sort()).toEqual(["m1:voiceMode", "m2:voiceMode"]);
+    got.length = 0;
+    subscribers.emit({ type: "peerDirectory", id: "d1" });
+    expect(got.sort()).toEqual(["m1:peerDirectory", "m2:peerDirectory"]);
   });
 });

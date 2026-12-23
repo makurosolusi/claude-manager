@@ -7,7 +7,7 @@ import { shortCallAddress, type PeerManager, type PeerProject } from "@/lib/peer
  * All text is another device's: plain text only. `here`: these managers run on this device, so their short address leaves the device off.
  */
 export function PeerProjects({ projects, onCall, here = false }: { projects: PeerProject[]; onCall?: (m: PeerManager) => void; here?: boolean }) {
-  if (projects.length === 0) return <p className="text-sm text-muted-foreground">No managers listed yet. Refresh asks the device for them.</p>;
+  if (projects.length === 0) return <p className="text-sm text-muted-foreground">No managers listed yet.</p>;
   return (
     <ul className="flex flex-col gap-3">
       {projects.map((p) => (

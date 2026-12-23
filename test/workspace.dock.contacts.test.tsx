@@ -34,6 +34,12 @@ describe("Contacts widget", () => {
     expect(out).not.toContain("1 project");
     expect(rows([contact({ projects: [] })])).toContain("No projects shared yet");
   });
+  test("a linked device that has not given its managers yet says so; one that shares nothing keeps its words", () => {
+    const none = (over: Partial<PeerContact>) => rows([contact({ projects: [], listed: false, ...over })]);
+    expect(none({})).toContain("Getting its managers…");
+    expect(none({ online: false })).toContain("Offline: its managers show when it is back");
+    for (const over of [{ listed: true }, { blocked: true }, { state: "pending" as const }]) expect(none(over)).toContain("No projects shared yet");
+  });
   test("every manager's line names its project, and one without an animal shows its initial", () => {
     const out = rows([one([mgr("d1/a"), mgr("d1/b")])]);
     expect(out.split(">tracea<").length - 1).toBe(2);

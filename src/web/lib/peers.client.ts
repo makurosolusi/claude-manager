@@ -28,6 +28,7 @@ export interface PeerContact {
   perms: PeerPerms;
   /** Their messages go straight to the manager (the effective value); absent on an older server. */ direct?: boolean;
   /** The own device that introduced this one, if any. */ via: string | null;
+  /** False until it has given its list of managers (which may be empty); absent on an older server. */ listed?: boolean;
   /** When the owner's mute ends (ms); absent or null: not muted. */ mutedUntil?: number | null;
 }
 export interface PeerMe { deviceId: string; tag: string; name: string; hidden: string[]; projects: PeerProject[] }
@@ -171,6 +172,12 @@ export const projectCount = (n: number): string => (n === 0 ? "" : `${n} project
 
 /** Why the invite, join, block, unlink and hide buttons are off on a paired phone (shown as their tooltip). */
 export const PHONE_MANAGE_HINT = "Inviting and unlinking work on your computer for now.";
+
+/** Why an accepted contact shows no managers yet (the host asks for them by itself); null once its list is here. */
+export function unlistedLine(c: Pick<PeerContact, "listed" | "blocked" | "state" | "online" | "lastSeen">): string | null {
+  if (c.listed !== false || c.blocked || c.state === "pending") return null;
+  return c.online || c.lastSeen === null ? "Getting its managers…" : "Offline: its managers show when it is back"; // never seen: just linked
+}
 
 /** "online", "seen 5m ago" or "not seen yet". */
 export function presenceText(c: Pick<PeerContact, "online" | "lastSeen">, now: number): string {

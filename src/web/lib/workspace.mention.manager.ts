@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from "react";
 import { listManagers } from "./managers.client.ts";
-import { fetchPeers, managerName, type PeerManager, type PeersOverview } from "./peers.client.ts";
+import { fetchPeers, managerName, unlistedLine, type PeerManager, type PeerProject, type PeersOverview } from "./peers.client.ts";
+import { onPeerDirectory } from "./use.managers.ts";
 
 /** Most managers the `@` menu lists. */
 export const AT_MAX = 8;
@@ -14,17 +15,26 @@ const PEERS_CACHE_MS = 30_000;
 export const mentionInsert = (m: Pick<PeerManager, "call" | "name" | "label" | "callAddress">, project: string): string =>
   (m.callAddress ? `@${m.callAddress} ` : `${managerName(m)} (${project}) `);
 
-export interface ManagerChoice { handle: string; name: string; animal: string | null; project: string; device: string; insert: string }
+/** `waiting`: this stands for a whole device whose managers are not known yet, and says why; picking it writes the device's name. */
+export interface ManagerChoice { handle: string; name: string; animal: string | null; project: string; device: string; insert: string; waiting?: string }
 
-/** Running managers of accepted contacts, then of this computer's projects other than the chat's own (`ownLabel`: its host label). */
+/**
+ * Running managers of accepted contacts, then the contacts whose managers are not known yet, then managers of this computer's projects
+ * other than the chat's own (`ownLabel`: its host label).
+ */
 export function managerChoices(o: PeersOverview, ownLabel?: string): ManagerChoice[] {
   const own = (label: string) => ownLabel === label || !!ownLabel?.endsWith(` · ${label}`);
-  const places = [
-    ...o.contacts.filter((c) => !c.blocked && c.state !== "pending").flatMap((c) => c.projects.map((p) => ({ ...p, device: c.name }))),
-    ...o.me.projects.filter((p) => !p.managers.some((m) => own(m.label))).map((p) => ({ ...p, device: o.me.name })),
-  ];
-  return places.flatMap(({ project, device, managers }) => managers.filter((m) => m.status !== "exited")
+  const of = (device: string, projects: readonly PeerProject[]): ManagerChoice[] => projects.flatMap(({ project, managers }) => managers.filter((m) => m.status !== "exited")
     .map((m) => ({ handle: m.handle, name: managerName(m), animal: m.animal ?? null, project, device, insert: mentionInsert(m, project) })));
+  const waiting = o.contacts.flatMap((c): ManagerChoice[] => {
+    const line = unlistedLine(c);
+    return line ? [{ handle: c.deviceId, name: c.name, animal: null, project: "", device: c.name, insert: `${c.name} `, waiting: line }] : [];
+  });
+  return [
+    ...o.contacts.filter((c) => !c.blocked && c.state !== "pending").flatMap((c) => of(c.name, c.projects)),
+    ...waiting,
+    ...of(o.me.name, o.me.projects.filter((p) => !p.managers.some((m) => own(m.label)))),
+  ];
 }
 
 /** What is typed after an `@` that ends the box and starts a word; null otherwise (an e-mail address, a word, a file path). */
@@ -52,7 +62,7 @@ export function managerAt(o: PeersOverview, address: string): { name: string; pr
 
 let cache: { at: number; peers: Promise<PeersOverview> } | null = null;
 
-function loadPeers(): Promise<PeersOverview> {
+export function loadPeers():Promise<PeersOverview> {
   if (!cache || Date.now() - cache.at >= PEERS_CACHE_MS) {
     const peers = fetchPeers();
     cache = { at: Date.now(), peers };
@@ -66,14 +76,23 @@ const warn = (what: string) => (e: unknown): null => {
   return null;
 };
 
-/** The linked devices and this one, read once `wanted` turns true (shared, kept 30 s); null until then or when refused. */
+let lastChange = "";
+/** After a device's list of managers changed (`id`, one per change): drops the kept answer once, however many places listen. */
+export function peersChanged(id: string): void {
+  if (id !== lastChange) cache = null;
+  lastChange = id;
+}
+
+/** The linked devices and this one, read once `wanted` turns true (shared, kept 30 s) and again when a device's managers arrive; null until then or when refused. */
 export function useMentionPeers(wanted: boolean): PeersOverview | null {
   const [peers, setPeers] = useState<PeersOverview | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    void loadPeers().then((o) => { if (live) setPeers(o); }, warn("the linked devices"));
-    return () => { live = false; };
+    const read = () => void loadPeers().then((o) => { if (live) setPeers(o); }, warn("the linked devices"));
+    read();
+    const off = onPeerDirectory((id) => { peersChanged(id); read(); });
+    return () => { live = false; off(); };
   }, [wanted]);
   return peers;
 }
