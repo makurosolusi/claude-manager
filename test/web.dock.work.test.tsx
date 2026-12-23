@@ -39,11 +39,18 @@ const store = (init: Record<string, string> = {}) => {
 const work = (b: Board | null, part?: WorkPart) => { store(part ? { [WORK_TAB_KEY]: part } : {}); return renderToStaticMarkup(createElement(WorkBody, { board: b, onOpenBoard: () => {} })); };
 
 describe("the Work widget is the team's queue", () => {
-  test("one line, then its parts; no row before one is opened", () => {
+  test("one line, then its parts; the first with rows is open from the start", () => {
     const out = work(board([step("T-1", "next"), step("T-2", "next"), step("T-3", "review"), step("T-4", "blocked"), step("T-5", "doing"), step("T-6", "done")]));
-    expect(text(out)).toBe("4 waiting for the team · 1 in progress 2 next 1 to check 1 stuck 1 now Done");
-    expect(out).not.toContain("<li");
-    expect(out.match(/aria-expanded="false"/g)).toHaveLength(5);
+    expect(text(out)).toStartWith("4 waiting for the team · 1 in progress 2 next 1 to check 1 stuck 1 now Done Item 1 Up next Item 2 Up next");
+    expect(out.match(/aria-expanded="true"/g)).toHaveLength(1);
+    expect(out.match(/aria-expanded="false"/g)).toHaveLength(4);
+    expect(text(work(board([step("T-3", "review")])))).toContain("Item 3 Finished.");
+  });
+  test("a choice made before still wins: another part, or all closed", () => {
+    const b = board([step("T-1", "next"), step("T-4", "blocked")]);
+    expect(text(work(b, "stuck"))).not.toContain("Item 1");
+    store({ [WORK_TAB_KEY]: "" });
+    expect(renderToStaticMarkup(createElement(WorkBody, { board: b }))).not.toContain("<li");
   });
   test("what is parked on the owner is not the team's: the Needs you card has it", () => {
     const w = workSummary(board([step("T-1", "next", { parked: true }), step("T-2", "blocked", { parked: true }), step("T-3", "next")]));
@@ -115,7 +122,7 @@ describe("the Work widget is the team's queue", () => {
 });
 
 describe("the open part and what is done", () => {
-  test("the opened part is remembered per browser; none, an older tab or blocked storage opens none", () => {
+  test("the opened part is remembered per browser, closed too; an older tab or blocked storage is no choice", () => {
     const m = store();
     saveWorkPart("done");
     expect(m.get(WORK_TAB_KEY)).toBe("done");
@@ -123,9 +130,9 @@ describe("the open part and what is done", () => {
     saveWorkPart(null);
     expect(loadWorkPart()).toBeNull();
     store({ [WORK_TAB_KEY]: "todo" });
-    expect(loadWorkPart()).toBeNull();
+    expect(loadWorkPart()).toBeUndefined();
     g.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-    expect(loadWorkPart()).toBeNull();
+    expect(loadWorkPart()).toBeUndefined();
     expect(() => saveWorkPart("doing")).not.toThrow();
   });
   test("Done: newest first with when each ended; before the list loads, the board's done tasks show", () => {

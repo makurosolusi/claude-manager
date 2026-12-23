@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Ellipsis, Globe, Square } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Globe, Square } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -14,7 +14,6 @@ import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText,
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { ReadError } from "@/components/read.error.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -31,8 +30,10 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
   {
-    notOurs: "Not started here, so it is never closed automatically.", others: (n: number) => `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`,
-    one: "browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
+    notOurs: "Not started here, so it is never closed automatically.",
+    yours: "Your browser", whose: (name: string) => `${name}'s browser`, attached: (name: string) => `${name} attached`,
+    prev: "Previous page", next: "Next page", pageOf: (page: number, last: number) => `Page ${page} of ${last}`,
+    one:"browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
     stopping: (name: string) => `stop ${name}`, ask: (name: string) => `Stop ${name}?`, retry: "Try again", stop: "Stop", cancel: "Cancel", stopOf: (name: string) => `Stop ${name}`,
     openFor: (age: string) => `${age} open`, waitsDot: "Waits for you", openDot: "Open", waitsBecause: (why: string) => `Waits for you: ${why}`, last: (step: string) => `Last: ${step}`,
@@ -40,12 +41,14 @@ const SAY = words(
     actionsOf: (name: string) => `Actions for ${name}`, moreOf: (name: string) => `More actions for ${name}`,
     seen: (started: string, age: string) => `${started} · seen ${age}`, detected: (what: string) => `detected browser (${what})`, fallback: "Browser",
     noTakeOver: "A detected browser cannot be taken over.", outOfDate: (why: string) => `Detected browsers may be out of date. ${why}`,
-    stale: "the browsers", list: "Browsers", noneHere: "This chat has no browser open.", otherList: "Other browsers",
+    stale: "the browsers", list: "Browsers",
     load: "load browsers", loading: "Loading browsers", emptyTitle: "No browsers open", emptyLine: "When an agent opens one, it shows here.",
   },
   {
-    notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", others: (n) => `${fmtInt(n)} browser lain di komputer ini`,
-    one: "browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
+    notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.",
+    yours: "Browser Anda", whose: (name) => `Browser ${name}`, attached: (name) => `dipakai ${name}`,
+    prev: "Halaman sebelumnya", next: "Halaman berikutnya", pageOf: (page, last) => `Halaman ${fmtInt(page)} dari ${fmtInt(last)}`,
+    one:"browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
     stopping: (name) => `menghentikan ${name}`, ask: (name) => `Hentikan ${name}?`, retry: "Coba lagi", stop: "Hentikan", cancel: "Tidak jadi", stopOf: (name) => `Hentikan ${name}`,
     openFor: (age) => `terbuka ${age}`, waitsDot: "Menunggu Anda", openDot: "Terbuka", waitsBecause: (why) => `Menunggu Anda: ${why}`, last: (step) => `Terakhir: ${step}`,
@@ -53,7 +56,7 @@ const SAY = words(
     actionsOf: (name) => `Aksi untuk ${name}`, moreOf: (name) => `Aksi lain untuk ${name}`,
     seen: (started, age) => `${started} · terlihat ${age}`, detected: (what) => `browser terdeteksi (${what})`, fallback: "Browser",
     noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `Daftar browser terdeteksi mungkin sudah lama. ${why}`,
-    stale: "browser", list: "Browser", noneHere: "Chat ini tidak membuka browser.", otherList: "Browser lain",
+    stale: "browser", list: "Browser",
     load: "memuat browser", loading: "Memuat browser", emptyTitle: "Tidak ada browser terbuka", emptyLine: "Browser yang dibuka agen akan muncul di sini.",
   },
 );
@@ -65,7 +68,7 @@ const TARGET = "max-sm:min-h-11";
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
 
-/** `here`: the browsers of this chat, and any that waits for the owner (those first). `others`: everything else open on this computer. */
+/** `here`: the browsers of this chat, and any that waits for the owner (those first). `others`: everything else open on this computer, listed after. */
 export function splitBrowsers(list: BrowserList | null, chat: string | undefined): { here: BrowserSession[]; others: BrowserList } {
   const sessions = list?.sessions ?? [];
   const waits = sessions.filter((s) => needsYouReason(s) !== null);
@@ -73,18 +76,17 @@ export function splitBrowsers(list: BrowserList | null, chat: string | undefined
   return { here: [...waits, ...mine], others: { sessions: sessions.filter((s) => !waits.includes(s) && !mine.includes(s)), seen: list?.seen ?? [] } };
 }
 
-/** "1 other browser on this computer", "" for none. */
-export const othersText = (n: number): string => (n === 0 ? "" : SAY().others(n));
+const waitingIn = (list: BrowserList) => list.sessions.filter((s) => needsYouReason(s) !== null).length;
+const openIn = (list: BrowserList | null) => (list ? list.sessions.length + list.seen.length : 0);
 
-const waitingIn = (here: readonly BrowserSession[]) => here.filter((s) => needsYouReason(s) !== null).length;
+export const browserCount = (list: BrowserList | null) => cardCount(openIn(list), SAY().one, SAY().many, { warn: !!list && waitingIn(list) > 0 });
 
-export const browserCount = (here: readonly BrowserSession[]) => cardCount(here.length, SAY().one, SAY().many, { warn: waitingIn(here) > 0 });
-
-/** The closed card: "1 waits for you · 2 open", else what else is open. */
-export function browserMeta(here: readonly BrowserSession[], others: number, count?: CardCount): string {
-  const waits = waitingIn(here);
+/** The closed card: "1 waits for you · 2 open". */
+export function browserMeta(list: BrowserList | null, count?: CardCount): string {
+  const waits = list ? waitingIn(list) : 0;
+  const open = openIn(list) - waits;
   const t = SAY();
-  return [waits ? countedWords(waits, t.waits(waits), count) : "", here.length > waits ? countedWords(here.length - waits, t.open, count) : ""].filter(Boolean).join(" · ") || othersText(others) || t.none;
+  return [waits ? countedWords(waits, t.waits(waits), count) : "", open ? countedWords(open, t.open, count) : ""].filter(Boolean).join(" · ") || t.none;
 }
 
 export { seenStarterText };
@@ -180,10 +182,13 @@ export function ownedHead(s: Pick<BrowserSession, "title" | "url">): string {
   return title && place ? `${title} · ${place}` : liveTitle(s);
 }
 
-/** Meta line of an owned row: "robin · QC batch 7 · 10:04 open" (who started it, `call` when its name is known, the task, how long it is open). */
+/** Meta line of an owned row: "robin's browser · QC batch 7 · 10:04 open" (whose it is, `call` when the name is known, the task, how long it is open). */
 export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number, call?: string): string {
-  const who = startedByText(s, call).replace(/^Started by /, "");
-  return [who, s.startedBy === "owner" ? "" : s.owner.task?.trim(), SAY().openFor(elapsedText(now - s.createdAt))].filter(Boolean).join(" · ");
+  const t = SAY();
+  const yours = s.startedBy === "owner";
+  const whose = yours ? t.yours : t.whose(call ?? s.owner.agent);
+  const attached = s.attached ? t.attached(call ?? s.attached.agent) : "";
+  return [whose, attached, yours ? "" : s.owner.task?.trim(), t.openFor(elapsedText(now - s.createdAt))].filter(Boolean).join(" · ");
 }
 
 /**
@@ -307,12 +312,29 @@ export function useBrowserList(on = true) {
 }
 export type BrowserListState = ReturnType<typeof useBrowserList>;
 
-/** Browsers as rows: the ones we started, then the ones we detected, a few at a time. */
-function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, initial }: { label: string; list: BrowserList; state: BrowserListState; nameOf: ManagerNameOf; initial: number }) {
+/** Previous and Next under a list of more than one page. */
+function Pager({ page, last, onPage }: { page: number; last: number; onPage: (page: number) => void }) {
+  const t = SAY();
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <Button size="icon-sm" variant="outline" className={TOUCH_ICON} aria-label={t.prev} disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft aria-hidden /></Button>
+      <span role="status" className="tabular-nums">{t.pageOf(page, last)}</span>
+      <Button size="icon-sm" variant="outline" className={TOUCH_ICON} aria-label={t.next} disabled={page >= last} onClick={() => onPage(page + 1)}><ChevronRight aria-hidden /></Button>
+    </div>
+  );
+}
+
+/** Browsers as rows: the ones we started, then the ones we detected; `size` at a time, as pages (`paged`) or with Show more. */
+function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, size, paged = false }: { label: string; list: BrowserList; state: BrowserListState; nameOf: ManagerNameOf; size: number; paged?: boolean }) {
   const now = useNow(SECOND_TICK_MS);
   const again = () => void reload();
-  const { visible, left, more } = useShowMore([...list.sessions.map((owned) => ({ owned })), ...list.seen.map((seen) => ({ seen }))], { initial });
-  const call = (s: BrowserSession) => { const id = liveDriverId(s); return id ? nameOf(id) : undefined; };
+  const rows = [...list.sessions.map((owned) => ({ owned })), ...list.seen.map((seen) => ({ seen }))];
+  const grown = useShowMore(rows, { initial: size });
+  const [page, setPage] = useState(1);
+  const last = Math.max(1, Math.ceil(rows.length / size));
+  const at = Math.min(page, last); // browsers closed under the open page
+  const visible = paged ? rows.slice((at - 1) * size, at * size) : grown.visible;
+  const call =(s: BrowserSession) => { const id = liveDriverId(s); return id ? nameOf(id) : undefined; };
   return (
     <>
       <ul aria-label={label} className="flex flex-col divide-y rounded-md border">
@@ -320,47 +342,39 @@ function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, 
           ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} call={call(r.owned)} onStopped={again} />
           : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}
       </ul>
-      <ShowMore left={left} onMore={more} />
+      {paged ? last > 1 && <Pager page={at} last={last} onPage={setPage} /> : <ShowMore left={grown.left} onMore={grown.more} />}
     </>
   );
 }
 
 const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground">{SAY().outOfDate(text)}</p> : null);
 
-/** The Browser card: this chat's browsers and any that waits for the owner; the rest of the computer's as one closed line. */
+/** The Browser card: every open browser, one page at a time; a waiting one first, then this chat's, then the rest. */
 export function BrowserBody({ state, chat, nameOf = () => undefined }: { state: BrowserListState; chat?: string; nameOf?: ManagerNameOf }) {
-  const [open, setOpen] = useState(false);
   const { here, others } = splitBrowsers(state.list, chat);
-  const rest = others.sessions.length + others.seen.length;
+  const all = { sessions: [...here, ...others.sessions], seen: others.seen };
   const t = SAY();
   return (
     <>
       <StaleNote what={t.stale} facts={state} onRetry={() => void state.reload()} />
-      {here.length > 0 && <BrowserRows label={t.list} list={{ sessions: here, seen: [] }} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} />}
-      {here.length === 0 && <NothingNow>{t.noneHere}</NothingNow>}
-      {rest > 0 && (
-        <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/others">
-          <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
-            <ChevronRight aria-hidden className="size-3 shrink-0 group-open/others:rotate-90 motion-safe:transition-transform" />{othersText(rest)}
-          </summary>
-          {/* Only while open: a closed row would still ask for its live picture. */}
-          {open && <div className="flex flex-col gap-2 pt-1"><SeenProblem text={state.seenError} /><BrowserRows label={t.otherList}list={others} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} /></div>}
-        </details>
-      )}
+      <SeenProblem text={state.seenError} />
+      {openIn(all) > 0 ? <BrowserRows label={t.list} list={all} state={state} nameOf={nameOf} size={SHOW_MORE_WIDGET} paged /> : <NothingNow>{t.emptyTitle}</NothingNow>}
     </>
   );
 }
 
-/** The Browser card: shows while this chat has a browser, or one anywhere waits for the owner. */
 export function useBrowserCard(on: boolean, chat: string | undefined): CardView {
   const state = useBrowserList(on);
-  const nameOf = useManagerNames();
-  const { here, others } = splitBrowsers(state.list, chat);
-  const count = state.fail ? undefined : browserCount(here);
+  return browserCard(state, chat, useManagerNames(), on);
+}
+
+/** The Browser card: shows while any browser is open on this computer. */
+export function browserCard(state: BrowserListState, chat: string | undefined, nameOf: ManagerNameOf, on: boolean): CardView {
+  const count = state.fail ? undefined : browserCount(state.list);
   return {
-    facts: { content: here.length > 0, loading: on && !state.list && !state.fail, fail: state.fail, okAt: state.okAt },
+    facts: { content: openIn(state.list) > 0, loading: on && !state.list && !state.fail, fail: state.fail, okAt: state.okAt },
     count,
-    meta: browserMeta(here, others.sessions.length + others.seen.length, count),
+    meta: browserMeta(state.list, count),
     body: <BrowserBody state={state} chat={chat} nameOf={nameOf} />,
   };
 }
@@ -375,7 +389,7 @@ export function BrowserPanelView({ state, nameOf = () => undefined }: { state: B
       {state.fail && <ReadError what={t.load} detail={state.fail.message} onRetry={() => void state.reload()} />}
       {!list && !state.fail && <Skeleton label={t.loading} rows={3} className="p-0" />}
       {list && list.sessions.length + list.seen.length === 0 && <EmptyState size="compact" icon={Globe} title={t.emptyTitle} line={t.emptyLine} />}
-      {list && list.sessions.length + list.seen.length > 0 && <BrowserRows label={t.list}list={list} state={state} nameOf={nameOf} initial={SHOW_MORE_PANEL} />}
+      {list && list.sessions.length + list.seen.length > 0 && <BrowserRows label={t.list}list={list} state={state} nameOf={nameOf} size={SHOW_MORE_PANEL} />}
     </div>
   );
 }

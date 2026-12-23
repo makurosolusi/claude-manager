@@ -11,13 +11,13 @@ export const WORK_TAB_KEY = "cm-dock-work-tab";
 /** How many finished tasks the Done part reads. */
 export const DONE_LIMIT = 20;
 
-/** The remembered part; none open when unset, junk or storage is blocked. */
-export function loadWorkPart(): WorkPart | null {
+/** The remembered part, null when he closed them all; undefined when there is no choice (unset, junk, storage blocked). */
+export function loadWorkPart(): WorkPart | null | undefined {
   try {
     const v = localStorage.getItem(WORK_TAB_KEY);
-    return WORK_PARTS.find((id) => id === v) ?? null;
+    return v === "" ? null : WORK_PARTS.find((id) => id === v);
   } catch {
-    return null; // no storage (server render, blocked): the short card is the right answer
+    return undefined; // no storage (server render, blocked): no choice to honour
   }
 }
 

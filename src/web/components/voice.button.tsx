@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AudioLines, ChevronDown, Volume2, X } from "lucide-react";
+import { AudioLines, ChevronDown, Volume2, VolumeX, X } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -70,6 +70,33 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
   );
 }
 
+/**
+ * Conversation and voice replies as their own buttons beside the microphone. A phone has no room for two more 44 px targets
+ * there, so they stay in the menu below sm. A running conversation already is the button in the microphone's place.
+ */
+export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff } }: Pick<MenuProps, "conversation" | "replies">) {
+  const t = SAY();
+  const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
+  const Speaker = view?.on ? Volume2 : VolumeX;
+  return (
+    <>
+      {c && !c.on && (
+        <Tooltip side="top" content={CONV_BUTTON_SAY().tip}>
+          <button type="button" data-focus-skip="" aria-label={t.conv} disabled={c.busy} onClick={c.start} className={cn(VOICE_BTN, "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
+        </Tooltip>
+      )}
+      {view && state && (
+        <Tooltip side="top" content={state}>
+          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={view.on} onClick={view.on ? turnOff : turnOn}
+            className={cn(VOICE_BTN, "max-sm:hidden", view.on && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
+            <Speaker aria-hidden className="size-4" />
+          </button>
+        </Tooltip>
+      )}
+    </>
+  );
+}
+
 interface Props extends TalkProps {
   /** The chat's manager; without one the button only dictates. */
   managerId: string | undefined;
@@ -81,7 +108,7 @@ interface Props extends TalkProps {
   send: ConvDeps["send"];
 }
 
-/** The message box's one voice button: a click dictates; conversation and voice replies are in its menu. While a conversation runs the button shows it and ends it. */
+/** The message box's voice buttons: the mic dictates, conversation and voice replies sit beside it (and in its menu). While a conversation runs the mic's place shows it and ends it. */
 export function VoiceButton({ managerId, canConverse, canSwitch, working, send, onText, onLive }: Props) {
   const talk = useTalk({ onText, onLive });
   const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
@@ -101,6 +128,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const t = SAY();
   const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
   const more = speaks ? t.moreAnd(speaks) : t.more;
+  const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
@@ -125,17 +153,18 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
             </button>
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
+        {managerId && <VoiceToggles conversation={conversation} replies={replies} />}
         {managerId && (canConverse || view) && (
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
               <button type="button" aria-haspopup="menu" aria-label={more} {...p} onClick={check}
                 className={cn(VOICE_BTN, "relative min-w-6 aria-expanded:bg-accent")}>
                 <ChevronDown aria-hidden className="size-3" />
-                {speaks && <span className="absolute top-1 right-0 inline-flex max-sm:top-2 max-sm:right-2"><LiveDot tone={view?.ready ? "info" : "neutral"} label="" pulse={false} /></span>}
+                {speaks && <span className="absolute top-2 right-2 inline-flex sm:hidden"><LiveDot tone={view?.ready ? "info" : "neutral"} label="" pulse={false} /></span>}
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined} replies={replies} setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
+            <VoiceMenu conversation={conversation} replies={replies} setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />
           </Popover>
         )}
       </span>

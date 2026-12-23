@@ -104,15 +104,15 @@ describe("each card counts the rows of its list", () => {
     expect(peopleMeta([], [pending], peopleCount([], [pending]))).toBe("waits for you");
     expect(peopleCount([], [])).toBeUndefined();
   });
-  test("Browser: this chat's and the ones that wait", () => {
+  test("Browser: every open one", () => {
     const session = (id: string) => ({ id, url: "https://a.test/", title: id, startedBy: "m1", owner: { managerId: "m1" }, attached: [], createdAt: NOW, state: "open" });
     const here = [session("s1"), session("s2")] as never;
     const state = { list: { sessions: here, seen: [] }, fail: null, okAt: NOW, seenError: null, reload: async () => {}, feed: null, connected: false } as unknown as BrowserListState;
-    const count = browserCount(here);
+    const count = browserCount(state.list);
     expect(count?.n).toBe(2);
     expect(rows(html(BrowserBody, { state: { ...state, list: { sessions: [], seen: [] } } }), "Browsers")).toBe(0);
-    expect(browserMeta(here, 0, count)).toBe("open");
-    expect(browserCount([])).toBeUndefined();
+    expect(browserMeta(state.list, count)).toBe("open");
+    expect(browserCount({ sessions: [], seen: [] })).toBeUndefined();
   });
   test("Results: with files it made, both count", () => {
     const page = { managerId: "m1", n: 2, more: false };
