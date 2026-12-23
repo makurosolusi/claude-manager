@@ -96,6 +96,38 @@ export function previewOf(n: Pick<NoteMeta, "title" | "excerpt">): string {
   return (ownTitle(n) ? all : all.slice(1)).filter((l) => !l.heading).map((l) => l.text).join(" ");
 }
 
+// ---- A search hit in what was said
+
+/** Without case and accents, as the host's search compares (notes.heard.ts). */
+const fold = (s: string): string => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+/** `text` cut into parts, the start of each word that begins with a word of `q` marked. */
+export function heardParts(text: string, q: string): { text: string; hit: boolean }[] {
+  // Longest first, so the longer of two search words marks its whole length.
+  const words = (q.normalize("NFC").match(/[\p{L}\p{N}_]+/gu) ?? []).map(fold).filter(Boolean).sort((a, b) => b.length - a.length);
+  const parts: { text: string; hit: boolean }[] = [];
+  let done = 0;
+  for (const m of text.matchAll(/[\p{L}\p{N}\p{M}_]+/gu)) {
+    const word = words.find((w) => fold(m[0]).startsWith(w));
+    if (!word) continue;
+    // Folding changes lengths (an accent may be its own character): take characters of the text until they cover the word.
+    let end = 0;
+    for (const c of m[0]) { if (fold(m[0].slice(0, end)).length >= word.length) break; end += c.length; }
+    while (/^\p{M}/u.test(m[0].slice(end))) end++;
+    if (m.index > done) parts.push({ text: text.slice(done, m.index), hit: false });
+    parts.push({ text: m[0].slice(0, end), hit: true });
+    done = m.index + end;
+  }
+  if (done < text.length) parts.push({ text: text.slice(done), hit: false });
+  return parts;
+}
+
+/** The line a link opens a note at (`?at=`): a segment or passage number from 1. */
+export function atOf(params: URLSearchParams): number | undefined {
+  const at = Number(params.get("at"));
+  return Number.isInteger(at) && at > 0 ? at : undefined;
+}
+
 /** The tooltip of a row's time: when it changed and when it was written, in full. */
 export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`;
 
