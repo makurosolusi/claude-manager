@@ -9,30 +9,50 @@ import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, CountMark, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
 import { useInbox } from "@/lib/use.managers.ts";
-import { clockAt, failOf } from "@/lib/workspace.dock.read.ts";
+import { asOf, failOf } from "@/lib/workspace.dock.read.ts";
 import { chatTitle } from "@/lib/workspace.use.ts";
+import { words } from "../../lang/lang.ts";
 
 // The "Needs you" list (docs/plans/improve-backbone.md §3) as the Overview's first card, on the Tasks page and on the Needs you page: the
 // same items, the same count, the answers in the rows.
 
 const LINE = "text-xs text-muted-foreground";
 
+const SAY = words(
+  {
+    putOff: "Put off", back: (at: string) => `back ${at}`, bringBack: "Bring back", bringBackNamed: (title: string) => `Bring back: ${title}`,
+    hidden: (n: number) => `${n} put off; back by itself at the time you chose.`, undo: "Undo", later: (n: number) => `${n} later`, thisChat: "This chat",
+    needs: "Needs you", thing: "thing waiting for you", things: "things waiting for you", also: "Also waiting", seeAll: (n: number) => `See all ${n}`,
+  },
+  {
+    putOff: "Ditunda", back: (at) => `kembali ${at}`, bringBack: "Munculkan lagi", bringBackNamed: (title) => `Munculkan lagi: ${title}`,
+    hidden: (n) => `${fmtInt(n)} ditunda; muncul sendiri pada waktu yang Anda pilih.`, undo: "Batalkan", later: (n) => `${fmtInt(n)} ditunda`, thisChat: "Chat ini",
+    needs: "Menunggu Anda", thing: "hal menunggu Anda", things: "hal menunggu Anda", also: "Juga menunggu", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
+  },
+);
+
 /** What he put off, on any device, each with the time it is back and a way to have it back now. */
 export function LaterList({ later, items = [], actions, readOnly }: { later: number; items?: NeedsView["laterItems"]; actions: NeedsActions; readOnly: boolean }) {
+  const t = SAY();
   return (
-    <ul aria-label="Put off" className="flex w-full min-w-0 flex-col gap-1.5">
-      {items.map((p) => (
-        <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.title} <span className="text-muted-foreground">back {backAt(p.until)}</span></span>
-          {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={`Bring back: ${p.title}`} onClick={() => actions.back(p.keys)}>Bring back</Button>}
-        </li>
-      ))}
-      {items.length < later && <li className={LINE}>{later - items.length} put off; back by itself at the time you chose.</li>}
+    <ul aria-label={t.putOff} className="flex w-full min-w-0 flex-col gap-1.5">
+      {items.map((p) => {
+        const { title } = sayOf(p);
+        return (
+          <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title} <span className="text-muted-foreground">{t.back(backAt(p.until))}</span></span>
+            {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={t.bringBackNamed(title)} onClick={() => actions.back(p.keys)}>{t.bringBack}</Button>}
+          </li>
+        );
+      })}
+      {items.length < later && <li className={LINE}>{t.hidden(later - items.length)}</li>}
     </ul>
   );
 }
@@ -40,16 +60,17 @@ export function LaterList({ later, items = [], actions, readOnly }: { later: num
 /** What was closed by itself (one line each, with Undo) and what he put off ("2 later", which opens it). */
 export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; actions: NeedsActions; readOnly: boolean }) {
   const [open, setOpen] = useState(false);
+  const t = SAY();
   const { closed = [], later = 0, laterItems } = needs.view ?? {};
   if (!closed.length && !later) return null;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {closed.map((c) => (
         <div key={c.batch} className={`${LINE} max-w-full`}>
-          <ClosedLine titles={c.tasks.map((t) => t.title)} undo={!readOnly && <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">Undo</button>} />
+          <ClosedLine titles={c.tasks.map((x) => x.title)} undo={!readOnly && <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">{t.undo}</button>} />
         </div>
       ))}
-      {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{later} later</button>}
+      {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{t.later(later)}</button>}
       {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
     </div>
   );
@@ -74,13 +95,13 @@ function NeedRows({ items, chat, readOnly, now, actions, onLeave, first }: RowsP
   const taskHref = useTaskHref();
   const { visible, left, more } = useShowMore(items, { initial: first });
   const who = (id: string | null) => {
-    if (id && id === chat) return "This chat";
+    if (id && id === chat) return SAY().thisChat;
     const m = chats.find((c) => c.id === id);
     return m && chatTitle(m);
   };
   return (
     <>
-      <ul aria-label="Needs you" className="flex min-w-0 flex-col divide-y">
+      <ul aria-label={SAY().needs} className="flex min-w-0 flex-col divide-y">
         {visible.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} />)}
       </ul>
       <ShowMore left={left} onMore={more} />
@@ -101,8 +122,8 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
   const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
   return {
     facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
-    head: <CountMark count={cardCount(count, "thing waiting for you", "things waiting for you", { warn: true })} />, // not `count`: the phone's title shows `head` too
-    meta: count > 0 && !needs.fresh ? `as of ${clockAt(view!.at)}` : "",
+    head: <CountMark count={cardCount(count, SAY().thing, SAY().things, { warn: true })} />, // not `count`: the phone's title shows `head` too
+    meta: count > 0 && !needs.fresh ? asOf(view!.at) : "",
     body: (
       <>
         {actions.said}
@@ -132,14 +153,15 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, 
   const needs = useNeeds();
   const actions = useNeedsActions(onDone);
   const now = useNow();
+  const t = SAY();
   const items = (needs.view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
   const note = needsNote(needs);
   if (!items.length && (limit != null || skipApprovals)) return actions.said;
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-2">
-      {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">Also waiting</h2> : (
-        <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you {needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
-          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {needs.count}</a>}
+    <section aria-label={t.needs} className="flex flex-col gap-2">
+      {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
+        <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
+          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(needs.count)}</a>}
         </h2>
       )}
       {actions.said}

@@ -18,7 +18,10 @@ import { refreshNeeds } from "@/lib/needs.store.ts";
 import { ago } from "@/lib/reminders.view.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 import { cn } from "@/lib/cn.ts";
+import { fmtDuration, fmtInt } from "@/lib/format.ts";
+import { sayOf } from "@/lib/host.say.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
+import { words } from "../../lang/lang.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
 /** Longest own answer the host takes. */
@@ -27,6 +30,21 @@ const ANSWER_MAX = 1000;
 const TONIGHT_HOUR = 19;
 /** A long option or command wraps inside its button; one word stays 44 px wide on a phone. */
 const WRAP = "h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere] max-sm:min-w-11";
+
+const SAY = words(
+  {
+    answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
+    about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
+    problem: "Problem", needs: "Needs you", recommended: "recommended", back: "Send back", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
+    more: (n: number) => `${n} more on Tasks`,
+  },
+  {
+    answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
+    about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
+    problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
+    more: (n) => `${fmtInt(n)} lainnya di Tugas`,
+  },
+);
 
 export interface NeedRowProps {
   row: NeedRow;
@@ -43,10 +61,11 @@ export interface NeedRowProps {
 /** His own words as the answer. */
 function OwnAnswer({ id, title, busy, onSend }: { id: number; title: string; busy: boolean; onSend: (answer: string) => void }) {
   const [text, setText] = useState("");
+  const t = SAY();
   return (
     <form className="flex min-w-0 gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSend(text.trim()); }}>
-      <Input id={`need-answer-${id}`} aria-label={`Your answer: ${title}`} value={text} maxLength={ANSWER_MAX} placeholder="Your answer" disabled={busy} className="h-7 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
-      <Button type="submit" size="xs" variant="outline" className="h-7" disabled={busy || !text.trim()}>Send</Button>
+      <Input id={`need-answer-${id}`} aria-label={t.answerFor(title)} value={text} maxLength={ANSWER_MAX} placeholder={t.answer} disabled={busy} className="h-7 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" size="xs" variant="outline" className="h-7" disabled={busy || !text.trim()}>{t.send}</Button>
     </form>
   );
 }
@@ -66,14 +85,16 @@ function BlockingQuestion({ ask }: { ask: NonNullable<NeedRow["ask"]> }) {
 function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number; busy: boolean; onPick: (until: "tonight" | "tomorrow" | "dismiss") => void }) {
   const [open, setOpen] = useState(false);
   const { later, dismiss } = PUT_OFF[item.kind];
-  const button = (label: string, onClick: () => void, name = label) => <Button key={label} type="button" size="xs" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={`${name}: ${item.title}`} onClick={onClick}>{label}</Button>;
-  if (!later) return dismiss ? button("Dismiss", () => onPick("dismiss")) : null;
-  if (!open) return button("Later", () => setOpen(true));
+  const t = SAY();
+  const { title } = sayOf(item);
+  const button = (label: string, onClick: () => void) => <Button key={label} type="button" size="xs" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={t.about(label, title)} onClick={onClick}>{label}</Button>;
+  if (!later) return dismiss ? button(t.dismiss, () => onPick("dismiss")) : null;
+  if (!open) return button(t.later, () => setOpen(true));
   return (
-    <span role="group" aria-label={`Later: ${item.title}`} className="flex flex-wrap gap-1.5">
-      {new Date(now).getHours() < TONIGHT_HOUR && button("Tonight", () => onPick("tonight"))}
-      {button("Tomorrow", () => onPick("tomorrow"))}
-      {dismiss && button("Dismiss", () => onPick("dismiss"))}
+    <span role="group" aria-label={t.about(t.later, title)} className="flex flex-wrap gap-1.5">
+      {new Date(now).getHours() < TONIGHT_HOUR && button(t.tonight, () => onPick("tonight"))}
+      {button(t.tomorrow, () => onPick("tomorrow"))}
+      {dismiss && button(t.dismiss, () => onPick("dismiss"))}
     </span>
   );
 }
@@ -81,6 +102,8 @@ function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
 export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave }: NeedRowProps) {
   const { item, link, field, tasks } = row;
+  const t = SAY();
+  const said = sayOf(item);
   const taskHref = useTaskHref();
   const tasksLink = useTasksLink();
   const [writing, setWriting] = useState(false);
@@ -92,7 +115,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const refocus = useRef(false);
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
-  const meta = [who, now - item.at < 60_000 ? "just now" : `waits ${ago(now - item.at)}`, item.expiresAt ? `until ${clockAt(item.expiresAt)}` : ""].filter(Boolean).join(" · ");
+  const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
     if (link?.jump) {
       if (chatIsOpen(location.hash, item.managerId)) e.preventDefault();
@@ -100,10 +123,10 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
     }
     onLeave?.();
   };
-  const title = row.title ?? item.title;
-  const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${title}`}>{link.label}</a>;
-  const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
-  const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : item.detail;
+  const title = row.title ?? said.title;
+  const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={t.about(link.label, title)}>{link.label}</a>;
+  const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
+  const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
   const close = row.buttons.find((b) => b.act.kind === "close");
   const swipe: SwipeActs = busy ? {} : {
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
@@ -111,7 +134,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   };
   const body = (
     <div className="flex min-w-0 items-start gap-2">
-      <LiveDot tone={item.tone} label={item.tone === "danger" ? "Problem" : "Needs you"} pulse={false} className="mt-1.5" />
+      <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
         <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{meta}</p>
@@ -126,13 +149,13 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
               <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
             ) : (
               <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
-                {b.label}{b.best && <span className="font-normal opacity-80">recommended</span>}
+                {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
               </Button>
             ))}
-            {row.back !== undefined && back === null && <Button ref={backButton} type="button" size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>Send back</Button>}
-            {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? "Hide" : "Show"}</Button>}
-            {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>Show</a>}
-            {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>Write…</Button>}
+            {row.back !== undefined && back === null && <Button ref={backButton} type="button" size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{t.back}</Button>}
+            {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? t.hide : t.show}</Button>}
+            {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>{t.show}</a>}
+            {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>{t.write}</Button>}
             {go}
             <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
           </div>
@@ -143,9 +166,9 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
         )}
         {row.buttons.length > 0 && own}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
-          <ul aria-label="Finished requests" className="flex min-w-0 flex-col">
-            {tasks.map((t) => <li key={t.id} className="min-w-0"><a href={taskHref(`T-${t.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{t.title}</a></li>)}
-            {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{row.unnamed} more on Tasks</a></li>}
+          <ul aria-label={t.finished} className="flex min-w-0 flex-col">
+            {tasks.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}
+            {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{t.more(row.unnamed)}</a></li>}
           </ul>
         )}
       </div>

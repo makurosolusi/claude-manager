@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Check, Clock } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
 /** The browser's own back and forward gestures start here, at both sides of the screen: a swipe that starts there is not ours. */
 export const EDGE_PX = 32;
@@ -25,7 +26,8 @@ export const offsetOf = (way: Swipe, dx: number): number => (way === "later" ? M
 
 /** Text that scrolls sideways, and fields, keep their own finger. */
 const OWN = "pre,input,textarea,select";
-const SHOWN = { later: { icon: Clock, label: "Later", side: "right-0 justify-end" }, done: { icon: Check, label: "Done", side: "left-0" } } as const;
+const SAY = words({ later: "Later", done: "Done" }, { later: "Nanti", done: "Selesai" });
+const SHOWN = { later: { icon: Clock, side: "right-0 justify-end" }, done: { icon: Check, side: "left-0" } } as const;
 
 /** A row a finger can push aside. The buttons in it do the same, so it is a shortcut only and says nothing to a screen reader. */
 export function SwipeRow({ acts, children }: { acts: SwipeActs; children: ReactNode }) {
@@ -51,7 +53,7 @@ export function SwipeRow({ acts, children }: { acts: SwipeActs; children: ReactN
     <div data-swipe="" className={cn("relative touch-pan-y", at && "overflow-x-clip")} onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
       {shown && (
         <span aria-hidden className={cn("absolute inset-y-0 flex items-center gap-1.5 text-sm font-medium", shown.side, Math.abs(at.by) >= ACT_PX ? "text-foreground" : "text-muted-foreground")}>
-          <shown.icon className="size-4" />{shown.label}
+          <shown.icon className="size-4" />{SAY()[at.way]}
         </span>
       )}
       <div className={at ? "relative bg-card" : "motion-safe:transition-transform"} style={at ? { transform: `translateX(${at.by}px)` } : undefined}>{children}</div>

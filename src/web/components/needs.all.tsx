@@ -1,24 +1,37 @@
 import { useState } from "react";
 import { useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { acceptAll, type AcceptAll } from "@/lib/overview.suggest.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Below this there is nothing "all" would spare him. */
 export const ACCEPT_ALL_MIN = 2;
 
+const SAY = words(
+  {
+    region: "Yes to all", left: (n: number) => (n === 1 ? "1 question has no recommendation and stays open." : `${n} questions have no recommendation and stay open.`),
+    send: (n: number) => `Send ${plural(n, "answer")}`, cancel: "Cancel", all: (n: number) => `Yes to all (${n})`,
+  },
+  {
+    region: "Ya untuk semua", left: (n) => `${fmtInt(n)} pertanyaan tidak punya saran dan tetap terbuka.`,
+    send: (n) => `Kirim ${fmtInt(n)} jawaban`, cancel: "Tidak jadi", all: (n) => `Ya untuk semua (${fmtInt(n)})`,
+  },
+);
+
 /** The answers "yes to all" gives, before anything is sent: each question with its answer, then Send. */
 export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll; busy: boolean; onSend: () => void; onCancel: () => void }) {
+  const t = SAY();
   return (
-    <section aria-label="Yes to all" className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5">
+    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5">
       <ul className="flex max-h-60 min-w-0 flex-col gap-1.5 overflow-y-auto">
         {all.answers.map((a) => <li key={a.id} className="min-w-0 text-xs [overflow-wrap:anywhere]"><span className="text-muted-foreground">{a.question}</span> <strong className="font-medium">{a.answer}</strong>{a.note && <span className="block text-muted-foreground">{a.note}</span>}</li>)}
       </ul>
-      {all.left > 0 && <p className="text-xs text-muted-foreground">{all.left === 1 ? "1 question has no recommendation and stays open." : `${all.left} questions have no recommendation and stay open.`}</p>}
+      {all.left > 0 && <p className="text-xs text-muted-foreground">{t.left(all.left)}</p>}
       <div className="flex flex-wrap gap-1.5">
-        <Button type="button" size="xs" disabled={busy} onClick={onSend}>Send {plural(all.answers.length, "answer")}</Button>
-        <Button type="button" size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="xs" disabled={busy} onClick={onSend}>{t.send(all.answers.length)}</Button>
+        <Button type="button" size="xs" variant="ghost" onClick={onCancel}>{t.cancel}</Button>
       </div>
     </section>
   );
@@ -28,7 +41,7 @@ export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll;
 export function AcceptAllButton({ all, actions }: { all: AcceptAll; actions: NeedsActions }) {
   const [open, setOpen] = useState(false);
   if (all.answers.length < ACCEPT_ALL_MIN) return null;
-  if (!open) return <Button type="button" size="xs" variant="outline" className="self-start" onClick={() => setOpen(true)}>Yes to all ({all.answers.length})</Button>;
+  if (!open) return <Button type="button" size="xs" variant="outline" className="self-start" onClick={() => setOpen(true)}>{SAY().all(all.answers.length)}</Button>;
   return <AcceptAllList all={all} busy={all.answers.some((a) => actions.busy.has(`question:${a.id}`))} onCancel={() => setOpen(false)} onSend={() => { setOpen(false); actions.answerAll(all.answers); }} />;
 }
 

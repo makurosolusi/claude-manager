@@ -6,10 +6,13 @@ import { call } from "./managers.client.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
+import { words } from "../../lang/lang.ts";
 
 // The page's one copy of the "Needs you" list: every badge, title and count reads it, so they show the same number. It is read again on a
 // `work` or browser event, on reconnect and when the tab becomes visible. It polls only while no event can arrive: the socket is down,
 // the last read failed, or the dashboard is read-only.
+
+const SAY = words({ down: "The host is not running" }, { down: "Host tidak berjalan" });
 
 export const NEEDS_PATH = "/api/needs";
 export const NEEDS_POLL_MS = 5000;
@@ -71,7 +74,7 @@ function start(socket: ManagersSocket, deps: NeedsStoreDeps): NonNullable<typeof
     try {
       const r = await fetchView();
       if (!live) return;
-      if ("hostDown" in r) publish(state.view, new Error(r.error ?? "The host is not running"));
+      if ("hostDown" in r) publish(state.view, new Error(r.error ?? SAY().down));
       else publish(r, null);
     } catch (err) {
       if (live) publish(state.view, err instanceof Error ? err : new Error(String(err)));
