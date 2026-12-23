@@ -26,7 +26,7 @@ export const DISMISSED = Number.MAX_SAFE_INTEGER;
 const PUSHES = /\b(?:(?:di|nge|me|mem)-?)?(?:push|deploy|release|rilis|publish|publikasikan|terbitkan|merge|tag)\b/i;
 export const NOT_A_PERMISSION = "Your answer does not allow a push or release by itself.";
 /** Under the title of a finished request he has to look at. */
-const TO_CHECK = "Finished. Check it, then accept it or send it back.";
+const TO_CHECK = "Finished, waits for your check.";
 
 /** What he may do with a kind besides acting on it: put it off for a time, or dismiss it until it changes. */
 export const PUT_OFF: Record<NeedKind, { later: boolean; dismiss: boolean }> = {

@@ -32,6 +32,7 @@ function rig() {
     move: (id: number, from: TaskStatus, status: TaskStatus) => { clock += 1000; return call("tasks.status", { id, from, status, by: BY }); },
     comment: (id: number, text = "make it darker") => { clock += 1000; return call("tasks.comment", { id, text, by: BY }); },
     ask: (taskId: number) => addQuestion(db, { managerId: "m1", project: "p", taskId, text: "Which blue?", recommend: null, options: [], source: "tool", askedAt: clock }).id,
+    view: needs.view,
     waits: async () => (await needs.view()).items.map((i) => i.key),
   };
 }
@@ -39,7 +40,7 @@ function rig() {
 describe("a task that waits on him", () => {
   test("Send back: off the list and its number at once, the page is told, no turn starts, and Undo brings it back", async () => {
     const id = r.parked();
-    expect(await r.waits()).toEqual([`task:${id}`]);
+    expect((await r.view()).items).toEqual([expect.objectContaining({ key: `task:${id}`, review: true, detail: "Finished, waits for your check." })]);
     r.move(id, "review", "in_progress");
     r.comment(id);
     expect(await r.waits()).toEqual([]);
