@@ -35,7 +35,23 @@ const FREE = [
   "cat ~/.claude-manager/brain/-x/brain.md", "curl http://127.0.0.1:5757/api/brain/_global", "echo x > tasks.db", "cp a.json brain/_global.json",
 ];
 
+/** The same address spelled so that only the client or the server shortens it to the one above. */
+const H = "http://127.0.0.1:5757";
+const SPELLED = [
+  "/api/brain/x/../_global/items", "/api/brain/./_global/items", "/api//brain///_global/items", "/api/x/../brain/_global/items", "/api/brain/x/%2e%2E/_global/items",
+  "/api/brain/%5Fglobal/items", "/api/brain/_glob%61l/items", "/%61pi/brain/_global/items", "/api/brain/_glob%2561l/items", "/api/brain/a%20b/../_global/items", "/api%2Fbrain%2F_global/items",
+].flatMap((p) => [`curl -d x ${H}${p}`, `curl -X POST --url=${H}${p}`, `bun -e "fetch('${H}${p}', { method: 'POST' })"`]);
+/** Near those spellings, and only reading or naming files. */
+const SPELLED_FREE = [
+  `curl ${H}/api/brain/x/../_global`, `curl -s "${H}/api//brain/%5Fglobal"`, "bun test src/api/brain/_global.test.ts", "bun test src/api/brain/x/../_global.test.ts",
+  "grep -rn '/api/brain/x/../_global' src", `curl -d x ${H}/api/brain/_global/../-x`,
+];
+
 describe("what the owner's rules rest on", () => {
+  test("another spelling of the address is the same address", () => expect(rules(SPELLED)).toEqual(SPELLED.map((c) => [c, RULE])));
+  test("reads, searches and file paths near those spellings stay free", () => expect(rules(SPELLED_FREE.slice(0, -1)).filter(([, r]) => r === RULE)).toEqual([]));
+  test("tightening only: a write that names the address as written is still denied", () => expect(judge(bash(SPELLED_FREE.at(-1)!)).rule).toBe(RULE));
+
   test("no agent writes the files or calls the API", () => expect(rules(WRITES)).toEqual(WRITES.map((c) => [c, RULE])));
   test("a manager's own commands and reads stay free", () => expect(rules(FREE).filter(([, r]) => r === RULE)).toEqual([]));
 

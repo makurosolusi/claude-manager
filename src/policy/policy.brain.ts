@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { callsAt } from "./policy.telegram.ts";
-import { callsApi, isBrainStore, MOVERS, underState, writesFile } from "./policy.three.ts";
+import { callsApi, isBrainStore, MOVERS, namesAddress, underState, writesFile } from "./policy.three.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // A rule every manager follows is a note the owner pinned with a click on the Brain page (`isOwnerRule`, T-1152). A pin through the
@@ -22,7 +22,7 @@ const looks = (name: string, argv: string[]) => TESTS.has(name) || (name === "sq
 function forges(call: Call, cwd: string | undefined): boolean {
   const { argv } = call;
   const name = baseName(argv[0] ?? "");
-  if (callsApi(name, argv) && argv.some((w) => GLOBAL_API_RE.test(w))) return true;
+  if (callsApi(name, argv) && argv.some((w) => namesAddress(GLOBAL_API_RE, w))) return true;
   if (looks(name, argv)) return call.outs.some((w) => isBrainStore(w, cwd));
   // `cp x <folder>/` and moving or linking the folder replace the file without naming it.
   const holds = (w: string) => /^(?:brain|tasks)$/i.test(underState(w, cwd) ?? "");

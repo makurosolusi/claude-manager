@@ -5,6 +5,7 @@ import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, shellCalls, type Call } from "./policy.shell.ts";
 import { readsVault } from "./policy.vault.ts";
 import { sleepOverLimit } from "./policy.sleep.limits.ts";
+import { normalisePaths } from "./policy.telegram.ts";
 
 // What a call does that the owner may want to hear about: push/release, recursive folder delete, reading or writing a
 // secret file; and, for the opt-in modes, changing this protection itself. Hook fast path: light imports only.
@@ -140,12 +141,23 @@ const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;
 
+/** `%xx` of a letter, digit, `-._~` or `%` itself; other bytes would split a path segment when decoded. */
+const PLAIN_ESCAPE_RE = /%(2[5de]|3\d|[46][1-9a-f]|[57][0-9a]|5f|7e)/gi;
+const unescapePlain = (text: string) => text.replace(PLAIN_ESCAPE_RE, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+
+/**
+ * True when `word` names an address `re` knows, as written or as a client and server shorten it: `..`, `.`, `//`, percent-encoding
+ * (twice over). Only adds matches. No case folding: the dashboard's router compares paths with case.
+ */
+export const namesAddress = (re: RegExp, word: string): boolean => re.test(word) || (/[\\/%]/.test(word) && re.test(normalisePaths(unescapePlain(unescapePlain(word)))));
+
 /** A write to the dashboard's HTTP API. */
 export function callsApi(name: string, argv: string[]): boolean {
-  if (!argv.some((w) => API_RE.test(w))) return false;
-  if (name === "curl" || name === "wget") return argv.some((w) => CURL_WRITE_RE.test(w));
+  const web = name === "curl" || name === "wget";
+  if (!(web || HTTP_PROGRAM_RE.test(name)) || !argv.some((w) => namesAddress(API_RE, w))) return false;
+  if (web) return argv.some((w) => CURL_WRITE_RE.test(w));
   // An address or code, not a file path (`bun test src/api/agents/patch.test.ts`); httpie posts when given `key=value`.
-  return HTTP_PROGRAM_RE.test(name) && argv.some((w) => API_RE.test(w) && /[:('"`]/.test(w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
+  return argv.some((w) => /[:('"`]/.test(w) && namesAddress(API_RE, w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
 }
 /**
  * The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder.
