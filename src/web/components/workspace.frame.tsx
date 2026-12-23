@@ -14,6 +14,7 @@ import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx"
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
 
@@ -78,7 +79,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
   useEffect(() => {
     if (!shown) return;
     drawer.current?.querySelector<HTMLElement>("a,button")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } };
+    const onKey = (e: KeyboardEvent) => { if (takeEscape(e)) { setOpen(false); button.current?.focus(); } };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [shown, setOpen]);

@@ -107,7 +107,7 @@ export function DriveLayer() {
         tell(result, who);
       });
     });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && e.isTrusted) { driver.cancel(); asking.current?.answer(false); } }; // our own undo Escape is not trusted
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && e.isTrusted) { driver.cancel(); if (asking.current) { e.preventDefault(); asking.current.answer(false); } } }; // our own undo Escape is not trusted
     const offFocus = trackFocus();
     active();
     addEventListener("focus", active);

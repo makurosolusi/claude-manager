@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 export interface Route {
   /** Path after "#", e.g. "/sessions/abc". */
@@ -64,11 +64,38 @@ export function registerNavBlocker(fn: NavBlocker): () => void {
 /** True when the registered blocker vetoes `prev` -> `next`; with no blocker nothing is ever blocked. */
 export const isNavBlocked = (prev: string, next: string, kind: NavKind = "push"): boolean => blocker?.(prev, next, kind) ?? false;
 
-const stampOf = (): number | undefined => {
-  const idx = (history.state as { idx?: unknown } | null)?.idx;
-  return typeof idx === "number" ? idx : undefined;
-};
-const stamp = (idx: number) => history.replaceState({ idx }, "");
+/** The window parts the route reads (tests pass their own). */
+export type RouteWindow = Pick<Window, "addEventListener" | "removeEventListener"> & { location: Pick<Location, "hash">; history: Pick<History, "state" | "replaceState" | "back" | "forward"> };
+
+/** Calls `show` with every new hash the page should draw; `shown` is the one it drew first. Returns the cleanup. */
+export function followHash(shown: string, show: (hash: string) => void, win: RouteWindow = window): () => void {
+  const { location, history } = win;
+  const stampOf = (): number | undefined => {
+    const idx = (history.state as { idx?: unknown } | null)?.idx;
+    return typeof idx === "number" ? idx : undefined;
+  };
+  const stamp = (idx: number) => history.replaceState({ idx }, "");
+  let committed = shown; // not `location.hash`: the first page may have replaced the address already (its effects run before this)
+  let at = stampOf() ?? 0;
+  if (stampOf() === undefined) stamp(at);
+  const onChange = () => {
+    const next = location.hash;
+    if (next === committed) return; // also the echo of our own restore
+    const idx = stampOf();
+    const kind = navKind(idx, at);
+    if (isNavBlocked(committed, next, kind)) {
+      history[restoreStep(kind)]();
+      return;
+    }
+    committed = next;
+    at = idx ?? at + 1;
+    if (idx === undefined) stamp(at);
+    show(next);
+  };
+  win.addEventListener("hashchange", onChange);
+  onChange();
+  return () => win.removeEventListener("hashchange", onChange);
+}
 
 /**
  * Current hash route, updated on `hashchange`. A registered blocker can veto a change: the history move is undone with `restoreStep`
@@ -77,26 +104,6 @@ const stamp = (idx: number) => history.replaceState({ idx }, "");
  */
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(location.hash);
-  useEffect(() => {
-    let committed = location.hash;
-    let at = stampOf() ?? 0;
-    if (stampOf() === undefined) stamp(at);
-    const onChange = () => {
-      const next = location.hash;
-      if (next === committed) return; // also the echo of our own restore
-      const idx = stampOf();
-      const kind = navKind(idx, at);
-      if (isNavBlocked(committed, next, kind)) {
-        history[restoreStep(kind)]();
-        return;
-      }
-      committed = next;
-      at = idx ?? at + 1;
-      if (idx === undefined) stamp(at);
-      setHash(next);
-    };
-    addEventListener("hashchange", onChange);
-    return () => removeEventListener("hashchange", onChange);
-  }, []);
+  useLayoutEffect(() => followHash(hash, setHash), []); // before the first paint, so a redirected address never shows an empty page
   return parseHash(hash);
 }

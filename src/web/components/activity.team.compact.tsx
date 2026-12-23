@@ -6,6 +6,7 @@ import type { TeamStripProps } from "@/components/activity.team.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { allChips, chipState, type Chip, inlineChips, outcomeLine, turnEntries } from "@/lib/activity.strip.ts";
 import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
@@ -22,7 +23,7 @@ export const dismisses = (key: string | null, inside: boolean): boolean => key =
 function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
   useEffect(() => {
     if (!open) return;
-    const key = (e: KeyboardEvent) => { if (dismisses(e.key, true)) close(); };
+    const key = (e: KeyboardEvent) => { if (dismisses(e.key, true) && takeEscape(e)) close(); };
     const down = (e: PointerEvent) => { if (ref.current && dismisses(null, ref.current.contains(e.target as Node))) close(); };
     addEventListener("keydown", key);
     addEventListener("pointerdown", down);

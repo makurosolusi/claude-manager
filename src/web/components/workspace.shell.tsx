@@ -107,7 +107,7 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
     return (
       <div role="presentation" className="flex h-7 flex-none items-center rounded-md bg-background px-1 shadow-xs">
         <input autoFocus aria-label={`Rename ${name}`} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") finish(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") { e.preventDefault(); finish(null); } }}
           onBlur={(e) => finish(e.currentTarget.value)} className={`h-6 w-36 rounded bg-transparent px-1 text-[13px] ${FOCUS}`} />
       </div>
     );

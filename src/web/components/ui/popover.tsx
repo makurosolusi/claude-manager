@@ -1,6 +1,7 @@
 import type React from "react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 
 const GAP_PX = 4;
 const EDGE_PX = 8;
@@ -42,11 +43,31 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
     el.style.maxHeight = `${Math.max(160, flip ? r.top - GAP_PX - EDGE_PX : below)}px`;
   };
 
+  const close = () => {
+    ref.current?.hidePopover?.();
+    document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(id)}"]`)?.focus();
+  };
+
+  // Esc while the focus is not inside (it stays on the trigger of a panel without menu items): closes this and nothing under it.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = ref.current;
+      if (!el || el.contains(e.target as Node) || el.querySelector("[popover=auto]:popover-open")) return; // its own keys below, or a menu opened from it
+      if (!takeEscape(e, false)) return;
+      e.stopPropagation();
+      close();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
   /** Menu keys for any `role=menu` inside: arrows/Home/End move between items; Esc closes and returns focus to the trigger. */
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
-      e.currentTarget.hidePopover?.();
-      document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(id)}"]`)?.focus();
+      if (e.nativeEvent.isComposing) return;
+      e.preventDefault(); // used: a dialog or drawer around this menu stays open
+      close();
       return;
     }
     const all = [...e.currentTarget.querySelectorAll<HTMLElement>(ITEMS)];

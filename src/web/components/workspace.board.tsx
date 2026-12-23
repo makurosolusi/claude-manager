@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
+import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
 import { BoardCard, BoardColumnView, PinnedStrip } from "@/components/workspace.board.column.tsx";
 import { BoardPicker } from "@/components/workspace.board.picker.tsx";
@@ -51,7 +52,7 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query]);
   useEdgeAutoscroll(scroller, drag !== null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (takeEscape(e)) onClose(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);

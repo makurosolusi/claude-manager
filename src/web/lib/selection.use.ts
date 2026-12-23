@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { takeEscape } from "@/lib/escape.ts";
 import { acceptSelection, SELECT_SOURCE_ATTR, type Closest } from "@/lib/selection.filter.ts";
 
 /** Marks the toolbar itself: a press inside it is not "outside". */
@@ -32,6 +33,8 @@ export function useSelection(held: boolean): { selection: PageSelection | null; 
   const [selection, setSelection] = useState<PageSelection | null>(null);
   const holding = useRef(held);
   holding.current = held;
+  const shown = useRef(false);
+  shown.current = selection !== null;
   const hide = useCallback(() => setSelection(null), []);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +46,7 @@ export function useSelection(held: boolean): { selection: PageSelection | null; 
     const onKeyUp = (e: KeyboardEvent) => { if (e.shiftKey || e.key.startsWith("Arrow")) later(0); };
     const onTouchEnd = () => { touched = true; later(TOUCH_SETTLE_MS); };
     const onChange = () => { if (touched) later(TOUCH_SETTLE_MS); else if (getSelection()?.isCollapsed && !holding.current) setSelection(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelection(null); };
+    const onKey = (e: KeyboardEvent) => { if (shown.current && takeEscape(e)) setSelection(null); };
     const onScroll = () => { if (!holding.current) setSelection(null); };
     const onDown = (e: Event) => { if (!inToolbar(e)) { touched = false; setSelection(null); } };
     document.addEventListener("mouseup", onUp);
