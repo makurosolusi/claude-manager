@@ -26,7 +26,7 @@ const overview = (over: Partial<PeersOverview> = {}): PeersOverview => ({
 });
 const manager = (call: string, status = "waiting") => ({ handle: `D/${call}`, address: call, label: call, name: null, call, animal: call, status, task: null });
 const people = (over: Partial<PeersOverview>, manageHint?: string) => renderToStaticMarkup(
-  <PeopleList data={overview(over)} threads={[]} now={NOW} manageHint={manageHint} links={new Map()} onWrite={noop} onDetails={noop} onAccept={noop} onDecline={noop} onCancelInvite={noop} onConnect={noop} />);
+  <PeopleList data={overview(over)} threads={[]} now={NOW} manageHint={manageHint} links={new Map()} onWrite={noop} onDetails={noop} onAccept={noop} onDecline={noop} onUnblock={noop} onCancelInvite={noop} onConnect={noop} />);
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; resetSession(); });
@@ -41,7 +41,7 @@ describe("contacts sections", () => {
 
   test("the panel lists requests first, then friends, own devices, friend invites and this computer", () => {
     const html = people({ contacts: [budi, rina, office], invites: [invite({})] });
-    const order = ["Requests", "rina-pc", "Wants to link", "Accept", "Decline", "Friends", "budi-mbp", "Seen 5m ago · They can only talk", "My devices", "office", "Online · Your device: may message your managers",
+    const order = ["Just joined", "rina-pc", "joined with your code.", "Accept", "Decline", "Friends", "budi-mbp", "Seen 5m ago", "My devices", "office", "Online",
       "Pending invites (1)", "Friend · ends", "This computer", "air-malik"];
     const at = order.map((s) => html.indexOf(s));
     expect(at.every((i) => i >= 0)).toBe(true);
@@ -50,8 +50,8 @@ describe("contacts sections", () => {
 
   test("nothing linked: it says what linking does and offers the three ways", () => {
     const html = people({});
-    expect(html).toContain("Send them a code. Once they join, you can message each other.");
-    for (const s of ["Invite a friend", "I have a code", "Another computer of mine"]) expect(html).toContain(s);
+    expect(html).toContain("Send someone a code. Once they join, you can write to each other.");
+    for (const s of ["Connect someone", "I have a code", "Another computer of mine"]) expect(html).toContain(s);
   });
 
   test("another device's text is escaped, never HTML", () => {
@@ -60,13 +60,13 @@ describe("contacts sections", () => {
     expect(html).toContain("&lt;img");
   });
 
-  test("a person has one row: the face of their main manager, and their managers under the name", () => {
-    const html = people({ contacts: [contact({ name: "nabila", projects: [{ project: "shop", managers: [manager("rusa", "exited"), manager("gajah")] }] })] });
-    expect(html).toContain('data-animal="gajah"');
-    expect(html).not.toContain('data-animal="rusa"');
+  test("a person has one row with the face their chat has, and their managers under the name, each with its own", () => {
+    const html = people({ contacts: [contact({ name: "nabila", projects: [{ project: "shop", managers: [manager("rusa"), manager("gajah")] }] })] });
+    expect(html).toMatch(/data-people-face=""[^>]*>N</);
+    for (const animal of ["rusa", "gajah"]) expect(html).toContain(`data-animal="${animal}"`);
     expect(html.match(/<li /g)).toHaveLength(2); // nabila and this computer
     expect(html).toContain('aria-label="Managers of nabila"');
-    expect(html).toContain("Rusa</span> in shop");
+    expect(html).toContain('aria-label="Write to Rusa, manager in shop"');
   });
 
   test("the main manager is Central, else one that has not ended, else the first", () => {
@@ -101,8 +101,8 @@ describe("invites", () => {
 
   test("the code is given alone: a link to this dashboard would open nothing on another computer", () => {
     const html = renderToStaticMarkup(<InviteQr link="cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS" />);
-    expect(html).toContain('value="cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS"');
-    expect(html).toContain("Copy code");
+    expect(html).toContain(">cm-link:7K3Q000000000000-ABCDEFGHJKMNPQRS<");
+    expect(html).toContain("Copy invite");
     expect(html).not.toContain("#/");
     expect(html).not.toContain("join link");
   });
@@ -124,7 +124,7 @@ describe("linking label", () => {
     const html = people({ linking: [{ node: "noc-1", at: NOW, reason: "timed out", retryAt: NOW }] });
     expect(html.indexOf("My devices")).toBeLessThan(html.indexOf("noc-1"));
     expect(html).toContain("Linking… timed out");
-    expect(html).not.toContain("Talk with a friend");
+    expect(html).not.toContain("Send someone a code");
   });
 });
 
@@ -174,7 +174,7 @@ describe("paired phone", () => {
 
   test("the ways to connect, Accept, Decline and Cancel are off with the hint", () => {
     const html = people({ contacts: [rina], invites: [invite({})] }, PHONE_MANAGE_HINT);
-    for (const l of ["Invite a friend", "I have a code", "Another computer of mine", "Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
+    for (const l of ["Connect someone", "I have a code", "Another computer of mine", "Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
   });
 
   test("the detail panel's toggles, Block and Unlink are off; Chat stays on", () => {

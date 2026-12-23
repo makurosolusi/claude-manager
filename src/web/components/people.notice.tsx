@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SendHorizontal, X } from "lucide-react";
 import { TEXT_MAX_CHARS, type ChatSummary } from "../../people/people.types.ts";
 import { CHAT_RING } from "../../sounds/sounds.ring.ts";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { peopleDraftKey } from "@/components/people.composer.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
@@ -15,7 +16,9 @@ import { notifyChat } from "@/lib/peer.system.ts";
 import { looking } from "@/lib/people.scroll.ts";
 import { sendKey } from "@/lib/people.store.ts";
 import { chatFrame, peopleChatChanged, peopleStore, usePeopleChat } from "@/lib/people.use.ts";
-import { chatName, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
+import { phoneHint, setBlocked } from "@/lib/peers.client.ts";
+import { BLOCK_BODY, chatName, joinedText, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { audioUnlocked } from "@/lib/voice.browser.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -73,12 +76,14 @@ const TAP = "min-h-11 sm:min-h-8";
 export interface PeopleCardViewProps {
   card: PeopleCard; showText: boolean; now: number; replying: boolean; draft: string; busy: boolean; done: boolean; error: string | null;
   onReply: () => void; onDraft: (text: string) => void; onSend: () => void; onOpen: () => void; onClose: () => void;
+  /** Someone who just joined can be blocked from the card; absent on a paired phone, which may not. */ onBlock?: () => void;
 }
 
 export function PeopleCardView(p: PeopleCardViewProps) {
   const { chat } = p.card;
   const name = chatName(chat);
-  const title = `New message from ${name}`;
+  const joined = chat.last?.kind === "joined";
+  const title = joined ? joinedText(name) : `New message from ${name}`;
   return (
     <section role="status" aria-label={title} data-drive="private" data-companion-row="never"
       className="pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0">
@@ -90,8 +95,14 @@ export function PeopleCardView(p: PeopleCardViewProps) {
         </div>
         <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>
       </header>
-      {p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">Message text is hidden.</p>}
-      {p.done ? <p role="status" className="text-muted-foreground">Sent.</p> : (
+      {joined ? <p className="text-muted-foreground">You can write to each other now.</p>
+        : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">Message text is hidden.</p>}
+      {joined ? (
+        <div className="flex gap-2">
+          <Button type="button" size="sm" className={TAP} onClick={p.onOpen}>Say hello</Button>
+          {p.onBlock && <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>Block</Button>}
+        </div>
+      ) : p.done ? <p role="status" className="text-muted-foreground">Sent.</p> : (
         <>
           <div className="flex gap-2">
             {chat.link === "linked" && <Button type="button" size="sm" className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
@@ -135,7 +146,9 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
   const close = useRef(() => {});
   close.current = () => onClose(card);
   useEffect(() => { setDone(false); setError(null); }, [card.seq]);
-  const waits = held || replying || hidden || busy;
+  const [blocking, setBlocking] = useState(false);
+  const phone = phoneHint(useDashboardPlace());
+  const waits = held || replying || hidden || busy || blocking;
   useEffect(() => {
     if (done) { const t = setTimeout(() => close.current(), DONE_MS); return () => clearTimeout(t); }
     if (waits) return;
@@ -160,11 +173,26 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
       setBusy(false);
     }
   };
+  const block = async () => {
+    setBlocking(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await setBlocked(device, true);
+      void peopleStore.changed();
+      onClose(card);
+    } catch (e) {
+      setError(couldnt("block them", whyFailed(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className={cn("w-full", hidden && "hidden")} style={{ order }} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(card); } }}>
+      onKeyDown={(e) => { if (e.key === "Escape" && !blocking) { e.preventDefault(); e.stopPropagation(); onClose(card); } }}>
       <PeopleCardView card={card} showText={showText} now={Date.now()} replying={replying} draft={draft} busy={busy} done={done} error={error} onReply={onReply}
-        onDraft={(text) => { key.current = null; write(text); }} onSend={() => void send()} onOpen={() => { openPeopleChat(device); onClose(card); }} onClose={() => onClose(card)} />
+        onDraft={(text) => { key.current = null; write(text); }} onSend={() => void send()} onOpen={() => { openPeopleChat(device); onClose(card); }} onClose={() => onClose(card)} onBlock={phone ? undefined : () => setBlocking(true)} />
+      <ConfirmDialog open={blocking} destructive title={`Block ${chatName(card.chat)}?`} confirmLabel="Block" body={BLOCK_BODY} onCancel={() => setBlocking(false)} onConfirm={() => void block()} />
     </div>
   );
 }

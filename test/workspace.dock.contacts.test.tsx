@@ -32,13 +32,25 @@ describe("Contacts widget", () => {
     expect(out).toContain("Friend");
     expect(out).toMatch(/data-animal="peacock".*>Peacock<.*>tracea</s);
     expect(out).not.toContain("1 project");
-    expect(rows([contact({ projects: [] })])).toContain("No projects shared yet");
   });
-  test("a linked device that has not given its managers yet says so; one that shares nothing keeps its words", () => {
-    const none = (over: Partial<PeerContact>) => rows([contact({ projects: [], listed: false, ...over })]);
-    expect(none({})).toContain("Getting its managers…");
-    expect(none({ online: false })).toContain("Offline: its managers show when it is back");
-    for (const over of [{ listed: true }, { blocked: true }, { state: "pending" as const }]) expect(none(over)).toContain("No projects shared yet");
+  test("Write is on every row of a person, with managers or without; a row says what keeps an answer", () => {
+    const none = (over: Partial<PeerContact>) => rows([contact({ projects: [], ...over })]);
+    for (const [over, words] of [
+      [{}, "You can write to budi-mbp. They share no managers yet."],
+      [{ listed: false }, "Getting its managers…"],
+      [{ listed: false, online: false }, "Offline: its managers show when it is back"],
+      [{ heard: false }, "budi-mbp has not answered yet. You can write: your messages are kept."],
+    ] as const) {
+      expect(none(over)).toContain(words);
+      expect(none(over)).toMatch(/<button(?![^>]*disabled="")[^>]*aria-label="Write to budi-mbp"/);
+    }
+    expect(rows([contact()])).toContain('aria-label="Write to budi-mbp"');
+  });
+  test("a blocked person has Unblock and the reason, not Write", () => {
+    const out = rows([contact({ blocked: true })]);
+    expect(out).toContain("Blocked. Nothing they write reaches you.");
+    expect(out).toContain('aria-label="Unblock budi-mbp"');
+    expect(out).not.toContain('aria-label="Write to budi-mbp"');
   });
   test("every manager's line names its project, and one without an animal shows its initial", () => {
     const out = rows([one([mgr("d1/a"), mgr("d1/b")])]);
@@ -87,8 +99,10 @@ describe("Contacts widget", () => {
   test("a request shows Accept and Decline first, and never the project ticks", () => {
     const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })], "d2");
     expect(out.indexOf("ani")).toBeLessThan(out.indexOf("budi-mbp"));
+    expect(out).toContain("ani joined with your code. Accept, then you can write to each other.");
     expect(out).toContain(">Accept<");
     expect(out).toContain(">Decline<");
+    expect(out).not.toContain('aria-label="Write to ani"');
     expect(out).not.toContain('type="checkbox"');
   });
   test("the ticks are this device's projects, not the contact's; a hidden one cannot be ticked", () => {

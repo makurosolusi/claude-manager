@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, KeyRound, MessageCircle, MessagesSquare, PenSquare, UserCheck, Users } from "lucide-react";
+import { Check, MessagesSquare, PenSquare, Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { InboxFeedback } from "@/components/inbox.feedback.tsx";
 import { ConversationFace, InboxChips, InboxList, listHref, rowLine } from "@/components/inbox.list.tsx";
@@ -8,7 +8,6 @@ import { InboxPeople } from "@/components/inbox.people.tsx";
 import { InboxThread } from "@/components/inbox.thread.tsx";
 import { PeopleList } from "@/components/people.list.tsx";
 import { PeopleThread } from "@/components/people.thread.tsx";
-import { INVITE_STEPS } from "@/components/peers.invite.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -83,7 +82,6 @@ export const isFirstRun = (data: InboxLoad, peers: PeersOverview | null): boolea
 
 /** Conversations named beside "2 need you". */
 const NEED_SHOWN = 3;
-const STEP_ICON = [Copy, KeyRound, UserCheck, MessageCircle] as const;
 
 /** The pane with nothing chosen. */
 export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: PeersOverview | null; show: InboxFilter }) {
@@ -110,23 +108,8 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
     );
   }
   if (isFirstRun(data, peers)) {
-    return (
-      <div className="flex flex-col gap-2">
-        <EmptyState title="Talk with a friend's computer" size="compact" icon={Users} line="Send them a code. Once they join, you can message each other."
-          action={{ label: "Invite a friend", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />
-        <ol aria-label="How it works" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {INVITE_STEPS.map((step, i) => {
-            const Icon = STEP_ICON[i]!;
-            return (
-              <li key={step} data-companion-row="" className="flex flex-col items-center gap-1.5 rounded-lg border bg-card px-2 py-3 text-center text-xs text-muted-foreground">
-                <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-tone-info-bg text-tone-info-fg"><Icon className="size-4" /></span>
-                <span><span className="font-semibold text-foreground">{i + 1}</span> {step}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    );
+    return <EmptyState title="No people yet" size="compact" icon={Users} line="Send someone a code. Once they join, you can write to each other."
+      action={{ label: "Connect someone", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />;
   }
   return <EmptyState title="Nothing needs you" size="compact" icon={Check} line="Choose a conversation, or write to someone." action={{ label: "New message", href: composeHref(show) }} />;
 }
@@ -200,9 +183,10 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   const listClass = cn(PANE, "border-r pt-2 max-md:border-r-0", paneOpen && "max-md:hidden");
   const paneClass = cn(PANE, !paneOpen && "max-md:hidden");
   const openConversation = (id: string) => { go(listHref(at.show, id)); void load(); };
+  const openPerson = (device: string) => go(personHref(device));
   const thread = at.c && /^[tw]:/.test(at.c) ? at.c.slice(2) : null;
 
-  const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onOpen={openConversation} onClose={() => go(home)} />
+  const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onPerson={openPerson} onOpen={openConversation} onClose={() => go(home)} />
     : person ? <PeopleThread device={person} onBack={() => go(home)} backClass="md:hidden" />
     : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title="Choose a chat" line="Only you and the other person. Your managers don't see it." /></div>
     : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
@@ -230,7 +214,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
               {chat ? (
                 <>
                   <InboxChips items={items} show={at.show} feedbackNew={feedbackNew} />
-                  <PeopleList current={person} onOpen={(device) => go(personHref(device))} inviteHref={INVITE_HREF} codeHref={CODE_HREF} className="h-auto flex-1 border-t" />
+                  <PeopleList current={person} onOpen={openPerson} inviteHref={INVITE_HREF} codeHref={CODE_HREF} className="h-auto flex-1 border-t" />
                 </>
               ) : !data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">Loading the inbox…</p>
                 : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} />}
@@ -241,7 +225,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
       </div>
       {at.people && (
         <InboxPeople join={at.join} add={at.add} onUsed={() => location.replace(peopleHref(at.show, at.c ?? undefined))} onClose={() => go(under)}
-          onWrite={({ threadId, handle }) => (threadId ? openConversation(`t:${threadId}`) : go(composeHref(at.show, handle)))} />
+          onWrite={({ device, threadId, handle }) => (device ? openPerson(device) : threadId ? openConversation(`t:${threadId}`) : go(composeHref(at.show, handle)))} />
       )}
     </div>
   );

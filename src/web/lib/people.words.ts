@@ -18,6 +18,9 @@ export const ONLY_YOU = (name: string): string => `Only you and ${name}. Your ma
 export const NO_CONTACTS = { title: "Connect someone first", line: "Send them a code. Once they join, you can chat here." } as const;
 export const DELETED = "This message was deleted";
 export const UNKNOWN = "Update claude-manager to open this message.";
+const JOINED = "Joined with your code";
+export const joinedText = (name: string): string => `${name} joined with your code.`;
+export const BLOCK_BODY = "Nothing they write reaches you any more. You can unblock them later.";
 export const PRIVACY = "Chat is hidden in privacy mode.";
 export const OFFLINE = "Can't reach claude-manager on your computer. Trying again…";
 export const NOT_SENT = "Not sent. Try again";
@@ -30,17 +33,23 @@ export const deleteChatText = (name: string): string => `The messages and files 
 export const troubleText = (t: Trouble): string => (t.kind === "privacy" ? PRIVACY : t.kind === "offline" ? OFFLINE : t.text);
 
 /** Why messages wait, by the chat's `ready` word. Looked up as text, so a word this page does not know yet shows nothing. */
-const READY_LINES: Readonly<Record<string, (name: string) => string>> = {
-  waiting: (n) => `Waiting for ${n}'s computer. Your message goes out when it is online.`,
+const READY_LINES: Readonly<Record<string, (name: string, at: { heard: boolean; online: boolean }) => string>> = {
+  waiting: (n, { heard, online }) => (!heard ? `${n} has not answered yet. On an older version they press Accept in Inbox, People. Your messages are kept.`
+    : online ? `Connecting to ${n}'s computer. Your message goes out in a moment.` : `Waiting for ${n}'s computer. Your message goes out when it is online.`),
   old: (n) => `${n}'s claude-manager is too old for chat. Ask them to update. Your message is kept here and goes out after that.`,
   clock: () => "The clock of one of the two computers is wrong. Set both to the right time; your message is kept here and goes out after that.",
 };
-export const readyLine = (ready: string, name: string): string | null => (Object.hasOwn(READY_LINES, ready) ? READY_LINES[ready]!(name) : null);
+/** `heard`: something of theirs reached this computer before. */
+export const readyLine = (ready: string, name: string, { heard = true, online = false }: { heard?: boolean; online?: boolean } = {}): string | null =>
+  (Object.hasOwn(READY_LINES, ready) ? READY_LINES[ready]!(name, { heard, online }) : null);
+/** Their computer is off and the newest message, the owner's, has not reached it. */
+export const offlineLine = (c: Pick<ChatSummary, "ready" | "online">, name: string, newest: Pick<MessageView, "state"> | undefined): string | null =>
+  c.ready === "ready" && !c.online && (newest?.state === "waiting" || newest?.state === "sent") ? `${name} is offline. Your message arrives when their computer is back.` : null;
 
 /** Said instead of the box when nothing can be sent; null while linked. */
 export function closedLine(c: Pick<ChatSummary, "link">, name: string): string | null {
   if (c.link === "unlinked") return `You are no longer connected to ${name}. Old messages stay here.`;
-  return c.link === "blocked" ? `You blocked ${name}. To write again, unblock them under Inbox, People.` : null;
+  return c.link === "blocked" ? `You blocked ${name}. Nothing they write reaches you.` : null;
 }
 
 /** Why no file can go to them, or null. Before their first sign of life nobody knows, so it is allowed. */
@@ -76,6 +85,7 @@ export function lastLine(last: ChatSummary["last"]): string {
   if (!last) return "No messages yet";
   if (last.kind === "deleted") return DELETED;
   if (last.kind === "unknown") return UNKNOWN;
+  if (last.kind === "joined") return JOINED;
   const text = last.text.trim() || (last.fileName ? shown(last.fileName) : "");
   return `${last.mine ? "You: " : ""}${text}`.replace(/\s+/g, " ");
 }
@@ -136,7 +146,7 @@ export function exportText(contact: string, messages: readonly MessageView[], no
   const name = exportWho(contact);
   const stamp = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${clock(at)}`; };
   const lines = messages.map((m) => {
-    const words = m.kind === "deleted" ? `(${DELETED})` : m.kind === "unknown" ? `(${UNKNOWN})` : [m.file ? `[File: ${m.file.name.split(LINE_BREAK).join(" ")}, ${fmtBytes(m.file.size)}]` : "", m.text].filter(Boolean).join("\n");
+    const words = m.kind === "deleted" ? `(${DELETED})` : m.kind === "unknown" ? `(${UNKNOWN})` : m.kind === "joined" ?`(${JOINED})` : [m.file ? `[File: ${m.file.name.split(LINE_BREAK).join(" ")}, ${fmtBytes(m.file.size)}]` : "", m.text].filter(Boolean).join("\n");
     return `[${stamp(m.at)}] ${m.mine ? "You" : name}: ${words.split(LINE_BREAK).join(NEXT_LINE)}`;
   });
   return `Chat with ${name}, saved ${stamp(now)}\n\n${lines.join("\n")}\n`;

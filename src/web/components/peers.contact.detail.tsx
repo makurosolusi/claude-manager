@@ -59,7 +59,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
       <div className="min-h-0 flex-1 overflow-y-auto">
         {pending && (
           <Section title="Request">
-            <p className="text-sm text-muted-foreground">This device joined with your invite. Nothing it sends reaches you until you accept.</p>
+            <p className="text-sm text-muted-foreground">This device joined with your invite. What it sends is kept unopened until you accept.</p>
             <div className="flex gap-2">
               <ManageButton size="sm" hint={manageHint} onClick={() => void run("accept this device", () => acceptDevice(c.deviceId))}>Accept</ManageButton>
               <ManageButton size="sm" variant="outline" hint={manageHint} onClick={() => void run("decline this device", () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>Decline</ManageButton>

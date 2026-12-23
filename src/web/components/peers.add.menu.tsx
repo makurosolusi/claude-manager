@@ -5,7 +5,7 @@ export type AddKind = "mine" | "friend" | "join";
 
 /** The three ways to connect, worded as what the owner wants to do (the People panel). */
 export const CONNECT_CHOICES: readonly { kind: AddKind; label: string }[] = [
-  { kind: "friend", label: "Invite a friend" },
+  { kind: "friend", label: "Connect someone" },
   { kind: "join", label: "I have a code" },
   { kind: "mine", label: "Another computer of mine" },
 ];

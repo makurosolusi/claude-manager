@@ -1,13 +1,14 @@
 import { memo, useState, type ReactNode } from "react";
-import { Ban, ChevronDown, CircleArrowUp, Paperclip } from "lucide-react";
+import { Ban, ChevronDown, CircleArrowUp, Paperclip, UserPlus } from "lucide-react";
 import type { QuoteView } from "../../people/people.types.ts";
 import { PeopleFile, PeoplePicture, type GetFile } from "@/components/people.file.tsx";
 import { PeopleTick } from "@/components/people.list.tsx";
 import { useLongPress } from "@/components/people.menu.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
 import { cutLong, emojiOnly, rowKey, textParts, type ShownMessage } from "@/lib/people.text.ts";
-import { clock, DELETED, NOT_SENT, UNKNOWN } from "@/lib/people.words.ts";
+import { clock, DELETED, joinedText, NOT_SENT, UNKNOWN } from "@/lib/people.words.ts";
 
 /** What a row can ask for. One object for the life of the conversation, so a row draws again only when its message changed. */
 export interface BubbleActs {
@@ -101,5 +102,24 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
     </li>
   );
 });
+
+/** "Ana joined with your code.": what happened, in the middle, not something they wrote. The buttons go once the owner wrote back. */
+export function JoinedRow({ message: m, name, stop, onHello, onBlock }: { message: ShownMessage; name: string; stop: boolean; onHello?: () => void; onBlock?: () => void }) {
+  const key = rowKey(m);
+  const words = joinedText(shown(m.text) || name); // the row keeps the name their device had then
+  return (
+    <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${clock(m.at)}: ${words}`} className="group/msg flex justify-center px-3 pt-2 outline-hidden">
+      <div data-bubble="joined" data-companion-row="" className="flex max-w-[90%] flex-col items-center gap-2 rounded-xl border bg-card px-4 py-2.5 text-center text-sm shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid">
+        <p className="flex items-center gap-2 [overflow-wrap:anywhere]"><UserPlus aria-hidden className="size-4 shrink-0 text-muted-foreground" />{words}</p>
+        {(onHello || onBlock) && (
+          <div className="flex flex-wrap justify-center gap-2">
+            {onHello && <Button type="button" size="sm" onClick={onHello}>Say hello</Button>}
+            {onBlock && <Button type="button" size="sm" variant="ghost" className="text-tone-danger-fg" onClick={onBlock}>Block</Button>}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
 
 export const bubbleElement = (key: string): HTMLElement | null => document.getElementById(domId(key));

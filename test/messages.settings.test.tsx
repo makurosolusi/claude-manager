@@ -5,7 +5,7 @@ import { PeerSwitches, SWITCHES_EXPLAIN, TalkSwitch } from "../src/web/component
 import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { DirectSettings } from "../src/web/components/settings.messages.tsx";
-import { DIRECT_ON_LINE, DIRECT_OFF_LINE, mayText } from "../src/web/components/inbox.people.tsx";
+import { DIRECT_OFF_LINE, personLine } from "../src/web/components/inbox.people.tsx";
 import { searchSettings } from "../src/web/lib/settings.registry.ts";
 import { saveSettings } from "../src/web/lib/messages.client.ts";
 import { muteTarget, setPerms, type PeerContact } from "../src/web/lib/peers.client.ts";
@@ -118,10 +118,9 @@ describe("messages straight to the manager", () => {
   });
   test("no switch when the server does not say", () => expect(view(undefined)).not.toContain('role="switch"'));
   test("Cmd+K finds it", () => expect(searchSettings("straight manager").map((e) => e.id)).toContain("messages-direct"));
-  test("People says it in plain words", () => {
-    expect(mayText({ ...person, direct: true })).toBe(DIRECT_ON_LINE);
-    expect(mayText({ ...person, direct: false })).toBe(DIRECT_OFF_LINE);
-    expect(mayText(person)).toBe("They can only talk");
+  test("People says it only when it is off", () => {
+    expect(personLine({ ...person, direct: false }, NOW)).toContain(DIRECT_OFF_LINE);
+    for (const c of [{ ...person, direct: true }, person]) expect(personLine(c, NOW)).not.toContain(DIRECT_OFF_LINE);
   });
   test("a person's details have the switch only when the server says", () => {
     const panel = (c: PeerContact) => renderToStaticMarkup(<ContactDetail contact={c} myProjects={[]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
