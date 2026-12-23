@@ -35,7 +35,7 @@ const SAY = words(
     finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
     more: (n) => `${fmtInt(n)} lagi di halaman Tugas`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
     written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
-    got: "Mengerti", nothing: "Tidak ada yang baru", what: "apa yang terjadi sejak Anda pergi", quiet: "Tidak ada yang baru sejak Anda terakhir di sini.",
+    got: "Mengerti", nothing: "Tak ada baru", what: "apa yang terjadi sejak Anda pergi", quiet: "Tidak ada yang baru sejak Anda terakhir di sini.",
   },
 );
 

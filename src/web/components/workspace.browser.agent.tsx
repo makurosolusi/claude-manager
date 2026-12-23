@@ -59,7 +59,7 @@ const SAY = words(
     looking: "Mencari browser agen…",
     noEnd: (why) => `Sesi tidak bisa diakhiri: ${why}`,
     following: "Mengikuti agen chat ini", follow: "Ikuti agen chat ini",
-    fit: "Paskan halaman ke tampilan",
+    fit: "Sesuaikan ukuran halaman",
     handBack: "Kembalikan", take: "Ambil kendali",
     window: "Buka di jendela sendiri",
     restore: "Kembalikan ukuran panel", maximize: "Perbesar panel",

@@ -1,4 +1,5 @@
 import { Check, Sparkles, Square, X } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
@@ -44,6 +45,8 @@ export function FaceStack({ roles, size = 20, max = 4 }: { roles: readonly strin
   );
 }
 
+const SAY = words({ builtin: "Default" }, { builtin: "Bawaan" });
+
 /** The top of a reply: "Max · Manager · Default", then who it went to ("Max delegated to Cody (coder) and Tess (tester)"). */
 export function SpeakerLine({ speaker, bots, pool, mood }: { speaker: Speaker; bots: readonly string[]; pool?: readonly PoolAgent[]; mood?: Mood }) {
   const said = attributionOf(speaker, bots, pool);
@@ -53,7 +56,7 @@ export function SpeakerLine({ speaker, bots, pool, mood }: { speaker: Speaker; b
       <div className="flex min-w-0 flex-col leading-tight">
         <p className="truncate text-[13px]">
           <span className="font-semibold">{speakerName(speaker)}</span>
-          {speaker.manager && <span className="text-muted-foreground"> · {speaker.title}{speaker.team && speaker.title === "Manager" ? ` · ${speaker.team}` : ""}</span>}
+          {speaker.manager && <span className="text-muted-foreground"> · {speaker.title}{speaker.team && speaker.title === "Manager" ? ` · ${speaker.team === "Default" ? SAY().builtin : speaker.team}` : ""}</span>}
         </p>
         {said && (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">

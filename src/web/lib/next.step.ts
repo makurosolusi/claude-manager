@@ -72,7 +72,7 @@ function needStep(f: StepFacts): NextStep | null {
   const t = SAY();
   const bare = currentLang() === "id" && SAYS_IT.has(item.say?.code ?? "");
   return {
-    key: item.key, head: bare ? "" : t.head[item.kind], title: sayOf(item).title, more: 0, label: link?.label ?? t.open,
+    key: item.key, head: bare ? "" : t.head[row.ask ? "question" : item.kind],title: sayOf(item).title, more: 0, label: link?.label ?? t.open,
     act: { kind: "open", href: link?.href ?? hashHref("/managers/needs-you"), ...(link?.jump ? { jump: item } : {}) },
   };
 }

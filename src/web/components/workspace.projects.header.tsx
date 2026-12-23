@@ -37,7 +37,7 @@ const SAY = words(
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
     filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Papan Workspace", clean: "Hapus worktree yang selesai…", running: "berjalan",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Papan Workspace", clean: "Hapus worktree yang sudah selesai…", running: "berjalan",
   },
 );
 

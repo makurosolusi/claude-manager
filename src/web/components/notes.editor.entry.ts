@@ -27,6 +27,8 @@ export interface NotesEditorOptions {
   element: HTMLElement;
   markdown: string;
   placeholder: string;
+  /** What a screen reader hears; the page sends them in its language (this bundle has none of its own). */
+  labels: { text: string; task: (text: string) => string };
   editable: boolean;
   onChange: (markdown: string) => void;
   /** The selection or formatting changed: the toolbar redraws. */
@@ -222,9 +224,9 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
     editable: o.editable,
     content: o.markdown,
     contentType: "markdown",
-    extensions: [...NOTE_FORMAT, Placeholder.configure({ placeholder: o.placeholder }), slash, said],
+    extensions: [...NOTE_FORMAT.map((e) => (e.name === "taskItem" ? TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => o.labels.task(node.textContent) } }) : e)), Placeholder.configure({ placeholder: o.placeholder }), slash, said],
     editorProps: {
-      attributes: { class: "notes-prose", "aria-label": "Note text", spellcheck: "true" },
+      attributes: { class: "notes-prose", "aria-label": o.labels.text, spellcheck: "true" },
       handlePaste: (_v, e) => { const f = imageFiles(e.clipboardData?.files); if (!f.length) return false; upload(f); return true; },
       handleDrop: (_v, e) => { const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; e.preventDefault(); upload(f); return true; },
     },

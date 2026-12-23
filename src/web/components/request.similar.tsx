@@ -13,7 +13,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { like: "Looks like:", open: "Open", dismiss: "Dismiss" },
-  { like: "Mirip dengan:", open: "Buka", dismiss: "Tutup" },
+  { like: "Mirip:", open: "Buka", dismiss: "Tutup" },
 );
 
 /** Looked for once he pauses, not at every key. */

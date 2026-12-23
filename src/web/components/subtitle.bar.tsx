@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { words } from "../../lang/lang.ts";
 import { dockedBar, SpeechButtons } from "@/components/speech.buttons.tsx";
 import { cn } from "@/lib/cn.ts";
 import { interruptConversation, useAppConversation } from "@/lib/conversation.app.ts";
@@ -14,6 +15,11 @@ import { speechActive } from "@/lib/voice.stop.ts";
 // ✕ hides it until this conversation ends.
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const SAY = words(
+  { region: "Subtitles", stop: "Stop the reply and talk", show: "Show this message in the chat", hide: "Hide subtitles", hideTip: "Hide subtitles for this conversation" },
+  { region: "Subtitel", stop: "Hentikan balasan dan bicara", show: "Tampilkan pesan ini di chat", hide: "Sembunyikan subtitel", hideTip: "Sembunyikan subtitel untuk percakapan ini" },
+);
 
 /** The per-browser Subtitles setting, redrawn when Settings changes it. */
 export function useSubtitlesPref(): boolean {
@@ -101,6 +107,7 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
   }, [shown]);
 
   if (!shown) return null;
+  const t = SAY();
   const show = () => {
     const el = box.current && findSpoken(box.current, cur.text);
     if (!el) return;
@@ -108,9 +115,9 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
     flash(el, reduced());
   };
   return (
-    <div ref={root} role="region" aria-label="Subtitles" className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 shadow-sm max-sm:flex-wrap">
+    <div ref={root} role="region" aria-label={t.region} className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 shadow-sm max-sm:flex-wrap">
       <button type="button" onClick={() => { if (!interruptConversation()) show(); }} disabled={!mine && !speaking}
-        title={speaking ? "Stop the reply and talk" : mine ? "Show this message in the chat" : undefined}
+        title={speaking ? t.stop : mine ? t.show : undefined}
         className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
         {prev && <span className="truncate text-xs text-muted-foreground opacity-80">{prev}</span>}
         <span ref={lines} aria-live="off" className="relative max-h-[2.8em] overflow-hidden text-base leading-[1.4] text-foreground sm:text-lg">
@@ -118,7 +125,7 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
         </span>
       </button>
       <div className="max-sm:order-last max-sm:flex max-sm:basis-full max-sm:justify-end empty:hidden"><SpeechButtons /></div>
-      <button type="button" aria-label="Hide subtitles" title="Hide subtitles for this conversation" onClick={hideSubtitles}
+      <button type="button" aria-label={t.hide} title={t.hideTip} onClick={hideSubtitles}
         className="-mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <X aria-hidden className="size-4" />
       </button>

@@ -31,7 +31,7 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
   {
-    notOurs: "Not started here, so it is never closed automatically.", others: (n: number) => `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`,
+    notOurs: "Not started here, so it is never closed automatically.", others: (n: number) => `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`, othersShort: (n: number) => `${n} other ${n === 1 ? "browser" : "browsers"}`,
     one: "browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
     stopping: (name: string) => `stop ${name}`, ask: (name: string) => `Stop ${name}?`, retry: "Try again", stop: "Stop", cancel: "Cancel", stopOf: (name: string) => `Stop ${name}`,
@@ -44,7 +44,7 @@ const SAY = words(
     load: "load browsers", loading: "Loading browsers", emptyTitle: "No browsers open", emptyLine: "When an agent opens one, it shows here.",
   },
   {
-    notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", others: (n) => `${fmtInt(n)} browser lain di komputer ini`,
+    notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", others: (n) => `${fmtInt(n)} browser lain di komputer ini`, othersShort: (n) => `${fmtInt(n)} browser lain`,
     one: "browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
     stopping: (name) => `menghentikan ${name}`, ask: (name) => `Hentikan ${name}?`, retry: "Coba lagi", stop: "Hentikan", cancel: "Tidak jadi", stopOf: (name) => `Hentikan ${name}`,
@@ -84,7 +84,7 @@ export const browserCount = (here: readonly BrowserSession[]) => cardCount(here.
 export function browserMeta(here: readonly BrowserSession[], others: number, count?: CardCount): string {
   const waits = waitingIn(here);
   const t = SAY();
-  return [waits ? countedWords(waits, t.waits(waits), count) : "", here.length > waits ? countedWords(here.length - waits, t.open, count) : ""].filter(Boolean).join(" · ") || othersText(others) || t.none;
+  return [waits ? countedWords(waits, t.waits(waits), count) : "", here.length > waits ? countedWords(here.length - waits, t.open, count) : ""].filter(Boolean).join(" · ") || (others ? t.othersShort(others) : t.none);
 }
 
 export { seenStarterText };

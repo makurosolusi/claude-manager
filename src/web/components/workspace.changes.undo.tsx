@@ -31,7 +31,7 @@ const SAY = words(
     all: { turn: "Batalkan balasan ini", worker: "Batalkan perubahan pembantu", manual: "Batalkan perubahan ini", undo: "Batalkan pembatalan" },
     open: "Claude masih mengerjakan balasan ini. Bisa dibatalkan setelah selesai.",
     untracked: (note) => `${note}, jadi tidak ada yang bisa dibatalkan.`,
-    hostDown: "Membatalkan butuh layanan latar Claude, yang sedang mati.",
+    hostDown: "Membatalkan butuh layanan latar belakang Claude, yang sedang mati.",
     undoing: "Membatalkan... di proyek besar bisa agak lama.",
     undid: (n) => `Perubahan di ${fmtInt(n)} file dibatalkan`,
     fileTitle: (name) => `Batalkan perubahan pada ${name}?`,

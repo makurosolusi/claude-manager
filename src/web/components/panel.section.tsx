@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
+
+const SAY = words({ items: (n: number) => `${n} items` }, { items: (n) => `${fmtInt(n)} butir` });
 
 export interface PanelSectionProps {
   /** Eyebrow heading ("Now", "Upcoming", "Earlier today"). */
@@ -23,7 +27,7 @@ function Heading({ title, count }: { title: string; count?: number }) {
   return (
     <span className={EYEBROW}>
       <span className="truncate">{title}</span>
-      {count !== undefined && <span className="tabular-nums" aria-label={`${count} items`}>{count}</span>}
+      {count !== undefined && <span className="tabular-nums" aria-label={SAY().items(count)}>{count}</span>}
     </span>
   );
 }

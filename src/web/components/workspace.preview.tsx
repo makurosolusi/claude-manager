@@ -43,7 +43,7 @@ const SAY = words(
     frame: (name) => `Pratinjau ${name}`,
     downBody: "Pratinjau ini mati. Jalankan lagi servernya, atau tutup dan pilih yang lain.",
     emptyBody: "Jalankan dev server di tab Terminal, atau pratinjau file statis, lalu hasilnya muncul di sini.",
-    console: "Console",
+    console: "Konsol",
     errors: (n) => `${fmtInt(n)} error`,
     nothingLogged: "Belum ada log.",
     clear: "Bersihkan",

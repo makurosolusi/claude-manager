@@ -29,7 +29,7 @@ const SAY = words(
     terminal: "Running in a terminal. Watch it here; reply there.", picking: "Picking up where you left off…", freed: "Paused to free up room. Send a message and Claude picks up where you left off.",
   },
   {
-    late: "Masih bekerja larut", morning: "Selamat pagi", afternoon: "Selamat siang", evening: "Selamat malam",
+    late: "Masih bekerja sampai larut", morning: "Selamat pagi", afternoon: "Selamat siang", evening: "Selamat malam",
     explain: "Jelaskan proyek ini", explainPrompt: "Jelaskan apa yang dilakukan proyek ini dan bagaimana susunannya, dengan bahasa sederhana.",
     bug: "Cari dan perbaiki bug", bugPrompt: "Cari bug di proyek ini, beri tahu saya temuannya, dan perbaiki yang paling penting.",
     tests: "Tulis test", testsPrompt: "Cari kode terpenting yang belum punya test lalu tulis test-nya dengan test runner proyek ini.",

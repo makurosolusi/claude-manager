@@ -34,6 +34,9 @@ test("the first paint uses the remembered language only once Indonesian is switc
   expect([currentLang(), root.lang]).toEqual(["en", "en"]);
   startLang(true);
   expect([currentLang(), root.lang]).toEqual(["id", "id"]);
+  setCurrentLang("en");
+  startLang(); // as the page calls it
+  expect([currentLang(), root.lang]).toEqual(["id", "id"]);
   store.set(LANG_KEY, "klingon");
   startLang(true);
   expect(currentLang()).toBe("en");

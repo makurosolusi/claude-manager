@@ -1,4 +1,6 @@
 import { CircleCheck } from "lucide-react";
+import { words } from "../../lang/lang.ts";
+import { fmtUsd } from "@/lib/format.ts";
 import type { JobDone } from "@/components/job.form.tsx";
 import { hostState } from "@/lib/system.status.ts";
 import { Toast } from "@/components/toaster.tsx";
@@ -22,19 +24,42 @@ export function runWait(host: ReturnType<typeof hostState>, level: BudgetLevel |
   return null;
 }
 
-const TITLE: Record<JobDone["how"], string> = { created: "created", edited: "saved", started: "starts within a minute", ran: "ran just now" };
-const WAIT_TITLE = { host: "will start when the host is running", budget: "is waiting for budget", cap: "can't run today: its daily limit is spent" } as const;
+const SAY = words(
+  {
+    title: { created: "created", edited: "saved", started: "starts within a minute", ran: "ran just now" },
+    wait: { host: "will start when the host is running", budget: "is waiting for budget", cap: "can't run today: its daily limit is spent" },
+    hostBack: (agent: string) => `${agent} runs once the host is back; start it from Managers.`,
+    budgetLifts: (agent: string) => `${agent} runs once the budget pause lifts; no job starts while it holds.`,
+    spent: (usd: number) => `Today's $${usd} limit for this job is spent: the host pauses it (budget) instead of running it.`,
+    tick: (agent: string) => `${agent} runs on the host's next tick, within the job's limits.`,
+    nextRun: (at: string) => `Next run ${at}.`, firstRun: (at: string) => `First run ${at}.`,
+    requested: (id: string) => `Run requested for job ${id}`, job: (id: string, what: string) => `Job ${id} ${what}`,
+    checking: "Checking the host and the budget…", open: "Open job",
+  },
+  {
+    title: { created: "dibuat", edited: "disimpan", started: "mulai dalam semenit", ran: "baru saja berjalan" },
+    wait: { host: "akan mulai saat host berjalan", budget: "menunggu anggaran", cap: "tidak bisa berjalan hari ini: batas hariannya habis" },
+    hostBack: (agent) => `${agent} berjalan setelah host aktif lagi; mulai dari halaman Manager.`,
+    budgetLifts: (agent) => `${agent} berjalan setelah jeda anggaran dicabut; tidak ada jadwal yang mulai selama dijeda.`,
+    spent: (usd) => `Batas ${fmtUsd(usd)} hari ini untuk jadwal ini sudah habis: host menjedanya (anggaran), bukan menjalankannya.`,
+    tick: (agent) => `${agent} berjalan pada putaran host berikutnya, dalam batas jadwal ini.`,
+    nextRun: (at) => `Berikutnya ${at}.`, firstRun: (at) => `Pertama kali ${at}.`,
+    requested: (id) => `Jadwal ${id} diminta berjalan`, job: (id, what) => `Jadwal ${id} ${what}`,
+    checking: "Memeriksa host dan anggaran…", open: "Buka jadwal",
+  },
+);
 
 /** The toast line under the title: what the job does and when it next runs. */
 export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
   if (how === "ran") return runNowDone({ job, ran: true });
+  const t = SAY();
   if (how === "started") {
-    return wait === "host" ? `${job.agent} runs once the host is back; start it from Managers.`
-      : wait === "budget" ? `${job.agent} runs once the budget pause lifts; no job starts while it holds.`
-      : wait === "cap" ? `Today's $${job.caps.usdPerDay} limit for this job is spent: the host pauses it (budget) instead of running it.`
-      : `${job.agent} runs on the host's next tick, within the job's limits.`;
+    return wait === "host" ? t.hostBack(job.agent)
+      : wait === "budget" ? t.budgetLifts(job.agent)
+      : wait === "cap" ? t.spent(job.caps.usdPerDay)
+      : t.tick(job.agent);
   }
-  const when = job.nextDueAt ? ` ${how === "edited" ? "Next" : "First"} run ${fmtRun(new Date(job.nextDueAt), browserTimeZone())}.` : "";
+  const when = job.nextDueAt ? ` ${(how === "edited" ? t.nextRun : t.firstRun)(fmtRun(new Date(job.nextDueAt), browserTimeZone()))}` : "";
   return `${jobSubject(job)}: ${kindLabel(job)}.${when}`;
 }
 
@@ -43,15 +68,16 @@ export function JobToast({ done, onClose, link = true }: { done: JobDone | null;
   const { error, loaded } = useInbox();
   const budget = useApi<BudgetView>(done?.how === "started" ? "/api/budget" : null);
   if (!done) return null;
+  const t = SAY();
   const state = done.how === "started" ? runWait(hostState(error, loaded), budget.data?.state.level, done.job, !!(budget.data || budget.error)) : null;
   const pending = state === "pending";
   const wait = pending ? null : state;
   return (
     <Toast tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
-        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? `Run requested for job ${done.job.id}` : `Job ${done.job.id} ${wait ? WAIT_TITLE[wait] : TITLE[done.how]}`}</p>
-        <p className="text-xs">{pending ? "Checking the host and the budget…" : doneText(done, wait)}</p>
+        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? t.requested(done.job.id) : t.job(done.job.id, wait ? t.wait[wait] : t.title[done.how])}</p>
+        <p className="text-xs">{pending ? t.checking : doneText(done, wait)}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
-        {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>Open job</a>}
+        {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>{t.open}</a>}
     </Toast>
   );
 }

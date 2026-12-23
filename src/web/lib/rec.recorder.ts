@@ -66,7 +66,7 @@ const SAY_WORDS = words(
     lost: "Mikrofon terputus. Sambungkan satu, lalu tekan Lanjutkan.",
     switched: "Mikrofon terputus. Rekaman berlanjut dengan mikrofon bawaan.",
     slept: "Komputer sempat tidur. Waktu itu tidak ada di rekaman.",
-    limitSoon: "Rekaman berakhir sendiri setelah 3 jam. Yang ini hampir sampai.",
+    limitSoon: "Rekaman berakhir sendiri setelah 3 jam. Rekaman ini sudah hampir 3 jam.",
     saved: "Rekaman tersimpan.",
     limit: "Rekaman mencapai 3 jam, jadi diselesaikan. Sudah tersimpan.",
     disk: "Disk hampir penuh, jadi rekaman diselesaikan. Sudah tersimpan.",
