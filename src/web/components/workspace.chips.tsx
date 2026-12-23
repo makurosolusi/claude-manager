@@ -28,7 +28,7 @@ const SAY = words(
   },
   {
     guardTitle: "Yang tetap dijaga saat \"Tanpa bertanya\"", defaultOf: (what) => `${what} (bawaan)`, default: "(bawaan)",
-    manager: "Manager", managerHint: "Merencanakan pekerjaan dan menyerahkannya ke pembantu", teamHint: "Tim yang Anda rekrut",plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
+    manager: "Manager", managerHint: "Merencanakan pekerjaan dan menyerahkannya ke pembantu", teamHint: "Tim yang Anda rekrut", plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
     options: "Opsi", all: (list) => `Opsi: ${list}`, role: "Peran", model: "Model", mode: "Mode", fixed: (role, reason) => `Peran: ${role}. ${reason}.`,
     chooseRole: "Pilih siapa yang menjawab", chooseModel: "Pilih model", chooseMode: "Pilih seberapa sering Claude bertanya", now: (name) => `Sekarang: ${name}`, outside: "Diatur di luar dashboard",
     protection: "Buka Perlindungan", newWith: (name) => `Mulai chat baru dengan ${name ?? "agen ini"}?`, newBody: "Chat ini tetap ada di Terbaru. Chat baru dimulai kosong.", start: "Mulai chat baru",
@@ -85,7 +85,6 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
   const roles = useRoles(pickable?.cwd, !!pickable);
   // A team not listed yet (still loading) is never shown as plain Claude.
   const t = SAY();
-
   const usualTag = (what: string, isDefault: boolean) => (isDefault ? t.defaultOf(what) : what);
   const roleName = !role ? "" : "fixed" in role ? role.fixed : roles.find((r) => r.key === role.value)?.label ?? t.team;
   const modelName = usualTag(modelShort(model.name), !model.picked && !!model.name);
