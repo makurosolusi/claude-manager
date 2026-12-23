@@ -21,11 +21,15 @@ export const setCurrentLang = (lang: Lang): void => { current = lang; };
 /** The shape of `T` with any text in it: same keys, and functions with the same arguments. */
 export type Same<T> = T extends string ? string : T extends (...a: infer A) => infer R ? (...a: A) => Same<R> : { readonly [K in keyof T]: Same<T[K]> };
 
+/** Every table made so far, so test/web.lang.test.ts can check them all. */
+export const TABLES: { en: unknown; id: unknown }[] = [];
+
 /**
  * One table of words in both languages. The Indonesian side must have exactly the keys of the English one, and functions that take the
  * same arguments (`tsc` fails otherwise); it may leave out trailing arguments it has no use for. Call the result while drawing, never
  * at load: `const t = SAY();`.
  */
 export function words<T>(en: T, id: NoInfer<Same<T>>): (lang?: Lang) => Same<T> {
+  TABLES.push({ en, id });
   return (lang = current) => (lang === "id" ? id : (en as Same<T>));
 }

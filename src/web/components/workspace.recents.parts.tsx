@@ -1,6 +1,13 @@
 import { Check } from "lucide-react";
 import { FOCUS, TITLE_MAX } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { chatName: "Chat name", region: "Selected chats", selected: (n: number) => `${n} selected`, archive: "Archive", del: "Delete for good", cancel: "Cancel" },
+  { chatName: "Nama chat", region: "Chat terpilih", selected: (n) => `${fmtInt(n)} dipilih`, archive: "Arsipkan", del: "Hapus selamanya", cancel: "Tidak jadi" },
+);
 
 /** Multi-select state of one row: `mode` once anything is picked; `pick(true)` extends from the last pick (Shift). */
 export interface Select { mode: boolean; on: boolean; pick: (range: boolean) => void }
@@ -31,7 +38,7 @@ export function RenameField({ title, onDone }: { title: string; onDone: (name: s
   };
   return (
     <li className="px-0.5">
-      <input autoFocus aria-label="Chat name" defaultValue={title} maxLength={TITLE_MAX} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
+      <input autoFocus aria-label={SAY().chatName} defaultValue={title} maxLength={TITLE_MAX} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
         onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); focusRowMenu(title); } }}
         className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 max-sm:h-11" />
     </li>
@@ -40,12 +47,13 @@ export function RenameField({ title, onDone }: { title: string; onDone: (name: s
 
 /** Sticks to the bottom of the list while chats are picked: the count, Archive, Delete for good (off with the reason in `block`) and Cancel. */
 export function SelectionBar({ count, onArchive, onDelete, onCancel, block }: { count: number; onArchive: () => void; onDelete: () => void; onCancel: () => void; block?: string | null }) {
+  const t = SAY();
   return (
-    <div role="region" aria-label="Selected chats" className="sticky bottom-0 -mx-2 mt-2 flex flex-wrap items-center gap-1 border-t bg-background px-2 py-1.5">
-      <span role="status" className="min-w-0 flex-1 whitespace-nowrap text-sm">{count} selected</span>
-      <button type="button" onClick={onArchive} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>Archive</button>
-      <button type="button" disabled={!!block} title={block ?? undefined} onClick={onDelete} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm font-medium text-tone-danger-fg hover:bg-accent disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>Delete for good</button>
-      <button type="button" onClick={onCancel} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>Cancel</button>
+    <div role="region" aria-label={t.region} className="sticky bottom-0 -mx-2 mt-2 flex flex-wrap items-center gap-1 border-t bg-background px-2 py-1.5">
+      <span role="status" className="min-w-0 flex-1 whitespace-nowrap text-sm">{t.selected(count)}</span>
+      <button type="button" onClick={onArchive} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>{t.archive}</button>
+      <button type="button" disabled={!!block} title={block ?? undefined} onClick={onDelete} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm font-medium text-tone-danger-fg hover:bg-accent disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>{t.del}</button>
+      <button type="button" onClick={onCancel} className={`inline-flex h-8 flex-none items-center rounded-md px-2 text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`}>{t.cancel}</button>
       {block && <p className="basis-full text-xs text-muted-foreground">{block}</p>}
     </div>
   );

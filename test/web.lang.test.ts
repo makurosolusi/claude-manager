@@ -1,0 +1,90 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { RISKY_RE } from "../src/browser/browser.gate.ts";
+import { TABLES } from "../src/lang/lang.ts";
+import { RISKY_NAME } from "../src/web/lib/drive.guard.ts";
+import { twinsIn, WORDS } from "../src/web/lib/workspace.words.ts";
+import { shownStrings } from "./shown.strings.ts";
+
+// The page in two languages (docs/plans/indonesian-interface.md, "How to translate a component").
+
+const SRC = join(import.meta.dir, "..", "src");
+
+/** Files (under src/web) that are translated: every word they show stands in a `words()` table. Add a file when it is done; never take one off. */
+const DONE: readonly string[] = ["components/workspace.recents.parts.tsx"];
+/** Shown the same in both languages: names of products and keys. */
+const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container";
+/** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
+const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
+
+/** The strings a source shows that stand in no word table. */
+const untranslated = (tsx: string): string[] => shownStrings(tsx, true).filter((s) => /\p{L}{2}/u.test(s) && !SAME.has(s) && !isClasses(s));
+
+/** Every text of both sides that belongs together: by key, and for a function what it says for the same arguments. */
+type Pair = { at: string; en: string; id: string };
+/** Arguments to try a function with: it may take a count, a name, a flag or a record. */
+const SAMPLES: readonly unknown[] = [1, 3, "Rima", true, false, null, {}, ["Rima", "Budi"]];
+function pairs(en: unknown, id: unknown, at: string): Pair[] {
+  if (typeof en === "string") return [{ at, en, id: String(id) }];
+  if (typeof en === "function") {
+    const found = SAMPLES.flatMap((sample) => {
+      const args = Array(en.length).fill(sample);
+      try { return pairs(en(...args), (id as (...a: unknown[]) => unknown)(...args), `${at}(${JSON.stringify(sample)})`); } catch { return []; /* it takes something else */ }
+    });
+    if (!found.length) throw new Error(`${at}: no sample argument fits this function; add one to SAMPLES`);
+    return found;
+  }
+  if (en && typeof en === "object") return Object.entries(en).flatMap(([k, v]) => pairs(v, (id as Record<string, unknown>)[k], `${at}.${k}`));
+  return [];
+}
+
+/** Every table of the app: importing a file makes its tables. */
+async function allPairs(): Promise<Pair[]> {
+  for await (const f of new Bun.Glob("**/*.{ts,tsx}").scan(SRC)) {
+    const text = await Bun.file(join(SRC, f)).text();
+    if (/import [^;]*\bwords\b[^;]* from "[^"]*lang\/lang\.ts"/.test(text)) await import(join(SRC, f));
+  }
+  return TABLES.flatMap(({ en, id }, i) => pairs(en, id, `table ${i} (${Object.keys(en as object).slice(0, 3).join(", ")})`));
+}
+/** English words the guard stops only because of the letters in them ("repair" has "pair"); their Indonesian names are ordinary. */
+const BY_ACCIDENT = /repair/gi;
+const guards = { "the dashboard's guard": RISKY_NAME, "the browser's held clicks": RISKY_RE };
+const looser = ({ en, id }: Pick<Pair, "en" | "id">): string[] => Object.entries(guards).flatMap(([who, re]) => (re.test(en.replace(BY_ACCIDENT, "")) && !re.test(id) ? [who] : []));
+
+describe("word tables", () => {
+  test("no empty text and no banned twin on either side", async () => {
+    const all = await allPairs();
+    expect(all.length).toBeGreaterThan(10);
+    expect(all.filter((p) => (p.en.trim() === "") !== (p.id.trim() === "") || (!p.at.includes("(") && p.en.trim() === ""))).toEqual([]);
+    expect(all.flatMap((p) => [...twinsIn(p.en, "en"), ...twinsIn(p.id, "id")].map((t) => `${p.at}: ${t.found} -> ${t.say}`))).toEqual([]);
+  });
+
+  test("a name the guard stops in English has an Indonesian name it stops too", async () => {
+    expect((await allPairs()).flatMap((p) => looser(p).map((who) => `${p.at}: ${who} stops "${p.en}" but not "${p.id}"`))).toEqual([]);
+    expect(WORDS.filter((w) => looser({ en: w.say, id: w.id.say }).length).map((w) => w.say)).toEqual([]);
+    expect(looser({ en: "Delete for good", id: "Lenyapkan" })).toHaveLength(2); // the check itself sees one
+  });
+});
+
+describe("translated files", () => {
+  test("a string outside a table is found; classes, keys, names and tables are not", () => {
+    const found = untranslated(`import { words } from "../../lang/lang.ts";
+      const SAY = words({ a: "Open it", f: (n: number) => \`\${n} (many) chats\` }, { a: "Buka", f: (n) => "Banyak chat" });
+      const ROW = "flex min-h-7 items-center max-sm:min-h-11 hover:[&>i]:p-1";
+      const Row = () => <li className="a b" title={SAY().a} aria-label="Close it" onKeyDown={(e) => e.key === "Enter"}>{\`\${n} left\`}<b>Claude</b></li>;`);
+    expect(found.sort()).toEqual(["9 left", "Close it"]);
+  });
+  test("every file on the list shows only words from a table", async () => {
+    const hits: string[] = [];
+    for (const f of DONE) hits.push(...untranslated(await Bun.file(join(SRC, "web", f)).text()).map((s) => `${f}: "${s}"`));
+    expect(hits).toEqual([]);
+  });
+});
+
+test("nothing on the page is looked up by its shown name", async () => {
+  const hits: string[] = [];
+  for await (const f of new Bun.Glob("**/*.{ts,tsx,css}").scan(join(SRC, "web"))) if (/\[aria-label|\[title[=^*$~|]/.test(await Bun.file(join(SRC, "web", f)).text())) hits.push(f);
+  expect(hits).toEqual([]);
+});

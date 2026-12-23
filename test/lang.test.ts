@@ -20,21 +20,25 @@ describe("words", () => {
 
   test("tsc refuses a table whose two sides differ", () => {
     const f = (n: number) => `${n} tasks`;
-    // Each line below is an error for tsc; one that stops being an error fails `tsc --noEmit` as an unused directive.
-    // @ts-expect-error a missing key
-    words({ a: "A", b: "B" }, { a: "A" });
-    // @ts-expect-error an extra key
-    words({ a: "A" }, { a: "A", b: "B" });
-    // @ts-expect-error a missing key inside
-    words({ a: { b: "B" } }, { a: {} });
-    // @ts-expect-error another argument type
-    words({ f }, { f: (n: string) => n });
-    // @ts-expect-error one argument more
-    words({ f }, { f: (n: number, more: string) => `${n}${more}` });
-    // @ts-expect-error a function that gives no text
-    words({ f }, { f: (n: number) => n });
-    // @ts-expect-error text where the English side has a function
-    words({ f }, { f: "tugas" });
+    // Never run (the tables would join the real ones), only compiled: each `words` below is an error for tsc, and one that stops being an
+    // error fails `tsc --noEmit` as an unused directive.
+    const refused = () => {
+      // @ts-expect-error a missing key
+      words({ a: "A", b: "B" }, { a: "A" });
+      // @ts-expect-error an extra key
+      words({ a: "A" }, { a: "A", b: "B" });
+      // @ts-expect-error a missing key inside
+      words({ a: { b: "B" } }, { a: {} });
+      // @ts-expect-error another argument type
+      words({ f }, { f: (n: string) => n });
+      // @ts-expect-error one argument more
+      words({ f }, { f: (n: number, more: string) => `${n}${more}` });
+      // @ts-expect-error a function that gives no text
+      words({ f }, { f: (n: number) => n });
+      // @ts-expect-error text where the English side has a function
+      words({ f }, { f: "tugas" });
+    };
+    expect(refused).toBeFunction();
     expect(words({ f }, { f: () => "banyak tugas" })("id").f(2)).toBe("banyak tugas"); // trailing arguments may be left out
   });
 });
