@@ -3,21 +3,20 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { basename, join } from "node:path";
 import { appendAlert } from "../alerts/alerts.queue.ts";
 import { maskText } from "../claude/secret.mask.ts";
-import { isDeliveredPrompt, ORDER_PROMPT_MAX_CHARS, stripPasted } from "../policy/policy.orders.detect.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { tasksDir } from "../tasks/tasks.db.ts";
 import { mutateGlobal, PROJECT_SPECIFIC } from "./brain.global.store.ts";
 import { addNote } from "./brain.memory.ts";
 import { BRAIN_FILE_MODE, brainRoot, ensureBrainRoot } from "./brain.paths.ts";
-import { isOwnerRule, profileRefusal } from "./brain.profile.ts";
+import { profileRefusal } from "./brain.profile.ts";
 import { nearDuplicate, normalizeText } from "./brain.score.ts";
 
 // Owner signal capture (T-510 task A): the owner's lasting preferences and corrections, taken from his own messages in the
 // task inbox with no model call. A sentence with a lasting marker ("from now on", "jangan lagi") or a negation he repeats
 // becomes a note: a general one a global candidate whose evidence is his verbatim sentence (so it activates as
-// "owner-words"), a project-specific one a project note. The notes compete in the existing budgets, but a lasting general rule he
-// has to repeat is pinned for him (T-1152), so it becomes one of the "Owner's rules", and his manager is told to find out why it
-// did not hold. Only this scan pins for him, only what `mayPin` allows; a manager still can't (`pinNote`), and his unpin holds.
+// "owner-words"), a project-specific one a project note. The notes compete in the existing budgets. A general one he has to say
+// again on another day ranks before the other context notes, and his manager is told to find out why it did not hold (T-1152).
+// The scan never pins: pasted text and permissions can't be told from his rules here, so only his own pin makes one.
 // Message texts are never logged; only refs ("inbox#30") and keys.
 
 const OWNER_CHANNELS = ["web", "telegram"] as const;
@@ -38,15 +37,12 @@ const AGAIN = /\b(?:berulang kali|berkali-kali|berapa kali|terus mengingatkan|su
 const TELLING = /\b(?:bilang|katakan|ingatkan|mengingatkan|mengulang|minta|jelaskan|sampaikan|jangan|harus|say|said|tell|told|remind|reminded|repeat|repeated|ask|asked|explain|explained|don'?t|must)\b/i;
 const complains = (s: string) => AGAIN.test(s) && TELLING.test(s);
 const lasting = (s: string) => MARKER.test(s) || complains(s);
-/** Words of a standing permission or a removal: such a rule is kept as a note, but only he can pin it. */
-const PERMITS = /\b(?:push|merge|release|rilis|publish|deploy|hapus|delete|remove|izin\w*|allow\w*|permission\w*|approve\w*|setujui)\b/i;
-const QUOTED = /["“”«»]/;
 /** The longest quote of his sentence in the line to his manager. */
 const TOLD_QUOTE_MAX = 90;
 const NEGATION = /\b(?:no|not|never|don'?t|do not|jangan|tidak|bukan|gak|nggak|ga)\b/i;
 const QUESTION = /\?\s*$|^(?:what|why|how|apa|apakah|kenapa|mengapa|bagaimana|gimana)\b/i;
 
-export interface LearnCaptured { ref: string; key: string; scope: "global" | "project"; id: string; clause: string; at: string; repeats: number; /** His manager was told that he had to repeat it. */ told?: true; /** When the scan pinned it; it does so once. */ pinnedAt?: string }
+export interface LearnCaptured { ref: string; key: string; scope: "global" | "project"; id: string; clause: string; at: string; repeats: number; /** When he last wrote it. */ saidAt?: string; /** His manager was told that he had to repeat it. */ told?: true }
 export interface LearnPending { clause: string; refs: string[]; firstAt: string }
 export interface LearnState { v: 1; cursor: number; captured: LearnCaptured[]; pending: LearnPending[] }
 export interface LearnResult { captured: number; errors: string[] }
@@ -110,6 +106,8 @@ const projectSpecific = (s: string, cwd: string): boolean => {
 };
 
 const day = (iso: string) => iso.slice(0, 10);
+/** One text sent to two chats on one day is said once: a repeat needs another day, by his clock. */
+const sameDay = (iso: string, at: number) => new Date(iso).toDateString() === new Date(at).toDateString();
 
 /** Files one sentence as a note; returns the note id. */
 async function fileNote(s: string, row: Row, now: Date): Promise<{ scope: "global" | "project"; id: string }> {
@@ -122,22 +120,14 @@ async function fileNote(s: string, row: Row, now: Date): Promise<{ scope: "globa
   return { scope: "global", id: r.item.id };
 }
 
-/**
- * Whether the scan may pin the captured rule `c` that `row` repeats as `clause`: a lasting, general rule he typed himself. Not a
- * permission, a quote or pasted text, and not one the scan pinned before: when he unpins it, that holds.
- */
-const mayPin = (c: LearnCaptured, clause: string, row: Row): boolean =>
-  c.scope === "global" && !c.pinnedAt && lasting(c.clause) && [c.clause, clause].every((s) => !PERMITS.test(s) && !QUOTED.test(s))
-  && row.text.length <= ORDER_PROMPT_MAX_CHARS && !isDeliveredPrompt(row.text) && candidateSentences(stripPasted(row.text)).includes(clause);
-
-/** Pins the note of `c` if it still is his sentence word for word and he approved it; a note of somebody else that is merely close stays as it is. */
-const pinRule = async (c: LearnCaptured): Promise<boolean> =>
-  (await mutateGlobal((b) => {
+/** Lifts the global note of `c` above the other context notes, if it still is his sentence; a note of somebody else that is merely close stays where it is. */
+async function lift(c: LearnCaptured, at: string): Promise<void> {
+  if (c.scope !== "global") return;
+  await mutateGlobal((b) => {
     const n = b.items.find((i) => i.id === c.id);
-    if (!n || n.pinned || normalizeText(n.text) !== normalizeText(c.clause) || !isOwnerRule({ ...n, pinned: true })) return false;
-    n.pinned = true;
-    return true;
-  })).result;
+    if (n && normalizeText(n.text) === normalizeText(c.clause)) n.repeatedAt = at;
+  });
+}
 
 /** Tells his manager, once per rule, that he had to say it again. The owner gets no message. */
 function tellManager(c: LearnCaptured, managerId: string): void {
@@ -169,15 +159,16 @@ export async function scanOwnerSignals(now = new Date()): Promise<LearnResult> {
       if (!privacy.has(row.cwd)) privacy.set(row.cwd, isPrivate(row.cwd));
       if (privacy.get(row.cwd)) continue;
       const ref = `inbox#${row.id}`;
+      const saidAt = new Date(row.at).toISOString();
       for (const clause of candidateSentences(row.text)) {
         const seen = s.captured.find((c) => nearDuplicate(c.clause, clause));
         if (seen) {
-          if (seen.ref === ref) continue;
+          if (seen.ref === ref || sameDay(seen.saidAt ?? seen.at, row.at)) continue;
           seen.repeats++;
+          seen.saidAt = saidAt;
           try {
-            const pinnedToday = s.captured.some((c) => c.pinnedAt && day(c.pinnedAt) === day(at));
-            if (!pinnedToday && mayPin(seen, clause, row) && (await pinRule(seen))) seen.pinnedAt = at;
             tellManager(seen, row.managerId);
+            await lift(seen, at);
           } catch (err) {
             out.errors.push(`repeat of ${seen.ref} in ${ref} (project ${row.project}): ${msg(err)}`);
           }
@@ -188,20 +179,21 @@ export async function scanOwnerSignals(now = new Date()): Promise<LearnResult> {
           if (!NEGATION.test(clause)) continue;
           const p = s.pending.find((x) => nearDuplicate(x.clause, clause) && Math.abs(row.at - Date.parse(x.firstAt)) <= LEARN_REPEAT_WINDOW_MS);
           if (!p) {
-            s.pending.push({ clause, refs: [ref], firstAt: new Date(row.at).toISOString() });
+            s.pending.push({ clause, refs: [ref], firstAt: saidAt });
             continue;
           }
-          if (p.refs.includes(ref)) continue;
+          if (p.refs.includes(ref) || sameDay(p.firstAt, row.at)) continue;
           s.pending = s.pending.filter((x) => x !== p);
           repeats = p.refs.length + 1;
         }
         if (s.captured.filter((c) => c.key === row.project && day(c.at) === day(at)).length >= LEARN_DAILY_CAP) continue;
         try {
           const note = await fileNote(clause, row, now);
-          const c: LearnCaptured = { ref, key: row.project, ...note, clause, at, repeats };
+          const c: LearnCaptured = { ref, key: row.project, ...note, clause, at, repeats, saidAt };
           s.captured.push(c);
           out.captured++;
           if (repeats > 1 || complains(clause)) tellManager(c, row.managerId);
+          if (repeats > 1) await lift(c, at);
         } catch (err) {
           out.errors.push(`learn from ${ref} (project ${row.project}): ${msg(err)}`);
         }

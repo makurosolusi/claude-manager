@@ -84,13 +84,16 @@ export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: 
   const used = (l: MemoryItem[]) => l.reduce((n, i) => n + cost(i), 0);
   const room = BRAIN_BUDGET.global - GLOBAL_TITLE.length;
   const rules = selectCore(globals.filter(isOwnerRule), room - RULES_TITLE.length, cost, now);
-  const others = selectCore(globals.filter((i) => !isOwnerRule(i)), room - (rules.core.length ? RULES_TITLE.length + used(rules.core) : 0), cost, now);
-  const g = { core: [...rules.core, ...others.core], archived: rules.archived + others.archived };
+  const left = room - (rules.core.length ? RULES_TITLE.length + used(rules.core) : 0);
+  const repeated = selectCore(globals.filter((i) => !isOwnerRule(i) && i.repeatedAt), left, cost, now); // what he had to say again comes before the other context notes
+  const others = selectCore(globals.filter((i) => !isOwnerRule(i) && !i.repeatedAt), left - used(repeated.core), cost, now);
+  const context = [...repeated.core, ...others.core];
+  const g = { core: [...rules.core, ...context], archived: rules.archived + repeated.archived + others.archived };
   const p = selectCore(project, BRAIN_BUDGET.project - HEAD_RESERVE, cost, now);
   return {
     global: g.core, project: p.core, archived: g.archived + p.archived,
     use: {
-      global: { used: used(g.core) + (rules.core.length ? RULES_TITLE.length : 0) + (others.core.length ? GLOBAL_TITLE.length : 0), max: BRAIN_BUDGET.global, archived: g.archived },
+      global: { used: used(g.core) + (rules.core.length ? RULES_TITLE.length : 0) + (context.length ? GLOBAL_TITLE.length : 0), max: BRAIN_BUDGET.global, archived: g.archived },
       project: { used: used(p.core), max: BRAIN_BUDGET.project, archived: p.archived },
     },
   };
@@ -98,7 +101,7 @@ export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: 
 
 /**
  * The owner's rules, the not-instructions sentence, global notes, then project notes grouped by section, then one archive line when notes were left out, then a footer
- * naming the full file. Order is stable (pinned, then id), so the prefix is prompt-cache friendly. Empty on `resume`
+ * naming the full file. Order is stable (repeated by him, pinned, then id), so the prefix is prompt-cache friendly. Empty on `resume`
  * when the project etag equals `lastInjectedEtag`, and when both layers are empty.
  */
 export function summaryFor(brain: Brain & { etag?: string }, opts: SummaryOptions): string {

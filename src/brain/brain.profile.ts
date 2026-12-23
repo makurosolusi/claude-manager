@@ -32,11 +32,11 @@ export function profileRefusal(text: string): string | null {
 export const approvalOf = (i: MemoryItem): ProfileApproval => i.approval ?? { by: i.source.by === "owner" ? "owner" : "legacy", at: i.createdAt, via: "migration" };
 
 /**
- * A note that is the owner's rule: he approved it and he pinned it. Not one whose pin or approval came another way: a manager's
- * replacement of a pinned note keeps its pin (`replaces`, approved by "owner-words"), and an import carries pins from another machine.
+ * A note that is the owner's rule: he pinned it with a click in the dashboard. Every other pin keeps a note on top, as context: the
+ * CLI can't tell him from an agent that hides its env, an import carries pins from another machine, and a note may take over the
+ * pin of the one it replaced.
  */
-export const isOwnerRule = (i: MemoryItem): boolean =>
-  i.scope === "global" && i.pinned && approvalOf(i).by === "owner" && i.approval?.via !== "migration" && !(i.approval?.via === "owner-words" && i.replaces);
+export const isOwnerRule = (i: MemoryItem): boolean => i.scope === "global" && i.pinned && i.pinnedVia === "dashboard";
 
 export const ownerApproval = (via: ApprovalVia, now: string): ProfileApproval => ({ by: "owner", at: now, via });
 

@@ -75,10 +75,13 @@ export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): s
 /** Reads or writes a real secret file. */
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
-/** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
+/** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything but BRAIN_STORE_RE are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
 /** Which sites may use the camera and microphone, its lock and temp file, and the folder itself (moved or replaced whole); the rest of `browser/` is free. */
 const SITE_PERMISSIONS_RE = /^browser(?:[\\/]permissions\.json(?:\.[^\\/]*)?)?$/i;
+/** What the owner's rules rest on: the notes for every project, the scan of his messages, and his messages themselves; with their temp and WAL files. */
+const BRAIN_STORE_RE = /^(?:brain[\\/]_(?:global|learn)\.json|tasks[\\/]tasks\.db)(?:[.-][^\\/]*)?$/i;
+const BRAIN_STORES = ["brain/_global.json", "brain/_learn.json", "tasks/tasks.db"];
 /** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
 const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
 
@@ -89,21 +92,38 @@ function windowsSpelling(path: string): string {
 }
 
 /**
- * True when `path` (absolute, home-relative or relative to `cwd`) is one of the files that hold the protection, or the
- * state folder itself. Names compare without case (Windows and macOS disks ignore it), Windows spellings of the same file
- * count, and so does an 8.3 short name under home (`CLAUDE~1`) or a path through a variable that names the state folder.
- * `p` is the platform's path module (win32: `\`, `C:`); `dir` the state folder.
+ * `path` (absolute, home-relative or relative to `cwd`) as a path under the state folder `dir`; null when it can't be resolved but may
+ * be in there: an 8.3 short name under home (`CLAUDE~1`), or a path through a variable that names the state folder.
+ * `p` is the platform's path module (win32: `\`, `C:`).
  */
-export function isProtectionFile(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): boolean {
+export function underState(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): string | null {
   const raw = paramValue(path).replace(HOME_RE, home);
   const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/");
   const segments = abs.split(/[\\/]/).map((s) => s.toLowerCase());
-  if (/[$%]/.test(abs) && segments.includes(p.basename(dir).toLowerCase())) return true; // `$env:X\..\.claude-manager`: unresolved, but it names the folder
+  if (/[$%]/.test(abs) && segments.includes(p.basename(dir).toLowerCase())) return null; // `$env:X\..\.claude-manager`: unresolved, but it names the folder
   const full = p.isAbsolute(abs) ? p.resolve(abs) : p.join(cwd ?? p.sep, abs);
   const fromHome = p.relative(home, full);
-  if (p.sep === "\\" && !fromHome.startsWith("..") && !p.isAbsolute(fromHome) && fromHome.split(/[\\/]/).some((s) => /~\d/.test(s))) return true;
-  const rel = p.relative(dir, full);
-  return rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase()) || SITE_PERMISSIONS_RE.test(rel);
+  if (p.sep === "\\" && !fromHome.startsWith("..") && !p.isAbsolute(fromHome) && fromHome.split(/[\\/]/).some((s) => /~\d/.test(s))) return null;
+  return p.relative(dir, full);
+}
+
+/**
+ * True when `path` is one of the files that hold the protection or the owner's rules, or the state folder itself. Names compare
+ * without case (Windows and macOS disks ignore it), Windows spellings of the same file count, and so does a path `underState` can't resolve.
+ */
+export function isProtectionFile(...where: Parameters<typeof underState>): boolean {
+  const rel = underState(...where);
+  return rel === null || rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase()) || SITE_PERMISSIONS_RE.test(rel) || BRAIN_STORE_RE.test(rel);
+}
+
+/** True when `path` is, or as a glob can match, a file the owner's rules rest on (BRAIN_STORES). */
+export function isBrainStore(...where: Parameters<typeof underState>): boolean {
+  const rel = underState(...where);
+  if (rel === null) return BRAIN_STORES.some((f) => where[0].toLowerCase().includes(nodePath.basename(f)));
+  if (BRAIN_STORE_RE.test(rel)) return true;
+  if (!/[*?[{]/.test(rel)) return false;
+  const glob = new Bun.Glob(rel);
+  return BRAIN_STORES.some((f) => glob.match(f));
 }
 
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
@@ -115,13 +135,13 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
+const API_RE = /\/api\/(?:agent-file|agents|app-window|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;
 
 /** A write to the dashboard's HTTP API. */
-function callsApi(name: string, argv: string[]): boolean {
+export function callsApi(name: string, argv: string[]): boolean {
   if (!argv.some((w) => API_RE.test(w))) return false;
   if (name === "curl" || name === "wget") return argv.some((w) => CURL_WRITE_RE.test(w));
   // An address or code, not a file path (`bun test src/api/agents/patch.test.ts`); httpie posts when given `key=value`.
@@ -139,7 +159,7 @@ const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(wo
 /** Programs that bind a name, alias, variable or new process to a word; given the CLI's name, the next step is unreadable. */
 const BINDERS = new Set(["set-alias", "sal", "new-alias", "nal", "alias", "set", "setx", "set-variable", "sv", "new-variable", "nv", "start-process", "saps"]);
 /** Programs that move, rename or link a folder: given the state folder or a parent of it, the protection moves away. */
-const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni", "mklink", "new-item", "ni", "ln", "junction"]);
+export const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni", "mklink", "new-item", "ni", "ln", "junction"]);
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 /** The words after the CLI's name (`bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js` and `bun run claude-manager` too: the script is the CLI), or null when the call is not the CLI. */
@@ -230,17 +250,24 @@ export function answersApproval(call: Call, guard = true): boolean {
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }
 
+const readsOnly = (argv: string[]): boolean => {
+  const name = baseName(argv[0] ?? "");
+  return READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
+};
+
+/** A call that writes, moves or removes a file `is` knows, as far as its words tell: a redirect, `cp`'s target, or any word of a program that is no reader. */
+export const writesFile = ({ argv, outs }: Call, is: (path: string) => boolean): boolean =>
+  outs.some(is) || (baseName(argv[0] ?? "") === "cp" ? is(argv.at(-1)!) : !readsOnly(argv) && argv.slice(1).some(is));
+
 /** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
-  const { argv, outs } = call;
+  const { argv } = call;
   if (call.opaque) return true; // `powershell -EncodedCommand …` may do anything: ask
   const name = baseName(argv[0] ?? "");
   if (changesByCli(argv, worker)) return true;
-  if (outs.some((p) => isProtectionFile(p, cwd))) return true;
+  if (writesFile(call, (p) => isProtectionFile(p, cwd))) return true;
   if (callsApi(name, argv)) return true;
   if (bindsCli(call)) return true;
   if (MOVERS.has(name) && argv.slice(1).some((w) => holdsState(w, cwd))) return true;
-  if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
-  const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
-  return !reads && argv.slice(1).some((w) => SOCKET_RE.test(w) || isProtectionFile(w, cwd));
+  return name !== "cp" && !readsOnly(argv) && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }

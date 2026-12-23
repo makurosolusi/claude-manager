@@ -173,8 +173,8 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         if (!question) return toolError("question is required. Nothing was filed.");
         if (a.options !== undefined && !(Array.isArray(a.options) && a.options.every((o) => typeof o === "string"))) return toolError("options must be a list of short texts. Nothing was filed.");
         if (a.task !== undefined && !Number.isInteger(a.task)) return toolError("task must be a task number. Nothing was filed.");
-        // The host checks both and its refusal teaches what to do instead.
-        const args = { managerId, question, because: a.because as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
+        // The host checks both and its refusal teaches what to do instead. Both always go along, empty when left out: without them it takes this for an older tool.
+        const args = { managerId, question, because: (a.because ?? "") as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
         return toolOk(askedText((await d.call({ verb: "questions.ask", args })) as NeedsVerbs["questions.ask"]["result"]));
       } catch (err) {
         if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);

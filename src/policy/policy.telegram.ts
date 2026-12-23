@@ -153,12 +153,9 @@ function moveTo(arg: string | undefined, cwd: string | undefined, home: string):
   return isAbsolute(to) ? resolve(to) : cwd ? resolve(cwd, to) : undefined;
 }
 
-/** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
-function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean, callsOnly = false): boolean {
-  const calls = shellCalls(command, dialect);
-  const home = process.env.HOME || homedir();
+/** Each call with the folder it runs in, following `cd`/`pushd`/`popd` from `cwd`. */
+export function* callsAt(calls: Call[], cwd: string | undefined, home: string): Generator<[Call, string | undefined]> {
   const stack: (string | undefined)[] = [];
-  const net = NET_RE.test(command);
   let at = cwd;
   for (const c of calls) {
     const name = baseName(c.argv[0] ?? "");
@@ -166,6 +163,16 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
       if (name === "pushd") stack.push(at);
       at = moveTo(c.argv.slice(1).find((w) => !w.startsWith("-")), at, home);
     } else if (name === "popd") at = stack.pop() ?? at;
+    yield [c, at];
+  }
+}
+
+/** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
+function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | undefined, photo: boolean, callsOnly = false): boolean {
+  const calls = shellCalls(command, dialect);
+  const home = process.env.HOME || homedir();
+  const net = NET_RE.test(command);
+  for (const [c, at] of callsAt(calls, cwd, home)) {
     if (channelCall(c, at, net, photo)) return true;
     if (callRunsSecret(c, at)) return true; // a script or preload file that is, or imports, what reads the vault
   }

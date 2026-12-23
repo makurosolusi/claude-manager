@@ -31,7 +31,7 @@ export function splitNote(text: string, max: number = BRAIN_CAPS.itemChars): str
 export function fitNote<T extends Fittable>(raw: string, others: readonly T[]): { reason: string } | { pieces: { text: string; dup?: T }[] } {
   const c = checkText(raw, Infinity);
   if ("reason" in c) return c;
-  return { pieces: splitNote(c.text).map((text) => ({ text, dup: others.find((o) => nearDuplicate(o.text, text)) })) };
+  return { pieces: splitNote(c.text).map((text) => ({ text, dup: others.find((o) => o.text === text) ?? others.find((o) => nearDuplicate(o.text, text)) })) };
 }
 
 const num = (id: string) => Number(id.slice(1));

@@ -31,7 +31,8 @@ describe("owner_question", () => {
     expect(tried).toBeDefined();
     const { calls, run } = setup(() => { throw new HostCallError("Decide it yourself.", 400); });
     expect(await run({ action: "ask", question: "Which colour?" })).toEqual({ error: true, text: "owner_question failed: Decide it yourself." });
-    expect(calls).toHaveLength(1);
+    // Left out by a manager whose tool knows the fields: they go along empty, so the host can tell it from an older tool.
+    expect(JSON.parse(JSON.stringify(calls))).toEqual([{ verb: "questions.ask", args: { managerId: "m1", question: "Which colour?", because: "", tried: "" } }]);
   });
 
   test("a question that is there already is named, with his answer when he gave one", async () => {

@@ -208,8 +208,7 @@ describe("what fits", () => {
 test("with a brain full of pinned notes all 6 running helpers are listed", async () => {
   const at = new Date().toISOString();
   await mutateGlobal((b) => {
-    for (const [i, t] of TOPICS.entries()) addTo(b, `the ${t} ${`always${i} `.repeat(20)}`, { by: "owner" }, at, true);
-    for (const n of b.items) n.approval = { by: "owner", at, via: "dashboard" };
+    for (const [i, t] of TOPICS.entries()) addTo(b, `the ${t} ${`always${i} `.repeat(20)}`, { by: "owner" }, at, true, true, "dashboard");
   });
   fullBrain(projectKeyOf(cwd()), true);
   for (let i = 1; i <= 6; i++) writeBeat(SID, `helper${i}`, { v: 1, ts: Date.now(), ev: "tool", type: "coder", cwd: `/w/tree-${i}` });

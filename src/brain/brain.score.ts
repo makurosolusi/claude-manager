@@ -37,7 +37,7 @@ export function scoreOf(i: MemoryItem, now: number): number {
   return base + REL_WEIGHT * (i.rel ?? 0) - (i.stale ? STALE_PENALTY : 0) - (isFragment(i) ? FRAGMENT_PENALTY : 0);
 }
 
-export const isStale = (i: MemoryItem, now: number) => !i.pinned && days(i.lastUsedAt ?? i.createdAt, now) > ARCHIVE_AFTER_DAYS;
+export const isStale = (i: MemoryItem, now: number) => !i.pinned && Math.min(days(i.lastUsedAt ?? i.createdAt, now), days(i.repeatedAt, now)) > ARCHIVE_AFTER_DAYS;
 
 export const normalizeText = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 export const words = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
