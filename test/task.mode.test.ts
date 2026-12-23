@@ -413,6 +413,35 @@ describe("whatever goes wrong ends strict", () => {
     expect(s.now().modeTask).toBeUndefined();
   });
 
+  /** A lent child handed to the next host, whose record is made anew from what is left (state.json lost); `refuse`: it never answers the way back. */
+  const adopted = async (over: Partial<ManagerRecord> = {}, refuse?: "strict") => {
+    const s = setup({ own: "plan", refuse });
+    await s.his("go");
+    await s.lend();
+    expect((await s.reg.handoffAll()).handedOff).toEqual([s.id]);
+    const { modeTask: _lost, permissionMode: _mode, ...rest } = s.now();
+    const next = setup({ state: { version: 1, pins: {}, managers: [{ ...rest, ...over }] }, refuse });
+    expect(await next.reg.reattachAll()).toMatchObject({ reattached: 1 });
+    return next;
+  };
+
+  test("a loose child whose loan nobody remembers is put in the chat's own mode, or stopped", async () => {
+    const s = await adopted();
+    await s.until(() => s.childMode() === "default");
+    const stopped = await adopted({}, "strict");
+    await stopped.until(() => stopped.childMode() === undefined);
+    expect(stopped.now().pid).toBeNull();
+  });
+
+  test.each<[string, Partial<ManagerRecord>]>([
+    ["the chat's own mode is that one", { permissionMode: "bypassPermissions" }],
+    ["its loan is still known", { permissionMode: "plan", modeTask: task({}) }],
+  ])("an adopted loose child stays so when %s", async (_what, over) => {
+    const s = await adopted(over);
+    await Bun.sleep(300);
+    expect(s.childMode()).toBe("bypassPermissions");
+  });
+
   test("the live child of a half-given loan is put back", async () => {
     const s = setup({ own: "plan" });
     await s.reg.resume(s.id);

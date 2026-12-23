@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { UiEvent } from "./chat.events.ts";
+import { processCommand } from "./crash.recovery.ts";
 import { flushState } from "./host.state.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
@@ -33,7 +34,7 @@ export abstract class RegistryLend extends RegistryMessage {
       // A failed turn may be sent once more by the host, so that one counts as not over yet.
       if (r.otherWork && (r.note || r.lastTurnOk === false || (live && !this.isQuiet(id, live)))) throw new CliError("It is on something that did not come from you. Wait until that is done, or send it a message first, then try again", 1, "conflict");
       delete r.otherWork;
-      const back = (live?.child.mode || r.permissionMode || this.d.permissionMode?.(r) || this.d.settingsMode?.(r) || "default") as PermissionMode;
+      const back = (live?.child.mode as PermissionMode | undefined) || this.ownMode(r);
       if (back === LOOSE || r.permissionMode === LOOSE) throw new CliError("This chat already works without asking", 1, "conflict");
       const now = this.now().getTime();
       r.modeTask = { ...anchor(), at: now, active: now, back, ...(live ? {} : { on: true as const }) };
@@ -104,6 +105,24 @@ export abstract class RegistryLend extends RegistryMessage {
     if (out.applied || this.live.get(rec.id) !== live) return;
     this.log(`manager ${rec.id}: not confirmed back in ${back} (${out.reason}); its child is stopped`);
     await Object.assign(live, { stopReason: "reaped" as const }).child.stop();
+  }
+
+  /** The mode this chat's record, preset or settings name; what nothing names is the strict one. */
+  private ownMode(rec: ManagerRecord): PermissionMode {
+    return rec.permissionMode || this.d.permissionMode?.(rec) || this.d.settingsMode?.(rec) || "default";
+  }
+
+  /** A child taken over from the previous host in "Don't ask" that no loan or own mode explains, as after a lost state.json: back, or stopped. */
+  protected override adoptMessage(rec: ManagerRecord, live: Live): void {
+    super.adoptMessage(rec, live);
+    void this.locks.withWriter(rec.id, async () => { // it is adopted under this lock, so this runs right after
+      const back = this.ownMode(rec);
+      if (rec.modeTask || back === LOOSE || this.live.get(rec.id) !== live) return;
+      // Before its first turn it never said its mode: its command line does.
+      if (live.child.mode ? live.child.mode !== LOOSE : !(processCommand(live.child.pid) ?? LOOSE).includes(LOOSE)) return;
+      this.log(`manager ${rec.id}: its child was taken over in "Don't ask" without a reason on record; back to ${back}`);
+      await this.strictChild(rec, live, back);
+    }).catch((err: unknown) => this.log(`manager ${rec.id}: putting its child back in its own mode failed: ${msg(err)}`));
   }
 
   /** Marks a loan as over before anything else happens; the note itself goes with `returnMode`. */
