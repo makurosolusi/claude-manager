@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { humanSender, managerSender, postMessage } from "../src/peers/peers.chat.ts";
-import { AUTO_TURN_LIMIT, AUTO_TURN_SLOW, DAY_TURNS, HOUR_GAP_MS, HOUR_TURNS, LOOP_GAP_MS, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, REVIEW_RATE_PER_HOUR, type ChatMsg } from "../src/peers/peers.chat.types.ts";
-import { setBlocked } from "../src/peers/peers.contacts.ts";
-import { openPeersDb } from "../src/peers/peers.db.ts";
-import { waitOf } from "../src/peers/peers.pace.ts";
+import { AUTO_TURN_LIMIT, AUTO_TURN_SLOW, DAY_TURNS, HOUR_GAP_MS, HOUR_TURNS, LOOP_GAP_MS, NEW_THREADS_PER_HOUR, OPEN_WORK_MAX, OWNER_TURNS, RATE_WINDOW_MS, REVIEW_RATE_PER_HOUR, type ChatMsg } from "../src/peers/peers.chat.types.ts";
+import { saveContact, setBlocked } from "../src/peers/peers.contacts.ts";
+import { openPeersDb, recordMessage } from "../src/peers/peers.db.ts";
+import { countTurn, ownerLetsGo, paceOf, waitOf, wakePace } from "../src/peers/peers.pace.ts";
 import { pruneChat } from "../src/peers/peers.prune.ts";
 import { reviewAct, reviewList } from "../src/peers/peers.review.command.ts";
-import { DAY_MS, saveMessageSettings } from "../src/peers/peers.review.ts";
-import { composeMessage, getThread, newId, openThread, recordLocal } from "../src/peers/peers.thread.ts";
+import { DAY_MS, getReview, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { composeMessage, getThread, newId, openThread, recordLocal, routeMessage } from "../src/peers/peers.thread.ts";
 import { wakeWork } from "../src/peers/peers.wake.ts";
 import { cleanSetups, setup, type Setup } from "./peers.direct.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -193,6 +193,92 @@ describe("the cost brake", () => {
     expect(given(s).at(-1)).toBe(m.id);
   });
 
+  test("the owner's word starts the loop and the hour again, but gives a used-up day only 20 turns, each time", async () => {
+    for (const how of ["post", "let in"] as const) {
+      const s = await setup();
+      const m = s.send({ text: words() });
+      for (let i = 0; i < DAY_TURNS; i++) countTurn(s.db, s.friend.deviceId, m.thread, T0 + i);
+      const now = T0 + MIN;
+      const act = () => (how === "post" ? postMessage(s.ctx, s.db, m.thread, humanSender(s.me), "go on") : reviewAct(s.ctx, s.db, "message", ref(s, m)));
+      for (let round = 0; round < 2; round++) {
+        expect(paceOf(s.db, s.friend.deviceId, m.thread, now + round)).toMatchObject({ why: "day" });
+        await act();
+        let free = 0;
+        while (free < DAY_TURNS && paceOf(s.db, s.friend.deviceId, m.thread).at <= Date.now()) { countTurn(s.db, s.friend.deviceId, m.thread); free++; }
+        expect([how, round, free]).toEqual([how, round, OWNER_TURNS]);
+      }
+    }
+    const fresh = await setup(); // with more than that left, nothing is dropped
+    const m = fresh.send({ text: words() });
+    for (let i = 0; i < 10; i++) countTurn(fresh.db, fresh.friend.deviceId, m.thread, T0);
+    await postMessage(fresh.ctx, fresh.db, m.thread, humanSender(fresh.me), "go on");
+    expect(JSON.parse((fresh.db.query("SELECT value FROM meta WHERE key = ?").get(`pace:${fresh.friend.deviceId}`) as { value: string }).value).turns).toHaveLength(10);
+  });
+
+  test("the same for the wakes of an own device with message turns off", async () => {
+    const s = await setup({ trust: "mine", perms: { direct: false } });
+    const m = s.send({ text: words() }), now = Date.now();
+    const woken = (n: number, from: number) => { for (let i = 0; i < n; i++) s.db.query("INSERT INTO work (kind, from_device, msg_id, target, thread_id, at, done) VALUES ('wake', ?, ?, ?, ?, ?, 1)").run(s.friend.deviceId, newId(), s.web, m.thread, from + i * 10_000); };
+    woken(DAY_TURNS, now - 20 * 60 * MIN);
+    const job = { from_device: s.friend.deviceId, msg_id: m.id, target: s.web, thread_id: m.thread };
+    expect(wakePace(s.db, job, now)).toMatchObject({ why: "day" });
+    ownerLetsGo(s.db, m.thread, now);
+    expect(wakePace(s.db, job, now).at).toBeLessThanOrEqual(now);
+    woken(OWNER_TURNS, now + 1);
+    expect(wakePace(s.db, job, now + 10 * MIN)).toMatchObject({ why: "day" });
+  });
+
+  test("the device with the fewest turns lately goes first; the desk answers one conversation a round", async () => {
+    for (const direct of [true, false]) {
+      const s = await setup({ perms: { direct } });
+      const other = "9M3QABCDEFGH0000";
+      saveContact(s.db, { deviceId: other, name: "second", signPub: "s", boxPub: "b", trust: "contact", perms: { direct } });
+      for (let i = 0; i < 5; i++) countTurn(s.db, s.friend.deviceId, newId(), T0);
+      for (let i = 0; i < 3; i++) s.send({ text: words() }, T0 + i);
+      const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [`${other}/x`, s.web], text: "me too", from: { handle: `${other}/x`, name: "x" } };
+      recordMessage(s.db, { id: m.id, thread: m.thread, from: other, body: JSON.stringify(m), at: T0 + 9 });
+      routeMessage(s.db, s.me.deviceId, other, m, T0 + 9);
+      await s.tick(T0 + 10);
+      expect([direct, s.turns.length + s.runs.length]).toEqual([direct, 1]);
+      expect(getReview(s.db, other, m.id)?.desk).not.toBeNull();
+    }
+  });
+
+  test("a flood keeps at most 50 messages queued; the rest waits, never ends, and all goes in, in order", async () => {
+    for (const trust of ["contact", "mine"] as const) {
+      const s = await setup({ trust });
+      const thread = newId(), open = () => (s.db.query("SELECT COUNT(*) AS n FROM work WHERE done = 0").get() as { n: number }).n;
+      const sent = Array.from({ length: OPEN_WORK_MAX * 2 + 5 }, (_, i) => s.send({ ...person(s), thread, text: words() }, T0 + i).id);
+      expect([trust, open()]).toEqual([trust, OPEN_WORK_MAX]);
+      const rest = s.db.query("SELECT state, held, expires_at AS e FROM review WHERE held IS NOT NULL").all() as { state: string; held: string; e: number }[];
+      expect(rest).toHaveLength(OPEN_WORK_MAX + 5);
+      expect(rest.every((r) => r.state === "waiting" && r.held === "limit" && r.e > T0 + 60 * DAY_MS)).toBe(true);
+      expect(waitOf(s.db, s.me.deviceId, s.friend.deviceId, sent.at(-1)!, s.managers, [], T0 + MIN)).toEqual({ why: "busy" });
+      for (let i = 0; i < 4; i++) { await s.tick(T0 + MIN + i); expect(open()).toBeLessThanOrEqual(OPEN_WORK_MAX); }
+      expect(given(s)).toEqual(sent);
+      expect(s.turns).toHaveLength(3);
+      expect(s.kinds).not.toContain("request");
+    }
+  });
+
+  test("an own device's flood with message turns off wakes with all of it too", async () => {
+    const s = await setup({ trust: "mine", perms: { direct: false } });
+    const thread = newId();
+    for (let i = 0; i < OPEN_WORK_MAX + 5; i++) s.send({ ...person(s), thread, text: `n${i}` });
+    for (let i = 0; i < 3; i++) await s.tick(Date.now() + i * MIN);
+    expect(s.wakes.map((w) => w[1]).join()).toContain(`n${OPEN_WORK_MAX + 4}`);
+    expect(s.runs).toEqual([]);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM review WHERE state = 'waiting'").get()).toEqual({ n: 0 });
+  });
+
+  test("over the arrival limit an automatic message, or one to a manager that is off, rings nobody", async () => {
+    for (const how of ["auto", "off"] as const) {
+      const s = await setup({ perms: { ratePerHour: 2, ...(how === "off" ? { talk: false } : {}) } });
+      for (let i = 0; i < 5; i++) s.send({ text: words(), ...(how === "auto" ? { data: { auto: true } } : {}) });
+      expect([how, s.kinds]).toEqual([how, ["unanswered", "unanswered", "handled", "handled", "handled"]]);
+    }
+  });
+
   test("with message turns off it holds for the reply desk and for an own device's wakes", async () => {
     const friend = await setup({ perms: { direct: false } });
     for (let i = 0; i < HOUR_TURNS + 5; i++) { friend.send({ ...person(friend), text: words() }, T0 + i); await friend.tick(T0 + i); }
@@ -216,10 +302,11 @@ describe("nothing vanishes", () => {
     expect(s.kinds.at(-1)).toBe("handled");
     expect(wait(s, over, T0 + 100)).toEqual({ why: "hour", goesAt: T0 + RATE_WINDOW_MS });
     s.db.query("UPDATE work SET done = 1").run();
-    await s.tick(T0 + RATE_WINDOW_MS + 1);
+    for (let i = 1; i < 8; i++) await s.tick(T0 + RATE_WINDOW_MS + i); // four before it found the queue full
     expect(given(s).at(-1)).toBe(over.id);
+    s.db.query("UPDATE work SET done = 1").run();
     const flood = newId();
-    for (let i = 0; i < REVIEW_RATE_PER_HOUR + 2; i++) s.send({ thread: flood, text: words() }, T0 + 3 * RATE_WINDOW_MS + i);
+    for (let i = 0; i < REVIEW_RATE_PER_HOUR + 2; i++) { s.send({ thread: flood, text: words() }, T0 + 3 * RATE_WINDOW_MS + i); s.db.query("UPDATE work SET done = 1").run(); }
     expect(s.db.query("SELECT state, COUNT(*) AS n FROM review WHERE thread_id = ? GROUP BY state ORDER BY n").all(flood)).toEqual([{ state: "waiting", n: 2 }, { state: "direct", n: REVIEW_RATE_PER_HOUR }]);
   });
 

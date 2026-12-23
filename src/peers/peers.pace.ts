@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import {
-  AUTO_TURN_LIMIT, AUTO_TURN_SLOW, BUSY_AFTER_MS, DAY_TURNS, HOUR_GAP_MS, HOUR_TURNS, LOOP_GAP_MS, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS,
+  AUTO_TURN_LIMIT, AUTO_TURN_SLOW, BUSY_AFTER_MS, DAY_TURNS, HOUR_GAP_MS, HOUR_TURNS, LOOP_GAP_MS, NEW_THREADS_PER_HOUR, OWNER_TURNS, RATE_WINDOW_MS,
   REPEAT_LOOK_BACK, REVIEW_RATE_PER_HOUR, WAKE_GAP_MS, type ChatMsg, type LocalManager,
 } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle } from "./peers.directory.ts";
 import { mayReach } from "./peers.perms.ts";
-import { DAY_MS, getReview, messageSettings, ownerSentTo } from "./peers.review.ts";
+import { DAY_MS, getReview, messageSettings } from "./peers.review.ts";
 import { isDirect, talkRefusal } from "./peers.settings.ts";
 
 // How fast other machines may cause turns here (T-1029). Nothing is refused: what is too much waits and goes in later, by itself or when
@@ -37,20 +37,20 @@ function givenTo(db: Database, device: string, now: number): Given {
 const autoTurns = (db: Database, threadId: string): number =>
   (db.query("SELECT auto_turns AS n FROM threads WHERE id = ?").get(threadId) as { n: number } | null)?.n ?? 0;
 
-/** The latest of the rules that hold. `turns`: when the device's turns of the last day were, oldest first; `here` and `last`: what the gaps count from. */
-function paceBy(count: number, turns: readonly number[], here: number, last: number, now: number): Pace {
+/** The latest of the rules that hold. `turns`: when the device's turns of the last day were, oldest first; `since`: when the hour started again; `here` and `last`: what the gaps count from. */
+function paceBy(count: number, turns: readonly number[], since: number, here: number, last: number, now: number): Pace {
   const rules: Pace[] = [GO];
   if (count >= AUTO_TURN_LIMIT) return { at: Infinity, why: "loop" };
   if (count > AUTO_TURN_SLOW) rules.push({ at: here + LOOP_GAP_MS, why: "loop" });
-  if (turns.filter((at) => at > now - RATE_WINDOW_MS).length >= HOUR_TURNS) rules.push({ at: last + HOUR_GAP_MS, why: "hour" });
+  if (turns.filter((at) => at > Math.max(now - RATE_WINDOW_MS, since)).length >= HOUR_TURNS) rules.push({ at: last + HOUR_GAP_MS, why: "hour" });
   if (turns.length >= DAY_TURNS) rules.push({ at: turns[turns.length - DAY_TURNS]! + DAY_MS, why: "day" });
   return rules.reduce((a, b) => (b.at > a.at ? b : a));
 }
 
 /** When `device`'s messages in this conversation may cause their next turn (a message turn, or a run of the reply desk). `at` <= now: go. */
 export function paceOf(db: Database, device: string, threadId: string, now = Date.now()): Pace {
-  const { turns } = givenTo(db, device, now);
-  return paceBy(autoTurns(db, threadId), turns.map(([at]) => at), turns.findLast(([, t]) => t === threadId)?.[0] ?? 0, turns.at(-1)?.[0] ?? 0, now);
+  const { since, turns } = givenTo(db, device, now);
+  return paceBy(autoTurns(db, threadId), turns.map(([at]) => at), since, turns.findLast(([, t]) => t === threadId)?.[0] ?? 0, turns.at(-1)?.[0] ?? 0, now);
 }
 
 /** Counts one turn that `device`'s messages caused in this conversation. */
@@ -59,28 +59,40 @@ export function countTurn(db: Database, device: string, threadId: string, now = 
   setMeta(db, givenKey(device), JSON.stringify({ since: g.since, turns: [...g.turns, [now, threadId] as [number, string]].slice(-DAY_TURNS) } satisfies Given));
 }
 
+/** How many turns this device had in the last hour: who had the fewest goes first. */
+export const recentTurns = (db: Database, device: string, now = Date.now()): number => givenTo(db, device, now).turns.filter(([at]) => at > now - RATE_WINDOW_MS).length;
+
+/** How many of this device's messages are queued now, for a manager or for the desk. */
+export const openWork = (db: Database, device: string): number =>
+  (db.query("SELECT COUNT(DISTINCT msg_id) AS n FROM work WHERE done = 0 AND kind IN ('desk', 'reply', 'wake', 'talk') AND from_device = ?").get(device) as { n: number }).n;
+
+/** The newest turns that still count once the owner stepped in: OWNER_TURNS are free again. */
+const afterOwner = <T>(turns: readonly T[]): T[] => turns.slice(-(DAY_TURNS - OWNER_TURNS));
+
 export interface WakeJob { from_device: string; msg_id: string; target: string; thread_id: string }
 /**
  * The same for a normal wake (peers.wake.ts), which several messages share and which is not counted when given: its gaps start at the
  * oldest message that waits, and its turns are the ten-second groups the device's earlier messages came in (one wake each at most).
+ * It is the same for all messages of one conversation; one the owner said Yes to has no pace (the caller looks).
  */
 export function wakePace(db: Database, j: WakeJob, now = Date.now()): Pace {
-  if (ownerSentTo(getReview(db, j.from_device, j.msg_id))) return GO; // his Yes
   const first = (db.query("SELECT MIN(at) AS at FROM work WHERE kind = 'wake' AND done = 0 AND from_device = ? AND target = ? AND thread_id = ?").get(j.from_device, j.target, j.thread_id) as { at: number | null }).at ?? now;
   const turns = getContact(db, j.from_device) === null ? [] : (db.query(`SELECT MIN(at) AS at FROM work WHERE kind = 'wake' AND done = 1 AND from_device = ? AND at > ?
-    GROUP BY target, at / ${WAKE_GAP_MS} ORDER BY 1`).all(j.from_device, Math.max(now - DAY_MS, givenTo(db, j.from_device, now).since)) as { at: number }[]).map((r) => r.at);
-  return paceBy(autoTurns(db, j.thread_id), turns, first, first, now);
+    GROUP BY target, at / ${WAKE_GAP_MS} ORDER BY 1`).all(j.from_device, now - DAY_MS) as { at: number }[]).map((r) => r.at);
+  const { since } = givenTo(db, j.from_device, now);
+  const counted = [...afterOwner(turns.filter((at) => at <= since)), ...turns.filter((at) => at > since)];
+  return paceBy(autoTurns(db, j.thread_id), counted, since, first, first, now);
 }
 
 /** A person wrote on either side: the machine messages in a row start again. A device can only claim it, so nothing else changes. */
 export const personWrote = (db: Database, threadId: string): void =>
   void db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL WHERE id = ?").run(threadId);
 
-/** The owner himself wrote here, or let this conversation go on: it starts again, and so does the pace of the devices in it. */
+/** The owner himself wrote here, or let this conversation go on: it starts again, and so does the hour of the devices in it. Their day goes on, with OWNER_TURNS left at least. */
 export function ownerLetsGo(db: Database, threadId: string, now = Date.now()): void {
   personWrote(db, threadId);
   const members = db.query("SELECT handle FROM members WHERE thread_id = ?").all(threadId) as { handle: string }[];
-  for (const device of new Set(members.map((m) => deviceOfHandle(m.handle)))) setMeta(db, givenKey(device), JSON.stringify({ since: now, turns: [] } satisfies Given));
+  for (const device of new Set(members.map((m) => deviceOfHandle(m.handle)))) setMeta(db, givenKey(device), JSON.stringify({ since: now, turns: afterOwner(givenTo(db, device, now).turns) } satisfies Given));
 }
 
 /**
@@ -140,13 +152,18 @@ export function waitOf(db: Database, me: string, device: string, id: string, man
   if (shut || talkRefusal(db, { handle: r.target, name: "" }, members)) return { why: "off" };
   if (metaOf(db, budgetKey(r.target)) !== null) return { why: "budget" };
   if (ended) return {};
+  const wake = job?.kind === "wake" || (!job && c.trust === "mine");
+  const pace = () => (wake && !isDirect(messageSettings(db), c) ? wakePace(db, job ?? { from_device: device, msg_id: id, target: r.target, thread_id: r.threadId }, now) : paceOf(db, device, r.threadId, now));
   if (!job) { // state "waiting", with nothing to decide
-    const at = r.held === "limit" ? limitFreeAt(db, device, now) : 0;
-    if (r.held === "limit") return at > now ? waits({ at, why: "hour" }) : {};
+    if (r.held === "limit") {
+      const at = limitFreeAt(db, device, now);
+      const p = at > now ? { at, why: "hour" as const } : pace();
+      return p.at > now ? waits(p) : { why: "busy" };
+    }
     if (r.held === "unable") return { why: terminal ? "terminal" : "busy" };
     return isDirect(messageSettings(db), c) ? {} : { why: "off" };
   }
-  const p = job.kind === "talk" ? GO : job.kind === "wake" && !isDirect(messageSettings(db), c) ? wakePace(db, job, now) : paceOf(db, device, r.threadId, now);
+  const p = job.kind === "talk" ? GO : pace();
   if (p.at > now) return waits(p);
   return (m && !IDLE.has(m.status)) || now - job.at > BUSY_AFTER_MS ? { why: "busy" } : {};
 }

@@ -57,17 +57,35 @@ export function forgetEarly(db: Database, device: string): void {
   db.query("DELETE FROM early WHERE from_device = ?").run(device);
 }
 
+/** Runs of deliverEarly in this process, by database: the poll and the round every two seconds must not hand on the same row at once. */
+const delivering = new Map<string, Promise<void>>();
+
 /**
- * Hands what was kept from contacts that are accepted now to `handle`, oldest first. A row goes only after it was handled, so a crash
- * repeats one message (its id is known then) instead of losing it. Rows too old, or of a device that is no contact or blocked, are deleted.
+ * Hands what was kept from contacts that are accepted now to `handle`, oldest first, one run at a time in this process. A row goes only
+ * after it was handled, so a crash repeats one message (its id is known then) instead of losing it; when `handle` answers false it stays
+ * for the next run and the rows after it go on. Rows too old, or of a device that is no contact or blocked, are deleted.
  */
-export async function deliverEarly(db: Database, handle: (m: EarlyEnvelope) => Promise<void>, now = Date.now()): Promise<void> {
+export async function deliverEarly(db: Database, handle: (m: EarlyEnvelope) => Promise<boolean | void>, now = Date.now()): Promise<void> {
+  const before = delivering.get(db.filename);
+  const run = (async () => {
+    await before?.catch(() => undefined); // its own caller hears of that
+    await deliverRows(db, handle, now);
+  })();
+  delivering.set(db.filename, run);
+  try {
+    await run;
+  } finally {
+    if (delivering.get(db.filename) === run) delivering.delete(db.filename);
+  }
+}
+
+async function deliverRows(db: Database, handle: (m: EarlyEnvelope) => Promise<boolean | void>, now: number): Promise<void> {
   ensureEarly(db);
   if (!db.query("SELECT 1 FROM early LIMIT 1").get()) return;
   db.query("DELETE FROM early WHERE at < ? OR from_device NOT IN (SELECT device_id FROM contacts WHERE blocked = 0)").run(now - KEEP_MS);
-  const next = db.query("SELECT e.seq, e.from_device, e.envelope FROM early e JOIN contacts c ON c.device_id = e.from_device WHERE c.state = 'active' AND c.blocked = 0 ORDER BY e.seq LIMIT 1");
-  for (let row = next.get() as EarlyRow | null; row; row = next.get() as EarlyRow | null) { // read anew each time: a Block may come in between
-    await handle(JSON.parse(row.envelope) as EarlyEnvelope);
-    db.query("DELETE FROM early WHERE seq = ?").run(row.seq);
+  const next = db.query("SELECT e.seq, e.from_device, e.envelope FROM early e JOIN contacts c ON c.device_id = e.from_device WHERE c.state = 'active' AND c.blocked = 0 AND e.seq > ? ORDER BY e.seq LIMIT 1");
+  const after = (seq: number) => next.get(seq) as EarlyRow | null;
+  for (let row = after(0); row; row = after(row.seq)) { // read anew each time: a Block may come in between
+    if ((await handle(JSON.parse(row.envelope) as EarlyEnvelope)) !== false) db.query("DELETE FROM early WHERE seq = ?").run(row.seq);
   }
 }

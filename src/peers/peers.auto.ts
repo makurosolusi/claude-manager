@@ -3,9 +3,9 @@ import { managerSender } from "./peers.chat.ts";
 import type { ChatCtx, ChatMsg, LocalManager } from "./peers.chat.types.ts";
 import { getContact, type Contact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle } from "./peers.directory.ts";
-import { noteBudget, wakePace } from "./peers.pace.ts";
+import { noteBudget, recentTurns, wakePace } from "./peers.pace.ts";
 import { mayReach } from "./peers.perms.ts";
-import { getReview, messageSettings, setDesk, type DeskState } from "./peers.review.ts";
+import { getReview, messageSettings, ownerSentTo, setDesk, type DeskState } from "./peers.review.ts";
 import { talkRefusal } from "./peers.settings.ts";
 import { announce, getThread, type ArrivalKind } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
@@ -14,9 +14,22 @@ import type { Identity } from "./peers.types.ts";
 
 export interface Job { seq: number; kind: string; from_device: string; msg_id: string; target: string; thread_id: string }
 /** The open work of these kinds, oldest first. A normal wake that the pace still holds back is left out, unless `held` asks for all: a message turn has its own pace. */
-export const openJobs = (db: Database, kinds: readonly string[], held = false): Job[] =>
-  (db.query(`SELECT seq, kind, from_device, msg_id, target, thread_id FROM work WHERE done = 0 AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY seq`).all(...kinds) as Job[])
-    .filter((j) => held || j.kind !== "wake" || wakePace(db, j).at <= Date.now());
+export function openJobs(db: Database, kinds: readonly string[], held = false): Job[] {
+  const jobs = db.query(`SELECT seq, kind, from_device, msg_id, target, thread_id FROM work WHERE done = 0 AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY seq`).all(...kinds) as Job[];
+  if (held) return jobs;
+  const now = Date.now(), goes = new Map<string, boolean>(); // asked once per conversation
+  return jobs.filter((j) => {
+    if (j.kind !== "wake" || ownerSentTo(getReview(db, j.from_device, j.msg_id))) return true; // his Yes has no pace
+    const key = `${j.from_device} ${j.thread_id} ${j.target}`;
+    if (!goes.has(key)) goes.set(key, wakePace(db, j, now).at <= now);
+    return goes.get(key)!;
+  });
+}
+/** The jobs in the order they are given: of the device with the fewest turns lately first, so that a flood of one keeps no other waiting; each device's own stay in order. */
+export function fairly(db: Database, jobs: readonly Job[], now: number): Job[] {
+  const had = new Map([...new Set(jobs.map((j) => j.from_device))].map((d) => [d, recentTurns(db, d, now)]));
+  return [...jobs].sort((a, b) => had.get(a.from_device)! - had.get(b.from_device)!);
+}
 
 export const bodyOf = (db: Database, device: string, id: string): ChatMsg | null => {
   const row = db.query("SELECT body FROM messages WHERE from_device = ? AND id = ? AND json_valid(body)").get(device, id) as { body: string } | null;
