@@ -2,6 +2,8 @@ import { Component, createElement, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { PathText } from "@/components/chat.path.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
+import { CodeScroll } from "@/components/code.scroll.tsx";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { inlineTokens } from "@/lib/markdown.inline.ts";
 
 /** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
@@ -29,7 +31,7 @@ export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
 /** How long the code-block Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
 
-/** A fenced code block with its language and a Copy button. */
+/** A fenced code block with its language, Wrap lines when a line is cut, and a Copy button. */
 export function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => navigator.clipboard.writeText(code).then(
@@ -38,13 +40,15 @@ export function CodeBlock({ code, lang }: { code: string; lang: string }) {
   );
   return (
     <div className="overflow-hidden rounded-md border bg-muted/60">
-      <div className="flex h-8 items-center justify-between border-b px-2 text-xs text-muted-foreground">
-        <span className="font-mono">{lang || "text"}</span>
-        <button type="button" onClick={copy} aria-label={copied ? "Copied" : `Copy ${lang || "code"}`} className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
-          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}{copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre className="overflow-auto p-3 font-mono text-xs leading-5"><code>{code}</code></pre>
+      <CodeScroll code={code} className="p-3 leading-5" tools={(wrap) => (
+        <div className="flex h-8 items-center gap-1 border-b px-2 text-xs text-muted-foreground">
+          <span className="mr-auto font-mono">{lang || "text"}</span>
+          {wrap}
+          <button type="button" onClick={copy} aria-label={copied ? "Copied" : `Copy ${lang || "code"}`} className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
+            {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}{copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      )} />
     </div>
   );
 }
@@ -122,11 +126,12 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       const rows: string[][] = [];
       for (i += 2; i < lines.length && lines[i]!.includes("|") && lines[i]!.trim(); i++) rows.push(cells(lines[i]!));
       out.push(
-        <div key={out.length} className="max-w-full overflow-x-auto rounded-md border">
-          <table className="w-full border-collapse text-sm">
+        // The fade is the sign that a wide table goes on; its scroll bar stays, for a mouse.
+        <div key={out.length} className="max-w-full rounded-md border">
+          <ScrollFade className="[scrollbar-width:auto] [&::-webkit-scrollbar]:block"><table className="w-full border-collapse text-sm">
             <thead className="bg-muted/60"><tr>{head.map((c, j) => <th key={j} className="border-b px-3 py-1.5 text-left font-semibold">{renderInline(c, 0, links)}</th>)}</tr></thead>
             <tbody>{rows.map((r, j) => <tr key={j} className="border-b last:border-0">{head.map((_, k) => <td key={k} className="px-3 py-1.5 align-top">{renderInline(r[k] ?? "", 0, links)}</td>)}</tr>)}</tbody>
-          </table>
+          </table></ScrollFade>
         </div>,
       );
     } else if (list) {

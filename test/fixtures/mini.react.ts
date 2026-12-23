@@ -1,0 +1,39 @@
+// test-only: a minimal hook runtime whose setState applies updaters at the NEXT render, like React does whenever the component
+// already has work queued. It replaces "react", so use it only in a probe that runs in its own process.
+import { mock } from "bun:test";
+
+type Cell = { v: unknown; q: ((x: unknown) => unknown)[] };
+const cells: Cell[] = [], refs: { current: unknown }[] = [], deps: (unknown[] | undefined)[] = [], memo: { fn: unknown; d: unknown[] }[] = [];
+let i = 0, r = 0, e = 0, c = 0, pending: (() => void)[] = [], dirty = false;
+const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+
+mock.module("react", () => ({
+  useRef: (init: unknown) => (refs[r] ??= { current: init }, refs[r++]),
+  useState: (init: unknown) => {
+    const cell = (cells[i++] ??= { v: init, q: [] });
+    for (const u of cell.q.splice(0)) cell.v = u(cell.v); // lazy: runs now, after later statements of the earlier effect ran
+    return [cell.v, (u: unknown) => { cell.q.push(typeof u === "function" ? (u as (x: unknown) => unknown) : () => u); dirty ||= typeof u === "function" || !Object.is(u, cell.v); }];
+  },
+  useCallback: (fn: unknown, d: unknown[]) => {
+    const prev = memo[c];
+    if (!prev || !same(prev.d, d)) memo[c] = { fn, d };
+    return memo[c++]!.fn;
+  },
+  useEffect: (fn: () => void, d?: unknown[]) => {
+    const k = e++, prev = deps[k];
+    if (d && prev && same(d, prev)) return;
+    deps[k] = d;
+    pending.push(fn);
+  },
+}));
+
+/** Renders `hook` until no state change is left and returns its last value. */
+export function render<T>(hook: () => T): T {
+  let out: T;
+  do {
+    dirty = false; i = r = e = c = 0;
+    out = hook();
+    for (const fn of pending.splice(0)) fn();
+  } while (dirty);
+  return out;
+}

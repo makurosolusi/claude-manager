@@ -24,6 +24,14 @@ export function jumpStoppedShort(m: Metrics, jumping: boolean): boolean {
   return jumping && !isAtBottom(m, REACHED_PX);
 }
 
+/** Room kept above the first line of an answer the view stands at. */
+export const ANSWER_MARGIN_PX = 16;
+
+/** Where to put the view so an answer reads from its first line (`top`, px into the content); null when that line shows at the end anyway. */
+export function standAt(m: Metrics, top: number): number | null {
+  return top < m.scrollHeight - m.clientHeight ? Math.max(0, top - ANSWER_MARGIN_PX) : null;
+}
+
 /** Messages appended while the reader is away from the bottom; reaching the bottom (or a shorter list) starts again from zero. */
 export function unseenAfter(prev: number, before: number, now: number, atBottom: boolean): number {
   if (atBottom || now < before) return 0;

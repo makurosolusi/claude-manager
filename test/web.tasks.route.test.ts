@@ -87,7 +87,7 @@ describe("the full Tasks view does not act on the hidden chat", () => {
     const html = renderToStaticMarkup(createElement(WorkspaceFrame, { rail: () => null, title: "Tasks", newChatHref: "#/workspace", open: false, setOpen: () => {}, children: null }));
     expect(html).not.toContain("Rename chat");
     expect(html).not.toContain("Open technical view");
-    expect(html).not.toContain('aria-label="More"');
+    expect(html).not.toMatch(/data-more="(rename|details|delete|minimize)"/);
   });
 });
 
