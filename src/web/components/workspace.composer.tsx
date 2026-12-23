@@ -68,7 +68,7 @@ const SAY = words(
 );
 const ICON = "inline-flex size-8 items-center justify-center text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 const SEND = "inline-flex size-8 items-center justify-center rounded-lg outline-hidden transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none max-sm:size-11";
-const TEXT_ACT = "inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11";
+const TEXT_ACT = "inline-flex h-8 items-center justify-center rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 @max-[26rem]/box:px-1 @max-[26rem]/box:text-xs @max-[26rem]/box:leading-tight @max-[26rem]/box:whitespace-normal";
 /** Tallest the box grows before it scrolls, in px. */
 const MAX_HEIGHT_PX = 200;
 const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -306,7 +306,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   };
 
   return (
-    <div className="group/wrap relative">
+    <div className="group/wrap @container/box relative">
       {over && (
         <div role="presentation" className={`fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">{t.drop}</p>
@@ -342,29 +342,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           onCompositionEnd={marks.onCompositionEnd}
           className={`max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
         />
-        <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2">
-          <input ref={file} type="file" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <Popover label={t.add} trigger={(p) => (
-            <Tooltip side="top" content={t.addFiles}>
-              <button type="button" aria-haspopup="menu" aria-label={t.addFiles}{...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
-            </Tooltip>
-          )}>
-            <div role="menu" aria-label={t.add} className="py-1">
-              <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}</button>
-              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />{t.mention}</button>}
-              <div role="separator" className="my-1 h-px bg-border" />
-              {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={t.signs[s.sign]}state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
-            </div>
-          </Popover>
-          <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
-          {/* Narrow boxes: Options shares the first line with + and camera, the rest goes under it. */}
-          <div className="flex min-w-0 flex-[1_1_7rem] sm:flex-[1_1_18.5rem]">{options}</div>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1 max-sm:gap-0.5">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
-              onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
-            {allowQuestion && <AskSwitch question={question} onChange={setQuestion} />}
-            {/* Never torn apart: on a narrow box Stop and Send go to the next line together. */}
-            <div className="flex items-center gap-1">
+        {/* One row or two, never a wrapped one (the cells below say where each group goes): from 64rem of box one row;
+            narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too. */}
+        <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
+          {/* Under 26rem the text actions take a line above the options: the buttons below do not move when it comes. */}
+          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
+            <div className="flex min-w-0 flex-1 @max-[26rem]/box:flex-none">{options}</div>
+            <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
               {working && canAside && (
                 <Tooltip side="top" content={t.asideTip}>
                   <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
@@ -375,17 +359,44 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
                   <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>{t.now}</button>
                 </Tooltip>
               )}
-              {working && (
-                <Tooltip side="top" content={waiting ? t.stop : t.stopEsc}>
-                  <button type="button" aria-label={t.stop}onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
-                    <Square aria-hidden className="size-3 fill-current" />
-                  </button>
-                </Tooltip>
-              )}
-              <button type="button" aria-label={t.send}disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
-                <ArrowUp aria-hidden className="size-4" />
-              </button>
             </div>
+          </div>
+          <div className="col-start-1 row-start-2 flex items-center gap-0.5 [&_[role=alert]]:max-w-40 @[64rem]/box:row-start-1">
+            <input ref={file} type="file" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            <Popover label={t.add} trigger={(p) => (
+              <Tooltip side="top" content={t.addFiles}>
+                <button type="button" aria-haspopup="menu" aria-label={t.addFiles}{...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
+              </Tooltip>
+            )}>
+              <div role="menu" aria-label={t.add} className="py-1">
+                <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}</button>
+                {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />{t.mention}</button>}
+                <div role="separator" className="my-1 h-px bg-border" />
+                {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={t.signs[s.sign]}state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
+              </div>
+            </Popover>
+            <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
+          </div>
+          <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @[64rem]/box:row-start-1">
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
+              onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+          </div>
+          {allowQuestion && (
+            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
+              <AskSwitch question={question} onChange={setQuestion} />
+            </div>
+          )}
+          <div className="col-start-5 row-start-2 flex items-center justify-end gap-1 @[64rem]/box:row-start-1">
+            {working && (
+              <Tooltip side="top" content={waiting ? t.stop : t.stopEsc}>
+                <button type="button" aria-label={t.stop}onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
+                  <Square aria-hidden className="size-3 fill-current" />
+                </button>
+              </Tooltip>
+            )}
+            <button type="button" aria-label={t.send}disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
+              <ArrowUp aria-hidden className="size-4" />
+            </button>
           </div>
         </div>
       </div>
