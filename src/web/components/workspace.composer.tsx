@@ -15,7 +15,7 @@ import { FeedbackMenu, fbOptionId } from "@/components/workspace.feedback.menu.t
 import { getInbox, type InboxRow } from "@/lib/feedback.client.ts";
 import { fbQuery, filterFb, withFb } from "@/lib/workspace.feedback.pick.ts";
 import { ManagerMenu } from "@/components/workspace.mention.menu.tsx";
-import { atQuery, filterChoices, managerChoices, useMentionPeers, useOwnLabel, withChoice, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
+import { atMenu, atQuery, useMentionPeers, useOwnLabel, withChoice, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
@@ -135,6 +135,16 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean }
 /** The box after a fill: a starter replaces the text; a prefix ("Ask the coder agent to follow up…: ") keeps the draft after it. */
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
 
+/** What a key does to a menu over the box: `count` options can be moved over and picked; an `open` menu without any only closes on Esc. */
+export function menuKey(key: string, active: number, count: number, open: boolean): { do: "move" | "pick"; index: number } | { do: "close" } | null {
+  if (count > 0) {
+    const step = slashStep(key, active, count);
+    if (step !== null) return { do: "move", index: step };
+    if (key === "Enter" || key === "Tab") return { do: "pick", index: Math.min(active, count - 1) };
+  }
+  return open && key === "Escape" ? { do: "close" } : null;
+}
+
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
 export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
   const [question, setQuestion] = useState(false);
@@ -159,10 +169,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
   const fb = useFeedbackRows(fbq !== null);
   const fbMatches = fbq === null ? [] : filterFb(fb.rows, fbq, managerId);
   const atq = dismissed || query !== null || fbq !== null ? null : atQuery(text);
-  const peers = useMentionPeers(atq !== null);
+  const peers = useMentionPeers(atq !== null, true);
   const ownLabel = useOwnLabel(atq !== null, managerId);
-  // Nobody matching leaves the menu closed, so `@Makefile` and an Enter after it go on as before.
-  const atMatches = atq === null || !peers ? [] : filterChoices(managerChoices(peers, ownLabel), atq);
+  // With nothing to pick the menu only says why, so `@Makefile` and an Enter after it still send.
+  const at = atq === null || !peers ? null : atMenu(peers, ownLabel, atq);
+  const atMatches = at?.items ?? [];
   const menu = query !== null || fbq !== null || atMatches.length > 0;
   const count = fbq !== null ? fbMatches.length : atMatches.length || matches.length;
   const optionId = (i: number) => (fbq !== null || atMatches.length ? fbOptionId : slashOptionId)(listId, i);
@@ -242,17 +253,16 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (menu && count > 0) {
-      const step = slashStep(e.key, active, count);
-      if (step !== null) { e.preventDefault(); setActive(step); return; }
-      if (e.key === "Enter" || e.key === "Tab") {
-        e.preventDefault();
-        const i = Math.min(active, count - 1);
-        if (fbq !== null) pickFb(fbMatches[i]!); else if (atMatches.length) pickManager(atMatches[i]!); else pick(matches[i]!);
-        return;
-      }
+    const act = menuKey(e.key, active, menu ? count : 0, menu || at !== null);
+    if (act) {
+      e.preventDefault();
+      if (act.do === "close") setDismissed(true);
+      else if (act.do === "move") setActive(act.index);
+      else if (fbq !== null) pickFb(fbMatches[act.index]!);
+      else if (atMatches.length) pickManager(atMatches[act.index]!);
+      else pick(matches[act.index]!);
+      return;
     }
-    if (menu && e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
     e.preventDefault();
     submit(working && (e.metaKey || e.ctrlKey));
@@ -274,7 +284,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       <MentionDropZone {...drag} />
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
-      {atMatches.length > 0 && <ManagerMenu listId={listId} items={atMatches} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
+      {at && <ManagerMenu listId={listId} items={at.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />

@@ -13,6 +13,8 @@ interface ListProps<T> {
   active: number;
   /** Said when there is nothing to list. */
   empty?: string;
+  /** Lines under the options that only say something; they are not options. */
+  status?: ReactNode;
   itemKey: (item: T) => string | number;
   children: (item: T) => ReactNode;
   onPick: (item: T) => void;
@@ -20,10 +22,10 @@ interface ListProps<T> {
 }
 
 /** A listbox over the composer that its combobox points at (focus stays in the textarea). */
-export function ListMenu<T>({ listId, label, items, active, empty, itemKey, children, onPick, onHover }: ListProps<T>) {
+export function ListMenu<T>({ listId, label, items, active, empty, status, itemKey, children, onPick, onHover }: ListProps<T>) {
   return (
     <ul id={listId} role="listbox" aria-label={label} className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
-      {items.length === 0 && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">{empty}</li>}
+      {items.length === 0 && empty && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">{empty}</li>}
       {items.map((item, i) => (
         <li
           key={itemKey(item)}
@@ -38,6 +40,7 @@ export function ListMenu<T>({ listId, label, items, active, empty, itemKey, chil
           {children(item)}
         </li>
       ))}
+      {status}
     </ul>
   );
 }
