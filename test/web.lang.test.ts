@@ -52,9 +52,19 @@ const DONE: readonly string[] = [
   "components/workspace.dock.work.tsx",
   "components/workspace.editor.conflict.tsx",
   "components/workspace.editor.tsx",
+  "components/workspace.folder.browser.tsx",
+  "components/workspace.folder.dialogs.tsx",
+  "components/workspace.frame.tsx",
+  "components/workspace.header.more.tsx",
+  "components/workspace.header.tsx",
+  "components/workspace.host.bar.tsx",
+  "components/workspace.new.tsx",
+  "components/workspace.next.chat.tsx",
+  "components/workspace.open.folder.tsx",
   "components/workspace.panel.tabbar.tsx",
   "components/workspace.panel.tsx",
   "components/workspace.panel.ui.tsx",
+  "components/workspace.phone.tsx",
   "components/workspace.preview.tsx",
   "components/workspace.projects.dialogs.tsx",
   "components/workspace.projects.find.tsx",
@@ -76,6 +86,11 @@ const DONE: readonly string[] = [
   "components/workspace.rail.tsx",
   "components/workspace.recents.parts.tsx",
   "components/workspace.recents.tsx",
+  "components/workspace.shell.tsx",
+  "components/workspace.side.view.tsx",
+  "components/workspace.signin.tsx",
+  "components/workspace.split.tsx",
+  "components/workspace.states.tsx",
   "components/workspace.terminal.tsx",
   "components/workspace.tree.clip.ts",
   "components/workspace.tree.create.tsx",
@@ -88,6 +103,7 @@ const DONE: readonly string[] = [
   "lib/dock.running.ts",
   "lib/files.undo.ts",
   "lib/made.files.ts",
+  "lib/workspace.agent.ts",
   "lib/workspace.autosave.ts",
   "lib/workspace.board.ts",
   "lib/workspace.browser.ts",
@@ -106,6 +122,7 @@ const DONE: readonly string[] = [
   "lib/workspace.files.search.ts",
   "lib/workspace.files.ts",
   "lib/workspace.files.view.ts",
+  "lib/workspace.floats.ts",
   "lib/workspace.fs.ts",
   "lib/workspace.layout.ts",
   "lib/workspace.monaco.load.ts",
@@ -131,9 +148,9 @@ const DONE: readonly string[] = [
   "lib/workspace.tree.ts",
   "lib/workspace.worktree.ts",
 ];
-/** Shown the same in both languages: names of products and keys. */
+/** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "claude-manager run", "claude auth login"]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));

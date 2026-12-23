@@ -9,6 +9,20 @@ import { useReturnFocus } from "@/lib/focus.return.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { browseFolders, createProject, defaultParentFor, hasLastParent, MAX_PROJECT_NAME, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "@/lib/workspace.folders.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    close: "Close", openFolder: "Open folder", cancel: "Cancel", opening: "Opening…", openNamed: (name: string) => `Open “${name}”`, open: "Open", folders: "Folders",
+    newProject: "New project", created: "Project created", continue: "Continue", choose: "Choose a location", back: "Back", useNamed: (name: string) => `Use “${name}”`, use: "Use this folder",
+    creating: "Creating…", create: "Create", name: "Name", as: (path: string) => `Created as ${path}`, location: "Location", change: "Change…", git: "Initialize git",
+  },
+  {
+    close: "Tutup", openFolder: "Buka folder", cancel: "Tidak jadi", opening: "Membuka…", openNamed: (name) => `Buka “${name}”`, open: "Buka", folders: "Folder",
+    newProject: "Proyek baru", created: "Proyek dibuat", continue: "Lanjutkan", choose: "Pilih lokasi", back: "Kembali", useNamed: (name) => `Pakai “${name}”`, use: "Pakai folder ini",
+    creating: "Membuat…", create: "Buat", name: "Nama", as: (path) => `Dibuat sebagai ${path}`, location: "Lokasi", change: "Ganti…", git: "Siapkan git",
+  },
+);
 
 /** Which folder dialog is open on the Workspace page. */
 export type FolderDialogKind = "open" | "new";
@@ -29,7 +43,7 @@ function Sheet({ title, onClose, children, footer, wide }: { title: string; onCl
       className={`m-auto flex max-h-[min(40rem,calc(100dvh-2rem))] flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-lg backdrop:bg-black/50 max-sm:h-[calc(100dvh-1rem)] max-sm:max-h-none max-sm:w-[calc(100vw-1rem)] ${wide ? "h-[36rem] w-[min(48rem,calc(100vw-2rem))]" : "w-[min(30rem,calc(100vw-2rem))]"}`}>
       <div className="flex items-center justify-between gap-2">
         <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
-        <button type="button" aria-label="Close" onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
+        <button type="button" aria-label={SAY().close} onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
           <X aria-hidden className="size-4" />
         </button>
       </div>
@@ -44,7 +58,7 @@ const select = (openedAt: string) => { location.hash = openedHref(openedAt); };
 
 /** Close-only sheet of a folder dialog on a remote dashboard, where folders cannot be opened or created. */
 function RemoteSheet({ title, what, onClose }: { title: string; what: string; onClose: () => void }) {
-  return <Sheet title={title} onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><RemoteOnly what={what} /></Sheet>;
+  return <Sheet title={title} onClose={onClose} footer={<Button variant="outline" onClick={onClose}>{SAY().close}</Button>}><RemoteOnly what={what} /></Sheet>;
 }
 
 /** "Open folder…" in a browser: browse to a folder and open it (the highlighted sub-folder, else the folder shown). */
@@ -69,14 +83,15 @@ export function OpenFolderDialog({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
-  if (local === false || refused) return <RemoteSheet title="Open folder" what="Open folder" onClose={onClose} />;
+  const t = SAY();
+  if (local === false || refused) return <RemoteSheet title={t.openFolder} what={t.openFolder} onClose={onClose} />;
   return (
-    <Sheet title="Open folder" wide onClose={onClose} footer={<>
+    <Sheet title={t.openFolder} wide onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
-      <Button variant="outline" onClick={onClose}>Cancel</Button>
-      <Button disabled={!target || busy} onClick={() => void open()} title={target ?? undefined}>{busy ? "Opening…" : state?.selected ? `Open “${state.selected.name}”` : "Open"}</Button>
+      <Button variant="outline" onClick={onClose}>{t.cancel}</Button>
+      <Button disabled={!target || busy} onClick={() => void open()} title={target ?? undefined}>{busy ? t.opening : state?.selected ? t.openNamed(state.selected.name) : t.open}</Button>
     </>}>
-      <FolderBrowser start="" label="Folders" onState={setState} />
+      <FolderBrowser start="" label={t.folders} onState={setState} />
     </Sheet>
   );
 }
@@ -124,43 +139,44 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     if (state) setParent(tildePath(state.selected?.path ?? state.dir, state.home));
     setPicking(false);
   };
-  if (local === false || refused) return <RemoteSheet title="New project" what="New project" onClose={onClose} />;
+  const t = SAY();
+  if (local === false || refused) return <RemoteSheet title={t.newProject} what={t.newProject} onClose={onClose} />;
   if (done) return (
-    <Sheet key="done" title="Project created" onClose={() => { onClose(); select(done.openedAt); }} footer={<Button onClick={() => { onClose(); select(done.openedAt); }}>Continue</Button>}>
+    <Sheet key="done" title={t.created} onClose={() => { onClose(); select(done.openedAt); }} footer={<Button onClick={() => { onClose(); select(done.openedAt); }}>{t.continue}</Button>}>
       <p role="status" className="text-sm text-muted-foreground">{done.note}</p>
     </Sheet>
   );
   if (picking) return (
-    <Sheet key="pick" title="Choose a location" wide onClose={onClose} footer={<>
-      <Button variant="outline" onClick={() => setPicking(false)}>Back</Button>
-      <Button disabled={!state} onClick={pick}>{state?.selected ? `Use “${state.selected.name}”` : "Use this folder"}</Button>
+    <Sheet key="pick" title={t.choose} wide onClose={onClose} footer={<>
+      <Button variant="outline" onClick={() => setPicking(false)}>{t.back}</Button>
+      <Button disabled={!state} onClick={pick}>{state?.selected ? t.useNamed(state.selected.name) : t.use}</Button>
     </>}>
-      <FolderBrowser start={parent} label="Folders" onState={setState} />
+      <FolderBrowser start={parent} label={t.folders} onState={setState} />
     </Sheet>
   );
   return (
-    <Sheet key="form" title="New project" onClose={onClose} footer={<>
+    <Sheet key="form" title={t.newProject} onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
-      <Button variant="outline" onClick={onClose}>Cancel</Button>
-      <Button type="submit" form={`${id}-f`} disabled={busy}>{busy ? "Creating…" : "Create"}</Button>
+      <Button variant="outline" onClick={onClose}>{t.cancel}</Button>
+      <Button type="submit" form={`${id}-f`} disabled={busy}>{busy ? t.creating : t.create}</Button>
     </>}>
       <form id={`${id}-f`} className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">Name</span>
+          <span className="font-medium">{t.name}</span>
           <input autoFocus value={name} maxLength={MAX_PROJECT_NAME} onChange={(e) => setName(e.target.value)} onBlur={() => name && setTouched(true)} placeholder="my-project"
             aria-invalid={touched && !!problem} aria-describedby={`${id}-n`} spellCheck={false} autoCapitalize="off" autoComplete="off" className={FIELD} />
-          <span id={`${id}-n`} className={`text-xs ${touched && problem ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{touched && problem ? problem : `Created as ${parent.replace(/\/+$/, "")}/${name || "…"}`}</span>
+          <span id={`${id}-n`} className={`text-xs ${touched && problem ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{touched && problem ? problem : t.as(`${parent.replace(/\/+$/, "")}/${name || "…"}`)}</span>
         </label>
         <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor={`${id}-p`} className="font-medium">Location</label>
+          <label htmlFor={`${id}-p`} className="font-medium">{t.location}</label>
           <div className="flex gap-2">
             <input id={`${id}-p`} value={parent} onChange={(e) => { edited.current = true; setParent(e.target.value); }} spellCheck={false} autoCapitalize="off" autoComplete="off" className={`${FIELD} font-mono text-[13px]`} />
-            <Button type="button" variant="outline" onClick={() => setPicking(true)}>Change…</Button>
+            <Button type="button" variant="outline" onClick={() => setPicking(true)}>{t.change}</Button>
           </div>
         </div>
         <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
           <input type="checkbox" checked={git} onChange={(e) => setGit(e.target.checked)} className="size-4 accent-primary" />
-          Initialize git
+          {t.git}
         </label>
       </form>
     </Sheet>

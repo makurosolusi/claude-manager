@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { words } from "../../lang/lang.ts";
 
 /** localStorage key of the panel width the owner dragged to. */
 export const PANEL_WIDTH_KEY = "cm-workspace-panel-width";
@@ -19,6 +20,11 @@ export function clampPanelWidth(w: number, avail: number): number {
 export const MAXED_CHAT_PX = 320;
 /** The CSS width of a maximized panel. */
 export const maxedWidth = (): string => `calc(100% - ${MAXED_CHAT_PX}px)`;
+
+const SAY = words(
+  { resize: "Resize panel", how: "Drag to resize, double-click to reset" },
+  { resize: "Ubah ukuran panel", how: "Seret untuk ubah ukuran, klik dua kali untuk reset" },
+);
 
 function readWidth(key: string, fallback: number): number {
   try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; }
@@ -70,11 +76,11 @@ export function PanelSplit({ wide, open, children, widthKey = PANEL_WIDTH_KEY, d
       {wide && !max && !min && <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize panel"
+        aria-label={SAY().resize}
         aria-valuemin={PANEL_MIN_PX}
         aria-valuenow={width}
         tabIndex={0}
-        title="Drag to resize, double-click to reset"
+        title={SAY().how}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
         onDoubleClick={() => set(defaultWidth, true)}

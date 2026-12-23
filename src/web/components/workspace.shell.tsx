@@ -16,9 +16,25 @@ import { Toast } from "@/components/toaster.tsx";
 import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
 import { endTitle, shellStatus, type ShellInfo, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
+import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring-inset";
 const TOAST_MS = 1800;
+
+const SAY = words(
+  {
+    terminal: (title: string) => `Terminal ${title}`, rename: (name: string) => `Rename ${name}`, tip: (name: string, status: string) => `${name}: ${status}. Double-click to rename.`, opener: (name: string) => `Opened by ${name}`,
+    close: (name: string) => `Close ${name}`, copied: "Copied", terminals: "Terminals", fresh: "New", minimize: "Minimize terminal", restore: "Restore terminal size", maximize: "Maximize terminal",
+    none: "No terminal yet", open: "Open a shell in this project.", newShell: "New shell", noCopy: "Couldn't copy; select the command and copy it.",
+    closing: (name: string) => `Closing the terminal ${name} stops it for good.`, end: "End it", keep: "Keep it running", exited: "(exited)",
+  },
+  {
+    terminal: (title) => `Terminal ${title}`, rename: (name) => `Ganti nama ${name}`, tip: (name, status) => `${name}: ${status}. Klik dua kali untuk ganti nama.`, opener: (name) => `Dibuka oleh ${name}`,
+    close: (name) => `Tutup ${name}`, copied: "Tersalin", terminals: "Daftar terminal", fresh: "Baru", minimize: "Kecilkan terminal", restore: "Kembalikan ukuran terminal", maximize: "Besarkan terminal",
+    none: "Belum ada terminal", open: "Buka shell di proyek ini.", newShell: "Shell baru", noCopy: "Tidak bisa menyalin; pilih perintahnya lalu salin.",
+    closing: (name) => `Menutup terminal ${name} menghentikannya untuk selamanya.`, end: "Akhiri", keep: "Biarkan berjalan", exited: "(sudah berhenti)",
+  },
+);
 
 /** One shell's xterm. It stays mounted while another tab is shown, so scrollback survives; `shsub` again gives a fresh snapshot. */
 function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: ManagersSocket; shell: ShellInfo; shown: boolean; onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void }) {
@@ -93,7 +109,7 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
   useEffect(() => { if (term.current) term.current.options.disableStdin = exited || isLog; }, [exited, isLog]);
   useEffect(() => { if (shown) { fit.current(); term.current?.focus(); } }, [shown]);
 
-  return <div ref={host} aria-label={`Terminal ${shell.title}`} hidden={!shown} className="min-h-0 flex-1 overflow-hidden bg-background p-1.5 [&[hidden]]:hidden" />;
+  return <div ref={host} aria-label={SAY().terminal(shell.title)} hidden={!shown} className="min-h-0 flex-1 overflow-hidden bg-background p-1.5 [&[hidden]]:hidden" />;
 }
 
 /** A tab's dot: green running is the default and shows nothing; new output or an exit shows one. */
@@ -107,7 +123,7 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
     settled.current = false;
     return (
       <div role="presentation" className="flex h-7 flex-none items-center rounded-md bg-background px-1 shadow-xs">
-        <input autoFocus aria-label={`Rename ${name}`} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
+        <input autoFocus aria-label={SAY().rename(name)} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") { e.preventDefault(); finish(null); } }}
           onBlur={(e) => finish(e.currentTarget.value)} className={`h-6 w-36 rounded bg-transparent px-1 text-[13px] ${FOCUS}`} />
       </div>
@@ -115,17 +131,17 @@ function Tab({ shell, name, active, unseen, editing, onEdit, onSelect, onClose, 
   }
   return (
     <div role="presentation" className={`flex h-7 flex-none items-center rounded-md ${active ? "bg-background shadow-xs" : "hover:bg-background/60"}`}>
-      <button type="button" role="tab" id={`shell-tab-${shell.id}`} aria-selected={active} title={`${name}: ${status}. Double-click to rename.`} onClick={onSelect}
+      <button type="button" role="tab" id={`shell-tab-${shell.id}`} aria-selected={active} title={SAY().tip(name, status)} onClick={onSelect}
         onDoubleClick={() => onEdit(true)}
         className={`inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11 ${FOCUS} ${exited ? "text-muted-foreground line-through" : active ? "font-medium" : "text-muted-foreground"}`}>
         {unseen && <span aria-hidden data-marker="activity" className="size-1.5 flex-none rounded-full bg-primary" />}
         <span className="truncate">{name}</span>
-        {shell.owner && <span data-marker="owner" title={`Opened by ${shell.owner.name}`} className="rounded bg-primary/15 px-1 text-[11px]">{shell.owner.name}</span>}
-        {exited && <span data-marker="exited" className="text-xs">(exited)</span>}
+        {shell.owner && <span data-marker="owner" title={SAY().opener(shell.owner.name)} className="rounded bg-primary/15 px-1 text-[11px]">{shell.owner.name}</span>}
+        {exited && <span data-marker="exited" className="text-xs">{SAY().exited}</span>}
         {port !== undefined && <span data-marker="port" className="rounded bg-primary/15 px-1 text-[11px] tabular-nums">:{port}</span>}
         <span className="sr-only">{status}</span>
       </button>
-      <IconButton label={`Close ${name}`} onClick={onClose} className="size-6 max-sm:size-11"><X aria-hidden className="size-3" /></IconButton>
+      <IconButton label={SAY().close(name)}onClick={onClose} className="size-6 max-sm:size-11"><X aria-hidden className="size-3" /></IconButton>
     </div>
   );
 }
@@ -153,24 +169,25 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
   };
   const copied = (text: string) => {
     if (!readCopyOnSelect()) return;
-    void copySelection(text, navigator.clipboard).then((r) => setSay(r.ok ? { tone: "success", text: "Copied" } : { tone: "info", text: r.note }));
+    void copySelection(text, navigator.clipboard).then((r) => setSay(r.ok ? { tone: "success", text: SAY().copied } : { tone: "info", text: r.note }));
   };
+  const t = SAY();
   return (
     <>
       <div className="flex flex-none items-center gap-1 border-b px-2 py-1">
-        <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <div role="tablist" aria-label={t.terminals}className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {state.items.map((s) => <Tab key={s.id} shell={s} name={s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)} onClose={() => void close(s.id).then((command) => { if (command !== null) setEnding({ id: s.id, name: s.title, command }); })} onRename={(n) => void renameTo(s.id, n)} />)}
         </div>
-        <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />New</button>
-        {onMin && <IconButton label="Minimize terminal" onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
-        {canMax && onMax && <IconButton label={max ? "Restore terminal size" : "Maximize terminal"} pressed={max} onClick={onMax} className="size-7">{max ? <Minimize2 aria-hidden className="size-3.5" /> : <Maximize2 aria-hidden className="size-3.5" />}</IconButton>}
+        <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />{t.fresh}</button>
+        {onMin && <IconButton label={t.minimize}onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
+        {canMax && onMax && <IconButton label={max ? t.restore : t.maximize} pressed={max} onClick={onMax} className="size-7">{max ? <Minimize2 aria-hidden className="size-3.5" /> : <Maximize2 aria-hidden className="size-3.5" />}</IconButton>}
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-destructive">{error}</p>}
-      {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title="No terminal yet" line="Open a shell in this project." action={{ label: "New shell", onClick: () => void create() }} />}
-      <SuggestionChips items={chips} onRun={runSuggestion} onCopy={(s) => void navigator.clipboard.writeText(s.command).then(() => setSay({ tone: "success", text: "Copied" }), () => setSay({ tone: "info", text: "Couldn't copy; select the command and copy it." }))} onDismiss={(s) => activeShell && void dismissSuggestion(activeShell.id, s.id)} />
+      {state.items.length === 0 && !error && <EmptyState size="compact" icon={SquareTerminal} title={t.none} line={t.open} action={{ label: t.newShell,onClick: () => void create() }} />}
+      <SuggestionChips items={chips} onRun={runSuggestion} onCopy={(s) => void navigator.clipboard.writeText(s.command).then(() => setSay({ tone: "success", text: SAY().copied }), () => setSay({ tone: "info", text: SAY().noCopy }))} onDismiss={(s) => activeShell && void dismissSuggestion(activeShell.id, s.id)} />
       {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} onMenu={(at, term) => setMenu({ at, id: s.id, term })} onSelected={copied} />)}
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
-      <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={`Closing the terminal ${ending?.name ?? ""} stops it for good.`} confirmLabel="End it" cancelLabel="Keep it running"
+      <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={t.closing(ending?.name ?? "")} confirmLabel={t.end} cancelLabel={t.keep}
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
       {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
