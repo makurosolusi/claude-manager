@@ -23,12 +23,14 @@ export interface StreamTiming {
   tickMs: number;
   /** No new picture for this long: the video is taken away. */
   stallMs: number;
-  /** A playing video without a picture, or a connection that is not up, for this long: a new stream. */
+  /** A playing video without a picture, or a connection that dropped, for this long: a new stream. */
   lostMs: number;
+  /** A new connection that is not up for this long: a new stream. Longer, since another device takes longer. */
+  connectMs: number;
   /** Pauses before each new try; after the last one it gives up. */
   retryMs: readonly number[];
 }
-const TIMING: StreamTiming = { tickMs: 500, stallMs: 2_000, lostMs: 6_000, retryMs: [500, 1_000, 2_000, 4_000, 8_000] };
+const TIMING: StreamTiming = { tickMs: 500, stallMs: 2_000, lostMs: 6_000, connectMs: 10_000, retryMs: [500, 1_000, 2_000, 4_000, 8_000] };
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
@@ -113,6 +115,8 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
   let frameAt: number | null = null;
   /** Since when a playing video is waited for, or the connection is down. */
   let waitingSince: number | null = null;
+  /** Whether the current connection has been up. */
+  let wasUp = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   let pending: string | null = null;
   let gate: ReturnType<typeof setTimeout> | null = null;
@@ -151,6 +155,7 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
     gate = pending = null;
     pc?.close();
     pc = channel = place = frameAt = waitingSince = null;
+    wasUp = false;
     video.srcObject = null;
     onShow(null);
   };
@@ -238,10 +243,11 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
     }
     const now = Date.now();
     const down = pc.connectionState !== "connected";
+    wasUp ||= !down;
     const starved = !!place?.playing && !!place.rect && (frameAt === null || now - frameAt >= timing.stallMs);
     if (!down && !starved) waitingSince = null;
     else if (waitingSince === null) waitingSince = now;
-    else if (now - waitingSince >= timing.lostMs) lost(down ? "not connected" : "no picture arrives");
+    else if (now - waitingSince >= (wasUp ? timing.lostMs : timing.connectMs)) lost(down ? "not connected" : "no picture arrives");
   }, timing.tickMs);
 
   running = applySound;

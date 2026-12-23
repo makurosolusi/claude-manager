@@ -9,7 +9,7 @@ const NAMES = ["fetch", "RTCPeerConnection", "MediaStream", "localStorage"];
 const real = NAMES.map((n) => [n, g[n]] as const);
 const warn = console.warn;
 
-const FAST: StreamTiming = { tickMs: 5, stallMs: 40, lostMs: 60, retryMs: [5, 10] };
+const FAST: StreamTiming = { tickMs: 5, stallMs: 40, lostMs: 60, connectMs: 60, retryMs: [5, 10] };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class FakePeer {
@@ -137,6 +137,14 @@ describe("the stream", () => {
     await wait(80);
     expect(FakePeer.all).toHaveLength(3);
     expect(FakePeer.all.every((p) => p.closed)).toBe(true);
+  });
+
+  test("a new connection gets longer to come up than a dropped one", async () => {
+    stop = startVideoStream(video as unknown as HTMLVideoElement, (s) => shown.push(s), { ...FAST, lostMs: 20, connectMs: 150 });
+    await wait(80);
+    expect(FakePeer.all).toHaveLength(1);
+    await wait(150);
+    expect(FakePeer.all[0]!.closed).toBe(true);
   });
 
   test("a playing video that brings no picture gets a new stream", async () => {
