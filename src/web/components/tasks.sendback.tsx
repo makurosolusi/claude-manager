@@ -1,6 +1,7 @@
 import { useId, type FormEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { TASK_COMMENT_MAX } from "../../tasks/tasks.types.ts";
+import { words } from "../../lang/lang.ts";
 
 /**
  * Esc in the Send back box: closes only the box (the Tasks panel listens on the document and would close too, so the event is
@@ -25,6 +26,8 @@ interface Props {
   onCancel: () => void;
 }
 
+const SAY = words({ change: "What should change?", back: "Send back", cancel: "Cancel" }, { change: "Apa yang harus diubah?", back: "Kirim balik", cancel: "Tidak jadi" });
+
 /** What should change, then Send back: a finished task goes to the team again with his words. */
 export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, onCancel }: Props) {
   const id = useId();
@@ -32,12 +35,12 @@ export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, o
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => { const next = escSendBack(e, note); if (next) onEsc(next.kept); };
   return (
     <form onSubmit={send} onKeyDown={onKey} className="flex min-w-0 flex-col gap-2">
-      <label htmlFor={id} className="text-xs text-muted-foreground">What should change?</label>
+      <label htmlFor={id} className="text-xs text-muted-foreground">{SAY().change}</label>
       <textarea id={id} autoFocus value={note} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => onNote(e.target.value)}
         aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size={size} disabled={busy || !note.trim()}>Send back</Button>
-        <Button type="button" size={size} variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" size={size} disabled={busy || !note.trim()}>{SAY().back}</Button>
+        <Button type="button" size={size} variant="ghost" onClick={onCancel}>{SAY().cancel}</Button>
       </div>
     </form>
   );

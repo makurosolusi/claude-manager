@@ -4,19 +4,31 @@ import { RunLine } from "@/components/tasks.card.run.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtRelative, fmtUsd } from "@/lib/format.ts";
+import { fmtInt, fmtRelative, fmtUsd } from "@/lib/format.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle, kindLabel, planProgress } from "@/lib/tasks.docs.ts";
 import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
-import { PRIORITY_LABELS, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { words } from "../../lang/lang.ts";
 
 /** The drag payload type: the task id as text. */
 export const TASK_DRAG_TYPE = "application/x-cm-task";
 
-/** "12k tokens · ≈ $0.42"; the dollars only when the usage pricing priced every run; null when there are no tokens either. */
+const SAY = words(
+  {
+    tokens: (n: string) => `${n} tokens`, steps: (done: string) => `${done} steps done`, priority: (p: string) => `${p} priority`, movable: "movable task",
+    unverified: "unverified", merge: "merge not detected", subtasks: (n: number) => `${n} subtask${n === 1 ? "" : "s"}`,
+  },
+  {
+    tokens: (n) => `${n} token`, steps: (done) => `${done} langkah selesai`, priority: (p) => `prioritas ${p}`, movable: "tugas yang bisa dipindah",
+    unverified: "belum diperiksa", merge: "merge belum terlihat", subtasks: (n) => `${fmtInt(n)} subtugas`,
+  },
+);
+
+/** "12k tokens · ≈ $0.42";the dollars only when the usage pricing priced every run; null when there are no tokens either. */
 export function usageText(t: Pick<TaskListItem, "tokens" | "costUsd">): string | null {
   if (t.tokens == null && t.costUsd == null) return null;
-  const parts = [...(t.tokens == null ? [] : [`${tokensText(t.tokens)} tokens`]), ...(t.costUsd == null ? [] : [`≈ ${fmtUsd(t.costUsd)}`])];
+  const parts = [...(t.tokens == null ? [] : [SAY().tokens(tokensText(t.tokens))]), ...(t.costUsd == null ? [] : [`≈ ${fmtUsd(t.costUsd)}`])];
   return parts.join(" · ");
 }
 
@@ -36,11 +48,12 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
   const usage = usageText(t);
   const prog = planProgress(t);
   const title = cardTitle(t);
+  const say = SAY();
   return (
     <a href={href} data-task-id={t.id} tabIndex={tabbable ? 0 : -1} draggable={draggable} onFocus={onFocus}
       onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
-      aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && `${prog.text} steps done`, STATUS_LABEL[t.status], `${PRIORITY_LABELS[t.priority]} priority`, t.assigneeName].filter(Boolean).join(", ")}`}
-      aria-roledescription={draggable ? "movable task" : undefined} aria-keyshortcuts={draggable && t.status === "review" ? "a b" : undefined}
+      aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && say.steps(prog.text), STATUS_LABEL()[t.status], say.priority(priorityLabel(t.priority)), t.assigneeName].filter(Boolean).join(", ")}`}
+      aria-roledescription={draggable ? say.movable : undefined} aria-keyshortcuts={draggable && t.status === "review" ? "a b" : undefined}
       className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -62,15 +75,15 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
       <RunLine t={t} now={now} />
       {(t.unverified || mergeNotDetected(t, now)) && (
         <span className="flex flex-wrap gap-1">
-          {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>unverified</ToneBadge>}
-          {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>merge not detected</ToneBadge>}
+          {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>{say.unverified}</ToneBadge>}
+          {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>{say.merge}</ToneBadge>}
         </span>
       )}
       {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words" title={t.why}>{taskWhy(t.why)}</span></span>}
       {(usage || (t.subtasks > 0 && !prog)) && (
         <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
           {usage && <span>{usage}</span>}
-          {t.subtasks > 0 && !prog && <span>{t.subtasks} subtask{t.subtasks === 1 ? "" : "s"}</span>}
+          {t.subtasks > 0 && !prog && <span>{say.subtasks(t.subtasks)}</span>}
         </span>
       )}
     </a>

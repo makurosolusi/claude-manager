@@ -8,6 +8,8 @@ import { fetchAnalytics, whyFailed } from "@/lib/tasks.client.ts";
 import { groupRoles, humanMin, mostBounced, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
 import { tokensText } from "@/lib/tasks.view.ts";
 import { taskRef, type TaskAnalytics } from "../../tasks/tasks.types.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Analytics window: the last week. */
 export const ANALYTICS_DAYS = 7;
@@ -16,19 +18,35 @@ const DAY_MS = 86_400_000;
 const COSTLY_SHOWN = 20;
 
 type Tab = "roles" | "tasks";
-const TABS: readonly { id: Tab; label: string }[] = [{ id: "roles", label: "By role" }, { id: "tasks", label: "Costliest tasks" }];
+const TABS: readonly Tab[] = ["roles", "tasks"];
+
+const SAY = words(
+  {
+    tab: { roles: "By role", tasks: "Costliest tasks" }, window: (d: number) => `Last ${d} days`, described: "Runs that ended and tasks that changed in this window.", analytics: "Analytics",
+    tasks: (n: number) => `${n} task${n === 1 ? "" : "s"}`, showList: "Show these tasks as a list", back: (n: number) => `${n} sent back`,
+    openWorst: (ref: string, n: number) => `Open ${ref}, sent back ${n} time${n === 1 ? "" : "s"}`, byRole: "Show the runs by role", work: (t: string) => `${t} work`, tokens: (t: string) => `${t} tokens`,
+    details: "Details", unavailable: (why: string) => `Analytics unavailable: ${why}`,
+  },
+  {
+    tab: { roles: "Per peran", tasks: "Tugas termahal" }, window: (d) => `${fmtInt(d)} hari terakhir`, described: "Run yang selesai dan tugas yang berubah dalam rentang ini.", analytics: "Analitik",
+    tasks: (n) => `${fmtInt(n)} tugas`, showList: "Tampilkan tugas-tugas ini sebagai daftar", back: (n) => `${fmtInt(n)} dikirim balik`,
+    openWorst: (ref, n) => `Buka ${ref}, dikirim balik ${fmtInt(n)} kali`, byRole: "Tampilkan run per peran", work: (t) => `${t} kerja`, tokens: (t) => `${t} token`,
+    details: "Rincian", unavailable: (why) => `Analitik tidak tersedia: ${why}`,
+  },
+);
 
 /** The drawer: two tabs, roles with their models and the tasks that took the most work. */
 function AnalyticsDrawer({ a, open, onClose }: { a: TaskAnalytics; open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("roles");
   const costly = [...a.tasks].sort((x, y) => (y.workMin ?? 0) - (x.workMin ?? 0)).slice(0, COSTLY_SHOWN);
+  const say = SAY();
   return (
-    <SidePanel open={open} onClose={onClose} title={`Last ${ANALYTICS_DAYS} days`} description="Runs that ended and tasks that changed in this window.">
+    <SidePanel open={open} onClose={onClose} title={say.window(ANALYTICS_DAYS)} description={say.described}>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 sm:px-6">
-        <div role="tablist" aria-label="Analytics" className="inline-flex self-start overflow-hidden rounded-md border">
+        <div role="tablist" aria-label={say.analytics}className="inline-flex self-start overflow-hidden rounded-md border">
           {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} onClick={() => setTab(t.id)}
-              className={cn("h-9 px-3 text-sm max-sm:min-h-11", tab === t.id ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent")}>{t.label}</button>
+            <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`} onClick={() => setTab(t)}
+              className={cn("h-9 px-3 text-sm max-sm:min-h-11", tab === t ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent")}>{say.tab[t]}</button>
           ))}
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
@@ -46,22 +64,23 @@ export interface AnalyticsLinks { list: string; task: (id: number) => string }
 export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics; onDetails: () => void; links?: AnalyticsLinks }) {
   const s = summaryOf(a);
   const worst = mostBounced(a);
+  const t = SAY();
   const parts: { text: string; href?: string; label?: string; onClick?: () => void }[] = [
-    { text: `${s.tasks} task${s.tasks === 1 ? "" : "s"}`, href: links?.list, label: "Show these tasks as a list" },
-    { text: `${s.bounces} sent back`, href: worst && links ? links.task(worst.id) : undefined, label: worst ? `Open ${taskRef(worst.id)}, sent back ${worst.bounces} time${worst.bounces === 1 ? "" : "s"}` : undefined },
-    ...(s.successPct == null ? [] : [{ text: passedText(s.successPct, s.runs), onClick: links ? onDetails : undefined, label: "Show the runs by role" }]),
-    ...(s.workMin == null ? [] : [{ text: `${humanMin(s.workMin)} work` }]),
-    ...(s.tokens == null ? [] : [{ text: `${tokensText(s.tokens)} tokens` }]),
+    { text: t.tasks(s.tasks), href: links?.list, label: t.showList },
+    { text: t.back(s.bounces), href: worst && links ? links.task(worst.id) : undefined, label: worst ? t.openWorst(taskRef(worst.id), worst.bounces) : undefined },
+    ...(s.successPct == null ? [] : [{ text: passedText(s.successPct, s.runs), onClick: links ? onDetails : undefined, label: t.byRole }]),
+    ...(s.workMin == null ? [] : [{ text: t.work(humanMin(s.workMin)) }]),
+    ...(s.tokens == null ? [] : [{ text: t.tokens(tokensText(s.tokens)) }]),
   ];
   const linkCls = "inline-flex items-center text-muted-foreground tabular-nums underline-offset-2 hover:text-foreground hover:underline focus-ring max-sm:min-h-11";
   return (
-    <div role="group" aria-label="Analytics" className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs">
+    <div role="group" aria-label={t.analytics}className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs">
       <ChartColumn aria-hidden className="size-3.5 text-muted-foreground" />
-      <span className="font-semibold">Last {ANALYTICS_DAYS} days</span>
+      <span className="font-semibold">{t.window(ANALYTICS_DAYS)}</span>
       {parts.map((p) => p.href ? <a key={p.text} href={p.href} aria-label={p.label} className={linkCls}>{p.text}</a>
         : p.onClick ? <button key={p.text} type="button" onClick={p.onClick} aria-label={p.label} className={linkCls}>{p.text}</button>
         : <span key={p.text} className="text-muted-foreground tabular-nums">{p.text}</span>)}
-      <button type="button" onClick={onDetails} className="ml-auto inline-flex h-7 items-center rounded-md px-2 font-medium underline-offset-2 hover:bg-accent hover:underline max-sm:min-h-11">Details</button>
+      <button type="button" onClick={onDetails} className="ml-auto inline-flex h-7 items-center rounded-md px-2 font-medium underline-offset-2 hover:bg-accent hover:underline max-sm:min-h-11">{t.details}</button>
     </div>
   );
 }
@@ -78,7 +97,7 @@ export function AnalyticsStrip({ project, now, rev, links }: { project: string |
     // `now` moves every render; the window re-reads on a project change and when the board refreshes (`rev`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, rev]);
-  if (error) return <p role="alert" className="text-xs text-tone-danger-fg">Analytics unavailable: {error}</p>;
+  if (error) return <p role="alert" className="text-xs text-tone-danger-fg">{SAY().unavailable(error)}</p>;
   if (!a || (a.roles.length === 0 && a.tasks.length === 0)) return null;
   return (
     <>

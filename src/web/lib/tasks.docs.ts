@@ -2,17 +2,22 @@
 import type { TaskHistory, TaskKind, TaskListItem } from "../../tasks/tasks.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { stripTaskId } from "./task.title.ts";
+import { words } from "../../lang/lang.ts";
 
 type Doc = Pick<TaskListItem, "kind" | "doc" | "status" | "parentId" | "subtasks" | "subtasksDone" | "body">;
 
 /** The words of a card's kind chip; a plain task has none. */
-export const KIND_LABEL: Readonly<Record<TaskKind, string>> = { request: "Request", research: "Research", plan: "Plan", step: "Step", item: "Note item" };
+export const KIND_LABEL = words<Record<TaskKind, string>>(
+  { request: "Request", research: "Research", plan: "Plan", step: "Step", item: "Note item" },
+  { request: "Permintaan", research: "Riset", plan: "Rencana", step: "Langkah", item: "Butir catatan" },
+);
+const PARENT = words({ plan: "Plan", research: "Research", parent: "Parent" }, { plan: "Rencana", research: "Riset", parent: "Induk" });
 /** The history note the host writes with the owner's own words when it files a request (tasks.inbox.ts `why`). */
 export const OWNER_REQUEST_WHY = "owner request";
 /** Longest quote of the owner's words on a card. */
 export const QUOTE_MAX = 160;
 
-export const kindLabel = (t: Pick<Doc, "kind">): string | null => (t.kind ? KIND_LABEL[t.kind] : null);
+export const kindLabel = (t: Pick<Doc, "kind">): string | null => (t.kind ? KIND_LABEL()[t.kind] : null);
 /** A research or plan document card. */
 export const isDocCard = (t: Pick<Doc, "kind">): boolean => t.kind === "research" || t.kind === "plan";
 
@@ -27,7 +32,7 @@ export function planProgress(t: Pick<Doc, "kind" | "subtasks" | "subtasksDone">)
 /** What the card's parent link is called: a step's parent is its plan, a plan's its research. */
 export function parentLabel(t: Pick<Doc, "kind" | "parentId">): string | null {
   if (t.parentId == null) return null;
-  return t.kind === "step" ? "Plan" : t.kind === "plan" ? "Research" : "Parent";
+  return t.kind === "step" ? PARENT().plan : t.kind === "plan" ? PARENT().research : PARENT().parent;
 }
 
 /** The repo-relative file of a research or plan card (a step's `#key` dropped); null for the others. */
@@ -36,8 +41,8 @@ export const docFile = (t: Pick<Doc, "kind" | "doc">): string | null => (isDocCa
 /** "docs/plans/tasks-ux_t122.md" -> "Tasks ux t122": a file name in words. */
 export function fileWords(path: string): string {
   const base = path.split("#")[0]!.split("/").filter(Boolean).at(-1) ?? path;
-  const words = base.replace(/\.[a-z0-9]+$/i, "").replace(/[-_.\s]+/g, " ").trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : path;
+  const spaced = base.replace(/\.[a-z0-9]+$/i, "").replace(/[-_.\s]+/g, " ").trim();
+  return spaced ? spaced[0]!.toUpperCase() + spaced.slice(1) : path;
 }
 
 /** The title a card shows: a doc indexed without a heading (title = its path) reads as its file name in words; no leading "T-n". */

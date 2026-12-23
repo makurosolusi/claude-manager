@@ -7,21 +7,43 @@ import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tas
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
-import { byLabel, minVsEst, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
-import { fmtRelative, fmtTime } from "@/lib/format.ts";
+import { byLabel, minVsEst, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
+import { fmtInt, fmtRelative, fmtTime } from "@/lib/format.ts";
+import { RUN_SAY } from "@/components/tasks.card.run.tsx";
+import { words } from "../../lang/lang.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
-import { BOUNCE_WHY, PRIORITY_LABELS, TASK_COMMENT_MAX, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
+import { BOUNCE_WHY, TASK_COMMENT_MAX, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
 const H = "text-xs font-semibold tracking-wide text-muted-foreground uppercase";
 const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 
+const SAY = words(
+  {
+    created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, value: (s: string) => s, field: "Field", bounced: " (bounced back)",
+    task: "Task", loading: "Loading…", links: "Kind and links", cost: "Cost", time: "Time", tokens: "Tokens", runs: "Runs", bounces: "Bounces", work: "Work", branch: "Branch",
+    chat: "Open the manager's chat", removed: "The manager was removed.", noChat: "No chat linked.", evidence: "Evidence", resolved: (how: string) => `resolved: ${how}`,
+    commits: (list: string) => `Commits: ${list}`, files: (n: number, list: string) => `${n} file${n === 1 ? "" : "s"}: ${list}`, subtasks: "Subtasks", owner: "Owner actions", priority: "Priority",
+    commentLabel: "Comment", placeholder: "Comment for the manager", note: "Priority changes and comments reach the manager as a note. They are not orders to push or deploy.",
+    history: "History", older: "Older history",
+  },
+  {
+    created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
+    task: "Tugas", loading: "Memuat…", links: "Jenis dan tautan", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
+    chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
+    commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
+    commentLabel: "Komentar", placeholder: "Komentar untuk manager", note: "Perubahan prioritas dan komentar sampai ke manager sebagai catatan. Itu bukan perintah untuk push atau deploy.",
+    history: "Riwayat", older: "Riwayat lebih lama",
+  },
+);
+
 /** A history row in words: "Status: todo → in progress", "Comment: …". */
 export function historyText(h: TaskHistory): string {
-  if (h.kind === "created") return "Created";
-  if (h.kind === "comment") return `Comment: ${h.new ?? ""}`;
-  const what = h.kind === "status" ? `Status: ${h.old ?? "—"} → ${h.new ?? "—"}` : h.kind === "field" ? `${h.field ?? "Field"}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
-  return h.why ? `${what}${h.why === BOUNCE_WHY ? " (bounced back)" : ` (${h.why})`}` : what;
+  const t = SAY();
+  if (h.kind === "created") return t.created;
+  if (h.kind === "comment") return t.comment(h.new ?? "");
+  const what = h.kind === "status" ? t.status(t.value(h.old ?? "—"), t.value(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
+  return h.why ? `${what}${h.why === BOUNCE_WHY ? t.bounced : ` (${h.why})`}` : what;
 }
 
 interface Props {
@@ -60,17 +82,19 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
   const chat = t ? chatHref(t) : null;
   const minutes = d?.runs.reduce((n, r) => n + Math.round(((r.endedAt ?? now) - r.startedAt) / 60_000), 0) ?? null;
   const runTokens = d?.runs.some((r) => r.tokens != null) ? d.runs.reduce((n, r) => n + (r.tokens ?? 0), 0) : null;
+  const say = SAY();
+  const status = STATUS_LABEL();
   return (
-    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : "Task"} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
+    <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : say.task} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{status[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-        {!d && !error && <p role="status" className="text-muted-foreground">Loading…</p>}
+        {!d && !error && <p role="status" className="text-muted-foreground">{say.loading}</p>}
         {t && d && (
           <>
             {/* The host's own text stays in the history below. */}
             {t.why && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
             {(t.kind || t.parentId != null) && (
-              <section aria-label="Kind and links" className="flex flex-col gap-2">
+              <section aria-label={say.links}className="flex flex-col gap-2">
                 <span className="flex flex-wrap items-center gap-2"><KindChip t={t} /><ParentChip t={t} href={taskHref} /></span>
                 <PlanProgress t={{ kind: t.kind, subtasks: d.subtasks.length, subtasksDone: d.subtasks.filter((s) => s.status === "done").length }} />
                 <OwnerQuote t={t} history={history} />
@@ -78,58 +102,58 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
               </section>
             )}
             {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
-            <section aria-label="Cost" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {([["Time", minVsEst(minutes, t.estMin)], ["Tokens", tokensText(runTokens)], ["Runs", String(d.runs.length)], ["Bounces", String(d.bounces)]] as const).map(([k, v]) => (
+            <section aria-label={say.cost} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {([[say.time, minVsEst(minutes, t.estMin)], [say.tokens, tokensText(runTokens)], [say.runs, String(d.runs.length)], [say.bounces, String(d.bounces)]] as const).map(([k, v]) => (
                 <div key={k} className="rounded-md border p-2"><div className="text-xs text-muted-foreground">{k}</div><div className="font-medium">{v}</div></div>
               ))}
             </section>
-            <section aria-label="Work" className="flex flex-col gap-1">
-              <h3 className={H}>Work</h3>
-              {t.branch && <p>Branch <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
-              {chat ? <a href={chat} className="inline-flex min-h-11 items-center gap-1.5 self-start text-primary underline-offset-2 hover:underline sm:min-h-8"><MessageSquare aria-hidden className="size-4" />Open the manager's chat</a>
-                : <p className="text-muted-foreground">{t.why === "manager removed" ? "The manager was removed." : "No chat linked."}</p>}
-              {d.runs.map((r) => <p key={`${r.managerId}:${r.runKey}`} className="text-xs text-muted-foreground">{r.name ?? r.role}{r.model ? ` · ${r.model}` : ""} · {r.outcome ?? r.wstatus} · {fmtRelative(new Date(r.startedAt).toISOString(), now)}</p>)}
+            <section aria-label={say.work} className="flex flex-col gap-1">
+              <h3 className={H}>{say.work}</h3>
+              {t.branch && <p>{say.branch} <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
+              {chat ? <a href={chat} className="inline-flex min-h-11 items-center gap-1.5 self-start text-primary underline-offset-2 hover:underline sm:min-h-8"><MessageSquare aria-hidden className="size-4" />{say.chat}</a>
+                : <p className="text-muted-foreground">{t.why === "manager removed" ? say.removed : say.noChat}</p>}
+              {d.runs.map((r) => <p key={`${r.managerId}:${r.runKey}`} className="text-xs text-muted-foreground">{r.name ?? r.role}{r.model ? ` · ${r.model}` : ""} · {r.outcome ? RUN_SAY().outcome[r.outcome] : r.wstatus} ·{fmtRelative(new Date(r.startedAt).toISOString(), now)}</p>)}
             </section>
             {d.evidence.length > 0 && (
-              <section aria-label="Evidence" className="flex flex-col gap-2">
-                <h3 className={H}>Evidence</h3>
+              <section aria-label={say.evidence} className="flex flex-col gap-2">
+                <h3 className={H}>{say.evidence}</h3>
                 {d.evidence.map((e) => (
                   <div key={e.rid} className="rounded-md border p-2">
-                    <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">resolved: {e.resolved.how}</span>}</div>
-                    {e.commits.length > 0 && <p className="mt-1 text-xs break-all text-muted-foreground">Commits: {e.commits.map((c) => c.slice(0, 8)).join(", ")}</p>}
-                    {e.files.length > 0 && <p className="text-xs break-all text-muted-foreground">{e.files.length} file{e.files.length === 1 ? "" : "s"}: {e.files.slice(0, 5).join(", ")}</p>}
+                    <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">{say.resolved(e.resolved.how)}</span>}</div>
+                    {e.commits.length > 0 && <p className="mt-1 text-xs break-all text-muted-foreground">{say.commits(e.commits.map((c) => c.slice(0, 8)).join(", "))}</p>}
+                    {e.files.length > 0 && <p className="text-xs break-all text-muted-foreground">{say.files(e.files.length, e.files.slice(0, 5).join(", "))}</p>}
                   </div>
                 ))}
               </section>
             )}
             {d.subtasks.length > 0 && (
-              <section aria-label="Subtasks" className="flex flex-col gap-1">
-                <h3 className={H}>Subtasks</h3>
-                <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{STATUS_LABEL[s.status]}</ToneBadge><span className="font-mono text-xs">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
+              <section aria-label={say.subtasks} className="flex flex-col gap-1">
+                <h3 className={H}>{say.subtasks}</h3>
+                <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="font-mono text-xs">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
               </section>
             )}
             {!readOnly && (
-              <section aria-label="Owner actions" className="flex flex-col gap-2">
-                <label className="flex items-center gap-2"><span className={H}>Priority</span>
-                  <select aria-label="Priority" value={t.priority} disabled={busy} onChange={(e) => void act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))} className="h-9 rounded-md border bg-background px-2 max-sm:min-h-11">
-                    {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
+              <section aria-label={say.owner} className="flex flex-col gap-2">
+                <label className="flex items-center gap-2"><span className={H}>{say.priority}</span>
+                  <select aria-label={say.priority}value={t.priority} disabled={busy} onChange={(e) => void act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))} className="h-9 rounded-md border bg-background px-2 max-sm:min-h-11">
+                    {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
                   </select>
                 </label>
                 <form onSubmit={submit} className="flex flex-col gap-2">
-                  <textarea aria-label="Comment" value={text} maxLength={TASK_COMMENT_MAX} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Comment for the manager" className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-                  <Button type="submit" size="sm" disabled={busy || !text.trim()} className="self-end">Comment</Button>
+                  <textarea aria-label={say.commentLabel} value={text} maxLength={TASK_COMMENT_MAX} onChange={(e) => setText(e.target.value)} rows={2} placeholder={say.placeholder}className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+                  <Button type="submit" size="sm" disabled={busy || !text.trim()} className="self-end">{say.commentLabel}</Button>
                 </form>
-                <p className="text-xs text-muted-foreground">Priority changes and comments reach the manager as a note. They are not orders to push or deploy.</p>
+                <p className="text-xs text-muted-foreground">{say.note}</p>
               </section>
             )}
-            <section aria-label="History" className="flex flex-col gap-2">
-              <h3 className={H}>History</h3>
+            <section aria-label={say.history} className="flex flex-col gap-2">
+              <h3 className={H}>{say.history}</h3>
               <ol className="flex flex-col gap-2 border-l pl-3">
                 {history.map((h) => (
                   <li key={h.id}><p className="break-words">{historyText(h)}</p><p className="text-xs text-muted-foreground">{byLabel(h.by)} · <time dateTime={new Date(h.at).toISOString()}>{fmtTime(new Date(h.at).toISOString(), now)}</time></p></li>
                 ))}
               </ol>
-              {d.historyNext != null && <Button variant="outline" size="sm" onClick={older} className="self-start">Older history</Button>}
+              {d.historyNext != null && <Button variant="outline" size="sm" onClick={older} className="self-start">{say.older}</Button>}
             </section>
           </>
         )}

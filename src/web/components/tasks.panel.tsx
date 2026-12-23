@@ -4,6 +4,7 @@ import { ArrowLeft, Maximize2, Minimize2, X } from "lucide-react";
 import { FOCUS, ICON_BTN } from "@/components/workspace.header.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref } from "@/lib/tasks.route.ts";
+import { words } from "../../lang/lang.ts";
 
 /** DOM id of the Tasks region: the sidebar toggle points at it with aria-controls. */
 export const TASKS_REGION_ID = "workspace-tasks";
@@ -28,6 +29,11 @@ export function useTasksDocked(): boolean {
 const isField = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const overlayOpen = () => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
 
+const SAY = words(
+  { toChat: "Back to chat", back: "Back", tasks: "Tasks", full: "Full view", beside: "Show beside the chat", closeTip: "Close tasks (Esc)", close: "Close tasks" },
+  { toChat: "Kembali ke chat", back: "Kembali", tasks: "Tugas", full: "Tampilan penuh", beside: "Tampilkan di samping chat", closeTip: "Tutup tugas (Esc)", close: "Tutup tugas" },
+);
+
 /** A link styled as the header's icon buttons, named by its tooltip. */
 const IconLink = ({ href, label, children }: { href: string; label: string; children: ReactNode }) => (
   <Tooltip side="bottom" content={label}><a href={href} aria-label={label} className={ICON_BTN}>{children}</a></Tooltip>
@@ -41,7 +47,8 @@ const IconLink = ({ href, label, children }: { href: string; label: string; chil
 export function TasksPanel({ place, params, autoFocus, children }: { place: "panel" | "full"; params: URLSearchParams; /** Focus Close on open (the drawer). */ autoFocus?: boolean; children: ReactNode }) {
   const region = useRef<HTMLElement>(null);
   const close = closeHref(params);
-  const back = params.get("chat") ? "Back to chat" : "Back";
+  const say = SAY();
+  const back = params.get("chat") ? say.toChat : say.back;
   // Links (so they can open in a new tab), but closing replaces the entry: browser Back must not reopen Tasks.
   const onClose = (e: React.MouseEvent) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); location.replace(close); };
   useEffect(() => {
@@ -56,16 +63,16 @@ export function TasksPanel({ place, params, autoFocus, children }: { place: "pan
   }, [close]);
   useEffect(() => { if (autoFocus) region.current?.querySelector<HTMLElement>("[data-tasks-close]")?.focus(); }, [autoFocus]);
   return (
-    <section ref={region} id={TASKS_REGION_ID} aria-label="Tasks" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <section ref={region} id={TASKS_REGION_ID} aria-label={say.tasks}className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex h-11 flex-none items-center gap-1 border-b px-2">
         {place === "full" && <a href={close} onClick={onClose} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><ArrowLeft aria-hidden className="size-4" />{back}</a>}
-        {place === "panel" && <h2 className="px-1.5 text-sm font-medium">Tasks</h2>}
+        {place === "panel" && <h2 className="px-1.5 text-sm font-medium">{say.tasks}</h2>}
         <div className="ml-auto flex items-center gap-1">
           {place === "panel"
-            ? <IconLink href={placeHref(params, "full")} label="Full view"><Maximize2 aria-hidden className="size-4" /></IconLink>
-            : <IconLink href={placeHref(params, "panel")} label="Show beside the chat"><Minimize2 aria-hidden className="size-4" /></IconLink>}
-          <Tooltip side="bottom" content="Close tasks (Esc)">
-            <a href={close} onClick={onClose} data-tasks-close aria-label="Close tasks" aria-keyshortcuts="Escape" className={ICON_BTN}><X aria-hidden className="size-4" /></a>
+            ? <IconLink href={placeHref(params, "full")} label={say.full}><Maximize2 aria-hidden className="size-4" /></IconLink>
+            : <IconLink href={placeHref(params, "panel")} label={say.beside}><Minimize2 aria-hidden className="size-4" /></IconLink>}
+          <Tooltip side="bottom" content={say.closeTip}>
+            <a href={close} onClick={onClose} data-tasks-close aria-label={say.close}aria-keyshortcuts="Escape" className={ICON_BTN}><X aria-hidden className="size-4" /></a>
           </Tooltip>
         </div>
       </div>
@@ -85,7 +92,7 @@ export function TasksDrawer({ params, children }: { params: URLSearchParams; chi
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={ref} aria-label="Tasks"
+    <dialog ref={ref} aria-label={SAY().tasks}
       onCancel={(e) => { e.preventDefault(); closeTasks(params); }}
       onClick={(e) => { if (e.target === e.currentTarget) closeTasks(params); }}
       className="m-0 ml-auto h-dvh max-h-none w-[min(560px,100vw)] max-w-none border-l bg-background p-0 text-foreground shadow-xl backdrop:bg-foreground/40">
