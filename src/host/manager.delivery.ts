@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { HOST_RESTART_NOTE } from "./crash.recovery.ts";
 import { markForgotten } from "./host.forgotten.ts";
+import { busyError, isBusy } from "./start.line.ts";
 import { within } from "./chat.lines.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import { checkCwd, checkCwdShape, checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
@@ -85,6 +86,18 @@ export abstract class RegistryDelivery extends TerminalChildren {
     }
   }
 
+  /** The first waiting message of `id` goes out, unless it left the line while this waited for the lock. */
+  protected async startWaiting(id: string): Promise<void> {
+    await this.locks.withWriter(id, async () => {
+      const rec = this.get(id);
+      const turn = rec.line?.[0];
+      if (!turn) return;
+      const images = turn.images ? this.resent(rec, [turn.uuid], turn.uuid, { earlier: 0 }) : undefined;
+      await this.deliverLocked(id, turn.uuid, turn.text, "owner", images, true, false);
+      this.line.leave(rec, turn.uuid);
+    });
+  }
+
   /**
    * Under the lock, before a new child: a chat that a stop of the host cut in its work is told so with its next turn. Not noted at the stop
    * itself: with a note, autopilot would go on with it by itself after a stop he asked for (`bootWake`).
@@ -97,7 +110,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /** Before a turn: the mode lent for the owner's task is only for his own words and what follows from them (`his`; manager.lend.ts). */
   protected async beforeWork(_rec: ManagerRecord, _his: boolean): Promise<void> {}
 
-  private async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean): Promise<void> {
+  protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
     if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
@@ -127,7 +140,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   }
 
   /** Records the owner's own words (owner.words.ts); a failure is logged and the turn is delivered all the same. */
-  private keepOwnerWords(id: string, text: string, from: TurnFrom, ownerTry: boolean): void {
+  protected keepOwnerWords(id: string, text: string, from: TurnFrom, ownerTry: boolean): void {
     const said = ownerWordsOf(text, from, ownerTry);
     if (said) this.guard(id, "keeping the owner's words", () => noteOwnerWords(id, said));
   }
@@ -298,11 +311,18 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string, ownerTry = false): Promise<ManagerRecord> {
     if (prompt) checkMessage(prompt, "prompt");
     checkCwdShape(o.cwd); // before the cap slot: a cwd that is wrong by its shape never suspends a quiet manager
-    const release = await this.reserve();
+    const mayWait = !!prompt && ownerTry; // his own words wait in line instead of being refused
+    let release: (() => void) | null = null;
+    try {
+      if (this.line.waiting().length) throw busyError(this.d.settings.hostMaxManagers); // those in line go first
+      release = await this.reserve();
+    } catch (err) {
+      if (!mayWait || !isBusy(err)) throw err;
+    }
     try {
       await checkCwd(o.cwd); // after the cap slot: concurrent starts meet the cap in the order they came, however long the look takes
     } catch (err) {
-      release();
+      release?.();
       throw err;
     }
     const rec = newRecord(o, this.now());
@@ -312,6 +332,12 @@ export abstract class RegistryDelivery extends TerminalChildren {
       if (!rec.unattended && !pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
       this.state.managers.push(rec);
       this.syncOwned();
+      if (!release) {
+        rec.status = "suspended";
+        this.keepOwnerWords(rec.id, prompt!, "owner", ownerTry);
+        this.line.join(rec, { uuid: crypto.randomUUID(), text: prompt! });
+        return rec;
+      }
       await this.locks.withWriter(rec.id, async () => {
         const mod = await this.modFor(rec.id);
         const live = await this.asOwner(ownerTry, rec.id, async () => this.spawn(rec, mode, mod));
@@ -327,7 +353,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       await this.drop(rec.id).catch((dropErr: unknown) => this.log(`manager ${rec.id}: cleanup after a failed start failed: ${msg(dropErr)}`));
       throw err instanceof CliError ? err : new Error(`start manager in ${o.cwd}: ${msg(err)}`, { cause: err });
     } finally {
-      release();
+      release?.();
     }
     return rec;
   }

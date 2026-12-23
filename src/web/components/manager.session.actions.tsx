@@ -18,6 +18,10 @@ export interface PendingSend {
   unconfirmed?: boolean;
   /** He asked for it back before it was read: no answer yet, gone for sure, read already (it stays), or nobody answered (he may ask again). */
   back?: "asking" | "done" | "read" | "failed";
+  /** While it waits for a free place: how many messages start before it. */
+  before?: number;
+  /** Listed from the host's line (after a reload): its pictures are only there, so it cannot be changed or sent again. */
+  bare?: true;
   /** How many images go with it (shown until the host answers) and, once it did, their stored refs (names included). */
   imageCount?: number;
   images?: AttachmentRef[];
