@@ -48,7 +48,7 @@ export function SwipeRow({ acts, children }: { acts: SwipeActs; children: ReactN
   };
   const shown = at && SHOWN[at.way];
   return (
-    <div data-swipe="" className="relative touch-pan-y overflow-x-clip" onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
+    <div data-swipe="" className={cn("relative touch-pan-y", at && "overflow-x-clip")} onPointerDown={down} onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
       {shown && (
         <span aria-hidden className={cn("absolute inset-y-0 flex items-center gap-1.5 text-sm font-medium", shown.side, Math.abs(at.by) >= ACT_PX ? "text-foreground" : "text-muted-foreground")}>
           <shown.icon className="size-4" />{shown.label}

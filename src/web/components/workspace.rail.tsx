@@ -99,7 +99,7 @@ export function WorkspaceRail(p: Props) {
   return (
     <div className="flex h-full flex-col overflow-y-auto">
       <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={titleOf} hrefOf={workspaceHref} onNavigate={onNavigate} />
-      <div className="min-h-[34rem] flex-1">{pane}</div>
+      <div className="min-h-[44rem] flex-1">{pane}</div>
     </div>
   );
 }
