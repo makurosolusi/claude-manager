@@ -5,9 +5,15 @@ import { PeopleFace } from "@/components/people.list.tsx";
 import { fbOptionId, ListOption } from "@/components/workspace.feedback.menu.tsx";
 import { cn } from "@/lib/cn.ts";
 import { HOST_STATUS_WORDS } from "@/lib/plain.words.ts";
+import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { shown } from "@/lib/inbox.thread.view.ts";
+import type { FileChoice } from "@/lib/workspace.mention.files.ts";
 import type { DeviceSection, ManagerChoice } from "@/lib/workspace.mention.manager.ts";
 
-interface Props { listId: string; groups: readonly DeviceSection[]; lines: readonly string[]; active: number; onPick: (c: ManagerChoice) => void; onHover: (i: number) => void }
+interface Props {
+  listId: string; groups: readonly DeviceSection[]; /** Their options come after all managers. */ files?: readonly FileChoice[]; lines: readonly string[]; active: number;
+  onPick: (c: ManagerChoice) => void; onPickFile?: (f: FileChoice) => void; onHover: (i: number) => void;
+}
 
 /** Tallest the menu grows, in px (24 rem), and the room it leaves under the window's top edge. */
 const MAX_HEIGHT_PX = 384;
@@ -39,8 +45,8 @@ function useFitAbove() {
   return ref;
 }
 
-/** The `@` menu: managers to mention as a tree of device, project, manager, and under it lines that only say something. */
-export function ManagerMenu({ listId, groups, lines, active, onPick, onHover }: Props) {
+/** The `@` menu: managers to mention as a tree of device, project, manager, under it the project's files, then lines that only say something. */
+export function ManagerMenu({ listId, groups, files = [], lines, active, onPick, onPickFile = () => {}, onHover }: Props) {
   const box = useFitAbove();
   // A row the pointer is on is in view already; scrolling then would move the list under the pointer.
   const hovered = useRef<number | null>(null);
@@ -50,9 +56,11 @@ export function ManagerMenu({ listId, groups, lines, active, onPick, onHover }: 
   }, [active, listId]);
   const titleId = `${listId}-title`;
   let next = 0;
+  const onlyFiles = groups.length === 0 && files.length > 0;
+  const managers = groups.reduce((n, g) => n + g.projects.reduce((m, p) => m + p.items.length, 0), 0);
   return (
     <div ref={box} className="absolute right-0 bottom-full left-0 z-20 mb-2 flex max-h-96 flex-col rounded-xl border bg-popover text-popover-foreground shadow-md">
-      <p id={titleId} className="shrink-0 border-b px-4 py-2 text-xs font-medium text-muted-foreground">Mention a manager</p>
+      <p id={titleId} className="shrink-0 border-b px-4 py-2 text-xs font-medium text-muted-foreground">{onlyFiles ? "Files in this project" : files.length > 0 ? "Mention a manager or a file" : "Mention a manager"}</p>
       <ul id={listId} role="listbox" aria-labelledby={titleId} className="min-h-0 overflow-y-auto px-1 pb-1">
         {groups.map((g, gi) => (
           <li key={g.key} role="presentation" className={cn(gi > 0 && "mt-1 border-t pt-1")}>
@@ -96,6 +104,24 @@ export function ManagerMenu({ listId, groups, lines, active, onPick, onHover }: 
             </ul>
           </li>
         ))}
+        {files.length > 0 && (
+          <li role="presentation" className={cn(groups.length > 0 && "mt-1 border-t pt-1")}>
+            <ul role="group" aria-labelledby={onlyFiles ? titleId : `${listId}-files`} className={cn(onlyFiles && "pt-1")}>
+              {!onlyFiles && <li role="presentation" id={`${listId}-files`} className="sticky top-0 z-10 flex h-10 items-center bg-popover px-3 text-sm font-semibold">Files in this project</li>}
+              {files.map((f, n) => {
+                const i = managers + n;
+                const cut = f.path.lastIndexOf("/") + 1;
+                return (
+                  <ListOption key={f.path} id={fbOptionId(listId, i)} active={i === active} className="scroll-mt-10" onPick={() => onPickFile(f)} onHover={() => { if (i !== active) { hovered.current = i; onHover(i); } }}>
+                    <FileIcon name={f.path.slice(cut)} kind="file" open={false} muted={false} />
+                    <span title={f.path} className="max-w-[70%] shrink-0 truncate">{shown(f.path.slice(cut))}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{shown(f.path.slice(0, cut))}</span>
+                  </ListOption>
+                );
+              })}
+            </ul>
+          </li>
+        )}
         <li role="presentation">
           <div role="status">
             {lines.map((line) => <p key={line} title={line} className="flex min-h-9 items-center px-3 py-1.5 text-sm text-muted-foreground max-sm:min-h-11"><span className="truncate">{line}</span></p>)}

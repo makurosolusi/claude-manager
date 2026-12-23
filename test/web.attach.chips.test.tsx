@@ -8,11 +8,11 @@ const chip = (p: Partial<Attachment>): Attachment => ({ key: "a1", name: "image.
 const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} />);
 
 describe("attachment chip preview", () => {
-  test("an image with a preview shows an 80px thumbnail with empty alt, and hides a generic name", () => {
+  test("an image with a preview shows a low 32px thumbnail (44 on a phone) with empty alt, and hides a generic name", () => {
     const out = html([chip({ preview: "blob:test-preview" }), chip({ key: "a2", name: "image-1.png", preview: "blob:p2" })]);
     expect(out).toContain('src="blob:test-preview"');
     expect(out).toContain('alt=""'); // a described thumbnail would be read twice
-    expect(out).toContain("size-20");
+    expect(out).toMatch(/aria-label="Open image 1" class="size-8 [^"]*max-sm:size-11"/);
     expect(out).not.toContain("image.png");
     expect(out).not.toContain("image-1.png");
     expect(out).toContain('aria-label="Remove image 1"');

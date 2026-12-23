@@ -22,12 +22,9 @@ export function filterFb(rows: readonly InboxRow[], q: string, managerId?: strin
   return open.sort((a, b) => mine(a) - mine(b) || b.id - a.id).slice(0, FB_MAX);
 }
 
-/** A title is written by other people: one line, no backticks, capped. */
-const cleanTitle = (t: string) => t.replace(/[\r\n\t`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+/** A title is written by other people: one line, no backticks, control or direction characters, capped. */
+export const cleanTitle = (t: string) => t.replace(/[\p{Cc}`​‎‏‪-‮⁠-⁩]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
 
 /** The text a pick puts in the box: self-explaining, carries only the title, never the body. */
 export const fbInsert = (r: Pick<InboxRow, "id" | "kind" | "title">): string =>
   `feedback report #${r.id} (${cleanTitle(r.kind)}: ${cleanTitle(r.title)}) `;
-
-/** The box's text after a pick: the trailing `#fb…` word is replaced. */
-export const withFb = (text: string, r: Pick<InboxRow, "id" | "kind" | "title">): string => text.replace(/#fb\d*$/, () => fbInsert(r));

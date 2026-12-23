@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
+import { ArrowUp, AtSign, FolderSearch, Hash, Paperclip, Plus, Square, SquareSlash } from "lucide-react";
+import { ACCEPT_ALL_MIN, AcceptAllOf } from "@/components/needs.all.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -12,9 +15,16 @@ import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
-import { FeedbackMenu, fbOptionId } from "@/components/workspace.feedback.menu.tsx";
-import { getInbox, type InboxRow } from "@/lib/feedback.client.ts";
-import { fbQuery, filterFb, withFb } from "@/lib/workspace.feedback.pick.ts";
+import { fbOptionId, RefMenu } from "@/components/workspace.feedback.menu.tsx";
+import { refQuery, useRefs, withRef, type Ref } from "@/lib/workspace.refs.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { getNeeds } from "@/lib/needs.store.ts";
+import { acceptAll } from "@/lib/overview.suggest.ts";
+import type { NeedsView } from "../../needs/needs.types.ts";
+import { isYesToAll } from "../../tasks/questions.detect.ts";
+import { onPictureAgain, pictureFile, type OldPicture } from "@/lib/picture.again.ts";
+import { charsOver, textToFile, withTextFile } from "@/lib/workspace.attach.text.ts";
+import { useFileRows, type FileChoice } from "@/lib/workspace.mention.files.ts";
 import { ManagerMenu } from "@/components/workspace.mention.menu.tsx";
 import { atMenu, atQuery, useMentionPeers, useOwnLabel, withChoice, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
@@ -76,28 +86,22 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
   return over;
 }
 
-/** How long the report list of the `#fb` menu is kept before it is read again. */
-const FB_CACHE_MS = 60_000;
-let fbCache: { at: number; rows: InboxRow[] } | null = null;
+/** The three signs that open a list in the box, as the + menu names them. */
+const SIGNS = [
+  { sign: "@", icon: AtSign, name: "Managers and files", example: "@README.md" },
+  { sign: "#", icon: Hash, name: "Tasks, notes, reports", example: "#T-12" },
+  { sign: "/", icon: SquareSlash, name: "Commands and skills", example: "/clear" },
+] as const;
 
-/** The reports the `#fb` menu offers: read once when it opens (kept for a minute); a failed read leaves the list empty. */
-function useFeedbackRows(open: boolean): { rows: InboxRow[]; loading: boolean } {
-  const [state, setState] = useState<{ rows: InboxRow[]; loading: boolean }>({ rows: fbCache?.rows ?? [], loading: false });
-  useEffect(() => {
-    if (!open || (fbCache && Date.now() - fbCache.at < FB_CACHE_MS)) { if (open && fbCache) setState({ rows: fbCache.rows, loading: false }); return; }
-    const ctrl = new AbortController();
-    setState((s) => ({ ...s, loading: true }));
-    getInbox("", ctrl.signal).then(
-      (rows) => { fbCache = { at: Date.now(), rows }; setState({ rows, loading: false }); },
-      () => { if (!ctrl.signal.aborted) setState({ rows: [], loading: false }); },
-    );
-    return () => ctrl.abort();
-  }, [open]);
-  return state;
-}
+/** `text` with `sign` typed at its end; "/" works only as the first thing in the box, so null when there is text already. */
+export const withSign = (text: string, sign: string): string | null => (sign === "/" ? (text.trim() ? null : sign) : `${text}${text && !/\s$/.test(text) ? " " : ""}${sign}`);
+
+/** His whole message is "ya semua" and at least two questions of `chat` have an answer to accept: the list shows first. Else it is an ordinary message. */
+export const showsAcceptAll = (text: string, extras: boolean, view: NeedsView | null, chat: string | undefined): boolean =>
+  !!chat && !extras && isYesToAll(text) && acceptAll(view, chat).answers.length >= ACCEPT_ALL_MIN;
 
 interface Props {
-  /** The manager of this chat: its feedback reports come first in the `#fb` menu. */
+  /** The manager of this chat: its feedback reports come first in the `#` menu. */
   managerId?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
   /** `dictated`: the mic wrote into this message (it does not change spoken replies). */
@@ -175,18 +179,29 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
 
   const query = dismissed ? null : slashQuery(text);
   const matches = query === null ? [] : filterSlash(slashItems(meta), query);
-  const fbq = useNavPresenceValue().feedback === true && !dismissed ? fbQuery(text) : null;
-  const fb = useFeedbackRows(fbq !== null);
-  const fbMatches = fbq === null ? [] : filterFb(fb.rows, fbq, managerId);
-  const atq = dismissed || query !== null || fbq !== null ? null : atQuery(text);
-  const peers = useMentionPeers(atq !== null, true);
+  const withReports = useNavPresenceValue().feedback === true;
+  const refq = dismissed ? null : refQuery(text, withReports);
+  const refs = useRefs(refq, attach.rootId, withReports, managerId);
+  const atq = dismissed || query !== null || refq !== null ? null : atQuery(text);
+  const [peersFailed, setPeersFailed] = useState(false);
+  const peers = useMentionPeers(atq !== null, true, setPeersFailed);
   const ownLabel = useOwnLabel(atq !== null, managerId);
-  // With nothing to pick the menu only says why, so `@Makefile` and an Enter after it still send.
-  const at = atq === null || !peers ? null : atMenu(peers, ownLabel, atq);
+  const files = useFileRows(onBrowse && attach.rootId, atq);
+  // With nothing to pick a menu only says why, so an Enter after `@Nobody` or `#nothing` still sends.
+  const at = atq === null ? null : atMenu(peers, ownLabel, atq, Date.now(), files, peersFailed);
   const atMatches = at?.items ?? [];
-  const menu = query !== null || fbq !== null || atMatches.length > 0;
-  const count = fbq !== null ? fbMatches.length : atMatches.length || matches.length;
-  const optionId = (i: number) => (fbq !== null || atMatches.length ? fbOptionId : slashOptionId)(listId, i);
+  const count = refq !== null ? refs.items.length : at ? atMatches.length + files.items.length : matches.length;
+  const menu = query !== null || refq !== null || count > 0;
+  const optionId = (i: number) => (query === null ? fbOptionId : slashOptionId)(listId, i);
+  /** He typed "ya semua": the answers it gives are shown, and nothing is sent yet. */
+  const [accepting, setAccepting] = useState(false);
+  const [againError, setAgainError] = useState<string | null>(null);
+  const takePicture = useRef<(p: OldPicture) => void>(() => {});
+  takePicture.current = (p) => {
+    setAgainError(null);
+    pictureFile(p).then((f) => marks.add([f]), (e: unknown) => setAgainError(couldnt("use that picture again", (e as Error).message)));
+  };
+  useEffect(() => (readOnly ? undefined : onPictureAgain((p) => takePicture.current(p))), [readOnly]);
 
   useEffect(() => {
     const el = ref.current;
@@ -220,19 +235,35 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   // An Esc nothing else on the page used (lib/escape.ts): closes this box's own list, else stops a running turn.
   const onEsc = useRef<() => boolean>(() => false);
   onEsc.current = () => {
-    const does = escapeDoes({ list: menu || at !== null, working, waiting });
-    if (does === "close-list") setDismissed(true);
+    const does = escapeDoes({ list: accepting || menu || at !== null, working, waiting });
+    if (does === "close-list") { setDismissed(true); if (accepting) { setAccepting(false); focusComposer(); } }
     else if (does === "stop") { onStop(); focusComposer(); }
     return does === "close-list";
   };
   useEffect(() => onFreeEscape(() => onEsc.current()), []);
 
   const sent = withMentions(text, mentions.items);
-  const tooLong = sent.length > MESSAGE_MAX;
+  const excess = charsOver(sent, MESSAGE_MAX);
+  const tooLong = excess > 0;
+  const [filing, setFiling] = useState<"no" | "busy" | { error: string }>("no");
+  const root = readOnly ? undefined : attach.rootId;
+  /** The text becomes a file of the project; until that is saved it stays in the box. */
+  const makeFile = () => {
+    const long = text.trimEnd();
+    setFiling("busy");
+    textToFile(long, root!).then(
+      (mention) => { setText((cur) => withTextFile(cur, long, mention) ?? cur); setFiling("no"); focusComposer(); },
+      (e: unknown) => setFiling({ error: couldnt("make it an attachment", (e as Error).message) }),
+    );
+  };
+  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", `This message is ${excess.toLocaleString("en")} ${excess === 1 ? "character" : "characters"} too long.`].filter(Boolean).join(" ")
+    : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? FAILED_UPLOAD_NOTICE : null);
   const canSend = !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   const submit = (now = false) => {
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
+    if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return; }
+    setAccepting(false);
     const done = attach.items.filter((a) => a.status === "done");
     const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => draft.sent());
     setQuestion(false);
@@ -249,15 +280,21 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     setActive(0);
     ref.current?.focus();
   };
-  const pickFb = (r: InboxRow) => {
-    setText((cur) => withFb(cur, r));
+  const pickRef = (r: Ref) => {
+    setText((cur) => withRef(cur, r));
     setActive(0);
     ref.current?.focus();
   };
-  const pickManager = (c: ManagerChoice) => {
+  const pickAt = (c: ManagerChoice | FileChoice) => {
     setText((cur) => withChoice(cur, c));
     setActive(0);
     ref.current?.focus();
+  };
+  const typeSign = (sign: string) => {
+    setText((cur) => withSign(cur, sign) ?? cur);
+    setDismissed(false);
+    setActive(0);
+    requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -266,8 +303,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       e.preventDefault();
       if (act.do === "close") setDismissed(true);
       else if (act.do === "move") setActive(act.index);
-      else if (fbq !== null) pickFb(fbMatches[act.index]!);
-      else if (atMatches.length) pickManager(atMatches[act.index]!);
+      else if (refq !== null) pickRef(refs.items[act.index]!);
+      else if (at) pickAt(atMatches[act.index] ?? files.items[act.index - atMatches.length]!);
       else pick(matches[act.index]!);
       return;
     }
@@ -285,12 +322,17 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       )}
       <MentionDropZone {...drag} />
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
-      {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
-      {at && <ManagerMenu listId={listId} groups={at.groups} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
+      {refq !== null && <RefMenu listId={listId} query={refq} {...refs} active={Math.min(active, Math.max(count - 1, 0))} onPick={pickRef} onHover={setActive} />}
+      {at && <ManagerMenu listId={listId} groups={at.groups} files={files.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickAt} onPickFile={pickAt} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} />
         {managerId && <PointingChip onRemoved={focusComposer} />}
+        {managerId && (
+          <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">
+            <AcceptAllOf chat={managerId} open={accepting} onClose={(done) => { setAccepting(false); if (done) setText(""); focusComposer(); }} />
+          </div>
+        )}
         <textarea
           id={COMPOSER_ID}
           ref={ref}
@@ -304,7 +346,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           aria-activedescendant={menu && count > 0 ? optionId(Math.min(active, count - 1)) : undefined}
           placeholder={placeholder}
           enterKeyHint="enter"
-          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); setDismissed(false); setActive(0); }}
+          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); setDismissed(false); setAccepting(false); setAgainError(null); setActive(0); }}
           onKeyDown={onKey}
           onPaste={marks.onPaste}
           onFocus={marks.onFocus}
@@ -321,7 +363,9 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           )}>
             <div role="menu" aria-label="Add to message" className="py-1">
               <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />Upload files or images</button>
-              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><AtSign aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
+              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
+              <div role="separator" className="my-1 h-px bg-border" />
+              {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={s.name} state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
             </div>
           </Popover>
           <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
@@ -352,11 +396,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
         </div>
       </div>
-      {!(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
+      {!notice && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
         <kbd className="font-sans">Enter</kbd> to send · {working && <><kbd className="font-sans">Ctrl Enter</kbd> sends now · </>}<kbd className="font-sans">Shift Enter</kbd> for a new line
       </p>}
-      {(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && (
-        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? mentions.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
+      {notice && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
+          <p role="alert" className="text-tone-danger-fg">{notice}</p>
+          {tooLong && root && <Button type="button" size="xs" variant="outline" disabled={filing === "busy"} onClick={makeFile}>{filing === "busy" ? "Making it an attachment…" : "Make it an attachment"}</Button>}
+        </div>
       )}
     </div>
   );

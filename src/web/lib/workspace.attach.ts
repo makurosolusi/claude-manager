@@ -185,6 +185,8 @@ export function useAttachments(rootId: string | undefined) {
   };
 
   return {
+    /** The project the files go into. */
+    rootId,
     items,
     notice,
     add,

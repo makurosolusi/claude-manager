@@ -1,0 +1,26 @@
+import { getSession, loadSession } from "./api.write.ts";
+import { uploadFile } from "./workspace.attach.ts";
+import { mentionToken } from "./workspace.mention.ts";
+
+// A message that is too long goes along as a file of the project. The box keeps the text until the file is saved; then it holds the
+// file's `@path`, which a saved draft keeps too.
+
+const FILE_NAME = "long-message.md";
+
+/** How many characters at the end of `text` do not fit in `max` bytes, the host's limit; 0 when all of it fits. */
+export function charsOver(text: string, max: number): number {
+  if (text.length * 3 <= max) return 0; // no character of a string takes more than 3 bytes per UTF-16 unit
+  return text.length - new TextEncoder().encodeInto(text, new Uint8Array(max)).read;
+}
+
+/** Saves `text` in the project (its uploads folder) and resolves with the mention that stands for it. */
+export async function textToFile(text: string, rootId: string): Promise<string> {
+  const { token } = getSession() ?? (await loadSession());
+  const { path } = await uploadFile(new File([text], FILE_NAME, { type: "text/markdown" }), { rootId }, token ?? "", () => {});
+  const mention = path ? mentionToken(path) : null;
+  if (!mention) throw new Error(`The file was saved, but its name cannot be mentioned: ${path ?? "none was given"}`);
+  return mention;
+}
+
+/** The box after its text `long` became `mention`: what was typed behind it since stays; null when `long` is no longer there. */
+export const withTextFile = (cur: string, long: string, mention: string): string | null => (cur.startsWith(long) ? `${mention}${cur.slice(long.length).trimStart()}` : null);
