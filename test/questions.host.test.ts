@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { alertsPending, drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { appDir } from "../src/app.paths.ts";
 import { CliError } from "../src/cli.error.ts";
-import type { NeedsVerbs, OwnerQuestion } from "../src/needs/needs.types.ts";
+import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../src/needs/needs.types.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -52,11 +52,12 @@ function boot() {
   });
   type V = "questions.ask" | "questions.list" | "questions.close" | "questions.answer" | "questions.undo";
   const call = <K extends V>(v: K, a: NeedsVerbs[K]["args"]) => (s.handlers[v] as unknown as (x: unknown) => NeedsVerbs[K]["result"])(a);
-  const ask = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => call("questions.ask", { managerId: MID, question, ...o }).question;
+  const file = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => call("questions.ask", { managerId: MID, question, because: "only-you-know", tried: "looked in the notes and the code", ...o });
+  const ask = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => file(question, o).question;
   const answer = (id: number, text = "yes", by = OWNER) => call("questions.answer", { answers: [{ id, answer: text }], by }).items[0]!;
   const type = (text: string, o: { managerId?: string; uuid?: string; channel?: "web" | "telegram" | "backfill" } = {}) =>
     s.typed({ managerId: MID, uuid: crypto.randomUUID(), channel: "web", ...o, text });
-  return { ...s, call, ask, answer, type };
+  return { ...s, call, file, ask, answer, type };
 }
 const row = (id: number) => db.query<{ state: string; answer: string | null; by: string | null; why: string | null; passed: number; delivery_uuid: string | null; delivered_at: number | null }, [number]>("SELECT * FROM owner_questions WHERE id = ?").get(id)!;
 const fails = (fn: () => unknown): Pick<CliError, "reason" | "message"> => {
@@ -81,6 +82,31 @@ beforeEach(() => {
   h = boot();
 });
 
+describe("the guard: only what he alone can settle reaches him", () => {
+  const refused = (o: Record<string, unknown>) => fails(() => h.call("questions.ask", { managerId: MID, question: "Which colour for the button?", ...o } as never));
+
+  test("without a reason or an own attempt nothing is filed, and the refusal says what to do instead", () => {
+    for (const o of [{}, { because: "money" }, { tried: "read the docs" }, { because: "unsure", tried: "read the docs" }, { because: ["money"], tried: "x" }, { because: "money", tried: "  " }, { because: "money", tried: 7 }]) {
+      const { message } = refused(o);
+      expect([o, message]).toEqual([o, expect.stringContaining("Decide it yourself, tell him what you chose, and offer undo.")]);
+      for (const b of ASK_REASONS) expect(message).toContain(b);
+      expect(message).toContain("tried");
+    }
+    expect([asked, changed, h.call("questions.list", { managerId: MID }).items]).toEqual([[], [], []]);
+  });
+
+  test("each of the four reasons passes with one line on what was tried", () => {
+    for (const [n, because] of ASK_REASONS.entries()) expect(h.ask(`Question number ${n} about ${because}?`, { because, tried: "compared both, no difference in the data" }).state).toBe("open");
+  });
+
+  test("a question stored before the guard is still listed, answered and undone", () => {
+    const id = db.query<{ id: number }, [string, string]>("INSERT INTO owner_questions (manager_id, project, text, options, source, asked_at) VALUES (?, ?, 'An older question?', '[]', 'tool', 1) RETURNING id").get(MID, PROJECT)!.id;
+    expect(h.call("questions.list", { managerId: MID }).items.map((q) => q.id)).toEqual([id]);
+    expect(h.answer(id).state).toBe("answered");
+    expect(h.call("questions.undo", { ids: [id], by: OWNER }).items[0]!.state).toBe("open");
+  });
+});
+
 describe("filing", () => {
   test("stores the question with its advice, options and task, and tells the host once", () => {
     const taskId = newTask();
@@ -94,24 +120,24 @@ describe("filing", () => {
 
   test("the same question again returns the open one; so does one whose answer is on its way", () => {
     const q = h.ask("Boleh saya hapus arsip lama?");
-    expect(h.call("questions.ask", { managerId: MID, question: "Mau saya hapus arsip lama sekarang?" })).toEqual({ question: q, existing: true });
+    expect(h.file("Mau saya hapus arsip lama sekarang?")).toEqual({ question: q, existing: true });
     h.answer(q.id);
-    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus arsip lama?" })).toMatchObject({ existing: true, question: { id: q.id, state: "answered" } });
+    expect(h.file("Boleh saya hapus arsip lama?")).toMatchObject({ existing: true, question: { id: q.id, state: "answered" } });
     expect(asked).toHaveLength(1);
-    expect(h.call("questions.ask", { managerId: OTHER, question: "Boleh saya hapus arsip lama?" }).existing).toBe(false);
+    expect(h.file("Boleh saya hapus arsip lama?", { managerId: OTHER }).existing).toBe(false);
   });
 
   test("an answer on its way is no answer to a wider or reworded question; only case, spaces and punctuation may differ", () => {
     const q = h.ask("Boleh saya hapus folder lama?");
     h.answer(q.id, "ya");
-    expect(h.call("questions.ask", { managerId: MID, question: " boleh saya  hapus FOLDER lama " })).toMatchObject({ existing: true, question: { id: q.id } });
-    for (const question of ["Boleh saya hapus folder lama dan database produksi?", "Mau saya hapus folder lama?"]) expect(h.call("questions.ask", { managerId: MID, question })).toMatchObject({ existing: false, question: { state: "open" } });
+    expect(h.file(" boleh saya  hapus FOLDER lama ")).toMatchObject({ existing: true, question: { id: q.id } });
+    for (const question of ["Boleh saya hapus folder lama dan database produksi?", "Mau saya hapus folder lama?"]) expect(h.file(question)).toMatchObject({ existing: false, question: { state: "open" } });
   });
 
   test("an open question does not swallow a wider one, nor the wider one a narrower", () => {
     h.ask("Boleh saya hapus folder lama?");
-    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus folder lama dan database produksi?" }).existing).toBe(false);
-    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus database produksi?" }).existing).toBe(false);
+    expect(h.file("Boleh saya hapus folder lama dan database produksi?").existing).toBe(false);
+    expect(h.file("Boleh saya hapus database produksi?").existing).toBe(false);
   });
 
   test("limits: 300, 80, four options of 60, ten open per chat", () => {

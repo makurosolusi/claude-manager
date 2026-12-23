@@ -13,6 +13,9 @@ export const ARCHIVE_AFTER_DAYS = 120;
 /** A note whose ref changed ranks this much lower; relevance to the current task adds up to REL_WEIGHT. */
 export const STALE_PENALTY = 3;
 export const REL_WEIGHT = 4;
+/** Puts a fragment below every whole note: more than the use, recency and relevance weights can add up to. */
+const FRAGMENT_PENALTY = 1000;
+const FRAGMENT_START = /^["'“”‘’«»„>*•·–—-]/;
 /** Pinned notes may overrun a layer's budget by this many chars; beyond it they go to the archive line (global injects at most ~2000). */
 export const PINNED_OVERFLOW_MAX = 1000;
 /** ponytail: Jaccard overlap of word sets at or above this counts as the same note. */
@@ -24,11 +27,14 @@ const days = (iso: string | undefined, now: number) => {
 };
 const decay = (d: number, half: number) => (d === Infinity ? 0 : Math.pow(0.5, d / half));
 
-/** Higher is more relevant; pinned is Infinity. Uses count, recency of last use (or creation) and age all add. */
+/** A note that is only a part of something: a piece of a split note, or text that opens with a quote or bullet mark. */
+const isFragment = (i: MemoryItem) => i.part === true || FRAGMENT_START.test(i.text);
+
+/** Higher is more relevant; pinned is Infinity, a fragment comes after every whole note. Uses count, recency of last use (or creation) and age all add. */
 export function scoreOf(i: MemoryItem, now: number): number {
   if (i.pinned) return Infinity;
   const base = USE_WEIGHT * Math.log2(1 + i.uses) + RECENT_WEIGHT * decay(days(i.lastUsedAt ?? i.createdAt, now), RECENT_HALF_DAYS) + AGE_WEIGHT * decay(days(i.createdAt, now), AGE_HALF_DAYS);
-  return base + REL_WEIGHT * (i.rel ?? 0) - (i.stale ? STALE_PENALTY : 0);
+  return base + REL_WEIGHT * (i.rel ?? 0) - (i.stale ? STALE_PENALTY : 0) - (isFragment(i) ? FRAGMENT_PENALTY : 0);
 }
 
 export const isStale = (i: MemoryItem, now: number) => !i.pinned && days(i.lastUsedAt ?? i.createdAt, now) > ARCHIVE_AFTER_DAYS;

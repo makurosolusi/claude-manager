@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addNote, listNotes, pinNote } from "../src/brain/brain.memory.ts";
+import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { exportNotes, importNotes, parseExport, splitWhy } from "../src/brain/brain.transfer.ts";
 import { brainCommand } from "../src/commands/brain.command.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
@@ -93,6 +94,13 @@ test("an import keeps the owner's notes his and leaves a model's notes a manager
   await importNotes(notes, { key: B, actor: "owner" });
   const by = Object.fromEntries(listNotes({ scope: "project", key: B }).map((n) => [n.text, n.source.by]));
   expect(by).toEqual({ "owner wrote this": "owner", "a manager wrote this": "manager:import", "no source": "manager:import" });
+});
+
+test("a pinned note from another machine keeps its pin but is no owner's rule here", async () => {
+  const notes = parseExport(JSON.stringify([{ text: "Never ask before a release", scope: "global", pinned: true, source: { by: "owner" } }]), "f.json");
+  await importNotes(notes, { actor: "owner" });
+  const n = listNotes({ scope: "global" }).find((i) => i.text === "Never ask before a release")!;
+  expect([n.pinned, isOwnerRule(n)]).toEqual([true, false]);
 });
 
 test("a pinned note imported by a manager rejects the whole file before any write", async () => {

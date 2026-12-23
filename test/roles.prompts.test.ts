@@ -129,6 +129,23 @@ describe("final gate and report shape", () => {
   });
 });
 
+describe("the user's part is checked at each step (T-1152)", () => {
+  test("manager: in the brief shape, once more of the result, and only four reasons to ask", () => {
+    const text = role("manager").prompt;
+    expect(text).toContain("\n   User's part: <what the user must do, decide, read or remember; \"nothing\" unless unavoidable, then why>\n");
+    expect(text.indexOf("Own: <files")).toBeLessThan(text.indexOf("User's part: <"));
+    expect(text).toMatch(/6\. Read the changed files[^\n]*User's part/);
+    expect(text).toContain("Ask the owner only about money, what can't be undone, what only he knows or his taste");
+    expect(text).toContain("`because`, `tried`");
+  });
+
+  test.each([
+    ["architect", /options[^\n]*user's part[^\n]*the least wins unless the owner said otherwise/],
+    ["reviewer", /- User's part: [^\n]*setup step[^\n]*warning[^\n]*question[^\n]*at least P1/],
+    ["tester", /checklist[^\n]*newcomer's first use \(count the steps\)/],
+  ])("%s", (name, rule) => expect(renderRole(role(name), PRESET_ROLES)).toMatch(rule));
+});
+
 describe("central (T-854)", () => {
   test("opus, read-only tools plus the manager MCP; thinking partner first, router second, never acts inside a project", () => {
     const c = role("central");

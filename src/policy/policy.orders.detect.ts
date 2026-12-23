@@ -55,7 +55,7 @@ export const ORDER_SHORT_MAX_CHARS = 200;
  */
 const PASTED_RE = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content[^>]*>|$)|```[\s\S]*?(?:```|$)/gi;
 const PASTED_LINE_RE = /^[ \t]*(?:\$ |> |\+|#|PS[^\n>]*>|[\w.-]+@[\w.-]+:).*$/gm;
-const stripPasted = (text: string): string => text.replace(PASTED_RE, "\n.\n").replace(PASTED_LINE_RE, ".");
+export const stripPasted = (text: string): string => text.replace(PASTED_RE, "\n.\n").replace(PASTED_LINE_RE, ".");
 const QUESTION_START_RE = /^(?:apakah|apa|sudahkah|bisakah|bolehkah|haruskah|kenapa|mengapa|bagaimana|gimana|can|could|would|will|should|shall|do|does|did|is|are|was|were|have|has|had|why|how|what|which|who|where)\b/;
 
 /** The caps a sub-clause orders, from its leading words; [] when it doesn't open with an imperative. */

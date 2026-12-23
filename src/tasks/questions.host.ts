@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { stoppedExit } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
-import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
+import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -40,6 +40,8 @@ const SEEN_MAX = 500;
 const UNAVAILABLE = 503;
 const BY_RE = /^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
 export const FILE_IT = "File questions with owner_question.";
+/** The refusal of a question without a reason or an own attempt: it says what to do instead. */
+const DECIDE_YOURSELF = `Not filed. Decide it yourself, tell him what you chose, and offer undo. Only if you truly can't, ask again with because (${ASK_REASONS.join(", ")}) and tried (one line: how you tried to settle it alone).`;
 
 /** What the host's registry gives. */
 export interface QuestionsHost {
@@ -186,6 +188,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const m = chatOf(a?.managerId);
     if (silent(m)) throw conflict("no question can be filed in this turn: it is not the owner's");
     const text = field(a.question, "question", QUESTION_MAX);
+    if (!ASK_REASONS.includes(a.because) || typeof a.tried !== "string" || !dataLine(a.tried)) throw new CliError(DECIDE_YOURSELF);
     const recommend = a.recommend === undefined ? null : field(a.recommend, "recommend", RECOMMEND_MAX);
     const options = optionsOf(a.options);
     sweep();

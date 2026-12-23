@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 const verb = <V extends HostVerb>(v: V, a: HostArgs<V>) => (questions.handlers[v] as unknown as (x: unknown) => HostResult<V>)(a);
-const ask = (question: string, o: { recommend?: string; options?: string[]; managerId?: string } = {}): OwnerQuestion => verb("questions.ask", { managerId: CHAT, question, ...o }).question;
+const ask = (question: string, o: { recommend?: string; options?: string[]; managerId?: string } = {}): OwnerQuestion => verb("questions.ask", { managerId: CHAT, question, because: "only-you-know", tried: "looked in the notes", ...o }).question;
 const rowOf = (id: number) => dbs[0]!.query<{ state: string; answer: string | null; by: string | null }, [number]>("SELECT state, answer, by FROM owner_questions WHERE id = ?").get(id)!;
 const last = () => shown.at(-1)!;
 const labels = (i: OutItem) => (i.buttons ?? []).map((r) => r.map((b) => b.text));
