@@ -3,6 +3,7 @@ import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { SpeechHealth } from "./speech.health.ts";
 import { readJsonCapped } from "./speech.http.ts";
+import type { MacVoice } from "./speech.mac.ts";
 import { speakConfig } from "./speech.openai.ts";
 import { priceUsd } from "./speech.pick.ts";
 import { noteAccess } from "./speech.rank.ts";
@@ -32,6 +33,8 @@ export interface SpeakDeps {
   usage?: (row: UsageRow) => void | Promise<void>;
   /** The model and voice of a provider other than `server` for `lang` (speech.pick.ts `pickFor`); null skips it. Absent = from its list as before. */
   pick?: (id: SpeechProviderId, lang: string, key: string) => Promise<SpeakPick | null>;
+  /** The machine's own voice (speech.mac.ts), used when no provider with a key can speak; costs nothing, no usage row. */
+  builtIn?: MacVoice | null;
 }
 
 /** What a speaking provider uses: model, voice, and when known its format, length limit and price. */
@@ -52,7 +55,7 @@ interface ServerAccess {
 export interface SpeakChain {
   /** The audio of `input` from the first provider that answers; throws the last `TtsError` when none does. */
   speak(server: TtsConfig, input: string, o?: TtsOptions): Promise<Uint8Array<ArrayBuffer>>;
-  /** True when a provider after `server` in the order has a key (a fallback exists). */
+  /** True when something after `server` can speak: a provider with a key, or the machine's own voice. */
   hasFallback(): Promise<boolean>;
   /** Fingerprint of every key and address speaking would use now; it changes when the owner corrects one. */
   access(server: ServerAccess): Promise<string>;
@@ -128,11 +131,20 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       d.log?.(`speech: usage row not written: ${(err as Error).message}`);
     }
   };
-  const fellBack = (first: SpeechProviderId, via: SpeechProviderId, print: string | null): string => {
+  const fellBack = (first: SpeechProviderId, via: string, print: string | null): string => {
     const v = health.view(first, print);
     const state = v.status === "limit" ? `is at its limit until ${clock(v.until!)}` : v.status === "refused" ? "refused its key" : v.status === "needs-key" ? "has no key" : "is not answering";
-    return `${nameOf(first)} ${state}; ${nameOf(via)} speaks meanwhile.`;
+    return `${nameOf(first)} ${state}; ${via} speaks meanwhile.`;
   };
+  const langName = (lang: string) => (lang ? LANG_NAMES.of(lang) : "matching");
+
+  /** The machine's own voice; `first` is the first provider with a key (undefined when none), for the note. */
+  async function speakBuiltIn(mac: MacVoice, input: string, lang: string, o: TtsOptions, first: SpeechProviderId | undefined, print: string | null): Promise<Uint8Array<ArrayBuffer>> {
+    const audio = await mac.speak(input, lang, o);
+    const lacks = (await mac.lacks(lang)) ? `This Mac has no ${langName(lang)} voice; its default voice reads instead.` : null;
+    note = [first ? fellBack(first, "this Mac's voice", print) : null, lacks].filter(Boolean).join(" ") || null;
+    return audio;
+  }
 
   /** Each provider's key and address, read once: a call and its health record mean the same ones. */
   async function accessOf(ids: readonly SpeechProviderId[], server: ServerAccess) {
@@ -184,24 +196,35 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
           await record({ id, ok: true, chars: input.length, usd: priceUsd(price, { chars: input.length }), print: print(id) ?? "", ...fallback, ms: now() - started, model: cfg.model });
-          note = id === first ? null : fellBack(first!, id, print(first!));
+          note = id === first ? null : fellBack(first!, nameOf(id), print(first!));
           return audio;
         } catch (err) {
           if (!(err instanceof TtsError) || o.signal?.aborted) throw err;
           last = err;
           const cls = FAIL_OF[err.code];
           // A refused key is only marked when another provider can speak: alone, the host's pause retries it later.
-          const alone = !ids.some((x) => x !== id && keys.get(x));
+          const alone = !d.builtIn && !ids.some((x) => x !== id && keys.get(x));
           const until = cls === "auth" && alone ? null : health.fail(id, cls, { retryAfterS: err.retryAfterS, keyPrint: print(id) ?? "" });
           await record({ id, ok: false, cls, usd: null, print: print(id) ?? "", ...(until !== null ? { until: new Date(until).toISOString() } : {}), ...fallback, model: cfg.model });
           d.log?.(`speech: speak ${id} failed (${cls}): ${err.message}${until !== null ? `; paused until ${new Date(until).toISOString()}` : ""}`);
         }
       }
-      const lacks = noVoice && `${nameOf(noVoice)} has no ${server.lang ? LANG_NAMES.of(server.lang) : "matching"} voice`;
+      if (d.builtIn) {
+        const keyed = ids.find((id) => keys.get(id));
+        try {
+          return await speakBuiltIn(d.builtIn, input, server.lang, o, keyed, keyed ? print(keyed) : null);
+        } catch (err) {
+          if (!(err instanceof TtsError) || o.signal?.aborted) throw err;
+          d.log?.(`speech: ${err.message}`);
+          last ??= err;
+        }
+      }
+      const lacks = noVoice && `${nameOf(noVoice)} has no ${langName(server.lang)} voice`;
       note = lacks && `${lacks}, so it can't speak instead.`;
       throw last ?? new TtsError(lacks ? "server" : "auth", lacks ? `no provider could speak: ${lacks}` : "every speaking key was refused");
     },
     async hasFallback() {
+      if (d.builtIn) return true;
       for (const id of order()) if (id !== "server" && (await d.key(id))) return true;
       return false;
     },

@@ -12,6 +12,7 @@ import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
 import { speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
+import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
 import { pickFor } from "../speech/speech.pick.ts";
 import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
@@ -42,6 +43,7 @@ export interface StartVoiceFor {
   /** Test seams: the token read, the other speaking keys' read and the engine. */
   token?: () => Promise<string | null>;
   vault?: (name: string) => Promise<string | null>;
+  builtIn?: MacVoice | null;
   start?: (d: VoiceDeps) => VoiceHost;
 }
 
@@ -118,6 +120,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       speech: {
         order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row),
         pick: (id, lang, key) => speakPickOf(config(), id, lang, key, (line) => o.log(`voice: ${line}`)),
+        builtIn: o.builtIn !== undefined ? o.builtIn : o.token ? null : systemMacVoice(), // a test with a fake token never runs say
       },
     });
   } catch (err) {
@@ -152,7 +155,8 @@ export function startRepliesFor(o: StartRepliesFor): VoiceReplies | undefined {
     const d: RepliesDeps = {
       explicit: () => (o.recording?.() ? undefined : o.voice()?.explicit),
       settings: () => voiceSettings(config()),
-      token: o.token ?? (() => anySpeakKey(speechSettings(config()).speak, readVaultValue)), // ready when any speaking provider has a key
+      // ready when any speaking provider has a key, or this machine has its own voice ("" = no key)
+      token: o.token ?? (async () => (await anySpeakKey(speechSettings(config()).speak, readVaultValue)) ?? (systemMacVoice() ? "" : null)),
       quiet: () => o.sleeping() || inQuietHours(telegramSettings(config()), new Date()),
       known: (id) => o.list().some((r) => r.id === id),
       setVoice: async (voice) => void (await applyConfig((c) => ({ ...c, voice: { ...c.voice, voice } }), { skipUnchanged: true })),
