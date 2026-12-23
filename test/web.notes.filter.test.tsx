@@ -19,6 +19,7 @@ const F = (o: Partial<NoteFilter>): NoteFilter => ({ ...NO_FILTER, ...o });
 describe("kind chips", () => {
   test("All, Recordings, Voice and Text with their counts; All is their sum", () => {
     expect(text(group(bar(), "Kind of note"))).toBe("All 12 Recordings 2 Voice 1 Text 9");
+    expect(bar()).toMatch(/aria-label="Kind of note" class="[^"]*flex-wrap/); // never cut at the edge of the list
   });
   test("the chosen kind is the pressed one, and every chip is 44 px on phones", () => {
     const chips = group(bar({ filter: F({ kind: "voice" }) }), "Kind of note");

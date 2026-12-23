@@ -33,7 +33,10 @@ describe("note authors on the page", () => {
   });
   test("the header says edited by X and when, only when the last editor differs", () => {
     const other = renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "device:0a1b Phone", updatedBy: "worker:coder@abcdef123456", updated: "2026-12-18T11:55:00Z" }, now: NOW }));
-    expect(other).toContain("Phone (device)");
+    expect(other).toContain('title="Written by you on Phone"'); // the owner is "You" on every device
+    expect(other).toContain(">You</span>");
+    expect(other).not.toContain("(device)");
+    expect(renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "owner", updatedBy: "device:0a1b Phone", updated: "2026-12-18T11:55:00Z" }, now: NOW }))).not.toContain("edited by");
     expect(other).toContain("edited by coder of manager abcdef12, 5 min ago");
     expect(renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "owner", updatedBy: "owner", updated: "2026-12-18T11:55:00Z" }, now: NOW }))).not.toContain("edited by");
     expect(editedByOther({ createdBy: undefined, updatedBy: "owner" })).toBe(true);

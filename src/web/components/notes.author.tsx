@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, Laptop, User, UserRound, Users } from "lucide-react";
+import { Bot, User, UserRound, Users } from "lucide-react";
 import { actorOf, authorKind, authorName } from "../../notes/notes.author.ts";
 import { NOTE_AUTHOR_KINDS, type NoteAuthorKind, type NoteMeta } from "../../notes/notes.types.ts";
 import { Select } from "@/components/ui/select.tsx";
@@ -32,33 +32,39 @@ export function useManagerNames(): ManagerNameOf {
 
 const ICON = { me: User, managers: Bot, workers: Users } as const;
 
+/** Who it was, inside a sentence. The owner is "you" on every device; `device` says which one, for tooltips. */
+export const personIn =(author: string | undefined, nameOf: ManagerNameOf, device = false): string => {
+  if (authorKind(author) !== "me") return authorName(author, nameOf);
+  return device && author && actorOf(author) !== "owner" ? `you on ${authorName(author, nameOf).replace(/ \(device\)$/, "")}` : "you";
+};
+
 /**
- * One author as a small chip: an icon for the kind and the name ("You", "parrot", "coder of parrot", "Phone (device)").
+ * One author as a small chip: an icon for the kind and the name ("You", "parrot", "coder of parrot"); the tooltip names the device.
  * Nothing for a note from before authors were kept: "Unknown" on every old note says nothing (most are the owner's own).
  */
 export function AuthorChip({ author, nameOf, className }: { author: string | undefined; nameOf: ManagerNameOf; className?: string }) {
   if (!author) return null;
   const kind = authorKind(author);
-  const Icon = kind ? (kind === "me" && author && actorOf(author).startsWith("device:") ? Laptop : ICON[kind]) : UserRound;
-  const name = authorName(author, nameOf);
+  const Icon = kind ? ICON[kind] : UserRound;
+  const name = kind === "me" ? "You" : authorName(author, nameOf);
   return (
-    <span title={`Written by ${name}`} className={cn("inline-flex max-w-40 min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 text-meta text-muted-foreground", className)}>
+    <span title={`Written by ${personIn(author, nameOf, true)}`} className={cn("inline-flex max-w-40 min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 text-meta text-muted-foreground", className)}>
       <Icon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{name}</span>
     </span>
   );
 }
 
-/** True when the last editor is known and is not the writer. */
-export const editedByOther = (n: Pick<NoteMeta, "createdBy" | "updatedBy">): boolean => !!n.updatedBy && (!n.createdBy || actorOf(n.updatedBy) !== actorOf(n.createdBy));
-
+/** True when the last editor is known and is not the writer; the owner on another device is the same person. */
+export const editedByOther = (n: Pick<NoteMeta, "createdBy" | "updatedBy">): boolean =>
+  !!n.updatedBy && (!n.createdBy || (actorOf(n.updatedBy) !== actorOf(n.createdBy) && !(authorKind(n.updatedBy) === "me" && authorKind(n.createdBy) === "me")));
 /** The note header's author line: the writer's chip, then "edited by X, 5 min ago" when someone else changed it last. */
 export function NoteAuthorLine({ note, now }: { note: Pick<NoteMeta, "createdBy" | "updatedBy" | "updated">; now: number }) {
   const nameOf = useManagerNames();
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5" aria-label="Author">
       <AuthorChip author={note.createdBy} nameOf={nameOf} />
-      {editedByOther(note) && <span title={stamp(note.updated)}>edited by {authorName(note.updatedBy, nameOf)}, {ago(note.updated, now)}</span>}
+      {editedByOther(note) && <span title={stamp(note.updated)}>edited by {personIn(note.updatedBy, nameOf)}, {ago(note.updated, now)}</span>}
     </span>
   );
 }

@@ -42,11 +42,12 @@ describe("notes list", () => {
     expect(out).toContain('aria-label="Remove filter: #work"');
   });
   test("each group header has its count and opens and closes; the count is of the whole group, not of the rows drawn", () => {
-    const many = Array.from({ length: 30 }, (_, i) => meta({ id: `many${String(i).padStart(4, "0")}`, updated: "2026-12-18T10:00:00Z" }));
-    const out = html(createElement(NotesList, { ...listProps, items: many, total: 30 }));
+    const many = Array.from({ length: 70 }, (_, i) => meta({ id: `many${String(i).padStart(4, "0")}`, updated: "2026-12-18T10:00:00Z" }));
+    const out = html(createElement(NotesList, { ...listProps, items: many, total: 70 }));
     expect(out).toMatch(/<h3[^>]*sticky[^>]*><button type="button" aria-expanded="true" aria-controls="[^"]+"/);
-    expect(out).toContain("30<span class=\"sr-only\"> notes</span>");
-    expect(out.match(/<li /g)).toHaveLength(20);
+    expect(out).toContain("70<span class=\"sr-only\"> notes</span>");
+    expect(out.match(/<li /g)).toHaveLength(60); // the page draws enough rows that its groups are in sight
+    expect(html(createElement(NotesList, { ...listProps, items: many, total: 70, surface: "panel" })).match(/<li /g)).toHaveLength(20);
     expect(out).toContain("Show more (10 left)");
   });
   test("when the host has more notes than it sent, only the last date group says so with a +", () => {

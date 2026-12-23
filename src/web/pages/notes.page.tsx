@@ -59,8 +59,8 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   const list = useNotesList(filter, trash, version);
   const open = useOpenNote(trash ? null : id);
   const cwd = cwdFor(scope, roots);
-  const actions = useNoteActions({ open, cwd, chat, onTrashed: () => { refresh(); go(params, { id: undefined }); } });
   const quick = useNoteQuickActions(refresh);
+  const actions = useNoteActions({ open, cwd, chat, onTrashed: (n) => { quick.trashed(n); go(params, { id: undefined }); } });
   // The open note has its own autosave: pin and trash go through it, or its next save would meet a newer file.
   const rowActions: NoteQuickActions = {
     ...quick.actions,
@@ -91,8 +91,11 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Notes" icon={NotebookPen} description="Plain markdown files kept on this computer, never in your repository."
-        actions={<Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />Trash</Button>} />
+      {/* On a phone the open note has the screen to itself; "All notes" leads back here. */}
+      <div className={showPane ? "max-md:hidden" : undefined}>
+        <PageHeader title="Notes" icon={NotebookPen} description="Plain markdown files kept on this computer, never in your repository."
+          actions={<Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />Trash</Button>} />
+      </div>
       {!canWrite && <p className="text-sm text-muted-foreground">This dashboard is read-only: you can read notes but not change them.</p>}
       <NoteNoticeBar notice={actions.notice ?? notice} onClose={() => { actions.clear(); setNotice(null); }} />
       <div className="grid min-w-0 gap-6 md:grid-cols-[18rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">

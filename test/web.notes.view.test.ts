@@ -54,6 +54,7 @@ describe("row title, preview and sections", () => {
     expect(previewOf({ title: "Meeting", excerpt: "## Attendees\n\n- Ana and `Bo`\n## Agenda\n1. ship it" })).toBe("Ana and Bo ship it");
     expect(previewOf({ title: "Untitled note", excerpt: "First line\nsecond *line*" })).toBe("second line");
     expect(previewOf({ title: "Meeting", excerpt: templateBody("meeting") })).toBe("");
+    expect(previewOf({ title: "Prices", excerpt: "Two came in.\n\n| Who | Price |\n| --- | :-: |\n| North | 120 |" })).toBe("Two came in. Who, Price North, 120");
     expect(previewOf({ title: "x" })).toBe("");
   });
   test("one relative time; both full times in its tooltip", () => {

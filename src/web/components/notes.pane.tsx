@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Mic, Plus, X } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
-import { clockOf } from "../../notes/notes.rec.lines.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
 import { NoteAuthorLine } from "@/components/notes.author.tsx";
 import { NoteBody, NoteTitle } from "@/components/notes.body.tsx";
@@ -29,7 +28,7 @@ interface Props {
   onBack: () => void;
 }
 
-/** "Today 14:02", "Yesterday 09:15", "22 Dec 09:15", or with the year when it is another one. */
+/** "Today 14:02", "Yesterday 09:15", "22 Dec 09:15", or with the year when it is another one; the clock as in the list. */
 export function dayAndTime(iso: string, now: number): string {
   const t = new Date(iso);
   if (Number.isNaN(t.getTime())) return "";
@@ -37,7 +36,7 @@ export function dayAndTime(iso: string, now: number): string {
   yesterday.setDate(today.getDate() - 1);
   const day = t.toDateString() === today.toDateString() ? "Today" : t.toDateString() === yesterday.toDateString() ? "Yesterday"
     : t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: t.getFullYear() === today.getFullYear() ? undefined : "numeric" });
-  return `${day} ${clockOf(t.getTime())}`;
+  return `${day} ${t.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** A small chip on a phone still takes a finger: the touch area is 44 px high, the chip is not. */

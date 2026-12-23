@@ -7,6 +7,7 @@ import { NoteBody, openingTab, tabsOf, wordCount } from "../src/web/components/n
 import { dayAndTime, NoteTags } from "../src/web/components/notes.pane.tsx";
 import { canRewrite, hasAudio, type PlayerState } from "../src/web/components/recording.panel.tsx";
 import { hitsOf, OriginalText, originalText, rowAt, textFileName, textRows, TextTools } from "../src/web/components/recording.text.tsx";
+import { useNoteActions } from "../src/web/lib/notes.actions.use.ts";
 import { keepRecording, withSpoken, type OpenNote } from "../src/web/lib/notes.open.use.ts";
 import { tracksOf } from "../src/web/lib/rec.cut.ts";
 
@@ -191,6 +192,27 @@ describe("the original text", () => {
   });
 });
 
+describe("moving the open note to the trash", () => {
+  test("the page is told which note went, so it can offer Undo; a note with unsaved changes stays", async () => {
+    const realFetch = globalThis.fetch, calls: string[] = [], gone: unknown[] = [];
+    globalThis.fetch = (async (url: RequestInfo | URL) => { calls.push(String(url)); return Response.json({ write: true, token: "t", ok: true }); }) as unknown as typeof fetch;
+    const trash = async (saved: boolean) => {
+      const open = { note: { id: "n1" }, title: "Plan", body: "one", flush: async () => saved } as unknown as OpenNote;
+      let run: (() => Promise<void>) | undefined;
+      const Probe = () => { run = useNoteActions({ open, cwd: undefined, chat: undefined, onTrashed: (n) => gone.push(n) }).trash; return null; };
+      html(<Probe />);
+      await run!();
+    };
+    try {
+      await trash(false);
+      expect(gone).toEqual([]);
+      await trash(true);
+    } finally { globalThis.fetch = realFetch; }
+    expect(calls.filter((c) => c.includes("trash"))).toEqual(["/api/notes/n1/trash"]);
+    expect(gone).toEqual([{ id: "n1", title: "Plan", excerpt: "one" }]);
+  });
+});
+
 describe("around the text", () => {
   test("an answer to a save keeps the kind and what was spoken; a passage makes a typed note a voice note", () => {
     const said = [{ at: 1, text: "a" }];
@@ -203,8 +225,8 @@ describe("around the text", () => {
   test("words are counted without markdown marks; days read as people say them", () => {
     expect(wordCount("## Plan\n\n- [ ] call *Budi* at 9\n\n---")).toBe(5);
     const now = new Date(2026, 11, 23, 10, 0).getTime(), at = (y: number, m: number, d: number) => new Date(y, m, d, 9, 5).toISOString();
-    expect(dayAndTime(at(2026, 11, 23), now)).toBe("Today 09:05");
-    expect(dayAndTime(at(2026, 11, 22), now)).toBe("Yesterday 09:05");
+    expect(dayAndTime(at(2026, 11, 23), now)).toMatch(/^Today 09.05/);
+    expect(dayAndTime(at(2026, 11, 22), now)).toMatch(/^Yesterday 09.05/);
     expect(dayAndTime(at(2025, 11, 22), now)).toContain("2025");
     expect(dayAndTime("nope", now)).toBe("");
   });

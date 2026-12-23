@@ -74,10 +74,14 @@ const plain = (line: string): string => line
   .replace(/[*_`~]{1,3}/g, "")
   .trim();
 
+/** A table row as its cells side by side; the `| --- |` row under the head says nothing. */
+const cells = (line: string): string =>
+  (!/^\s*\|/.test(line) ? line : /^[\s|:-]+$/.test(line) ? "" : line.split("|").map((c) => c.trim()).filter(Boolean).join(", "));
+
 /** The non-empty lines of an excerpt as plain text, each marked when it was a heading. */
 function lines(excerpt: string | undefined): { text: string; heading: boolean }[] {
   return (excerpt ?? "").split("\n").filter((l) => !/^\s*([-*_]\s*){3,}$/.test(l))
-    .map((l) => ({ text: plain(l), heading: /^\s*#{1,6}\s/.test(l) })).filter((l) => l.text);
+    .map((l) => ({ text: plain(cells(l)), heading: /^\s*#{1,6}\s/.test(l) })).filter((l) => l.text);
 }
 
 /** True when the note has a title of its own (not empty, not the blank-note default). */

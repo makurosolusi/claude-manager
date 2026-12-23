@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Ellipsis, Folder, Link2, NotebookPen, Pin, PinOff, Trash2 } from "lucide-react";
-import { actorOf, authorName } from "../../notes/notes.author.ts";
+import { authorKind } from "../../notes/notes.author.ts";
 import { GLOBAL_PROJECT, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { AuthorChip, editedByOther, useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
+import { AuthorChip, editedByOther, personIn, useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { emptyNotes, NoteFilterBar, NoteKindIcon } from "@/components/notes.filter.tsx";
 import { NoteGroupSection, type ListSurface } from "@/components/notes.group.tsx";
 import { MenuRows } from "@/components/people.menu.tsx";
@@ -54,6 +54,8 @@ interface Props {
   surface?: ListSurface;
 }
 
+/** Rows of the page before Show more: enough that its groups are in sight, not only the first two. */
+const PAGE_ROWS = 60;
 const TAGS_SHOWN = 3;
 const SKELETON_ROWS = 4;
 const SHOW_ACTIONS = "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100";
@@ -87,7 +89,7 @@ interface RowProps { n: NoteMeta; selected: boolean; time: string; nameOf: Manag
 function Row({ n, selected, time, nameOf, project, onOpen, actions, rowProps }: RowProps) {
   const title = titleOf(n);
   const preview = previewOf(n);
-  const writer = n.createdBy && actorOf(n.createdBy) !== "owner" ? n.createdBy : undefined;
+  const writer = authorKind(n.createdBy) === "me" ? undefined : n.createdBy;
   const live = n.recording?.state === "recording";
   const details = !!(n.recording || writer || project || n.tags.length);
   return (
@@ -99,7 +101,7 @@ function Row({ n, selected, time, nameOf, project, onOpen, actions, rowProps }: 
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground" title={title}>{title}</span>
             {n.pinned && <Pin role="img" aria-label="Pinned" className="size-3 shrink-0 self-center fill-current text-muted-foreground" />}
-            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\nEdited by ${authorName(n.updatedBy, nameOf)}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
+            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\nEdited by ${personIn(n.updatedBy, nameOf)}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
           </span>
           {preview && <span className="line-clamp-2 text-meta break-words text-muted-foreground">{preview}</span>}
           {details && (
@@ -128,7 +130,7 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
   const nameOf = useManagerNames();
   const grouping = useNoteGrouping();
   const { by } = grouping;
-  const [shown, setShown] = useState(SHOW_MORE_PANEL);
+  const [shown, setShown] = useState(surface === "page" ? PAGE_ROWS : SHOW_MORE_PANEL);
   const projectName = useMemo(() => projectNamer(roots), [roots]);
   const all = useMemo(() => groupNotes(items, now, by, projectName), [items, now, by, projectName]);
   const { groups, left } = cutGroups(all, grouping.isClosed, shown);
@@ -172,19 +174,18 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
 
 type QuickNotice = { tone: "success" | "danger"; text: string; undo?: string };
 
-/** Pin, Copy link and Trash (with Undo) for a list, and the toast that reports them; `onChanged` reads the list again. */
-export function useNoteQuickActions(onChanged: () => void): { actions: NoteQuickActions; toast: ReactNode } {
+/** Pin, Copy link and Trash (with Undo) for a list, and the toast that reports them; `onChanged` reads the list again. `trashed` offers Undo for a note that was moved elsewhere (the open note). */
+export function useNoteQuickActions(onChanged: () => void): { actions: NoteQuickActions; trashed: (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => void; toast: ReactNode } {
   const [notice, setNotice] = useState<QuickNotice | null>(null);
   const close = useCallback(() => setNotice(null), []);
   const fail = (what: string, e: unknown) => setNotice({ tone: "danger", text: couldnt(what, whyFailed(e)) });
+  const trashed = (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => { onChanged(); setNotice({ tone: "success", text: `Moved "${titleOf(n)}" to the trash.`, undo: n.id }); };
   const actions: NoteQuickActions = {
     onPin: (n) => void saveNote(n.id, { pinned: !n.pinned }, ANY_VERSION).then(onChanged,(e: unknown) => fail(n.pinned ? "unpin the note" : "pin the note", e)),
     onCopy: (n) => void Promise.resolve()
       .then(() => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: n.id })}`))
       .then(() => setNotice({ tone: "success", text: "Link copied." }), (e: unknown) => fail("copy the link", e)),
-    onTrash: (n) => void trashNote(n.id).then(
-      () => { onChanged(); setNotice({ tone: "success", text: `Moved "${titleOf(n)}" to the trash.`, undo: n.id }); },
-      (e: unknown) => fail("move the note to the trash", e)),
+    onTrash: (n) => void trashNote(n.id).then(() => trashed(n), (e: unknown) => fail("move the note to the trash", e)),
   };
   const undo = notice?.undo;
   const toast = notice && (
@@ -193,5 +194,5 @@ export function useNoteQuickActions(onChanged: () => void): { actions: NoteQuick
       {notice.text}
     </Toast>
   );
-  return { actions, toast };
+  return { actions, trashed, toast };
 }

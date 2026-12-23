@@ -8,7 +8,6 @@ import type { ListSurface } from "@/components/notes.group.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { isTyping } from "@/lib/memory.model.ts";
@@ -34,21 +33,19 @@ export function NoteKindIcon({ kind, className }: { kind: NoteKind; className?: 
 
 type Change = (patch: Partial<NoteFilter>) => void;
 
-/** All / Recordings / Voice / Text as one choice, each with how many notes it would show; scrolls sideways when it doesn't fit. */
+/** All / Recordings / Voice / Text as one choice, each with how many notes it would show. All four are always in sight: the narrow list of a small window leaves the icons out, and big counts take a second row. */
 function KindChips({ kind, counts, onChange }: { kind: NoteKind | null; counts?: Readonly<Record<NoteKind, number>>; onChange: Change }) {
   const total = counts && NOTE_KINDS.reduce((n, k) => n + counts[k], 0);
   const chip = (k: NoteKind | null, label: string, count: number | undefined, Icon?: LucideIcon) => (
     <button key={label} type="button" aria-pressed={k === kind} onClick={() => onChange({ kind: k === kind ? null : k })} className={cn(FILTER_CHIP, "px-2")}>
-      {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}{label}{count !== undefined && <span className="tabular-nums">{count}</span>}
+      {Icon && <Icon aria-hidden className="size-3.5 shrink-0 md:max-lg:hidden" />}{label}{count !== undefined && <span className="tabular-nums">{count}</span>}
     </button>
   );
   return (
-    <ScrollFade keep={kind ? "[aria-pressed=true]" : undefined} keepKey={kind ?? undefined}>
-      <div role="group" aria-label="Kind of note" className="flex w-max gap-1">
-        {chip(null, "All", total)}
-        {NOTE_KINDS.map((k) => chip(k, KIND_LABEL[k], counts?.[k], KIND_LOOK[k].icon))}
-      </div>
-    </ScrollFade>
+    <div role="group" aria-label="Kind of note" className="flex min-w-0 flex-wrap gap-1">
+      {chip(null, "All", total)}
+      {NOTE_KINDS.map((k) => chip(k, KIND_LABEL[k], counts?.[k], k === "text" ? undefined : KIND_LOOK[k].icon))}
+    </div>
   );
 }
 
