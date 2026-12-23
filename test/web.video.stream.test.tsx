@@ -90,15 +90,42 @@ async function connected(timing = FAST): Promise<FakePeer> {
 
 describe("the channel is untrusted", () => {
   test("only bounded numbers get through", () => {
-    expect(parsePlace(JSON.stringify(PLACE))).toEqual({ rect: PLACE.rect, page: PLACE.page, playing: true });
+    expect(parsePlace(JSON.stringify(PLACE))).toEqual({ rect: PLACE.rect, holes: [], page: PLACE.page, playing: true });
     expect(parsePlace(JSON.stringify({ ...PLACE, rect: { x: -9e9, y: 9e9, w: 9e9, h: 5 } }))!.rect).toEqual({ x: -500, y: 890, w: 1000, h: 5 });
     expect(parsePlace(JSON.stringify({ ...PLACE, rect: { x: "1", y: 0, w: 1, h: 1 } }))!.rect).toBeNull();
-    for (const bad of [42, "{", "null", JSON.stringify({ ...PLACE, page: { w: 0, h: 1 } }), JSON.stringify({ ...PLACE, title: "x".repeat(600) })]) expect(parsePlace(bad)).toBeNull();
+    for (const bad of [42, "{", "null", JSON.stringify({ ...PLACE, page: { w: 0, h: 1 } }), JSON.stringify({ ...PLACE, title: "x".repeat(900) })]) expect(parsePlace(bad)).toBeNull();
+  });
+
+  const holes = (list: unknown) => parsePlace(JSON.stringify({ ...PLACE, holes: list }))!.holes;
+
+  test("holes are numbers inside the video, and a full-size layer is no hole", () => {
+    expect(holes([[440, 500, 100, 40], [-9e9, 0, 9e9 + 30, 30], ["1", 2, 3, 4], [1, 2, 3], null, [10, 100, -5, 5], [0, 10, 500, 800]])).toEqual([
+      { x: 440, y: 500, w: 60, h: 40 },
+      { x: 0, y: 10, w: 30, h: 20 },
+    ]);
+    for (const bad of [undefined, "x", { length: 1 }]) expect(holes(bad)).toEqual([]);
+  });
+
+  test("no more than twelve holes, and never one over another", () => {
+    expect(holes(Array.from({ length: 30 }, (_, i) => [0, 10 + i * 30, 20, 20]))).toHaveLength(12);
+    expect(holes([[0, 100, 50, 50], [25, 125, 50, 50]])).toEqual([{ x: 0, y: 100, w: 75, h: 75 }]);
+    // Joined they would pass for a layer: the second one is left out.
+    expect(holes([[0, 10, 500, 300], [0, 300, 500, 300]])).toEqual([{ x: 0, y: 10, w: 500, h: 300 }]);
   });
 
   test("the rect is scaled to the drawn picture", () => {
     const box = { left: 10, top: 20, width: 250, height: 445 } as DOMRect;
-    expect(layOn({ rect: PLACE.rect, page: PLACE.page }, box, box)).toEqual({ box: { left: 0, top: 0, width: 250, height: 445 }, video: { left: 0, top: 5, width: 250, height: 400 } });
+    expect(layOn({ rect: PLACE.rect, holes: [], page: PLACE.page }, box, box)).toEqual({ box: { left: 0, top: 0, width: 250, height: 445 }, video: { left: 0, top: 5, width: 250, height: 400 } });
+  });
+
+  test("holes are cut out of the video's own box, scaled, with rounded corners", () => {
+    const box = { left: 0, top: 0, width: 250, height: 445 } as DOMRect;
+    const laid = layOn({ rect: PLACE.rect, holes: [{ x: 400, y: 410, w: 80, h: 40 }, { x: 0, y: 10, w: 8, h: 40 }], page: PLACE.page }, box, box)!;
+    expect(laid.video.clipPath).toBe(
+      `path(evenodd, "M0 0H250V400H0Z` +
+      `M206 200H234A6 6 0 0 1 240 206V214A6 6 0 0 1 234 220H206A6 6 0 0 1 200 214V206A6 6 0 0 1 206 200Z` +
+      `M2 0H2A2 2 0 0 1 4 2V18A2 2 0 0 1 2 20H2A2 2 0 0 1 0 18V2A2 2 0 0 1 2 0Z")`,
+    );
   });
 });
 
@@ -109,7 +136,7 @@ describe("the stream", () => {
     expect(asked).toEqual(["/api/browser/video/stream {}", `/api/browser/video/stream/answer {"key":"k1","answer":{"type":"answer","sdp":"v=0 answer"}}`]);
     expect(shown.filter(Boolean)).toEqual([]);
     frame!();
-    expect(shown.at(-1)).toEqual({ rect: PLACE.rect, page: PLACE.page });
+    expect(shown.at(-1)).toEqual({ rect: PLACE.rect, holes: [], page: PLACE.page });
   });
 
   test("hidden at once under a layer, and after a stall", async () => {

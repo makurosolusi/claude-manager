@@ -31,19 +31,38 @@ const SHORT: Record<BreakSite, string> = { youtube: "YouTube", tiktok: "TikTok",
 
 /** While the smooth video lies over it, the live picture only has to follow what is around the video. */
 const SMOOTH_LIVE_FPS = 3;
+/** With the site's controls seen through holes, a like or an opened comment has to show within half a second. */
+const HOLES_LIVE_FPS = 5;
+/** After a click, wheel or key in the picture, the live picture comes at its full rate this long. */
+const TOUCHED_MS = 2_000;
+const HOLE_RADIUS = 6;
 
 /** The overlay's box (the drawn picture, which clips it) and the video's place in it. */
 interface Laid { box: CSSProperties; video: CSSProperties }
+
+/** A clip that keeps a w by h box except the holes, each with rounded corners. */
+function cutOut(w: number, h: number, holes: Shown["rect"][]): string {
+  const n = (v: number) => Math.round(v * 10) / 10;
+  const paths = holes.map((hole) => {
+    const r = n(Math.min(HOLE_RADIUS, hole.w / 2, hole.h / 2));
+    const left = n(hole.x), top = n(hole.y), right = n(hole.x + hole.w), bottom = n(hole.y + hole.h);
+    const corner = (x: number, y: number) => `A${r} ${r} 0 0 1 ${n(x)} ${n(y)}`;
+    return `M${n(left + r)} ${top}H${n(right - r)}${corner(right, top + r)}V${n(bottom - r)}${corner(right - r, bottom)}H${n(left + r)}${corner(left, bottom - r)}V${n(top + r)}${corner(left + r, top)}Z`;
+  });
+  return `path(evenodd, "M0 0H${n(w)}V${n(h)}H0Z${paths.join("")}")`;
+}
 
 /** Page pixels to the picture as it is drawn inside `box`. */
 export function layOn(shown: Shown, picture: DOMRect, box: DOMRect): Laid | null {
   if (!picture.width || !picture.height) return null;
   const kx = picture.width / shown.page.w;
   const ky = picture.height / shown.page.h;
-  return {
-    box: { left: picture.left - box.left, top: picture.top - box.top, width: picture.width, height: picture.height },
-    video: { left: shown.rect.x * kx, top: shown.rect.y * ky, width: shown.rect.w * kx, height: shown.rect.h * ky },
-  };
+  const video: CSSProperties = { left: shown.rect.x * kx, top: shown.rect.y * ky, width: shown.rect.w * kx, height: shown.rect.h * ky };
+  if (shown.holes.length) {
+    const inVideo = shown.holes.map((h) => ({ x: (h.x - shown.rect.x) * kx, y: (h.y - shown.rect.y) * ky, w: h.w * kx, h: h.h * ky }));
+    video.clipPath = cutOut(shown.rect.w * kx, shown.rect.h * ky, inVideo);
+  }
+  return { box: { left: picture.left - box.left, top: picture.top - box.top, width: picture.width, height: picture.height }, video };
 }
 
 /** The live picture: asked for only while this is on screen, with the owner in control so clicks and keys reach the page. */
@@ -54,6 +73,16 @@ function Picture({ id, label }: { id: string; label: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [laid, setLaid] = useState<Laid | null>(null);
   const smooth = laid !== null;
+  const holed = !!laid?.video.clipPath;
+  const [touched, setTouched] = useState(false);
+  const calm = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touch = () => {
+    setTouched(true);
+    if (calm.current) clearTimeout(calm.current);
+    calm.current = setTimeout(() => setTouched(false), TOUCHED_MS);
+  };
+  useEffect(() => () => { if (calm.current) clearTimeout(calm.current); }, []);
+  const liveFps = !smooth || touched ? undefined : holed ? HOLES_LIVE_FPS : SMOOTH_LIVE_FPS;
   useEffect(() => {
     if (!video.current) return;
     return startVideoStream(video.current, (shown) => {
@@ -76,10 +105,10 @@ function Picture({ id, label }: { id: string; label: string }) {
     return () => feed.unsubscribe(id);
   }, [feed, connected, id]);
   useEffect(() => {
-    if (feed && connected) feed.subscribe(id, "stage", smooth ? SMOOTH_LIVE_FPS : undefined);
-  }, [feed, connected, id, smooth]);
+    if (feed && connected) feed.subscribe(id, "stage", liveFps);
+  }, [feed, connected, id, liveFps]);
   return (
-    <div ref={box} className="relative aspect-[500/890] w-full overflow-hidden rounded-md border" onPointerDownCapture={() => { feed?.control(id, true); unlockVideoSound(); }}>
+    <div ref={box} className="relative aspect-[500/890] w-full overflow-hidden rounded-md border" onPointerDownCapture={() => { feed?.control(id, true); unlockVideoSound(); touch(); }} onWheelCapture={touch} onKeyDownCapture={touch}>
       <BrowserCanvas feed={feed} id={id} connected={connected} input variant="stage" label={label} placeholder={SAY().waiting} />
       {/* Clicks, wheel and keys pass through to the live picture, which stays underneath as the fallback. */}
       <div aria-hidden className={cn("pointer-events-none absolute overflow-hidden", !laid && "invisible")} style={laid?.box}>

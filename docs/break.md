@@ -12,7 +12,7 @@ A **Video** widget appears at the top of the Overview, and the Overview opens if
 
 The video runs on the computer that runs claude-manager, in a muted browser without a window; its sound plays in your dashboard tab, never twice. After a page reload the widget is still there.
 
-The video itself is smooth: it is sent to your tab and laid over the live picture, which you keep clicking, scrolling and typing on. While it shows, what the site draws on top of the video (its own buttons and captions) is not seen; a sign-in box or other layer brings the live picture back. The sound button turns sound off and on, and your choice is kept. If your browser wants a click before it plays sound, one **Turn on sound** button does it. If the smooth video cannot be had, the live picture stays.
+The video itself is smooth: it is sent to your tab and laid over the live picture, which you keep clicking, scrolling and typing on. The site's own buttons and captions on top of the video stay seen and clickable: the live picture shows through there, with a little older video right around them. A sign-in box or other layer brings the live picture back. The sound button turns sound off and on, and your choice is kept. If your browser wants a click before it plays sound, one **Turn on sound** button does it. If the smooth video cannot be had, the live picture stays.
 
 On another device that reaches this dashboard over your local network or Tailscale, the smooth video and its sound are offered the same way; there is nothing to set up.
 
