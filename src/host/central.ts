@@ -36,7 +36,7 @@ export interface CentralDeps extends Pick<OverviewDeps, "folders" | "notes" | "l
     start(o: { cwd: string; agent?: string; workspace?: boolean }): Promise<ManagerRecord>;
     markCentral(id: string): Promise<ManagerRecord>;
     /** Used with the record's own exit to queue a note only (as connection.resume.ts does). */
-    recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note?: string }): ManagerRecord;
+    recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note?: string; other?: true }): ManagerRecord;
   };
   paused: (id: string) => boolean;
   db: Database | null;
@@ -89,7 +89,7 @@ export function centralVerbs(d: CentralDeps) {
   const hold = (id: string, text: string): "note" => {
     const rec = d.reg.list().find((m) => m.id === id);
     if (!rec) throw new CliError(`manager ${id} not found`, 1, "not_found");
-    d.reg.recordExit(id, { exit: rec.exit, note: text });
+    d.reg.recordExit(id, { exit: rec.exit, note: text, other: true }); // another manager's report
     return "note";
   };
   /** A turn (or a note when busy) to Central; budget-paused ("held") it waits as a pending note. */

@@ -4,6 +4,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { flushState } from "./host.state.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
+import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import { RegistryMessage } from "./manager.message.ts";
 import { BYPASS_RISK } from "./manager.spawn.ts";
 import { lent, timeUp, type ModeAnchor, type ModeBackWhy } from "./task.mode.ts";
@@ -29,6 +30,9 @@ export abstract class RegistryLend extends RegistryMessage {
       if (r.modeTask) throw new CliError(`This chat is already in "Don't ask" for a task`, 1, "conflict");
       const live = this.live.get(id);
       if (live?.message) throw new CliError("It is answering a message from another device. Try again in a moment", 1, "conflict");
+      // A failed turn may be sent once more by the host, so that one counts as not over yet.
+      if (r.otherWork && (r.note || r.lastTurnOk === false || (live && !this.isQuiet(id, live)))) throw new CliError("It is on something that did not come from you. Wait until that is done, or send it a message first, then try again", 1, "conflict");
+      delete r.otherWork;
       const back = (live?.child.mode || r.permissionMode || this.d.permissionMode?.(r) || this.d.settingsMode?.(r) || "default") as PermissionMode;
       if (back === LOOSE || r.permissionMode === LOOSE) throw new CliError("This chat already works without asking", 1, "conflict");
       const now = this.now().getTime();
@@ -120,6 +124,21 @@ export abstract class RegistryLend extends RegistryMessage {
     const had = by.by === "owner" && this.endLoan(id, "stopped");
     await super.interrupt(id, by);
     if (had) await this.finishLoan(id);
+  }
+
+  /**
+   * A turn that is not his (a friend's request, a job, a reminder, a wake), or that has one waiting ahead of it, ends the loan before a
+   * child is started or told: it may never run in "Don't ask", nor keep it alive. Thrown = the turn is not sent.
+   */
+  protected override async beforeWork(rec: ManagerRecord, his: boolean): Promise<void> {
+    if (his && !(rec.note && rec.otherWork)) {
+      const live = this.live.get(rec.id);
+      if (!live || this.isQuiet(rec.id, live)) delete rec.otherWork;
+      return;
+    }
+    rec.otherWork = true;
+    await this.returnLocked(rec, "unclear");
+    if (rec.modeTask) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict"); // the host is closing, and the mode stays with the child
   }
 
   protected override async strictForMessage(rec: ManagerRecord, live: Live): Promise<boolean> {

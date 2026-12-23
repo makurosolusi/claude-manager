@@ -142,6 +142,7 @@ export abstract class RegistryWorkers extends RegistryDelivery {
       note: async (text) => {
         if (this.managerIdle(id)) return this.send(id, text, crypto.randomUUID());
         rec.note = appendNote(rec.note, text);
+        rec.otherWork = true; // as `send` takes it when the chat is idle
         this.persist();
       },
       pid: () => this.live.get(id)?.child.pid ?? term()?.pty.pid ?? null,

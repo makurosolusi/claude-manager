@@ -321,7 +321,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => tg?.ownerAlert(title, body), ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
-  const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
+  const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app", [], "owner", { same: true }), onEvent, notify, log, ...o.policy });
   let shuttingDown = false, handingOff = false, tgStopped: Promise<void> | undefined;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
@@ -389,7 +389,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const loanTick = () => reg.lendTick((id, working) => {
     try {
       const m = reg.status(id).manager.modeTask;
-      return tasks.db && m ? requestOver(tasks.db, id, m, working) : "unclear";
+      return tasks.db && m ? requestOver(tasks.db, id, m, working, Date.now()) : "unclear";
     } catch (err) {
       return log(`manager ${id}: its task could not be read, so "Don't ask" ends: ${msg(err)}`), "unclear";
     }

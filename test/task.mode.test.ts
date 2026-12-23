@@ -9,10 +9,12 @@ import { permissionModeHandlers } from "../src/host/host.model.verbs.ts";
 import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { applyEvent } from "../src/host/manager.spawn.ts";
-import { anchorFor, MODE_TASK_MAX_MS, MODE_TASK_QUIET_MS, requestOver, type ModeTask } from "../src/host/task.mode.ts";
+import { peerInjector } from "../src/host/peer.inject.ts";
+import { anchorFor, MODE_TASK_GRACE_MS, MODE_TASK_MAX_MS, MODE_TASK_QUIET_MS, requestOver, type ModeTask } from "../src/host/task.mode.ts";
 import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
+import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { useTempHome } from "./test.home.ts";
 
 // "Don't ask" for one task (S2): every way back, and that whatever is lost or cut leaves the stricter mode.
@@ -77,7 +79,7 @@ function setup(o: { refuse?: "loose" | "strict"; init?: string; own?: ManagerRec
   const pick = (mode: string) => verb({ managerId: id, mode, by: "loopback" } as never, {} as never);
   const now = () => reg.list()[0]!;
   const childMode = () => (reg as unknown as { live: Map<string, { child: ChatProcess }> }).live.get(id)?.child.mode;
-  const tick = () => reg.lendTick((x, working) => requestOver(db, x, now().modeTask!, working));
+  const tick = () => reg.lendTick((x, working) => requestOver(db, x, now().modeTask!, working, clock.now));
   /** His message, filed as a new request (or into one). */
   const asks = (title: string, into?: number): number => {
     const row = capture(db, { managerId: id, project: cwd, cwd, uuid: crypto.randomUUID(), text: title, channel: "web" }, clock.now).id!;
@@ -85,7 +87,12 @@ function setup(o: { refuse?: "loose" | "strict"; init?: string; own?: ManagerRec
   };
   const move = (task: number, status: TaskStatus) => db.run("UPDATE tasks SET status = ? WHERE id = ?", [status, task]);
   const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++) await Bun.sleep(20); expect(f()).toBe(true); };
-  return { reg, rec, id, db, cwd, cmds, saved, clock, lend, pick, now, childMode, tick, asks, move, until };
+  /** His own message, as the page sends it. */
+  const his = (text: string) => reg.send(id, text, crypto.randomUUID(), "owner", [], "owner", { ownerTry: true });
+  /** A turn of the app, as a reminder, a job or a friend's request sends it. */
+  const app = (text: string) => reg.send(id, text, crypto.randomUUID());
+  const idle = () => until(() => !reg.workNow(id).working);
+  return { reg, rec, id, db, cwd, cmds, saved, clock, lend, pick, now, childMode, tick, asks, move, until, his, app, idle };
 }
 
 describe("giving it", () => {
@@ -161,17 +168,21 @@ describe("going back by itself", () => {
     expect(s.now().modeBack).toMatchObject({ why: "other-task" });
   });
 
-  test("his next messages about the same request leave it on: not filed yet, a question, a short yes", async () => {
+  const say = (s: ReturnType<typeof setup>, text: string) => capture(s.db, { managerId: s.id, project: s.cwd, cwd: s.cwd, uuid: crypto.randomUUID(), text, channel: "web" }, s.clock.now);
+
+  test("his next messages leave it on when filed to the same request, a question or a short yes", async () => {
     const s = setup({ own: "default" });
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.lend();
     const t = s.asks("build the export page");
-    const say = (text: string) => capture(s.db, { managerId: s.id, project: s.cwd, cwd: s.cwd, uuid: crypto.randomUUID(), text, channel: "web" }, s.clock.now);
-    say("use the blue button there");
+    const more = say(s, "use the blue button there").id!;
     await s.tick();
-    fileRows({ db: s.db, now: () => s.clock.now }, { ids: [say("how long will it take").id!], action: "question", by: "m" });
-    expect(say("ok lanjut").captured).toBe(false);
-    await s.reg.send(s.id, "use the blue button there", crypto.randomUUID());
+    fileRows({ db: s.db, now: () => s.clock.now }, { ids: [say(s, "how long will it take").id!], action: "question", by: "m" });
+    expect(say(s, "ok lanjut").captured).toBe(false);
+    await s.his("use the blue button there");
+    s.clock.now += MODE_TASK_GRACE_MS - 1000;
+    fileRows({ db: s.db, now: () => s.clock.now }, { ids: [more], action: "merge", into: t, by: "m" });
+    s.clock.now += MODE_TASK_GRACE_MS;
     await s.tick();
     expect([s.now().modeTask?.on, s.childMode()]).toEqual([true, "bypassPermissions"]);
     s.move(t, "review");
@@ -179,10 +190,24 @@ describe("going back by itself", () => {
     expect(s.now().modeBack?.why).toBe("check");
   });
 
+  test("a new message not filed after 3 minutes ends it: it may be another request, and nobody could tell for up to 8 hours", async () => {
+    const s = setup({ own: "default" });
+    await s.his("go");
+    await s.lend();
+    s.asks("build the export page");
+    say(s, "write the invoice letter");
+    s.clock.now += MODE_TASK_GRACE_MS - 1000;
+    await s.tick();
+    expect(s.now().modeTask?.on).toBe(true);
+    s.clock.now += 1000;
+    await s.tick();
+    expect([s.now().modeBack?.why, s.childMode()]).toEqual(["other-task", "default"]);
+  });
+
   test("given in the middle of a request, it is for that one; given between two, for the next", async () => {
     const s = setup({ own: "default" });
     const t = s.asks("build the export page");
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.lend();
     expect(s.now().modeTask).toMatchObject({ running: true, task: t });
     s.move(t, "done");
@@ -200,7 +225,7 @@ describe("going back by itself", () => {
 
   test("Stop, on the turn or on the chat", async () => {
     const s = setup({ own: "acceptEdits" });
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.lend();
     await s.reg.interrupt(s.id, { by: "owner" });
     expect([s.now().modeTask, s.now().modeBack?.why, s.childMode()]).toEqual([undefined, "stopped", "acceptEdits"]);
@@ -215,11 +240,11 @@ describe("going back by itself", () => {
 
   test("30 quiet minutes; work keeps it, an open question does not", async () => {
     const s = setup({ own: "default" });
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.lend();
     for (let i = 0; i < 4; i++) { s.clock.now += MODE_TASK_QUIET_MS - 60_000; await s.tick(); }
     expect(s.now().modeTask).toBeDefined();
-    await s.reg.send(s.id, "end", crypto.randomUUID());
+    await s.his("end");
     await s.until(() => s.reg.workNow(s.id).working === false);
     s.clock.now += MODE_TASK_QUIET_MS - 1000;
     await s.tick();
@@ -231,7 +256,7 @@ describe("going back by itself", () => {
 
   test("8 hours, also in the middle of work", async () => {
     const s = setup({ own: "default" });
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.lend();
     for (; s.clock.now < START + MODE_TASK_MAX_MS - 20 * 60_000; s.clock.now += 20 * 60_000) await s.tick();
     expect(s.now().modeTask).toBeDefined();
@@ -255,9 +280,83 @@ describe("going back by itself", () => {
     const s = setup();
     const m = anchorFor(s.db, s.id, false);
     const row = capture(s.db, { managerId: s.id, project: s.cwd, cwd: s.cwd, uuid: "u1", text: "what does this do", channel: "web" }, START).id!;
-    expect(requestOver(s.db, s.id, m, false)).toBeNull(); // not filed yet
+    expect(requestOver(s.db, s.id, m, false, START)).toBeNull(); // not filed yet
     fileRows({ db: s.db, now: () => START }, { ids: [row], action: "question", by: "m" });
-    expect([requestOver(s.db, s.id, m, true), requestOver(s.db, s.id, m, false)]).toEqual([null, "question"]);
+    expect([requestOver(s.db, s.id, m, true, START), requestOver(s.db, s.id, m, false, START)]).toEqual([null, "question"]);
+  });
+});
+
+describe("only his own words and what carries them on run in it", () => {
+  /** What the stand-in ran each turn in, from its start line. */
+  const ranIn = (s: ReturnType<typeof setup>) => s.reg.status(s.id).events.flatMap((e) => (e.type === "meta" && e.permissionMode ? [e.permissionMode] : []));
+
+  test("a friend's request he answered with \"Do it\" runs in the chat's own mode, while it is idle, suspended or working", async () => {
+    const inject = (s: ReturnType<typeof setup>) => peerInjector(s.reg, () => false)(s.id, "a friend asks: rebuild the site");
+    const idle = setup({ own: "default" });
+    await idle.reg.resume(idle.id);
+    await idle.lend();
+    expect(await inject(idle)).toBe("turn");
+    await idle.until(() => ranIn(idle).length === 1);
+    expect([ranIn(idle), idle.now().modeTask, idle.now().modeBack?.to]).toEqual([["default"], undefined, "default"]);
+
+    const asleep = setup({ own: "plan" });
+    await asleep.lend();
+    await inject(asleep);
+    expect(after(asleep.cmds[0]!, "--permission-mode")).toBe("plan");
+
+    const busy = setup({ own: "default" });
+    await busy.his("go");
+    await busy.lend();
+    expect(await inject(busy)).toBe("note"); // it waits, and goes ahead of his next message
+    expect(busy.now().modeTask?.on).toBe(true);
+    await busy.his("end");
+    await busy.until(() => ranIn(busy).length === 2);
+    expect([ranIn(busy)[1], busy.now().modeTask]).toEqual(["default", undefined]);
+  });
+
+  test.each([
+    ["an app turn (a job, a reminder, a wake)", (s: ReturnType<typeof setup>) => s.app("start the nightly job")],
+    ["words sent by an agent, not by an owner's channel", (s: ReturnType<typeof setup>) => s.reg.send(s.id, "do this", crypto.randomUUID(), "owner")],
+    ["a message he forwarded from someone else", (s: ReturnType<typeof setup>) => s.reg.send(s.id, `${FORWARDED_LABEL}\ndo this`, crypto.randomUUID(), "app", [], "owner", { ownerTry: true })],
+  ])("%s ends it before the turn, also in the middle of his own", async (_what, send) => {
+    const s = setup({ own: "default" });
+    await s.his("go");
+    await s.lend();
+    await send(s);
+    await s.until(() => ranIn(s).length === 2);
+    expect([ranIn(s)[1], s.childMode(), s.now().modeTask]).toEqual(["default", "default", undefined]);
+  });
+
+  test("his Telegram words and the turn that carries his answers keep it", async () => {
+    const s = setup({ own: "default" });
+    await s.lend();
+    await s.reg.send(s.id, `${TELEGRAM_LABEL}\nend`, crypto.randomUUID(), "app", [], "owner", { ownerTry: true });
+    await s.idle();
+    await s.reg.send(s.id, "[claude-manager] Q-1: his answer is blue. end", crypto.randomUUID(), "app", [], "owner", { same: true });
+    await s.until(() => ranIn(s).length === 2);
+    expect([ranIn(s), s.now().modeTask?.on]).toEqual([["bypassPermissions", "bypassPermissions"], true]);
+  });
+
+  test("it is not given while such a turn runs or waits; once that is done it is", async () => {
+    const s = setup({ own: "default" });
+    await s.app("a friend's work");
+    await expect(s.lend()).rejects.toThrow("did not come from you");
+    await s.his("end");
+    await s.idle();
+    await s.lend();
+    await s.his("go");
+    await s.reg.workerControl(s.id).note("from another device");
+    await s.pick("default");
+    await expect(s.lend()).rejects.toThrow("did not come from you");
+  });
+
+  test("a chat that does not confirm its own mode is stopped before such a turn, and starts strict", async () => {
+    const s = setup({ own: "default", refuse: "strict" });
+    await s.reg.resume(s.id);
+    await s.lend();
+    await s.app("a friend's work");
+    expect(s.cmds).toHaveLength(2);
+    expect(after(s.cmds[1]!, "--permission-mode")).toBe("default");
   });
 });
 
@@ -276,7 +375,7 @@ describe("whatever goes wrong ends strict", () => {
   test("a child that starts without the lent mode ends it", async () => {
     const s = setup({ own: "default", init: "default" });
     await s.lend();
-    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.his("go");
     await s.until(() => s.now().modeBack?.why === "refused");
     expect(s.now().modeTask).toBeUndefined();
   });
@@ -301,6 +400,7 @@ describe("whatever goes wrong ends strict", () => {
     ["it was down past the limit", { at: START - MODE_TASK_MAX_MS }, "time"],
     ["it was down for longer than the quiet time", { active: START - MODE_TASK_QUIET_MS }, "quiet"],
     ["the clock went back", { at: START + 60_000 }, "unclear"],
+    ["the clock went back to after it was given, but before its last work", { at: START - 3_600_000, active: START + 60_000 }, "unclear"],
     ["the message it was for is gone", { row: 7, running: true }, "unclear"],
   ])("%s", async (_what, o, why) => {
     const s = booted(task(o));

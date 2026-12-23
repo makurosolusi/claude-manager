@@ -47,7 +47,8 @@ export interface QuestionsHost {
   inMessageTurn(id: string): boolean;
   /** Adds `note` to what the chat reads at the start of its next turn. Unlike a worker note it never starts one. */
   recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
-  send(id: string, text: string, uuid: string): Promise<void>;
+  /** `same`: it carries his answer, so it goes on with his request (manager.registry.ts `send`). */
+  send(id: string, text: string, uuid: string, from: "app", imageIds: readonly string[], by: string, o: { same: true }): Promise<void>;
 }
 
 type Chat = ReturnType<QuestionsHost["list"]>[number];
@@ -295,7 +296,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
       const m = chatOf(managerId);
       const newest = qs.reduce((a, b) => (b.closedAt! >= a.closedAt! ? b : a));
       if (d.budgetPaused(managerId) || stoppedSince(m, newest) || now() - newest.closedAt! > TURN_MAX_AGE_MS) d.reg.recordExit(managerId, { exit: m.exit ?? null, note: text });
-      else await d.reg.send(managerId, text, uuid);
+      else await d.reg.send(managerId, text, uuid, "app", [], "owner", { same: true });
       markDelivered(db, uuid, now());
       for (const q of qs) afterStop.delete(q.id);
       failed.delete(managerId);

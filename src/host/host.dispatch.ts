@@ -155,14 +155,14 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const fresh = old.central ? await reg.markCentral(named.id) : named; // T-854: Central stays Central (flag and pin move over)
       if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
       const pinned = reg.pin(fresh.id, true); // the brain takeover always replaces the project's pin
-      await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID());
+      await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID(), "app", [], "owner", { same: true });
       return pinned;
     }
     const restored = how === "vault" ? d.restore(id) : "noop";
     if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
     const rec = await reg.resume(id, { restored: restored.startsWith("restored") });
     const note = args.note ? d.crashNote(id) : null;
-    if (note) await reg.send(id, note, crypto.randomUUID());
+    if (note) await reg.send(id, note, crypto.randomUUID(), "app", [], "owner", { same: true });
     return rec;
   };
 

@@ -71,8 +71,9 @@ export class ManagerRegistry extends RegistryLend {
    * Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never
    * waits for `init`. Staged images are copied into the durable store under `uuid` first (rows dropped again if the send fails).
    * `o.ownerTry`: the owner's own message (dashboard, owner CLI, Telegram), which may try an exhausted connection (`ownerTries`).
+   * `o.same`: an app turn that carries the owner's answer or goes on with his request; any other app turn ends a lent "Don't ask" first.
    */
-  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean } = {}): Promise<void> {
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = [], by = "owner", o: { ownerTry?: boolean; same?: boolean } = {}): Promise<void> {
     this.get(id); // 404 for a forgotten manager, even for a uuid the ledger knows
     // A resend under the same uuid (the client got no answer and asked again) joins the first send, even a slow one still running: one turn, never two.
     const key = `${id}:${uuid}`;
@@ -92,14 +93,14 @@ export class ManagerRegistry extends RegistryLend {
   /** `send`, once per uuid: the sends this host took, in flight or done (the oldest drop out past SEND_LEDGER_MAX). */
   private readonly sendLedger = new Map<string, Promise<void>>();
 
-  private async sendOnce(id: string, text: string, uuid: string, from: TurnFrom, imageIds: readonly string[], by: string, o: { ownerTry?: boolean }): Promise<void> {
+  private async sendOnce(id: string, text: string, uuid: string, from: TurnFrom, imageIds: readonly string[], by: string, o: { ownerTry?: boolean; same?: boolean }): Promise<void> {
     const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
     const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
     try {
-      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true);
+      await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
       if (sent) dropRows(uuid);
       throw err;
@@ -240,12 +241,13 @@ export class ManagerRegistry extends RegistryLend {
 
   /**
    * Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. The
-   * note is appended to a pending one, so an owner note queued for the next turn survives the crash.
+   * note is appended to a pending one, so an owner note queued for the next turn survives the crash. `other`: the note is somebody
+   * else's work (`otherWork`).
    */
-  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; other?: true; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
     const { restarts, note, resumeAt } = patch;
-    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(resumeAt ? { resumeAt } : {}) });
+    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(patch.other ? { otherWork: true } : {}), ...(resumeAt ? { resumeAt } : {}) });
     if (restarts || patch.hostResume) {
       // `hostResumes` only ever names entries still in `restarts` (the crash window prunes both together).
       const kept = [...(rec.hostResumes ?? []), ...(patch.hostResume ? [patch.hostResume] : [])].filter((t) => rec.restarts.includes(t));

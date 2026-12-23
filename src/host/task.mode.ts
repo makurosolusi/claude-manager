@@ -29,12 +29,14 @@ export interface ModeBack { at: number; why: ModeBackWhy; to: PermissionMode }
 
 export const MODE_TASK_QUIET_MS = 30 * 60_000;
 export const MODE_TASK_MAX_MS = 8 * 3_600_000;
+/** How long a new message of his may wait to be filed: until then it may still belong to the request. */
+export const MODE_TASK_GRACE_MS = 3 * 60_000;
 /** How deep a step may sit under its request. */
 const DEPTH_MAX = 20;
 
 /** The time limits alone; a clock that went back is not trusted either. */
 export function timeUp(m: Pick<ModeTask, "at" | "active">, now: number): ModeBackWhy | null {
-  if (!Number.isFinite(m.at) || !Number.isFinite(m.active) || now < m.at) return "unclear";
+  if (!Number.isFinite(m.at) || !Number.isFinite(m.active) || now < m.at || now < m.active) return "unclear";
   return now - m.at >= MODE_TASK_MAX_MS ? "time" : now - m.active >= MODE_TASK_QUIET_MS ? "quiet" : null;
 }
 
@@ -70,11 +72,13 @@ export function anchorFor(db: Database, id: string, working: boolean): ModeAncho
 }
 
 /** Why the request the loan was given for is over; null while it goes on. `working`: a turn runs, so a question of his is still being answered. */
-export function requestOver(db: Database, id: string, m: ModeAnchor, working: boolean): ModeBackWhy | null {
-  const rows = db.query<Row, [string, number]>("SELECT id, state, task_id AS taskId FROM task_inbox WHERE manager_id = ? AND id >= ? ORDER BY id").all(id, m.row);
+export function requestOver(db: Database, id: string, m: ModeAnchor, working: boolean, now: number): ModeBackWhy | null {
+  const rows = db.query<Row & { at: number }, [string, number]>("SELECT id, state, task_id AS taskId, at FROM task_inbox WHERE manager_id = ? AND id >= ? ORDER BY id").all(id, m.row);
   const first = m.running ? rows.find((r) => r.id === m.row) : rows.find((r) => r.id > m.row);
   if (m.running && !first) return "unclear";
   const later = first ? rows.filter((r) => r.id > first.id) : [];
+  // Not filed, so nobody can tell whether it is the same request: it is taken for another one.
+  if (later.some((r) => r.state === "open" && (now - r.at >= MODE_TASK_GRACE_MS || now < r.at))) return "other-task";
   if (first && first.state !== "open" && first.taskId === null) return working ? null : "question"; // his message was no task
   const own = first?.taskId == null ? m.task : (requestOf(db, first.taskId)?.id ?? -1);
   // Another request of his in the same chat: the loan was not given for that one.
