@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtClock } from "../src/web/lib/detail.format.ts";
-import { cacheHitRate, fmtDelta, fmtDeltaPct, fmtTime, fmtTokens, fmtUsdAxis, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
+import { cacheHitRate, fmtDelta, fmtDeltaPct, fmtInt, fmtTime, fmtTokens, fmtUsd, fmtUsdAxis, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
 import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/model.tier.ts";
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
@@ -22,6 +23,28 @@ test("fmtRelative buckets ages", () => {
   expect(fmtRelative(ago(3 * D), NOW)).toBe("3d ago");
   expect(fmtRelative(new Date(2026, 10, 3, 9).toISOString(), NOW)).toBe("Nov 3");
   expect(fmtRelative(new Date(2025, 10, 3, 9).toISOString(), NOW)).toBe("Nov 3, 2025");
+});
+
+describe("in Indonesian", () => {
+  beforeEach(() => setCurrentLang("id"));
+  afterEach(() => setCurrentLang("en"));
+  test("numbers, money and shares: a dot between thousands, a comma before decimals; tokens keep K, M and B", () => {
+    expect([fmtInt(1234567), fmtInt(999), plural(1234, "token")]).toEqual(["1.234.567", "999", "1.234 tokens"]);
+    expect([fmtTokens(999), fmtTokens(1_300_000), fmtTokens(2_000_000_000)]).toEqual(["999", "1,3M", "2,0B"]);
+    expect([fmtUsd(4.1), fmtUsd(1234.5), fmtUsd(-4.1), fmtUsd(0.0042)]).toEqual(["$4,10", "$1.234,50", "-$4,10", "$0,0042"]);
+    expect([fmtUsdAxis(800), fmtUsdAxis(1200), fmtUsdAxis(0.5)]).toEqual(["$800", "$1,2K", "$0,50"]);
+    expect([fmtPct(0.912), fmtPct(0.0004), fmtDeltaPct(-3.46), fmtDeltaPct(24.4)]).toEqual(["91,2%", "<0,1%", "3,5%", "24%"]);
+  });
+  test("times on a 24-hour clock with a colon, dates day first", () => {
+    expect(fmtTime(new Date(2026, 11, 23, 14, 30).toISOString(), NOW)).toBe("23 Des, 14:30");
+    expect(fmtTime(new Date(2025, 7, 3, 0, 5).toISOString(), NOW)).toBe("3 Agu 2025, 00:05");
+    expect(fmtTime(null, NOW)).toBe("—");
+  });
+  test("ages and durations", () => {
+    expect([ago(44 * S), ago(5 * M), ago(5 * H), ago(3 * D)].map((t) => fmtRelative(t, NOW))).toEqual(["baru saja", "5 mnt lalu", "5 jam lalu", "3 hari lalu"]);
+    expect(fmtRelative(new Date(2026, 4, 3, 9).toISOString(), NOW)).toBe("3 Mei");
+    expect([3 * S, 125 * S, 2 * H, 3 * D].map(fmtDuration)).toEqual(["3 dtk", "2 mnt", "2 jam", "3 hari"]);
+  });
 });
 
 test("fmtProject keeps the last two segments", () => {

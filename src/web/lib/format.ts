@@ -1,4 +1,7 @@
+import { currentLang, words } from "../../lang/lang.ts";
 import { normalizeModel } from "./model.tier.ts";
+
+// Every number, amount, time and age of the page, in the language in use (src/lang/lang.ts). In the host that is always English.
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -7,10 +10,30 @@ const integer = new Intl.NumberFormat("en-US");
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usdSmall = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 2 });
 
-const timeShort = new Intl.DateTimeFormat("en-US", { timeStyle: "short" });
-const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const monthDayYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const pct = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+const datesOf = (locale: string, time: Intl.DateTimeFormat) => ({
+  time,
+  monthDay: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
+  monthDayYear: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }),
+});
+/** Indonesian writes "14.30"; a colon reads the same and is what clocks show, so its times come from en-GB. */
+const DATES = {
+  en: datesOf("en-US", new Intl.DateTimeFormat("en-US", { timeStyle: "short" })),
+  id: datesOf("id-ID", new Intl.DateTimeFormat("en-GB", { timeStyle: "short" })),
+};
+
+/** An English number as the language in use writes it: "$1,234.50" is "$1.234,50" in Indonesian. K, M and B stay, as an Indonesian "M" means a thousand million. */
+const num = (en: string): string => (currentLang() === "id" ? en.replace(/[.,]/g, (c) => (c === "." ? "," : ".")) : en);
+
+const AGE = words(
+  { now: "just now", mins: (n: number) => `${n}m ago`, hours: (n: number) => `${n}h ago`, days: (n: number) => `${n}d ago` },
+  { now: "baru saja", mins: (n) => `${n} mnt lalu`, hours: (n) => `${n} jam lalu`, days: (n) => `${n} hari lalu` },
+);
+const SPAN = words(
+  { secs: (n: number) => `${n}s`, mins: (n: number) => `${n}m`, hours: (n: number) => `${n}h`, days: (n: number) => `${n}d` },
+  { secs: (n) => `${n} dtk`, mins: (n) => `${n} mnt`, hours: (n) => `${n} jam`, days: (n) => `${n} hari` },
+);
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -25,49 +48,56 @@ const RELATIVE_DAYS_MAX = 7;
 const COMPACT_MIN = 1000;
 
 /** Token counts: integers below 1K, otherwise compact with one decimal ("2.0B", "1.3B") so a column never jitters. */
-export const fmtTokens = (n: number) => (Math.abs(n) < COMPACT_MIN ? integer.format(n) : compact.format(n));
+export const fmtTokens = (n: number) => num(Math.abs(n) < COMPACT_MIN ? integer.format(n) : compact.format(n));
 
 /** Plain integer with thousands separators. */
-export const fmtInt = (n: number) => integer.format(n);
+export const fmtInt = (n: number) => num(integer.format(n));
 
 /** USD amount; sub-cent values keep 2 significant digits instead of rounding to $0.00. */
-export const fmtUsd = (n: number) => (n > 0 && n < 0.01 ? usdSmall.format(n) : usd.format(n));
+export const fmtUsd = (n: number) => num(n > 0 && n < 0.01 ? usdSmall.format(n) : usd.format(n));
 
 /** Chart-axis USD: whole dollars from $1 ("$800"), compact from $1K ("$1.2K"), sub-dollar values keep cents. */
 export function fmtUsdAxis(n: number): string {
-  if (n >= COMPACT_MIN) return usdCompact.format(n);
-  return n >= 1 || n === 0 ? usdWhole.format(n) : usd.format(n);
+  if (n >= COMPACT_MIN) return num(usdCompact.format(n));
+  return num(n >= 1 || n === 0 ? usdWhole.format(n) : usd.format(n));
 }
 
-/** Local 12h date-time for an ISO timestamp ("Nov 27, 11:05 PM"; year only when not the current one), "—" when missing or invalid. */
+/** "Nov 3", "Nov 3, 2025" when that is not the year of `now`; "3 Nov" in Indonesian. */
+const dateOf = (d: Date, now: number): string => {
+  const { monthDay, monthDayYear } = DATES[currentLang()];
+  return d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d);
+};
+
+/** Local date-time for an ISO timestamp ("Nov 27, 11:05 PM", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */
 export function fmtTime(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return `${d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d)}, ${timeShort.format(d)}`;
+  return `${dateOf(d, now)}, ${DATES[currentLang()].time.format(d)}`;
 }
 
-/** Age of an ISO timestamp relative to `now`: "just now", "12m ago", "5h ago", "3d ago", "Nov 3", "Nov 3, 2025". */
+/** Age of an ISO timestamp relative to `now`: "just now", "12m ago", "5h ago", "3d ago", "Nov 3", "Nov 3, 2025"; "5 mnt lalu" in Indonesian. */
 export function fmtRelative(iso: string | null | undefined, now: number): string {
   if (!iso) return "—";
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "—";
   const age = now - t; // negative (clock skew, future ts) reads as "just now"
-  if (age < JUST_NOW_MS) return "just now";
-  if (age < HOUR) return `${Math.max(1, Math.floor(age / MIN))}m ago`;
-  if (age < DAY) return `${Math.floor(age / HOUR)}h ago`;
-  if (age < RELATIVE_DAYS_MAX * DAY) return `${Math.floor(age / DAY)}d ago`;
-  const d = new Date(t);
-  return d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d);
+  const say = AGE();
+  if (age < JUST_NOW_MS) return say.now;
+  if (age < HOUR) return say.mins(Math.max(1, Math.floor(age / MIN)));
+  if (age < DAY) return say.hours(Math.floor(age / HOUR));
+  if (age < RELATIVE_DAYS_MAX * DAY) return say.days(Math.floor(age / DAY));
+  return dateOf(new Date(t), now);
 }
 
-/** Short elapsed duration: 3000 → "3s", 125000 → "2m", 7200000 → "2h", 3 days → "3d"; negatives clamp to "0s". */
+/** Short elapsed duration: 3000 → "3s", 125000 → "2m", 7200000 → "2h", 3 days → "3d" ("3 dtk", "2 mnt", "2 jam", "3 hari"); negatives clamp to "0s". */
 export function fmtDuration(ms: number): string {
   const t = Math.max(0, ms);
-  if (t < MIN) return `${Math.floor(t / SEC)}s`;
-  if (t < HOUR) return `${Math.floor(t / MIN)}m`;
-  if (t < DAY) return `${Math.floor(t / HOUR)}h`;
-  return `${Math.floor(t / DAY)}d`;
+  const say = SPAN();
+  if (t < MIN) return say.secs(Math.floor(t / SEC));
+  if (t < HOUR) return say.mins(Math.floor(t / MIN));
+  if (t < DAY) return say.hours(Math.floor(t / HOUR));
+  return say.days(Math.floor(t / DAY));
 }
 
 /** Last two path segments of a project cwd ("/Users/me/acme/web" → "acme/web"), "—" when missing. */
@@ -80,17 +110,17 @@ export function fmtProject(cwd: string | null | undefined): string {
 /** Short model name without vendor prefix or date: "claude-opus-4-7-20260101" → "opus-4-7". */
 export const fmtModel = (id: string | null | undefined) => (id ? normalizeModel(id).replace(/^claude-/, "") : "—");
 
-/** "1 request" / "3 requests": `n` formatted with `fmtInt`, noun pluralised with a plain "s" unless `many` is given ("dispatches"). */
+/** "1 request" / "3 requests": `n` formatted with `fmtInt`, noun pluralised with a plain "s" unless `many` is given ("dispatches"). For English words only: in a word table's Indonesian side write `${fmtInt(n)} tugas`. */
 export const plural = (n: number, noun: string, many = `${noun}s`) => `${fmtInt(n)} ${n === 1 ? noun : many}`;
 
 /** Positive shares below this read "<0.1%" instead of a false "0.0%". */
 const PCT_FLOOR = 0.001;
 
 /** A 0..1 ratio as a percentage with one decimal: 0.912 → "91.2%"; tiny non-zero ratios → "<0.1%". */
-export const fmtPct = (ratio: number) => (ratio > 0 && ratio < PCT_FLOOR ? "<0.1%" : pct.format(ratio));
+export const fmtPct = (ratio: number) => num(ratio > 0 && ratio < PCT_FLOOR ? "<0.1%" : pct.format(ratio));
 
 /** Signed percent change for display: 0 decimals from 10% up ("24%"), 1 below ("3.4%"). */
-export const fmtDeltaPct = (v: number) => `${Math.abs(v) >= DELTA_WHOLE_PCT ? Math.abs(v).toFixed(0) : Math.abs(v).toFixed(1)}%`;
+export const fmtDeltaPct = (v: number) => num(`${Math.abs(v) >= DELTA_WHOLE_PCT ? Math.abs(v).toFixed(0) : Math.abs(v).toFixed(1)}%`);
 const DELTA_WHOLE_PCT = 10;
 
 /** Percent change from `prev` to `cur`; null when there is no usable baseline (missing or zero). */
