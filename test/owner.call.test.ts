@@ -39,6 +39,11 @@ test("other ways to send one", () => {
   for (const c of cmds) expect([c, asks(c)]).toEqual([c, true]);
 });
 
+test("an odd spelling of an API address asks too", () => {
+  const cmds = ["/x/../api/policy", "/%61pi/policy", "/api/./policy", "/api//managers/m1/messages", "/api/%6danagers/m1/messages"].map((p) => `curl -d x ${API}${p}`);
+  for (const c of cmds) expect([c, asks(c)]).toEqual([c, true]);
+});
+
 test("ordinary work near those words stays free", () => {
   for (const c of [
     "curl -X POST https://example.com/api/v4/projects -d x", "curl -d x http://localhost:3000/api/login", "curl -d x http://localhost:3000/api/agents-list", "bun test src/api/agents/patch.test.ts", "rg 'POST /api/managers' src",
