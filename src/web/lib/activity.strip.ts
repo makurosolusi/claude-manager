@@ -1,5 +1,7 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import { pillText } from "./workspace.changes.ts";
 
 // What the manager chat's activity strip shows: which workers get a chip, the "+N" overflow, the Team toggle's words
@@ -73,11 +75,12 @@ export function splitChips(chips: readonly Chip[], max = MAX_CHIPS): { shown: Ch
   return { shown: chips.slice(0, max), hidden: chips.slice(max) };
 }
 
+const SAY = words(
+  { hide: "Hide", team: (working: number) => (working > 0 ? `Team · ${working} working` : "Team") },
+  { hide: "Sembunyikan", team: (working) => (working > 0 ? `Tim · ${fmtInt(working)} bekerja` : "Tim") },
+);
 /** The Team toggle's words: "Hide" when open, else "Team · 3 working" (or plain "Team" when none work). */
-export function toggleLabel(working: number, expanded: boolean): string {
-  if (expanded) return "Hide";
-  return working > 0 ? `Team · ${working} working` : "Team";
-}
+export const toggleLabel = (working: number, expanded: boolean): string => (expanded ? SAY().hide : SAY().team(working));
 
 /** The entries one owner message produced: its turn entry and any entry filed under that turn. */
 export const turnEntries = (entries: readonly ChangeEntry[], userUuid: string | null | undefined): ChangeEntry[] =>

@@ -14,14 +14,28 @@ import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { words } from "../../lang/lang.ts";
+import { COULDNT } from "@/lib/workspace.dock.read.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { sinceFor } from "@/lib/range.ts";
 import { REMINDER_HISTORY_PATH, type ReminderHistory } from "@/lib/reminders.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 const AUDIT_SIZE = 50;
-const LABEL: Record<FeedSource, string> = { notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" };
+const SAY = words(
+  {
+    source: { notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
+    show: "Show", all: "All", decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
+    load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
+    quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
+  },
+  {
+    source: { notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
+    show: "Tampilkan", all: "Semua", decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka pengingat",
+    load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
+    quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
+  },
+);
 const LINK = "focus-ring-inset inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11";
 
 /** The three sources that page over the network; answers come from `useAnswerRows`. */
@@ -59,9 +73,9 @@ export function FeedChips({ shown, onToggle, onAll }: { shown: readonly FeedSour
     </button>
   );
   return (
-    <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
-      {chip("all", "All", all, onAll)}
-      {FEED_SOURCES.map((id) => chip(id, LABEL[id], !all && shown.includes(id), () => onToggle(id)))}
+    <div role="group" aria-label={SAY().show} className="flex flex-wrap gap-2">
+      {chip("all", SAY().all, all, onAll)}
+      {FEED_SOURCES.map((id) => chip(id, SAY().source[id],!all && shown.includes(id), () => onToggle(id)))}
     </div>
   );
 }
@@ -73,15 +87,15 @@ function DecisionItem({ r }: { r: DecisionRecord }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <BotIdentity name={r.worker} size="sm" />
         <ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge>
-        <ToneBadge>Decision</ToneBadge>
+        <ToneBadge>{SAY().decision}</ToneBadge>
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={r.at} /></span>
       </div>
       {r.summary && <span className="break-words">{r.summary}</span>}
       <span className="break-words text-xs text-muted-foreground">{r.reason}</span>
       <span>
         {r.managerId
-          ? <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`)} className={LINK}>Open chat</a>
-          : <a href={hashHref("/logs", { source: "decisions" })} className={LINK}>All decisions</a>}
+          ? <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`)} className={LINK}>{SAY().openChat}</a>
+          : <a href={hashHref("/logs", { source: "decisions" })} className={LINK}>{SAY().allDecisions}</a>}
       </span>
     </li>
   );
@@ -95,8 +109,8 @@ function FeedRow({ item }: { item: FeedItem }) {
     case "reminders": return (
       <ReminderChangeItem h={item.line} footer={
         <span className="flex flex-wrap items-center gap-2 pt-0.5">
-          <ToneBadge>Reminder</ToneBadge>
-          <a href={hashHref("/reminders", { q: item.line.id })} className={LINK}>Open reminders</a>
+          <ToneBadge>{SAY().reminder}</ToneBadge>
+          <a href={hashHref("/reminders", { q: item.line.id })} className={LINK}>{SAY().openReminders}</a>
         </span>} />
     );
   }
@@ -130,7 +144,7 @@ export function ActivityAll({ tick }: { tick: number }) {
       const page = await FETCH[src](cur?.next);
       if (g === gen.current) put(src, { items: [...(cur?.items ?? []), ...page.items], next: page.next, done: page.next === undefined });
     } catch (e) {
-      if (g === gen.current) put(src, { items: cur?.items ?? [], done: true, error: couldnt(`load ${LABEL[src].toLowerCase()}`, (e as Error).message) });
+      if (g === gen.current) put(src, { items: cur?.items ?? [], done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
     } finally {
       if (g === gen.current) busy.current.delete(src);
     }
@@ -180,13 +194,13 @@ export function ActivityAll({ tick }: { tick: number }) {
       <FeedChips shown={shown} onToggle={toggle} onAll={() => { location.hash = hashHref(route.path, { show: undefined }); }} />
       {errors.map((src) => (
         <div key={src} role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} Skipped here.</span>
-          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => retry(src)}>Try again</Button>
+          <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} {SAY().skipped}</span>
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => retry(src)}>{SAY().retry}</Button>
         </div>
       ))}
-      {loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {loading && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
       {!loading && sections.length === 0 && merged.more.length === 0 && (
-        <EmptyState size="compact" bot="manager" title="All quiet" line="What agents did, managers' decisions, your answers and reminder changes show here." />
+        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={SAY().quietLine} />
       )}
       {sections.map((day) => (
         <section key={day.key} aria-label={day.label} className="rounded-lg border bg-card px-4 py-3">
@@ -196,7 +210,7 @@ export function ActivityAll({ tick }: { tick: number }) {
       ))}
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}
       {list.left === 0 && merged.more.length > 0 && !loading && (
-        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={paging} onClick={() => void showMore()}>{paging ? "Loading…" : "Show more"}</Button></div>
+        <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={paging} onClick={() => void showMore()}>{paging ? SAY().loading : SAY().more}</Button></div>
       )}
     </div>
   );

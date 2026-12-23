@@ -16,6 +16,9 @@ const SRC = join(import.meta.dir, "..", "src");
  * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
  */
 const DONE: readonly string[] = [
+  "components/activity.all.tsx",
+  "components/activity.outcome.tsx",
+  "components/activity.team.compact.tsx",
   "components/approval.actions.tsx",
   "components/approval.card.tsx",
   "components/approval.parts.tsx",
@@ -113,6 +116,8 @@ const DONE: readonly string[] = [
   "components/workspace.tree.search.tsx",
   "components/workspace.tree.select.tsx",
   "components/workspace.tree.tsx",
+  "lib/activity.feed.ts",
+  "lib/activity.strip.ts",
   "lib/approval.always.ts",
   "lib/approval.keys.ts",
   "lib/approval.rules.ts",
