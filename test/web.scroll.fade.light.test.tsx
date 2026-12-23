@@ -13,7 +13,7 @@ afterAll(async () => { await Bun.sleep(20); restore(); }); // React's own schedu
 const boxes = (code = "wide") => <><ScrollFade><i>wide</i></ScrollFade><CodeScroll code={code} tools={(wrap) => <div>{wrap}</div>} /></>;
 
 /** Runs `body` with this ResizeObserver and every box 300 px wide inside 100 px (0 while `hidden`); `reads` counts how often one was measured. */
-function withBoxes(observer: unknown, body: (at: { hidden: boolean; reads: number }, show: (code?: string) => void, html: () => string) => void): void {
+async function withBoxes(observer: unknown, body: (at: { hidden: boolean; reads: number }, show: (code?: string) => void, html: () => Promise<string>) => Promise<void>): Promise<void> {
   const at = { hidden: false, reads: 0 };
   const old = { ...layout };
   const was = globalThis.ResizeObserver;
@@ -23,7 +23,8 @@ function withBoxes(observer: unknown, body: (at: { hidden: boolean; reads: numbe
   const box = tinyBox();
   const root = createRoot(box);
   try {
-    body(at, (code) => flushSync(() => root.render(boxes(code))), () => { flushSync(() => {}); return markupOf(box); });
+    // What an effect sets is drawn a moment later.
+    await body(at, (code) => flushSync(() => root.render(boxes(code))), async () => { await Bun.sleep(20); return markupOf(box); });
   } finally {
     flushSync(() => root.unmount());
     use(was);
@@ -31,21 +32,21 @@ function withBoxes(observer: unknown, body: (at: { hidden: boolean; reads: numbe
   }
 }
 
-test("they wait for the observer: on opening, when they start hidden, and when the code grows", () => {
+test("they wait for the observer: on opening, when they start hidden, and when the code grows", async () => {
   /** The observers that watch a box now, each with what it calls. */
   const watching = new Map<object, () => void>();
   let made = 0;
   const Observer = class { constructor(private fn: () => void) { made++; } observe() { watching.set(this, this.fn); } unobserve() {} disconnect() { watching.delete(this); } };
   const told = () => flushSync(() => { for (const fn of [...watching.values()]) fn(); });
-  withBoxes(Observer, (at, show, html) => {
+  await withBoxes(Observer, async (at, show, html) => {
     at.hidden = true;
     show();
     expect(at.reads).toBe(0);
     told();
-    expect(html()).not.toContain("Wrap lines");
+    expect(await html()).not.toContain("Wrap lines");
     at.hidden = false; // the fold opens
     told();
-    expect(html()).toContain("Wrap lines");
+    expect(await html()).toContain("Wrap lines");
     const reads = at.reads;
     const before = made;
     show("wide\nand growing");
@@ -55,10 +56,10 @@ test("they wait for the observer: on opening, when they start hidden, and when t
   expect(watching.size).toBe(0);
 });
 
-test("without an observer they are measured at once", () => {
-  withBoxes(undefined, (at, show, html) => {
+test("without an observer they are measured at once", async () => {
+  await withBoxes(undefined, async (at, show, html) => {
     show();
     expect(at.reads).toBe(2);
-    expect(html()).toContain("Wrap lines");
+    expect(await html()).toContain("Wrap lines");
   });
 });
