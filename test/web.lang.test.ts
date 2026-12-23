@@ -20,6 +20,7 @@ const DONE: readonly string[] = [
   "components/dock.expand.tsx",
   "components/dock.expanded.body.tsx",
   "components/dock.resize.tsx",
+  "components/needs.peek.tsx",
   "components/reminder.bars.tsx",
   "components/reminder.chips.tsx",
   "components/reminder.empty.tsx",
