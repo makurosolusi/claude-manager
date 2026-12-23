@@ -14,6 +14,7 @@ import { deviceOfHandle } from "./peers.directory.ts";
 import { directTick, forManager } from "./peers.direct.ts";
 import { labelTail } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
+import { countTurn, paceOf } from "./peers.pace.ts";
 import { mayReach } from "./peers.perms.ts";
 import { ctxDir } from "./peers.relay.ts";
 import { getReview, raiseAsk, setDesk } from "./peers.review.ts";
@@ -87,7 +88,7 @@ export function parseAnswer(value: unknown): DeskAnswer | null {
 }
 
 /** Answers one group of messages (same thread, device and manager) with one run. The group is claimed first, so it never runs twice. */
-async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: readonly Job[]): Promise<void> {
+async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: readonly Job[], now: number): Promise<void> {
   const first = jobs[0]!;
   const undecided = (list: readonly Job[]) => list.filter((j) => getReview(db, j.from_device, j.msg_id)?.state === "direct");
   const mine = db.transaction(() => {
@@ -105,6 +106,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
   try {
     const before = gate(ctx, db, me, first, "desk");
     if (!before.ok) return before.owner ? holdAll(db, me.deviceId, mine, null) : off(before);
+    countTurn(db, first.from_device, first.thread_id, now);
     const m = before.manager;
     const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({
@@ -142,14 +144,14 @@ export async function deskRecover(ctx: DeskCtx, db: Database): Promise<void> {
   if (db.query("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FIRST_USE_KEY, String(Date.now())).changes === 1 && listContacts(db).some((c) => c.trust !== "mine" && c.state === "active")) ctx.firstUse?.();
 }
 
-/** Answers every group of messages that waits for the desk, one run at a time. */
-export async function deskTick(ctx: DeskCtx, db: Database): Promise<void> {
+/** Answers every group of messages that waits for the desk and whose pace lets it go (peers.pace.ts), one run at a time. What gets no reply anyway is not kept waiting to say so. */
+export async function deskTick(ctx: DeskCtx, db: Database, now = Date.now()): Promise<void> {
   const me = await ensureIdentity(ctxDir(ctx));
   while (!ctx.signal?.aborted) {
     const jobs = openJobs(db, ["desk", "reply"]).filter((j) => j.kind === "reply" || !ctx.message || !forManager(db, j));
-    const f = jobs[0];
+    const f = jobs.find((j) => paceOf(db, j.from_device, j.thread_id, now).at <= now || !gate(ctx, db, me, j, "desk").ok);
     if (!f) return;
-    await answerGroup(ctx, db, me, jobs.filter((j) => j.thread_id === f.thread_id && j.from_device === f.from_device && j.target === f.target));
+    await answerGroup(ctx, db, me, jobs.filter((j) => j.thread_id === f.thread_id && j.from_device === f.from_device && j.target === f.target), now);
   }
 }
 

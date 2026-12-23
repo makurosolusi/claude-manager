@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { MessageTurn } from "../src/host/manager.message.ts";
 import { sendText } from "../src/peers/peers.chat.actions.ts";
 import { humanSender, managerSender, openAndSend, postMessage } from "../src/peers/peers.chat.ts";
-import { AUTO_TURN_LIMIT, RATE_WINDOW_MS, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HOUR_GAP_MS, HOUR_TURNS, RATE_WINDOW_MS, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
 import { deskRecover, deskTick, type DeskCtx } from "../src/peers/peers.desk.ts";
 import { directTick } from "../src/peers/peers.direct.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
@@ -13,7 +13,7 @@ import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { acceptDevice } from "../src/peers/peers.link.ts";
 import { changeSettings, reviewAct, reviewList } from "../src/peers/peers.review.command.ts";
-import { DIRECT_TURNS_PER_HOUR, enqueue, getReview, raiseAsk, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { enqueue, getReview, raiseAsk, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { newId, openThread, readThread } from "../src/peers/peers.thread.ts";
 import { UNABLE_RETRY_MS } from "../src/peers/peers.waiting.ts";
 import { cleanSetups, setup, type Setup } from "./peers.direct.helpers.ts";
@@ -115,13 +115,13 @@ describe("Central and a friend", () => {
 
   test("what Central couldn't take is tried again every 15 minutes, costs no turn of the hour and is told once", async () => {
     const { s, m, now, tries } = await refused();
-    const used = () => (s.db.query("SELECT COUNT(*) AS n FROM rate WHERE key LIKE 'direct:%'").get() as { n: number }).n;
+    const used = () => (s.db.query("SELECT COUNT(*) AS n FROM meta WHERE key LIKE 'pace:%'").get() as { n: number }).n;
     const before = used();
     await s.tick(now + UNABLE_RETRY_MS - 1);
     expect(tries()).toBe(1);
     await s.tick(now + UNABLE_RETRY_MS);
     await s.tick(now + UNABLE_RETRY_MS + 1000);
-    expect([tries(), s.row(m)?.held, used(), s.kinds]).toEqual([2, "unable", before, []]);
+    expect([before, tries(), s.row(m)?.held, used(), s.kinds]).toEqual([0, 2, "unable", 0, []]);
     delete s.host.refuse;
     for (const t of [2, 3, 4]) await s.tick(now + t * UNABLE_RETRY_MS);
     expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[m.id]]);
@@ -259,7 +259,6 @@ describe("messages left waiting", () => {
       [() => saveMessageSettings(s.db, { stopAll: true }), () => saveMessageSettings(s.db, { stopAll: false })],
       [() => saveMessageSettings(s.db, { talk: false }), () => saveMessageSettings(s.db, { talk: true })],
       [() => { s.ctx.paused = () => true; }, () => { s.ctx.paused = () => false; }],
-      [() => s.db.query("UPDATE threads SET auto_turns = ?").run(AUTO_TURN_LIMIT), () => s.db.query("UPDATE threads SET auto_turns = 0").run()],
     ];
     for (const [close, open] of blocks) {
       await close();
@@ -268,6 +267,11 @@ describe("messages left waiting", () => {
       expect(s.row(m)).toMatchObject({ state: "waiting" });
       await open();
     }
+    s.db.query("UPDATE threads SET auto_turns = ?").run(AUTO_TURN_LIMIT); // a stopped conversation waits for its pace, not for a decision
+    await s.tick();
+    expect(s.turns).toEqual([]);
+    expect(s.row(m)).toMatchObject({ state: "direct", desk: null });
+    s.db.query("UPDATE threads SET auto_turns = 0").run();
     await s.tick();
     expect(s.turns).toHaveLength(1);
   });
@@ -275,10 +279,10 @@ describe("messages left waiting", () => {
 
 describe("the hourly limit", () => {
   test("holds a message back until the hour is over, quietly and with the time, then it goes in by itself", async () => {
-    const s = await setup();
+    const s = await setup({ perms: { ratePerHour: 3 } });
     const start = Date.now(), thread = newId();
-    const sent = Array.from({ length: DIRECT_TURNS_PER_HOUR + 2 }, (_, i) => s.send({ thread }, start + i));
-    const late = sent.slice(DIRECT_TURNS_PER_HOUR);
+    const sent = Array.from({ length: 5 }, (_, i) => s.send({ thread }, start + i));
+    const late = sent.slice(3);
     await s.tick(start + 1000);
     expect(s.turns).toHaveLength(1);
     expect(late.map((m) => s.row(m))).toEqual(late.map(() => expect.objectContaining({ state: "waiting", held: "limit" })));
@@ -287,28 +291,25 @@ describe("the hourly limit", () => {
     await s.tick(start + RATE_WINDOW_MS - 1);
     expect(s.turns).toHaveLength(1);
     await s.tick(start + RATE_WINDOW_MS + 1);
-    expect(s.turns.map((t) => t.m.msgs.length)).toEqual([DIRECT_TURNS_PER_HOUR, 2]);
+    expect(s.turns.map((t) => t.m.msgs.length)).toEqual([3, 2]);
   });
 
-  test("counts for old messages too: ten conversations in the first hour, the rest after it", async () => {
+  test("old messages keep to the pace too: thirty conversations at once, then one in five minutes", async () => {
     const s = await setup();
     const now = Date.now();
-    for (let i = 0; i < DIRECT_TURNS_PER_HOUR + 1; i++) {
-      s.db.query("DELETE FROM rate").run(); // they arrived over days
-      leftWaiting(s, s.send({ text: `old ${i}` }));
-    }
-    s.db.query("DELETE FROM rate").run();
-    for (let i = 0; i < DIRECT_TURNS_PER_HOUR + 3; i++) await s.tick(now);
-    expect(s.turns).toHaveLength(DIRECT_TURNS_PER_HOUR);
-    expect(reviewList(s.db)).toEqual([expect.objectContaining({ held: "limit", heldUntil: now + RATE_WINDOW_MS })]);
-    await s.tick(now + RATE_WINDOW_MS + 1);
-    expect(s.turns).toHaveLength(DIRECT_TURNS_PER_HOUR + 1);
+    for (let i = 0; i < HOUR_TURNS + 2; i++) leftWaiting(s, s.send({ text: `old ${i}` }));
+    for (let i = 0; i < HOUR_TURNS + 3; i++) await s.tick(now);
+    expect(s.turns).toHaveLength(HOUR_TURNS);
+    expect(reviewList(s.db)).toEqual([]); // queued: nothing for the owner to decide
+    await s.tick(now + HOUR_GAP_MS);
+    await s.tick(now + HOUR_GAP_MS + 1);
+    expect(s.turns).toHaveLength(HOUR_TURNS + 1);
   });
 
   test("a message on arrival keeps its reason in the queue", async () => {
     const s = await setup();
     const thread = s.send().thread, id = newId();
-    enqueue(s.db, { from: s.friend.deviceId, id, thread, target: s.web, perms: null, directOver: true });
+    enqueue(s.db, { from: s.friend.deviceId, id, thread, target: s.web, perms: null, overLimit: true });
     expect(getReview(s.db, s.friend.deviceId, id)).toMatchObject({ state: "waiting", held: "limit" });
   });
 });
