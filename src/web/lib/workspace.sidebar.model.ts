@@ -1,31 +1,36 @@
+import { chatState, factsOfRow, type WorkView } from "../../board/work.state.ts";
 import { MANAGER_AGENT } from "../../managers/manager.kind.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { isCentralRow } from "./central.ts";
 import { callNameOf } from "./manager.callname.ts";
+import { deleteBlock } from "./workspace.chats.clean.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
 import { isUnread } from "./workspace.sidebar.ops.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 
-// The projects sidebar as rows: groups → projects (worktrees folded under their main checkout) → a few live chats, with the
-// state markers aggregated upward, plus the attention inbox. Pure, so the rail, the collapsed strip and tests share it.
+// The projects sidebar as rows: groups → projects (worktrees folded under their main checkout), each with its live chats (the
+// chat list shows those of the open project), the state markers aggregated upward, plus the attention inbox. Pure, so the
+// rail, the collapsed strip and tests share it.
 
-/** Manual: the owner's order (drag, Move up/down, "Sort by recent activity" once); Name: alphabetical. Never a live sort by activity. */
-export type SortMode = "manual" | "name";
-export type StatusFilter = "working" | "needs" | "idle";
+/** Manual: the owner's order (drag, Move up/down); Newest: by last activity, for as long as he keeps it; Name: alphabetical. */
+export type SortMode = "manual" | "newest" | "name";
+export type StatusFilter = "working" | "needs" | "failed" | "idle";
 export interface Filters { status: StatusFilter[]; group: string | null; /** Hide projects idle longer than this many days; null = show all. */ idleDays: number | null }
 export const NO_FILTERS: Filters = { status: [], group: null, idleDays: null };
-/** Sub-rows shown under a project before "+N". */
-export const CHAT_LINES = 2;
 const DAY_MS = 86_400_000;
+/** Projects without activity for this many days fold into "Others". */
+export const OTHERS_IDLE_DAYS = 14;
 /** Temp and missing projects idle longer than this drop out of the sidebar (nothing on disk is touched). */
 export const TEMP_IDLE_DAYS = 7;
 
 /** What a row (or group header, or strip icon) signals. */
-export interface Markers { working: boolean; needs: boolean; unread: boolean }
+export interface Markers { working: boolean; needs: boolean; failed: boolean; unread: boolean }
 export interface ChatLine {
-  id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean;
+  id: string; /** The Claude session the chat is stored under (differs from `id` after /clear). */ sessionId: string; title: string; /** What it does now (board/work.state.ts). */ state: WorkView; model?: string; at: string | null; unread: boolean; pinned: boolean;
+  /** Why it cannot be deleted right now, by the host's own status; absent when it can. */ deleteBlock?: string;
   /** When the chat was created (its stable sort key); null for a terminal session. */ created: string | null;
   /** A session running in the owner's own terminal (read-only here); `bots` are its running workers' types. */
   terminal?: true; bots?: string[];
@@ -46,11 +51,15 @@ export interface ProjectNode {
   kind: NonNullable<WorkspaceRoot["kind"]>;
   /** A parent made up for worktrees whose main repo is not in the project list ("not opened"): it opens its newest worktree and has no menu. */
   synthetic?: true;
+  /** Nothing happened here for OTHERS_IDLE_DAYS and nothing asks for him: the row folds into "Others". Never set while he searches or filters. */
+  quiet?: true;
 }
 export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
 export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
 export interface SidebarModel {
   groups: GroupNode[]; flat: ProjectNode[]; attention: AttentionItem[]; total: number;
+  /** Every listed folder, whatever the search and the filters hide: the chat list of the open project reads it. */
+  all: ProjectNode[];
   /** Temp and missing projects still worth listing (recent, or with a chat running), by name; empty while searching. */
   temp: ProjectNode[];
 }
@@ -60,13 +69,19 @@ export interface ModelInput {
   /** Sessions outside the host (GET /api/managers `others`): live ones in the owner's terminal. */
   terminal?: readonly OutsideSession[];
   git?: Readonly<Record<string, GitChip | null>>; cost?: Readonly<Record<string, number>>; lastActive?: Readonly<Record<string, string | null>>;
+  /** `lastActive` was read: only then can a project count as left alone. */ known?: boolean;
   sort: SortMode; filters: Filters; query: string; now: number;
 }
 
-const WORKING: ReadonlySet<string> = new Set(["working", "starting"]);
-export const isWorking = (m: Pick<ManagerRow, "status" | "workers">): boolean => WORKING.has(m.status) || (m.workers ?? 0) > 0;
+/** What a chat does now: the host's word for it, else what the row's own facts say (an older host). */
+export const stateOfRow = (m: ManagerRow): WorkView => m.board?.state ?? chatState(factsOfRow(m));
+export const isWorking = (m: ManagerRow): boolean => stateOfRow(m).state === "working";
 const latest = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
-export const anyOf = (list: readonly Markers[]): Markers => ({ working: list.some((m) => m.working), needs: list.some((m) => m.needs), unread: list.some((m) => m.unread) });
+export const anyOf = (list: readonly Markers[]): Markers => ({ working: list.some((m) => m.working), needs: list.some((m) => m.needs), failed: list.some((m) => m.failed), unread: list.some((m) => m.unread) });
+const markersOf = (chats: readonly ChatLine[]): Markers => {
+  const has = (s: WorkView["state"]) => chats.some((c) => c.state.state === s);
+  return { working: has("working"), needs: has("waiting"), failed: has("failed"), unread: chats.some((c) => c.unread) };
+};
 
 /** The project a chat belongs to: the deepest root its folder is in (a worktree inside a repo goes to the worktree). */
 export function ownerOf(cwd: string, roots: readonly WorkspaceRoot[]): WorkspaceRoot | undefined {
@@ -86,34 +101,52 @@ export const terminalSessionOf = (chatId: string | undefined): string | null => 
 /** Shown when a terminal session has no title or summary yet. */
 export const TERMINAL_UNTITLED = "Terminal session";
 
-/** A terminal session as a sub-row: waiting for permission = needs you; a turn or a worker running = working; else idle with its time. */
+/** A terminal session as a chat row: its process says what it does (a permission prompt, a turn, workers), else it is idle with its time. */
 export function terminalLine(o: OutsideSession): ChatLine {
-  const status: ChatLine["status"] = o.status === "waiting" ? "needs_you" : o.status === "busy" || o.workers > 0 ? "working" : "waiting";
-  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, status, at: o.lastTs, created: null, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
+  const at = o.lastTs ? Date.parse(o.lastTs) : null;
+  const state = chatState({
+    status: "waiting", exit: null, turnOpen: o.status === "busy", workers: o.workers, shells: 0, budgetPaused: false, ownerStopped: false, asks: 0, lastEventAt: at,
+    approvals: o.status === "waiting" ? [{ kind: "tool", at: at ?? 0 }] : [],
+  });
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, state, at: o.lastTs, created: null, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
 }
+
+/** Newest first: what works now counts as now (its events must not shuffle the rows), then the last activity, then a key that never changes. */
+type Dated = { working: boolean; at: string | null; key: string };
+const newestFirst = (a: Dated, b: Dated): number =>
+  Number(b.working) - Number(a.working) || (a.working ? 0 : (b.at ?? "").localeCompare(a.at ?? "")) || a.key.localeCompare(b.key);
+const datedChat = (c: ChatLine): Dated => ({ working: c.state.state === "working", at: c.at, key: c.id });
 
 /**
- * Stable chat order, never by status or activity (those are markers): pinned first, then chats the owner has not placed
- * yet, newest created first (a new chat shows on top), then the owner's order. Ties fall back to the id.
+ * Chat order, pinned first. Newest: by activity. Else stable, never by status or activity (those are markers): chats the owner
+ * has not placed yet, newest created first (a new chat shows on top), then the owner's order. Ties fall back to the id.
  */
-function chatSorter(order: readonly string[] | undefined): (a: ChatLine, b: ChatLine) => number {
+function chatSorter(order: readonly string[] | undefined, sort: SortMode): (a: ChatLine, b: ChatLine) => number {
+  const pinned = (a: ChatLine, b: ChatLine) => Number(b.pinned) - Number(a.pinned);
+  if (sort === "newest") return (a, b) => pinned(a, b) || newestFirst(datedChat(a), datedChat(b));
   const rank = new Map((order ?? []).map((id, n) => [id, n]));
   const placed = (c: ChatLine) => rank.get(c.id) ?? -1;
-  return (a, b) => Number(b.pinned) - Number(a.pinned) || placed(a) - placed(b)
+  return (a, b) => pinned(a, b) || placed(a) - placed(b)
     || (placed(a) < 0 ? (b.created ?? "").localeCompare(a.created ?? "") : 0) || a.id.localeCompare(b.id);
 }
-const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? "working" : "idle");
+const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.failed ? "failed" : m.working ? "working" : "idle");
+
+function chatLine(m: ManagerRow, i: ModelInput): ChatLine {
+  const state = stateOfRow(m);
+  const working = state.state === "working";
+  const block = deleteBlock({ status: working ? "working" : m.status });
+  return {
+    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), state, model: m.model, at: m.lastEventAt ?? m.createdAt, created: m.createdAt,
+    unread: !working && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent, ...(block ? { deleteBlock: block } : {}),
+    ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}),
+  };
+}
 
 function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], terms: readonly OutsideSession[], i: ModelInput): ProjectNode {
-  const lines = [...chats.map((m): ChatLine => ({
-    id: m.id, sessionId: m.sessionId ?? m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt, created: m.createdAt,
-    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id), agent: m.agent,
-    ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}),
-  })), ...terms.map(terminalLine)].sort(chatSorter(i.doc.chatOrder[r.id]));
-  const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
+  const lines = [...chats.map((m) => chatLine(m, i)), ...terms.map(terminalLine)].sort(chatSorter(i.doc.chatOrder[r.id], i.sort));
   const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
   return {
-    root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
+    root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers: markersOf(lines), chats: lines, at,
     git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length + terms.length > 0 || !!r.manager, worktrees: [], hiddenWorktrees: [], hiddenNodes: [], kind: r.kind ?? "repo",
   };
 }
@@ -123,26 +156,48 @@ const byName = (a: ProjectNode, b: ProjectNode) => a.root.name.localeCompare(b.r
 
 function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
   const rank = new Map(i.doc.order.map((p, n) => [p, n]));
-  const byMode = i.sort === "name" ? byName
+  const dated = (n: ProjectNode): Dated => ({ working: familyOf(n).some((x) => x.markers.working), at: activityOf(n), key: `${n.root.name}\n${n.root.id}` });
+  const byMode = i.sort === "name" ? byName : i.sort === "newest" ? (a: ProjectNode, b: ProjectNode) => newestFirst(dated(a), dated(b))
     : (a: ProjectNode, b: ProjectNode) => (rank.get(a.root.id) ?? Infinity) - (rank.get(b.root.id) ?? Infinity) || byName(a, b);
   return (a, b) => Number(b.pinned) - Number(a.pinned) || byMode(a, b);
 }
 
 /** A project with its worktrees, hidden ones included (hiding a row never hides its chats' state). */
-const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
+export const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
+/** The last activity in a project or any of its worktrees. */
+const activityOf = (n: ProjectNode): string | null => familyOf(n).reduce<string | null>((a, x) => latest(a, x.at), null);
+/** The states of every chat of a project and its worktrees: what its row says. */
+export const statesOf = (n: ProjectNode): WorkView[] => familyOf(n).flatMap((x) => x.chats.map((c) => c.state));
+/** Something works, waits, failed or is unread there. */
+export const isLoud = (n: ProjectNode): boolean => familyOf(n).some((x) => x.markers.working || x.markers.needs || x.markers.failed || x.markers.unread);
+
+/** Left alone for OTHERS_IDLE_DAYS (opening the folder counts as activity), not pinned, and nothing there asks for him. */
+function isQuiet(n: ProjectNode, i: ModelInput): boolean {
+  if (!i.known || i.query || filterCount(i.filters) || n.pinned || isLoud(n)) return false;
+  const at = latest(activityOf(n), n.root.openedAt ?? null);
+  return !at || i.now - Date.parse(at) > OTHERS_IDLE_DAYS * DAY_MS;
+}
 
 /**
  * The row for a project id in this model (a worktree too), else undefined. The model is rebuilt on every render, so a menu
  * opened from an earlier render must look its row up by id: the object it was opened with is no longer in the model.
  */
 export const nodeById = (m: SidebarModel, id: string): ProjectNode | undefined => [...m.flat, ...m.temp].flatMap(familyOf).find((n) => n.root.id === id);
-/** The chat sub-rows to list: the first CHAT_LINES plus the open chat when it is further down, or all of them once "+N more" was opened. */
-export const visibleChats = (chats: readonly ChatLine[], all: boolean, open?: string): readonly ChatLine[] =>
-  all ? chats : chats.filter((c, n) => n < CHAT_LINES || c.id === open);
+/**
+ * The open chats of a project, as its chat list shows them: its own in their order, then those of folders inside it that are
+ * projects of their own; pinned ones first. Central is not among them: it has its own row on top.
+ */
+export function chatsUnder(m: SidebarModel, project: string | undefined, sort: SortMode): ChatLine[] {
+  if (!project) return [];
+  const nodes = [...m.all.filter((n) => n.root.id === project), ...m.all.filter((n) => n.root.id.startsWith(`${project}/`))];
+  const lines = nodes.flatMap((n) => n.chats).filter((c) => !isCentralRow({ agent: c.agent }));
+  if (nodes.length < 2) return lines;
+  return lines.sort(sort === "newest" ? chatSorter(undefined, sort) : (a, b) => Number(b.pinned) - Number(a.pinned));
+}
 
 /** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
 export function removeProjectBlock(n: ProjectNode): string | null {
-  const busy = familyOf(n).flatMap((x) => x.chats).filter((c) => c.status === "working").length;
+  const busy = statesOf(n).filter((s) => s.state === "working").length;
   return busy ? `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.` : null;
 }
 
@@ -171,6 +226,7 @@ export function buildSidebar(input: ModelInput): SidebarModel {
     if (r) termsOf.set(r.id, [...(termsOf.get(r.id) ?? []), o]);
   }
   const nodes = new Map(i.roots.map((r) => [r.id, projectNode(i.doc.alias[r.id] ? { ...r, name: i.doc.alias[r.id]! } : r, byRoot.get(r.id) ?? [], termsOf.get(r.id) ?? [], i)]));
+  const all = [...nodes.values()];
   // A linked worktree folds under its main checkout when that is listed too.
   for (const n of nodes.values()) {
     const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
@@ -184,7 +240,7 @@ export function buildSidebar(input: ModelInput): SidebarModel {
     if (!repo || nodes.has(repo) || w.root.kind === "temp" || w.root.kind === "missing") continue;
     const at = nodes.get(`~synthetic:${repo}`);
     if (at) { at.worktrees.push(w); at.at = latest(at.at, w.at); nodes.delete(w.root.id); continue; }
-    const parent: ProjectNode = { ...w, root: { id: repo, name: repo.slice(repo.lastIndexOf("/") + 1) || repo, path_display: repo, kind: "repo" }, group: null, pinned: false, markers: { working: false, needs: false, unread: false },
+    const parent: ProjectNode = { ...w, root: { id: repo, name: repo.slice(repo.lastIndexOf("/") + 1) || repo, path_display: repo, kind: "repo" }, group: null, pinned: false, markers: markersOf([]),
       chats: [], git: null, costToday: 0, live: false, worktrees: [w], hiddenWorktrees: [], hiddenNodes: [], synthetic: true };
     nodes.delete(w.root.id);
     nodes.set(`~synthetic:${repo}`, parent);
@@ -192,10 +248,11 @@ export function buildSidebar(input: ModelInput): SidebarModel {
   // Temp and missing folders leave the tree for their own group; those idle past TEMP_IDLE_DAYS (and not live or pinned) drop out.
   const aside = [...nodes.values()].filter((n) => n.root.kind === "temp" || n.root.kind === "missing");
   for (const n of aside) nodes.delete(n.root.id);
-  const stale = (n: ProjectNode) => !n.live && !n.pinned && !familyOf(n).some((x) => x.markers.working || x.markers.needs) && (n.at ? i.now - Date.parse(n.at) > TEMP_IDLE_DAYS * DAY_MS : n.root.kind === "missing");
+  const stale = (n: ProjectNode) => !n.live && !n.pinned && !familyOf(n).some((x) => x.markers.working || x.markers.needs || x.markers.failed) && (n.at ? i.now - Date.parse(n.at) > TEMP_IDLE_DAYS * DAY_MS : n.root.kind === "missing");
   const temp = aside.filter((n) => !stale(n)).sort(byName);
   const sort = sorter(i);
   for (const n of nodes.values()) n.worktrees.sort(byName);
+  for (const n of nodes.values()) if (isQuiet(n, i)) n.quiet = true;
   const shown = [...nodes.values()].filter((n) => keep(n, i));
   const known = new Set(i.doc.groups.map((g) => g.id));
   const lists: (SidebarGroup | null)[] = [...i.doc.groups, null];
@@ -208,19 +265,19 @@ export function buildSidebar(input: ModelInput): SidebarModel {
     // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
     .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
   const flat = groups.flatMap((g) => g.projects);
-  return { groups, flat, attention: attentionOf([...nodes.values(), ...temp]), total: i.roots.length, temp: i.query ? [] : temp };
+  return { groups, flat, all, attention: attentionOf([...nodes.values(), ...temp]), total: i.roots.length, temp: i.query ? [] : temp };
 }
 
 /** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */
 function attentionOf(nodes: readonly ProjectNode[]): AttentionItem[] {
   const all = nodes.flatMap(familyOf);
-  const items = all.flatMap((n) => n.chats.filter((c) => c.status === "needs_you" || c.unread).map((c): AttentionItem => ({
-    chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.status === "needs_you" ? "needs" : "done", at: c.at,
+  const items = all.flatMap((n) => n.chats.filter((c) => c.state.state === "waiting" || c.unread).map((c): AttentionItem => ({
+    chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.state.state === "waiting" ? "needs" : "done", at: c.at,
   })));
   return items.sort((a, b) => Number(a.kind === "done") - Number(b.kind === "done") || (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
-/** Short relative time, as Orca shows it: "now", "5m", "4h", "2d", "3w". */
+/** Short relative time for the cards of the Workspace board: "now", "5m", "4h", "2d", "3w". */
 export function shortAgo(at: string | null, now: number): string {
   if (!at) return "";
   const s = Math.max(0, (now - Date.parse(at)) / 1000);
@@ -256,6 +313,6 @@ export const isAgentWorktree = (n: ProjectNode): boolean => AGENT_BRANCH.test(n.
 
 /** Worktrees split for display: the old ones are agent worktrees with nothing running or waiting and no activity for OLD_WORKTREE_DAYS. */
 export function splitWorktrees(list: readonly ProjectNode[], now: number): { fresh: ProjectNode[]; old: ProjectNode[] } {
-  const isOld = (w: ProjectNode) => isAgentWorktree(w) && !w.markers.working && !w.markers.needs && (!w.at || now - Date.parse(w.at) > OLD_WORKTREE_DAYS * DAY_MS);
+  const isOld = (w: ProjectNode) => isAgentWorktree(w) && !w.markers.working && !w.markers.needs && !w.markers.failed && (!w.at || now - Date.parse(w.at) > OLD_WORKTREE_DAYS * DAY_MS);
   return { fresh: list.filter((w) => !isOld(w)), old: list.filter(isOld) };
 }

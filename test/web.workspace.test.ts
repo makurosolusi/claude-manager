@@ -203,17 +203,15 @@ describe("empty state and rail", () => {
   test("the rail has New chat, the project and Recents with the open chat marked", () => {
     const live = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "waiting", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null } as never;
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
-      roots: [{ id: "r1", name: "acme", path_display: "/p/acme" }], root: { id: "r1", name: "acme", path_display: "/p/acme" }, chatId: "c1",
+      roots: [{ id: "/p/acme", name: "acme", path_display: "/p/acme" }], root: { id: "/p/acme", name: "acme", path_display: "/p/acme" }, chatId: "c1",
       recents: { live: [live], past: [{ sessionId: "s9", title: "Old chat", cwd: "/p/acme", lastTs: null, continueOptions: ["resume"] } as never], loaded: true, more: false, loadMore: () => {} }, onNavigate: noop,
     }));
     expect(html).toContain("New chat");
     expect(html).toContain('role="tree" aria-label="Projects"'); // the projects pane replaced the dropdown
     expect(html).toMatch(/role="treeitem" aria-level="1" aria-label="acme[^"]*" aria-current="page"/);
-    expect(html).toContain("Chats in <span");
-    expect(html).toContain("Fix login");
+    expect(html).toContain("Chats in </span>");
     expect(html).toContain("Old chat");
-    expect(html).toContain('aria-current="page"');
-    expect(html).toContain('href="#/workspace?root=r1&amp;chat=c1"');
+    expect(html).toMatch(/<a href="#\/workspace\?root=%2Fp%2Facme&amp;chat=c1"[^>]*aria-current="page"[^>]*title="Fix login"/);
   });
 });
 

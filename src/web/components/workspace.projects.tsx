@@ -11,6 +11,8 @@ import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
 import { ChatsRailContext, RAIL_COMPACT_ATTR, RAIL_READY_ATTR, useChatsRail } from "@/lib/workspace.chats.rail.ts";
+import type { ChatsView } from "@/components/workspace.chats.list.tsx";
+import { TidyOffer } from "@/components/workspace.projects.tidy.tsx";
 import { ProjectsStrip } from "@/components/workspace.projects.strip.tsx";
 import { groupTreeId, ProjectsTree } from "@/components/workspace.projects.tree.tsx";
 import { ChatsDivider } from "@/components/workspace.chats.divider.tsx";
@@ -22,15 +24,18 @@ import { boardLineOf } from "@/lib/board.line.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
-import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, takeBackGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
+import { chatHint } from "@/lib/workspace.sidebar.words.ts";
+import { addGroup, deleteGroup, hideRows, markSeen, markUnread, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, takeBackGroup, togglePinChat, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { chatToOpen, rememberChat } from "@/lib/workspace.sidebar.last.ts";
-import { buildSidebar, isWorking, nextNeedsYou, nodeById, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { buildSidebar, chatsUnder, isWorking, nextNeedsYou, nodeById, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { inSight, leftovers, tidyDue, tidyShown } from "@/lib/workspace.sidebar.others.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { checkWorktree, cleanProjects, isLinkedWorktree, removeWorktree, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
 import { prefActions, useHeldModel } from "@/lib/workspace.sidebar.pane.ts";
-import { sortByRecent } from "@/lib/workspace.sidebar.order.ts";
+import { chatDropEdit, chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -51,10 +56,8 @@ interface Props {
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
   /** The list of projects removed from the Workspace changed (here or in another tab): read `roots` again. */
   onRootsChanged?: () => void;
-  /** Archive / Delete of an open chat from its sub-row menu; the rail owns both (confirm, trash, Undo). */
-  onArchiveChat?: (chat: ChatLine) => void; onDeleteChat?: (chat: ChatLine) => void;
   /** The chats of the selected project, shown below the tree, or beside the strip when collapsed. */
-  children: ReactNode;
+  children: (chats: ChatsView) => ReactNode;
   /** Shown instead of `children` beside the collapsed strip while the chats column is the compact rail. */
   compactChats?: ReactNode;
 }
@@ -66,7 +69,14 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
   return null;
 }
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, onArchiveChat, onDeleteChat, children, compactChats }: Props) {
+/** A row with a fresher status frame over it. The host's own word (`board.state`) was made for the older facts: once the frame changes them, the facts speak until the next list. */
+export const patched = (m: ManagerRow, frame: ManagerRecord): ManagerRow => {
+  const row = { ...m, ...frame };
+  const same = row.status === m.status && row.exit?.at === m.exit?.at && row.lastTurnOk === m.lastTurnOk;
+  return same || !m.board ? row : { ...row, board: { ...m.board, state: undefined } };
+};
+
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, children, compactChats }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
   // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
@@ -95,12 +105,15 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { setMounted(true); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
   useEffect(() => setPatch((p) => (Object.keys(p).length ? {} : p)), [managers]); // a fresh list replaces the socket's patches (same object when none: no render loop)
-  const live = managers.map((m) => (patch[m.id] ? { ...m, ...patch[m.id] } : m));
+  const live = managers.map((m) => (patch[m.id] ? patched(m, patch[m.id]!) : m));
   const liveWorkers = useLiveWorkers(managers);
   const teams = useTeams();
 
   const [pointing, setPointing] = useState(false); // rows never move under the pointer (useHeldModel)
-  const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }), doc, pointing || menu !== null);
+  const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, known: facts.known, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }),
+    doc, pointing || menu !== null, JSON.stringify([prefs.sort, prefs.filters, q.trim()]));
+  const hold = { onPointerEnter: () => setPointing(true), onPointerLeave: () => setPointing(false) };
+  const inOrder = inSight(model, pa.othersOpen, root?.id);
   const folded = new Set(q.trim() ? [] : prefs.folded); // a search opens every group
   const open = (r: string, chat?: string) => { location.hash = hashHref("/workspace", { root: r, chat }); onNavigate(); };
   // A project header selects the chat last open there, else its top chat; only a project without chats opens a new one.
@@ -123,20 +136,20 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
 
   const tree = useRef<HTMLElement>(null);
   const wanted = prefs.collapsed || (rail.narrow && !opened);
-  const latest = useRef({ model, collapsed: wanted, chatId, chats, rail });
-  latest.current = { model, collapsed: wanted, chatId, chats, rail };
+  const latest = useRef({ model, inOrder, collapsed: wanted, chatId, chats, rail });
+  latest.current = { model, inOrder, collapsed: wanted, chatId, chats, rail };
   const collapsed = wanted && wide;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
       if (!k || document.querySelector("dialog[open]")) return;
-      const { model: m, collapsed, chatId: cur, chats: panel, rail: r } = latest.current;
+      const { model: m, inOrder, collapsed, chatId: cur, chats: panel, rail: r } = latest.current;
       e.preventDefault();
       if (k.kind === "find") { collapse(false); requestAnimationFrame(() => document.getElementById(FIND_ID)?.focus()); }
       else if (k.kind === "chats") panel?.toggle();
       else if (k.kind === "collapse") collapse(!collapsed);
       else if (k.kind === "rail") { if (collapsed) r.toggle(); } // the compact rail exists only beside the collapsed strip
-      else if (k.kind === "jump") { const p = m.flat[k.n - 1]; if (p) open(p.root.id); }
+      else if (k.kind === "jump") { const p = inOrder[k.n - 1]; if (p) open(p.root.id); }
       else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
     };
     document.addEventListener("keydown", onKey);
@@ -193,10 +206,32 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]), then: back || undefined });
   };
 
-  // "Clean up now": the outcome is one line in the status area below the tree, no popup.
+  // "Remove finished worktrees": the outcome is one line in the status area below the tree, no popup.
   const cleanNow = () => {
+    if (cleaning) return;
     setCleaning(true);
     cleanProjects().then((r) => setUndo({ text: r.summary ? `${r.summary}.` : "Nothing to clean up." }), (e: unknown) => setUndo({ text: `Could not clean up: ${whyFailed(e)}` })).finally(() => setCleaning(false));
+  };
+
+  // Leftover projects: one offer a month. It is dated when it first shows, so it goes by itself after a day without an answer.
+  const spare = editable && loaded && facts.known ? leftovers(model, root?.id).map((p) => p.root.id) : [];
+  const offering = spare.length > 0 && tidyShown(prefs.tidy, now);
+  useEffect(() => { if (offering) setPrefs((p) => (tidyDue(p.tidy, Date.now()) ? { ...p, tidy: { at: Date.now(), done: false } } : p)); }, [offering]);
+  const answered = () => setPrefs((p) => ({ ...p, tidy: { at: p.tidy?.at ?? Date.now(), done: true } }));
+  const tidy = () => {
+    answered();
+    apply(removeProjects(spare));
+    setUndo({ text: `Took ${plural(spare.length, "project")} off the list. Their folders are untouched.`, edit: restoreProjects(spare) });
+  };
+
+  const homeOf = (chat: string) => chatHome(model, chat);
+  const view: ChatsView = {
+    lines: chatsUnder(model, root?.id, prefs.sort), editable, homeOf: (chat) => homeOf(chat)?.root.id,
+    hintOf: (c) => chatHint(c, { by: managerMarkOf(c.agent, teams)?.label, workers: c.bots ?? workingFor(live, liveWorkers, c.id), board: boardLineOf(live, c.id) }),
+    onPin: (chat) => apply(togglePinChat(chat)),
+    onMark: (c) => apply(c.unread ? markSeen(c.id, c.at ?? new Date().toISOString()) : markUnread(c.id)),
+    onMove: (chat, delta) => { const n = homeOf(chat); if (n) { apply(moveChatBy(n.root.id, chat, delta, n.chats.map((c) => c.id))); pa.toManual(); } },
+    onDrop: (chat, over) => { const n = homeOf(chat); const edit = n && chatDropEdit(n.root.id, chat, over, n.chats.map((c) => c.id)); if (edit) { apply(edit); pa.toManual(); } },
   };
 
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
@@ -206,9 +241,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       <ChatsRailContext.Provider value={{ collapsed: true, compact: rail.compact, toggle: rail.toggle }}>
         <div {...{ [SIDEBAR_ATTR]: "", [RAIL_COLLAPSED_ATTR]: "", ...(rail.compact && { [RAIL_COMPACT_ATTR]: "" }), ...(rail.ready && { [RAIL_READY_ATTR]: "" }) }} className="flex h-full min-h-0 w-full overflow-hidden">
           {mounted && <LiveStatus onStatus={onStatus} />}
-          <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => openProject(r)} onExpand={() => collapse(false)}
+          <ProjectsStrip model={model} projects={inOrder} selected={root?.id} onOpen={(r) => openProject(r)} onExpand={() => collapse(false)}
             onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{rail.compact && compactChats ? compactChats : children}</div>
+          <div {...hold} className="flex min-h-0 min-w-0 flex-1 flex-col">{rail.compact && compactChats ? compactChats : children(view)}</div>
         </div>
       </ChatsRailContext.Provider>
     );
@@ -217,24 +252,24 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
       <section ref={tree} aria-label="Projects" style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
-        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
-        <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
+        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[50%] flex-none max-sm:max-h-[42%]"}`}>
+        <ProjectsHeader attention={model.attention} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
-          onSortRecent={() => { apply(sortByRecent(model)); setPrefs((p) => ({ ...p, sort: "manual" })); }} />
+          onClean={editable ? cleanNow : undefined} cleaning={cleaning} />
         <CentralRow managers={live} chatId={chatId} onNavigate={onNavigate} editable={editable} />
         <ProjectsFind value={q} onChange={setQ} />
-        <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember}
-          onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
+        <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember} {...hold}>
           {(model.groups.length > 0 || model.temp.length > 0) && (
-            <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
-              folded={folded} onFold={pa.onFold}
+            <ProjectsTree model={model} selected={root?.id} now={now} editable={editable}
+              folded={folded} onFold={pa.onFold} othersOpen={pa.othersOpen} onOthers={pa.onOthers}
               renaming={renaming} setRenaming={setRenaming} onNamed={named} apply={apply}
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: openProject, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}
-              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp, cleaning, onClean: editable ? cleanNow : undefined }} />
+              handlers={{ onOpen: openProject, onMenu: openMenu }}
+              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} />
           )}
+          {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}
           {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
           )}
@@ -245,9 +280,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)}
         onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
-      <div id={CHATS_PANEL_ID} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children}</div>
+      <div id={CHATS_PANEL_ID} {...hold} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children(view)}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
-        onArchiveChat={(c) => onArchiveChat?.(c)} onDeleteChat={(c) => onDeleteChat?.(c)} onHidden={(text, edit) => setUndo({ text, edit })}
+        onHidden={(text, edit) => setUndo({ text, edit })}
         onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}
         onReorder={pa.toManual}
         onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}

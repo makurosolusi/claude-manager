@@ -6,7 +6,7 @@ import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { cardLabel, WorkCard } from "../src/web/components/work.card.tsx";
 import { debtLine, humanLine, verifyChips, verifyRequest } from "../src/web/components/work.card.debt.tsx";
 import { stripTaskId } from "../src/web/lib/task.title.ts";
-import { chatGlyph } from "../src/web/components/workspace.projects.row.tsx";
+import { chatHint } from "../src/web/lib/workspace.sidebar.words.ts";
 import { boardLineOf } from "../src/web/lib/board.line.ts";
 import { cardIsStale, CARD_RETRY_MS, loadBoard } from "../src/web/lib/board.client.ts";
 import { mergeOverview, NO_BOARD, progressOf, type RemoteBoards } from "../src/web/lib/work.overview.ts";
@@ -161,17 +161,11 @@ test("Next shows at most 3 tasks plus Show more (N) to the Tasks tab", () => {
   expect(html(card({ state: "open", next: ["a"] }))).not.toContain("Show more");
 });
 
-const chat = (over: Partial<ChatLine> = {}): ChatLine => ({ id: "m1", sessionId: "m1", title: "t", status: "idle", at: null, unread: false, pinned: false, ...over }) as ChatLine;
-
-test("the sidebar glyph carries the board line as hover title and accessible name, whatever the status", () => {
+test("hovering a chat in the sidebar tells the board line, who runs it, the model and its workers", () => {
   const line = 'coder: running "bun test" 12/45m · 3/8 · 2 debt';
-  for (const status of ["working", "needs_you", "starting", "waiting"] as const) {
-    const html = renderToStaticMarkup(chatGlyph(chat({ status }), undefined, line));
-    expect(html).toContain(`aria-label="${line.replaceAll('"', "&quot;")}"`);
-    expect(html).toMatch(/title/);
-  }
-  expect(renderToStaticMarkup(chatGlyph(chat({ status: "working" }), ["coder"]))).toContain('aria-label="coder working"');
-  expect(renderToStaticMarkup(chatGlyph(chat()))).toContain("aria-hidden");
+  const chat = { id: "m1", sessionId: "m1", title: "Fix login", call: "kambing", model: "claude-opus-5-5", at: null, unread: false, pinned: false } as ChatLine;
+  expect(chatHint(chat, { by: "Run by Max · Default", workers: ["coder", "tester"], board: line }).split("\n")).toEqual(["Fix login", "kambing · Run by Max · Default", "Opus 5.5", "coder, tester working", line]);
+  expect(chatHint({ ...chat, call: undefined, model: undefined }, { workers: [] })).toBe("Fix login");
 });
 
 test("boardLineOf reads the live row's line and is undefined without one", () => {

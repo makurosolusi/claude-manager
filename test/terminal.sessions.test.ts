@@ -43,19 +43,19 @@ describe("detection of a terminal session", () => {
     writeBeat(SID, "a2", { v: 1, ts: NOW - 2000, ev: "stop", type: "tester" });
     const [row] = await scan([entry(SID, "idle")]);
     expect(row).toMatchObject({ sessionId: SID, alive: true, workers: 1, bots: ["coder"] });
-    expect(terminalLine(row!)).toMatchObject({ status: "working", terminal: true, bots: ["coder"], id: `term:${SID}` });
+    expect(terminalLine(row!)).toMatchObject({ state: { state: "working", reason: "workers" }, terminal: true, bots: ["coder"], id: `term:${SID}` });
   });
 
   test("needs you: Claude Code's registry says it waits (permission prompt)", async () => {
     const [row] = await scan([entry(SID, "waiting")]);
     expect(row!.status).toBe("waiting");
-    expect(terminalLine(row!).status).toBe("needs_you");
+    expect(terminalLine(row!).state.state).toBe("waiting");
   });
 
   test("ended: the process is gone and the session left the live window, so the row disappears; quiet ones read idle", async () => {
     expect(await scan([])).toEqual([]);
     const quiet = { sessionId: SID, title: null, cwd: CWD, status: "unknown", workers: 0, lastTs: "2026-12-06T10:00:00Z" } as OutsideSession;
-    expect(terminalLine(quiet)).toMatchObject({ status: "waiting", at: "2026-12-06T10:00:00Z", title: "Terminal session" });
+    expect(terminalLine(quiet)).toMatchObject({ state: { state: "idle" }, at: "2026-12-06T10:00:00Z", title: "Terminal session" });
   });
 
   test("a session the host owns is never listed as a terminal session", async () => {
@@ -76,7 +76,7 @@ describe("sidebar aggregate", () => {
     const working = build([term(SID, "idle", 1)]);
     const p = working.flat[0]!;
     expect(p.markers.working).toBe(true);
-    expect(p.chats[0]).toMatchObject({ title: "Fix the build", terminal: true, status: "working" });
+    expect(p.chats[0]).toMatchObject({ title: "Fix the build", terminal: true, state: { state: "working" } });
     const needs = build([term(SID, "waiting")]);
     expect(needs.groups[0]!.markers.needs).toBe(true);
     expect(needs.attention).toEqual([expect.objectContaining({ chat: `term:${SID}`, root: CWD, kind: "needs" })]);

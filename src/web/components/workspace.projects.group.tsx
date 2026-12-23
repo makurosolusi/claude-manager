@@ -4,7 +4,9 @@ import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
-import { DragHandle, DropLine, StatusGlyph, SWATCH, TREE_ITEM, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { markOfAll, spoken, StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
+import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 
 // A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
 // or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
@@ -51,8 +53,10 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
   const st = drag?.stateOf(key) ?? { edge: null, into: false };
   if (single) return <>{children}</>;
   const hint = `${id}-hint`;
+  const mark = markOfAll(g.markers);
+  const menu = !!g.group && editable;
   return (
-    <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${g.markers.needs ? ", needs you" : g.markers.working ? ", working" : ""}`}
+    <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${spoken(mark)}`}
       aria-describedby={open && g.count === 0 ? hint : undefined} data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) h.onFocusItem(id); }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -65,7 +69,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
         onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
         onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-        style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "mt-1 font-semibold", g.group?.bg && BG_CLASS)}>
+        style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "mt-1 font-semibold", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
         <DropLine edge={st.edge} />
         {drag?.draggable && g.group && !renaming && <DragHandle />}
         <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
@@ -73,11 +77,10 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         {renaming && g.group ? <GroupNameField name={name} label="Group name" onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
         <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
         <span className="flex-1" />
-        {(g.markers.working || g.markers.needs) && <StatusGlyph m={g.markers} />}
+        {mark && <StateMark mark={mark} alone />}
         {g.markers.unread && <UnreadDot />}
-        {g.group && editable && !renaming && (
-          <button type="button" tabIndex={-1} aria-label={`More for group ${name}`} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }}
-            className="hidden size-6 flex-none items-center justify-center rounded group-hover/row:inline-flex hover:bg-accent max-sm:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>
+        {menu && !renaming && (
+          <button type="button" tabIndex={-1} aria-label={`More for group ${name}`} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
         )}
       </div>
       {open && g.count > 0 && <ul role="group" className="flex flex-col gap-px pl-2">{children}</ul>}

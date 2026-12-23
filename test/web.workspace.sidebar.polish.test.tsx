@@ -7,7 +7,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ChatsDivider } from "../src/web/components/workspace.chats.divider.tsx";
 import { CHATS_OPEN_KEY, clampTreeHeight, PANE_MIN_PX, paneKeyHeight, readChatsOpen, readTreeHeight, saveChatsOpen, saveTreeHeight } from "../src/web/lib/workspace.chats.panel.ts";
 import { sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
-import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { chatHint } from "../src/web/lib/workspace.sidebar.words.ts";
 import { ResizableRail } from "../src/web/components/workspace.rail.resize.tsx";
 import { managerMarkOf } from "../src/web/lib/workspace.manager.mark.ts";
 import { clampRailWidth, RAIL_DEFAULT_PX, RAIL_MAX_PX, RAIL_MIN_PX, RAIL_WIDTH_KEY, railKeyWidth, readRailWidth, saveRailWidth } from "../src/web/lib/workspace.rail.width.ts";
@@ -22,13 +22,12 @@ const NOW = Date.parse("2026-12-06T12:00:00Z");
 const out = (over: Partial<OutsideSession>) => ({ sessionId: "s1", title: "T", cwd: "/p", status: "idle", workers: 0, lastTs: null, mainAgent: null, kind: "session", ...over }) as OutsideSession;
 
 describe("manager mark", () => {
-  test("Default manager is on Default; a division manager has its own name, division and colour", () => {
+  test("Default manager is on Default; a division manager has its own name and division", () => {
     const max = managerMarkOf("manager", [DEFAULT, FRONT])!;
     expect(max.label).toMatch(/^Run by .+ · Default$/);
     const f = managerMarkOf("frontend-manager", [DEFAULT, FRONT])!;
     expect(f.label).toMatch(/^Run by .+ · Frontend$/);
     expect(f.label).not.toBe(max.label);
-    expect(f.dot).toMatch(/^bg-/);
     expect(managerMarkOf("rnd-manager", [])!.label).toMatch(/ · rnd$/); // teams not loaded yet: the id names it
   });
   test("plain Claude and unknown agents have no manager mark", () => {
@@ -42,29 +41,15 @@ describe("manager mark", () => {
     expect(terminalLine(out({ kind: "manager", mainAgent: "frontend-manager" })).agent).toBe("frontend-manager");
     expect(terminalLine(out({ kind: "manager", mainAgent: "custom-main" })).agent).toBe("manager");
   });
-  test("sidebar rows: manager chat and terminal manager show a face, a plain chat a neutral icon", () => {
-    const r = { id: "/p", name: "p", path_display: "/p" };
-    const r2 = { id: "/q", name: "q", path_display: "/q" };
-    const m = (id: string, agent: string) => ({ id, cwd: "/p", status: "idle", agent, createdAt: "2026-12-06T10:00:00Z", lastEventAt: "2026-12-06T11:00:00Z" }) as unknown as ManagerRow;
-    const model = buildSidebar({ roots: [r, r2], doc: emptySidebar(), managers: [m("a", "frontend-manager"), { ...m("b", "claude"), cwd: "/q" }], titleOf: (x) => x.id,
-      terminal: [out({ sessionId: "t1", kind: "manager", mainAgent: "manager" })], sort: "manual", filters: NO_FILTERS, query: "", now: NOW });
-    const html = renderToStaticMarkup(createElement(ProjectsTree, { model, selected: undefined, chatId: undefined, now: NOW, editable: false, folded: new Set(), onFold: () => {}, renaming: null, setRenaming: () => {}, apply: () => {}, onReorder: () => {}, onGroupMenu: () => {},
-      handlers: { onOpen: () => {}, onNewChat: () => {}, onMenu: () => {}, onChatMenu: () => {}, teams: [DEFAULT, FRONT] } } as never));
-    expect(html).toContain("Run by ");
-    expect(html).not.toMatch(/<svg[^>]*aria-label="Run by [^"]+ · Default"/); // Default's chats carry no mark; the treeitem label still names it
-    expect(html).toMatch(/aria-label="Run by [^"]+ · Frontend"/);
-    expect(html).toContain('aria-label="Claude chat"');
-  });
-  test("a Default chat has no division mark and its avatar tooltip says who runs it; a division chat keeps the mark", () => {
-    const m = (id: string, agent: string) => ({ id, cwd: "/p", status: "idle", agent, callName: "kambing", animal: "kambing", createdAt: "2026-12-06T10:00:00Z", lastEventAt: "2026-12-06T11:00:00Z" }) as unknown as ManagerRow;
-    const render = (agent: string) => renderToStaticMarkup(createElement(ProjectsTree, { model: buildSidebar({ roots: [{ id: "/p", name: "p", path_display: "/p" }], doc: emptySidebar(), managers: [m("a", agent)], titleOf: (x) => x.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW }), selected: undefined, chatId: undefined, now: NOW, editable: false, folded: new Set(), onFold: () => {}, renaming: null, setRenaming: () => {}, apply: () => {}, onReorder: () => {}, onGroupMenu: () => {},
-      handlers: { onOpen: () => {}, onNewChat: () => {}, onMenu: () => {}, onChatMenu: () => {}, teams: [DEFAULT, FRONT] } } as never));
-    const def = render("manager");
-    expect(def).not.toMatch(/<svg[^>]*aria-label="Run by /);
-    expect(def).toMatch(/title="kambing · Run by [^"]+ · Default"/);
-    const front = render("frontend-manager");
-    expect(front).toMatch(/aria-label="Run by [^"]+ · Frontend"/);
-    expect(front).toMatch(/title="kambing · Run by [^"]+ · Frontend"/);
+  test("who runs a chat is told on hover, with its division", () => {
+    const m = (agent: string) => ({ id: "a", cwd: "/p", status: "idle", agent, callName: "kambing", animal: "kambing", createdAt: "2026-12-06T10:00:00Z", lastEventAt: "2026-12-06T11:00:00Z" }) as unknown as ManagerRow;
+    const hint = (agent: string) => {
+      const c = buildSidebar({ roots: [{ id: "/p", name: "p", path_display: "/p" }], doc: emptySidebar(), managers: [m(agent)], titleOf: (x) => x.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW }).flat[0]!.chats[0]!;
+      return chatHint(c, { by: managerMarkOf(c.agent, [DEFAULT, FRONT])?.label, workers: [] });
+    };
+    expect(hint("manager")).toMatch(/^a\nkambing · Run by .+ · Default$/);
+    expect(hint("frontend-manager")).toMatch(/^a\nkambing · Run by .+ · Frontend$/);
+    expect(hint("claude")).toBe("a\nkambing");
   });
 });
 

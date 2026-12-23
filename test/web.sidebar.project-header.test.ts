@@ -49,22 +49,15 @@ describe("chats rail header", () => {
     roots: [root], root, chatId: undefined, recents: { live, past: [], loaded: true, more: false, loadMore: noop }, onNavigate: noop,
   }));
 
-  test("has no pencil (New chat) icon button, with chats or without", () => {
-    expect(rail([mgr("c1", "2026-12-06T09:00:00Z")])).not.toContain('aria-label="New chat"');
-    expect(rail([])).not.toContain('aria-label="New chat"');
-  });
-
-  test("an empty project shows one clear New chat button in its empty state", () => {
-    const html = rail([]);
-    expect(html).toContain("Your chats will show up here.");
-    expect(html.match(/>New chat</g)).toHaveLength(1);
-    expect(html).toMatch(/<a href="#\/workspace\?root=r1"[^>]*>(?:<svg.*?<\/svg>)?New chat<\/a>/);
+  test("has one worded New chat button, with chats or without", () => {
+    for (const html of [rail([mgr("c1", "2026-12-06T09:00:00Z")]), rail([])]) expect(html.match(/<a data-new-chat="" href="#\/workspace\?root=r1"[^>]*>(?:<svg.*?<\/svg>)?New chat<\/a>/g)).toHaveLength(1);
+    expect(rail([])).toContain("Your chats will show up here.");
   });
 });
 
 describe("projects header title", () => {
   const header = renderToStaticMarkup(createElement(ProjectsHeader, {
-    attention: [], now: NOW, filters: NO_FILTERS, sort: "manual", groups: [], editable: true,
+    attention: [], filters: NO_FILTERS, sort: "manual", groups: [], editable: true,
     onFilters: noop, onSort: noop, onOpenItem: noop, onNewGroup: noop, onNavigate: noop,
   }));
 
@@ -83,28 +76,25 @@ describe("project row layout", () => {
       git: git ? { "/p/api": { branch: "feature/a-very-long-branch-name", dirty: true, main: true, repo: null } } : {}, cost: { "/p/api": cost },
     });
     return renderToStaticMarkup(createElement(ProjectsTree, {
-      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
-      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+      model, selected: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onMenu: noop },
     }));
   };
 
-  test("the branch is a second small muted truncated line under the name, with a title tooltip", () => {
+  test("the branch gives way on the small line under the name; the age keeps its room; hovering tells path, branch and changes", () => {
     const html = rows(true, 0);
-    expect(html).toMatch(/title="\/p\/api"[^>]*>api<\/span>.*<span data-slot="branch"[^>]*text-\[11px\][^>]*text-muted-foreground[^>]*title="Branch feature\/a-very-long-branch-name, uncommitted changes"><span class="truncate">feature\/a-very-long-branch-name<\/span>/);
-    expect(html).toContain("min-w-0 flex-1 flex-col"); // name and branch share one shrinking column
-    expect(html).not.toContain("max-w-[40%]"); // the old inline chip is gone
+    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="min-w-0 shrink-\[9999\] truncate">feature\/a-very-long-branch-name<\/span>.*<span class="flex-none"><time /);
+    expect(html).toContain('title="api\n/p/api\nBranch feature/a-very-long-branch-name, uncommitted changes"');
+    expect(html).toContain("min-w-0 flex-1 flex-col"); // name and small line share one shrinking column
   });
 
-  test("a project without git keeps one line; the age slot is fixed width and the plug never shrinks", () => {
-    const html = rows(false, 0);
-    expect(html).not.toContain('data-slot="branch"');
-    expect(html).toContain("w-8 flex-none text-right");
-    expect(html).toContain('aria-label="Manager connected"');
+  test("every project row has the same height, with git or without", () => {
+    for (const git of [true, false]) expect(rows(git, 0)).toContain("min-h-11");
   });
 
-  test("today's spend sits in the name tooltip, not as text on the row", () => {
+  test("today's spend is told on hover, not as text on the row", () => {
     const html = rows(true, 1.5);
-    expect(html).toMatch(/title="\/p\/api\nSpent today \$1\.5\d*"/);
+    expect(html).toMatch(/title="[^"]*\nSpent today \$1\.5\d*"/);
     expect(html).not.toMatch(/>\$1\.5/);
   });
 });

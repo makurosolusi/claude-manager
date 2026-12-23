@@ -10,13 +10,11 @@ import { hookBeat, writeBeat } from "../src/policy/heartbeat.ts";
 import { emptyView, reduceView, touchesWorkers } from "../src/web/components/manager.session.model.tsx";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { DelegatedCard } from "../src/web/components/workspace.delegation.tsx";
-import { chatGlyph, workingLabel } from "../src/web/components/workspace.projects.row.tsx";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
 import { fetchLiveWorkers, workingFor } from "../src/web/lib/agents.live.ts";
 import { fetchWorkers } from "../src/web/components/manager.session.worker.sync.ts";
 import type { listWorkers } from "../src/web/lib/workers.client.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import type { ChatLine } from "../src/web/lib/workspace.sidebar.model.ts";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 import { speakerOf } from "../src/web/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, workingFirst } from "../src/web/lib/workspace.team.ts";
@@ -135,17 +133,6 @@ describe("live team strip and sidebar", () => {
     expect(workingFor([row("m1"), row("m2")], lists, "m1")).toEqual(["coder", "tester"]);
     expect(workingFor([row("m1"), row("m2")], lists, "m2")).toEqual(["coder"]); // the same bot in a second chat is named there too
     expect(workingFor([row("m1", 0)], lists, "m1")).toEqual([]); // a cached list outlives its workers
-    expect(workingLabel(["coder", "tester"])).toBe("coder, tester working");
-    expect(workingLabel([])).toBe("Working");
-  });
-
-  test("needs you wins over the spinner; the names only label a working chat (P2-1)", () => {
-    const line = (status: string) => ({ id: "m1", title: "t", status, at: null, unread: false, pinned: false }) as ChatLine;
-    const needs = renderToStaticMarkup(<>{chatGlyph(line("needs_you"), ["coder"])}</>);
-    expect(needs).toContain('aria-label="Needs you"');
-    expect(needs).not.toContain("working");
-    expect(renderToStaticMarkup(<>{chatGlyph(line("working"), ["coder", "tester"])}</>)).toContain('aria-label="coder, tester working"');
-    expect(renderToStaticMarkup(<>{chatGlyph(line("waiting"), ["coder"])}</>)).not.toContain("working");
   });
 
   test("a terminal worker's strip chip jumps to its earlier card, and without one is plain text, not a disabled button (P2-3)", () => {

@@ -5,12 +5,10 @@ import { emptyView, mergeSnapshot } from "../src/web/components/manager.session.
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
-import { stateOf } from "../src/web/components/workspace.recents.tsx";
 import { clampPanelWidth, PANEL_MIN_PX } from "../src/web/components/workspace.split.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { groupRecents, modelShort, recentGroup } from "../src/web/lib/workspace.model.ts";
 import { chatTitle } from "../src/web/lib/workspace.use.ts";
-import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 
@@ -18,7 +16,7 @@ import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 const noop = () => {};
 const NOW = new Date(2026, 11, 3, 15, 0, 0);
 const at = (daysAgo: number, hour = 10) => new Date(2026, 11, 3 - daysAgo, hour).toISOString();
-const root = { id: "r1", name: "acme", path_display: "/p/acme" };
+const root = { id: "/p/acme", name: "acme", path_display: "/p/acme" };
 const live = (over: Record<string, unknown>) => ({ id: "c1", cwd: "/p/acme", name: undefined, status: "waiting", createdAt: at(0), lastEventAt: null, ...over }) as never;
 
 describe("recents grouping", () => {
@@ -49,10 +47,9 @@ describe("recents grouping", () => {
       recents: { live: [live({ status: "working", sessionId: "s1", title: "First question" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop },
     }));
     expect(html).toContain('aria-label="Search chats"');
-    expect(html).not.toContain('aria-label="New chat"'); // the header pencil is gone; New chat lives in the project menu and the empty state
     expect(html).toContain(">Older<");
     expect(html).toContain("First question");
-    expect(html).toContain('aria-label="Working"');
+    expect(html).toContain('data-mark="working"');
     expect(html.match(/aria-label="More for (First question|Old chat)"/g)).toHaveLength(2); // open and past
     expect(html).toContain("Find a project");
   });
@@ -60,23 +57,9 @@ describe("recents grouping", () => {
   test("the projects sidebar titles chats of a project that is not open, the same whichever project is open", () => {
     const roots = [{ ...root, id: "/p/acme" }, { id: "/p/shop", name: "shop", path_display: "/p/shop" }];
     const managers = [live({ id: "c1", title: "Fix the login form" }), live({ id: "c2", cwd: "/p/shop", status: "working", title: "Invoice export bug" })];
-    // the rail hands `chatTitle` to the projects pane as `titleOf`: the row title depends on the chat alone, never on the open project
+    // the rail hands the title to the projects pane as `titleOf`: it depends on the chat alone, never on the open project
     const model = buildSidebar({ roots, doc: emptySidebar(), managers, titleOf: chatTitle, sort: "manual", filters: NO_FILTERS, query: "", now: NOW.getTime() });
-    const tree = (open: string) => renderToStaticMarkup(createElement(ProjectsTree, { model, selected: open, chatId: undefined, now: NOW.getTime(), editable: false, folded: new Set(), onFold: noop,
-      renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop, handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop, teams: [] } } as never));
-    for (const html of [tree("/p/acme"), tree("/p/shop")]) {
-      expect(html).toContain("Invoice export bug");
-      expect(html).toContain("Fix the login form");
-      expect(html).not.toContain("Untitled chat");
-    }
-  });
-
-  test("state dots: working, needs you and paused; idle has none", () => {
-    expect(stateOf("working")?.label).toBe("Working");
-    expect(stateOf("needs_you")?.label).toBe("Needs you");
-    expect(stateOf("stuck")?.label).toBe("Paused");
-    expect(stateOf("suspended")).toBeNull(); // said in words: "· paused"
-    expect(stateOf("waiting")).toBeNull();
+    expect(model.all.flatMap((p) => p.chats.map((c) => c.title))).toEqual(["Fix the login form", "Invoice export bug"]);
   });
 });
 
