@@ -8,7 +8,8 @@ import { listRecords } from "../verify/verify.store.ts";
 import { CHECKPOINT_LIST_MAX, type CheckpointFile } from "../verify/verify.types.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { beatKey } from "./heartbeat.ts";
-import { commandSummary } from "./secret.redact.ts";
+import { ownWords } from "./own.words.ts";
+import { commandSummary, redactSecrets } from "./secret.redact.ts";
 import type { HookInput } from "./policy.types.ts";
 
 // The deterministic checkpoint of a main session (`brain/<project>/_checkpoint.json`): what a compaction must not lose.
@@ -38,10 +39,10 @@ export interface CheckpointSource {
 
 const cut = (s: string, n = LINE_MAX) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** The last `TAIL_BYTES` of a file; the first, partial line fails the JSON parse and is skipped by the callers. */
-function tail(path: string): string {
+/** The last `bytes` of a file; the first, partial line fails the JSON parse and is skipped by the callers. */
+function tail(path: string, bytes = TAIL_BYTES): string {
   const size = statSync(path).size;
-  const len = Math.min(size, TAIL_BYTES);
+  const len = Math.min(size, bytes);
   const buf = Buffer.alloc(len);
   const fd = openSync(path, "r");
   try {
@@ -52,8 +53,9 @@ function tail(path: string): string {
   return buf.toString("utf8");
 }
 
-/** Open todos (the last TodoWrite list, or the TaskCreate subjects after it) and edited files from the transcript's tail. */
-export function transcriptTail(path: string): { tasks: string[]; refs: string[] } {
+/** Open todos (the last TodoWrite list, or the TaskCreate subjects after it), edited files and shell commands (both newest first) from the transcript's tail. */
+export function transcriptTail(path: string): { tasks: string[]; refs: string[]; commands: string[] } {
+  const commands: string[] = [];
   let todos: string[] = [];
   const created: string[] = [];
   const edited: string[] = [];
@@ -72,28 +74,33 @@ export function transcriptTail(path: string): { tasks: string[]; refs: string[] 
         created.length = 0;
       } else if (b.name === "TaskCreate" && typeof b.input.subject === "string") created.push(cut(b.input.subject));
       else if (["Edit", "Write", "MultiEdit"].includes(String(b.name)) && typeof b.input.file_path === "string") edited.push(b.input.file_path);
+      else if (b.name === "Bash" && typeof b.input.command === "string") commands.push(b.input.command);
     }
   }
-  return { tasks: [...todos, ...created].slice(-CHECKPOINT_LIST_MAX), refs: [...new Set(edited.reverse())].slice(0, REFS_MAX) };
+  return { tasks: [...todos, ...created].slice(-CHECKPOINT_LIST_MAX), refs: [...new Set(edited.reverse())].slice(0, REFS_MAX), commands: commands.reverse() };
 }
 
+/** What the decision log holds of a decision, as far as a hand-over needs it. */
+export interface LoggedDecision { id: string; decision?: unknown; worker?: unknown; summary?: unknown; reason?: unknown }
+
 /**
- * Ids of this manager's newest decisions (newest first), from the tail of decisions.jsonl. Read here, not through
+ * This manager's newest decisions (newest first), from the tail of decisions.jsonl. Read here, not through
  * decisions.log.ts: that module pulls the secret masker and the server types onto the hook's start path.
  */
-export function decisionIds(managerId: string, path = join(appDir(), "decisions.jsonl")): string[] {
+export function decisionsOf(managerId: string, path = join(appDir(), "decisions.jsonl")): LoggedDecision[] {
   if (!existsSync(path)) return [];
-  const ids: string[] = [];
+  const found: LoggedDecision[] = [];
   for (const line of tail(path).split("\n").reverse()) {
     try {
-      const d = JSON.parse(line) as { id?: unknown; managerId?: unknown };
-      if (d.managerId === managerId && typeof d.id === "string") ids.push(d.id);
+      const d = JSON.parse(line) as LoggedDecision & { managerId?: unknown };
+      if (d.managerId === managerId && typeof d.id === "string") found.push(d);
     } catch {
       continue; // the cut first line or one still being written
     }
   }
-  return ids.slice(0, CHECKPOINT_LIST_MAX);
+  return found.slice(0, CHECKPOINT_LIST_MAX);
 }
+export const decisionIds = (managerId: string, path?: string): string[] => decisionsOf(managerId, path).map((d) => d.id);
 
 /** Longest owner order kept, in characters. */
 export const ORDER_MAX = 300;
@@ -101,33 +108,70 @@ export const ORDER_MAX = 300;
 /** A checkpoint with the owner's latest order, which the frozen file shape has no field for: it is carried in the printed text only. */
 export type CheckpointView = CheckpointFile & { order?: string };
 
-/** The owner's last typed prompt in the transcript's tail (injected `<…>` blocks and tool results skipped), secrets masked, ≤ ORDER_MAX; "" when none. */
-export function lastOrder(transcript: string | null | undefined): string {
-  if (!transcript) return "";
-  let text: string;
+/** How far back his messages are looked for, step by step: one long tool result can fill the first window. */
+export const ORDER_WINDOWS: readonly number[] = [TAIL_BYTES, 8 * TAIL_BYTES, 64 * TAIL_BYTES];
+// Raw markers: inside JSON strings quotes are escaped, so they only match keys. They keep huge tool results from being parsed.
+const USER = '"type":"user"';
+const QUEUED = '"type":"queued_command"';
+const TOOL_RESULT = '"toolUseResult":';
+
+/** One message of the owner in a transcript, secrets masked. `at`: epoch ms, 0 when the line has no time. */
+export interface OwnerMessage { uuid: string; at: number; text: string }
+interface Origin { kind?: unknown }
+interface UserRow {
+  type?: unknown; uuid?: unknown; timestamp?: unknown; isMeta?: unknown; isSidechain?: unknown; isCompactSummary?: unknown; origin?: Origin; message?: { content?: unknown };
+  /** A message sent while Claude was working. */
+  attachment?: { type?: unknown; prompt?: unknown; isMeta?: unknown; origin?: Origin };
+}
+
+/** Takes off what the app put before the first message of a chat (`withoutBriefing`). Passed in: this file is on every hook's start path, which loads nothing of src/control. */
+type Strip = (text: string) => string;
+const asIs: Strip = (text) => text;
+
+/** The owner's own words in one transcript line, or null: the app's, another agent's and a machine's texts are not his. */
+function ownerMessage(line: string, strip: Strip): OwnerMessage | null {
+  if (line.includes(TOOL_RESULT) || !(line.includes(USER) || line.includes(QUEUED))) return null;
+  let e: UserRow;
   try {
-    text = tail(transcript);
+    e = JSON.parse(line) as UserRow;
+  } catch {
+    return null; // the cut first line or one still being written
+  }
+  const queued = e.attachment?.type === "queued_command" ? e.attachment : null;
+  if ((!queued && e.type !== "user") || e.isMeta || e.isSidechain || e.isCompactSummary || queued?.isMeta) return null;
+  const origin = (queued ?? e).origin;
+  if (origin && origin.kind !== "human") return null;
+  const c = withoutLabels(queued ? queued.prompt : e.message?.content);
+  const text = typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => String(b.text)).join("\n") : "";
+  const words = ownWords(strip(text).trim());
+  return words ? { uuid: typeof e.uuid === "string" ? e.uuid : "", at: Date.parse(String(e.timestamp)) || 0, text: redactSecrets(words) } : null;
+}
+
+/** The owner's last `max` messages in the transcript, oldest first. Throws when it can't be read. */
+export function ownerMessages(transcript: string, max: number, strip = asIs): OwnerMessage[] {
+  const size = statSync(transcript).size;
+  let found: OwnerMessage[] = [];
+  for (const bytes of ORDER_WINDOWS) {
+    found = tail(transcript, bytes).split("\n").flatMap((l) => ownerMessage(l, strip) ?? []).slice(-max);
+    if (found.length >= max || size <= bytes) break;
+  }
+  return found;
+}
+
+/** The owner's last own message in the transcript on one line, secrets masked, ≤ ORDER_MAX; "" when none. */
+export function lastOrder(transcript: string | null | undefined, strip = asIs): string {
+  if (!transcript) return "";
+  try {
+    return commandSummary(ownerMessages(transcript, 1, strip)[0]?.text ?? "", ORDER_MAX);
   } catch (err) {
     process.stderr.write(`claude-manager hook: owner order skipped (${(err as Error).message})\n`);
     return "";
   }
-  for (const line of text.split("\n").reverse()) {
-    try {
-      const e = JSON.parse(line) as { type?: unknown; isMeta?: unknown; message?: { content?: unknown } };
-      if (e.type !== "user" || e.isMeta === true) continue;
-      const c = withoutLabels(e.message?.content);
-      const t = (typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => String(b.text)).join(" ") : "").trim();
-      if (t && !t.startsWith("<")) return commandSummary(t, ORDER_MAX);
-    } catch {
-      continue; // the cut first line or one still being written
-    }
-  }
-  return "";
 }
 
 /** Builds the checkpoint from the task store (else the transcript tail), the verify store and the decision log. */
 export function buildCheckpoint(s: CheckpointSource): CheckpointFile {
-  let fromTail: { tasks: string[]; refs: string[] } = { tasks: [], refs: [] };
+  let fromTail: Pick<ReturnType<typeof transcriptTail>, "tasks" | "refs"> = { tasks: [], refs: [] };
   try {
     if (s.transcript) fromTail = transcriptTail(s.transcript);
   } catch (err) {

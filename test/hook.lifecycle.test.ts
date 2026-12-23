@@ -179,7 +179,8 @@ describe("resume capsule", () => {
     expect(run("pre-compact", plain)).toBe("");
     writeBeat(SID, "ag1", beat("tool", 3));
     const text = JSON.parse(start(plain)).hookSpecificOutput.additionalContext as string;
-    for (const s of ["- Ship it", "- Finish A", "- Use Bun", "- ag1 (coder), idle 3 min", "- /w/tree-a"]) expect(text).toContain(s);
+    for (const s of ["- Ship it", "- Finish A", "- Use Bun", "- ag1 (coder), idle 3 min, folder /w/tree-a"]) expect(text).toContain(s);
+    expect(text.match(/ag1/g)).toHaveLength(1); // the carry-over has it, the capsule doesn't repeat it
     expect(text).not.toContain("ag2");
     expect(run("pre-compact", plain)).toBe(PRESERVE_INSTRUCTIONS);
     expect(start({ ...plain, source: "startup" })).not.toContain("Ship it");
