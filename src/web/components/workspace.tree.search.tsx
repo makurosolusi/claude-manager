@@ -1,5 +1,24 @@
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { SEARCH_LIMIT, splitMatch, type SearchHit } from "@/lib/workspace.files.search.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    matches: "Matches in the project",
+    searching: "Searching the project…",
+    failed: (why: string) => `Could not search the whole project: ${why}`,
+    none: (q: string) => `No files match "${q}".`,
+    capped: (n: number) => `Showing first ${n}. Type more to narrow it down.`,
+  },
+  {
+    matches: "Yang cocok di proyek",
+    searching: "Mencari di proyek…",
+    failed: (why) => `Gagal mencari di seluruh proyek: ${why}`,
+    none: (q) => `Tidak ada file yang cocok dengan "${q}".`,
+    capped: (n) => `Menampilkan ${fmtInt(n)} pertama. Ketik lebih banyak untuk menyaring.`,
+  },
+);
 
 interface Props {
   query: string;
@@ -16,8 +35,9 @@ interface Props {
 /** Filter results from the whole project, under the tree's own matches: the path with the matching part marked; a click reveals it in the tree. */
 export function SearchResults({ query, hits, shown, busy, capped, error, onPick }: Props) {
   const q = query.trim();
+  const t = SAY();
   return (
-    <div role="group" aria-label="Matches in the project" aria-busy={busy}>
+    <div role="group" aria-label={t.matches}aria-busy={busy}>
       {hits.map((h) => {
         const { before, match, after } = splitMatch(h.path, q);
         return (
@@ -28,10 +48,10 @@ export function SearchResults({ query, hits, shown, busy, capped, error, onPick 
           </button>
         );
       })}
-      {busy && <p className="px-3 py-2 text-[13px] text-muted-foreground">Searching the project…</p>}
-      {error && <p role="alert" className="px-3 py-2 text-[13px] text-tone-danger-fg">Could not search the whole project: {error}</p>}
-      {!busy && !error && !shown && hits.length === 0 && <p className="px-3 py-2 text-[13px] text-muted-foreground">No files match "{q}".</p>}
-      {capped && <p className="px-3 py-2 text-xs text-muted-foreground">Showing first {SEARCH_LIMIT}. Type more to narrow it down.</p>}
+      {busy && <p className="px-3 py-2 text-[13px] text-muted-foreground">{t.searching}</p>}
+      {error && <p role="alert" className="px-3 py-2 text-[13px] text-tone-danger-fg">{t.failed(error)}</p>}
+      {!busy && !error && !shown && hits.length === 0 && <p className="px-3 py-2 text-[13px] text-muted-foreground">{t.none(q)}</p>}
+      {capped && <p className="px-3 py-2 text-xs text-muted-foreground">{t.capped(SEARCH_LIMIT)}</p>}
     </div>
   );
 }

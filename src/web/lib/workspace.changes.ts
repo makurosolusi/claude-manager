@@ -1,25 +1,65 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeDiff, ChangedFile, ChangeEntry, ChangesList, ReplyTotal, UndoResult } from "../../host/shadow.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { useManagersSocket } from "./use.managers.ts";
 
 const BASE = "/api/workspace/changes";
 
-/** Shown when Undo is unavailable for a save made while the host was off (manager decision 1). */
-export const UNTRACKED_SAVE_NOTE = "Undo isn't available for this save because Claude's background service is off.";
-/** Shown in place of the pill when a reply's changes were not recorded. */
-export const UNTRACKED_REPLY_NOTE = "Changes weren't tracked for this reply";
-/** Beside the pill when only a part of a reply was recorded. */
-export const PARTLY_TRACKED_NOTE = "Some changes weren't tracked";
-
 const MINUS = "−";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+const SAY = words(
+  {
+    untrackedSave: "Undo isn't available for this save because Claude's background service is off.",
+    untrackedReply: "Changes weren't tracked for this reply",
+    partlyTracked: "Some changes weren't tracked",
+    untrackedOp: "Undo isn't available for this change because Claude's background service is off.",
+    pill: (files: number, added: number, removed: number) => `${plural(files, "file", "files")} changed +${added} ${MINUS}${removed}`,
+    /** What an Undo restores and, as far as known, what it leaves. */
+    reach: (files: number, merges: number, commits: number, messages: number) => {
+      const left = [merges && plural(merges, "merge", "merges"), commits && plural(commits, "commit", "commits")].filter(Boolean);
+      return [
+        `Restores ${plural(files, "file", "files")}.`,
+        left.length ? `Does not take back ${left.join(", ")}.` : "",
+        messages ? `Does not unsend ${plural(messages, "message", "messages")}.` : "",
+      ].filter(Boolean).join(" ");
+    },
+  },
+  {
+    untrackedSave: "Simpanan ini tidak bisa dibatalkan karena layanan latar Claude sedang mati.",
+    untrackedReply: "Perubahan dari balasan ini tidak tercatat",
+    partlyTracked: "Sebagian perubahan tidak tercatat",
+    untrackedOp: "Perubahan ini tidak bisa dibatalkan karena layanan latar Claude sedang mati.",
+    pill: (files, added, removed) => `${fmtInt(files)} file berubah +${fmtInt(added)} ${MINUS}${fmtInt(removed)}`,
+    reach: (files, merges, commits, messages) => {
+      const left = [merges && `${fmtInt(merges)} merge`, commits && `${fmtInt(commits)} commit`].filter(Boolean);
+      return [
+        `Memulihkan ${fmtInt(files)} file.`,
+        left.length ? `Tidak menarik kembali ${left.join(", ")}.` : "",
+        messages ? `Pesan yang sudah terkirim (${fmtInt(messages)}) tetap terkirim.` : "",
+      ].filter(Boolean).join(" ");
+    },
+  },
+);
+
+/** The English text; on screen use the functions below. */
+export const UNTRACKED_SAVE_NOTE = SAY("en").untrackedSave;
+export const UNTRACKED_REPLY_NOTE = SAY("en").untrackedReply;
+/** Shown when Undo is unavailable for a save made while the host was off (manager decision 1). */
+export const untrackedSaveNote = () => SAY().untrackedSave;
+/** Shown in place of the pill when a reply's changes were not recorded. */
+export const untrackedReplyNote = () => SAY().untrackedReply;
+/** Beside the pill when only a part of a reply was recorded. */
+export const partlyTrackedNote = () => SAY().partlyTracked;
+/** Shown when a create, rename, delete or upload cannot be undone for the same reason as a save. */
+export const untrackedOpNote = () => SAY().untrackedOp;
+
 /** "3 files changed +12 −4"; null when nothing changed (the pill stays hidden). */
 export function pillText(e: Pick<ChangeEntry, "files" | "added" | "removed">): string | null {
-  if (e.files.length === 0) return null;
-  return `${plural(e.files.length, "file", "files")} changed +${e.added} ${MINUS}${e.removed}`;
+  return e.files.length === 0 ? null : SAY().pill(e.files.length, e.added, e.removed);
 }
 
 /** Entries grouped by reply: a turn's `turnId` (else its own id) is the group key; newest group first, order inside kept. */
@@ -65,12 +105,7 @@ export function onlyPart(entries: readonly ChangeEntry[], reply: ReplyEntry): Ch
 /** An entry's Undo in plain words: what it restores and, as far as known, what it leaves. */
 export function undoReach(e: Pick<ChangeEntry, "files" | "kept">): string {
   const { merges = 0, commits = 0, messages = 0 } = e.kept ?? {};
-  const left = [merges && plural(merges, "merge", "merges"), commits && plural(commits, "commit", "commits")].filter(Boolean);
-  return [
-    `Restores ${plural(e.files.length, "file", "files")}.`,
-    left.length ? `Does not take back ${left.join(", ")}.` : "",
-    messages ? `Does not unsend ${plural(messages, "message", "messages")}.` : "",
-  ].filter(Boolean).join(" ");
+  return SAY().reach(e.files.length, merges, commits, messages);
 }
 
 /** Inserts or replaces `entry` by id and keeps the list newest first (a later `changes` event for the same id wins). */
@@ -163,6 +198,3 @@ export function useChanges(rootId: string | undefined, enabled = true): ChangesS
 
   return { list: list && (list.available ? { ...list, entries, next } : list), error, entries, byTurn: (id) => replyEntry(entries, id), loadMore, reload, upsert };
 }
-
-/** Shown when a create, rename, delete or upload cannot be undone for the same reason. */
-export const UNTRACKED_OP_NOTE = "Undo isn't available for this change because Claude's background service is off.";

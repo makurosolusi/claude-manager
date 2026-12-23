@@ -19,13 +19,27 @@ import { workingNow } from "@/lib/workspace.team.ts";
 import { activityOf } from "@/lib/workspace.turn.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { findWorker } from "@/lib/workspace.workers.ts";
+import { words } from "../../lang/lang.ts";
 
 // Read-only live view of a Claude Code session the owner runs in his own terminal: the transcript with the usual chat
 // components (latest page first, "Load earlier" above), worker cards inline where each Agent call happened, running
 // workers in the live strip, and a worker's panel. No composer and no Stop: replies and stops happen in that terminal.
 // Refreshed when the recents poll sees the session move (`rev`), never by a poll of its own.
 
-export const TERMINAL_NOTE = "This session runs in a terminal. You can watch it here; reply or stop it in that terminal.";
+const SAY = words(
+  {
+    note: "This session runs in a terminal. You can watch it here; reply or stop it in that terminal.",
+    session: (id: string, why: string) => `terminal session ${id}: ${why}`,
+    earlier: (why: string) => `Could not load earlier messages: ${why}`,
+    waiting: "It is waiting for you in the terminal (a permission or a question).",
+  },
+  {
+    note: "Sesi ini berjalan di terminal. Di sini hanya bisa dipantau; balas atau hentikan di terminal itu.",
+    session: (id, why) => `sesi terminal ${id}: ${why}`,
+    earlier: (why) => `Gagal memuat pesan sebelumnya: ${why}`,
+    waiting: "Sesi ini menunggu Anda di terminal (izin atau pertanyaan).",
+  },
+);
 
 export const terminalPath = (sessionId: string) => `/api/managers/${encodeURIComponent(sessionId)}/terminal`;
 type View = { page: TranscriptPage; workers: WorkerView[] };
@@ -58,7 +72,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
           return { items: [...older, ...v.page.items], before: older.length ? e.before : v.page.before, loading: false, error: null };
         });
       },
-      (e: unknown) => { if (live) setLoad({ state: "error", message: `terminal session ${sessionId}: ${why(e)}` }); },
+      (e: unknown) => { if (live) setLoad({ state: "error", message: SAY().session(sessionId, why(e)) }); },
     );
     return () => { live = false; };
   }, [sessionId, rev, tick]);
@@ -68,7 +82,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
     setEarlier((e) => ({ ...e, loading: true, error: null }));
     getJsonWithToken<View>(terminalPath(sessionId), { before: String(earlier.before) }).then(
       (v) => setEarlier((e) => ({ items: [...v.page.items.filter((m) => !e.items.some((x) => x.id === m.id)), ...e.items], before: v.page.before, loading: false, error: null })),
-      (err: unknown) => setEarlier((e) => ({ ...e, loading: false, error: `Could not load earlier messages: ${why(err)}` })),
+      (err: unknown) => setEarlier((e) => ({ ...e, loading: false, error: SAY().earlier(why(err)) })),
     );
   };
 
@@ -91,8 +105,8 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
-          {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>It is waiting for you in the terminal (a permission or a question).</Strip>}
-          <TerminalCard sessionId={sessionId} session={session} note={TERMINAL_NOTE} />
+          {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>{SAY().waiting}</Strip>}
+          <TerminalCard sessionId={sessionId} session={session} note={SAY().note} />
         </div>
       </div>
     </div>

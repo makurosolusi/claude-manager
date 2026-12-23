@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { withQuery, type Query } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
@@ -13,10 +14,27 @@ export type FileOp =
   | { op: "rename"; from: string; to: string }
   | { op: "delete"; path: string; confirm?: true };
 
+const SAY = words(
+  {
+    request: (method: string, path: string, status: number, why: string) => `${method} ${path} failed (${status}): ${why}`,
+    noAnswer: "The dashboard did not answer",
+    hostOff: "Claude's background service is off",
+    halfSent: "The dashboard stopped sending the file",
+    refused: (status: string) => `The dashboard refused this download (${status}). Download it again from the Files panel`,
+  },
+  {
+    request: (method, path, status, why) => `${method} ${path} gagal (${status}): ${why}`,
+    noAnswer: "Dasbor tidak menjawab",
+    hostOff: "Layanan latar Claude sedang mati",
+    halfSent: "Dasbor berhenti mengirim file",
+    refused: (status) => `Dasbor menolak unduhan ini (${status}). Unduh lagi dari panel File`,
+  },
+);
+
 /** A failed workspace files/changes call: HTTP status, the server's `code`, and the whole JSON body (`etag`, `count`, `conflicts`). */
 export class FilesError extends Error {
   constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly code?: string, readonly body: Record<string, unknown> = {}) {
-    super(`${method} ${path} failed (${status}): ${serverMessage}`);
+    super(SAY().request(method, path, status, serverMessage));
     this.name = "FilesError";
   }
 }
@@ -35,7 +53,7 @@ async function once(method: string, url: string, init: { body?: string; headers?
   try {
     return await fetch(url, { method, cache: "no-store", headers: { ...(token ? { "X-CM-Token": token } : {}), ...init.headers }, body: init.body, keepalive: init.keepalive });
   } catch (cause) {
-    throw new FilesError(method, url, 0, "The dashboard did not answer", "network", { cause: String(cause) });
+    throw new FilesError(method, url, 0, SAY().noAnswer, "network",{ cause: String(cause) });
   }
 }
 
@@ -58,7 +76,7 @@ async function send(method: string, url: string, init: { json?: unknown; headers
 export async function apiJson<T>(method: string, url: string, init?: Parameters<typeof send>[2]): Promise<T> {
   const data = (await (await send(method, url, init)).json()) as T & { hostDown?: boolean; error?: string };
   // While the host is down the server answers 200 `{ hostDown: true }` to a GET.
-  if (data && typeof data === "object" && data.hostDown === true) throw new FilesError(method, url, 503, data.error ?? "Claude's background service is off", "host-down", data);
+  if (data && typeof data === "object" && data.hostDown === true) throw new FilesError(method, url, 503, data.error ?? SAY().hostOff, "host-down", data);
   return data;
 }
 
@@ -80,7 +98,7 @@ export async function fetchRaw(root: string, path: string): Promise<Blob> {
   try {
     return await res.blob();
   } catch (cause) {
-    throw new FilesError("GET", url, 0, "The dashboard stopped sending the file", "network", { cause: String(cause) });
+    throw new FilesError("GET", url, 0, SAY().halfSent, "network",{ cause: String(cause) });
   }
 }
 
@@ -115,7 +133,7 @@ export async function downloadFile(root: string, path: string, env: DownloadEnv 
   while (env.now() < until) {
     const status = mine.exec(env.cookies())?.[1];
     if (status !== undefined) {
-      if (Number(status) !== HTTP_OK && Number(status) !== HTTP_PARTIAL) throw new Error(`The dashboard refused this download (${status}). Download it again from the Files panel`);
+      if (Number(status) !== HTTP_OK && Number(status) !== HTTP_PARTIAL) throw new Error(SAY().refused(status));
       return;
     }
     await env.wait(START_POLL_MS);

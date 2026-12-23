@@ -4,11 +4,60 @@ import { Button } from "@/components/ui/button.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { bringBack, deletedText, keepCopies, type Copies } from "@/lib/files.undo.ts";
-import { UNTRACKED_OP_NOTE } from "@/lib/workspace.changes.ts";
+import { untrackedOpNote } from "@/lib/workspace.changes.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { fileOp, FilesError, joinPath, parentOf, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import { FILE_MAX_BYTES, uploadFile } from "@/lib/workspace.attach.ts";
 
 const MB = 1024 * 1024;
+
+const SAY = words(
+  {
+    summary: (deleted: number, failed: number, reasons: string) => `${deleted} deleted, ${failed} failed. ${reasons}`,
+    cancel: "Cancel",
+    working: "Working…",
+    exists: (name: string) => `"${name}" already exists here. Pick another name.`,
+    badName: "That name can't be used. Try letters, numbers, dashes and dots.",
+    slash: "A name can't contain a slash.",
+    deleteUnfinished: (n: number, why: string) => `Could not finish deleting ${n} ${n === 1 ? "item" : "items"}: ${why}`,
+    notBack: (reasons: string) => `Not brought back. ${reasons}`,
+    renameTitle: (name: string) => `Rename "${name}"`,
+    newFile: "New file", newFolder: "New folder", folderName: "Folder name", fileName: "File name", rename: "Rename", create: "Create",
+    deleteTitle: (name: string | null, n: number) => (name !== null ? `Delete "${name}"?` : n ? `Delete ${n} items?` : "Delete"),
+    deleteBody: (what: "dir" | "file" | "many") =>
+      `${what === "dir" ? "This deletes the folder and everything inside it." : what === "file" ? "This deletes the file." : "This deletes the selected files, and everything inside the selected folders."} Some of it may not come back. What can is in the Changes tab.`,
+    del: "Delete",
+    undo: "Undo",
+    tooBig: (name: string, mb: number) => `${name} is over ${mb} MB.`,
+    unconfirmed: (name: string) => `The dashboard did not confirm where ${name} was saved.`,
+    uploads: "Uploads",
+    dismiss: "Dismiss",
+    uploading: (name: string) => `Uploading ${name}`,
+  },
+  {
+    summary: (deleted, failed, reasons) => `${fmtInt(deleted)} dihapus, ${fmtInt(failed)} gagal. ${reasons}`,
+    cancel: "Tidak jadi",
+    working: "Memproses…",
+    exists: (name) => `"${name}" sudah ada di sini. Pakai nama lain.`,
+    badName: "Nama itu tidak bisa dipakai. Coba huruf, angka, tanda hubung, dan titik.",
+    slash: "Nama tidak boleh berisi garis miring.",
+    deleteUnfinished: (n, why) => `Penghapusan ${fmtInt(n)} item tidak selesai: ${why}`,
+    notBack: (reasons) => `Tidak bisa dikembalikan. ${reasons}`,
+    renameTitle: (name) => `Ganti nama "${name}"`,
+    newFile: "File baru", newFolder: "Folder baru", folderName: "Nama folder", fileName: "Nama file", rename: "Ganti nama", create: "Buat",
+    deleteTitle: (name, n) => (name !== null ? `Hapus "${name}"?` : n ? `Hapus ${fmtInt(n)} item?` : "Hapus"),
+    deleteBody: (what) =>
+      `${what === "dir" ? "Folder ini beserta seluruh isinya akan dihapus." : what === "file" ? "File ini akan dihapus." : "File yang dipilih dan seluruh isi folder yang dipilih akan dihapus."} Sebagian mungkin tidak bisa dikembalikan. Yang bisa ada di tab Perubahan.`,
+    del: "Hapus",
+    undo: "Batalkan",
+    tooBig: (name, mb) => `${name} lebih dari ${fmtInt(mb)} MB.`,
+    unconfirmed: (name) => `Dasbor tidak mengonfirmasi di mana ${name} disimpan.`,
+    uploads: "Unggahan",
+    dismiss: "Tutup",
+    uploading: (name) => `Mengunggah ${name}`,
+  },
+);
 
 /** What the owner is being asked: a name for something new, a new name, or a yes before deleting one item or a selection. */
 export type Ask = { kind: "file" | "folder"; dir: string } | { kind: "rename"; item: TreeItem } | { kind: "delete"; items: TreeItem[] };
@@ -47,7 +96,7 @@ export async function deleteEach(items: readonly TreeItem[], del: (path: string)
 /** What the delete dialog says after a failure: the reason alone for one item, else "N deleted, M failed" and each reason. */
 export function deleteSummary(o: DeleteOutcome): string {
   if (o.deleted.length === 0 && o.failed.length === 1) return o.failed[0]!.reason;
-  return `${o.deleted.length} deleted, ${o.failed.length} failed. ${o.failed.map((f) => `${f.item.name}: ${f.reason}`).join(" ")}`;
+  return SAY().summary(o.deleted.length, o.failed.length, o.failed.map((f) => `${f.item.name}: ${f.reason}`).join(" "));
 }
 
 /** A small native dialog with one text field; the error stays inside it so the owner can fix the name and retry. */
@@ -56,6 +105,7 @@ function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const [name, setName] = useState(initial);
+  const t = SAY();
   useEffect(() => {
     ref.current?.showModal();
     input.current?.focus();
@@ -75,8 +125,8 @@ function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit
         </label>
         {error && <p id={`${id}-e`} role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-          <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Working…" : confirmLabel}</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t.cancel}</Button>
+          <Button type="submit" disabled={busy || !name.trim()}>{busy ? t.working : confirmLabel}</Button>
         </div>
       </form>
     </dialog>
@@ -84,7 +134,7 @@ function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit
 }
 
 export const reasonOf = (e: unknown, name: string): string =>
-  e instanceof FilesError && e.code === "exists" ? `"${name}" already exists here. Pick another name.` : e instanceof FilesError && e.status === 400 ? "That name can't be used. Try letters, numbers, dashes and dots." : whyFailed(e);
+  e instanceof FilesError && e.code === "exists" ? SAY().exists(name) : e instanceof FilesError && e.status === 400 ? SAY().badName : whyFailed(e);
 
 interface OpsProps {
   root: string;
@@ -112,7 +162,7 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
     setError(null);
     try {
       const r = await op();
-      setNote(r.tracked ? null : UNTRACKED_OP_NOTE);
+      setNote(r.tracked ? null : untrackedOpNote());
       close();
       after();
     } catch (e) {
@@ -123,7 +173,7 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   };
   const submit = (name: string) => {
     if (!ask || ask.kind === "delete") return;
-    if (name.includes("/")) { setError("A name can't contain a slash."); return; }
+    if (name.includes("/")) { setError(SAY().slash); return; }
     if (ask.kind === "rename") {
       const from = ask.item.path;
       const to = joinPath(parentOf(from), name);
@@ -144,14 +194,14 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
       const o = await withBusy(setBusy, () => deleteEach(items, (path) => fileOp(root, { op: "delete", path, confirm: true }), ({ path }) => { refresh(parentOf(path)); onDeleted(path); }));
       if (o.deleted.length) {
         if (copies) setGone({ items: o.deleted, copies });
-        else setNote(o.tracked ? null : UNTRACKED_OP_NOTE);
+        else setNote(o.tracked ? null : untrackedOpNote());
       }
       if (o.failed.length === 0) { close(); return; }
       setAsk({ kind: "delete", items: o.failed.map((f) => f.item) });
       setError(deleteSummary(o));
     } catch (e) {
       // deleteEach catches each delete; this is the tree update after one failing. The dialog stays so the owner can retry.
-      setError(`Could not finish deleting ${items.length} ${items.length === 1 ? "item" : "items"}: ${whyFailed(e)}`);
+      setError(SAY().deleteUnfinished(items.length, whyFailed(e)));
     }
   };
   /** Delete: at once with Undo when every item can come back, else it asks first. */
@@ -167,34 +217,35 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
       try { await bringBack(root, item, copies); } catch (e) { failed.push(`${item.name}: ${whyFailed(e)}`); }
       refresh(parentOf(item.path));
     }
-    if (failed.length) setNote(`Not brought back. ${failed.join(" ")}`);
+    if (failed.length) setNote(SAY().notBack(failed.join(" ")));
   };
   const del = ask?.kind === "delete" ? ask.items : [];
   const one = del.length === 1 ? del[0] : undefined;
+  const t = SAY();
 
   const dialogs = (
     <>
       {ask && ask.kind !== "delete" && (
         <NameDialog
           key={ask.kind === "rename" ? ask.item.path : `${ask.kind}:${ask.dir}`}
-          title={ask.kind === "rename" ? `Rename "${ask.item.name}"` : ask.kind === "file" ? "New file" : "New folder"}
-          label={ask.kind === "folder" ? "Folder name" : "File name"}
+          title={ask.kind === "rename" ? t.renameTitle(ask.item.name) : ask.kind === "file" ? t.newFile : t.newFolder}
+          label={ask.kind === "folder" ? t.folderName : t.fileName}
           initial={ask.kind === "rename" ? ask.item.name : ""}
-          confirmLabel={ask.kind === "rename" ? "Rename" : "Create"}
+          confirmLabel={ask.kind === "rename" ? t.rename : t.create}
           error={error} busy={busy} onSubmit={submit} onCancel={close}
         />
       )}
       <ConfirmDialog
         open={ask?.kind === "delete"}
         destructive
-        title={one ? `Delete "${one.name}"?` : del.length ? `Delete ${del.length} items?` : "Delete"}
+        title={t.deleteTitle(one ? one.name : null, del.length)}
         body={<>
-          {one ? (one.kind === "dir" ? "This deletes the folder and everything inside it." : "This deletes the file.") : "This deletes the selected files, and everything inside the selected folders."} Some of it may not come back. What can is in the Changes tab.
-          {error && <span role="alert" className="mt-2 block text-tone-danger-fg">{error}</span>}
+          {t.deleteBody(one ? (one.kind === "dir" ? "dir" : "file") : "many")}
+          {error &&<span role="alert" className="mt-2 block text-tone-danger-fg">{error}</span>}
         </>}
-        confirmLabel="Delete" busy={busy} onConfirm={() => void remove(del, null)} onCancel={close}
+        confirmLabel={t.del} cancelLabel={t.cancel} busy={busy} onConfirm={() => void remove(del, null)} onCancel={close}
       />
-      {gone && <Toast key={gone.items[0]!.path} tone="success" onClose={closeGone} action={{ label: "Undo", onClick: () => void undoDelete(gone) }}>{deletedText(gone.items)}</Toast>}
+      {gone && <Toast key={gone.items[0]!.path} tone="success" onClose={closeGone} action={{ label: t.undo,onClick: () => void undoDelete(gone) }}>{deletedText(gone.items)}</Toast>}
     </>
   );
   return { ask: (a: Ask) => { setError(null); if (a.kind === "delete") void askDelete(a.items); else setAsk(a); }, dialogs, note, say: setNote, dismissNote: () => setNote(null) };
@@ -213,11 +264,11 @@ export function useUploads(root: string, onDone: (dir: string, path: string) => 
     for (const file of files) {
       const key = `u${++seq.current}`;
       const tooBig = file.size > FILE_MAX_BYTES;
-      setItems((l) => [...l, { key, name: file.name, progress: 0, ...(tooBig ? { error: `${file.name} is over ${FILE_MAX_BYTES / MB} MB.` } : {}) }]);
+      setItems((l) => [...l, { key, name: file.name, progress: 0, ...(tooBig ? { error: SAY().tooBig(file.name, FILE_MAX_BYTES / MB) } : {}) }]);
       if (tooBig) continue;
       uploadFile(file, { rootId: root, dir }, token, (progress) => patch(key, { progress })).then(
         ({ path }) => {
-          if (!path) { patch(key, { error: `The dashboard did not confirm where ${file.name} was saved.` }); return; }
+          if (!path) { patch(key, { error: SAY().unconfirmed(file.name) }); return; }
           patch(key, { progress: 100 });
           onDone(parentOf(path), path);
           setTimeout(() => setItems((l) => l.filter((x) => x.key !== key)), 2500);
@@ -234,12 +285,13 @@ const FOCUS = "focus-ring-inset";
 /** One progress row per upload; a failed one shows its error and Dismiss. */
 export function UploadList({ items, onDismiss }: { items: readonly UploadItem[]; onDismiss: (key: string) => void }) {
   if (items.length === 0) return null;
+  const t = SAY();
   return (
-    <ul aria-label="Uploads" className="flex flex-col gap-1.5 border-b px-3 py-2">
+    <ul aria-label={t.uploads}className="flex flex-col gap-1.5 border-b px-3 py-2">
       {items.map((u) => (
         <li key={u.key} className="flex flex-col gap-1 text-xs">
-          <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{u.name}</span>{u.error ? <button type="button" onClick={() => onDismiss(u.key)} className={`underline ${FOCUS}`}>Dismiss</button> : <span className="text-muted-foreground tabular-nums">{u.progress}%</span>}</div>
-          {u.error ? <span role="alert" className="text-tone-danger-fg">{u.error}</span> : <div role="progressbar" aria-label={`Uploading ${u.name}`} aria-valuenow={u.progress} aria-valuemin={0} aria-valuemax={100} className="h-1 overflow-hidden rounded bg-muted"><div className="h-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${u.progress}%` }} /></div>}
+          <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{u.name}</span>{u.error ? <button type="button" onClick={() => onDismiss(u.key)} className={`underline ${FOCUS}`}>{t.dismiss}</button> : <span className="text-muted-foreground tabular-nums">{u.progress}%</span>}</div>
+          {u.error ? <span role="alert" className="text-tone-danger-fg">{u.error}</span> : <div role="progressbar" aria-label={t.uploading(u.name)} aria-valuenow={u.progress} aria-valuemin={0} aria-valuemax={100} className="h-1 overflow-hidden rounded bg-muted"><div className="h-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${u.progress}%` }} /></div>}
         </li>
       ))}
     </ul>

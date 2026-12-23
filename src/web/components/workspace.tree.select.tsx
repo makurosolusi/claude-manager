@@ -6,6 +6,8 @@ import type { TreeItem } from "@/lib/workspace.files.ts";
 import { canDragMentions, setMentionDrag, type Mention } from "@/lib/workspace.mention.ts";
 import { clickSelect, EMPTY_SELECTION, extendTo, pruneUnder, selectAll, toggleKey, visibleSelected, type Selection } from "@/lib/workspace.selection.ts";
 import type { Row } from "@/lib/workspace.tree.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring-inset";
 const ACTION = `inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-accent max-sm:h-11 ${FOCUS}`;
@@ -14,15 +16,27 @@ const LONG_PRESS_MS = 450;
 /** Icons shown in the drag image before the count says the rest. */
 const PREVIEW_ICONS = 3;
 
+const SAY = words(
+  {
+    region: "Selected files", selected: (n: number) => `${n} selected`, mention: "Mention in chat", copy: "Copy paths", del: "Delete",
+    clear: "Clear selection", clearTip: "Clear selection (Esc)", items: (n: number) => `${n} items`,
+  },
+  {
+    region: "File terpilih", selected: (n) => `${fmtInt(n)} dipilih`, mention: "Sebut di chat", copy: "Salin path", del: "Hapus",
+    clear: "Kosongkan pilihan", clearTip: "Kosongkan pilihan (Esc)", items: (n) => `${fmtInt(n)} item`,
+  },
+);
+
 /** "N selected" and what can be done with them: Mention in chat, Copy paths, Delete, Clear. */
 export function SelectionBar({ count, onMention, onCopy, onDelete, onClear }: { count: number; onMention: () => void; onCopy: () => void; onDelete: () => void; onClear: () => void }) {
+  const t = SAY();
   return (
-    <div role="toolbar" aria-label="Selected files" className="flex flex-none flex-wrap items-center gap-0.5 border-b bg-primary/5 px-1.5 py-1">
-      <span role="status" className="mr-auto px-1 text-[13px] font-medium tabular-nums">{count} selected</span>
-      <button type="button" className={ACTION} disabled={count === 0} onClick={onMention}><AtSign aria-hidden className="size-3.5" />Mention in chat</button>
-      <button type="button" className={ACTION} disabled={count === 0} onClick={onCopy}><Copy aria-hidden className="size-3.5" />Copy paths</button>
-      <button type="button" className={`${ACTION} text-tone-danger-fg`} disabled={count === 0} onClick={onDelete}><Trash2 aria-hidden className="size-3.5" />Delete</button>
-      <button type="button" aria-label="Clear selection" title="Clear selection (Esc)" className={`${ACTION} px-1.5`} onClick={onClear}><X aria-hidden className="size-3.5" /></button>
+    <div role="toolbar" aria-label={t.region} className="flex flex-none flex-wrap items-center gap-0.5 border-b bg-primary/5 px-1.5 py-1">
+      <span role="status" className="mr-auto px-1 text-[13px] font-medium tabular-nums">{t.selected(count)}</span>
+      <button type="button" className={ACTION} disabled={count === 0} onClick={onMention}><AtSign aria-hidden className="size-3.5" />{t.mention}</button>
+      <button type="button" className={ACTION} disabled={count === 0} onClick={onCopy}><Copy aria-hidden className="size-3.5" />{t.copy}</button>
+      <button type="button" className={`${ACTION} text-tone-danger-fg`} disabled={count === 0} onClick={onDelete}><Trash2 aria-hidden className="size-3.5" />{t.del}</button>
+      <button type="button" aria-label={t.clear} title={t.clearTip}className={`${ACTION} px-1.5`} onClick={onClear}><X aria-hidden className="size-3.5" /></button>
     </div>
   );
 }
@@ -32,7 +46,7 @@ export function DragPreview({ items, ref }: { items: readonly TreeItem[]; ref: R
   return (
     <div ref={ref} aria-hidden className="pointer-events-none fixed top-0 -left-[9999px] flex items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] font-medium text-foreground shadow-md">
       <span className="flex -space-x-1.5">{items.slice(0, PREVIEW_ICONS).map((i) => <span key={i.path} className="rounded bg-card p-0.5"><FileIcon name={i.name} kind={i.kind} /></span>)}</span>
-      {items.length === 1 ? items[0]!.name : `${items.length} items`}
+      {items.length === 1 ? items[0]!.name : SAY().items(items.length)}
     </div>
   );
 }

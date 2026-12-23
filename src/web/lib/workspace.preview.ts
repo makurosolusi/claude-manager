@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson, whyFailed } from "@/lib/workspace.files.ts";
 import { projectPath } from "@/lib/workspace.mention.ts";
+import { words } from "../../lang/lang.ts";
 
 // The Preview tab's data: REST for targets, the iframe's postMessage feed, and the mapping from a served URL to a project file.
 // Wire shapes follow PLAN/plan.workspace-phase4.md (Data shapes).
@@ -9,6 +10,21 @@ export type Detect = { scripts: { name: string; run: string; hmr: boolean }[]; s
 export type PreviewInfo = { id: string; kind: "static" | "port"; target: number | null; port: number; state: "up" | "down"; hmr: boolean };
 export type PreviewMsg = { cm: "preview"; v: 1; kind: "console" | "error" | "nav"; level?: "log" | "info" | "warn" | "error"; text: string; source?: { url: string; line: number; col: number } };
 export type PreviewTarget = { kind: "static" } | { kind: "port"; port: number };
+
+const SAY = words(
+  {
+    load: (why: string) => `Couldn't load previews. ${why}`,
+    detect: (why: string) => `Couldn't look for something to preview. ${why}`,
+    start: (why: string) => `Couldn't start the preview. ${why}`,
+    close: (why: string) => `Couldn't close the preview. ${why}`,
+  },
+  {
+    load: (why) => `Gagal memuat daftar pratinjau. ${why}`,
+    detect: (why) => `Gagal mencari yang bisa dipratinjau. ${why}`,
+    start: (why) => `Gagal memulai pratinjau. ${why}`,
+    close: (why) => `Gagal menutup pratinjau. ${why}`,
+  },
+);
 
 /** Console and error lines the panel keeps; older ones drop first. */
 export const LOG_MAX = 500;
@@ -59,14 +75,14 @@ export function usePreviews(root: string, enabled: boolean, poll: boolean) {
     if (busy.current.list) return;
     busy.current.list = true;
     try { setItems((await apiJson<{ items: PreviewInfo[] }>("GET", `${BASE}?${q(root)}`)).items); setError(null); }
-    catch (e) { setError(`Couldn't load previews. ${whyFailed(e)}`); }
+    catch (e) { setError(SAY().load(whyFailed(e))); }
     finally { busy.current.list = false; }
   }, [root]);
   const loadDetect = useCallback(async () => {
     if (busy.current.detect) return;
     busy.current.detect = true;
     try { setDetect(await apiJson<Detect>("GET", `${BASE}/detect?${q(root)}`)); }
-    catch (e) { setError(`Couldn't look for something to preview. ${whyFailed(e)}`); }
+    catch (e) { setError(SAY().detect(whyFailed(e))); }
     finally { busy.current.detect = false; }
   }, [root]);
   useEffect(() => {
@@ -81,11 +97,11 @@ export function usePreviews(root: string, enabled: boolean, poll: boolean) {
   /** Starts (or reuses) a preview of `target`; returns it, or null with `error` set. */
   const add = async (target: PreviewTarget): Promise<PreviewInfo | null> => {
     try { const info = await apiJson<PreviewInfo>("POST", `${BASE}?${q(root)}`, { json: target }); await loadList(); return info; }
-    catch (e) { setError(`Couldn't start the preview. ${whyFailed(e)}`); return null; }
+    catch (e) { setError(SAY().start(whyFailed(e))); return null; }
   };
   const remove = async (id: string) => {
     try { await apiJson("DELETE", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`); await loadList(); }
-    catch (e) { setError(`Couldn't close the preview. ${whyFailed(e)}`); }
+    catch (e) { setError(SAY().close(whyFailed(e))); }
   };
   return { detect, items, error, add, remove, refresh: () => { void loadList(); void loadDetect(); } };
 }

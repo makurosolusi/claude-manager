@@ -26,6 +26,48 @@ import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useShells } from "@/lib/workspace.shells.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    dirtyChanged: (name: string) => `${name} changed on disk while you have unsaved edits.`,
+    reloaded: (name: string) => `${name} changed on disk and was reloaded.`,
+    open: "Open",
+    noMention: (why: string) => `This path can't be mentioned: ${why}.`,
+    noPort: (command: string) => `\`${command}\` did not report a port, so there is nothing to preview yet.`,
+    showTerminal: "Show terminal",
+    previewError: (text: string) => `Preview error: ${text}`,
+    openLine: (file: string, line: number) => `Open ${file} line ${line}`,
+    aside: "Files and changes",
+    restoreTerminal: "Restore terminal",
+    closeTitle: (name: string) => `Close "${name}" without saving?`,
+    closeBody: "Your edits to this file will be lost.",
+    closeConfirm: "Close without saving",
+    keepEditing: "Keep editing",
+    leaveTitle: "Leave without saving?",
+    leaveBody: "You have unsaved edits in the Editor tab. They will be lost.",
+    discard: "Discard edits",
+  },
+  {
+    dirtyChanged: (name) => `${name} berubah di disk, sementara editan Anda belum disimpan.`,
+    reloaded: (name) => `${name} berubah di disk dan sudah dimuat ulang.`,
+    open: "Buka",
+    noMention: (why) => `Lokasi ini tidak bisa disebut: ${why}.`,
+    noPort: (command) => `\`${command}\` tidak melaporkan port, jadi belum ada yang bisa dipratinjau.`,
+    showTerminal: "Buka terminal",
+    previewError: (text) => `Error pratinjau: ${text}`,
+    openLine: (file, line) => `Buka ${file} baris ${line}`,
+    aside: "File dan perubahan",
+    restoreTerminal: "Kembalikan terminal",
+    closeTitle: (name) => `Tutup "${name}" tanpa menyimpan?`,
+    closeBody: "Editan Anda di file ini akan hilang.",
+    closeConfirm: "Tutup tanpa menyimpan",
+    keepEditing: "Lanjut mengedit",
+    leaveTitle: "Pergi tanpa menyimpan?",
+    leaveBody: "Ada editan yang belum disimpan di tab Editor. Editan itu akan hilang.",
+    discard: "Buang editan",
+  },
+);
 
 /** DOM ids shared with the header toggle in the frame. */
 export const PANEL_ID = "workspace-panel";
@@ -71,8 +113,8 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   useEffect(() => onDiskChange((path, conflict) => setToast({
     tone: conflict ? "warning" : "info",
     ...(conflict ? { conflict: path } : {}),
-    text: conflict ? `${baseName(path)} changed on disk while you have unsaved edits.` : `${baseName(path)} changed on disk and was reloaded.`,
-    action: { label: "Open", onClick: () => openFile(path) },
+    text: conflict ? SAY().dirtyChanged(baseName(path)) : SAY().reloaded(baseName(path)),
+    action: { label: SAY().open, onClick: () => openFile(path) },
   })), [rootId]);
   useEffect(() => onConflictSolved((path) => setToast((t) => (t?.conflict === path ? null : t))), []);
   useEffect(() => { if (open && tab === "preview") setPreviewError(false); }, [open, tab]);
@@ -95,7 +137,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const openFile = (path: string) => { setFile(path); setTab("editor"); };
   const mention = (path: string) => {
     const why = pathProblem(path);
-    if (why) { onToast(`This path can't be mentioned: ${why}.`); return; }
+    if (why) { onToast(SAY().noMention(why)); return; }
     onMention(path);
     if (!wide) setOpen(false);
   };
@@ -116,7 +158,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
     }
     const made = port !== undefined ? await pv.add({ kind: "port", port }) : null;
     if (made) { ctl.showApp(); return; }
-    setToast({ tone: "warning", text: `\`${command}\` did not report a port, so there is nothing to preview yet.`, action: { label: "Show terminal", onClick: () => { shells.select(id); setTab("terminal"); } } });
+    setToast({ tone: "warning", text: SAY().noPort(command), action: { label: SAY().showTerminal, onClick: () => { shells.select(id); setTab("terminal"); } } });
   };
   /** A suggestion's button. */
   const act = (a: SuggestAct, key: string) => {
@@ -130,7 +172,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const showLine = (path: string, line: number) => { openFile(path); setReveal((r) => ({ path, line, n: (r?.n ?? 0) + 1 })); };
   const onPreviewError = (m: { text: string }, f: string | null, line?: number) => {
     if (!(open && tab === "preview")) setPreviewError(true);
-    setToast({ tone: "danger", text: `Preview error: ${m.text.slice(0, 160)}`, action: f && line ? { label: `Open ${f} line ${line}`, onClick: () => showLine(f, line) } : undefined });
+    setToast({ tone: "danger", text: SAY().previewError(m.text.slice(0, 160)), action: f && line ? { label: SAY().openLine(f, line), onClick: () => showLine(f, line) } : undefined });
   };
   const mentionItems = (items: Mention[]) => { onMentionItems(items); if (!wide) setOpen(false); };
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
@@ -151,18 +193,19 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   // From 1024 px the panel fills the box PanelSplit sizes (width, border, drag handle); below, it is its own full-screen sheet.
   const slim = wide && ctl.min && tab === "terminal";
   const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
+  const t = SAY();
   return (
-    <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
-      {slim && <IconButton label="Restore terminal" side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}
+    <aside id={PANEL_ID} aria-label={t.aside}hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
+      {slim && <IconButton label={t.restoreTerminal}side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}
       <div className={slim ? "hidden" : "contents"}> {/* minimized: hidden, not unmounted, so the shells keep running */}
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
         <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} browserAlert={browser.alert} />
       </div>
       <p data-panel-summary className="flex-none truncate border-b px-3 py-1 text-meta text-muted-foreground">{panelSummary({ changes: count, openFiles: files.length, previewUp, shells: shells.state.items.length })}</p>
-      {built && PANEL_TABS.map((t) => (
-        <div key={t.id} id={`${PANEL_ID}-pane-${t.id}`} role="tabpanel" aria-labelledby={`${PANEL_ID}-tab-${t.id}`} hidden={tab !== t.id} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-          {t.id === "files" && <FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onMentionItems={mentionItems} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
-          {t.id === "editor" && (
+      {built && PANEL_TABS.map((p) => (
+        <div key={p.id} id={`${PANEL_ID}-pane-${p.id}`} role="tabpanel" aria-labelledby={`${PANEL_ID}-tab-${p.id}`} hidden={tab !== p.id} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
+          {p.id === "files" &&<FileTree root={rootId} current={file} onOpenFile={openFile} onMention={mention} onMentionItems={mentionItems} onRenamed={onRenamed} onDeleted={dropTabs} onToast={onToast} />}
+          {p.id === "editor" && (
             <>
               <EditorTabs idBase={PANEL_ID} files={files} active={file} dirty={dirtyMap} onSelect={setFile} onClose={askClose} />
               {files.length === 0 && <NoFileOpen onFiles={() => setTab("files")} />}
@@ -173,10 +216,10 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
               ))}
             </>
           )}
-          {t.id === "terminal" && <ShellTab socket={socket} shells={shells} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
-          {t.id === "preview" && <WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
+          {p.id === "terminal" &&<ShellTab socket={socket} shells={shells} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
+          {p.id === "preview" &&<WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
             preview={{ pv, entry: pv.detect?.staticEntry ?? null, onError: (m, f) => onPreviewError(m, f, m.source?.line), onOpenFile: showLine, onAsk: ask }} />}
-          {t.id === "changes" && <ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
+          {p.id === "changes" &&<ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}
         </div>
       ))}
       <SuggestStrip items={suggestions.items} onAct={(a, s) => act(a, s.key)} onDismiss={suggestions.dismiss} />
@@ -185,14 +228,14 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
       <ConfirmDialog
         open={closing !== null}
         destructive
-        title={`Close "${closing ? baseName(closing) : ""}" without saving?`}
-        body="Your edits to this file will be lost."
-        confirmLabel="Close without saving"
-        cancelLabel="Keep editing"
+        title={t.closeTitle(closing ? baseName(closing) : "")}
+        body={t.closeBody}
+        confirmLabel={t.closeConfirm}
+        cancelLabel={t.keepEditing}
         onConfirm={() => { const p = closing; setClosing(null); if (p) dropTabs(p); }}
         onCancel={() => setClosing(null)}
       />
-      <ConfirmDialog open={guard.pending !== null} destructive title="Leave without saving?" body="You have unsaved edits in the Editor tab. They will be lost." confirmLabel="Discard edits" cancelLabel="Keep editing" onConfirm={guard.confirmDiscard} onCancel={guard.keepEditing} />
+      <ConfirmDialog open={guard.pending !== null} destructive title={t.leaveTitle} body={t.leaveBody} confirmLabel={t.discard} cancelLabel={t.keepEditing} onConfirm={guard.confirmDiscard} onCancel={guard.keepEditing} />
     </aside>
   );
 }

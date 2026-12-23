@@ -1,4 +1,6 @@
 import { useCallback, useState } from "react";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import { readSource, saveSource, type BrowserSource } from "./workspace.browser.ts";
 
 export type PanelTab = "files" | "editor" | "changes" | "terminal" | "preview";
@@ -45,14 +47,24 @@ export function tabForAltKey(e: { altKey: boolean; metaKey: boolean; ctrlKey: bo
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const SAY = words(
+  {
+    changes: (n: number) => (n === 0 ? "no changes" : plural(n, "change")),
+    open: (n: number) => (n === 0 ? "no files open" : `${plural(n, "file")} open`),
+    preview: (up: boolean) => (up ? "preview on" : "preview off"),
+    shells: (n: number) => (n === 0 ? "no shell" : plural(n, "shell")),
+  },
+  {
+    changes: (n) => (n === 0 ? "tanpa perubahan" : `${fmtInt(n)} perubahan`),
+    open: (n) => (n === 0 ? "tanpa file terbuka" : `${fmtInt(n)} file terbuka`),
+    preview: (up) => (up ? "pratinjau aktif" : "pratinjau mati"),
+    shells: (n) => (n === 0 ? "tanpa shell" : `${fmtInt(n)} shell`),
+  },
+);
 /** The panel's one-line state: "1 change · 2 files open · preview off · no shell". */
 export function panelSummary(s: { changes: number; openFiles: number; previewUp: boolean; shells: number }): string {
-  return [
-    s.changes === 0 ? "no changes" : plural(s.changes, "change"),
-    s.openFiles === 0 ? "no files open" : `${plural(s.openFiles, "file")} open`,
-    s.previewUp ? "preview on" : "preview off",
-    s.shells === 0 ? "no shell" : plural(s.shells, "shell"),
-  ].join(" · ");
+  const t = SAY();
+  return [t.changes(s.changes), t.open(s.openFiles), t.preview(s.previewUp), t.shells(s.shells)].join(" · ");
 }
 
 /** Open-file tabs after `path` is opened: appended once, order kept. */
