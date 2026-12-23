@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
@@ -7,6 +8,7 @@ import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
+import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
 import { OPEN_STATUSES, STUCK_WHY, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
@@ -39,12 +41,16 @@ export interface SyncCtx {
   /** Workers that started before this and have already ended are history, not launches. */
   since: number;
   reviewChecked: Map<number, number>;
+  /** What each held Review task stood on when git was last asked, and what it answered. */
+  reviewSeen?: Map<number, { key: string; at: number; runs: GuardRun[] }>;
   /** The Telegram chat of a task the manager made at `at`; null unless made in a turn its owner's Telegram message started. */
   originOf?: (managerId: string, at: number) => ChannelOrigin | null;
 }
 
 /** A Review task is checked for completion at most this often. */
 export const REVIEW_CHECK_MS = 60_000;
+/** While the main branch stands still, git is asked about a held Review task only this often. */
+export const REVIEW_RECHECK_MS = 24 * 3_600_000;
 /** A Review task whose guard still fails this long after it last changed gets why = "Not closed: <reason>", so it does not sit silently. */
 export const REVIEW_STUCK_MS = 2 * 60 * 60_000;
 const MIN_MS = 60_000;
@@ -84,7 +90,7 @@ export async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<
       // Squash or rebase merges rewrite the commits: the task's branch (merged, or gone with its head in the base) still shows the merge.
       if (!merged && t.branch) merged = await s.git.branchMerged(t.cwd, t.branch, e.commits.at(-1) ?? null);
       // The squash fallback only for a run with no commits of its own: a branch's own commits must be in the base (merged).
-      if (!e.commits.length) cleanInBase = await s.git.cleanInBase(t.cwd, e.files, r.endedAt);
+      if (!e.commits.length) cleanInBase = (await s.git.cleanInBase(t.cwd, e.files, r.endedAt)) || (await removedTreeInMain(s.git, t.cwd, e.files, r.startedAt));
     }
     out.push({ runKey: r.runKey, role: r.role, live: r.endedAt === null, evidence: e, merged, cleanInBase, failed: r.outcome === "failed" });
   }
@@ -100,6 +106,10 @@ export function settleOutcomes(db: Database, taskId: number): void {
   }
 }
 
+/** The reason of the task's last "held" history row; null when it has none. */
+const lastHeld = (db: Database, taskId: number): string | null =>
+  db.query<{ why: string | null }, [number]>("SELECT why FROM task_history WHERE task_id = ? AND kind = 'held' ORDER BY id DESC LIMIT 1").get(taskId)?.why ?? null;
+
 /**
  * Applies `ev` to task `taskId` (compare-and-set); on done, fixes the runs' outcomes and writes a brain item back. True when it moved.
  * `seen` gets the guard's view of the runs (the Review check flags a task that stays stuck).
@@ -111,6 +121,11 @@ export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string
   seen?.(runs);
   const r = step(t, ev, { runs });
   const at = s.now();
+  // A hold that only repeats the last one (the manager says "completed" again) is not written again.
+  if (r && r.status === t.status && r.why === t.why) {
+    r.history = r.history.filter((h) => h.kind !== "held" || h.why !== lastHeld(s.db, t.id));
+    if (!r.history.length) return false;
+  }
   if (!r || !applyStep(s.db, t, r, by, at)) return false;
   if (r.status !== "done" || t.status === "done") return r.status !== t.status;
   settleOutcomes(s.db, t.id);
@@ -250,6 +265,7 @@ export async function syncReview(s: SyncCtx): Promise<void> {
   const review = listTasks(s.db, { status: ["review"], limit: 200 }).items;
   const ids = new Set(review.map((t) => t.id));
   for (const id of s.reviewChecked.keys()) if (!ids.has(id)) s.reviewChecked.delete(id); // bounded by the open Review tasks
+  for (const id of s.reviewSeen?.keys() ?? []) if (!ids.has(id)) s.reviewSeen!.delete(id);
   for (const t of review) {
     if (now - (s.reviewChecked.get(t.id) ?? 0) < REVIEW_CHECK_MS) continue;
     s.reviewChecked.set(t.id, now);
@@ -258,18 +274,40 @@ export async function syncReview(s: SyncCtx): Promise<void> {
       if (rec) s.db.run("UPDATE task_runs SET evidence = ?, commits = ? WHERE manager_id = ? AND run_key = ?",
         [JSON.stringify(evidenceOf(rec)), JSON.stringify(rec.commits), run.managerId, run.runKey]);
     }
+    const key = await reviewKey(s, t);
+    const last = s.reviewSeen?.get(t.id);
+    // Nothing the guard reads has moved: git is not asked again for a day.
+    if (key !== null && last?.key === key && now - last.at < REVIEW_RECHECK_MS) {
+      flagStuck(s, t, last.runs, now);
+      continue;
+    }
     let runs: GuardRun[] = [];
     if (isOwnerRequest(t)) runs = await guardRuns(s, t, true);
     else if (await fire(s, t.id, { kind: "complete" }, "host", (r) => (runs = r))) continue;
+    if (key !== null) (s.reviewSeen ??= new Map()).set(t.id, { key, at: now, runs });
     flagStuck(s, t, runs, now);
   }
 }
 
+/** What the guard reads of a Review task: the main branch, its runs and whether their worktrees stand. Null: check anyway. */
+async function reviewKey(s: SyncCtx, t: Task): Promise<string | null> {
+  const tip = await s.git.tip(t.cwd);
+  if (tip === null) return null;
+  const runs = runsOf(s.db, t.id).map((r) => [r.runKey, r.endedAt, r.outcome, r.evidence,
+    projectFiles(t.cwd, r.evidence?.files ?? []).map((f) => treeOf(t.cwd, f)).map((d) => d && existsSync(d))]);
+  return JSON.stringify([tip, t.branch, runs]);
+}
+
 /** A Review task that did not close REVIEW_STUCK_MS after it last changed says why on its card ("Not closed: merge not detected"). */
 function flagStuck(s: SyncCtx, t: Task, runs: GuardRun[], now: number): void {
-  if (now - t.updatedAt < REVIEW_STUCK_MS || !runs.length) return;
+  if (!runs.length) return;
   const g = completeGuard(runs);
-  if (g.ok) return;
+  // The reason is gone but the card stays (an owner request waits for tasks.finish.ts): it no longer says it is stuck.
+  if (g.ok) {
+    if (t.why?.startsWith(STUCK_WHY)) applyStep(s.db, t, { status: t.status, why: null, history: [] }, "host", now);
+    return;
+  }
+  if (now - t.updatedAt < REVIEW_STUCK_MS) return;
   const why = `${STUCK_WHY}: ${g.reason}`;
-  if (why !== t.why) applyStep(s.db, t, { status: t.status, why, history: [{ kind: "held", why: g.reason }] }, "host", now);
+  if (why !== t.why) applyStep(s.db, t, { status: t.status, why, history: g.reason === lastHeld(s.db, t.id) ? [] : [{ kind: "held", why: g.reason }] }, "host", now);
 }

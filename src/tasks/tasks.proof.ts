@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import { entries } from "../managers/subagent.read.ts";
 import { parseNotification } from "../web/lib/workspace.notify.ts";
@@ -20,6 +20,22 @@ export function projectFiles(cwd: string, files: readonly string[]): string[] {
 }
 
 const treesOf = (cwd: string) => `${cwd}/.claude/worktrees/`;
+/** The file of the main checkout that `file` stands for: itself, unless it lies in a worktree of the project. */
+const inMain = (cwd: string, file: string) => (file.startsWith(treesOf(cwd)) ? `${cwd}/${file.slice(treesOf(cwd).length).replace(/^[^/]*\//, "")}` : file);
+/** The folder of the worktree that `file` lies in; null when it lies in none. */
+export const treeOf = (cwd: string, file: string): string | null => (file.startsWith(treesOf(cwd)) ? treesOf(cwd) + file.slice(treesOf(cwd).length).split("/")[0] : null);
+
+/**
+ * For a run with no commit of its own whose worktree is removed, so git has nothing to say about the old paths: true when the main
+ * branch changed every one of the same files since the run started, and no unmerged branch still holds work on them.
+ */
+export async function removedTreeInMain(git: Pick<GitCheck, "allInBase" | "unmerged" | "unignored">, cwd: string, files: readonly string[], sinceMs: number): Promise<boolean> {
+  const mine = projectFiles(cwd, files);
+  const trees = mine.flatMap((f) => treeOf(cwd, f) ?? []);
+  if (!trees.length || trees.some((t) => existsSync(t))) return false;
+  const mapped = await git.unignored(cwd, [...new Set(mine.map((f) => inMain(cwd, f)))]);
+  return mapped.length > 0 && !(await git.unmerged(cwd, mapped, sinceMs)) && git.allInBase(cwd, mapped, sinceMs);
+}
 
 /** The project files the older clean-and-merged rule is asked about: not the gitignored ones. A worktree's files always count. */
 export async function countedFiles(git: Pick<GitCheck, "unignored">, cwd: string, files: readonly string[]): Promise<string[]> {
@@ -40,7 +56,7 @@ export async function changeInMain(git: Pick<GitCheck, "merged" | "ownCommit" | 
   let edited = false;
   for (const r of runs) {
     const trees = treesOf(r.cwd);
-    const mapped = r.files.map((f) => (f.startsWith(trees) ? `${r.cwd}/${f.slice(trees.length).replace(/^[^/]*\//, "")}` : f));
+    const mapped = r.files.map((f) => inMain(r.cwd, f));
     const files = await git.unignored(r.cwd, [...new Set(mapped)]);
     if (!files.length) continue;
     edited = true;

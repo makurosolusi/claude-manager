@@ -46,6 +46,10 @@ export interface GitCheck {
   allInBase(root: string, files: readonly string[], sinceMs: number): Promise<boolean>;
   /** True when the commit `sha` was made after `sinceMs` and touches at least one of `files`. */
   ownCommit(root: string, sha: string, sinceMs: number, files: readonly string[]): Promise<boolean>;
+  /** True when a local branch holds a commit since `sinceMs` on one of `files` that the default branch lacks, or git cannot say. */
+  unmerged(root: string, files: readonly string[], sinceMs: number): Promise<boolean>;
+  /** Where the default branch stands now; null when git cannot say. */
+  tip(root: string): Promise<string | null>;
   /** `files` without the gitignored ones; all of them when git cannot say. */
   unignored(root: string, files: readonly string[]): Promise<string[]>;
   /** The branch `cwd` has out, or null (detached, not a repo, timeout). */
@@ -121,6 +125,19 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
       if (!r || r.code !== 0) return false;
       const [at, ...printed] = r.out.split("\n").filter(Boolean);
       return Number(at) >= Math.floor(sinceMs / 1000) && among(files, printed).length > 0;
+    },
+    async unmerged(root, files, sinceMs) {
+      const base = await baseOf(root);
+      if (!base) return true;
+      const r = await run(root, ["log", "--ignore-missing", "-n1", "--format=%H", `--since=${new Date(sinceMs).toISOString()}`, "--branches", "--not", ...candidates(base), "--", ...files]);
+      return !r || r.code !== 0 || r.out !== "";
+    },
+    async tip(root) {
+      const base = await baseOf(root);
+      if (!base) return null;
+      // A candidate that does not exist (no origin) makes the exit code non-zero; the others are still printed.
+      const r = await run(root, ["rev-parse", ...candidates(base)]);
+      return r?.out || null;
     },
     async unignored(root, files) {
       const r = await run(root, [...NAMES, "check-ignore", "--", ...files]);
