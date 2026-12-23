@@ -21,24 +21,34 @@ interface ListProps<T> {
   onHover: (i: number) => void;
 }
 
+interface OptionProps { id: string; active: boolean; className?: string; children: ReactNode; onPick: () => void; onHover: () => void }
+
+/** One row of a listbox over the composer. */
+export function ListOption({ id, active, className, children, onPick, onHover }: OptionProps) {
+  return (
+    <li
+      id={id}
+      role="option"
+      aria-selected={active}
+      // mousedown, not click: a click would blur the textarea first and close the menu.
+      onMouseDown={(e) => { e.preventDefault(); onPick(); }}
+      onMouseMove={onHover}
+      className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm max-sm:min-h-11", active && "bg-accent text-accent-foreground", className)}
+    >
+      {children}
+    </li>
+  );
+}
+
 /** A listbox over the composer that its combobox points at (focus stays in the textarea). */
 export function ListMenu<T>({ listId, label, items, active, empty, status, itemKey, children, onPick, onHover }: ListProps<T>) {
   return (
     <ul id={listId} role="listbox" aria-label={label} className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
       {items.length === 0 && empty && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">{empty}</li>}
       {items.map((item, i) => (
-        <li
-          key={itemKey(item)}
-          id={fbOptionId(listId, i)}
-          role="option"
-          aria-selected={i === active}
-          // mousedown, not click: a click would blur the textarea first and close the menu.
-          onMouseDown={(e) => { e.preventDefault(); onPick(item); }}
-          onMouseMove={() => onHover(i)}
-          className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm max-sm:min-h-11", i === active && "bg-accent text-accent-foreground")}
-        >
+        <ListOption key={itemKey(item)} id={fbOptionId(listId, i)} active={i === active} onPick={() => onPick(item)} onHover={() => onHover(i)}>
           {children(item)}
-        </li>
+        </ListOption>
       ))}
       {status}
     </ul>
