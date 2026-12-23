@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DashboardMeta, SyncMeta } from "../../server/dashboard.types.ts";
 import { getJson } from "@/lib/api.client.ts";
+import { serverLang } from "@/lib/lang.use.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 
 /** Endpoint polled for sync status and tier config. */
@@ -56,6 +57,7 @@ export function useSyncMeta(): SyncMetaState {
         const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
         tracker.current = trackVersion(tracker.current, meta.changed_at);
         delay = meta.interval_ms > 0 ? meta.interval_ms : META_POLL_FALLBACK_MS;
+        serverLang(meta.lang);
         setState({ meta: { ...meta, received_at: Date.now() }, error: undefined, dataVersion: tracker.current.version });
       } catch (err) {
         if (ctrl.signal.aborted) return; // unmounted; nothing to report

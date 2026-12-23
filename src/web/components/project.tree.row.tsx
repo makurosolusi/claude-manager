@@ -5,6 +5,7 @@ import { colClass } from "@/components/data.table.body.tsx";
 import { RowHideAction, SelectBox } from "@/components/project.select.tsx";
 import { TreeName } from "@/components/project.tree.name.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import { checkState, type FlatRow, type TreeNode } from "@/lib/projects.tree.ts";
 
 /** What every tree row shares; built once per render of the tree. */
@@ -31,6 +32,7 @@ const isControl =(e: MouseEvent) => !!(e.target as Element).closest("a,button,in
 
 /** One treegrid row: checkbox, name, usage cells and the row actions (copy path, Hide / Unhide). */
 export const TreeRow = memo(function TreeRow({ r, i, focused, ctx, onFocusRow }: { r: FlatRow; i: number; focused: boolean; ctx: TreeRowCtx; onFocusRow: (i: number) => void }) {
+  useLang();
   const { node } = r;
   const kids = node.children.length > 0;
   const state = checkState(node, ctx.selected);

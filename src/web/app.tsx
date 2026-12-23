@@ -21,6 +21,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
@@ -48,6 +49,7 @@ export function App() {
   const route = useHashRoute();
   const { path, params } = route;
   const { meta, error, dataVersion } = useSyncMeta();
+  const lang = useLang(); // the one subscriber: its redraw reaches every component that is not a memo
   const range = parseRange(params.get("range"));
   // dataVersion moves the window forward when new data lands, so "last 24h" stays current.
   const since = useMemo(() => sinceFor(range), [range, dataVersion]);
@@ -94,7 +96,7 @@ export function App() {
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
       <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
+        <main id="main" tabIndex={-1} lang={lang === "id" && !full ? "en" : undefined /* only the Workspace is in Indonesian until wave 5 */} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}

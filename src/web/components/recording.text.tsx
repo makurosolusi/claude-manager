@@ -11,6 +11,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import { Z } from "@/lib/layers.ts";
 import { fmtRecTime, tracksOf } from "@/lib/rec.cut.ts";
 import { matchParts } from "@/lib/telegram.history.client.ts";
@@ -258,6 +259,7 @@ interface LineProps extends Pick<HeardProps, "q" | "on" | "onFix" | "onEdit" | "
 }
 const TARGET = "bg-tone-warning-bg hover:bg-tone-warning-bg";
 const Line = memo(function Line({ row, isCurrent, isTarget, q, on, onPlay, onRetry, onFix, onEdit, drafts }: LineProps) {
+  useLang();
   if (row.kind === "gap") return <li data-row={row.key} className="flex items-center gap-3 py-2 text-meta text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">{row.text}</li>;
   if (row.kind === "spoken") return (
     <li data-row={row.key} className={cn(ROW, "rounded-md px-2 py-1.5 transition-colors", isTarget && TARGET)}>
